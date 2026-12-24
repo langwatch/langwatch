@@ -1,0 +1,179 @@
+import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
+import type { EvaluationRunData, ReviewBatchItem } from "@langwatch/evaluation-contract";
+import type { EvaluatorApi, JudgeExample } from "@langwatch/evaluator-contract";
+import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
+
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationReviewBatchRepository } from "../../../../repositories/memory/memory.evaluation-review-batch.repository.ts";
+import type { OnlineEvaluationReviewSampleQuery } from "../../../../repositories/online-evaluation-results.repository.ts";
+import { EvaluationCorrectionService } from "../evaluation-correction.service.ts";
+import { EvaluationReviewBatchService } from "../evaluation-review-batch.service.ts";
+
+export const PROJECT_ID = "project-review";
+export const MONITOR_ID = "monitor-review";
+export const ANN = { id: "user-ann" };
+export const BEN = { id: "user-ben" };
+const NOW = "2026-12-20T12:00:00.000Z";
+
+export function judgeEvaluator(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "evaluator-judge",
+    projectId: PROJECT_ID,
+    config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is it kind?" } },
+    engine: { kind: "llm_judge", resultType: "pass_fail" },
+    ...overrides,
+  };
+}
+
+export function runOf(overrides: Partial<EvaluationRunData> = {}): EvaluationRunData {
+  return {
+    evaluationId: "evaluation-1",
+    evaluatorId: MONITOR_ID,
+    evaluatorType: "langevals/llm_boolean",
+    traceId: "trace-1",
+    status: "processed",
+    passed: true,
+    score: null,
+    label: null,
+    details: "It reads kind.",
+    ...overrides,
+  } as EvaluationRunData;
+}
+
+export function itemsOf(count: number): ReviewBatchItem[] {
+  return Array.from({ length: count }, (_, index) => ({
+    evaluationId: `evaluation-${index + 1}`,
+    traceId: `trace-${index + 1}`,
+    passed: true,
+    score: null,
+    label: null,
+  }));
+}
+
+type Annotated = Pick<Annotation, "id" | "projectId" | "traceId" | "comment"> &
+  Pick<Annotation, "anchorKind" | "anchorId" | "correction" | "userId" | "scoreOptions">;
+
+/** The annotation module as reviews use it: one stored list. */
+function annotationStore() {
+  const stored: Annotated[] = [];
+  const byId = (id: string) => {
+    const found = stored.find((annotation) => annotation.id === id);
+    if (!found) throw new Error(`no annotation ${id}`);
+    return found;
+  };
+  const api = createApiFixture<AnnotationApi>({
+    list: async ({ traceIds }) =>
+      stored.filter(({ traceId }) => traceIds?.includes(traceId)) as Annotation[],
+    getById: async ({ id }) => byId(id) as Annotation,
+    createReview: async ({ actorId, comment, correction, anchorKind, anchorId, ...input }) => {
+      const created: Annotated = {
+        id: `annotation-${stored.length + 1}`,
+        projectId: input.projectId,
+        traceId: input.traceId,
+        comment: comment ?? "",
+        correction: correction ?? null,
+        anchorKind: anchorKind ?? null,
+        anchorId: anchorId ?? null,
+        userId: actorId,
+        scoreOptions: input.scoreOptions,
+      };
+      stored.push(created);
+      return created as Annotation;
+    },
+    updateReview: async ({ id, comment, correction }) =>
+      Object.assign(byId(id), { comment, correction }) as Annotation,
+  });
+  return { api, stored };
+}
+
+type Setup = {
+  runs?: EvaluationRunData[];
+  evaluator?: Record<string, unknown> | null;
+  label?: string | null;
+  editorOn?: boolean;
+  readsContent?: boolean;
+  sample?: ReviewBatchItem[];
+  /** The version the online evaluation runs. */
+  runningVersion?: number;
+};
+
+export function setUpReviews({
+  runs = [runOf()],
+  evaluator = judgeEvaluator(),
+  label = null,
+  editorOn = true,
+  readsContent = true,
+  sample = itemsOf(40),
+  runningVersion = 3,
+}: Setup = {}) {
+  const annotations = annotationStore();
+  const held: JudgeExample[] = [];
+  const sampled: OnlineEvaluationReviewSampleQuery[] = [];
+  const monitor = buildMonitor({
+    id: MONITOR_ID,
+    projectId: PROJECT_ID,
+    evaluator,
+    evaluatorLabel: label,
+  });
+  const monitors = createApiFixture<MonitorApi>({
+    getById: async ({ id }) => {
+      if (id !== MONITOR_ID) throw new MonitorNotFoundError(id);
+      return monitor;
+    },
+  });
+  const evaluators = createApiFixture<EvaluatorApi>({
+    addJudgeExample: async ({ example }) => {
+      held.push(example);
+      return { examples: [...held], version: 4 };
+    },
+    atLabelOrLatest: async (input) => ({ ...input.evaluator, version: runningVersion }),
+  });
+  const traces = createApiFixture<TraceApi>({
+    resolveViewerProtections: async () => ({
+      canSeeCosts: true,
+      canSeeCapturedInput: readsContent,
+      canSeeCapturedOutput: readsContent,
+    }),
+  });
+  const names = new Map([
+    [ANN.id, "Ann"],
+    [BEN.id, "Ben"],
+  ]);
+  const editorFlag = { isOnStrictly: async () => editorOn };
+  const batches = EvaluationReviewBatchService.create({
+    batches: MemoryEvaluationReviewBatchRepository.create(),
+    results: {
+      findReviewSample: async (query) => {
+        sampled.push(query);
+        return sample.slice(0, query.limit);
+      },
+    },
+    monitors,
+    evaluators,
+    users: createApiFixture<UserApi>({
+      getProfiles: (async ({ userIds }: { userIds: string[] }) =>
+        userIds.map((id) => ({ id, name: names.get(id) ?? null }))) as UserApi["getProfiles"],
+    }),
+    traces,
+    editorFlag,
+    now: () => Temporal.Instant.from(NOW),
+  });
+  const corrections = EvaluationCorrectionService.create({
+    runs: {
+      findRunByEvaluationId: async ({ evaluationId }) =>
+        runs.find((run) => run.evaluationId === evaluationId) ?? null,
+      resolveRunInputs: async () => ({ output: "Try looking harder.", contexts: ["Our policy"] }),
+    },
+    annotations: annotations.api,
+    monitors,
+    evaluators,
+    traces,
+    batches,
+    editorFlag,
+  });
+  return { batches, corrections, annotations: annotations.stored, held, sampled };
+}

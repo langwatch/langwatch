@@ -1,4 +1,8 @@
-import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationRunData,
+  OTHER_TOPIC_LABEL,
+  type ReviewBatchItem,
+} from "@langwatch/evaluation-contract";
 
 import {
   type BatchWindowRunCounts,
@@ -19,6 +23,7 @@ import {
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
+  type OnlineEvaluationReviewSampleQuery,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
   type OnlineEvaluationTopicCountsQuery,
@@ -220,6 +225,25 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         (left, right) =>
           right.scheduledAt - left.scheduledAt || byteOrder(right.evaluationId, left.evaluationId),
       )
+      .slice(0, input.limit);
+  }
+
+  /** In id order: the pick is arbitrary here, where the ClickHouse read hashes by the seed. */
+  async findReviewSample(input: OnlineEvaluationReviewSampleQuery): Promise<ReviewBatchItem[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    return [...counted]
+      .flatMap(({ evaluationId, traceId, status, evaluatorVersion = null, ...run }) => {
+        const answer = { passed: run.passed, score: run.score, label: run.label };
+        const answered = Object.values(answer).some((value) => value !== null);
+        if (status !== "processed" || !traceId || !answered) return [];
+        return evaluatorVersion === input.version ? [{ evaluationId, traceId, ...answer }] : [];
+      })
+      .toSorted((left, right) => byteOrder(left.evaluationId, right.evaluationId))
       .slice(0, input.limit);
   }
 

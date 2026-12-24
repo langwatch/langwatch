@@ -6,6 +6,8 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { judgeExamplesSchema, type JudgeExample } from "./evaluator-judge-examples.ts";
+
 export const EVALUATOR_ENGINE_KINDS = [
   "llm_judge",
   "decision",
@@ -138,6 +140,7 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
     kind: z.literal("llm_judge"),
     resultType: evaluatorJudgeResultTypeSchema,
     failOn: judgeFailOnSchema.optional(),
+    examples: judgeExamplesSchema,
   }),
   z.object({
     kind: z.literal("decision"),
@@ -145,6 +148,7 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
     failOn: judgeFailOnSchema.optional(),
     questions: decisionQuestionsSchema.optional(),
     reasons: decisionReasonsSchema.optional(),
+    examples: judgeExamplesSchema,
   }),
   z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
@@ -189,6 +193,11 @@ export type EvaluatorJudgeEngine = Extract<EvaluatorEngine, { kind: "llm_judge" 
 
 export function isJudgeEngine(engine: EvaluatorEngine): engine is EvaluatorJudgeEngine {
   return engine.kind === "llm_judge" || engine.kind === "decision";
+}
+
+/** The corrected results a judge learns from; none for any engine but a judge. */
+export function judgeExamplesOf(engine: EvaluatorEngine | null | undefined): JudgeExample[] {
+  return engine && isJudgeEngine(engine) ? (engine.examples ?? []) : [];
 }
 
 /** The pass/fail judge's two answers, as `failOn` names them. */

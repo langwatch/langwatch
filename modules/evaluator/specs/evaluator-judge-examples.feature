@@ -1,0 +1,81 @@
+Feature: A judge learns from the results people corrected
+  As a team that disagrees with its judge
+  I want a corrected result kept on the judge as an example
+  So that its next answers follow what our reviewers decided
+
+  Examples live on the judge engine beside its failing answers, so each version keeps the ones it
+  was judged with (ADR-281). A judge holds at most 8.
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a pass/fail LLM judge "Polite"
+
+  @unit
+  Scenario: A corrected result becomes an example on a new version of the judge
+    When a correction is added to the judge as an example
+    Then the judge holds the example with its text, expected answer and note
+    And a new version is appended by that person, saying an example was added
+    And the version before it holds none
+
+  @unit
+  Scenario: The same correction added again replaces its example
+    Given the judge holds an example from a correction
+    When that correction changes and is added again
+    Then the judge still holds one example, with the changed answer
+
+  @unit
+  Scenario: A judge at its limit takes no more examples
+    Given the judge holds 8 examples
+    When another correction is added
+    Then it is refused, saying to remove an example first
+    And changing one it already holds still works
+
+  @unit
+  Scenario: Only a judge that can give the answer takes the example
+    When an example is added to a code evaluator
+    Or an example names a label a category judge does not have
+    Then it is refused, saying this evaluator cannot use the example
+
+  @unit
+  Scenario: Removing an example appends a version without it
+    Given the judge holds an example from a correction
+    When a person removes it
+    Then a new version holds no examples
+    And removing it again changes nothing
+
+  @unit
+  Scenario: Editing the judge keeps its examples
+    Given the judge holds an example
+    When a person changes the judge's prompt or moves it to a decision model
+    Then the judge still holds the example
+
+  @unit
+  Scenario: Examples the judge can no longer answer are dropped
+    Given a category judge holding an example for each of two labels
+    When a person renames one label
+    Then the judge keeps the example of the other label alone
+    And turning it into a pass/fail judge drops both
+
+  @unit
+  Scenario: A copy into another project carries no examples
+    Given the judge holds an example
+    When it is copied into another project
+    Then the copy holds no examples
+    And pushing the judge onto a copy keeps the examples that copy already had
+
+  @unit
+  Scenario: Two examples added at the same moment are both kept
+    When two people each add an example at the same moment
+    Then the judge holds both
+
+  @unit
+  Scenario: A project with online evaluations off takes no examples
+    Given release_online_evaluations_editor is off
+    When an example is added
+    Then it is refused
+
+  @unit
+  Scenario: The text of an example is cut to what an example keeps
+    Given a result whose text is longer than an example keeps
+    When it is added as an example
+    Then every variable keeps its start and end, inside the example's limit

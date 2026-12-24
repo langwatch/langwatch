@@ -1,0 +1,137 @@
+/**
+ * What a judge reads of the results people corrected before it judges the next one: the newest
+ * examples that fit in a quarter of its room, each with the answer it should have had (ADR-281).
+ * @see modules/evaluation/specs/online-evaluation-review.feature
+ */
+import {
+  judgeExamplesOf,
+  type EvaluatorJudgeEngine,
+  type JudgeExample,
+} from "@langwatch/evaluator-contract";
+import type { JudgeMessage } from "@langwatch/model-provider-contract";
+import { estimateTokensFromBytes } from "@langwatch/trace-contract";
+
+import type { LlmJudgeVerdict } from "./evaluation-llm-judge.rules.ts";
+
+/** The share of what a judge can read that its examples may take. */
+const EXAMPLES_SHARE = 0.25;
+/** What the judge reads as the reasoning when the person who corrected a result left no note. */
+const NO_NOTE = "Corrected by a reviewer.";
+
+/** `user_query` as `User query`, the way a judged section is labelled. */
+function labelOf(name: string): string {
+  const words = name.replace(/[_.]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function sectionsOf({ variables }: JudgeExample): string {
+  return Object.entries(variables)
+    .map(([name, text]) => `# ${labelOf(name)}\n${text}`)
+    .join("\n\n");
+}
+
+/**
+ * The answer the judge itself should have given. A judge that fails on "true" is taught to answer
+ * true where the reviewer said the result should have failed.
+ */
+function answerOf({
+  engine,
+  example: { expected, note },
+}: {
+  engine: EvaluatorJudgeEngine;
+  example: JudgeExample;
+}): LlmJudgeVerdict | undefined {
+  const reasoning = note || NO_NOTE;
+  if (expected.passed !== undefined && engine.resultType === "pass_fail") {
+    const failsOnTrue = engine.failOn?.includes("true") ?? false;
+    return { reasoning, result: failsOnTrue ? !expected.passed : expected.passed };
+  }
+  if (expected.score !== undefined && engine.resultType === "score") {
+    return { reasoning, score: expected.score };
+  }
+  if (expected.label !== undefined && engine.resultType === "category") {
+    return { reasoning, label: expected.label };
+  }
+  return undefined;
+}
+
+type Taught = { text: string; answer: LlmJudgeVerdict };
+
+/** The examples the judge can answer, oldest first, each as its text and its answer. */
+function taughtOf(engine: EvaluatorJudgeEngine): Taught[] {
+  return judgeExamplesOf(engine).flatMap((example) => {
+    const answer = answerOf({ engine, example });
+    return answer ? [{ text: sectionsOf(example), answer }] : [];
+  });
+}
+
+/** The newest that fit a quarter of `room`, oldest first; an older one never outlives a newer. */
+function newestWithin<Item extends { size: number }>({
+  items,
+  room,
+}: {
+  items: readonly Item[];
+  room: number;
+}): Item[] {
+  const kept: Item[] = [];
+  let left = Math.floor(room * EXAMPLES_SHARE);
+  for (const item of items.toReversed()) {
+    if (item.size > left) break;
+    kept.unshift(item);
+    left -= item.size;
+  }
+  return kept;
+}
+
+/** The turns an LLM judge reads before the one it judges, and the tokens they take. */
+export function llmJudgeExampleTurnsOf({
+  engine,
+  budget,
+}: {
+  engine: EvaluatorJudgeEngine;
+  /** The tokens the whole call may take. */
+  budget: number;
+}): { messages: JudgeMessage[]; tokens: number } {
+  const items = taughtOf(engine).map(({ text, answer }) => {
+    const reply = JSON.stringify(answer);
+    return { text, reply, size: estimateTokensFromBytes(text) + estimateTokensFromBytes(reply) };
+  });
+  const kept = newestWithin({ items, room: budget });
+  return {
+    messages: kept.flatMap(({ text, reply }): JudgeMessage[] => [
+      { role: "user", content: [{ type: "text", text }] },
+      { role: "assistant", content: reply },
+    ]),
+    tokens: kept.reduce((sum, { size }) => sum + size, 0),
+  };
+}
+
+const DECISION_EXAMPLES_HEADING =
+  "Earlier results a reviewer corrected, each with the answer it should have had:";
+
+/** The examples a decision model reads after its instructions; empty when it has none. */
+export function decisionExamplesTextOf({
+  engine,
+  roomBytes,
+  askedScoreOf,
+}: {
+  engine: EvaluatorJudgeEngine;
+  /** The bytes the whole request may take. */
+  roomBytes: number;
+  /** A score on the judge's own range as the question's scale asks it. */
+  askedScoreOf: (score: number) => number;
+}): string {
+  const items = taughtOf(engine).map(({ text, answer }) => {
+    const said =
+      "result" in answer
+        ? String(answer.result)
+        : "label" in answer
+          ? answer.label
+          : String(askedScoreOf(answer.score));
+    const block = `${text}\n\n# Answer\n${said}\n\n# Why\n${answer.reasoning}`;
+    return { block, size: new TextEncoder().encode(block).length };
+  });
+  const kept = newestWithin({ items, room: roomBytes });
+  if (kept.length === 0) return "";
+  return [DECISION_EXAMPLES_HEADING, ...kept.map(({ block }) => block)].join("\n\n---\n\n");
+}

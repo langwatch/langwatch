@@ -1,0 +1,161 @@
+Feature: People review what an online evaluation answered
+  As a team deciding whether to trust a judge
+  I want to correct its results and review them in batches
+  So that we know how often it agrees with us and it learns from where it does not
+
+  Behind release_online_evaluations_editor. A correction is an annotation on the result; an
+  example is a copy of it on the judge; a review batch samples up to 40 results (ADR-281).
+
+  # --- What the judge reads ---
+
+  @unit
+  Scenario: An LLM judge reads its examples before the result it judges
+    Given a judge with an example that should have failed, noting "It mocks the customer"
+    When it judges a trace
+    Then the example's text and the corrected answer come before the trace
+    And the note is the reasoning of that answer
+
+  @unit
+  Scenario: An example's answer follows which answer the judge fails on
+    Given a pass/fail judge that fails on "true"
+    And an example that should have failed
+    When it judges a trace
+    Then the example answers "true"
+
+  @unit
+  Scenario: Examples take at most a quarter of what a judge can read
+    Given a judge with little room and several long examples
+    When it judges a trace
+    Then the newest examples that fit in a quarter of the room are sent
+    And the rest are left out
+
+  @unit
+  Scenario: A decision model judge reads its examples in its question
+    Given a decision model judge with an example that should have failed
+    When it judges a trace
+    Then its question carries the example's text, answer and note after the instructions
+
+  @unit
+  Scenario: Examples are read only while online evaluations are on
+    Given a decision model judge with an example
+    And release_online_evaluations_editor is off
+    When it judges a trace
+    Then its question carries no examples
+
+  # --- Correcting a result ---
+
+  @unit
+  Scenario: A person corrects a result
+    Given a result that passed
+    When a person says it should have failed, with a note
+    Then their correction is kept as an annotation on that result
+
+  @unit
+  Scenario: Correcting the same result again changes the correction
+    Given a person already corrected a result
+    When they correct it again with another note
+    Then their one annotation carries the new note
+
+  @unit
+  Scenario: A correction that agrees with the result is refused
+    Given a result that passed
+    When a person corrects it to passed
+    Then it is refused, naming the answer
+
+  @unit
+  Scenario: A result with no answer cannot be corrected
+    Given a result that failed to judge, was skipped, or belongs to no trace
+    When a person corrects it
+    Then it is refused, saying there is no answer to correct
+
+  @unit
+  Scenario: Nothing is corrected or reviewed while online evaluations are off
+    Given release_online_evaluations_editor is off
+    When a person corrects a result or starts a review batch
+    Then both are refused
+
+  # --- Turning a correction into an example ---
+
+  @unit
+  Scenario: A correction becomes an example with the text that was judged
+    Given a person corrected a result of a judge
+    When they add it as an example
+    Then the judge holds the judged text, their answer and their note
+    And the answer says how many examples the judge holds and at which version
+
+  @unit
+  Scenario: Text the person may not read makes no example
+    Given a correction on a result whose text the person may not read in full
+    When they add it as an example
+    Then it is refused, saying the text cannot be read
+    And the judge is unchanged
+
+  @unit
+  Scenario: A result says whether its judge can learn from it
+    Given results of a judge, of a code evaluator and of no online evaluation
+    Then the judge's result can become an example
+    And the other two can be corrected but become no example
+
+  @unit
+  Scenario: An online evaluation held on a label does not read the new example yet
+    Given an online evaluation that runs the judge's "production" label
+    When a correction is added as an example
+    Then the answer says the example is on a newer version than the one it runs
+
+  # --- Review batches ---
+
+  @unit
+  Scenario: A review batch samples the version's recent results
+    Given 60 results of the judge's current version in the last 30 days
+    When a person starts a review batch
+    Then it holds 40 of them, each with the answer it gave
+
+  @unit
+  Scenario: One batch is open at a time
+    Given an open review batch
+    When another person starts one
+    Then they get the open batch
+
+  @unit
+  Scenario: A batch needs results to review
+    Given an online evaluation with no results of its current version
+    When a person starts a review batch
+    Then it is refused, saying there is nothing to review yet
+
+  @unit
+  Scenario: Agreeing and correcting both review a result
+    Given an open batch
+    When people agree with 18 of its results and correct 2
+    Then the batch has 20 reviewed, 18 of them agreed
+
+  @unit
+  Scenario: An agreement never replaces a correction
+    Given a batch result one person corrected
+    When another person agrees with it
+    Then the result still counts as corrected
+
+  @unit
+  Scenario: A batch finishes once enough of it is reviewed
+    Given a batch of 40 results with 19 reviewed
+    When a person finishes it
+    Then it is refused, saying how many are left
+    And with 20 reviewed it finishes
+
+  @unit
+  Scenario: The agreement number comes from the last finished batch
+    Given a finished batch with 36 agreed of 40 reviewed
+    And a newer open batch
+    Then the online evaluation agrees with its reviews 36 of 40
+
+  @integration
+  Scenario: Reviews recorded at the same moment are all kept
+    Given an open batch in the database
+    When two people review different results at the same moment
+    Then the batch keeps both reviews
+    And a second open batch for the same online evaluation is never written
+
+  @integration
+  Scenario: The sample reads one version's answered results
+    Given results of two versions, skipped results and failed results
+    When a sample is read for the newer version
+    Then it holds that version's answered results alone, each with its trace

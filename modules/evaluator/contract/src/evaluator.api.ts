@@ -13,6 +13,7 @@ import type {
 } from "./evaluator-engine-move.ts";
 import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
+import type { JudgeExample, JudgeExamplesHeld } from "./evaluator-judge-examples.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
   AssignEvaluatorLabelInput,
@@ -202,6 +203,17 @@ export interface EvaluatorApi {
     evaluatorId?: string;
     version?: number | null;
   }): Promise<EvaluatorWorkflowRun>;
+  /**
+   * Keeps a corrected result on the judge as an example it reads before judging, as a new version
+   * (ADR-281); the same correction replaces its own. Refused for no judge, or past the limit.
+   */
+  addJudgeExample(
+    input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
+  /** Takes the example made from this correction off the judge, as a new version. */
+  removeJudgeExample(
+    input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`. */
   archive(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
   /** Archives the evaluator and its workflow, and records `lw.evaluator.deleted`. */

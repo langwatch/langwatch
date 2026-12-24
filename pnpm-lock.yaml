@@ -8752,6 +8752,9 @@ importers:
 
   modules/evaluation/contract:
     dependencies:
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../annotation/contract
       '@langwatch/authorization':
         specifier: workspace:*
         version: link:../../../packages/authorization
@@ -8801,6 +8804,9 @@ importers:
       '@langwatch/analytics-contract':
         specifier: workspace:*
         version: link:../../analytics/contract
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../annotation/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
@@ -8915,6 +8921,9 @@ importers:
       '@langwatch/upgrade':
         specifier: workspace:*
         version: link:../../../packages/upgrade
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
       '@langwatch/workflow-contract':
         specifier: workspace:*
         version: link:../../workflow/contract
@@ -8973,9 +8982,6 @@ importers:
       '@langwatch/trace-process':
         specifier: workspace:*
         version: link:../../trace/process
-      '@langwatch/user-contract':
-        specifier: workspace:*
-        version: link:../../user/contract
       '@opentelemetry/api':
         specifier: ~1.10.0
         version: 1.10.0

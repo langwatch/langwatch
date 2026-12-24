@@ -1,0 +1,244 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluator/specs/evaluator-judge-examples.feature
+ */
+import {
+  JUDGE_EXAMPLE_TEXT_MAX,
+  JUDGE_EXAMPLES_MAX,
+  judgeExamplesOf,
+  type JudgeExample,
+} from "@langwatch/evaluator-contract";
+import { describe, expect, it } from "vitest";
+
+import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
+
+const projectId = "project-1";
+const copyProjectId = "project-2";
+const evaluatorId = "evaluator_polite";
+const ada = { type: "user", id: "user_ada" } as const;
+const PROMPT = "Return false when the reply is rude";
+
+type App = ReturnType<typeof createEvaluatorTestApp>["app"];
+
+function example(overrides: Partial<JudgeExample> = {}): JudgeExample {
+  return {
+    annotationId: "annotation-1",
+    variables: { input: "Where is my order?", output: "Try looking harder." },
+    expected: { passed: false },
+    note: "It mocks the customer",
+    ...overrides,
+  };
+}
+
+const numbered = (count: number) =>
+  Array.from({ length: count }, (_, index) => example({ annotationId: `annotation-${index}` }));
+
+const boolean = (prompt = PROMPT, model = "openai/gpt-6-luna") => ({
+  evaluatorType: "langevals/llm_boolean",
+  settings: { model, prompt },
+});
+
+const category = (names: string[]) => ({
+  evaluatorType: "langevals/llm_category",
+  settings: {
+    model: "openai/gpt-6-luna",
+    prompt: "Pick one",
+    categories: names.map((name) => ({ name, description: "" })),
+  },
+});
+
+async function judgeHolding({
+  examples = [],
+  config = boolean(),
+  editorFlag = true,
+}: { examples?: JudgeExample[]; config?: object; editorFlag?: boolean } = {}) {
+  const { app } = createEvaluatorTestApp({ editorFlag });
+  await app.create({
+    id: evaluatorId,
+    projectId,
+    name: "Polite",
+    type: "evaluator",
+    config,
+    caller: ada,
+  });
+  for (const held of examples) await add(app, held);
+  return app;
+}
+
+const add = (app: App, added: JudgeExample) =>
+  app.addJudgeExample({ projectId, evaluatorId, example: added, caller: ada });
+
+const saveConfig = (app: App, config: object) =>
+  app.update({ id: evaluatorId, projectId, data: { config }, caller: ada });
+
+async function heldBy(app: App, target = { projectId, evaluatorId }) {
+  const { versions } = await app.listVersions(target);
+  return judgeExamplesOf(versions[0]?.engine);
+}
+
+const idsHeldBy = async (app: App) => (await heldBy(app)).map(({ annotationId }) => annotationId);
+
+describe("Feature: A judge learns from the results people corrected", () => {
+  describe("given a pass/fail LLM judge", () => {
+    describe("when a correction is added as an example", () => {
+      /** @scenario A corrected result becomes an example on a new version of the judge */
+      it("holds it on a new version by that person, and on none before", async () => {
+        const app = await judgeHolding();
+
+        const held = await add(app, example());
+
+        expect(held).toEqual({ examples: [example()], version: 2 });
+        const { versions } = await app.listVersions({ projectId, evaluatorId });
+        expect(versions.map(({ engine }) => judgeExamplesOf(engine))).toEqual([[example()], []]);
+        expect(versions[0]).toMatchObject({ commitMessage: "Added 1 example from a review" });
+      });
+
+      /** @scenario The same correction added again replaces its example */
+      it("holds one example per correction, with its latest answer", async () => {
+        const app = await judgeHolding({ examples: [example()] });
+
+        await add(app, example({ expected: { passed: true } }));
+
+        expect(await heldBy(app)).toEqual([example({ expected: { passed: true } })]);
+      });
+    });
+
+    describe("when it already holds as many as it can", () => {
+      /** @scenario A judge at its limit takes no more examples */
+      it("refuses another, and still changes one it holds", async () => {
+        const app = await judgeHolding({ examples: numbered(JUDGE_EXAMPLES_MAX) });
+
+        await expect(add(app, example({ annotationId: "one-more" }))).rejects.toMatchObject({
+          code: "evaluator_examples_full",
+        });
+
+        const { examples } = await add(app, example({ annotationId: "annotation-0", note: "New" }));
+        expect(examples).toHaveLength(JUDGE_EXAMPLES_MAX);
+        expect(examples.at(-1)).toMatchObject({ annotationId: "annotation-0", note: "New" });
+      });
+    });
+
+    describe("when an example is removed", () => {
+      /** @scenario Removing an example appends a version without it */
+      it("holds none, and removing it again changes nothing", async () => {
+        const app = await judgeHolding({ examples: [example()] });
+        const removal = { projectId, evaluatorId, annotationId: "annotation-1", caller: ada };
+
+        const removed = await app.removeJudgeExample(removal);
+        const again = await app.removeJudgeExample(removal);
+
+        expect(removed).toEqual({ examples: [], version: 3 });
+        expect(again).toEqual(removed);
+      });
+    });
+
+    describe("when its prompt changes, then it moves to a decision model", () => {
+      /** @scenario Editing the judge keeps its examples */
+      it("still holds its examples", async () => {
+        const app = await judgeHolding({ examples: [example()] });
+
+        await saveConfig(app, boolean("Return false when the reply is unkind"));
+        expect(await heldBy(app)).toEqual([example()]);
+
+        await saveConfig(app, boolean(PROMPT, "langwatch/instant-evals"));
+        expect(await heldBy(app)).toEqual([example()]);
+      });
+    });
+
+    describe("when it is copied into another project and pushed again", () => {
+      /** @scenario A copy into another project carries no examples */
+      it("leaves its examples behind, and the copy keeps its own", async () => {
+        const app = await judgeHolding({ examples: [example()] });
+        const copy = { projectId: copyProjectId, evaluatorId: "evaluator_copy" };
+        await app.copy({
+          evaluatorId,
+          sourceProjectId: projectId,
+          projectId: copyProjectId,
+          newEvaluatorId: copy.evaluatorId,
+          actorId: ada.id,
+        });
+        expect(await heldBy(app, copy)).toEqual([]);
+
+        const own = example({ annotationId: "annotation-of-the-copy" });
+        await app.addJudgeExample({ ...copy, example: own, caller: ada });
+        await saveConfig(app, boolean("Return false when the reply is unkind"));
+        await app.pushToCopies({ projectId, evaluatorId, actorId: ada.id });
+
+        expect(await heldBy(app, copy)).toEqual([own]);
+      });
+    });
+
+    describe("when two people each add one at the same moment", () => {
+      /** @scenario Two examples added at the same moment are both kept */
+      it("holds both", async () => {
+        const app = await judgeHolding();
+
+        await Promise.all(numbered(2).map((added) => add(app, added)));
+
+        expect((await idsHeldBy(app)).toSorted()).toEqual(["annotation-0", "annotation-1"]);
+      });
+    });
+
+    describe("when the judged text is longer than an example keeps", () => {
+      /** @scenario The text of an example is cut to what an example keeps */
+      it("keeps both ends of every variable inside the limit", async () => {
+        const app = await judgeHolding();
+        const long = (name: string) => `${name} opens${"x".repeat(9_000)}${name} closes`;
+
+        const { examples } = await add(
+          app,
+          example({ variables: { input: long("input"), output: long("output") } }),
+        );
+
+        const kept = examples[0]?.variables ?? {};
+        for (const name of ["input", "output"]) {
+          expect(kept[name]).toMatch(new RegExp(`^${name} opens.*${name} closes$`));
+        }
+        const total = Object.values(kept).join("").length;
+        expect(total).toBeLessThanOrEqual(JUDGE_EXAMPLE_TEXT_MAX);
+      });
+    });
+  });
+
+  describe("given an evaluator that cannot give the answer", () => {
+    /** @scenario Only a judge that can give the answer takes the example */
+    it("refuses the example", async () => {
+      const code = await judgeHolding({ config: { evaluatorType: "langevals/exact_match" } });
+      const labels = await judgeHolding({ config: category(["polite", "rude"]) });
+      const unknown = example({ expected: { label: "sarcastic" } });
+
+      for (const refused of [add(code, example()), add(labels, unknown)]) {
+        await expect(refused).rejects.toMatchObject({ code: "evaluator_examples_unavailable" });
+      }
+    });
+  });
+
+  describe("given a category judge with an example for each of two labels", () => {
+    /** @scenario Examples the judge can no longer answer are dropped */
+    it("drops those a renamed label or another result type leaves unanswerable", async () => {
+      const app = await judgeHolding({
+        config: category(["polite", "rude"]),
+        examples: ["polite", "rude"].map((label) =>
+          example({ annotationId: label, expected: { label } }),
+        ),
+      });
+
+      await saveConfig(app, category(["polite", "unkind"]));
+      expect(await idsHeldBy(app)).toEqual(["polite"]);
+
+      await saveConfig(app, boolean());
+      expect(await idsHeldBy(app)).toEqual([]);
+    });
+  });
+
+  describe("given a project with online evaluations off", () => {
+    /** @scenario A project with online evaluations off takes no examples */
+    it("refuses the example", async () => {
+      const app = await judgeHolding({ editorFlag: false });
+
+      await expect(add(app, example())).rejects.toMatchObject({
+        code: "evaluator_examples_unavailable",
+      });
+    });
+  });
+});

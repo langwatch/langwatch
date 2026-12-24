@@ -1,0 +1,56 @@
+# ADR-281: Corrections are annotations, examples live on the judge engine, reviews come in batches
+
+**Date:** 2026-12-24
+
+**Status:** Proposed
+
+**Builds on:** [ADR-234](234-evaluator-engine-union.md) (the engine union on an evaluator),
+[ADR-238](238-online-llm-judge-runs-in-typescript.md) (the LLM judge and its failing answers),
+[ADR-240](240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md) (the decision model judge).
+
+> One line: behind `release_online_evaluations_editor`, a person corrects an evaluation result with
+> an annotation anchored to it, a chosen correction is copied onto the judge's engine as an example
+> it reads before judging, and a review batch of up to 40 results gives the number "Agrees with
+> your reviews: N of M".
+
+## Context
+
+A team cannot tell whether to trust a judge, and has no way to teach it. Annotations already hold
+what people think of a trace, evaluator versions already record what a judge was, and the Results
+page already reads each result. None of them connects a person's disagreement to the judge.
+
+## Decision
+
+1. **A correction is an annotation.** `Annotation` gains the anchor kind `evaluation`, whose
+   `anchorId` is the evaluation id, and a nullable `correction` (`{ passed?, label?, score? }`, at
+   least one, only on that anchor). One per person per result: a second save updates it. It is
+   written through `AnnotationApi`, so the trace's annotation count and list include it.
+2. **An example is a copy on the judge engine.** `llm_judge` and `decision` gain optional
+   `examples`, at most 8: the correction's id, the judged variables (about 1,000 tokens for one
+   example), the expected answer and the note. Adding or removing one appends an evaluator version,
+   so a result names the version, and so the examples, it was judged with. Examples whose answer
+   the judge can no longer give are dropped on save, like failing answers.
+3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
+   answer it should have given; the decision model gets them as text after its instructions.
+   Together they take at most a quarter of what the judge can read; the oldest are left out first.
+4. **The text is read as the person who corrects.** Adding an example reads the stored inputs with
+   that person's access. Text they may not read, or only a preview of, makes no example.
+5. **A review batch is one row.** `EvaluationReviewBatch` holds up to 40 sampled results of the
+   judge's current version over the last 30 days (ids and the answer given, never trace text) and
+   who reviewed each. `openMonitorId` is unique, so one batch is open per online evaluation. A
+   review is one atomic JSON merge; an agreement never replaces a correction. It finishes at 20
+   reviews, or all of them in a smaller batch. The number shown is the last finished batch's.
+6. **Permissions.** Correcting and agreeing need `annotations:create` and `evaluations:view`.
+   Adding or removing an example and starting or finishing a batch need `evaluations:update`.
+
+## Consequences
+
+- An example is a copy of trace text. Erasing the trace does not erase it from the judge or from
+  the versions that carried it; removing the example takes it off the latest version only.
+  Everyone who can read the evaluator can read its examples, which the form says.
+- Examples do not travel to a copy in another project. A push keeps the copy's own.
+- An online evaluation held on a deploy label reads a new example only once the label moves.
+- A release before this one reads the `evaluation` anchor as a comment on the whole trace, and
+  drops `examples` when it saves the judge. Its migration is additive.
+- Every example makes each judge call longer, and so cost more, by at most a quarter of its input
+  limit.

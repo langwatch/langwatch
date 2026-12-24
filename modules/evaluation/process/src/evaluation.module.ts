@@ -17,6 +17,7 @@ import {
 import { evaluationRepositories } from "./repositories/evaluation-repositories.registry.ts";
 import { EvaluationStoredErrorRedactionService } from "./services/evaluation-stored-error-redaction.service.ts";
 import { EvaluationStoredSizeService } from "./services/evaluation-stored-size.service.ts";
+import { evaluationReviewTrpcTransport } from "./transport/evaluation-review.trpc.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
 import { onlineEvaluationEstimateRest } from "./transport/online-evaluation-estimate.rest.ts";
@@ -29,7 +30,12 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withRepositories(evaluationRepositories)
   .withChannels(evaluationChannels)
   .withApi(EvaluationModule)
-  .withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest)
+  .withTransports(
+    evaluationTrpcTransport,
+    evaluationReviewTrpcTransport,
+    evaluationsLegacyRest,
+    onlineEvaluationEstimateRest,
+  )
   .provideMiddlewareContext({
     onlineEvaluationEstimateCredential: (request) =>
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),

@@ -5,6 +5,7 @@ import type { EvaluationConversationMarkRepository } from "./evaluation-conversa
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
+import type { EvaluationReviewBatchRepository } from "./evaluation-review-batch.repository.ts";
 import type { EvaluationStoredErrorRepository } from "./evaluation-stored-error.repository.ts";
 import type { EvaluationStoredSizeRepository } from "./evaluation-stored-size.repository.ts";
 import type { EvaluationStuckRunRepository } from "./evaluation-stuck-run.repository.ts";
@@ -30,6 +31,8 @@ export interface EvaluationRepositories {
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
   /** Each batch-level evaluation's windows (ADR-261). */
   readonly batchWindows: EvaluationBatchWindowRepository;
+  /** The batches of results people reviewed, by online evaluation (ADR-281). */
+  readonly reviewBatches: EvaluationReviewBatchRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */
   readonly conversationMarks: EvaluationConversationMarkRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */

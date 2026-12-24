@@ -458,13 +458,12 @@ export class EvaluatorService {
     commitMessage: string;
   }): Promise<void> {
     const config = evaluatorConfigSchema.safeParse(source.config);
-    const engine = await this.options.engines?.forCopy({
-      projectId: copy.projectId,
-      source,
-    });
+    const { id, projectId } = copy;
+    const stored = (await this.options.repository.findById({ id, projectId }))?.engine;
+    const engine = await this.options.engines?.forCopy({ projectId, source, stored });
     await this.options.repository.updateNameAndConfig({
-      id: copy.id,
-      projectId: copy.projectId,
+      id,
+      projectId,
       name: source.name,
       config: config.success ? config.data : {},
       commitMessage,

@@ -1,7 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-export const annotationAnchorKindSchema = z.enum(["span", "field", "message"]);
+export const annotationAnchorKindSchema = z.enum(["span", "field", "message", "evaluation"]);
 export type AnnotationAnchorKind = z.infer<typeof annotationAnchorKindSchema>;
 
 export type AnnotationAnchorStorage = {
@@ -179,6 +179,8 @@ export function describeAnnotationAnchor({
   if (!anchor.anchorKind || !anchor.anchorId) return null;
 
   if (anchor.anchorKind === "message") return "Message";
+
+  if (anchor.anchorKind === "evaluation") return "Evaluation result";
 
   const owner = describeAnchorOwner({
     anchorId: anchor.anchorId,

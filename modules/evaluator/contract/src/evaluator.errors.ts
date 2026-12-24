@@ -296,6 +296,32 @@ export class EvaluatorTemplateNotFoundError extends NotFoundError {
   }
 }
 
+/** The evaluator cannot learn from the example: no judge, or an answer it cannot give. ADR-281. */
+export class EvaluatorExamplesUnavailableError extends HandledError {
+  declare readonly code: "evaluator_examples_unavailable";
+  constructor(evaluatorId: string) {
+    super("evaluator_examples_unavailable", "This evaluator cannot learn from this example.", {
+      httpStatus: 409,
+      meta: { evaluatorId },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExamplesUnavailableError";
+  }
+}
+
+/** The judge already holds the most examples one carries. ADR-281. */
+export class EvaluatorExamplesFullError extends HandledError {
+  declare readonly code: "evaluator_examples_full";
+  constructor({ evaluatorId, max }: { evaluatorId: string; max: number }) {
+    super("evaluator_examples_full", `A judge holds at most ${max} examples.`, {
+      httpStatus: 409,
+      meta: { evaluatorId, max },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExamplesFullError";
+  }
+}
+
 /** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
 export class EvaluatorIdTakenError extends HandledError {
   declare readonly code: "evaluator_id_taken";

@@ -1,5 +1,9 @@
 import { type ClickHouseClientResolver, withoutRemovedTraces } from "@langwatch/clickhouse-client";
-import { EVALUATION_SPEND_SKIP_REASONS, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_SPEND_SKIP_REASONS,
+  OTHER_TOPIC_LABEL,
+  type ReviewBatchItem,
+} from "@langwatch/evaluation-contract";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
@@ -22,6 +26,7 @@ import {
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
   type OnlineEvaluationResultGranularity,
+  type OnlineEvaluationReviewSampleQuery,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
   type OnlineEvaluationTopicCountsQuery,
@@ -203,6 +208,17 @@ const latestResultsSql = (late: string): string => `
   FROM (${countedRunsSql(late, "reason")})
   WHERE Counted AND Status IN ('processed', 'error', 'skipped')
   ORDER BY ScheduledAt DESC, EvaluationId DESC
+  LIMIT {limit:UInt32}
+`;
+
+/** One version's answered results in the order the seed hashes them; versions count from 1. */
+const reviewSampleSql = (late: string): string => `
+  SELECT EvaluationId, Passed, Score, Label
+  FROM (${countedRunsSql(late)})
+  WHERE Counted AND Status = 'processed'
+    AND ifNull(EvaluatorVersion, 0) = {version:UInt32}
+    AND (Passed IS NOT NULL OR Score IS NOT NULL OR Label IS NOT NULL)
+  ORDER BY cityHash64(EvaluationId, {seed:String}), EvaluationId
   LIMIT {limit:UInt32}
 `;
 
@@ -453,6 +469,11 @@ type ClickHouseLatestResultRow = {
   Label: string | null;
   StoredCode: string | null;
 };
+
+type ClickHouseReviewSampleRow = Pick<
+  ClickHouseLatestResultRow,
+  "EvaluationId" | "Passed" | "Score" | "Label"
+>;
 
 type ClickHouseLatestResultText = {
   EvaluationId: string;
@@ -793,6 +814,45 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       text: texts.get(row.EvaluationId)?.Message ?? null,
       ...skipCodeFieldOf({ status: row.Status, reason: row.StoredCode }),
     }));
+  }
+
+  async findReviewSample(input: OnlineEvaluationReviewSampleQuery): Promise<ReviewBatchItem[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findReviewSample",
+    );
+    const rows = await this.read<ClickHouseReviewSampleRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: reviewSampleSql(await this.lateColumns({ tenantId: input.tenantId })),
+      params: {
+        monitorIds: [input.monitorId],
+        conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+        version: input.version ?? 0,
+        seed: input.seed,
+        limit: input.limit,
+      },
+    });
+    const texts = await this.latestResultTexts({
+      input,
+      evaluationIds: rows.map((row) => row.EvaluationId),
+    });
+    return rows.flatMap((row) => {
+      const traceId = texts.get(row.EvaluationId)?.TraceId;
+      if (!traceId) return [];
+      return [
+        {
+          evaluationId: row.EvaluationId,
+          traceId,
+          passed: row.Passed === null ? null : Boolean(Number(row.Passed)),
+          score: row.Score === null ? null : Number(row.Score),
+          label: row.Label,
+        },
+      ];
+    });
   }
 
   private async latestResultTexts({

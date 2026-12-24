@@ -33,8 +33,10 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
+import { llmJudgeExampleTurnsOf } from "../../../rules/evaluation-judge-examples.rules.ts";
 import { judgeProviderNameOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
+import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
 import {
   llmJudgeRequestOf,
   llmJudgeResultOf,
@@ -327,9 +329,11 @@ export class EvaluationLlmJudgeService {
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<CausedEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
+    const budget = llmJudgeTokenBudgetOf(judgeSettings);
+    const examples = llmJudgeExampleTurnsOf({ engine, budget });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
-      settings: judgeSettings,
+      settings: { ...judgeSettings, maxTokens: budget - examples.tokens },
       data,
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,
@@ -348,7 +352,7 @@ export class EvaluationLlmJudgeService {
         featureKey: LLM_JUDGE_FEATURE_KEY,
         ...(judgeSettings.model === undefined ? {} : { model: judgeSettings.model }),
         system: request.system,
-        messages: request.messages,
+        messages: [...examples.messages, ...request.messages],
         schema: request.schema,
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
         deterministic: true,

@@ -1410,6 +1410,16 @@ const presentations = {
     describe: () => "Online evaluation templates aren't turned on for this project yet.",
   },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_examples_full: {
+    title: "This judge has all the examples it can hold",
+    describe: (error) =>
+      `A judge holds up to ${num(error, "max", 8)} examples. Remove one in the Review tab, then add this one.`,
+  },
+  evaluator_examples_unavailable: {
+    title: "This evaluator can't use the example",
+    describe: () =>
+      "Only an LLM judge or a decision model learns from examples, and only from an answer it can give.",
+  },
   evaluator_id_taken: {
     title: "That evaluator id is already in use",
     describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
@@ -3409,6 +3419,16 @@ const presentations = {
       "Your organization's plan doesn't include this. Talk to your account team about upgrading.",
   },
   evaluation_not_found: { title: "Evaluation not found" },
+  evaluation_not_correctable: {
+    title: "This result has no answer to correct",
+    describe: () =>
+      "Only a result that judged a trace can be corrected, not one that was skipped or failed.",
+  },
+  evaluation_example_text_unreadable: {
+    title: "The text of this result can't be read",
+    describe: () =>
+      "An example copies the text that was judged. You may not read it in full, or it is no longer stored. Your correction is saved.",
+  },
   evaluation_log_results_too_large: {
     title: "That batch of results is too large",
     describe: (error) => {
@@ -3598,6 +3618,24 @@ const presentations = {
     title: "The service isn't configured correctly",
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
+  },
+  online_evaluation_review_batch_closed: {
+    title: "This review batch is finished",
+    describe: () => "Start a new batch to review more results.",
+  },
+  online_evaluation_review_batch_not_found: {
+    title: "Review batch not found",
+    describe: () => "Reload the page to see the current batch.",
+  },
+  online_evaluation_review_no_results: {
+    title: "No results to review yet",
+    describe: () =>
+      "The current version of this evaluation has not judged a trace in the last 30 days. Come back once it has.",
+  },
+  online_evaluation_review_unfinished: {
+    title: "Review a few more results first",
+    describe: (error) =>
+      `A batch finishes after ${num(error, "required", 20)} reviews. ${num(error, "remaining", 0)} left.`,
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",

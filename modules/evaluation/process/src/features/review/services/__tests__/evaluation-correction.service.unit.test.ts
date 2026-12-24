@@ -1,0 +1,256 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-review.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  ANN,
+  BEN,
+  PROJECT_ID,
+  judgeEvaluator,
+  MONITOR_ID,
+  runOf,
+  setUpReviews,
+} from "./evaluation-review.fixture.ts";
+
+const RESULT = { projectId: PROJECT_ID, evaluationId: "evaluation-1" };
+const SHOULD_FAIL = { ...RESULT, correction: { passed: false }, note: "It mocks the customer" };
+
+describe("Feature: People correct what an online evaluation answered", () => {
+  describe("given a result that passed", () => {
+    /** @scenario "A person corrects a result" */
+    it("keeps the correction as an annotation on that result", async () => {
+      const { corrections, annotations } = setUpReviews();
+
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      expect(annotations).toEqual([
+        expect.objectContaining({
+          id: annotationId,
+          traceId: "trace-1",
+          anchorKind: "evaluation",
+          anchorId: "evaluation-1",
+          correction: { passed: false },
+          comment: "It mocks the customer",
+          userId: ANN.id,
+        }),
+      ]);
+    });
+
+    /** @scenario "Correcting the same result again changes the correction" */
+    it("changes the person's own annotation and leaves another person's alone", async () => {
+      const { corrections, annotations } = setUpReviews();
+      const first = await corrections.correct(SHOULD_FAIL, ANN);
+      await corrections.correct({ ...SHOULD_FAIL, note: "Too curt" }, BEN);
+
+      const again = await corrections.correct({ ...SHOULD_FAIL, note: "It is rude" }, ANN);
+
+      expect(again).toEqual(first);
+      expect(annotations.map(({ userId, comment }) => [userId, comment])).toEqual([
+        [ANN.id, "It is rude"],
+        [BEN.id, "Too curt"],
+      ]);
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({
+        correction: { ...first, correction: { passed: false }, note: "It is rude" },
+      });
+    });
+
+    /** @scenario "A correction that agrees with the result is refused" */
+    it("refuses the answer it already gave", async () => {
+      const { corrections, annotations } = setUpReviews();
+
+      await expect(
+        corrections.correct({ ...SHOULD_FAIL, correction: { passed: true } }, ANN),
+      ).rejects.toMatchObject({
+        code: "validation_error",
+        meta: { fieldErrors: { correction: ["The result already answered true."] } },
+      });
+      expect(annotations).toEqual([]);
+    });
+
+    it("refuses a correction of a part of the answer the result does not have", async () => {
+      const { corrections } = setUpReviews();
+
+      await expect(
+        corrections.correct({ ...SHOULD_FAIL, correction: { score: 0.2 } }, ANN),
+      ).rejects.toMatchObject({ code: "validation_error" });
+    });
+  });
+
+  describe("given a result of a category judge", () => {
+    it("takes the judge's other labels alone", async () => {
+      const { corrections } = setUpReviews({
+        runs: [runOf({ passed: null, label: "calm" })],
+        evaluator: judgeEvaluator({
+          engine: { kind: "llm_judge", resultType: "category" },
+          config: {
+            evaluatorType: "langevals/llm_category",
+            settings: {
+              categories: [
+                { name: "calm", description: "" },
+                { name: "angry", description: "" },
+              ],
+            },
+          },
+        }),
+      });
+
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({
+        kind: "category",
+        labels: ["calm", "angry"],
+      });
+      await expect(
+        corrections.correct({ ...SHOULD_FAIL, correction: { label: "sad" } }, ANN),
+      ).rejects.toMatchObject({ code: "validation_error" });
+      await corrections.correct({ ...SHOULD_FAIL, correction: { label: "angry" } }, ANN);
+    });
+  });
+
+  describe("given results without an answer on a trace", () => {
+    /** @scenario "A result with no answer cannot be corrected" */
+    it.each([
+      ["failed to judge", { status: "error" as const, passed: null }],
+      ["was skipped", { status: "skipped" as const, passed: null }],
+      ["belongs to no trace", { traceId: null }],
+    ])("refuses a result that %s", async (_, run) => {
+      const { corrections } = setUpReviews({ runs: [runOf(run)] });
+
+      await expect(corrections.correct(SHOULD_FAIL, ANN)).rejects.toMatchObject({
+        code: "evaluation_not_correctable",
+      });
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({ kind: null });
+    });
+  });
+
+  describe("given online evaluations are off", () => {
+    /** @scenario "Nothing is corrected or reviewed while online evaluations are off" */
+    it("refuses a correction and a review batch", async () => {
+      const { corrections, batches, annotations } = setUpReviews({ editorOn: false });
+      const refused = { code: "online_evaluations_editor_not_enabled" };
+
+      await expect(corrections.correct(SHOULD_FAIL, ANN)).rejects.toMatchObject(refused);
+      await expect(
+        batches.startBatch({ projectId: PROJECT_ID, monitorId: "monitor-review" }, ANN),
+      ).rejects.toMatchObject(refused);
+      expect(annotations).toEqual([]);
+    });
+  });
+
+  describe("given a corrected result", () => {
+    /** @scenario "A correction becomes an example with the text that was judged" */
+    it("copies the judged text, the answer and the note onto the judge", async () => {
+      const { corrections, held } = setUpReviews();
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      const answer = await corrections.addExample({ projectId: PROJECT_ID, annotationId }, ANN);
+
+      expect(held).toEqual([
+        {
+          annotationId,
+          variables: { output: "Try looking harder.", contexts: '["Our policy"]' },
+          expected: { passed: false },
+          note: "It mocks the customer",
+        },
+      ]);
+      expect(answer).toEqual({ count: 1, max: 8, version: 4, heldOnLabel: null });
+    });
+
+    /** @scenario "Text the person may not read makes no example" */
+    it("refuses the example of a person who may not read the text", async () => {
+      const { corrections, held } = setUpReviews({ readsContent: false });
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      await expect(
+        corrections.addExample({ projectId: PROJECT_ID, annotationId }, ANN),
+      ).rejects.toMatchObject({ code: "evaluation_example_text_unreadable" });
+      expect(held).toEqual([]);
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({ reasoning: null });
+    });
+
+    /** @scenario "An online evaluation held on a label does not read the new example yet" */
+    it("names the label that keeps the online evaluation on an older version", async () => {
+      const { corrections } = setUpReviews({ label: "production", runningVersion: 3 });
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      expect(await corrections.addExample({ projectId: PROJECT_ID, annotationId }, ANN)).toEqual({
+        count: 1,
+        max: 8,
+        version: 4,
+        heldOnLabel: "production",
+      });
+    });
+  });
+
+  describe("given a judge with every example it can hold", () => {
+    it("says there is no room for another", async () => {
+      const examples = Array.from({ length: 8 }, (_, index) => ({
+        annotationId: `annotation-${index}`,
+        variables: { output: "Try looking harder." },
+        expected: { passed: false },
+        note: "",
+      }));
+      const { corrections, batches } = setUpReviews({
+        evaluator: judgeEvaluator({
+          engine: { kind: "llm_judge", resultType: "pass_fail", examples },
+        }),
+      });
+
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({
+        example: { kind: "full", max: 8 },
+      });
+      const evaluation = { projectId: PROJECT_ID, monitorId: MONITOR_ID };
+      expect(await batches.getReviews(evaluation, ANN)).toMatchObject({
+        learns: true,
+        maxExamples: 8,
+        examples,
+      });
+    });
+
+    it("lists the examples without their text for a person who may not read it", async () => {
+      const example = { annotationId: "a", variables: { output: "Secret" }, note: "" };
+      const { batches } = setUpReviews({
+        readsContent: false,
+        evaluator: judgeEvaluator({
+          engine: {
+            kind: "llm_judge",
+            resultType: "pass_fail",
+            examples: [{ ...example, expected: { passed: false } }],
+          },
+        }),
+      });
+
+      const { examples } = await batches.getReviews(
+        { projectId: PROJECT_ID, monitorId: MONITOR_ID },
+        ANN,
+      );
+      expect(examples).toEqual([{ ...example, variables: {}, expected: { passed: false } }]);
+    });
+  });
+
+  describe("given results of a judge, a code evaluator and no online evaluation", () => {
+    /** @scenario "A result says whether its judge can learn from it" */
+    it("offers the example on the judge's result alone, and corrects all three", async () => {
+      const judge = setUpReviews();
+      const code = setUpReviews({
+        evaluator: judgeEvaluator({
+          type: "workflow",
+          config: {},
+          engine: { kind: "code", source: "workflow" },
+        }),
+      });
+      const experiment = setUpReviews({ runs: [runOf({ evaluatorId: "from-an-experiment" })] });
+
+      const [ofJudge, ofCode, ofExperiment] = await Promise.all(
+        [judge, code, experiment].map(({ corrections }) => corrections.getResult(RESULT, ANN)),
+      );
+
+      expect(ofJudge).toMatchObject({
+        kind: "pass_fail",
+        example: { kind: "available", held: 0, max: 8 },
+      });
+      expect(ofCode).toMatchObject({ kind: "pass_fail", example: { kind: "unavailable" } });
+      expect(ofExperiment).toMatchObject({ kind: "pass_fail", example: { kind: "unavailable" } });
+    });
+  });
+});

@@ -4,13 +4,15 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type { Evaluators } from "@langwatch/evaluator-contract";
+import type { EvaluatorJudgeEngine, Evaluators } from "@langwatch/evaluator-contract";
 import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   type InstantEvalClassifierLimits,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { cutToEstimatedTokensKeepingEnds } from "@langwatch/trace-contract";
+
+import { decisionExamplesTextOf } from "./evaluation-judge-examples.rules.ts";
 
 /** The one question a judge call asks; its verdict is read back by this id. */
 export const INSTANT_EVAL_JUDGE_QUESTION_ID = "judge";
@@ -85,17 +87,21 @@ export function buildInstantEvalJudgeRequest({
   judge,
   inputs,
   extraQuestions = [],
+  examplesOf,
   limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
 }: {
   judge: InstantEvalJudge;
   inputs: InstantEvalJudgeInputs;
   /** Asked in the same request after the verdict question (ADR-240). */
   extraQuestions?: readonly InstantEvalQuestion[];
+  /** The judge whose corrected results the verdict question carries (ADR-281). */
+  examplesOf?: EvaluatorJudgeEngine | undefined;
   limits?: InstantEvalClassifierLimits;
 }): InstantEvalJudgeRequest {
   const sections = sectionsOf(inputs);
   if (sections.length === 0) return { kind: "nothing_to_judge" };
-  const question = questionOf({ judge, named: inputs.named ?? [] });
+  const examples = examplesOf ? examplesTextOf({ engine: examplesOf, judge, limits }) : "";
+  const question = questionOf({ judge, named: inputs.named ?? [], examples });
   const questions = [question, ...extraQuestions];
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
   if (roomBytes === 0) return { kind: "no_room_for_text" };
@@ -135,15 +141,51 @@ export function scoreOnJudgeRange({
   return isFractionScale({ min, max }) || !isWholeRange({ min, max }) ? mapped : Math.round(mapped);
 }
 
+/** A score on the judge's own range as the scale it is asked on, the inverse of the above. */
+function askedScoreOf({
+  score,
+  range,
+}: {
+  score: number;
+  range: InstantEvalJudgeScoreRange;
+}): number {
+  const { min, max } = rangeOf(range);
+  if (isAskedDirectly({ min, max }) || max <= min) return score;
+  const share = Math.min(1, Math.max(0, (score - min) / (max - min)));
+  return Math.round(TEN_LEVELS.min + share * (TEN_LEVELS.max - TEN_LEVELS.min));
+}
+
+function examplesTextOf({
+  engine,
+  judge,
+  limits,
+}: {
+  engine: EvaluatorJudgeEngine;
+  judge: InstantEvalJudge;
+  limits: InstantEvalClassifierLimits;
+}): string {
+  return decisionExamplesTextOf({
+    engine,
+    roomBytes: limits.stateTokens * limits.fitBytesPerInputToken,
+    askedScoreOf: (score) =>
+      judge.evaluatorType === "langevals/llm_score"
+        ? askedScoreOf({ score, range: judge.settings })
+        : score,
+  });
+}
+
 function questionOf({
   judge,
   named,
+  examples,
 }: {
   judge: InstantEvalJudge;
   named: readonly InstantEvalNamedInput[];
+  examples: string;
 }): InstantEvalQuestion {
   const id = INSTANT_EVAL_JUDGE_QUESTION_ID;
-  const instructions = pointedAtSections({ prompt: judge.settings.prompt, named });
+  const asked = pointedAtSections({ prompt: judge.settings.prompt, named });
+  const instructions = examples ? `${asked}\n\n${examples}` : asked;
   switch (judge.evaluatorType) {
     case "langevals/llm_boolean":
       return { id, kind: "boolean", instructions, criteria: BOOLEAN_CRITERIA };

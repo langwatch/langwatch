@@ -8798,6 +8798,106 @@
       ]
     },
     {
+      "name": "EvaluationReviewBatch",
+      "tableName": "EvaluationReviewBatch",
+      "documentation": "One batch of an online evaluation's results that people reviewed, and what each of them said\n(ADR-281). It holds ids and the answers given, never trace text.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "evaluatorVersion",
+          "columnName": "evaluatorVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The evaluator version every result in the batch was judged with; null when it has none"
+        },
+        {
+          "name": "items",
+          "columnName": "items",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "[{ evaluationId, traceId, passed, score, label }]"
+        },
+        {
+          "name": "reviews",
+          "columnName": "reviews",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "By evaluation id: { outcome, userId, annotationId, at }"
+        },
+        {
+          "name": "createdById",
+          "columnName": "createdById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "closedAt",
+          "columnName": "closedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "openMonitorId",
+          "columnName": "openMonitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The monitor's id while the batch is open and null after, so only one is open at a time"
+        }
+      ]
+    },
+    {
       "name": "Cost",
       "tableName": "Cost",
       "documentation": "",
@@ -13651,6 +13751,15 @@
           "name": "anchorPath",
           "columnName": "anchorPath",
           "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "correction",
+          "columnName": "correction",
+          "type": "Json",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,

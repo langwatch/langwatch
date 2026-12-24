@@ -7,6 +7,11 @@ import {
   annotationAnchorScopeSchema,
   refineAnnotationAnchorColumns,
 } from "./annotation-anchor.schemas.ts";
+import {
+  annotationCorrectionSchema,
+  refineAnnotationCorrection,
+  type AnnotationCorrection,
+} from "./annotation-correction.schemas.ts";
 import { annotationScoreOptionsSchema } from "./annotation-score.schemas.ts";
 
 export const ANNOTATION_KSUID_RESOURCE = "annotation";
@@ -43,6 +48,7 @@ const annotationSchemaDefinition = z
     anchorKind: z.string().nullable(),
     anchorId: z.string().nullable(),
     anchorPath: z.string().nullable(),
+    correction: annotationCorrectionSchema.nullable().optional(),
     createdAt: z.date(),
     updatedAt: z.date(),
   })
@@ -61,8 +67,10 @@ const createAnnotationInputSchemaDefinition = z
     scoreOptions: annotationScoreOptionsSchema.default({}),
     expectedOutput: z.string().nullable(),
     ...annotationAnchorColumnsSchema.shape,
+    correction: annotationCorrectionSchema.nullable().optional(),
   })
   .superRefine(refineAnnotationAnchorColumns)
+  .superRefine(refineAnnotationCorrection)
   .strict();
 export interface CreateAnnotationInputSchema extends Named<
   typeof createAnnotationInputSchemaDefinition
@@ -81,6 +89,8 @@ const updateAnnotationInputSchemaDefinition = z
     email: z.string().nullable().optional(),
     scoreOptions: annotationScoreOptionsSchema.optional(),
     expectedOutput: z.string().nullable().optional(),
+    /** Absent keeps the stored correction, null clears it. */
+    correction: annotationCorrectionSchema.nullable().optional(),
   })
   .strict();
 export interface UpdateAnnotationInputSchema extends Named<
@@ -211,6 +221,7 @@ export type AnnotationWithUser = {
   anchorKind: string | null;
   anchorId: string | null;
   anchorPath: string | null;
+  correction?: AnnotationCorrection | null;
   createdAt: TimeInput | null;
   updatedAt: TimeInput | null;
   user?: { id: string; name: string | null; image?: string | null } | null;

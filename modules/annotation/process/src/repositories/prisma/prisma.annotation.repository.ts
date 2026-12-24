@@ -2,6 +2,7 @@ import {
   AnnotationNotFoundError,
   annotationSchema,
   projectionAnnotationSchema,
+  readableAnnotationCorrection,
   type Annotation,
   type AnnotationByIdInput,
   type CreateAnnotationInput,
@@ -13,7 +14,7 @@ import {
 } from "@langwatch/annotation-contract";
 import { PrismaRepository, type PrismaModelClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
-import type { Annotation as AnnotationRow, Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type Annotation as AnnotationRow } from "@langwatch/prisma-client/generated";
 
 import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
 
@@ -30,6 +31,7 @@ const annotationSelect = {
   anchorKind: true,
   anchorId: true,
   anchorPath: true,
+  correction: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -56,6 +58,7 @@ function parseRow(row: AnnotationRow): Annotation {
   return annotationSchema.parse({
     ...row,
     scoreOptions: row.scoreOptions ?? {},
+    correction: readableAnnotationCorrection(row.correction),
   });
 }
 
@@ -91,6 +94,7 @@ export class PrismaAnnotationRepository
         anchorKind: input.anchorKind ?? null,
         anchorId: input.anchorId ?? null,
         anchorPath: input.anchorPath ?? null,
+        ...(input.correction ? { correction: input.correction } : {}),
       },
       select: annotationSelect,
     });
@@ -112,6 +116,7 @@ export class PrismaAnnotationRepository
           ...(input.email === void 0 ? {} : { email: input.email }),
           ...(input.scoreOptions === void 0 ? {} : { scoreOptions: input.scoreOptions }),
           ...(input.expectedOutput === void 0 ? {} : { expectedOutput: input.expectedOutput }),
+          ...(input.correction === void 0 ? {} : { correction: input.correction ?? Prisma.DbNull }),
         },
         select: annotationSelect,
       });

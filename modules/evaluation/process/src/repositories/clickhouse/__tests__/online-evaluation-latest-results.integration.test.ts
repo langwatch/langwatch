@@ -35,7 +35,10 @@ const suffix = generate("test").toString();
 const tenantId = `test-latest-results-${suffix}`;
 const MANY = `many-${suffix}`;
 const REVISED = `revised-${suffix}`;
+const VERSIONED = `versioned-${suffix}`;
 const nowMs = Date.now();
+
+type SampleQuery = { seed: string; limit: number; version: number | null };
 
 type Seed = {
   evaluatorId: string;
@@ -49,6 +52,7 @@ type Seed = {
   evaluationId?: string;
   updatedLaterMs?: number;
   origin?: string;
+  version?: number;
 };
 
 function row(seed: Seed) {
@@ -72,6 +76,7 @@ function row(seed: Seed) {
     LastProcessedEventId: `event-${generate("test").toString()}`,
     Origin: seed.origin ?? "online",
     ConversationId: null,
+    EvaluatorVersion: seed.version ?? null,
   };
 }
 
@@ -114,6 +119,31 @@ const SEEDS: Seed[] = [
     passed: 0,
     origin: "audit",
   },
+  // Six results of version 2, and rows a sample of it leaves out.
+  ...Array.from({ length: 6 }, (_, index) => ({
+    evaluatorId: VERSIONED,
+    hoursAgo: index + 1,
+    status: "processed" as const,
+    traceId: `sampled-${index + 1}`,
+    passed: 0,
+    version: 2,
+  })),
+  ...(["skipped", "error"] as const).map((status) => ({
+    evaluatorId: VERSIONED,
+    hoursAgo: 1,
+    status,
+    traceId: `not-sampled-${status}`,
+    version: 2,
+  })),
+  {
+    evaluatorId: VERSIONED,
+    hoursAgo: 1,
+    status: "processed",
+    traceId: "not-sampled-older",
+    passed: 1,
+    version: 1,
+  },
+  { evaluatorId: VERSIONED, hoursAgo: 1, status: "processed", traceId: "unversioned", score: 0.5 },
 ];
 
 let clickHouse: ClickHouseClient;
@@ -235,6 +265,38 @@ describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse"
         passed: true,
         details: "The answer was grounded.",
       }),
+    ]);
+  });
+
+  /** @scenario "The sample reads one version's answered results" */
+  it("samples one version's answered results, in an order its seed decides", async () => {
+    const client = queryClient();
+    const repository = ClickHouseOnlineEvaluationResultsRepository.create({
+      resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
+      resolveQueryClient: async () => client,
+    });
+    const sample = ({ seed = "a", limit = 40, version = 2 }: Partial<SampleQuery> = {}) =>
+      repository.findReviewSample({
+        tenantId,
+        monitorId: VERSIONED,
+        startMs: nowMs - 30 * DAY_MS,
+        endMs: nowMs + 60_000,
+        byConversation: false,
+        limit,
+        version,
+        seed,
+      });
+
+    const all = await sample();
+    expect(all.map(({ traceId }) => traceId).toSorted()).toEqual(
+      Array.from({ length: 6 }, (_, index) => `sampled-${index + 1}`),
+    );
+    expect(all[0]).toMatchObject({ passed: false, score: null, label: null });
+    expect(await sample({ limit: 3 })).toEqual(all.slice(0, 3));
+    const orders = await Promise.all(["b", "c", "d"].map((seed) => sample({ seed })));
+    expect(orders.some((order) => order[0]?.traceId !== all[0]?.traceId)).toBe(true);
+    expect(await sample({ version: null })).toEqual([
+      expect.objectContaining({ traceId: "unversioned", score: 0.5 }),
     ]);
   });
 

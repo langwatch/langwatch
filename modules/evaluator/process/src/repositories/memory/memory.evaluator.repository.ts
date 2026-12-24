@@ -18,17 +18,18 @@ import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules
 import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
-import type {
-  AppendEngineMoveInput,
-  EngineMoveWrite,
-  EvaluatorIdsInput,
-  EvaluatorLabelRecord,
-  EvaluatorRepository,
-  EvaluatorVersionLookup,
-  EvaluatorVersionRecord,
-  PersistEvaluatorInput,
-  UpdatePersistedEvaluatorInput,
-  WorkflowPinPage,
+import {
+  EvaluatorReadStaleError,
+  type AppendEngineMoveInput,
+  type EngineMoveWrite,
+  type EvaluatorIdsInput,
+  type EvaluatorLabelRecord,
+  type EvaluatorRepository,
+  type EvaluatorVersionLookup,
+  type EvaluatorVersionRecord,
+  type PersistEvaluatorInput,
+  type UpdatePersistedEvaluatorInput,
+  type WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /**
@@ -171,6 +172,13 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return structuredClone(row);
   }
 
+  #refuseStale(input: UpdatePersistedEvaluatorInput): void {
+    const row = this.#require(input);
+    if (input.onRead && readDiffers({ row, read: input.onRead })) {
+      throw new EvaluatorReadStaleError(row.id);
+    }
+  }
+
   async update(input: UpdatePersistedEvaluatorInput): Promise<Evaluator> {
     const existing = this.#require(input);
     if (
@@ -182,6 +190,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
         workflowId: input.onWorkflowId,
       });
     }
+    this.#refuseStale(input);
     const updated = evaluatorSchema.parse({
       ...existing,
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
@@ -203,6 +212,8 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       evaluator: existing,
       createdById: existing.createdById ?? null,
     });
+    // Another write may have landed while version 1 was recorded.
+    this.#refuseStale(input);
     this.#rows.set(updated.id, updated);
     const version = this.#appendVersion({
       evaluator: updated,
