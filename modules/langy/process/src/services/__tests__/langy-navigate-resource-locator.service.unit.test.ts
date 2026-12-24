@@ -144,14 +144,17 @@ describe("LangyNavigateResourceLocatorService", () => {
 
   describe("when the id names an experiment", () => {
     /** @scenario A workbench experiment opens on its workbench */
-    it("opens one made in the workbench on its workbench", async () => {
+    it.each([
+      ["EVALUATIONS_V3", null, "experiments/workbench/refund-bot"],
+      ["BATCH_EVALUATION_V2", {}, "experiments/refund-bot"],
+    ] as const)("opens a %s one with setup %o on %s", async (type, workbenchState, page) => {
       const experiments = {
         findById: async ({ id }: { id: string }) =>
           createApiFixture<NonNullable<Awaited<ReturnType<ExperimentApi["findById"]>>>>({
             id,
             slug: "refund-bot",
-            type: "EVALUATIONS_V3",
-            workbenchState: null,
+            type,
+            workbenchState,
           }),
       };
 
@@ -163,7 +166,7 @@ describe("LangyNavigateResourceLocatorService", () => {
             resourceId: "experiment_1",
           }),
         ),
-      ).toBe("https://app.langwatch.test/acme/experiments/workbench/refund-bot");
+      ).toBe(`https://app.langwatch.test/acme/${page}`);
     });
 
     it("answers unknown when the project holds no such experiment", async () => {

@@ -201,7 +201,8 @@ Feature: Langy opens the resource it surfaced in the browser
     Scenario: A workbench experiment opens on its workbench
       Given an experiment made in the workbench
       When Langy asks to open it
-      Then the user is taken to its workbench, as the experiments list does
+      Then the user is taken to its workbench
+      But an older experiment the workbench cannot read opens on its results
 
     @unit
     Scenario: A workbench experiment opens whatever id it was stored under

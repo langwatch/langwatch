@@ -164,12 +164,12 @@ export class LangyNavigateResourceLocatorService {
   }: LocateInput): Promise<LangyNavigateResourceLocation> {
     const experiment = await this.#peers.experiments.findById({ projectId, id: resourceId });
     if (!experiment) return UNKNOWN;
-    // Both pages read slug or id; the slug is what the app's own links use. As in the experiments
-    // list, only an experiment with no workbench, such as an SDK one, opens on its results.
-    const hasWorkbench = experiment.type === "EVALUATIONS_V3" || !!experiment.workbenchState;
-    const page = hasWorkbench
-      ? NAVIGATE_RESOURCE_PATHS.workbench
-      : NAVIGATE_RESOURCE_PATHS.experiment;
+    // Both pages read slug or id; the slug is what the app's own links use. The workbench reads
+    // one type only, so an older experiment opens on its results even with a saved setup.
+    const page =
+      experiment.type === "EVALUATIONS_V3"
+        ? NAVIGATE_RESOURCE_PATHS.workbench
+        : NAVIGATE_RESOURCE_PATHS.experiment;
     return this.#underProject(page(experiment.slug || experiment.id));
   }
 
