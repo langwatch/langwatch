@@ -85,7 +85,7 @@ func TestSchemaTool_ClaudeOnVertex(t *testing.T) {
 					tools = append(tools, tool.String())
 				}
 				assert.ElementsMatch(t, tc.tools, tools, route)
-				assert.Equal(t, tc.model == opus, strings.Contains(sent.Get("system").Raw, askedTool(schemaTool).askInstruction()), route)
+				assert.Equal(t, tc.model == opus, strings.Contains(sent.Get("system").Raw, schemaToolSpec{name: schemaTool}.instruction()), route)
 			}
 		})
 	}

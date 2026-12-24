@@ -56,9 +56,29 @@ func TestAskedSchema_RequestOnOrdinaryBedrock(t *testing.T) {
 				}
 				assert.JSONEq(t, verdictSchema, sent.Get("toolConfig.tools.0.toolSpec.inputSchema.json").Raw)
 				assert.Equal(t, "Be brief.", sent.Get("system.0.text").String(), "the caller's own system prompt stays first")
-				assert.Equal(t, askedTool(schemaTool).askInstruction(), sent.Get("system.1.text").String())
+				assert.Equal(t, schemaToolSpec{name: schemaTool}.instruction(), sent.Get("system.1.text").String())
 			}
 		}
+	}
+}
+
+// @scenario "A rule the schema tool cannot hold is told to the model"
+func TestAskedSchema_TellsTheRulesTheToolCannotHold(t *testing.T) {
+	for schema, want := range map[string]struct{ tool, told string }{
+		`{"type":"object","minProperties":1,"properties":{"even":{"type":"boolean"}}}`: {
+			`{"type":"object","properties":{"even":{"type":"boolean"}}}`, `{"minProperties":1}`,
+		},
+		`{"type":"object","enum":[{}]}`: {`{"type":"object","properties":{}}`, `{"enum":[{}]}`},
+		`{"type":["object","null"],"properties":{"b":{},"a":{}}}`: {
+			`{"type":"object","properties":{"b":{},"a":{}}}`, `{"type":["object","null"]}`,
+		},
+		`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{}}`: {`{"type":"object","properties":{}}`, ""},
+	} {
+		req := bedrockChatRequest(bedrockOpus, askedPrompt+`,"response_format":{"type":"json_schema","json_schema":{"name":"verdict","schema":`+schema+`}}`)
+		sent := bifrostBedrockBody(t, req, ordinaryBedrockCred())
+		assert.JSONEq(t, want.tool, sent.Get("toolConfig.tools.0.toolSpec.inputSchema.json").Raw, schema)
+		assert.Equal(t, schemaToolSpec{name: schemaTool, besides: want.told}.instruction(), sent.Get("system.1.text").String())
+		assert.Equal(t, want.told != "", strings.HasSuffix(sent.Get("toolConfig.tools.0.toolSpec.description").String(), "schema: "+want.told), sent.Raw)
 	}
 }
 
@@ -422,7 +442,7 @@ func TestAskedSchema_StreamFailingHalfway(t *testing.T) {
 
 // @scenario "A Claude model that refuses a forced tool is asked for the schema"
 func TestAskedSchema_SystemMessagesAlone(t *testing.T) {
-	instruction := askedTool(schemaTool).askInstruction()
+	instruction := schemaToolSpec{name: schemaTool}.instruction()
 	const last = `{"role":"system","content":"Is 4 even?"}`
 	for _, tc := range []struct {
 		messages string

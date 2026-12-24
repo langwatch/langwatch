@@ -153,9 +153,21 @@ func converseInputFromResponsesRequest(
 		ToolConfig:      mapBedrockToolConfig(chatReq.Params, traits.cache),
 	}
 	if fields := vendored.AdditionalModelRequestFields; fields != nil && fields.Len() > 0 {
-		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(fields.ToMap())
+		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(plainFields(fields))
 	}
 	return input, nil
+}
+
+// plainFields turns bifrost's ordered maps into plain ones at every depth: the
+// AWS SDK writes a nested ordered map as an empty object.
+func plainFields(fields *bfschemas.OrderedMap) map[string]any {
+	plain := fields.ToMap()
+	for key, value := range plain {
+		if nested, ok := value.(*bfschemas.OrderedMap); ok && nested != nil {
+			plain[key] = plainFields(nested)
+		}
+	}
+	return plain
 }
 
 // convertBedrockInferenceConfig maps the vendored conversion's inference
