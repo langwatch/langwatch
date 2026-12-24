@@ -68,6 +68,7 @@ On a translated request:
 - An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`. Other models on Bedrock are refused, unless the request has a `json_schema` and the credential has no private endpoint.
 - On Bedrock, an image or file in a tool result goes to the models that take one. The others read in the tool result that it is missing.
 - On Bedrock without a private endpoint, a request with tools and a `json_schema` is answered in the schema unless `tool_choice` is `required` or names a tool.
+- Claude Opus 5.5, Sonnet 5.5 and later cannot be forced to call a tool. On Bedrock without a private endpoint and on Vertex AI, they are asked for the `json_schema` and usually follow it, so check that the answer parses.
 - An answer cut off by `max_output_tokens` has the status `incomplete` with the reason `max_output_tokens`. One stopped by the provider's filter has the reason `content_filter`. If the provider's stream breaks off, the stream ends with an error event.
 - To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
 
@@ -76,6 +77,7 @@ These are refused with `unsupported_parameter`, because the provider keeps no st
 - `previous_response_id`, `conversation`, `background: true`, a stored `prompt`, and `item_reference` and `compaction` inputs.
 - `max_tool_calls` and hosted tools such as `web_search`.
 - A hosted or `allowed_tools` `tool_choice`, and a named `tool_choice` that matches no tool.
+- A `required` or named `tool_choice` on Claude Opus 5.5, Sonnet 5.5 and later. Send `auto`.
 - `reasoning.effort` on an OpenAI model on Bedrock.
 - `top_logprobs`, and `message.output_text.logprobs` in `include`.
 - `text.format` of type `json_object` on Anthropic and Bedrock. Use `json_schema`.

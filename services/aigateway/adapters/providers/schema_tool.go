@@ -1,9 +1,9 @@
 package providers
 
 import (
-	"regexp"
-
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+
+	"github.com/langwatch/langwatch/pkg/claudemodel"
 )
 
 // Bifrost asks ordinary Bedrock, and Claude on Vertex, for a JSON schema with a
@@ -46,7 +46,7 @@ func (c schemaToolCase) rule() schemaToolRule {
 		return schemaToolAlone
 	case "", "auto":
 		// Bedrock always forces the schema tool.
-		if c.provider == bfschemas.Vertex && c.canBeForced() {
+		if c.provider == bfschemas.Vertex && !c.onlyAsked() {
 			return schemaToolOrCall
 		}
 		return schemaToolStays
@@ -59,31 +59,23 @@ func (c schemaToolCase) rule() schemaToolRule {
 	}
 }
 
-// unforcedClaude are the models that refuse any forced tool, such as Opus 5.5.
-// A model it names wrongly is only asked, not forced, to use the schema tool.
-var unforcedClaude = regexp.MustCompile(`(opus|sonnet|fable|mythos)-([5-9]|[1-9]\d)(\D|$)`)
-
-// canBeForced reports whether Claude takes a forced tool. While it thinks it
-// refuses one.
-func (c schemaToolCase) canBeForced() bool {
-	return !c.thinking && !unforcedClaude.MatchString(c.model)
-}
-
-// onlyAsked reports a schema tool that stands alone but may not be forced. On
-// Bedrock bifrost decides that itself.
+// onlyAsked reports a model that may not be forced to call the schema tool: one
+// that refuses any forced tool, such as Opus 5.5, or Claude while it thinks. For
+// thinking on Bedrock bifrost already sends the tool unforced.
 func (c schemaToolCase) onlyAsked() bool {
-	return c.provider == bfschemas.Vertex && !c.canBeForced()
+	return claudemodel.RefusesForcedTools(c.model) || (c.thinking && c.provider == bfschemas.Vertex)
 }
 
 // settleChatSchema applies the rule to a chat request for the model the
-// provider runs, which a deployment name may stand for.
-func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) {
+// provider runs, which a deployment name may stand for. It returns the schema
+// tool the model was asked to call, to be read back out of the answer.
+func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) (askedTool, error) {
 	p := req.Params
 	if p == nil {
-		return
+		return "", nil
 	}
 	if _, _, ok := jsonSchemaFromResponseFormat(p.ResponseFormat); !ok {
-		return
+		return "", nil
 	}
 	c := schemaToolCase{provider: req.Provider, model: model, choice: chatChoiceMode(p.ToolChoice), hasTools: len(p.Tools) > 0}
 	if p.Reasoning != nil {
@@ -92,22 +84,24 @@ func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) {
 	switch c.releaseNone(p.ExtraParams).rule() {
 	case schemaToolAlone:
 		p.ToolChoice, p.Tools = nil, nil
-		if c.onlyAsked() {
-			p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeAuto))}
-		}
 	case schemaToolOrCall:
 		p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeRequired))}
 	case callerToolOnly:
 		p.ResponseFormat = nil
+		return "", nil
 	default:
 	}
+	if !c.usesSchemaTool() || !c.onlyAsked() {
+		return "", nil
+	}
+	return askForChatSchema(req)
 }
 
 // settleResponsesSchema applies the rule to a Responses request.
-func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string) {
+func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string) (askedTool, error) {
 	p := req.Params
 	if !asksForSchema(p) {
-		return
+		return "", nil
 	}
 	c := schemaToolCase{provider: req.Provider, model: model, choice: responsesChoiceMode(p.ToolChoice), hasTools: len(p.Tools) > 0}
 	if p.Reasoning != nil {
@@ -116,15 +110,17 @@ func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string)
 	switch c.releaseNone(p.ExtraParams).rule() {
 	case schemaToolAlone:
 		p.ToolChoice, p.Tools = nil, nil
-		if c.onlyAsked() {
-			p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeAuto))}
-		}
 	case schemaToolOrCall:
 		p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeRequired))}
 	case callerToolOnly:
 		p.Text = nil
+		return "", nil
 	default:
 	}
+	if !c.usesSchemaTool() || !c.onlyAsked() {
+		return "", nil
+	}
+	return askForResponsesSchema(req)
 }
 
 func asksForSchema(p *bfschemas.ResponsesParameters) bool {

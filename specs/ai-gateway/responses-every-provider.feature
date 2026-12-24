@@ -9,7 +9,7 @@ Feature: The Responses API answers for every chat provider
 
   Bindings: responses_every_provider_test.go, responses_stream_events_test.go,
   responses_chat_stream_test.go, responses_answer_shapes_test.go,
-  responses_bedrock_test.go and schema_tool_test.go in
+  responses_bedrock_test.go, schema_tool_test.go and schema_tool_asked_test.go in
   services/aigateway/adapters/providers
 
   @unit
@@ -130,6 +130,21 @@ Feature: The Responses API answers for every chat provider
     And with a required or named tool the model must call a tool of the caller
     And on Vertex a choice of auto lets the model call a tool or answer in the schema
     And a Claude model that refuses a forced tool keeps the choice of auto
+
+  @unit
+  Scenario: A Claude model that refuses a forced tool is asked for the schema
+    Given Opus 5.5 or Sonnet 5.5, on Bedrock without a private endpoint or on Vertex
+    When a chat or Responses request asks for a JSON schema with a tool choice of auto, none or unset
+    Then the model gets the schema as a tool it may call, and an instruction to answer with it
+    And the arguments of that call are the answer, whole and streamed, in place of any words beside it
+    And a call to a tool of the caller stays a tool call
+    And when the model calls no tool at all, its words are the answer
+
+  @unit
+  Scenario: A required tool is refused on a model that cannot be forced
+    Given Opus 5.5 or Sonnet 5.5 on Anthropic, Bedrock or Vertex
+    When a chat or Responses request has a required or named tool choice
+    Then the request is refused, and the error says to send "auto"
 
   @unit
   Scenario: Closing a converted stream stops the provider's stream

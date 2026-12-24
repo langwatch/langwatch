@@ -23,7 +23,9 @@ type translatedResponsesIterator struct {
 	chat chatAnswerStream
 	// wantsUsage marks ordinary Bedrock, see endsWithoutStop.
 	wantsUsage bool
-	queue      []*bfschemas.BifrostResponsesStreamResponse
+	// asked reads the answer out of a schema tool the gateway sent itself.
+	asked *askedResponsesStream
+	queue []*bfschemas.BifrostResponsesStreamResponse
 }
 
 func newTranslatedResponsesIterator(ch chan *bfschemas.BifrostStreamChunk, model string) *translatedResponsesIterator {
@@ -52,7 +54,7 @@ func (it *translatedResponsesIterator) Next(ctx context.Context) bool {
 			it.err, it.done = errStreamEndedEarly, true
 			return false
 		case chunk.BifrostResponsesStreamResponse != nil:
-			it.queue = it.events.complete(chunk.BifrostResponsesStreamResponse)
+			it.queue = it.completeAll(it.asked.take(chunk.BifrostResponsesStreamResponse))
 		default:
 			return it.take(chunk)
 		}
