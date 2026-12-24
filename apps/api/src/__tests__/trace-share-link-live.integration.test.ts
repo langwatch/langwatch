@@ -368,7 +368,10 @@ describe.skipIf(!liveStoresConfigured)("given traces shared through the API", ()
       const answer = await share(shareOnly, shop.id, traces.shop);
 
       expect(answer.status, answer.body).toBe(403);
-      expect(answer.body).toContain("traces:view");
+      expect(JSON.parse(answer.body)).toMatchObject({
+        code: "api_key_permission_denied",
+        meta: { permission: "traces:view" },
+      });
       expect(answer.body).not.toContain("denialReason");
       expect(await linksOf(shop.id, traces.shop)).toEqual(before);
     });

@@ -425,7 +425,7 @@ Feature: Share a trace behind a secret, scoped, expiring link
 
   Rule: The kill switch works at both the organization and project level
 
-    @unit
+    @integration
     Scenario: No link is written while trace sharing is off
       Given a project, or its organization, with trace sharing off
       When a trace is shared by somebody who may

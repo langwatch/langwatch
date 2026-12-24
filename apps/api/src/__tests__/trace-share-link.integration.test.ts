@@ -67,7 +67,10 @@ describe("given a trace in a shared project", () => {
     const { status, body } = await route.share("key-share-only");
 
     expect(status).toBe(403);
-    expect(JSON.stringify(body)).toContain("traces:view");
+    expect(body).toMatchObject({
+      code: "api_key_permission_denied",
+      meta: { permission: "traces:view" },
+    });
     expect(await route.links()).toEqual([]);
     expect(route.pins).toEqual([]);
   });
@@ -77,7 +80,10 @@ describe("given a trace in a shared project", () => {
     const { status, body } = await route.share("key-staff", at);
 
     expect(status).toBe(403);
-    expect(JSON.stringify(body)).toContain("traces:share");
+    expect(body).toMatchObject({
+      code: "api_key_permission_denied",
+      meta: { permission: "traces:share" },
+    });
     expect(await route.links(at)).toEqual([]);
     expect(route.pins).toEqual([]);
   });
