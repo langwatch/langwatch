@@ -32,6 +32,7 @@ const { state, calls } = vi.hoisted(() => ({
     latestError: null as unknown,
     /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
     planFree: null as boolean | null,
+    planFailed: false,
   },
   calls: {
     latestRefetch: vi.fn(),
@@ -115,6 +116,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             useQuery: (_input, options) => ({
               data:
                 options.enabled && state.planFree !== null ? { free: state.planFree } : undefined,
+              isError: options.enabled && state.planFailed,
             }),
           },
         },
@@ -271,6 +273,7 @@ beforeEach(() => {
   state.experiments = [];
   state.experimentsPending = false;
   state.planFree = null;
+  state.planFailed = false;
   state.experimentsError = null;
   state.toggleError = null;
   state.latest = { results: [] };
@@ -878,6 +881,35 @@ describe("given an online evaluation that paused itself", () => {
 
     expect(fake.navigations).toEqual(["/settings/subscription"]);
   });
+
+  /** @scenario "A pause reads the generic words while the organization's plan is unread" */
+  it.each([
+    ["is still loading", false],
+    ["could not be read", true],
+  ])(
+    "shows a free-words pause as paused, with no limit and no upgrade, while the plan %s",
+    (_name, failed) => {
+      state.planFailed = failed;
+      state.monitor = monitor({
+        enabled: false,
+        autoPausedAt: new Date(DAY_ONE),
+        autoPausedReason:
+          "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+      });
+      renderWithMonitorHost(
+        <OnlineEvaluationDetailsScreen />,
+        host({
+          scope: { organizationId: "org-1" },
+          grants: new Set(["evaluations:view", "evaluations:manage", "organization:view"]),
+        }),
+      );
+
+      const notice = screen.getByTestId("monitor-auto-paused-notice");
+      expect(notice).toHaveTextContent("This online evaluation paused itself");
+      expect(notice).not.toHaveTextContent("Instant Evals limit");
+      expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+    },
+  );
 
   /** @scenario "A pause stored with the free words reads right for an organization that now pays" */
   it("gives a paying organization's older pause the limit words and no Upgrade plan", () => {

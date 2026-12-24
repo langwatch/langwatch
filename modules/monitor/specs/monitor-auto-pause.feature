@@ -128,6 +128,14 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And it says to pick another model or contact LangWatch, with no "Upgrade plan" button
 
   @unit
+  Scenario: A pause reads the generic words while the organization's plan is unread
+    Given a monitor that paused itself with the free evals words in its reason
+    And its organization's plan is still loading, or could not be read
+    When its results page renders
+    Then the notice reads "This online evaluation paused itself", with no limit words and no "Upgrade plan" button
+    And the plan is read again, so the right words follow once it answers
+
+  @unit
   Scenario: A pause stored with the free words reads right for an organization that now pays
     Given a monitor that paused itself before this change, with the free evals words in its reason
     And its organization is on a paid plan

@@ -89,7 +89,7 @@ const defaultProps = {
   rows,
   canManage: true,
   canViewAnalytics: true,
-  plan: "unknown" as const,
+  plan: "unread" as const,
   onEdit: vi.fn(),
   onReplicate: vi.fn(),
   onToggle: vi.fn(),

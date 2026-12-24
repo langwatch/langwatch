@@ -10,8 +10,8 @@ const PLAN_AND_BILLING_HREF = "/settings/subscription";
 
 const TOP_ERROR_LABEL = "Most common error:";
 
-/** The organization's plan as the page read it; "unknown" while unread or not readable. */
-export type AutoPausedPlan = "free" | "paid" | "unknown";
+/** The organization's plan as the page read it; "unread" while loading, failed or not allowed. */
+export type AutoPausedPlan = "free" | "paid" | "unread";
 
 export type AutoPausedWords = Readonly<{
   badge: string;
@@ -45,11 +45,10 @@ export function autoPausedWordsOf({
   const topError = reason.split(TOP_ERROR_LABEL)[1] ?? reason;
   const cause = storedCause ?? evaluatorFailureOf(topError).cause;
   if (cause === "evaluator_instant_evals_limit_reached") return { ...LIMIT_REACHED_WORDS, reason };
-  // An unread plan counts as paying, as on the server: a payer is never offered an upgrade.
-  if (cause === "evaluator_free_evals_used_up" && plan !== "free") {
+  if (cause === "evaluator_free_evals_used_up" && plan === "paid") {
     return { ...LIMIT_REACHED_WORDS, reason: limitReachedReasonOf(reason) };
   }
-  if (cause === "evaluator_free_evals_used_up") {
+  if (cause === "evaluator_free_evals_used_up" && plan === "free") {
     return {
       badge: "Paused: free evals used up",
       title: "Paused: your free Instant Evals budget is used up",
@@ -69,7 +68,7 @@ function limitReachedReasonOf(reason: string): string {
 
 /** A run's stored error as shown: a run stored with the free words reads right for a payer. */
 export function limitWordsOf({ text, plan }: { text: string; plan: AutoPausedPlan }): string {
-  if (plan === "free" || evaluatorFailureOf(text).cause !== "evaluator_free_evals_used_up") {
+  if (plan !== "paid" || evaluatorFailureOf(text).cause !== "evaluator_free_evals_used_up") {
     return text;
   }
   return evaluatorFailureHintOf("evaluator_instant_evals_limit_reached");
