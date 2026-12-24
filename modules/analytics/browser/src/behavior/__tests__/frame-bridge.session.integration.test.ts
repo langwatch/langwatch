@@ -230,6 +230,26 @@ describe("the frame bridge session", () => {
     ]);
   });
 
+  /** @scenario "A reader who cannot edit is told to ask someone who can" */
+  it("marks a refusal no time range helps, and leaves any other unmarked", async () => {
+    const refused = { code: "query_timeout", title: "Slow", message: "No" };
+    const answers = [
+      () => Promise.reject({ ...refused, ignoresTimeRange: true }),
+      () => Promise.reject({ ...refused, ignoresTimeRange: "yes" }),
+      () => Promise.reject(refused),
+    ];
+    const { fromParent, load, send } = attach(() => answers.shift()!());
+    load();
+    await send({ type: "lw:query", requestId: 1, queryName: "q1" });
+    await send({ type: "lw:query", requestId: 2, queryName: "q2" });
+    await send({ type: "lw:query", requestId: 3, queryName: "q3" });
+    expect(fromParent).toEqual([
+      { type: "lw:query-error", requestId: 1, error: { ...refused, ignoresTimeRange: true } },
+      { type: "lw:query-error", requestId: 2, error: refused },
+      { type: "lw:query-error", requestId: 3, error: refused },
+    ]);
+  });
+
   /** @scenario "A dashboard does not send every widget query at once" */
   it("starts a query only when the page's lane gives it a slot", async () => {
     const lane = createWidgetQueryLane({ limit: 1 });

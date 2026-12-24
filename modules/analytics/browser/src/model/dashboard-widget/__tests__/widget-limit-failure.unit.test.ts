@@ -12,6 +12,7 @@ import {
   type WidgetLimitAudience,
   editorLimitError,
   isWidgetLimitFailure,
+  readsIgnoreTimeRange,
   widgetLimitWords,
   widgetServerHint,
 } from "../widget-limit-failure.ts";
@@ -203,6 +204,35 @@ describe("widgetLimitWords", () => {
     });
   });
 
+  describe("when no time range makes the refused reads shorter", () => {
+    const REASONS = [
+      ["query_timeout", "This widget took longer than LangWatch allows."],
+      ["query_memory_exceeded", "This widget needed more memory than LangWatch allows."],
+      ["query_scan_limit_exceeded", "This widget had to read more data than LangWatch allows."],
+    ] as const;
+
+    /** @scenario "A reader who cannot edit is told to ask someone who can" */
+    it.each(REASONS)("gives a reader no time range step on %s", (code, reason) => {
+      const message = `Nothing is broken. ${reason}`;
+      const refused = { code, ignoresTimeRange: true };
+
+      expect(widgetLimitWords({ ...refused, audience: CANNOT_EDIT })).toMatchObject({
+        message,
+        note: ASK,
+      });
+      expect(widgetLimitWords({ ...refused, audience: BUILT_IN })).toEqual({ message });
+    });
+
+    /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+    it("leaves an editor's words as they are", () => {
+      const refused = { code: "query_timeout", audience: CAN_EDIT, hint: "Read fewer columns." };
+
+      expect(widgetLimitWords({ ...refused, ignoresTimeRange: true })).toEqual(
+        widgetLimitWords(refused),
+      );
+    });
+  });
+
   describe("when the failure is not a limit", () => {
     const AUDIENCES = [BUILT_IN, CAN_EDIT, CANNOT_EDIT, undefined];
 
@@ -210,6 +240,24 @@ describe("widgetLimitWords", () => {
     it.each(AUDIENCES)("keeps the registry's words for %o", (audience) => {
       expect(words("lwql_unknown_identifier", audience)).toBeNull();
     });
+  });
+});
+
+describe("readsIgnoreTimeRange", () => {
+  const NO_EFFECT = { view: "prompt_versions", window: "no-effect", wideColumns: ["ConfigData"] };
+  const BOUNDED = { view: "traces", window: "reaches-scan", wideColumns: [] };
+
+  /** @scenario "A reader who cannot edit is told to ask someone who can" */
+  it.each([
+    ["its only read gains nothing", { reads: [NO_EFFECT] }, true],
+    ["every read gains nothing", { reads: [NO_EFFECT, NO_EFFECT] }, true],
+    ["one read of two gains from it", { reads: [NO_EFFECT, BOUNDED] }, false],
+    ["its read gains from it", { reads: [BOUNDED] }, false],
+    ["it lists no read", { reads: [] }, false],
+    ["it carries no reads", {}, false],
+    ["its reads are malformed", { reads: [null] }, false],
+  ])("says whether a time range is no help when %s", (_case, meta, expected) => {
+    expect(readsIgnoreTimeRange({ meta })).toBe(expected);
   });
 });
 

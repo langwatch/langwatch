@@ -6,6 +6,7 @@
 
 import { timeRangeRequiredViolationsOf } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
+import { z } from "zod";
 
 /** Who reads the card, which decides whether the limit is theirs to fix. */
 export type WidgetLimitAudience =
@@ -60,8 +61,8 @@ const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
-const limitMessage = ({ code, step }: { code: string; step: string }) =>
-  `${NOTHING_BROKEN} ${REASON[code] as string} ${step}`;
+const limitMessage = ({ code, step }: { code: string; step: string | undefined }) =>
+  [NOTHING_BROKEN, REASON[code], step].filter(Boolean).join(" ");
 
 /** Whether the card's reader can change the query, so the server's hint is theirs to act on. */
 function canEditQuery(audience: WidgetLimitAudience | undefined): boolean {
@@ -82,6 +83,20 @@ export function widgetServerHint({
 }): string | undefined {
   if (typeof meta.hint === "string") return meta.hint;
   return timeRangeRequiredViolationsOf(meta).find(({ hint }) => hint !== undefined)?.hint;
+}
+
+/** A limit refusal's `meta` when a time range makes none of its reads shorter. */
+const unnarrowableReadsSchema = z.object({
+  reads: z.array(z.object({ window: z.literal("no-effect") })).min(1),
+});
+
+/** Whether a time range makes no read of a refusal shorter; false when it lists no reads. */
+export function readsIgnoreTimeRange({
+  meta,
+}: {
+  meta: Readonly<Record<string, unknown>>;
+}): boolean {
+  return unnarrowableReadsSchema.validate(meta);
 }
 
 /** A card that failed on anything but a limit: the hint to an editor, else the message. */
@@ -108,21 +123,26 @@ export function widgetLimitWords({
   code,
   audience,
   hint,
+  ignoresTimeRange,
 }: {
   code: string;
   audience: WidgetLimitAudience | undefined;
   /** The server's hint for this refusal; an editor reads it in place of the generic step. */
   hint?: string | undefined;
+  /** True when no time range helps, so a reader is not told to pick a shorter one. */
+  ignoresTimeRange?: boolean | undefined;
 }): WidgetLimitWords | null {
   if (!isWidgetLimitFailure(code)) return null;
-  if (!audience || audience.kind === "built_in") {
-    return { message: limitMessage({ code, step: READER_STEP[code] as string }) };
-  }
+  const readerMessage = limitMessage({
+    code,
+    step: ignoresTimeRange ? undefined : READER_STEP[code],
+  });
+  if (!audience || audience.kind === "built_in") return { message: readerMessage };
   const shortMessage = SHORT_MESSAGE[code] as string;
   return canEditQuery(audience)
     ? { message: limitMessage({ code, step: hint ?? (EDITOR_STEP[code] as string) }), shortMessage }
     : {
-        message: limitMessage({ code, step: READER_STEP[code] as string }),
+        message: readerMessage,
         note: "Ask someone who can edit this dashboard to change the query.",
         shortMessage,
         shortNote: "Ask someone to edit it.",

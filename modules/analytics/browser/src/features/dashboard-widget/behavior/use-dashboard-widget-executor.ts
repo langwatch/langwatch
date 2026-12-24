@@ -29,7 +29,10 @@ import { createContext, useCallback, useContext, useMemo, useState } from "react
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import type { ChartFrameExecuteQuery } from "../../../behavior/frame-bridge.ts";
 import { createLangWatchQLExecute } from "../../../behavior/lwql-execute.ts";
-import { widgetServerHint } from "../../../model/dashboard-widget/widget-limit-failure.ts";
+import {
+  readsIgnoreTimeRange,
+  widgetServerHint,
+} from "../../../model/dashboard-widget/widget-limit-failure.ts";
 import type { LangWatchQLParameterValue } from "../../../model/lwql-request-state.ts";
 import {
   type DataFromReads,
@@ -115,6 +118,7 @@ function toChartQueryError(error: unknown): ChartQueryError {
     ...(handled?.retryable === true ? { retryable: true } : {}),
     ...(missingGates.length > 0 ? { missingGates } : {}),
     ...(hint === undefined ? {} : { hint }),
+    ...(handled && readsIgnoreTimeRange(handled) ? { ignoresTimeRange: true } : {}),
   };
 }
 

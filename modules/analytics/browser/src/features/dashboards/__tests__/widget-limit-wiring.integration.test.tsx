@@ -157,6 +157,53 @@ describe("given a limit failure on a stored board's widget while the board is be
   });
 });
 
+describe("given a stored board's widget the reader cannot edit runs out of time", () => {
+  const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
+  const NO_EFFECT = { view: "prompt_versions", window: "no-effect", wideColumns: ["ConfigData"] };
+  const BOUNDED = { view: "traces", window: "reaches-scan", wideColumns: [] };
+
+  /** @scenario "A reader who cannot edit is told to ask someone who can" */
+  it.each([
+    ["no read a time range helps", [NO_EFFECT], OVER_TIME],
+    ["a read a time range helps", [BOUNDED], `${OVER_TIME} Pick a shorter time range.`],
+    ["one of each", [NO_EFFECT, BOUNDED], `${OVER_TIME} Pick a shorter time range.`],
+  ])("gives the step that fits when the refusal lists %s", async (_case, reads, words) => {
+    renderDashboards({
+      element: (
+        <BoardWidgetCard
+          widget={{
+            id: "w-1",
+            name: "Volume",
+            definition: DEFINITION,
+            placement: { graphId: "w-1", gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 4 },
+          }}
+          projectId="proj-1"
+          projectSlug="checkout"
+          dashboardId="board-1"
+          boardName="Weekly review"
+          period={PERIOD}
+          periodKey="30d:auto"
+          isWriting={false}
+        />
+      ),
+      host: new StubAnalyticsHost({
+        permissions: [...ANALYTICS_MEMBER_PERMISSIONS],
+        project: { id: "proj-1", slug: "checkout", name: "Checkout Agent", hasFirstMessage: true },
+      }),
+      answer: (call) =>
+        call.path === "analytics.lwql.query"
+          ? Promise.reject(new UiProcedureRefusal("query_timeout", 504, { reads }))
+          : overMemory(call),
+    });
+    await framesRun({ queryNames: ["main"] });
+
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(
+      screen.getByText("Ask someone who can edit this dashboard to change the query."),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("given several widgets of a From LangWatch board end on a limit failure", () => {
   /** @scenario "Two widgets that failed on a limit are told once above the board" */
   it("shows the limit warning above the board", async () => {

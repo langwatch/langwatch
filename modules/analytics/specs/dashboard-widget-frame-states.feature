@@ -103,6 +103,7 @@ Feature: A dashboard widget frame shows what its queries report
       When its query fails with "query_memory_exceeded"
       Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help."
       And it says "Ask someone who can edit this dashboard to change the query."
+      And it leaves out the time range step when a time range makes none of the refused reads shorter
       And it offers no edit action
 
     @integration
