@@ -113,9 +113,7 @@ export class ExperimentWorkbenchService {
     return { ...state, state: normalizeWorkbenchState(state.state) };
   }
 
-  /**
-   * Saves the board. Its results never replace a stored cell with an incomplete copy of it.
-   */
+  /** Saves the board. An incomplete copy of a stored result never replaces that result. */
   async saveWorkbenchState(input: SaveWorkbenchStateInput): Promise<WorkbenchSaveResult> {
     const command = saveWorkbenchStateInputSchema.parse(input);
     const state = parseWorkbenchState(command.state);

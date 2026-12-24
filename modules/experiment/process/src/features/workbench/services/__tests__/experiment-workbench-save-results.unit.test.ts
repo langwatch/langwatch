@@ -13,7 +13,7 @@ import {
 
 const STALE = {
   code: "experiment_stale_workbench_state",
-  message: expect.stringContaining("Reload the page"),
+  message: expect.stringMatching(/Reload the page.*read the board again/),
 };
 
 describe("given a stored board with results", () => {
@@ -36,7 +36,7 @@ describe("given a stored board with results", () => {
     expect(await stored()).not.toHaveProperty("results");
   });
 
-  /** @scenario "A placeholder that cannot be placed refuses the save" */
+  /** @scenario "A placeholder that could be one of several rows refuses the save" */
   it.each([{ expectedVersion: 2 }, { expectedVersion: undefined }])(
     "changes nothing and says to reload with expected version $expectedVersion",
     async ({ expectedVersion }) => {
@@ -88,6 +88,35 @@ describe("given a stored board with results", () => {
       meta: { currentVersion: 2 },
     });
     expect(await stored()).toEqual(newer);
+  });
+});
+
+describe("given a cell run again that answers with a placeholder", () => {
+  /** @scenario "A run that answers with a placeholder ends with its own result" */
+  it("keeps the earlier output until the run writes the placeholder it answered", async () => {
+    const { service, save, stored } = await storedBoard();
+    const answered = {
+      ...outputs(PLACEHOLDER),
+      runId: "run-2",
+      targetMetadata: { agent: [{ cost: 0.02, duration: 5, traceId: "trace-2" }] },
+    };
+
+    await save({ ...boardOf(answered), name: "Renamed" }, 1);
+
+    expect((await stored())?.name).toBe("Renamed");
+    expect(agentOf(await stored())).toEqual(["First"]);
+
+    await service.recordWorkbenchRunResults({
+      ...board,
+      results: answered,
+      expectedVersion: 2,
+      actor,
+      commitMessage: "Results from run run-2",
+    });
+    expect((await stored())?.results).toMatchObject(answered);
+
+    await save(boardOf(answered), 3);
+    expect((await stored())?.results).toMatchObject(answered);
   });
 });
 

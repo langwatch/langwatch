@@ -1,21 +1,15 @@
 /**
- * A board's results row by row. One column's output, metadata, error and verdicts are read
- * together, since an incomplete copy of a row takes all of them from the same stored row.
+ * A board's results row by row: one column's output, metadata, error and verdicts together.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
-import { createHash } from "node:crypto";
-
 import type { PersistedResults, TargetRowMetadata } from "@langwatch/experiment-contract";
 
 import {
-  errorWithoutText,
   holdsPlaceholder,
-  metadataWithoutCost,
-  metadataWithoutText,
-  outputWithoutText,
-  valueKey,
-  verdictWithoutCost,
-  verdictWithoutText,
+  isCellCopy,
+  isCostLeftOut,
+  isMetadataCopy,
+  isPresent,
 } from "./experiment-incomplete-cells.rules.ts";
 
 /** What one column holds for one row, its verdicts by evaluator. */
@@ -26,33 +20,24 @@ export type ResultRow = Readonly<{
   verdicts: Readonly<Record<string, unknown>>;
 }>;
 
-/** One column of a save beside the stored one. Its outputs may be verdicts themselves. */
-export type ComparedColumn = Readonly<{
-  id: string;
-  sent: readonly ResultRow[];
-  stored: readonly ResultRow[];
-  mayHoldVerdicts: boolean;
-}>;
+/** A row as it was sent, beside a stored one. Its output may be a verdict itself. */
+export type ComparedRow = Readonly<{ sent: ResultRow; stored: ResultRow; isVerdict: boolean }>;
 
-export const EMPTY_ROW: ResultRow = {
-  output: null,
-  metadata: null,
-  error: null,
-  verdicts: {},
-};
-
-export const isPresent = (value: unknown): boolean => value !== null && value !== undefined;
+export const EMPTY_ROW: ResultRow = { output: null, metadata: null, error: null, verdicts: {} };
 
 export const isEmptyRow = ({ output, metadata, error, verdicts }: ResultRow): boolean =>
-  ![output, metadata, error, ...Object.values(verdicts)].some(isPresent);
+  !isPresent(output) &&
+  !isPresent(metadata) &&
+  !isPresent(error) &&
+  !Object.values(verdicts).some(isPresent);
 
-/** The same for any two rows that say the same. A digest, since outputs can be long. */
-export const rowKey = (row: ResultRow): string =>
-  createHash("sha256").update(valueKey(row)).digest("base64");
-
-/** Every column that holds results, by its id. */
-export function rowsByColumn(results: PersistedResults): Map<string, ResultRow[]> {
-  const { targetOutputs, targetMetadata, errors, evaluatorResults } = results;
+/** Every column that holds results, by its id. A stored board may lack whole groups. */
+export function rowsByColumn({
+  targetOutputs = {},
+  targetMetadata = {},
+  errors = {},
+  evaluatorResults = {},
+}: Partial<PersistedResults>): Map<string, ResultRow[]> {
   const ids = new Set(
     [targetOutputs, targetMetadata, errors, evaluatorResults].flatMap((held) => Object.keys(held)),
   );
@@ -74,95 +59,116 @@ export function rowsByColumn(results: PersistedResults): Map<string, ResultRow[]
   );
 }
 
-/** The results with other rows in them, every list as long as it was. */
+/** Every list sent, and each one that a whole row's cells need. */
+function withLists<Cell>({
+  lists,
+  names,
+  cellsOf,
+}: {
+  lists: Readonly<Record<string, readonly unknown[]>>;
+  names: Iterable<string>;
+  cellsOf: (list: { name: string; length: number }) => Cell[];
+}): Record<string, Cell[]> {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(lists), ...names])]
+      .map((name) => [name, cellsOf({ name, length: lists[name]?.length ?? 0 })] as const)
+      .filter(([name, cells]) => Object.hasOwn(lists, name) || cells.length > 0),
+  );
+}
+
+/**
+ * The results with other rows in them, every list as long as it was. Only a row named in
+ * `wholeRows` adds cells that the results had no place for.
+ */
 export function resultsWithRows({
   results,
   rows,
+  wholeRows = new Map(),
 }: {
   results: PersistedResults;
   rows: ReadonlyMap<string, readonly ResultRow[]>;
+  wholeRows?: ReadonlyMap<string, ReadonlySet<number>>;
 }): PersistedResults {
   const rowAt = (id: string, index: number): ResultRow => rows.get(id)?.[index] ?? EMPTY_ROW;
-  const eachRow = <Kept>(
-    lists: Record<string, readonly unknown[]>,
-    pick: (row: ResultRow) => Kept,
-  ): Record<string, Kept[]> =>
-    Object.fromEntries(
-      Object.entries(lists).map(([id, list]) => [
-        id,
-        list.map((_value, index) => pick(rowAt(id, index))),
-      ]),
+  const cellsOf = <Cell>({
+    id,
+    length,
+    pick,
+  }: {
+    id: string;
+    length: number;
+    pick: (row: ResultRow) => Cell;
+  }): (Cell | null)[] => {
+    const whole = wholeRows.get(id) ?? new Set<number>();
+    const ends = [...whole].map((index) => (isPresent(pick(rowAt(id, index))) ? index + 1 : 0));
+    return Array.from({ length: Math.max(length, ...ends) }, (_none, index) =>
+      index < length || whole.has(index) ? (pick(rowAt(id, index)) ?? null) : null,
     );
+  };
+  const eachColumn = <Cell>(
+    lists: Readonly<Record<string, readonly unknown[]>>,
+    pick: (row: ResultRow) => Cell,
+  ): Record<string, (Cell | null)[]> =>
+    withLists({
+      lists,
+      names: wholeRows.keys(),
+      cellsOf: ({ name, length }) => cellsOf({ id: name, length, pick }),
+    });
+  const verdictsOf = (id: string): Record<string, unknown[]> =>
+    withLists({
+      lists: results.evaluatorResults[id] ?? {},
+      names: [...(wholeRows.get(id) ?? [])].flatMap((index) =>
+        Object.keys(rowAt(id, index).verdicts),
+      ),
+      cellsOf: ({ name, length }) =>
+        cellsOf({ id, length, pick: ({ verdicts }) => verdicts[name] }),
+    });
 
   return {
     ...results,
-    targetOutputs: eachRow(results.targetOutputs, ({ output }) => output),
-    targetMetadata: eachRow(results.targetMetadata, ({ metadata }) => metadata),
-    errors: eachRow(results.errors, ({ error }) => error),
+    targetOutputs: eachColumn(results.targetOutputs, ({ output }) => output),
+    targetMetadata: eachColumn(results.targetMetadata, ({ metadata }) => metadata),
+    errors: eachColumn(results.errors, ({ error }) => error),
     evaluatorResults: Object.fromEntries(
-      Object.entries(results.evaluatorResults).map(([id, byEvaluator]) => [
-        id,
-        Object.fromEntries(
-          Object.entries(byEvaluator).map(([name, list]) => [
-            name,
-            list.map((_verdict, index) => rowAt(id, index).verdicts[name]),
-          ]),
+      [...new Set([...Object.keys(results.evaluatorResults), ...wholeRows.keys()])]
+        .map((id) => [id, verdictsOf(id)] as const)
+        .filter(
+          ([id, verdicts]) =>
+            Object.hasOwn(results.evaluatorResults, id) || Object.keys(verdicts).length > 0,
         ),
-      ]),
     ),
   };
 }
 
-const eachVerdict = (
-  verdicts: ResultRow["verdicts"],
-  copy: (verdict: unknown) => unknown,
-): ResultRow["verdicts"] =>
-  Object.fromEntries(Object.entries(verdicts).map(([name, verdict]) => [name, copy(verdict)]));
+/** A cell that failed with a code only still shows an error. */
+export const isErrorCopy = ({ sent, stored }: Omit<ComparedRow, "isVerdict">): boolean =>
+  isCellCopy({ sent: sent.error, stored: stored.error, isVerdict: false }) ||
+  (!!stored.metadata?.domainError && holdsPlaceholder({ value: sent.error, isVerdict: false }));
 
-const rowWithoutCost = ({ row, isVerdict }: { row: ResultRow; isVerdict: boolean }): ResultRow => ({
-  output: isVerdict ? verdictWithoutCost(row.output) : row.output,
-  metadata: metadataWithoutCost(row.metadata),
-  error: row.error,
-  verdicts: eachVerdict(row.verdicts, verdictWithoutCost),
-});
+/** Whether a row is the stored one, or an incomplete copy of it. */
+export const isRowCopy = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
+  isMetadataCopy({ sent: sent.metadata, stored: stored.metadata }) &&
+  isCellCopy({ sent: sent.output, stored: stored.output, isVerdict }) &&
+  isErrorCopy({ sent, stored }) &&
+  Object.entries(sent.verdicts).every(([name, verdict]) =>
+    isCellCopy({ sent: verdict, stored: stored.verdicts[name], isVerdict: true }),
+  );
 
-/** A row with a placeholder where each of its texts was. */
-export const rowWithoutText = ({
+export const rowHoldsPlaceholder = ({
   row,
   isVerdict,
 }: {
   row: ResultRow;
   isVerdict: boolean;
-}): ResultRow => ({
-  output: isVerdict ? verdictWithoutText(row.output) : outputWithoutText(row.output),
-  metadata: metadataWithoutText(row.metadata),
-  error: errorWithoutText(row.error, row.metadata),
-  verdicts: eachVerdict(row.verdicts, verdictWithoutText),
-});
-
-/** Each way a stored row may be sent back: with its texts, the row itself first, or without. */
-export function copiesOfRow({
-  row,
-  mayHoldVerdicts,
-}: {
-  row: ResultRow;
-  mayHoldVerdicts: boolean;
-}): { withText: ResultRow[]; withoutText: ResultRow[] } {
-  const kinds = mayHoldVerdicts ? [true, false] : [false];
-  const withText = [row, ...kinds.map((isVerdict) => rowWithoutCost({ row, isVerdict }))];
-  const withoutText = withText.flatMap((copy) =>
-    kinds.map((isVerdict) => rowWithoutText({ row: copy, isVerdict })),
-  );
-  return { withText, withoutText };
-}
-
-export const rowHoldsPlaceholder = ({
-  row,
-  mayHoldVerdicts,
-}: {
-  row: ResultRow;
-  mayHoldVerdicts: boolean;
 }): boolean =>
-  holdsPlaceholder({ value: row.output, isVerdict: mayHoldVerdicts }) ||
+  holdsPlaceholder({ value: row.output, isVerdict }) ||
   holdsPlaceholder({ value: row.error, isVerdict: false }) ||
   Object.values(row.verdicts).some((value) => holdsPlaceholder({ value, isVerdict: true }));
+
+/** Whether the stored row holds a cost that the one sent lacks. */
+export const rowLacksCost = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
+  isCostLeftOut({ sent: sent.metadata, stored: stored.metadata }) ||
+  (isVerdict && isCostLeftOut({ sent: sent.output, stored: stored.output })) ||
+  Object.entries(sent.verdicts).some(([name, verdict]) =>
+    isCostLeftOut({ sent: verdict, stored: stored.verdicts[name] }),
+  );

@@ -1,22 +1,37 @@
-Feature: A save cannot overwrite stored results with incomplete ones
-  An experiment's board is saved whole, its results included. A page or a script can hold an
-  incomplete copy of those results: a cell without its cost, or with "[REDACTED]" where its text
-  was. Saving such a copy keeps the stored cell. A cell that differs, or that was cleared, is saved
-  as sent. The server settles this on every save, whatever sent it.
+Feature: A board saved over a stored one keeps its complete results
+  An experiment's board is saved whole, its results included. A page or a script can hold
+  incomplete results: a cell without its cost, or with "[REDACTED]" where its text was. When a
+  board is saved over a stored one, each result cell is compared with the stored cell at its own
+  place, the same column and the same row.
 
-  Results are matched to rows by position. When rows were deleted, inserted or reordered, an
-  incomplete row takes its output, metadata, error and verdicts from the one stored row of its
-  column it is a copy of. A placeholder for which no such row, or more than one, is found refuses
-  the save: a result is never lost silently.
+  An incomplete copy of the stored cell keeps the stored cell. A placeholder in a newer result, one
+  of another run or with a trace of its own, keeps the stored row whole until the run writes its
+  result. Any other placeholder refuses the save, and so does an incomplete row that is stored at
+  another place. Everything else is saved as sent. A refused save changes nothing: read the board
+  again and save from that copy.
 
-  A run's own results are recorded whole and are never compared. An output that really reads
-  "[REDACTED]" is stored by its run, and a later save of the same cell keeps it.
+  Results stay at their places when dataset rows are added, deleted or reordered. A script that
+  moves a run's incomplete results to other rows is refused each time.
+
+  A run's own results are recorded whole and are never compared.
+
+  @unit
+  Scenario: An unchanged board keeps every stored cell
+    Given a stored board of 1,000 rows by 20 columns with results
+    When it is saved again unchanged
+    Then every cell is the stored one
 
   @unit
   Scenario: An incomplete copy of a stored cell keeps the stored cell
     Given a stored board with outputs, costs, errors and verdicts
     When a save carries them without texts, without costs, or without both
     Then the stored outputs, costs, errors and verdicts are unchanged
+
+  @unit
+  Scenario: A page action saves over complete and incomplete results
+    Given a page that holds the whole results, or incomplete ones
+    When rows or columns are edited, or a cell, a column or the board is run again
+    Then the save is accepted and no stored result is replaced by an incomplete one
 
   @unit
   Scenario: A cell that differs is saved as sent
@@ -31,40 +46,84 @@ Feature: A save cannot overwrite stored results with incomplete ones
     Then what was cleared is no longer stored
 
   @unit
+  Scenario: Complete results that move are saved as sent
+    Given a stored board with results
+    When a save that holds the whole results deletes or reorders rows or columns
+    Then every cell holds what was sent
+
+  @unit
   Scenario: A cell run again does not take the earlier run's details
     Given a stored cell that failed with a code
     When a save carries a new output for it and no failure
     Then the cell holds the new output and no failure
 
   @unit
-  Scenario: Incomplete rows that moved keep their own stored results
+  Scenario: A run's placeholder keeps the stored result until the run writes its own
     Given a stored board with results
-    When a save carries incomplete copies of its rows after rows were deleted, inserted or reordered
-    Then each row keeps its own stored output, cost, error and verdicts
+    When a save holds "[REDACTED]" in a row of another run, or in one whose trace is at no other row
+    Then the save is accepted and that row keeps its stored output, details, error and verdicts
 
   @unit
-  Scenario: A placeholder that cannot be placed refuses the save
-    Given a stored board with results
-    When a save holds "[REDACTED]" where it stands for no stored result, or for one of several
-    Then the save is refused, says to reload the page, and the stored board is unchanged
+  Scenario: A run's placeholder over an empty cell is saved empty
+    Given a stored board with a row that holds no result
+    When a save holds "[REDACTED]" in that row for another run
+    Then the save is accepted with the placeholders of that row empty
 
   @unit
-  Scenario: A cell without a cost that matches no one stored row is saved as sent
+  Scenario: A board is saved each time while a run's result is awaited
+    Given a save that kept a stored row, or emptied a new one, for a run still to write its result
+    When the same board is saved again before the run writes
+    Then the save is accepted and stores the same results
+
+  @unit
+  Scenario: A run that answers with a placeholder ends with its own result
+    Given a stored result whose cell is run again and answers "[REDACTED]"
+    When the board is saved before the run writes its results, and again after
+    Then the first save keeps the earlier result
+    And the cell reads "[REDACTED]" once the run has written it
+
+  @unit
+  Scenario: A placeholder that may stand for another result refuses the save
     Given a stored board with results
-    When rows moved and a cell without a cost matches no stored row, or several that differ
-    Then the cell is saved as sent
+    When a save holds "[REDACTED]" that is no copy of the stored cell
+    And its trace is stored at another row, or it has no trace and the save names no other run
+    Then the save is refused, says to reload or read the board again, and changes nothing
+
+  @unit
+  Scenario: A placeholder that could be one of several rows refuses the save
+    Given stored rows that differ and carry nothing that identifies them
+    When a save holds a placeholder that fits two of them and one of the two is changed or gone
+    Then the save is refused
+
+  @unit
+  Scenario: A row without its cost that is stored at another row refuses the save
+    Given a stored board with results
+    When a save holds a row without its cost whose trace is stored at another row of the column
+    Then the save is refused
+
+  @unit
+  Scenario: A new result without a cost is saved as sent
+    Given a stored board with results
+    When a save holds a row without a cost whose trace is not stored in the column
+    Then the row holds what was sent
+
+  @unit
+  Scenario: An evaluator error keeps its stored message
+    Given a stored verdict that failed with a code and a message
+    When a save of the same run words that failure itself, with or without the code
+    Then the stored verdict is unchanged
+
+  @unit
+  Scenario: A newer verdict replaces a stored evaluator error
+    Given a stored verdict that failed with a code and a message
+    When a save carries a result, or a failure with another code
+    Then the verdict holds what was sent
 
   @unit
   Scenario: An output that reads as a placeholder is kept
     Given a run that recorded "[REDACTED]" as its output
     When the board is saved again with that cell
     Then the cell still reads "[REDACTED]"
-
-  @unit
-  Scenario: An output that reads as a placeholder is kept when rows move
-    Given a run that recorded "[REDACTED]" as one of its outputs
-    When a save that holds the whole results deletes or reorders rows
-    Then every row is saved as sent
 
   @unit
   Scenario: A new board stores no placeholder
@@ -88,4 +147,4 @@ Feature: A save cannot overwrite stored results with incomplete ones
   Scenario: A save made over an older version says to reload
     Given a save that names a version older than the stored one
     When it is refused
-    Then its message says to reload the page and nothing changes
+    Then its message says to reload the page or read the board again, and nothing changes
