@@ -71,7 +71,7 @@ const MESSAGE_CONTENT_KEYS: ReadonlySet<string> = new Set([
 const FLAT_MESSAGE_KEY =
   /^(llm\.(?:input|output)_messages\.\d+\.message|gen_ai\.(?:prompt|completion)\.\d+)\.(.+)$/;
 
-/** The fields of a flattened message that hold its tool calls. */
+/** The fields of a flattened message, or keys of a message event, that hold its tool calls. */
 const FLAT_TOOL_CALL_FIELD =
   /^(?:tool_calls|function_call|function_call_name|function_call_arguments_json)(?:\.|$)/;
 
@@ -213,6 +213,7 @@ export function isToolContentKey({
 }): boolean {
   if (key === PROMPT_NAME_KEY) return false;
   if (matchesRule(key, TOOL_CONTENT)) return true;
+  if (MESSAGE_EVENTS.has(eventName) && FLAT_TOOL_CALL_FIELD.test(key)) return true;
   if (eventName === TOOL_OUTPUT_EVENT && TOOL_OUTPUT_CONTENT_KEYS.has(key)) return true;
   if (onToolSpan && matchesRule(key, TOOL_SPAN_CONTENT)) return true;
   if (!MESSAGE_CONTENT_KEYS.has(key)) return false;

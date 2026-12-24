@@ -26,8 +26,8 @@ const BEDROCK_TOOL_FIELDS = ["toolUseId", "input", "content"] as const;
 /** The message fields that hold parts or blocks. */
 const PART_LIST_FIELDS: ReadonlySet<string> = new Set(["parts", "content"]);
 
-/** The Vercel AI SDK's lists on a response object. */
-const VERCEL_TOOL_LISTS: ReadonlySet<string> = new Set(["toolCalls", "toolResults"]);
+/** The camelCase lists of the Vercel AI SDK and other JavaScript SDKs. */
+const CAMEL_CASE_TOOL_LISTS: ReadonlySet<string> = new Set(["toolCalls", "toolResults"]);
 
 /** The object fields that wrap a conversation: the LangWatch wrapper and `ai.prompt`. */
 const CONVERSATION_FIELDS = ["value", "messages"] as const;
@@ -52,6 +52,22 @@ function isFilled(value: unknown): boolean {
   return typeof value !== "object" || Object.keys(value).length > 0;
 }
 
+/** An OpenAI call nests a `function`; a LangChain or flattened one names its arguments. */
+function isNamedCall(entry: unknown): boolean {
+  if (!isRecord(entry)) return false;
+  if (isRecord(entry.function)) return true;
+  const hasArguments = "args" in entry || "arguments" in entry;
+
+  return hasArguments && ("id" in entry || "name" in entry || "function" in entry);
+}
+
+/** An entry of a camelCase list: the Vercel AI SDK's fields, or a call as in `tool_calls`. */
+function isCamelCaseCall(entry: unknown): boolean {
+  if (!isRecord(entry)) return false;
+
+  return "toolCallId" in entry || "toolName" in entry || isNamedCall(entry);
+}
+
 /** Whether a message field holds tool calls or results; without a role its shape decides. */
 function isToolField({
   field,
@@ -62,9 +78,9 @@ function isToolField({
   value: unknown;
   hasRole: boolean;
 }): boolean {
-  const isCallList = Array.isArray(value) && value.some(isRecord);
-  if (field === "tool_calls") return hasRole ? isFilled(value) : isCallList;
-  if (VERCEL_TOOL_LISTS.has(field)) return isCallList;
+  const entries: unknown[] = Array.isArray(value) ? value : [];
+  if (field === "tool_calls") return hasRole ? isFilled(value) : entries.some(isNamedCall);
+  if (CAMEL_CASE_TOOL_LISTS.has(field)) return entries.some(isCamelCaseCall);
   if (field !== "function_call" || !isRecord(value)) return false;
 
   return "name" in value || "arguments" in value;
@@ -168,8 +184,10 @@ function stripTurn(entry: unknown, rule: StripRule): Stripped {
   if (block.removed > 0) return block;
 
   const { next, removed } = stripMessageTools(entry);
+  // Without a role this may be a customer's own row, so what is left of it stays.
+  const isEmptiedTurn = hasRole && removed > 0 && !hasContent(next);
 
-  return { kept: removed > 0 && !hasContent(next) ? [] : [next], removed };
+  return { kept: isEmptiedTurn ? [] : [next], removed };
 }
 
 function hasDroppedRole(message: Record<string, unknown>, { roles }: StripRule): boolean {
@@ -183,8 +201,8 @@ function stripChoice(choice: unknown, rule: StripRule): Stripped {
     : { kept: [choice], removed: 0 };
 }
 
-/** An object around a conversation, or a lone message. A lone dropped turn leaves `[]`. */
-function stripObject(
+/** One object around a conversation, or a lone message. A lone dropped turn leaves `[]`. */
+function stripObjectLevel(
   parsed: Record<string, unknown>,
   rule: StripRule,
 ): { next: unknown; removed: number } {
@@ -205,11 +223,36 @@ function stripObject(
   const isWrapper = [...wrapped, walk("choices", stripChoice)].includes(true);
   const isDroppedTurn = !isWrapper && isChatMessage(parsed) && hasDroppedRole(parsed, rule);
   if (isDroppedTurn) return { next: [], removed: 1 };
+
+  if (isChatMessage(next.message)) {
+    const unwrapped = stripWrappedMessage(next, rule);
+    removed += unwrapped.removed;
+    const [rest] = unwrapped.kept;
+    if (!isRecord(rest)) return { next: [], removed };
+    next = rest;
+  }
+
   if (!rule.stripToolCalls) return { next, removed };
 
   const own = stripMessageTools(next);
 
   return { next: own.next, removed: removed + own.removed };
+}
+
+/** An object, and the object its `value` wraps: the SDK's JSON wrapper, one level deep. */
+function stripObject(
+  parsed: Record<string, unknown>,
+  rule: StripRule,
+): { next: unknown; removed: number } {
+  const outer = stripObjectLevel(parsed, rule);
+  if (!isRecord(outer.next) || !isRecord(outer.next.value)) return outer;
+
+  const inner = stripObjectLevel(outer.next.value, rule);
+
+  return {
+    next: { ...outer.next, value: inner.next },
+    removed: outer.removed + inner.removed,
+  };
 }
 
 function stripConversation(parsed: unknown, rule: StripRule): { next: unknown; removed: number } {

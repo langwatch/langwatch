@@ -90,6 +90,19 @@ Feature: Dropping span content a project asked never to store
     Then the tool's arguments and results are removed and the text beside them is kept
 
   @unit
+  Scenario: A dropped tools category strips a message held inside a wrapper object
+    Given a policy dropping tool calls
+    When a lone message, a list of messages or response choices sit inside an object's value, or a lone message inside its message field
+    Then the tool calls and tool turns are removed and the text beside them is kept
+
+  @unit
+  Scenario: A list entry without a role is never deleted for its tool field
+    Given a policy dropping tool calls
+    When a list holds entries with no role and a field named like a tool call list
+    Then the field is removed only when its entries look like tool calls
+    And every entry is kept with its other fields
+
+  @unit
   Scenario: Ordinary JSON that shares a key name with a message is left alone
     Given a policy dropping tool calls
     When a captured value is JSON that is not a chat message
@@ -107,6 +120,12 @@ Feature: Dropping span content a project asked never to store
     Given a policy dropping tool calls
     When a model step's message event carries tool blocks beside text
     Then the tool blocks are removed and the text is kept
+
+  @unit
+  Scenario: A dropped tools category strips tool call attributes from message events
+    Given a policy dropping tool calls
+    When a model step's message event carries its tool calls as attributes of their own
+    Then those attributes are removed and the event's text and role are kept
 
   @unit
   Scenario: A dropped system category strips system turns from Pydantic AI history

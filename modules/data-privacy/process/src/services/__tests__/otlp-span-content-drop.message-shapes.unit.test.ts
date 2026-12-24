@@ -134,6 +134,7 @@ describe("OtlpSpanContentDropService message shapes", () => {
 
       it("removes the tool calls of a lone message", () => {
         expect(stripJson("langwatch.output", { ...said, tool_calls: calls })).toEqual(said);
+        expect(stripJson("langwatch.output", { ...said, toolCalls: calls })).toEqual(said);
       });
 
       it("removes a lone tool message", () => {
@@ -198,6 +199,50 @@ describe("OtlpSpanContentDropService message shapes", () => {
         expect(stripJson("gen_ai.output.messages", [{ ...said, function_call: call }])).toEqual([
           said,
         ]);
+      });
+    });
+
+    describe("when a lone message or conversation sits inside a wrapper object", () => {
+      /** @scenario "A dropped tools category strips a message held inside a wrapper object" */
+      it("removes its tool calls and tool turns and keeps the text", () => {
+        const message = { ...said, tool_calls: calls };
+        const toolTurn = { role: "tool", content: "toolvalue" };
+        const cases = [
+          [{ value: message }, { value: said }],
+          [{ value: { messages: [message, toolTurn] } }, { value: { messages: [said] } }],
+          [{ value: { choices: [{ message }] } }, { value: { choices: [{ message: said }] } }],
+          [{ value: toolTurn }, { value: [] }],
+          [{ message }, { message: said }],
+          [{ message: toolTurn }, {}],
+        ];
+        for (const [sent, kept] of cases) {
+          expect(stripJson("langwatch.output", { type: "json", ...sent })).toEqual({
+            type: "json",
+            ...kept,
+          });
+        }
+      });
+    });
+
+    describe("when list entries carry no role", () => {
+      /** @scenario "A list entry without a role is never deleted for its tool field" */
+      it("keeps every entry and removes only real tool calls", () => {
+        const row = { id: "1", name: "Nightly", status: "ok" };
+        const rows = [
+          { ...row, toolCalls: [{ count: 3 }] },
+          { ...row, toolResults: [{ count: 3 }] },
+          { ...row, tool_calls: [{ id: "c1", count: 3 }] },
+        ];
+        const toolCalls = [{ toolCallId: "c1", toolName: "search", args: "toolvalue" }];
+
+        expect(stripJson("langwatch.input", rows)).toEqual(rows);
+        expect(
+          stripJson("langwatch.input", [
+            { ...row, toolCalls },
+            { ...row, tool_calls: calls },
+            { ...row, tool_calls: [{ id: "c1", name: "search", args: "toolvalue" }] },
+          ]),
+        ).toEqual([row, row, row]);
       });
     });
 
@@ -267,6 +312,21 @@ describe("OtlpSpanContentDropService message shapes", () => {
           const stripped = strip({ event: { name, attributes: { id: "e1", [key]: value } } });
 
           expect(stripped.event, name).toEqual({ id: "e1", [key]: JSON.stringify([text]) });
+        }
+      });
+
+      /** @scenario "A dropped tools category strips tool call attributes from message events" */
+      it("removes tool call attributes and keeps the text beside them", () => {
+        const kept = { role: "assistant", content: "Let me check" };
+        for (const name of ["gen_ai.assistant.message", "gen_ai.choice"]) {
+          const attributes = {
+            ...kept,
+            tool_calls: JSON.stringify(calls),
+            "tool_calls.0.function.arguments": "toolvalue",
+            function_call: "toolvalue",
+          };
+
+          expect(strip({ event: { name, attributes } }).event, name).toEqual(kept);
         }
       });
     });
