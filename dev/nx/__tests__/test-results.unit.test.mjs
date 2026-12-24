@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -40,7 +41,7 @@ const FILES = {
   "pnpm-lock.yaml": "lockfileVersion: 9\n",
   "tsconfig.base.json": "{}\n",
   "README.md": "read by no test\n",
-  ".gitignore": "node_modules\ndist\n.env\n",
+  ".gitignore": "node_modules\ndist\n.env\nbillable-events.mdx\n",
   "nx.json": {
     namedInputs: { sharedGlobals: ["{workspaceRoot}/infra/pins.yaml"] },
     targetDefaults: {
@@ -148,8 +149,13 @@ void describe("test results", () => {
     assert.ok(plan().passed, "the same file, staged");
     git("commit", "-qm", "new");
     assert.ok(plan().passed, "the same file, committed");
-    utimesSync(join(root, "packages/lib/dist/index.js"), 1, 1);
-    assert.equal(plan().passed, void 0, "a rebuilt dist");
+    const { mtime } = statSync(join(root, "packages/lib/dist/index.js"));
+    put("packages/lib/dist/index.js", "BUILT\n");
+    utimesSync(join(root, "packages/lib/dist/index.js"), mtime, mtime);
+    assert.equal(plan().passed, void 0, "a built file of the same size and time");
+    pass();
+    put("docs/pricing/billable-events.mdx", "generated\n");
+    assert.equal(plan().passed, void 0, "an ignored file its tests read elsewhere");
     pass();
     rmSync(join(root, "packages/lib/src/new.ts"));
     assert.equal(plan().passed, void 0, "a deleted file");
@@ -218,6 +224,11 @@ void describe("test results", () => {
     assert.match(plan({ pkg: "live", args: ["run", "-t", "rule.unit"] }).refused, /store/);
     assert.ok(plan({ pkg: "live", args: ["run", "src/rule.unit.test.ts"] }).run);
     assert.ok(plan({ pkg: "live", args: ["run", "--exclude", "**/*.integration.test.ts"] }).run);
+    put(
+      "packages/live/vitest.config.ts",
+      'export default { x: ["src/**/*.integration.test.ts"] };\n',
+    );
+    assert.match(plan({ pkg: "live" }).refused, /store/, "a glob outside exclude");
     put("packages/other/.env", "");
     assert.match(plan({ pkg: "other" }).refused, /\.env/);
   });

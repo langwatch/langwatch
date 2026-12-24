@@ -707,8 +707,8 @@ holds:
   package it reaches by any dependency field, its `testReads`, `sharedGlobals`, the root
   configuration, `patches/` and `dev/nx/`. These are whole directories, so the key holds more
   than Nx's; a unit test compares the two for every package that runs Vitest;
-- the size and time of what git ignores in those packages (`dist`, generated sources, `.env`
-  files, whose content is never read), and the installed lockfile;
+- the content of what git ignores in the same places (`dist`, generated sources), and the
+  installed lockfile. An `.env` file counts by size and time, and is never read;
 - the exact Node.js version, the directory, the arguments, and the value of every environment
   variable. A variable that only names the shell or the session counts as set or unset.
 
@@ -720,6 +720,9 @@ test can read the clock, and only in the checkout that ran it: the key holds its
 option outside a short list (coverage, `-u` and `--config` are not on it), and anything that can
 reach a live store: a datastore variable that is set, a package with its own `.env`, or a run
 that can collect a `*.integration.test.ts` file. `LANGWATCH_TEST_REUSE=0` runs the tests anyway.
+
+Haven still chooses how many workers a run gets after this lookup, from the room it has then.
+The key holds a `VITEST_MAX_WORKERS` the caller set, not the number haven chose.
 
 **Not covered.** As with Nx, a file read outside the key that no `testReads` row names, and a
 file edited by hand inside `node_modules`.

@@ -22,7 +22,7 @@ import { TEST_DATASTORES } from "./test-datastores.mjs";
 import { reads } from "./test-reads-plugin.mjs";
 import { memberRoots } from "./workspace-members.mjs";
 
-/** A pass older than this is run again: a test may read the clock or something outside the repository. */
+/** A pass older than this is run again: a test may read the clock. */
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const RUN_VARIABLE = "LANGWATCH_TEST_RESULT";
 
@@ -64,6 +64,7 @@ const VALUE_FLAGS = new Set([
 ]);
 const SUMMARY = /^\s*(?:Test Files|Tests)\s+\S/;
 const INTEGRATION_FILE = /\.integration\.test\.[cm]?[jt]s$/;
+const EXCLUDE_LIST = /\bexclude\s*:\s*\[([^\]]*)\]/g;
 const INTEGRATION_GLOB = /["']([^"']*\*\.integration\.test\.ts)["']/g;
 // What tsc writes from sources the key already holds, and what no test run imports.
 const DERIVED = /(?:^|\/)(?:node_modules|\.nx|dist\/typecheck|coverage)(?:\/|$)|\.tsbuildinfo$/;
@@ -90,7 +91,7 @@ function readMembers(root) {
   return members;
 }
 
-/** The directories of a package and of every workspace package it reaches, by any dependency field. */
+/** The directories of a package and of every workspace package it reaches. */
 export function closureOf({ members, name }) {
   const seen = new Set();
   const queue = [name];
@@ -139,14 +140,16 @@ function chosen({ args, cwd, path }) {
   });
 }
 
-/** An integration file this run can collect: neither its config nor its command line excludes it. */
+/** An integration file this run can collect: nothing excludes it. */
 function collectedIntegrationFile({ root, cwd, args, files }) {
   const dir = relative(root, cwd);
   const config = readdirSync(cwd).find((name) => /^vitest\.config\.[cm]?[jt]s$/.test(name));
   const text = config === undefined ? "" : readFileSync(join(cwd, config), "utf8");
-  const excluded = [text, ...args.map((arg) => `"${arg}"`)].flatMap((source) =>
-    [...source.matchAll(INTEGRATION_GLOB)].map((match) => match[1]),
+  const lists = text.replace(/^\s*\/\/.*$/gm, "").matchAll(EXCLUDE_LIST);
+  const excluded = [...lists].flatMap(([, list]) =>
+    [...list.matchAll(INTEGRATION_GLOB)].map((match) => match[1]),
   );
+  excluded.push(...args.filter((_, at) => args[at - 1] === "--exclude"));
 
   return files.find((file) => {
     if (!file.startsWith(`${dir}/`) || !INTEGRATION_FILE.test(file)) return false;
@@ -192,23 +195,28 @@ function contentOf(path) {
   return `${link ? "120000" : mode} ${blob.digest("hex")}`;
 }
 
-/** The files git ignores under `dirs` (built output, generated sources), by size and time only. */
-function ignoredFiles({ root, dirs }) {
-  const pathspecs = [...dirs, ":(glob).env*"];
+/**
+ * The files git ignores (built output, generated sources) under `dirs` and where the
+ * globs lead, by content. An .env file counts by size and time: it is never read.
+ */
+function ignoredFiles({ root, dirs, globs, holds }) {
+  const named = globs.map((glob) => glob.split(/[*?[{]/, 1)[0].replace(/[^/]*$/, ""));
+  const pathspecs = [":(glob).env*", ...dirs, ...new Set(named.filter(Boolean))];
   const listed = git({
     root,
-    args: [
-      ...["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"],
-      ...["--", ...pathspecs],
-    ],
+    args: ["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z", "--", ...pathspecs],
   });
   const found = [];
   const visit = (path) => {
     if (DERIVED.test(path)) return;
-    const stat = statSync(join(root, path), { throwIfNoEntry: false });
-    if (stat?.isDirectory())
+    const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+    if (stat?.isDirectory()) {
       for (const name of readdirSync(join(root, path))) visit(join(path, name));
-    else found.push([path, stat === undefined ? "absent" : `${stat.size} ${stat.mtimeMs}`]);
+    } else if (stat !== undefined && holds(path)) {
+      const secret = /(?:^|\/)\.env[^/]*$/.test(path);
+      const times = `${stat.size} ${stat.mtimeMs} ${stat.ctimeMs}`;
+      found.push([path, secret ? times : contentOf(join(root, path))]);
+    }
   };
   for (const path of listed) visit(path.replace(/\/$/, ""));
 
@@ -229,19 +237,20 @@ function chooser({ dirs, globs }) {
 /** Every file the run can read with its state, as one digest and a list. */
 export function filesOf({ root, name }) {
   const dirs = closureOf({ members: readMembers(root), name });
-  const holds = chooser({ dirs, globs: [...(reads[name] ?? []), ...nxRules(root).globals] });
+  const globs = [...(reads[name] ?? []), ...nxRules(root).globals];
+  const holds = chooser({ dirs, globs });
   const states = [...treeFiles(root)]
     .filter(([path]) => holds(path))
     .map(([path, state]) => [path, state ?? contentOf(join(root, path))])
     .filter(([, state]) => state !== undefined);
-  states.push(...ignoredFiles({ root, dirs }));
+  states.push(...ignoredFiles({ root, dirs, globs, holds }));
   for (const path of INSTALLED) states.push([path, contentOf(join(root, path)) ?? "absent"]);
   states.sort(([a], [b]) => byName(a, b));
 
   return { digest: digest(JSON.stringify(states)), paths: states.map(([path]) => path) };
 }
 
-/** What a run depends on besides files: Node.js, the directory, the arguments and the environment. */
+/** What a run depends on besides files. */
 export function settingsOf({ cwd, args, env, node = process }) {
   const variables = Object.keys(env)
     .filter((name) => name !== RUN_VARIABLE)
