@@ -16,8 +16,6 @@ type ClaimedCallsDeliveryDependencies = Readonly<{
   claims: NurturingClaimRepository;
   /** Rejects when Customer.io did not take the call, so the delivery fails and is retried. */
   customerIo: Pick<NurturingService, "batchOrThrow">;
-  /** How long a sent call is remembered when the signal names no window of its own. */
-  windowSeconds: number;
 }>;
 
 /** The recipient as a claim key carries them: a digest, so the claim store holds no person's id. */
@@ -44,11 +42,12 @@ export class NurturingClaimedCallsDeliveryService {
   async deliver({
     signal,
     deliveredClaim,
-    windowSeconds = this.dependencies.windowSeconds,
+    windowSeconds,
   }: Readonly<{
     signal: ClaimedSignal;
     deliveredClaim: string;
-    windowSeconds?: number | null;
+    /** null: the call is held for good, as a TOTAL budget's warning is. */
+    windowSeconds: number | null;
   }>): Promise<boolean> {
     let allSent = true;
     for (const call of fireClaimedSignal(signal)) {

@@ -440,7 +440,7 @@ describe("gateway's key facts in nurturing", () => {
     it("sends a TOTAL budget's warning once when saving its claim failed after the send", async () => {
       const claims = MemoryNurturingClaimRepository.create();
       const confirm = claims.confirm.bind(claims);
-      let savingFails = true;
+      let savingFails = false;
       // The send went; saving the crossing's own claim then failed, so it lapses in an hour.
       vi.spyOn(claims, "confirm").mockImplementation((key, ttlSeconds) =>
         savingFails && !key.includes(":track:")
@@ -451,6 +451,7 @@ describe("gateway's key facts in nurturing", () => {
       await facts.joined("user-holder");
       await facts.deliverFact(created());
       const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+      savingFails = true;
       await expect(crossedOnDay(1, total)).rejects.toThrow("claim store unavailable");
       savingFails = false;
 

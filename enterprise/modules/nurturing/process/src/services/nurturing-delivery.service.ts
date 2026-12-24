@@ -130,12 +130,7 @@ export class NurturingDeliveryService {
       joinedOrganization:
         customerIo && NurturingJoinedOrganizationService.create({ claims, customerIo }),
       claimedCalls:
-        customerIo &&
-        NurturingClaimedCallsDeliveryService.create({
-          claims,
-          customerIo,
-          windowSeconds: DELIVERED_WINDOW_SECONDS,
-        }),
+        customerIo && NurturingClaimedCallsDeliveryService.create({ claims, customerIo }),
       planSync: NurturingPlanSyncService.create({
         customerIo,
         admins: deps.memberFacts,
