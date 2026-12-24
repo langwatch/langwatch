@@ -100,7 +100,7 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 	if err != nil {
 		a.releaseRealtimeSession(ctx, reservation, "mint_failed")
 		a.metrics.RecordRealtimeMint(string(session.Vendor), "provider_error")
-		return nil, stampUpstreamProvider(err, cred)
+		return nil, stampUpstream(err, call.Request, cred)
 	}
 
 	brokered := brokeredCall(call, cred, resp)

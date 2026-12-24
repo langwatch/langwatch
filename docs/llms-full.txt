@@ -13083,7 +13083,13 @@ On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these ca
 
 On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
 
-Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance. A run refused before the model runs is not charged. A run that stops partway may be charged for the work done. Check the cost in the answer; if none appears, check Usage before you run it again.
+Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance.
+
+Your budgets apply as they do to an API call: a spent blocking budget on the project, its team or your organization refuses the run with the budget named. If the budget check itself cannot run, the run goes ahead, as an API call does.
+
+Runs also count against your organization's LangWatch models [request limit](/ai-gateway/rate-limits), in their own one-minute window shared by every LangWatch server rather than the gateway's per-server count, so a run over it is refused until the minute passes. If the request count itself cannot run, the run goes ahead.
+
+A run refused before the model runs is not charged. A run that stops partway may be charged for the work done. Check the cost in the answer; if none appears, check Usage before you run it again.
 
 ## When a call fails
 
@@ -16348,7 +16354,7 @@ Time spans are a plain count of seconds on a `_SECONDS` or `_S` variable: `300`,
 | `SERVER_DRAIN_DELAY_SECONDS`               | `3`                 | Wait between flipping `/readyz` to 503 and closing the listener. Must be zero or positive. The chart sets it from `shutdown.preDrainWaitSeconds`                                                                                                                                                                                                                                |
 | `SERVER_GRACEFUL_SECONDS`                  | `900`               | Budget for in-flight requests after the listener closes. Starts after the drain delay, so size the pod grace period above the sum of the two. Must be zero or positive. The chart sets it from `shutdown.timeoutSeconds`. Below 45 the gateway logs `graceful_shutdown_shorter_than_heartbeat_interval`; below 840 it logs `graceful_shutdown_shorter_than_max_stream_duration` |
 | `NON_STREAMING_HEARTBEAT_INTERVAL_SECONDS` | `45`                | How often a non-streaming response writes a keep-alive byte while the provider call is still running, so an edge proxy does not close an idle connection. A negative value disables the heartbeat                                                                                                                                                                               |
-| `LW_GATEWAY_MODELS_ORG_RPM` | `600` | Requests per minute each organization may send to LangWatch models (System One, Decisions, PII), counted on each gateway replica, so with N replicas an organization can send up to N times it. A token bucket: a burst of up to the limit, refilled at the limit divided by 60 each second. A call over it answers `429 rate_limited`. `0` turns the limit off |
+| `LW_GATEWAY_MODELS_ORG_RPM` | `600` | Requests per minute each organization may send to LangWatch models (System One, Decisions, PII), counted on each gateway replica, so with N replicas an organization can send up to N times it. A token bucket: a burst of up to the limit, refilled at the limit divided by 60 each second. A call over it answers `429 rate_limited`. `0` turns the limit off. On LangWatch Cloud the app also reads it for Models Playground runs; a self-hosted install has no Playground |
 | `ENVIRONMENT`                              | `local`             | Environment label stamped on logs and returned as `version` by the probes. Any value other than `local` requires `BLOCK_LOCAL_HTTP_CALLS=true` and `REQUIRE_HTTPS_CUSTOM_ENDPOINTS=true`, or the gateway refuses to start                                                                                                                                                       |
 
 ## Provider endpoint security
