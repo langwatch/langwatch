@@ -148,6 +148,7 @@ def evaluate(
     name: Optional[str] = None,
     settings: Optional[Dict[str, Any]] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ) -> EvaluationResultModel:
     """
     Run an evaluator or guardrail against provided data.
@@ -162,7 +163,9 @@ def evaluate(
         settings: Evaluator-specific settings
         as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
             status="error" with passed=True, except "presidio/pii_detection", which answers
-            passed=False.
+            passed=False. An answer from LangWatch that says passed=False is kept.
+        thread_id: A guardrail whose evaluator reads the conversation is given this thread's
+            stored turns. The API key needs traces:view.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -195,6 +198,7 @@ def evaluate(
                 settings=settings,
                 span=span,
                 as_guardrail=as_guardrail,
+                thread_id=thread_id,
             )
         except Exception as e:
             return _handle_exception(e, span, as_guardrail, slug)
@@ -221,6 +225,7 @@ async def async_evaluate(
     name: Optional[str] = None,
     settings: Optional[Dict[str, Any]] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ) -> EvaluationResultModel:
     """
     Async version of evaluate().
@@ -234,7 +239,9 @@ async def async_evaluate(
         settings: Evaluator-specific settings
         as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
             status="error" with passed=True, except "presidio/pii_detection", which answers
-            passed=False.
+            passed=False. An answer from LangWatch that says passed=False is kept.
+        thread_id: A guardrail whose evaluator reads the conversation is given this thread's
+            stored turns. The API key needs traces:view.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -265,6 +272,7 @@ async def async_evaluate(
                 settings=settings,
                 span=span,
                 as_guardrail=as_guardrail,
+                thread_id=thread_id,
             )
         except Exception as e:
             return _handle_exception(e, span, as_guardrail, slug)
@@ -308,6 +316,7 @@ def _prepare_data(
     settings: Optional[Dict[str, Any]] = None,
     span: Optional["LangWatchSpan"] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ):
     """Prepare request data for the evaluation API."""
     trace_data: Dict[str, Any] = {}
@@ -359,6 +368,7 @@ def _prepare_data(
             "data": _json_safe(dataDict),
             "settings": _json_safe(settings),
             "as_guardrail": as_guardrail,
+            **({} if thread_id is None else {"thread_id": thread_id}),
         },
         "headers": {
             **build_request_headers(get_api_key()),
@@ -436,6 +446,17 @@ def _handle_response(
 _FAIL_CLOSED_GUARDRAILS = frozenset({"presidio/pii_detection"})
 
 
+def _answered_not_passed(e: Exception) -> bool:
+    """Whether a failed call still carried LangWatch's own answer that nothing passed."""
+    if not isinstance(e, httpx.HTTPStatusError):
+        return False
+    try:
+        body = e.response.json()
+    except (ValueError, httpx.HTTPError):
+        return False
+    return isinstance(body, dict) and body.get("passed") is False
+
+
 def _handle_exception(
     e: Exception,
     span: Optional["LangWatchSpan"] = None,
@@ -448,7 +469,9 @@ def _handle_exception(
         "details": repr(e),
     }
     if as_guardrail:
-        response["passed"] = slug not in _FAIL_CLOSED_GUARDRAILS
+        response["passed"] = (
+            slug not in _FAIL_CLOSED_GUARDRAILS and not _answered_not_passed(e)
+        )
     return _handle_response(
         response,
         span,

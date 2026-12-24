@@ -132,6 +132,21 @@ describe("EvaluationsFacade", () => {
       expect(body.settings).toEqual({ threshold: 0.5 });
     });
 
+    /** @scenario "The TypeScript SDK sends the thread of a guardrail call" */
+    it("sends the thread's id only when it is given", async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: "processed", passed: true }),
+      });
+
+      await facade.evaluate("evaluators/polite", { data: {}, asGuardrail: true, threadId: "th_1" });
+      await facade.evaluate("evaluators/polite", { data: {}, asGuardrail: true });
+
+      const [first, second] = mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+      expect(first.thread_id).toBe("th_1");
+      expect(second).not.toHaveProperty("thread_id");
+    });
+
     it("throws EvaluatorNotFoundError on 404", async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
