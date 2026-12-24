@@ -99,7 +99,7 @@ Feature: Nurturing sends the signals its owners record
     When nurturing sends a call to Customer.io's Pipelines API
     Then the call asks for strict mode, so Customer.io answers 401
     And an OrThrow caller is rejected with the refusal
-    And a fire-and-forget call is logged and reported, but not sent again
+    And a fire-and-forget call is logged, but not sent again
 
   @unit
   Scenario: A Customer.io outage is logged and the delivery completes
