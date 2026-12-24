@@ -2516,6 +2516,10 @@ type bifrostStreamIterator struct {
 	// pending is a chunk already taken off ch (openPassthroughStream reads
 	// the first one for its status), handed out before ch is read again.
 	pending *bfschemas.BifrostStreamChunk
+	// chatSeen and finishSeen drive the cut check on a closed channel: a chat
+	// stream that closes before any choice names a finish reason was cut off.
+	chatSeen   bool
+	finishSeen bool
 }
 
 func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
@@ -2537,6 +2541,9 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 				return true
 			}
 			it.done = true
+			if it.chatSeen && !it.finishSeen {
+				it.err = errStreamEndedEarly
+			}
 			return false
 		}
 		return it.take(chunk)
@@ -2573,6 +2580,12 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 // show renders a chunk as the current one.
 func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool {
 	if chunk.BifrostChatResponse != nil {
+		it.chatSeen = true
+		for i := range chunk.BifrostChatResponse.Choices {
+			if stringOf(chunk.BifrostChatResponse.Choices[i].FinishReason) != "" {
+				it.finishSeen = true
+			}
+		}
 		it.ensureLeadingRoleDelta(chunk.BifrostChatResponse)
 		data := publicWireBody(chunk.BifrostChatResponse)
 		if chunk.BifrostChatResponse.Usage != nil {
