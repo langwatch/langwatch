@@ -539,7 +539,7 @@ Permission `project:view`. Declared at `src/transport/model-defaults.rest.ts:57`
 Answers at `/api/model-defaults`, `/api/v1/model-defaults`; also, undocumented, `/api/model-defaults/2026-08-07`, `/api/v1/model-defaults/2026-08-07`, `/api/model-defaults/latest`, `/api/v1/model-defaults/latest`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/src/model-provider-rest.schemas.ts:226
+type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/src/model-provider-rest.schemas.ts:230
 ```
 
 #### `POST /` · `postApiModelDefaults`
@@ -551,7 +551,7 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:9
 Answers at `/api/model-defaults`, `/api/v1/model-defaults`; also, undocumented, `/api/model-defaults/2026-08-07`, `/api/v1/model-defaults/2026-08-07`, `/api/model-defaults/latest`, `/api/v1/model-defaults/latest`.
 
 ```typescript
-// Body: createModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:168
+// Body: createModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:172
 interface Body {
   config: Record<string, string>;
   scopes: {
@@ -559,7 +559,7 @@ interface Body {
     scopeId: string;
   }[];
 }
-// Response: apiResponseConfigCreatedSchema, ../contract/src/model-provider-rest.schemas.ts:235
+// Response: apiResponseConfigCreatedSchema, ../contract/src/model-provider-rest.schemas.ts:239
 interface Response {
   id: string;
 }
@@ -574,11 +574,11 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:1
 Answers at `/api/model-defaults/:id`, `/api/v1/model-defaults/:id`; also, undocumented, `/api/model-defaults/2026-08-07/:id`, `/api/v1/model-defaults/2026-08-07/:id`, `/api/model-defaults/latest/:id`, `/api/v1/model-defaults/latest/:id`.
 
 ```typescript
-// Params: modelDefaultsRestParamsSchema, ../contract/src/model-provider-rest.schemas.ts:153
+// Params: modelDefaultsRestParamsSchema, ../contract/src/model-provider-rest.schemas.ts:157
 interface Params {
   id: string;
 }
-// Body: updateModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:183
+// Body: updateModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:187
 interface Body {
   config?: Record<string, string>;
   scopes?: {
@@ -599,7 +599,7 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:1
 Answers at `/api/model-defaults/:id`, `/api/v1/model-defaults/:id`; also, undocumented, `/api/model-defaults/2026-08-07/:id`, `/api/v1/model-defaults/2026-08-07/:id`, `/api/model-defaults/latest/:id`, `/api/v1/model-defaults/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof modelDefaultsRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:153
+type Params = z.infer<typeof modelDefaultsRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:157
 // Response: inline, src/transport/model-defaults.rest.ts:166
 type Response = unknown;
 ```
@@ -652,7 +652,7 @@ Permission `organization:view`. Credential `api_key`. Declared at `src/transport
 Answers at `/api/model-providers/organization`, `/api/v1/model-providers/organization`; also, undocumented, `/api/model-providers/2026-08-07/organization`, `/api/v1/model-providers/2026-08-07/organization`, `/api/model-providers/latest/organization`, `/api/v1/model-providers/latest/organization`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:141
+type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:145
 ```
 
 #### `PUT /organization/:provider` · `putApiModelProvidersOrganizationByProvider`
@@ -666,12 +666,12 @@ Answers at `/api/model-providers/organization/:provider`, `/api/v1/model-provide
 ```typescript
 type Params = z.infer<typeof modelProviderRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:22
 type Body = z.infer<typeof updateOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:95
-type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:128
+type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:132
 ```
 
 #### `POST /organization/:provider` · `postApiModelProvidersOrganizationByProvider`
 
-Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. Applies to the whole organization unless `scopes` names teams or projects in it. Requires organization:manage at the organization, and write access at every scope named.
+Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named.
 
 Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:169`.
 
@@ -679,8 +679,8 @@ Answers at `/api/model-providers/organization/:provider`, `/api/v1/model-provide
 
 ```typescript
 type Params = z.infer<typeof modelProviderRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:22
-type Body = z.infer<typeof createOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:115
-type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:128
+type Body = z.infer<typeof createOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:119
+type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:132
 ```
 
 ### `playgroundRest`
@@ -699,11 +699,11 @@ Permission `playground:view`. Declared at `src/transport/playground.rest.ts:18`.
 Answers at `/api/playground`, `/api/v1/playground`.
 
 ```typescript
-// Body: playgroundRestBodySchema, ../contract/src/model-provider-rest.schemas.ts:253
+// Body: playgroundRestBodySchema, ../contract/src/model-provider-rest.schemas.ts:257
 interface Body {
   messages: unknown[];
 }
-type Headers = z.infer<typeof playgroundRestHeadersSchema>; // ../contract/src/model-provider-rest.schemas.ts:265
+type Headers = z.infer<typeof playgroundRestHeadersSchema>; // ../contract/src/model-provider-rest.schemas.ts:269
 // Response: inline, src/transport/playground.rest.ts:29
 type Response = unknown;
 ```

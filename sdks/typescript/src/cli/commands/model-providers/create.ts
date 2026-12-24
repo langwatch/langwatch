@@ -17,7 +17,6 @@ type CreateScope = NonNullable<CreateOrganizationModelProviderBody["scopes"]>[nu
 export interface CreateModelProviderOptions extends Omit<CredentialOptions, "apiKey"> {
   name?: string;
   enabled?: boolean;
-  defaultModel?: string;
   scope: string;
   scopeId?: string;
 }
@@ -72,7 +71,6 @@ export const createModelProviderCommand = async (
       ...(options.name ? { name: options.name } : {}),
       ...(target ? { scopes: [target] } : {}),
       ...(Object.keys(keys).length > 0 ? { customKeys: keys } : {}),
-      ...(options.defaultModel ? { defaultModel: options.defaultModel } : {}),
     });
 
     spinner.succeed(`Created model provider "${chalk.cyan(created.name)}" (${created.id})`);
@@ -85,7 +83,6 @@ export const createModelProviderCommand = async (
         scope: options.scope,
         ...(target && { scopeId: target.scopeId }),
         enabled: created.enabled,
-        defaultModel: options.defaultModel ?? null,
         storedKeys: Object.keys(keys).toSorted(),
       },
       table: () => {

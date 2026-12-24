@@ -10,6 +10,7 @@ import {
   type ModelProviderRequester,
 } from "@langwatch/model-provider-contract";
 
+import { uniqueScopesOf } from "../rules/model-provider-write.rules.ts";
 import { ModelProviderAuthorizationService } from "./model-provider-authorization.service.ts";
 
 /**
@@ -109,8 +110,4 @@ export class ModelProviderWriteAuthorizationService {
       throw new ModelProviderScopeForbiddenError(input);
     }
   }
-}
-
-function uniqueScopesOf(scopes: readonly ModelDefaultScope[]): Iterable<ModelDefaultScope> {
-  return new Map(scopes.map((scope) => [`${scope.scopeType}:${scope.scopeId}`, scope])).values();
 }

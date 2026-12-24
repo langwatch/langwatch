@@ -178,7 +178,7 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
   .withDocs({
     tags: ["Model Providers"],
     description:
-      "Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. Applies to the whole organization unless `scopes` names teams or projects in it. Requires organization:manage at the organization, and write access at every scope named.",
+      "Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named.",
     responses: baseResponses,
   })
   .withAudit("management.model-provider.create")
@@ -200,7 +200,6 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
       customEmbeddingsModels: toCanonicalCustomModelList(data.customEmbeddingsModels, "embedding"),
       clearedSecrets: data.clearedSecrets,
       extraHeaders: data.extraHeaders,
-      defaultModel: deriveQualifiedDefaultModel({ provider, model: data.defaultModel }),
       requestedBy: caller,
     });
 

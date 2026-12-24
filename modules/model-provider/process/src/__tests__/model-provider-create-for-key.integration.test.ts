@@ -184,7 +184,7 @@ describe.skipIf(!DB_URL)("POST /api/model-providers/organization/:provider (real
     const response = await post("openai", {
       enabled: true,
       customKeys: { OPENAI_API_KEY: "sk-test" },
-      scopes,
+      scopes: [...scopes, ...scopes],
     });
 
     expect(response.status).toBe(201);
@@ -192,6 +192,18 @@ describe.skipIf(!DB_URL)("POST /api/model-providers/organization/:provider (real
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ scopes });
   });
+
+  /** @scenario A create that names an existing row or a default model is refused */
+  it.each([{ id: "mp_existing" }, { defaultModel: "gpt-6-luna" }])(
+    "refuses %j and stores nothing",
+    async (extra) => {
+      const response = await post("mistral", { enabled: true, ...extra });
+
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(response.status).toBeLessThan(500);
+      await expect(rowsOf("mistral")).resolves.toEqual([]);
+    },
+  );
 
   /** @scenario An API key cannot add a row at a scope it may not write */
   it("refuses a scope the key may not write and stores nothing", async () => {

@@ -1055,7 +1055,7 @@ export interface paths {
         get?: never;
         /** @description Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization. */
         put: operations["putApiModelProvidersOrganizationByProvider"];
-        /** @description Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. Applies to the whole organization unless `scopes` names teams or projects in it. Requires organization:manage at the organization, and write access at every scope named. */
+        /** @description Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named. */
         post: operations["postApiModelProvidersOrganizationByProvider"];
         delete?: never;
         options?: never;
@@ -12443,7 +12443,6 @@ export interface operations {
                         value?: string;
                         storedKey?: string;
                     }[];
-                    defaultModel?: string;
                     name?: string;
                     scopes?: {
                         /** @enum {string} */

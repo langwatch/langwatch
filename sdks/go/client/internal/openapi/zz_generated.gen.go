@@ -63557,7 +63557,6 @@ type PostApiModelProvidersOrganizationByProviderJSONBody struct {
 	CustomEmbeddingsModels *PostApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels `json:"customEmbeddingsModels,omitempty"`
 	CustomKeys             *map[string]interface{}                                                     `json:"customKeys,omitempty"`
 	CustomModels           *PostApiModelProvidersOrganizationByProviderJSONBody_CustomModels           `json:"customModels,omitempty"`
-	DefaultModel           *string                                                                     `json:"defaultModel,omitempty"`
 	Enabled                bool                                                                        `json:"enabled"`
 	ExtraHeaders           *[]struct {
 		Key       string  `json:"key"`

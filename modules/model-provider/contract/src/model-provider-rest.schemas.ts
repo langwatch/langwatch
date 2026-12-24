@@ -101,13 +101,17 @@ const scopeAttachmentSchema = z.object({
 
 /**
  * Body of POST /api/model-providers/organization/:provider, which always adds a row. `name`
- * defaults to the provider's own; `scopes` defaults to the whole organization.
+ * defaults to the provider's own; `scopes` defaults to the whole organization. Strict, so a
+ * caller sending an `id` or a default model hears that neither is taken here.
  */
-const createOrganizationModelProviderInputSchemaDefinition = z.object({
-  ...updateModelProviderInputSchema.shape,
-  name: z.string().trim().min(1).optional(),
-  scopes: z.array(scopeAttachmentSchema).min(1).optional(),
-});
+const createOrganizationModelProviderInputSchemaDefinition = z
+  .object({
+    ...updateModelProviderInputSchema.shape,
+    name: z.string().trim().min(1).optional(),
+    scopes: z.array(scopeAttachmentSchema).min(1).optional(),
+  })
+  .omit({ defaultModel: true })
+  .strict();
 export interface CreateOrganizationModelProviderInputSchema extends Named<
   typeof createOrganizationModelProviderInputSchemaDefinition
 > {}

@@ -2582,7 +2582,6 @@ function registerModelProviderCommands(program: Command): void {
       .option("--scope-id <id>", "The team or project id, with --scope team or --scope project")
       .option("--name <name>", "Name that tells it apart (default: the provider's own name)")
       .option("--enabled <boolean>", "Create it enabled (default) or disabled", (v) => v === "true")
-      .option("--default-model <model>", "Default model to use (e.g. gpt-6-luna)")
       .option(
         "--custom-key <NAME=VALUE>",
         "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",

@@ -190,6 +190,12 @@ Feature: Platform MCP tools for evaluators and model providers
     Then the new row belongs to that project and not to the whole organization
 
   @integration
+  Scenario: A create that names an existing row or a default model is refused
+    When I send a POST request to /api/model-providers/organization/mistral with an id or a defaultModel
+    Then the request is refused as invalid
+    And nothing is written
+
+  @integration
   Scenario: An API key cannot add a row at a scope it may not write
     Given an API key that may not write one of the scopes it names
     When I send a POST request to /api/model-providers/organization/openai with that scope

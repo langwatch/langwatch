@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
-from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
@@ -40,7 +39,6 @@ class PostApiModelProvidersOrganizationByProviderBody:
             list[str] | Unset):
         cleared_secrets (list[str] | Unset):
         extra_headers (list[PostApiModelProvidersOrganizationByProviderBodyExtraHeadersItem] | Unset):
-        default_model (str | Unset):
         name (str | Unset):
         scopes (list[PostApiModelProvidersOrganizationByProviderBodyScopesItem] | Unset):
     """
@@ -55,10 +53,8 @@ class PostApiModelProvidersOrganizationByProviderBody:
     ) = UNSET
     cleared_secrets: list[str] | Unset = UNSET
     extra_headers: list[PostApiModelProvidersOrganizationByProviderBodyExtraHeadersItem] | Unset = UNSET
-    default_model: str | Unset = UNSET
     name: str | Unset = UNSET
     scopes: list[PostApiModelProvidersOrganizationByProviderBodyScopesItem] | Unset = UNSET
-    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         enabled = self.enabled
@@ -102,8 +98,6 @@ class PostApiModelProvidersOrganizationByProviderBody:
                 extra_headers_item = extra_headers_item_data.to_dict()
                 extra_headers.append(extra_headers_item)
 
-        default_model = self.default_model
-
         name = self.name
 
         scopes: list[dict[str, Any]] | Unset = UNSET
@@ -114,7 +108,7 @@ class PostApiModelProvidersOrganizationByProviderBody:
                 scopes.append(scopes_item)
 
         field_dict: dict[str, Any] = {}
-        field_dict.update(self.additional_properties)
+
         field_dict.update(
             {
                 "enabled": enabled,
@@ -130,8 +124,6 @@ class PostApiModelProvidersOrganizationByProviderBody:
             field_dict["clearedSecrets"] = cleared_secrets
         if extra_headers is not UNSET:
             field_dict["extraHeaders"] = extra_headers
-        if default_model is not UNSET:
-            field_dict["defaultModel"] = default_model
         if name is not UNSET:
             field_dict["name"] = name
         if scopes is not UNSET:
@@ -240,8 +232,6 @@ class PostApiModelProvidersOrganizationByProviderBody:
 
                 extra_headers.append(extra_headers_item)
 
-        default_model = d.pop("defaultModel", UNSET)
-
         name = d.pop("name", UNSET)
 
         _scopes = d.pop("scopes", UNSET)
@@ -260,26 +250,8 @@ class PostApiModelProvidersOrganizationByProviderBody:
             custom_embeddings_models=custom_embeddings_models,
             cleared_secrets=cleared_secrets,
             extra_headers=extra_headers,
-            default_model=default_model,
             name=name,
             scopes=scopes,
         )
 
-        post_api_model_providers_organization_by_provider_body.additional_properties = d
         return post_api_model_providers_organization_by_provider_body
-
-    @property
-    def additional_keys(self) -> list[str]:
-        return list(self.additional_properties.keys())
-
-    def __getitem__(self, key: str) -> Any:
-        return self.additional_properties[key]
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        self.additional_properties[key] = value
-
-    def __delitem__(self, key: str) -> None:
-        del self.additional_properties[key]
-
-    def __contains__(self, key: str) -> bool:
-        return key in self.additional_properties

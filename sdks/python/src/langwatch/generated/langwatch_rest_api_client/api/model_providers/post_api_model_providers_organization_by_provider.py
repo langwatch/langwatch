@@ -122,8 +122,9 @@ def sync_detailed(
     | PostApiModelProvidersOrganizationByProviderResponse500
 ]:
     """Add a model provider to the organization, next to any it already holds of the same provider. Never
-    changes an existing one. Applies to the whole organization unless `scopes` names teams or projects
-    in it. Requires organization:manage at the organization, and write access at every scope named.
+    changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its
+    teams and its projects; left out, it applies to the whole organization. Requires organization:manage
+    at the organization, and write access at every scope named.
 
     Args:
         provider (str):
@@ -163,8 +164,9 @@ def sync(
     | None
 ):
     """Add a model provider to the organization, next to any it already holds of the same provider. Never
-    changes an existing one. Applies to the whole organization unless `scopes` names teams or projects
-    in it. Requires organization:manage at the organization, and write access at every scope named.
+    changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its
+    teams and its projects; left out, it applies to the whole organization. Requires organization:manage
+    at the organization, and write access at every scope named.
 
     Args:
         provider (str):
@@ -198,8 +200,9 @@ async def asyncio_detailed(
     | PostApiModelProvidersOrganizationByProviderResponse500
 ]:
     """Add a model provider to the organization, next to any it already holds of the same provider. Never
-    changes an existing one. Applies to the whole organization unless `scopes` names teams or projects
-    in it. Requires organization:manage at the organization, and write access at every scope named.
+    changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its
+    teams and its projects; left out, it applies to the whole organization. Requires organization:manage
+    at the organization, and write access at every scope named.
 
     Args:
         provider (str):
@@ -237,8 +240,9 @@ async def asyncio(
     | None
 ):
     """Add a model provider to the organization, next to any it already holds of the same provider. Never
-    changes an existing one. Applies to the whole organization unless `scopes` names teams or projects
-    in it. Requires organization:manage at the organization, and write access at every scope named.
+    changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its
+    teams and its projects; left out, it applies to the whole organization. Requires organization:manage
+    at the organization, and write access at every scope named.
 
     Args:
         provider (str):
