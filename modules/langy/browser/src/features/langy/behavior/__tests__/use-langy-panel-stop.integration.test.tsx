@@ -339,12 +339,19 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       // The previous turn, finished; the adopted turn's own message is still on its way.
       act(() =>
         result.current.engine.applyHistoryToEngine([
-          { id: "user-0", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "user-0",
+            role: "user",
+            parts: [{ type: "text", text: "Hi" }],
+            createdAtMs: 0,
+            author: null,
+          },
           {
             id: "earlier",
             role: "assistant",
             parts: [{ type: "text", text: "Earlier answer" }],
             createdAtMs: 0,
+            author: null,
           },
         ]),
       );
@@ -359,18 +366,26 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       // The adopted turn's own message lands, as for any tab not showing the turn yet.
       act(() =>
         result.current.engine.applyHistoryToEngine([
-          { id: "user-0", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "user-0",
+            role: "user",
+            parts: [{ type: "text", text: "Hi" }],
+            createdAtMs: 0,
+            author: null,
+          },
           {
             id: "earlier",
             role: "assistant",
             parts: [{ type: "text", text: "Earlier answer" }],
             createdAtMs: 0,
+            author: null,
           },
           {
             id: "user-1",
             role: "user",
             parts: [{ type: "text", text: "And now?" }],
             createdAtMs: 0,
+            author: null,
           },
         ]),
       );
@@ -410,24 +425,38 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       // What the presser saw before the local abort cut the stream.
       act(() =>
         result.current.engine.applyHistoryToEngine([
-          { id: "user-1", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "user-1",
+            role: "user",
+            parts: [{ type: "text", text: "Hi" }],
+            createdAtMs: 0,
+            author: null,
+          },
           {
             id: "partial",
             role: "assistant",
             parts: [{ type: "text", text: "Hello " }],
             createdAtMs: 0,
+            author: null,
           },
         ]),
       );
       // The turn finished on the server while the membership check ran.
       fetchMessages.mockResolvedValue({
         messages: [
-          { id: "user-1", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "user-1",
+            role: "user",
+            parts: [{ type: "text", text: "Hi" }],
+            createdAtMs: 0,
+            author: null,
+          },
           {
             id: "answer",
             role: "assistant",
             parts: [{ type: "text", text: "Hello world" }],
             createdAtMs: 0,
+            author: null,
           },
         ],
         isTurnInFlight: false,
@@ -471,12 +500,19 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       // What the presser saw before the local abort cut the stream.
       act(() =>
         result.current.engine.applyHistoryToEngine([
-          { id: "user-1", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "user-1",
+            role: "user",
+            parts: [{ type: "text", text: "Hi" }],
+            createdAtMs: 0,
+            author: null,
+          },
           {
             id: "partial",
             role: "assistant",
             parts: [{ type: "text", text: "Hello " }],
             createdAtMs: 0,
+            author: null,
           },
         ]),
       );
