@@ -98,7 +98,7 @@ const STATEMENT_OR_ROW = [
 const QUOTE = /(?!(?<=[a-z])'[st]\b)[\p{Quotation_Mark}`´]/giu;
 const PRISMA_CALL = /^prisma\.[$\w.]{1,80}\(\)$/;
 /** SQLSTATE classes of Postgres; a five-character word of any other class is not one. */
-const SQLSTATE = "(?:0[0-9ABFLPZ]|2[1-8BDF]|3[489BDF]|4[024]|5[3-8]|XX)[0-9A-Z]{3}";
+const SQLSTATE = "(?:0[0-9ABFLPZ]|2[0-8BDF]|3[489BDF]|4[024]|5[3-8]|72|F0|HV|P0|XX)[0-9A-Z]{3}";
 const WHOLE_SQLSTATE = new RegExp(`^${SQLSTATE}$`);
 const OPENERS = new Set("([");
 const CLOSERS = new Set(")].,;:!?");

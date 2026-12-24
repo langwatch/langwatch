@@ -166,6 +166,8 @@ describe("findDatabaseCodes", () => {
       ["postgres_40P01"],
     ],
     ["ERROR: canceling statement due to lock timeout (SQLSTATE 55P03)", ["postgres_55P03"]],
+    ["ERROR: raised by a guard (SQLSTATE P0001)", ["postgres_P0001"]],
+    ["SQLSTATE 90210 is invalid", []],
     ["Database temporarily unavailable", []],
   ])("reads %s", (text, codes) => {
     expect(findDatabaseCodes({ text })).toEqual(codes);
