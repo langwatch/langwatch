@@ -107,6 +107,20 @@ Feature: Follow-up actions in the online evaluation editor
       Then saveFollowUpActions is called with an ADD_LABEL action on every fail of "monitor_1"
       And the label comes off when a later result passes, unless the member unticks that
 
+    @integration
+    Scenario: Add to annotation queue sends every failing result to a person or a queue
+      Given the project has an annotation queue and the organisation has members
+      When the member ticks "Add to annotation queue" and picks the queue
+      And the evaluation saves as "monitor_1"
+      Then saveFollowUpActions is called with an ADD_TO_ANNOTATION_QUEUE action on every fail of "monitor_1"
+      And with nobody picked, "Pick a person or a queue." blocks the save
+
+    @unit
+    Scenario: A saved annotation queue action reads back into its controls
+      Given the evaluation has a saved "Add to annotation queue" action on every fail
+      When the block reads it back
+      Then it is drawn with the people and queues it sends to, and saved back under the same trigger
+
   Rule: A ticked action without a destination blocks the save
 
     @integration
@@ -322,7 +336,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given a batch-level evaluation with no follow-up actions
       When the member ticks Send alert
       Then Send alert opens with When set to the pass rate under 90%
-      And Add to dataset and Add a label show switched off, with a line saying which levels they work at
+      And the actions on one result show switched off, with a line saying which levels they work at
       And the conditions are the pass rate, the average score, fewer judged than a line, and an early stop
       And saving the evaluation saves one alert named "<evaluation>: batch alert" with its batch rule
 

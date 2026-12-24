@@ -6,7 +6,15 @@
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
+import {
+  Alert,
+  Box,
+  Button,
+  HStack,
+  Input,
+  Skeleton,
+  Text,
+} from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
@@ -19,6 +27,7 @@ import {
   useFollowUpDestinations,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
+import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
   actionWords,
@@ -56,15 +65,16 @@ import {
   FollowUpWhenFields,
 } from "../blocks/follow-up-controls.tsx";
 
-type Kind = "alert" | "dataset" | "label";
+type Kind = "alert" | "dataset" | "label" | "annotation";
 
 const LABELS: Readonly<Record<Kind, string>> = {
   alert: "Send alert",
   dataset: "Add to dataset",
   label: "Add a label",
+  annotation: "Add to annotation queue",
 };
 
-const KINDS: readonly Kind[] = ["alert", "dataset", "label"];
+const KINDS: readonly Kind[] = ["alert", "dataset", "label", "annotation"];
 
 function issueIdOf(kind: Kind): string {
   return `follow-up-${kind}-issue`;
@@ -251,6 +261,29 @@ function LabelSettings({
   );
 }
 
+function AnnotationSettings({
+  state,
+  onChange,
+  onDone,
+}: {
+  state: FollowUpBlockState;
+  onChange: (state: FollowUpBlockState) => void;
+  onDone: () => void;
+}) {
+  return (
+    <FollowUpSettings label={LABELS.annotation} onDone={onDone}>
+      <Box width="320px">
+        <AddParticipants
+          annotators={[...state.annotation.annotators]}
+          setAnnotators={(annotators) =>
+            onChange({ ...state, annotation: { ...state.annotation, annotators } })
+          }
+        />
+      </Box>
+    </FollowUpSettings>
+  );
+}
+
 /** Whether an action needs one result, so is off here; one already stored can be taken off. */
 function isOffAtBatchLevel({
   kind,
@@ -329,6 +362,7 @@ function FollowUpChips({
     alert: alertSummary,
     dataset: datasetSummary,
     label: state.label.label.trim() || "no label yet",
+    annotation: state.annotation.annotators.map(({ name }) => name).join(", ") || "not picked yet",
   };
   // Shown only once Save was pressed, never while the member is still filling it in.
   const shownIssue = (kind: Kind) => (showIssues ? issues[kind] : undefined);
@@ -352,8 +386,8 @@ function FollowUpChips({
       ))}
       {isBatch && KINDS.some(isOffAtBatch) && (
         <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
-          Add to dataset and Add a label act on one result at a time, so they work at trace and
-          conversation level.
+          The other actions act on one result at a time, so they work at trace and conversation
+          level.
         </Text>
       )}
       {open === "alert" && state.alert.on && (
@@ -386,6 +420,9 @@ function FollowUpChips({
       )}
       {open === "label" && state.label.on && (
         <LabelSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
+      )}
+      {open === "annotation" && state.annotation.on && (
+        <AnnotationSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
       )}
       {KINDS.map((kind) => {
         const message = shownIssue(kind);

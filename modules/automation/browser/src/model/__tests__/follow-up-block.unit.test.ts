@@ -66,6 +66,31 @@ describe("the follow-up block's label action", () => {
   });
 });
 
+describe("the follow-up block's annotation queue action", () => {
+  /** @scenario "A saved annotation queue action reads back into its controls" */
+  it("draws who it sends to and saves it back under the same trigger", () => {
+    const annotators = [
+      { id: "queue-q-1", name: "Refund review" },
+      { id: "user-u-1", name: "Sam" },
+    ];
+    const stored = {
+      ...storedLabel,
+      id: "trigger-review",
+      name: "Refunds: failures to review",
+      action: "ADD_TO_ANNOTATION_QUEUE",
+      actionParams: { annotators, createdByUserId: "u-9" },
+    };
+    const state = parseFollowUpBlock({ triggers: [stored], monitorId: MONITOR, email: null });
+
+    expect(state.undrawn).toEqual([]);
+    expect(state.annotation).toMatchObject({ on: true, annotators });
+    expect(seenFollowUpIds(state)).toEqual(["trigger-review"]);
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      expect.objectContaining({ triggerId: "trigger-review", actionParams: { annotators } }),
+    ]);
+  });
+});
+
 describe("the follow-up block's alert", () => {
   const storedFailAlert = {
     ...storedLabel,

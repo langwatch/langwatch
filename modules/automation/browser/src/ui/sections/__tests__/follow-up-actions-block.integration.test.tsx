@@ -14,6 +14,8 @@ const reads = vi.hoisted(() => ({
   refetchGate: undefined as Promise<void> | undefined,
   slack: [] as { id: string; name: string; kind: string }[],
   datasets: [] as { id: string; name: string }[],
+  queues: [] as { id: string; name: string }[],
+  members: [] as { user: { id: string; name: string } }[],
   save: vi.fn(),
   testFire: vi.fn(),
   count: 0,
@@ -38,6 +40,12 @@ vi.mock("../../../behavior/automation-api.ts", () => {
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
       saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
+    },
+    annotation: { getQueues: { useQuery: () => settled(reads.queues) } },
+    organization: {
+      getOrganizationWithMembersAndTheirTeams: {
+        useQuery: () => settled({ members: reads.members }),
+      },
     },
     useUtils: () => ({
       automation: {
@@ -143,6 +151,8 @@ describe("FollowUpActionsBlock", () => {
     reads.refetchGate = undefined;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
     reads.datasets = [{ id: "ds-1", name: "Refund fails" }];
+    reads.queues = [{ id: "q-1", name: "Refund review" }];
+    reads.members = [{ user: { id: "u-1", name: "Sam" } }];
     reads.save.mockReset();
     reads.save.mockResolvedValue([]);
     reads.testFire.mockReset();
@@ -208,6 +218,31 @@ describe("FollowUpActionsBlock", () => {
           action: "ADD_LABEL",
           query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`,
           actionParams: { label: "needs-review", removeOnPass: true },
+        }),
+      ]);
+    });
+
+    /** @scenario "Add to annotation queue sends every failing result to a person or a queue" */
+    it("saves an annotation queue action on every fail once a queue is picked", async () => {
+      const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add to annotation queue" }));
+      await waitFor(() => expect(registered.blocked).toBe(true));
+      expect(screen.getByRole("alert")).toHaveTextContent("Pick a person or a queue.");
+
+      const settings = screen.getByRole("group", { name: "Add to annotation queue settings" });
+      await userEvent.click(within(settings).getByRole("combobox"));
+      expect(await screen.findByRole("option", { name: /Sam/ })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("option", { name: /Refund review/ }));
+      await waitFor(() => expect(registered.blocked).toBe(false));
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          kind: "save",
+          name: "Refunds: failures to review",
+          action: "ADD_TO_ANNOTATION_QUEUE",
+          query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Passed = 0`,
+          actionParams: { annotators: [{ id: "queue-q-1", name: "Refund review" }] },
         }),
       ]);
     });
@@ -777,6 +812,7 @@ describe("FollowUpActionsBlock", () => {
       const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
       expect(screen.getByRole("checkbox", { name: "Add to dataset" })).toBeDisabled();
       expect(screen.getByRole("checkbox", { name: "Add a label" })).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Add to annotation queue" })).toBeDisabled();
       expect(screen.getByTestId("follow-up-batch-reason")).toHaveTextContent(
         "they work at trace and conversation level",
       );

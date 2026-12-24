@@ -1,9 +1,10 @@
 /**
- * The follow-up actions block as state: one alert, one dataset and one label action the block
+ * The follow-up actions block as state: the alert, dataset, label and annotation queue action it
  * draws, plus every other trigger of the evaluation kept as it is. Read from the stored triggers,
  * saved as one set. Spec: modules/monitor/specs/online-evaluation-editor-follow-up-actions.feature
  */
 import {
+  annotationQueueActionParamsSchema,
   labelActionParamsSchema,
   type FollowUpActionDraft,
   type TriggerMatchPlan,
@@ -64,6 +65,13 @@ export type FollowUpLabel = StoredRef &
     removeOnPass: boolean;
   }>;
 
+/** Sends the traces of failing results to people or annotation queues for review. */
+export type FollowUpAnnotation = StoredRef &
+  Readonly<{
+    on: boolean;
+    annotators: readonly NamedRef[];
+  }>;
+
 /** A stored trigger the block does not draw: kept, shown as a summary with a link. */
 export type FollowUpUndrawn = Readonly<{
   id: string;
@@ -81,6 +89,7 @@ export type FollowUpBlockState = Readonly<{
   alert: FollowUpAlert;
   dataset: FollowUpDataset;
   label: FollowUpLabel;
+  annotation: FollowUpAnnotation;
   undrawn: readonly FollowUpUndrawn[];
 }>;
 
@@ -108,6 +117,7 @@ export function defaultFollowUpAlert(email: string | null | undefined): FollowUp
 
 const EMPTY_DATASET: FollowUpDataset = { on: false, datasetId: "" };
 const EMPTY_LABEL: FollowUpLabel = { on: false, label: "", removeOnPass: true };
+const EMPTY_ANNOTATION: FollowUpAnnotation = { on: false, annotators: [] };
 
 function parseAlert({
   trigger,
@@ -173,6 +183,25 @@ function parseLabel({
   };
 }
 
+function parseAnnotation({
+  trigger,
+  monitorId,
+}: {
+  trigger: StoredFollowUp;
+  monitorId: string;
+}): FollowUpAnnotation | undefined {
+  if (trigger.action !== "ADD_TO_ANNOTATION_QUEUE") return undefined;
+  if (normaliseStatement(trigger.query ?? "") !== printFailStatement(monitorId)) return undefined;
+  const params = annotationQueueActionParamsSchema.safeParse(trigger.actionParams);
+  if (!params.success) return undefined;
+  return {
+    triggerId: trigger.id,
+    name: trigger.name,
+    on: trigger.active,
+    annotators: params.data.annotators,
+  };
+}
+
 /**
  * The block's state from the evaluation's stored actions; the first of each kind is drawn. A
  * paused one stays undrawn: a tick means saved and live, so drawing it would delete or wake it.
@@ -196,11 +225,17 @@ export function parseFollowUpBlock({
     alert: drawn.alert ?? defaultFollowUpAlert(email),
     dataset: drawn.dataset ?? EMPTY_DATASET,
     label: drawn.label ?? EMPTY_LABEL,
+    annotation: drawn.annotation ?? EMPTY_ANNOTATION,
     undrawn,
   };
 }
 
-type Drawn = { alert?: FollowUpAlert; dataset?: FollowUpDataset; label?: FollowUpLabel };
+type Drawn = {
+  alert?: FollowUpAlert;
+  dataset?: FollowUpDataset;
+  label?: FollowUpLabel;
+  annotation?: FollowUpAnnotation;
+};
 
 /** Draws the trigger into the first free control it prints back into; false when none fits. */
 function drawInto({
@@ -223,8 +258,13 @@ function drawInto({
     return true;
   }
   const label = drawn.label ? undefined : parseLabel({ trigger, monitorId });
-  if (label) drawn.label = label;
-  return !!label;
+  if (label) {
+    drawn.label = label;
+    return true;
+  }
+  const annotation = drawn.annotation ? undefined : parseAnnotation({ trigger, monitorId });
+  if (annotation) drawn.annotation = annotation;
+  return !!annotation;
 }
 
 /**
@@ -256,9 +296,12 @@ export function withLiveFollowUps({
     ? state.dataset
     : { ...state.dataset, ...refOf(fresh.dataset) };
   const label = isLive(state.label) ? state.label : { ...state.label, ...refOf(fresh.label) };
-  const drawnIds = new Set([alert.triggerId, dataset.triggerId, label.triggerId]);
+  const annotation = isLive(state.annotation)
+    ? state.annotation
+    : { ...state.annotation, ...refOf(fresh.annotation) };
+  const drawnIds = new Set([alert, dataset, label, annotation].map((action) => action.triggerId));
   const undrawn = live.filter((trigger) => !drawnIds.has(trigger.id));
-  return { alert, dataset, label, undrawn };
+  return { alert, dataset, label, annotation, undrawn };
 }
 
 function refOf(ref: StoredRef): { triggerId: string | undefined; name: string | undefined } {
@@ -351,7 +394,9 @@ function alertName({ evaluationName, when }: { evaluationName: string; when: Fol
 
 /** The stored actions this draft was read from: a save removes only these when left out. */
 export function seenFollowUpIds(state: FollowUpBlockState): string[] {
-  const drawn = [state.alert.triggerId, state.dataset.triggerId, state.label.triggerId];
+  const drawn = [state.alert, state.dataset, state.label, state.annotation].map(
+    (action) => action.triggerId,
+  );
   return [
     ...state.undrawn.map((trigger) => trigger.id),
     ...drawn.filter((id): id is string => id !== undefined),
@@ -373,7 +418,7 @@ export function buildFollowUpActions({
     kind: "keep",
     triggerId: trigger.id,
   }));
-  const { alert, dataset, label } = state;
+  const { alert, dataset, label, annotation } = state;
   if (alert.on) actions.push(alertSaveOf({ alert, monitorId, evaluationName: name }));
   if (dataset.on) {
     actions.push({
@@ -397,6 +442,19 @@ export function buildFollowUpActions({
       active: true,
     });
   }
+  if (annotation.on) {
+    actions.push({
+      kind: "save",
+      ...(annotation.triggerId ? { triggerId: annotation.triggerId } : {}),
+      name: annotation.name ?? `${name}: failures to review`,
+      action: "ADD_TO_ANNOTATION_QUEUE",
+      query: printFailStatement(monitorId),
+      actionParams: {
+        annotators: annotation.annotators.map(({ id, name: who }) => ({ id, name: who })),
+      },
+      active: true,
+    });
+  }
   return actions;
 }
 
@@ -405,6 +463,7 @@ export type FollowUpIssues = Readonly<{
   alert?: string | undefined;
   dataset?: string | undefined;
   label?: string | undefined;
+  annotation?: string | undefined;
 }>;
 
 function labelIssueOf(label: FollowUpLabel): string | undefined {
@@ -455,6 +514,10 @@ export function deriveFollowUpIssues({
       ? datasetIssueOf({ datasetId: state.dataset.datasetId, datasets })
       : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
+    annotation:
+      state.annotation.on && state.annotation.annotators.length === 0
+        ? "Pick a person or a queue."
+        : undefined,
   };
 }
 
@@ -478,5 +541,5 @@ export function tickedAlertDelivery({
 
 /** Whether any ticked action blocks the save. */
 export function hasFollowUpIssues(issues: FollowUpIssues): boolean {
-  return Boolean(issues.alert || issues.dataset || issues.label);
+  return Boolean(issues.alert || issues.dataset || issues.label || issues.annotation);
 }
