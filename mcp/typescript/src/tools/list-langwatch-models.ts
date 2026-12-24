@@ -1,4 +1,5 @@
 import {
+  holdsAccessToken,
   type LangWatchModel,
   type LangWatchModelPricing,
   listLangWatchModels,
@@ -85,7 +86,9 @@ export async function handleListLangWatchModels(): Promise<string> {
     );
   }
   lines.push(
-    "Call them through the LangWatch gateway with the same API key; every answer reports its cost in usage.cost_usd.",
+    holdsAccessToken()
+      ? "Calling a model needs a LangWatch API key with models:call: the gateway does not take this sign-in. Every answer reports its cost in usage.cost_usd."
+      : "Call them through the LangWatch gateway with the same API key; every answer reports its cost in usage.cost_usd.",
   );
   return lines.join("\n");
 }

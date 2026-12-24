@@ -10,7 +10,7 @@ import type { GatewayVirtualKeyRecord, LangwatchModelList } from "@langwatch/gat
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 
 import {
-  langwatchModelsBundleWire,
+  langwatchModelListWire,
   langwatchModelsKeyIdFor,
 } from "../rules/gateway-config-wire.rules.ts";
 
@@ -81,8 +81,8 @@ export class LangwatchModelsKeyService {
    * the organization has LangWatch models off.
    */
   async listOffered({ organizationId }: { organizationId: string }): Promise<LangwatchModelList> {
-    if (!(await this.isReleased(organizationId))) return { data: [] };
-    return { data: langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }).hosted_models };
+    if (!(await this.isReleased(organizationId))) return { object: "list", data: [] };
+    return langwatchModelListWire({ models: LANGWATCH_HOSTED_MODELS });
   }
 
   /** A key that verifies but resolves to no single project (team, organization or several). */

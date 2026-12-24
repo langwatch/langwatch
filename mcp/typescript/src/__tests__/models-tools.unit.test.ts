@@ -208,7 +208,7 @@ describe("LangWatch models MCP tools", () => {
 
     /** @scenario "platform_list_models lists the models to a signed-in person through the platform" */
     it("asks the platform's models route with the token, never the gateway", async () => {
-      mockFetch.mockResolvedValueOnce(json({ data: MODELS }));
+      mockFetch.mockResolvedValueOnce(json({ object: "list", data: MODELS }));
 
       const result = await handleListLangWatchModels();
 
@@ -219,6 +219,8 @@ describe("LangWatch models MCP tools", () => {
       expect(headersOf(mockFetch.mock.calls[0]!).get("x-auth-token")).toBe("lw_at_person");
       expect(result).toContain("## langwatch/instant-preview");
       expect(result).toContain("$0.5 per 1M characters");
+      expect(result).toContain("Calling a model needs a LangWatch API key with models:call");
+      expect(result).not.toContain("same API key");
     });
 
     it("needs no gateway URL on a self-hosted endpoint", async () => {

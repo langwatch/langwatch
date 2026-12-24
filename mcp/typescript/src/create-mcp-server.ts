@@ -1361,7 +1361,7 @@ function registerModelProviderTools(server: McpServer): void {
 
   server.tool(
     "platform_list_models",
-    "List the models LangWatch hosts (langwatch/...) that this API key or signed-in person can call through the LangWatch gateway: each model's id, what it does, which routes answer it, and its price. Needs models:call in the project; an API key must be bound to one project. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project; an API key must be bound to one project. Calling a model goes through the LangWatch gateway with an API key, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
     {},
     withToolLogging("platform_list_models", async () => {
       requireApiKey();

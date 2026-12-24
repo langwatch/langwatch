@@ -10,7 +10,7 @@ import type {
   McpSessionRecordLookup,
   McpSessionRepository,
 } from "../repositories/mcp-session.repository.ts";
-import type { McpCallerLookup } from "./mcp-caller-auth.service.ts";
+import { ACCESS_TOKEN_PREFIX, type McpCallerLookup } from "./mcp-caller-auth.service.ts";
 
 const logger = createLogger("langwatch:mcp");
 
@@ -95,8 +95,9 @@ export class McpSessionService {
   }
 
   /**
-   * A fresh MCP server for one session, with the composing process's extra tools installed. A
-   * signed-in person is capped at the project, so no organization-wide tool is offered.
+   * A fresh MCP server for one session, its tools chosen by the bearer's kind, never by whether
+   * the person behind an access token resolved: a signed-in person is capped at the project, and
+   * a token whose person did not resolve is offered no governance tool rather than a key's.
    */
   async connectServer(input: {
     transport: Transport;
@@ -104,12 +105,15 @@ export class McpSessionService {
     projectId: string;
     userId: string | undefined;
   }): Promise<void> {
-    const server = createMcpServer({ caller: input.userId === undefined ? "apiKey" : "person" });
-    this.#collaborators.sessionTools?.registerMcpTools({
-      server,
-      projectId: input.projectId,
-      callerUserId: input.userId,
-    });
+    const signedIn = input.apiKey.startsWith(ACCESS_TOKEN_PREFIX);
+    const server = createMcpServer({ caller: signedIn ? "person" : "apiKey" });
+    if (!signedIn || input.userId !== undefined) {
+      this.#collaborators.sessionTools?.registerMcpTools({
+        server,
+        projectId: input.projectId,
+        callerUserId: signedIn ? input.userId : undefined,
+      });
+    }
     await this.runAs(input.apiKey, () => server.connect(input.transport));
   }
 

@@ -45,6 +45,7 @@ Feature: MCP tools for LangWatch models and credits
     When the agent calls platform_list_models
     Then the request goes to the platform's LangWatch models route with the token, not to the gateway
     And the response names each model with its price
+    And it says calling a model needs a LangWatch API key with models:call, since the gateway does not take the sign-in
 
   Scenario: platform_list_models explains a caller without models:call
     Given the platform refuses the caller with "permission_denied"

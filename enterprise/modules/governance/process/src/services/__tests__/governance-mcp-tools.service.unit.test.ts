@@ -129,10 +129,35 @@ async function withIngestionKeys({
 }
 
 describe("GovernanceMcpToolsService", () => {
-  describe("when a session registers the governance tools", () => {
-    it("installs every governance tool", () => {
+  describe("when a project-apiKey session lists its tools", () => {
+    /** @scenario A project key's MCP session is offered only the template reads it can use */
+    it("offers the two template reads, no template write and no ingestion key tool", () => {
       const { tools } = registered({ allowed: true });
-      expect([...tools.keys()]).toHaveLength(10);
+      expect([...tools.keys()].toSorted()).toEqual([
+        "governance_ingestion_templates_get",
+        "governance_ingestion_templates_list",
+      ]);
+    });
+  });
+
+  describe("when either kind of session lists its tools", () => {
+    /** @scenario "No MCP session is offered a tool that always fails for it" */
+    it("offers the five template writes to neither, and no tool that needs the other kind", () => {
+      const key = [...registered({ allowed: true }).tools.keys()];
+      const person = [...registered({ callerUserId: "user_1", allowed: true }).tools.keys()];
+      const writes = [
+        "admin_list",
+        "create",
+        "update_ottl_rules",
+        "clone_from_platform",
+        "archive",
+      ].map((verb) => `governance_ingestion_templates_${verb}`);
+
+      for (const name of writes) expect([...key, ...person]).not.toContain(name);
+      expect(key.filter((name) => name.startsWith("governance_ingestion_keys_"))).toEqual([]);
+      expect(person.filter((name) => name.startsWith("governance_ingestion_templates_"))).toEqual(
+        [],
+      );
     });
   });
 
@@ -142,14 +167,6 @@ describe("GovernanceMcpToolsService", () => {
       const result = await tools.get("governance_ingestion_templates_list")!({});
       expect(asked).toEqual(["list:org_1"]);
       expect(result.content[0]!.text).toBe("[]");
-    });
-  });
-
-  describe("when a project-apiKey session tries a write", () => {
-    it("refuses with the OAuth requirement", async () => {
-      const { tools } = registered({ allowed: true });
-      const result = await tools.get("governance_ingestion_templates_archive")!({ id: "t1" });
-      expect(result.content[0]!.text).toMatch(/^AUTH_REQUIRED: /);
     });
   });
 

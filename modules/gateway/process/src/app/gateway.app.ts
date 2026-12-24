@@ -2057,7 +2057,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   }
 
   listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList> {
-    if (!this.#langwatchModels) return Promise.resolve({ data: [] });
+    if (!this.#langwatchModels) return Promise.resolve({ object: "list", data: [] });
     return this.#langwatchModels.listOffered(input);
   }
 

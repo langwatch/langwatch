@@ -133,11 +133,19 @@ describe("the LangWatch models list", () => {
 
       const { status, body } = await world.list();
 
-      expect(status).toBe(200);
-      const data = body.data as { id: string; owned_by: string; pricing: object }[];
+      expect([status, body.object]).toEqual([200, "list"]);
+      const data = body.data as Record<string, unknown>[];
       expect(data.map(({ id }) => id)).toContain("langwatch/instant-preview");
-      expect(data.every(({ owned_by }) => owned_by === "langwatch")).toBe(true);
-      expect(data.every(({ pricing }) => Object.keys(pricing).length > 0)).toBe(true);
+      for (const model of data) {
+        expect(Object.keys(model).toSorted()).toEqual([
+          "created",
+          "id",
+          "object",
+          "owned_by",
+          "pricing",
+        ]);
+        expect(model).toMatchObject({ object: "model", created: 0, owned_by: "langwatch" });
+      }
       expect(world.listedFor).toEqual(["org_acme"]);
     });
 
@@ -170,7 +178,7 @@ describe("the LangWatch models list", () => {
 
       const { status, body } = await world.list();
 
-      expect([status, body.data]).toEqual([200, []]);
+      expect([status, body.object, body.data]).toEqual([200, "list", []]);
     });
   });
 });

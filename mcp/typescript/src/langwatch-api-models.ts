@@ -86,6 +86,9 @@ function gatewayErrorOf({ status, body }: { status: number; body: string }): Lan
 /** The access tokens a signed-in person's session runs on; the gateway takes only API keys. */
 const ACCESS_TOKEN_PREFIX = "lw_at_";
 
+/** Whether the configured credential is a signed-in person's access token, not an API key. */
+export const holdsAccessToken = (): boolean => requireApiKey().startsWith(ACCESS_TOKEN_PREFIX);
+
 /** The platform route that lists the same models to a signed-in person who may call them. */
 export const LANGWATCH_MODELS_PATH = "/api/gateway/v1/langwatch-models";
 

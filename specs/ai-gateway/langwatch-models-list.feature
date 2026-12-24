@@ -12,6 +12,7 @@ Feature: A signed-in person lists the LangWatch models and their prices
     And a person whose project role holds models:call, signed in with an access token for that project
     When they ask for the LangWatch models list
     Then each LangWatch model offered on the gateway is listed with its price
+    And the list has the gateway's /v1/models shape: object "list", each model object "model" with created 0
     And the list is read for the person's own organization
 
   @integration

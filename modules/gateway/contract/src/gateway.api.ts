@@ -78,6 +78,7 @@ import type {
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
+  LangwatchModelList,
 } from "./gateway-platform.schemas.ts";
 import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
@@ -97,7 +98,6 @@ import type {
   VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
-import type { LangwatchModelList } from "./langwatch-models-list.ts";
 import type { PlaygroundRunInput, PlaygroundRunResult } from "./langwatch-models-playground.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {

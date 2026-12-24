@@ -164,7 +164,7 @@ Feature: AI Gateway Governance — API + CLI + MCP coverage (agentic-first parit
     Given an agent connects with carol's apiKey (scope `governance:*`)
     When the agent calls a sequence of MCP tools to:
       1. governance_ingestion_templates_list (read existing platform templates)
-      2. governance_ingestion_templates_create (fork claude_code into org)
+      2. (template writes are not offered over MCP, ADR-280: an org template is authored in the product or over REST)
       3. governance_anomaly_rules_create (rule on org spend > $100/day)
       4. governance_role_bindings_assign_to_user (give ben governance:view)
       5. governance_audit_log_query (verify steps 2-4 emitted audit rows)

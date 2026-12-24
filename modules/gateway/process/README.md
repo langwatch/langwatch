@@ -1296,7 +1296,7 @@ Permission `models:call`. Credential `api_key`. Declared at `src/transport/gatew
 Answers at `/api/gateway/v1/langwatch-models`.
 
 ```typescript
-type Response = z.infer<typeof langwatchModelListSchema>; // ../contract/src/langwatch-models-list.ts:40
+type Response = z.infer<typeof langwatchModelListSchema>; // ../contract/src/gateway-platform.schemas.ts:624
 ```
 
 #### `GET /budgets` · `getApiGatewayV1Budgets`

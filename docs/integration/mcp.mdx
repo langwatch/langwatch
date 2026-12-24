@@ -452,10 +452,16 @@ With an API key, the insight tools need a personal one: `platform_list_insights`
 
 | Tool | Description |
 |------|-------------|
-| `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) that you may call, with what each does and its price |
+| `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) for the project, with what each does and its price |
 | `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
 
-`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project.
+
+Listing is not calling: a model is called through the LangWatch gateway with an API key that holds `models:call`, never with the OAuth sign-in. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
+
+### Ingestion templates and keys
+
+A client connected with a project API key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`. A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
 
 ### Organization Management (requires org-level API key)
 
