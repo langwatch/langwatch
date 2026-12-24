@@ -57,11 +57,19 @@ export function proposalOfDraft(draft: EvaluatorProposalDraft): EvaluatorProposa
   };
 }
 
-/** The shipped yes or no decision templates, one JSON line each, as examples to copy. */
-function examplesOf(templates: readonly EvaluatorTemplate[]): string[] {
+/** What a shipped template's prompt reads, in the words a draft uses. */
+function readsOf(prompt: string): keyof typeof READS {
+  if (prompt.includes("{{conversation}}")) return "conversation";
+  return prompt.includes("{{trace}}") ? "whole_trace" : "input_output";
+}
+
+/** The shipped yes or no decision templates as whole answers, one JSON line each, to copy. */
+export function proposalExamplesOf(
+  templates: readonly EvaluatorTemplate[],
+): EvaluatorProposalDraft[] {
   return templates.flatMap(({ name, question, judge }) =>
     judge.engine === "decision" && judge.resultType === "pass_fail"
-      ? [JSON.stringify({ name, question, prompt: judge.prompt })]
+      ? [{ name, question, reads: readsOf(judge.prompt), prompt: judge.prompt }]
       : [],
   );
 }
@@ -71,11 +79,13 @@ function examplesOf(templates: readonly EvaluatorTemplate[]): string[] {
  * the answer's fields, since OpenAI is asked for JSON and never sent the schema (ADR-236).
  */
 export function proposalSystemPrompt(): string {
-  const examples = examplesOf(EVALUATOR_TEMPLATES);
+  const examples = proposalExamplesOf(EVALUATOR_TEMPLATES).map((example) =>
+    JSON.stringify(example),
+  );
   return [
     "You are Langy, LangWatch's assistant. A user describes what good or bad looks like for their AI agent.",
     "Propose one online evaluation that checks it on every trace or conversation.",
-    "The proposal is a JSON object with four text fields: name, question, reads and prompt.",
+    "The proposal is a JSON object with four text fields, all required: name, question, reads and prompt.",
     "reads: input_output reads {{input}} and {{output}} of one call; whole_trace reads {{trace}}, the",
     "whole trace with its tool calls; conversation reads {{conversation}}, every turn of a conversation.",
     "prompt: start with 'Read {{variable}}.', then 'Answer true if' the bad case, then 'Answer false if'.",

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { CONVERSATION_QUERY } from "../conversation-templates.rules.ts";
 import {
   evaluatorProposalDraftSchema,
+  proposalExamplesOf,
   proposalOfDraft,
   proposalSystemPrompt,
 } from "../evaluator-proposal.rules.ts";
@@ -86,7 +87,9 @@ describe("proposalSystemPrompt()", () => {
     const prompt = proposalSystemPrompt();
     const { shape } = evaluatorProposalDraftSchema;
 
-    expect(prompt).toContain("JSON object with four text fields: name, question, reads and prompt");
+    expect(prompt).toContain(
+      "JSON object with four text fields, all required: name, question, reads and prompt",
+    );
     expect(Object.keys(shape).toSorted()).toEqual(["name", "prompt", "question", "reads"]);
     for (const reads of shape.reads.options) expect(prompt).toContain(`${reads} reads`);
   });
@@ -101,5 +104,18 @@ describe("proposalSystemPrompt()", () => {
 
     expect(examples.length).toBeGreaterThan(0);
     for (const template of examples) expect(prompt).toContain(JSON.stringify(template.name));
+  });
+
+  /** @scenario "Every example is a whole answer" */
+  it("shows every example as an answer the schema accepts, reading what its prompt names", () => {
+    const examples = proposalExamplesOf(EVALUATOR_TEMPLATES);
+    const prompt = proposalSystemPrompt();
+
+    expect(new Set(examples.map(({ reads }) => reads))).toContain("conversation");
+    for (const example of examples) {
+      expect(evaluatorProposalDraftSchema.parse(example)).toEqual(example);
+      expect(prompt).toContain(JSON.stringify(example));
+      expect(example.reads === "conversation").toBe(example.prompt.includes("{{conversation}}"));
+    }
   });
 });

@@ -198,6 +198,12 @@ Feature: Evaluator templates
     Then its instructions ask for a JSON object, its four fields and the three things it can read
 
   @unit
+  Scenario: Every example is a whole answer
+    Given a model that answers in the shape of the examples it is shown
+    When Langy is asked to propose an evaluation
+    Then every example carries the name, the question, what it reads and the prompt
+
+  @unit
   Scenario: The proposal instructions copy the shipped templates
     When Langy is asked to propose an evaluation
     Then its instructions carry every shipped yes or no template as an example
