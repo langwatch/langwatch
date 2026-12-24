@@ -574,6 +574,7 @@ describe("the project door", () => {
           listApiKeyBindings: () =>
             Promise.resolve(bindings.map((id) => ({ scopeType: "PROJECT", scopeId: id })) as never),
           getScope: () => Promise.reject(new Error("no scope is read")),
+          findClosedPersonalProjects: async () => new Set(),
         },
         featureFlags: KEEPS_FULL_ACCESS,
         cliProjects: {
