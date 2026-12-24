@@ -5,12 +5,9 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import {
-  ibanValid,
   beyondDecoded,
   type JsonReading,
-  luhnValid,
   mergeRanges,
-  numberEdge,
   sourceRange,
   TextScan,
 } from "./jsonEscapes.ts";
@@ -69,6 +66,23 @@ type Recognizer = RecognizerFinder & {
   isSelfProving?: boolean;
 };
 
+function luhnValid(raw: string): boolean {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = digits.charCodeAt(i) - 48;
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
 const UATP_LENGTH = 15;
 const MASTERCARD_SERIES_FIRST = 2221;
 const MASTERCARD_SERIES_LAST = 2720;
@@ -99,6 +113,21 @@ function creditCardValid(raw: string): boolean {
   const digits = raw.replace(/\D/g, "");
   if (digits.length < 13 || digits.length > 19) return false;
   return issuedCardRange(digits) && luhnValid(raw);
+}
+
+function ibanValid(raw: string): boolean {
+  const compact = raw.replace(/\s/g, "").toUpperCase();
+  if (compact.length < 15 || compact.length > 34) return false;
+  const rearranged = compact.slice(4) + compact.slice(0, 4);
+  let remainder = 0;
+  for (const ch of rearranged) {
+    const code = ch.charCodeAt(0);
+    const value = code >= 65 && code <= 90 ? (code - 55).toString() : ch; // A-Z -> 10..35
+    for (const digitChar of value) {
+      remainder = (remainder * 10 + (digitChar.charCodeAt(0) - 48)) % 97;
+    }
+  }
+  return remainder === 1;
 }
 
 /**
@@ -864,7 +893,6 @@ function collectNationalFormatPhoneSpans({
   }
 }
 
-/** International numbers (`+31 ...`, `011 ...`) and US numbers written without a country code. */
 /**
  * The text with every part between backslashes that is too short of digits for a number blanked:
  * no number runs over a backslash, and the phone library is slow on text it need not read.
@@ -876,6 +904,7 @@ function withoutPhonelessParts(text: string): string {
   );
 }
 
+/** International numbers (`+31 ...`, `011 ...`) and US numbers written without a country code. */
 function collectInternationalOrUsPhoneSpans({
   text,
   excepted,
@@ -924,6 +953,61 @@ function collectPhoneSpans({
   return spans;
 }
 
+/** The phone numbers in a short piece of text. */
+function phonesIn(text: string): Span[] {
+  const excepted = () => false;
+  return collectPhoneSpans({ text, allowed: null, excepted, isIdentifierShaped: false });
+}
+
+/** More characters than a phone number holds. */
+const LONGEST_PHONE = 40;
+/** A card or an IBAN written whole or in groups, which its check digits prove. */
+const GROUPED_VALUES: readonly { pattern: RegExp; validate: (raw: string) => boolean }[] = [
+  {
+    pattern:
+      /(?<![\dA-Za-z])(?:\d{13,19}|\d{4}(\r\n|[\s-])\d{4}\1\d{4}\1\d{4}|\d{4}(\r\n|[\s-])\d{6}\2\d{5})(?!\d)/y,
+    validate: creditCardValid,
+  },
+  {
+    pattern:
+      /(?<![\dA-Za-z])[A-Z]{2}\d{2}(?:(?:\r\n|[\s-])?[A-Z0-9]{4}){2,7}(?:(?:\r\n|[\s-])?[A-Z0-9]{1,3})?(?![A-Za-z0-9])/y,
+    validate: (raw) => ibanValid(raw.replaceAll("-", "")),
+  },
+];
+/** More characters than any value in groups holds. */
+const LONGEST_VALUE = 64;
+/** Digit groups and what may stand between those of one phone number, up to the end of a text. */
+const DIGIT_GROUPS_BEFORE = /[+(\d][\d\s+().-]*$/;
+
+/**
+ * The card, IBAN or phone number that runs through `index`, as the detectors read the text from
+ * its start on. A line break may split it, as long as they read the parts as one value.
+ */
+export function valueAcross({
+  view,
+  index,
+}: {
+  view: string;
+  index: number;
+}): { start: number; end: number } | undefined {
+  if (!/[\dA-Z][\s().-]{0,3}$/.test(view.slice(Math.max(0, index - 4), index))) return undefined;
+  if (!/^[\s().-]{0,3}[\dA-Z]/.test(view.slice(index, index + 4))) return undefined;
+  for (let start = Math.max(0, index - LONGEST_VALUE); start < index; start++) {
+    for (const { pattern, validate } of GROUPED_VALUES) {
+      pattern.lastIndex = start;
+      const raw = pattern.exec(view)?.[0] ?? "";
+      if (start + raw.length > index && validate(raw)) return { start, end: start + raw.length };
+    }
+  }
+  const before = view.slice(Math.max(0, index - LONGEST_PHONE), index);
+  const from = index - (DIGIT_GROUPS_BEFORE.exec(before)?.[0].length ?? 0);
+  if (from === index) return undefined;
+  const phone = phonesIn(view.slice(from, index + LONGEST_PHONE).replaceAll(/\s/g, " ")).find(
+    (span) => from + span.start < index && from + span.end > index,
+  );
+  return phone && { start: from + phone.start, end: from + phone.end };
+}
+
 /**
  * Collects every candidate PII span in `text`: the regex/checksum recognizers (respecting
  * `allowed`) plus the phone detector, each run through its validator/context gate and the
@@ -957,20 +1041,21 @@ function collectCandidateSpans({
   ];
 }
 
-/** Fewest digits of a phone number with its area code, and most digits of any. */
-const PHONE_DIGITS = { fewest: 9, most: 15 };
+/** Fewest digits of a phone number with its area code. */
+const FEWEST_PHONE_DIGITS = 9;
+/** What the library reads as an extension, and may be the next number of a list. */
+const EXTENSION = /\s*[,;#x~]\s*\d+$/i;
 
 /**
- * A phone number found by decoding that is too short to be whole, with the rest of its digits:
- * a decoded line break and what follows can make the library stop early.
+ * A phone number found by decoding, without the number after it and with all of its own digits: a
+ * decoded line break and what follows can make the library stop early.
  */
 function wholePhone(text: string, span: Span): Span {
-  const digitsIn = (part: string) => part.replaceAll(/\D/g, "").length;
   if (span.entity !== "PHONE_NUMBER") return span;
-  if (digitsIn(text.slice(span.start, span.end)) >= PHONE_DIGITS.fewest) return span;
-  const end = numberEdge({ text, index: span.end - 1, step: 1 }) + 1;
-  const isPhoneLength = digitsIn(text.slice(span.start, end)) <= PHONE_DIGITS.most;
-  return isPhoneLength ? { ...span, end } : span;
+  const raw = text.slice(span.start, span.end).replace(EXTENSION, "");
+  const end = span.start + raw.length;
+  if (raw.replaceAll(/\D/g, "").length >= FEWEST_PHONE_DIGITS) return { ...span, end };
+  return { ...span, end: valueAcross({ view: text, index: end })?.end ?? end };
 }
 
 /**

@@ -532,7 +532,6 @@ describe("redaction of JSON text", () => {
       [String.raw`tel +1\t415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
       [String.raw`tel +1\r\n415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
       [String.raw`x\n- +31 6\t0929 4397> ok`, "x\n- [PHONE_NUMBER]> ok"],
-      [String.raw`x\n1683\n6 4142 5044 6173 1301phone`, "x\n1683\n[CREDIT_CARD]phone"],
       [String.raw`Rows: 415 555 1891\t415\t555\t9812`, "Rows: [PHONE_NUMBER]\t415\t555\t9812"],
       [String.raw`Rows:\n6/(415) 555-1557-536-22-1234`, "Rows:\n6/(415) 555-1557-[US_SSN]"],
       [
@@ -563,7 +562,13 @@ describe("redaction of JSON text", () => {
       ["pwd=hunter22\\nada@example.com:two\\u0020end", "pwd=[SECRET] end"],
       ["pwd=hunter22\\u000aada@example.com:Zk41vQm9 ok", "pwd=[SECRET] ok"],
       [String.raw`pwd=hunter22\nada@example.com#020 388 5932 ok`, "pwd=[SECRET] ok"],
-      [String.raw`pwd=hunter22\nada@example.com(+1 415 555 38 ok`, "pwd=[SECRET] ok"],
+      [String.raw`pwd=hunter22\nada@example.com(+1 415 555 3812 ok`, "pwd=[SECRET] ok"],
+      [
+        String.raw`password: hunter22\n10.0.0.1:443\n1200 500 rows`,
+        "password: [SECRET]\n1200 500 rows",
+      ],
+      [String.raw`pwd=hunter22\nada@example.com:two\u3000end`, "pwd=[SECRET]\u3000end"],
+      [String.raw`pwd=hunter22\nada@example.com:two\u2020more ok`, "pwd=[SECRET] ok"],
       [String.raw`pwd=hunter22\nada@example.com:one1 1200 500`, "pwd=[SECRET] 1200 500"],
       [
         String.raw`password: hunter22\nada@example.com:one1\nAda@example.com:two2`,
@@ -594,11 +599,20 @@ describe("redaction of JSON text", () => {
       ["Done.\nClient 10.0.0.1 200 1234 GET /a", "Done.\nClient [IP_ADDRESS] 200 1234 GET /a"],
       ["Orders\n1001\t4111 1111 1111 1111\t250.00", "Orders\n1001\t[CREDIT_CARD]\t250.00"],
       ["x\nSSN 536-22-1234 2026-12-23 10:11:12", "x\nSSN [US_SSN] 2026-12-23 10:11:12"],
-      ["x\n129-96-4835 4342 0628 2760 8646, 2026", "x\n[US_SSN], 2026"],
+      ["x\n129-96-4835 4342 0628 2760 8646, 2026", "x\n[US_SSN] 4342 0628 2760 8646, 2026"],
       ["x\ncall 020 388 5932\t250 100", "x\ncall [PHONE_NUMBER]\t250 100"],
       ["x\n529.982.247-25 2026 100", "x\n[BR_CPF] 2026 100"],
-      ["Phone\t415-555-7136; 415-555-9887, 12", "Phone\t[PHONE_NUMBER], 12"],
-      ["Phone\n415-555-7136, 020 388 5932, 12", "Phone\n[PHONE_NUMBER], 12"],
+      ["Phone\t415-555-7136; 415-555-9887 ok", "Phone\t[PHONE_NUMBER]; 415-555-9887 ok"],
+      ["Ada, 415-555-2671, 94107\n1001 2500 rows", "Ada, [PHONE_NUMBER]\n1001 2500 rows"],
+      ["Ada\n415-555-2671, 12 100 2500 ok", "Ada\n[PHONE_NUMBER], 12 100 2500 ok"],
+      ["x\napi_key=ada@example.com#020 768 4490 ok", "x\napi_key=[SECRET] ok"],
+      ["x\n2251 5367 6310 3734 8925", "x\n2251 [CREDIT_CARD]"],
+      ["(415) 555-9736\t464\n", "[PHONE_NUMBER]\t464\n"],
+      [
+        "415-555-2671, 94107\n415-555-2672, 94108\n415-555-2673, 94109\nend",
+        "[PHONE_NUMBER]\n[PHONE_NUMBER], 94108\n[PHONE_NUMBER], 94109\nend",
+      ],
+      ["Phone\n415-555-7136, 020 388 5932, 12", "Phone\n[PHONE_NUMBER], [PHONE_NUMBER], 12"],
     ])("masks the value and nothing beside it: %j", (content, masked) => {
       const strict = {
         pii: { level: "strict", entities: [], exceptPatterns: [] },
@@ -613,6 +627,8 @@ describe("redaction of JSON text", () => {
     /** @scenario "A credential found by decoding takes a whole IBAN" */
     it.each([
       ["x\nDE89\t3704\t0044\t0532\t0130\t00 end", "x\n[SECRET] end"],
+      ["x\nNL91\tABNA\t0417\t1643\t00 end", "x\n[SECRET] end"],
+      ["x\nNL91\tABNA\t0417\t1643\t01 end", "x\n[SECRET]\tABNA\t0417\t1643\t01 end"],
       ["x\nDE89\tonly\tfour\tword\there end", "x\n[SECRET]\tonly\tfour\tword\there end"],
     ])("widens a match that ends inside a real IBAN only: %j", (content, masked) => {
       const { text } = redactStringNative({
@@ -621,7 +637,7 @@ describe("redaction of JSON text", () => {
           pii: { level: "strict", entities: [], exceptPatterns: [] },
           secrets: { enabled: true, customPatterns: [] },
         },
-        compiledSecretPatterns: [/\bDE\d{2}\b/g],
+        compiledSecretPatterns: [/\b(?:DE|NL)\d{2}\b/g],
       });
 
       expect(JSON.parse(text)).toEqual({ content: masked });

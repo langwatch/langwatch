@@ -8,6 +8,7 @@ import {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
   maskEssentialPii,
+  valueAcross,
   redactEssentialPiiInText,
 } from "./essentialPii.ts";
 import { reservesTraceAddress } from "./identifierHoldout.ts";
@@ -93,11 +94,10 @@ export function redactStringNative({
   if (typeof text === "string" && mayHoldJson(text)) {
     const scan = new TextScan(text);
     let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
-    scan.keepNumbersWhole();
     if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
     if (needsStrictAnalysis(policy)) {
       redactedCount += scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
-      scan.keepValuesWhole();
+      scan.keepValuesWhole(valueAcross);
     }
     return { text: scan.redacted(), redactedCount };
   }
