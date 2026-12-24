@@ -4,7 +4,7 @@
  * The side-effect-free read of who waits on review, and what Accept says of it (ADR-223).
  * @see specs/auth/sign-up-screening.feature
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { holdWorld, type HoldWorld } from "./support/sign-up-review-hold-world.ts";
 
@@ -64,22 +64,47 @@ describe("SignUpReviewHoldService.findHeld()", () => {
   });
 
   describe("when staff accept", () => {
-    /** @scenario "The accepted fact says whether the account was waiting" */
-    it("says a held account was held", async () => {
+    /** @scenario "Accept clears the review and records an accepted fact with ids only" */
+    it("says nothing on the fact about the hold", async () => {
       await w.signUp({ email: HELD, userId: "user_held" });
 
       await w.accept({ userId: "user_held" });
 
-      expect(w.accepted).toEqual([expect.objectContaining({ wasHeld: true })]);
+      expect(Object.keys(w.accepted[0]!).toSorted()).not.toContain("wasHeld");
     });
+  });
 
-    /** @scenario "The accepted fact says whether the account was waiting" */
-    it("says an account watch recorded was not held", async () => {
-      await w.signUp({ email: HELD, userId: "user_watched", mode: "watch" });
+  describe("given a batch of 100 accounts with no review", () => {
+    /** @scenario "The accounts waiting on review can be read without screening anyone" */
+    it("reads by list, three reads in all", async () => {
+      await w.screening().screen({ email: HELD, door: "email" });
+      const userIds = Array.from({ length: 100 }, (_, index) => `user_${index}`);
+      for (const id of userIds) {
+        w.accounts.set(id, { id, email: id === "user_7" ? HELD : `${id}@acme.io`, name: null });
+      }
+      const reads = [
+        vi.spyOn(w.reviews, "find"),
+        vi.spyOn(w.reviews, "findForUsers"),
+        vi.spyOn(w.attempts, "findLatestSince"),
+        vi.spyOn(w.attempts, "findAwaitingCandidates"),
+      ];
+      const before = w.accountReads;
 
-      await w.accept({ userId: "user_watched" });
+      await expect(w.hold().findHeld({ userIds })).resolves.toEqual(["user_7"]);
 
-      expect(w.accepted).toEqual([expect.objectContaining({ wasHeld: false })]);
+      const queries = reads.reduce((sum, read) => sum + read.mock.calls.length, 0);
+      expect(queries + w.accountReads - before).toBe(3);
+    });
+  });
+
+  describe("given the door could not link the screening to the account", () => {
+    /** @scenario "An unlinked screening holds its account past the reuse window" */
+    it("still names the account a day later", async () => {
+      await w.screening().screen({ email: HELD, door: "email" });
+      w.accounts.set("user_new", { id: "user_new", email: HELD, name: null });
+      w.clock = w.clock.add({ hours: 24 });
+
+      await expect(w.hold().findHeld({ userIds: ["user_new"] })).resolves.toEqual(["user_new"]);
     });
   });
 });

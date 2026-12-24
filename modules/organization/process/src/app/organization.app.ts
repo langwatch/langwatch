@@ -735,7 +735,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       mode: screeningMode === "enforce" ? "enforce" : "watch",
     });
     application.#signUpReviews = SignUpReviewService.create({
-      mode: screeningMode,
       attempts: setup.repositories.signUpAttempts,
       holds: setup.repositories.signUpReviews,
       now: nowInstant,

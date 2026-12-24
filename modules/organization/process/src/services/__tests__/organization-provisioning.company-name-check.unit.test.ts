@@ -94,7 +94,6 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
         logger: createTestLogger().logger,
       }),
       reviews: SignUpReviewService.create({
-        mode: "enforce",
         attempts,
         holds: reviews,
         now: nowInstant,

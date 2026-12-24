@@ -26,11 +26,21 @@ export class NurturingHeldBackService {
     await this.claims.claim(keyOf(send), HELD_BACK_WINDOW_SECONDS);
   }
 
-  /** A claim that succeeds means there was no mark, so it is given straight back. */
-  async isMarked(send: HeldBack): Promise<boolean> {
-    if (!(await this.claims.claim(keyOf(send), HELD_BACK_WINDOW_SECONDS))) return true;
-    await this.claims.release(keyOf(send));
-    return false;
+  isMarked(send: HeldBack): Promise<boolean> {
+    return this.claims.exists(keyOf(send));
+  }
+
+  /** Something about this person was withheld, so staff's Accept has someone to greet. */
+  async markPerson({ userId }: { userId: string }): Promise<void> {
+    await this.claims.claim(personKeyOf(userId), HELD_BACK_WINDOW_SECONDS);
+  }
+
+  wasPersonHeld({ userId }: { userId: string }): Promise<boolean> {
+    return this.claims.exists(personKeyOf(userId));
+  }
+
+  async clearPerson({ userId }: { userId: string }): Promise<void> {
+    await this.claims.release(personKeyOf(userId));
   }
 
   /** Called once the send was taken. */
@@ -41,4 +51,8 @@ export class NurturingHeldBackService {
 
 function keyOf({ kind, userId, organizationId }: HeldBack): string {
   return `nurturing:held_back:${kind}:${userId}:${organizationId}`;
+}
+
+function personKeyOf(userId: string): string {
+  return `nurturing:held_back:person:${userId}`;
 }

@@ -551,14 +551,12 @@ export function buildNurturingPipeline(deps: {
           await deliverSignal(signal);
         },
       })
-      // A held sign-up is not sent at creation; staff's Accept sends it here (ADR-223).
+      // A held sign-up is not sent at creation; staff's Accept sends it here (ADR-223). Whether
+      // anything was held back is nurturing's own mark, so the fact says nothing of it.
       .withPeerSubscriber("signUpAccepted", {
         eventType: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
         data: signUpScreeningAcceptedEventDataSchema,
-        handle: async (data) => {
-          if (!data.wasHeld) return;
-          await deliverSignal(signUpAcceptedSignal({ data }));
-        },
+        handle: (data) => deliverSignal(signUpAcceptedSignal({ data })),
       })
       .withPeerSubscriber("authSignedUp", {
         eventType: SIGNED_UP_EVENT_TYPE,

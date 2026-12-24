@@ -32,6 +32,7 @@ function laneOverMemory() {
         claimed.add(key);
         return true;
       },
+      exists: async (key) => claimed.has(key),
       release: async (key) => void claimed.delete(key),
     },
   });

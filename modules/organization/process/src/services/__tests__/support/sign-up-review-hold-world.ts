@@ -6,6 +6,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { OrganizationUserRole, type SignUpScreeningMode } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
+import type { UserFullProfile } from "@langwatch/user-contract";
 
 import type {
   AcceptSignUpScreeningCommandData,
@@ -105,6 +106,13 @@ export function holdWorld() {
       world.accountReads++;
       return world.accounts.get(id) ?? null;
     },
+    getProfiles: async ({ userIds }: { userIds: readonly string[] }) => {
+      world.accountReads++;
+      return userIds.flatMap((id) => {
+        const account = world.accounts.get(id);
+        return account ? [account as UserFullProfile] : [];
+      });
+    },
   };
 
   function screening({
@@ -177,7 +185,6 @@ export function holdWorld() {
   /** Staff review, which settles the hold the hold service answers from. */
   function review() {
     const service = SignUpReviewService.create({
-      mode: "enforce",
       attempts: world.attempts,
       holds: world.reviews,
       now: () => world.clock,

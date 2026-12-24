@@ -33,6 +33,8 @@ const membership: SignUpMembership = {
   primaryIntent: "LLM_OPS",
 };
 
+type Repositories = ReturnType<typeof MemoryNurturingRepositories.create>;
+
 /** The module as the app composes it, with a hold the test lifts. */
 async function world({
   memberships = [],
@@ -130,7 +132,7 @@ async function world({
   const accept = async ({ screeningId = "s_1", occurredAt = 91_000 } = {}) => {
     await deliver({
       type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
-      data: { screeningId, operatorId: "user_ops", occurredAt, wasHeld: true },
+      data: { screeningId, operatorId: "user_ops", occurredAt },
     });
     hold.active = false;
   };
@@ -145,7 +147,7 @@ async function world({
         primaryIntent: "LLM_OPS",
       },
     });
-  return { accept, deliver, fetchFn, hold, onboard, repositories, sent };
+  return { accept, deliver, fetchFn, hold, onboard, organizations, repositories, sent };
 }
 
 /**
@@ -208,7 +210,8 @@ describe("given a held sign-up that onboarded", () => {
 describe("given a held sign-up in no organization", () => {
   /** @scenario An accepted sign-up with no organization gets the person and the acceptance only */
   it("sends the person and signup_accepted", async () => {
-    const { accept, sent } = await world();
+    const { accept, deliver, sent } = await world();
+    await deliver({ type: USER_CREATED_EVENT_TYPE, data: { tenantId: "user-1" } });
 
     await accept();
 
@@ -219,10 +222,11 @@ describe("given a held sign-up in no organization", () => {
 describe("given signed_up went out before the hold", () => {
   /** @scenario An Accept repeats no milestone already sent */
   it("does not send signed_up again", async () => {
-    const { accept, hold, onboard, sent } = await world({ memberships: [membership] });
+    const { accept, deliver, hold, onboard, sent } = await world({ memberships: [membership] });
     hold.active = false;
     await onboard();
     hold.active = true;
+    await deliver({ type: USER_CREATED_EVENT_TYPE, data: { tenantId: "user-1" } });
 
     await accept();
 
@@ -336,22 +340,48 @@ describe("given a held sign-up that sent traces while it waited", () => {
   });
 });
 
-describe("given the current traits of a held sign-up cannot be read", () => {
-  /** @scenario A trait that cannot be read does not stop the acceptance */
-  it("sends signed_up and signup_accepted without it", async () => {
-    const { accept, onboard, sent } = await world({
-      memberships: [membership],
-      organizationIdsForMember: async () => {
-        throw new Error("unavailable");
-      },
-    });
-    await onboard();
+describe("given a read for an accepted sign-up fails", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const unavailable = () => Promise.reject(new Error("unavailable"));
 
-    await accept();
+  /** @scenario A failed read sends nothing and the acceptance is retried */
+  it.each([
+    {
+      part: "a trait",
+      fail: (w: World) =>
+        vi.spyOn(w.organizations, "organizationIdsForMember").mockImplementation(unavailable),
+    },
+    {
+      part: "the usage inputs",
+      fail: (w: World) =>
+        vi.spyOn(w.repositories.projectUsage, "findForProjects").mockImplementation(unavailable),
+    },
+    {
+      part: "the organization's creation time",
+      fail: (w: World) =>
+        vi
+          .spyOn(w.repositories.organizationsCreated, "findOrganizationCreatedAt")
+          .mockImplementation(unavailable),
+    },
+    {
+      part: "the memberships",
+      fail: (w: World) =>
+        vi.spyOn(w.organizations, "findSignUpMemberships").mockImplementation(unavailable),
+    },
+  ])("sends nothing when $part cannot be read, then everything once", async ({ fail }) => {
+    const w = await world({ memberships: [membership] });
+    await makePrompt(w.repositories);
+    await w.onboard();
+    const broken = fail(w);
 
-    expect(names(sent())).toContain("signed_up");
-    expect(names(sent()).at(-1)).toBe("signup_accepted");
-    expect(sent().some((call) => call.traits && "has_traces" in call.traits)).toBe(false);
+    await expect(w.accept()).rejects.toThrow("unavailable");
+    expect(w.sent()).toEqual([]);
+
+    broken.mockRestore();
+    await w.accept();
+
+    expect(names(w.sent()).filter((name) => name === "signed_up")).toHaveLength(1);
+    expect(names(w.sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
   });
 });
 
@@ -362,7 +392,7 @@ const lastTold = (calls: Call[], trait: string) => {
 };
 
 /** One project of the organization, holding one prompt. */
-async function makePrompt(repositories: MemoryNurturingRepositories) {
+async function makePrompt(repositories: Repositories) {
   await repositories.placements.recordProject({
     projectId: "project-1",
     organizationId: "org-1",
@@ -382,7 +412,7 @@ async function makePrompt(repositories: MemoryNurturingRepositories) {
   );
 }
 
-async function subscribe(repositories: MemoryNurturingRepositories) {
+async function subscribe(repositories: Repositories) {
   await repositories.plans.store(
     {
       held: { outcome: "held", fact: { plan: "GROWTH", occurredAt: 1_000, fromCatchUp: false } },
@@ -393,7 +423,7 @@ async function subscribe(repositories: MemoryNurturingRepositories) {
   );
 }
 
-async function runEvaluationAndSimulation(repositories: MemoryNurturingRepositories) {
+async function runEvaluationAndSimulation(repositories: Repositories) {
   const organizationId = "org-1";
   await repositories.milestones.recordOrganization({
     organizationId,
@@ -426,23 +456,32 @@ describe("given a held sign-up that used the product while it waited", () => {
   });
 });
 
-describe("given the prompts of a held sign-up cannot be read", () => {
-  /** @scenario A trait that cannot be read does not stop the acceptance */
-  it("sends the other flags and signup_accepted without has_prompts", async () => {
-    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
-    await subscribe(repositories);
-    vi.spyOn(repositories.projectUsage, "findForProjects").mockRejectedValue(
-      new Error("unavailable"),
-    );
+describe("given an accepted fact as organization records it", () => {
+  /** @scenario An accepted held sign-up is identified with how long it waited */
+  it("greets a person something was held back from, with no more said on the fact", async () => {
+    const { deliver, onboard, sent } = await world({ memberships: [membership] });
     await onboard();
+
+    await deliver({
+      type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+      data: { screeningId: "s_1", operatorId: "user_ops", occurredAt: 91_000 },
+    });
+
+    expect(names(sent())).toContain("signup_accepted");
+  });
+});
+
+describe("given an accepted account nothing was ever held back from", () => {
+  /** @scenario An Accept greets nobody who was not waiting, or who is switched off */
+  it("sends neither a replay nor signup_accepted", async () => {
+    const { accept, hold, onboard, sent } = await world({ memberships: [membership] });
+    hold.active = false;
+    await onboard();
+    const before = sent().length;
 
     await accept();
 
-    const calls = sent();
-    const signedUp = calls.findIndex((call) => call.event === "signed_up");
-    expect(lastTold(calls, "has_prompts").index).toBeLessThan(signedUp);
-    expect(lastTold(calls, "has_subscription").value).toBe(true);
-    expect(names(calls).at(-1)).toBe("signup_accepted");
+    expect(sent()).toHaveLength(before);
   });
 });
 

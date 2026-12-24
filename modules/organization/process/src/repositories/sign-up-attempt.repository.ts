@@ -49,6 +49,14 @@ export abstract class SignUpAttemptRepository {
     email: string;
     since: Instant;
   }): Promise<SignUpAttemptRow | null>;
+  /**
+   * For these addresses, never a company's: the attempts at or after `since`, and at any age an
+   * unsure or refused one no account was linked to and staff have not settled.
+   */
+  abstract findAwaitingCandidates(input: {
+    emails: readonly string[];
+    since: Instant;
+  }): Promise<SignUpAttemptRow[]>;
   abstract findById(input: { screeningId: string }): Promise<SignUpAttemptRow | null>;
   /** The founder's company attempts with this folded name at or after `since`, newest first. */
   abstract findCompanyScreeningsSince(input: {

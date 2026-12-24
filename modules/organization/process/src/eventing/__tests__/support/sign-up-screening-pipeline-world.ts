@@ -63,7 +63,7 @@ export function built() {
       await cards.sync({ event: data });
     },
   });
-  const reviews = SignUpReviewService.create({ mode: "enforce", attempts, holds, now: () => NOW });
+  const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
   reviews.connect({
     acceptSignUpScreening: { send: async () => undefined },

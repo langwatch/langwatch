@@ -395,10 +395,29 @@ Feature: Nurturing sends the signals its owners record
     Then the person is identified, then their current traits are told, then "signed_up", then "signup_accepted"
 
   @unit
-  Scenario: A trait that cannot be read does not stop the acceptance
-    Given a held sign-up whose current traits cannot be read
+  Scenario: A failed read sends nothing and the acceptance is retried
+    Given a held sign-up, one of whose current values cannot be read
     When staff accept it
-    Then the failure is logged and everything else is still sent
+    Then Customer.io is sent nothing, nothing is marked as sent and the failed step is logged with the user's id
+    And the retry, once the read works, sends everything once
+
+  @unit
+  Scenario: A refused signed_up is sent on the retry
+    Given a sign-up that is not held
+    When Customer.io refuses "signed_up"
+    Then its delivery fails, and the retry sends it
+
+  @unit
+  Scenario: A one-off send is not used up while the person is held
+    Given a held person owed a send that happens once
+    When it comes up while they are held
+    Then it is not recorded as sent, and a later occurrence sends it
+
+  @unit
+  Scenario: Reading a mark writes nothing
+    Given a send recorded as held back
+    When the mark is read
+    Then nothing is claimed or released
 
   @unit
   Scenario: An Accept tells what the person did while waiting
@@ -414,7 +433,7 @@ Feature: Nurturing sends the signals its owners record
 
   @unit
   Scenario: An Accept greets nobody who was not waiting, or who is switched off
-    Given staff accept an account that was never held, or one that is deactivated
+    Given staff accept an account nothing was held back from, or one that is deactivated
     Then Customer.io is sent nothing
 
   @unit

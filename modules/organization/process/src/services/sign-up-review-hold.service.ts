@@ -32,7 +32,7 @@ type SignUpReviewHoldDependencies = Readonly<{
   }>;
   /** Screens an account with no review at its first gated door, and tells a paid seat apart. */
   screening: Pick<SignUpScreeningService, "screenExisting" | "holdsPaidMembership">;
-  awaiting: Pick<SignUpAwaitingReviewService, "awaitsReview">;
+  awaiting: Pick<SignUpAwaitingReviewService, "awaitingAmong">;
   signals: Pick<OrganizationSignals, "reportError">;
 }>;
 
@@ -83,13 +83,14 @@ export class SignUpReviewHoldService {
     try {
       const reviews = await this.dependencies.reviews.findForUsers({ userIds });
       const reviewOf = new Map(reviews.map((review) => [review.userId, review]));
+      const awaiting = await this.dependencies.awaiting.awaitingAmong({
+        userIds: userIds.filter((userId) => !reviewOf.has(userId)),
+      });
       const held = await Promise.all(
         userIds.map(async (userId) => {
           const review = reviewOf.get(userId);
           if (review?.settledAt) return [];
-          const waits = review
-            ? review.underReview
-            : await this.dependencies.awaiting.awaitsReview({ userId });
+          const waits = review ? review.underReview : awaiting.has(userId);
           return waits && !(await this.#paid({ userId })) ? [userId] : [];
         }),
       );

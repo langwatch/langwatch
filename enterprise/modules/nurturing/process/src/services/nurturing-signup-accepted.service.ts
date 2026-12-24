@@ -1,25 +1,37 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { NurturingSignalOf } from "@langwatch/enterprise-nurturing-contract";
+import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
+import { readFor, failedStepOf } from "../rules/nurturing-accept-read.rules.ts";
 import { unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import { createdPersonTraits } from "../rules/nurturing-signup-identification-service.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
+import { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 import type { NurturingSignupReplayService } from "./nurturing-signup-replay.service.ts";
+import { NurturingStagedSendService } from "./nurturing-staged-send.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
+
+const logger = createLogger("langwatch:nurturing:sign-up-accepted");
 
 type SignupAcceptedDependencies = Readonly<{
   claims: NurturingClaimRepository;
-  users: Pick<UserApi, "findById">;
+  users: Pick<UserApi, "findById" | "getProfiles">;
+  channel: CustomerIoChannel;
   replay: Pick<NurturingSignupReplayService, "replay">;
   /** Treats this person as accepted: the Accept may still be settling the hold. */
-  customerIoFor: (input: { userId: string }) => NurturingService;
+  customerIoFor: (input: {
+    userId: string;
+    channel: CustomerIoChannel;
+    users: Pick<UserApi, "getProfiles">;
+  }) => NurturingService;
 }>;
 
 /**
  * A held sign-up staff accepted: the person, what was held back about their organizations, then
- * `signup_accepted` with how long they waited.
+ * `signup_accepted` with how long they waited. Someone nothing was held back from gets nothing.
  */
 export class NurturingSignupAcceptedService {
   static create(dependencies: SignupAcceptedDependencies): NurturingSignupAcceptedService {
@@ -28,7 +40,10 @@ export class NurturingSignupAcceptedService {
 
   private constructor(private readonly dependencies: SignupAcceptedDependencies) {}
 
-  /** A refused send gives back the signal's claim and fails the delivery, so its job retries. */
+  /**
+   * Everything is read before anything is sent. A failed read or a refused send gives back the
+   * signal's claim and fails the delivery, so this person's job alone retries.
+   */
   async deliver({
     signal,
     deliveredClaim,
@@ -36,19 +51,51 @@ export class NurturingSignupAcceptedService {
     signal: NurturingSignalOf<"signup_accepted">;
     deliveredClaim: string;
   }>): Promise<void> {
-    const { claims, users, replay, customerIoFor } = this.dependencies;
-    const { userId, occurredAt } = signal;
+    const { userId } = signal;
     try {
-      const user = await users.findById({ id: userId });
-      if (!user || user.deactivatedAt) return;
-      const customerIo = customerIoFor({ userId });
+      await this.greet(signal);
+    } catch (error) {
+      const step = failedStepOf(error);
+      logger.error(
+        { error, step, userId },
+        "an accepted sign-up was not sent to Customer.io; its delivery will be retried",
+      );
+      await NurturingClaimReleaseService.create(this.dependencies.claims).rethrowAfterReleasing({
+        error,
+        keys: [deliveredClaim],
+      });
+    }
+  }
+
+  private async greet({ userId, occurredAt }: NurturingSignalOf<"signup_accepted">): Promise<void> {
+    const { claims, users, channel, replay, customerIoFor } = this.dependencies;
+    const held = await readFor({
+      step: "the held mark",
+      read: () => NurturingHeldBackService.create(claims).wasPersonHeld({ userId }),
+    });
+    if (!held) return;
+    const user = await readFor({
+      step: "the person",
+      read: () => users.findById({ id: userId }),
+    });
+    if (!user || user.deactivatedAt) return;
+    const stage = NurturingStagedSendService.create({ channel, users, claims });
+    try {
+      const customerIo = customerIoFor({ userId, channel: stage.channel, users: stage.users });
       const createdAt = user.createdAt.getTime();
       const traits = {
         ...createdPersonTraits({ user, createdAt }),
         ...(user.emailVerified && { email_verified: true }),
       };
       await customerIo.batchOrThrow([{ type: "identify", userId, traits }]);
-      await replay.replay({ userId, user, createdAt, acceptedAt: occurredAt, customerIo });
+      await replay.replay({
+        userId,
+        user,
+        createdAt,
+        acceptedAt: occurredAt,
+        customerIo,
+        claims: stage.claims,
+      });
       await customerIo.batchOrThrow([
         {
           type: "track",
@@ -58,11 +105,10 @@ export class NurturingSignupAcceptedService {
           messageId: `signup_accepted:${userId}`,
         },
       ]);
+      await NurturingHeldBackService.create(stage.claims).clearPerson({ userId });
+      await stage.commit();
     } catch (error) {
-      await NurturingClaimReleaseService.create(claims).rethrowAfterReleasing({
-        error,
-        keys: [deliveredClaim],
-      });
+      await stage.discard({ error });
     }
   }
 }

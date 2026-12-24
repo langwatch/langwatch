@@ -23,6 +23,7 @@ import {
   PricingModel,
   readDirectorySeat,
   type DirectorySeat,
+  type SignUpMembership,
 } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 

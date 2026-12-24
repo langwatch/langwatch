@@ -11,7 +11,7 @@ import type { NurturingService } from "./nurturing.service.ts";
 type ClaimedCallsDeliveryDependencies = Readonly<{
   claims: NurturingClaimRepository;
   /** Rejects when Customer.io did not take the call, so the delivery fails and is retried. */
-  customerIo: Pick<NurturingService, "batchOrThrow">;
+  customerIo: Pick<NurturingService, "batchOrThrow" | "isHeld">;
   /** How long a sent call is remembered, the signal's own delivered window. */
   windowSeconds: number;
 }>;
@@ -53,6 +53,8 @@ export class NurturingClaimedCallsDeliveryService {
     const callClaim = `${deliveredClaim}:${call.type}:${recipientDigestOf(call.userId)}`;
     let claimed = false;
     try {
+      // Asked before the claim, so a held person's call is not recorded as sent.
+      if (await customerIo.isHeld(call)) return;
       claimed = await claims.claim(callClaim, windowSeconds);
       if (!claimed) return;
       await customerIo.batchOrThrow([call]);

@@ -12,6 +12,7 @@ import {
 } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
+import type { UserFullProfile } from "@langwatch/user-contract";
 
 import { MemorySignUpDecisionModelChannel } from "../../../channels/memory/memory.sign-up-decision-model.channel.ts";
 import type { RecordSignUpScreenedCommandData } from "../../../eventing/sign-up-screening.events.ts";
@@ -149,7 +150,13 @@ export function screeningWorld() {
       screening: service,
       awaiting: SignUpAwaitingReviewService.create({
         attempts: world.attempts,
-        users: { findById: async ({ id }) => world.accounts.get(id) ?? null },
+        users: {
+          getProfiles: async ({ userIds }) =>
+            userIds.flatMap((id) => {
+              const account = world.accounts.get(id);
+              return account ? [account as UserFullProfile] : [];
+            }),
+        },
         now: () => world.clock,
       }),
       signals: { reportError: report },

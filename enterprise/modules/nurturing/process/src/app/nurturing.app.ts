@@ -17,6 +17,7 @@ import type { FeatureSetup } from "@langwatch/process";
 import { nowInstant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
+import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
 import type { NurturingChannels } from "../channels/nurturing.channels.ts";
 import { buildNurturingPipeline, type NurturingPipeline } from "../eventing/nurturing.pipeline.ts";
 import type { NurturingRepositories } from "../repositories/nurturing.repositories.ts";
@@ -27,6 +28,7 @@ import { NurturingEmailVerifiedSyncService } from "../services/nurturing-email-v
 import { NurturingGatewayFactsService } from "../services/nurturing-gateway-facts.service.ts";
 import { NurturingGovernanceFactsService } from "../services/nurturing-governance-facts.service.ts";
 import { NurturingGuidedOnboardingBackfillService } from "../services/nurturing-guided-onboarding-backfill.service.ts";
+import { NurturingHeldBackService } from "../services/nurturing-held-back.service.ts";
 import { NurturingMemberFactsService } from "../services/nurturing-member-facts.service.ts";
 import { NurturingMilestonesService } from "../services/nurturing-milestones.service.ts";
 import { NurturingOrganizationCreatedService } from "../services/nurturing-organization-created.service.ts";
@@ -45,16 +47,12 @@ type NurturingSetup = FeatureSetup<
 >;
 
 /** A factory of the gate for one Accept. */
-function acceptingGate({
-  channel,
-  dependencies: { users, organizations },
-}: {
-  channel: NonNullable<NurturingChannels["customerIo"]>;
-  dependencies: { users: UserApi; organizations: OrganizationApi };
-}) {
-  return ({ userId }: { userId: string }) =>
-    NurturingService.createAccepting({ channel, users, holds: organizations, userId });
+function acceptingGate(holds: OrganizationApi) {
+  return (input: { userId: string; channel: CustomerIoChannel; users: AcceptingUsers }) =>
+    NurturingService.createAccepting({ ...input, holds });
 }
+
+type AcceptingUsers = Pick<UserApi, "getProfiles">;
 
 /** Nurturing learns from the owners' events; no module names it as a peer, so it can never close a cycle (§9). */
 export class NurturingModule implements NurturingApi {
@@ -105,6 +103,7 @@ export class NurturingModule implements NurturingApi {
           channel: channels.customerIo,
           users: dependencies.users,
           holds: dependencies.organizations,
+          heldMarks: NurturingHeldBackService.create(repositories.claims),
         })
       : void 0;
     const { posthog } = channels;
@@ -125,7 +124,7 @@ export class NurturingModule implements NurturingApi {
       name: "nurturing_org_usage_sync_total",
       description: "Nurturing organization usage sync attempts, by outcome",
     });
-    const usageSync = (gate: NurturingService) =>
+    const usageSync = (gate: NurturingService, claims = repositories.claims) =>
       NurturingOrganizationUsageService.create({
         projectUsage: repositories.projectUsage,
         traceDays: repositories.traceDays,
@@ -136,7 +135,7 @@ export class NurturingModule implements NurturingApi {
         milestones: repositories.milestones,
         members: repositories.members,
         erasedUsers: repositories.erasedUsers,
-        claims: repositories.claims,
+        claims,
         sendBatch: (calls) => gate.batchOrThrow(calls),
         openUserIds: (input) => gate.openUserIds(input),
         clock: { nowMs: () => nowInstant().epochMilliseconds },
@@ -156,9 +155,9 @@ export class NurturingModule implements NurturingApi {
         NurturingSignupAcceptedService.create({
           claims: repositories.claims,
           users: dependencies.users,
-          customerIoFor: acceptingGate({ channel: channels.customerIo, dependencies }),
+          channel: channels.customerIo,
+          customerIoFor: acceptingGate(dependencies.organizations),
           replay: NurturingSignupReplayService.create({
-            claims: repositories.claims,
             organizations: dependencies.organizations,
             organizationsCreated: repositories.organizationsCreated,
             currentTraits: NurturingSignupCurrentTraitsService.create({
@@ -168,8 +167,8 @@ export class NurturingModule implements NurturingApi {
               projectUsage: repositories.projectUsage,
               plans: repositories.plans,
               milestones: repositories.milestones,
-              syncUsage: ({ projectId, customerIo }) =>
-                usageSync(customerIo).usageChanged({ projectId }),
+              syncUsage: ({ projectId, customerIo, claims }) =>
+                usageSync(customerIo, claims).usageChanged({ projectId }),
             }),
           }),
         }),

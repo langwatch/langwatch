@@ -6,7 +6,10 @@
  */
 import type { Event, EventSubscriberDefinition } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
-import { SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE } from "@langwatch/organization-contract";
+import {
+  ORGANIZATION_SIGNED_UP_EVENT_TYPE,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+} from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { USER_CREATED_EVENT_TYPE, type UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -16,7 +19,9 @@ import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/m
 import { MemoryNurturingOrganizationMemberRepository } from "../../repositories/memory/memory.nurturing-organization-member.repository.ts";
 import { unplacedMemberFacts } from "../../services/__tests__/nurturing-member-facts.test-helpers.ts";
 import { peopleWithEmails } from "../../services/__tests__/nurturing-person-email.test-helpers.ts";
+import { NurturingClaimedCallsDeliveryService } from "../../services/nurturing-claimed-calls-delivery.service.ts";
 import { NurturingDeliveryService } from "../../services/nurturing-delivery.service.ts";
+import { NurturingHeldBackService } from "../../services/nurturing-held-back.service.ts";
 import { NurturingSignupAcceptedService } from "../../services/nurturing-signup-accepted.service.ts";
 import { NurturingService } from "../../services/nurturing.service.ts";
 import { buildNurturingPipeline } from "../nurturing.pipeline.ts";
@@ -57,13 +62,19 @@ function nurturing({
   const seen = new Set<string>();
   const claims = {
     claim: async (key: string) => !seen.has(key) && Boolean(seen.add(key)),
+    exists: async (key: string) => seen.has(key),
     release: async (key: string) => void seen.delete(key),
   };
   const channel = HttpCustomerIoChannel.create({
     config: { customerIoApiKey: "key", customerIoRegion: "us" },
     fetchFn,
   });
-  const customerIo = NurturingService.create({ users, channel, holds: { findHeldSignUps } });
+  const customerIo = NurturingService.create({
+    users,
+    channel,
+    holds: { findHeldSignUps },
+    heldMarks: NurturingHeldBackService.create(claims),
+  });
   const delivery = NurturingDeliveryService.create({
     claims,
     customerIo,
@@ -75,8 +86,9 @@ function nurturing({
     signupAccepted: NurturingSignupAcceptedService.create({
       claims,
       users,
-      customerIoFor: ({ userId }) =>
-        NurturingService.createAccepting({ channel, users, holds: { findHeldSignUps }, userId }),
+      channel,
+      customerIoFor: (input) =>
+        NurturingService.createAccepting({ ...input, holds: { findHeldSignUps } }),
       replay: { replay: async () => undefined },
     }),
   });
@@ -114,7 +126,7 @@ function nurturing({
     fetchFn.mock.calls.map(([, init]) =>
       typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
     );
-  return { customerIo, deliverFact, fetchFn, sent };
+  return { customerIo, delivery, deliverFact, fetchFn, sent };
 }
 
 function fact({ type, data }: { type: string; data: Record<string, unknown> }): Event {
@@ -137,10 +149,10 @@ const created = fact({
   data: { tenantId: "user-1", userId: "user-1", occurredAt: 1_000 },
 });
 
-const accepted = ({ screeningId = "s_1", wasHeld = true } = {}) =>
+const accepted = ({ screeningId = "s_1" } = {}) =>
   fact({
     type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
-    data: { screeningId, userId: "user-1", operatorId: "user_ops", occurredAt: 91_000, wasHeld },
+    data: { screeningId, userId: "user-1", operatorId: "user_ops", occurredAt: 91_000 },
   });
 
 const held = async () => ["user-1"];
@@ -209,6 +221,7 @@ describe("when staff accept a held sign-up", () => {
   it("identifies once and tracks signup_accepted once, though the hold is not settled", async () => {
     const { deliverFact, sent } = nurturing({ findHeldSignUps: held });
 
+    await deliverFact(created);
     await deliverFact(accepted());
     await deliverFact(accepted({ screeningId: "s_2" }));
 
@@ -238,7 +251,11 @@ describe("when staff accept a held sign-up", () => {
   /** @scenario An accepted held sign-up is identified with how long it waited */
   it("fails a refused send and sends it on the retry", async () => {
     let answer = 400;
-    const { deliverFact, sent } = nurturing({ status: () => answer });
+    const { customerIo, deliverFact, sent } = nurturing({
+      status: () => answer,
+      findHeldSignUps: held,
+    });
+    await customerIo.isHeld({ userId: "user-1" });
 
     await expect(deliverFact(accepted())).rejects.toThrow("HTTP 400");
     answer = 200;
@@ -253,17 +270,121 @@ describe("when staff accept an account that needs no greeting", () => {
   it("sends nothing for one that was never held", async () => {
     const { deliverFact, fetchFn } = nurturing();
 
-    await deliverFact(accepted({ wasHeld: false }));
+    await deliverFact(created);
+    fetchFn.mockClear();
+    await deliverFact(accepted());
 
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
   /** @scenario An Accept greets nobody who was not waiting, or who is switched off */
   it("sends nothing for a deactivated one", async () => {
-    const { deliverFact, fetchFn } = nurturing({ users: jane({ deactivatedAt: new Date(2_000) }) });
+    const { customerIo, deliverFact, fetchFn } = nurturing({
+      users: jane({ deactivatedAt: new Date(2_000) }),
+      findHeldSignUps: held,
+    });
+    await customerIo.isHeld({ userId: "user-1" });
 
     await deliverFact(accepted());
 
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+describe("given a held sign-up that onboards", () => {
+  const signedUp = fact({
+    type: ORGANIZATION_SIGNED_UP_EVENT_TYPE,
+    data: {
+      tenantId: "user-1",
+      userId: "user-1",
+      occurredAt: 1_000,
+      organizationId: "org-1",
+      organizationName: "Acme",
+      signUpData: {},
+      primaryIntent: "LLM_OPS",
+    },
+  });
+
+  /** @scenario A refused signed_up is sent on the retry */
+  it("fails a refused signed_up and sends it on the retry", async () => {
+    let answer = 400;
+    const { deliverFact, sent } = nurturing({ status: () => answer });
+
+    await expect(deliverFact(signedUp)).rejects.toThrow("HTTP 400");
+    answer = 200;
+    await deliverFact(signedUp);
+
+    expect(JSON.stringify(sent().at(-1))).toContain("signed_up");
+  });
+});
+
+describe("given a held member of a coding agent's first session", () => {
+  const firstSession = (sourceEventId: string) => ({
+    key: `coding_agent_first_session:${sourceEventId}`,
+    signal: {
+      kind: "coding_agent_first_session" as const,
+      sourceEventId,
+      tenantId: "project-1",
+      occurredAt: 1_000,
+      userId: "user-2",
+      projectId: "project-1",
+      agentType: "claude_code",
+      agentTypes: ["claude_code"],
+      memberUserIds: ["user-1"],
+    },
+  });
+
+  /** @scenario A one-off send is not used up while the person is held */
+  it("sends uses_coding_agent on the next first session once they are free", async () => {
+    let holding = true;
+    const { delivery, sent } = nurturing({
+      findHeldSignUps: async () => (holding ? ["user-1"] : []),
+    });
+    await delivery.deliver(firstSession("e_1"));
+
+    holding = false;
+    await delivery.deliver(firstSession("e_2"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(JSON.stringify(sent())).toContain("uses_coding_agent");
+  });
+});
+
+describe("given a claimed signal about a held person", () => {
+  /** @scenario A one-off send is not used up while the person is held */
+  it("takes no claim for its calls, so they can still be sent", async () => {
+    let holding = true;
+    const { customerIo, sent } = nurturing({
+      findHeldSignUps: async () => (holding ? ["user-1"] : []),
+    });
+    const taken = new Set<string>();
+    const claimedCalls = NurturingClaimedCallsDeliveryService.create({
+      claims: {
+        claim: async (key) => !taken.has(key) && Boolean(taken.add(key)),
+        exists: async (key) => taken.has(key),
+        release: async (key) => void taken.delete(key),
+      },
+      customerIo,
+      windowSeconds: 60,
+    });
+    const delivery = {
+      deliveredClaim: "nurturing:variant",
+      signal: {
+        kind: "onboarding_variant_assigned" as const,
+        sourceEventId: "org-1",
+        tenantId: "org-1",
+        occurredAt: 1_000,
+        userId: "user-1",
+        organizationId: "org-1",
+        variant: "guided" as const,
+      },
+    };
+    await claimedCalls.deliver(delivery);
+    expect(taken.size).toBe(0);
+
+    holding = false;
+    await claimedCalls.deliver(delivery);
+
+    expect(JSON.stringify(sent())).toContain("onboarding_variant");
   });
 });

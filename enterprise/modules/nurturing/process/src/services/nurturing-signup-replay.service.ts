@@ -8,6 +8,7 @@ import {
 
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import type { NurturingOrganizationCreatedRepository } from "../repositories/nurturing-organization-created.repository.ts";
+import { readFor } from "../rules/nurturing-accept-read.rules.ts";
 import { companyTraits } from "../rules/nurturing-company-traits.rules.ts";
 import { unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import {
@@ -22,7 +23,6 @@ import type { NurturingSignupCurrentTraitsService } from "./nurturing-signup-cur
 import type { NurturingService } from "./nurturing.service.ts";
 
 export type SignupReplayDependencies = Readonly<{
-  claims: NurturingClaimRepository;
   organizations: Pick<OrganizationApi, "findSignUpMemberships">;
   organizationsCreated: Pick<NurturingOrganizationCreatedRepository, "findOrganizationCreatedAt">;
   currentTraits: Pick<NurturingSignupCurrentTraitsService, "send" | "sendFlags" | "readTraces">;
@@ -36,6 +36,8 @@ type Accepted = Readonly<{
   acceptedAt: number;
   /** Treats this person as accepted; everyone else stays gated. */
   customerIo: NurturingService;
+  /** The Accept's claims: what it takes or clears counts only once everything is sent. */
+  claims: NurturingClaimRepository;
 }>;
 
 /**
@@ -52,9 +54,12 @@ export class NurturingSignupReplayService {
 
   async replay(accepted: Accepted): Promise<void> {
     const { organizations } = this.dependencies;
-    const memberships = await organizations.findSignUpMemberships({ userId: accepted.userId });
-    const { userId, customerIo } = accepted;
-    await this.dependencies.currentTraits.send({ userId, memberships, customerIo });
+    const { userId, customerIo, claims } = accepted;
+    const memberships = await readFor({
+      step: "sign-up memberships",
+      read: () => organizations.findSignUpMemberships({ userId }),
+    });
+    await this.dependencies.currentTraits.send({ userId, memberships, customerIo, claims });
     for (const membership of memberships) {
       await this.replayOrganization({ accepted, membership });
     }
@@ -67,11 +72,12 @@ export class NurturingSignupReplayService {
   }: Readonly<{ accepted: Accepted; membership: SignUpMembership }>): Promise<void> {
     const { userId, customerIo } = accepted;
     const { organizationId } = membership;
-    const heldBack = NurturingHeldBackService.create(this.dependencies.claims);
+    const heldBack = NurturingHeldBackService.create(accepted.claims);
     const marked: HeldBack[] = [];
     for (const kind of ["signed_up", "invite_accepted", "sso_auto_added"] as const) {
       const send = { kind, userId, organizationId };
-      if (await heldBack.isMarked(send)) marked.push(send);
+      const step = "held-back marks";
+      if (await readFor({ step, read: () => heldBack.isMarked(send) })) marked.push(send);
     }
     const calls = (await this.callsFor({ accepted, membership, marked })).map((call) =>
       // One id per person and organization, so a retry is not counted twice.
@@ -113,8 +119,7 @@ export class NurturingSignupReplayService {
         },
       ];
     }
-    const read = await this.dependencies.currentTraits.readTraces({ userId, organizationId });
-    const traces = read.outcome === "read" ? read.traces : null;
+    const traces = await this.dependencies.currentTraits.readTraces({ userId, organizationId });
     if (send.kind !== "signed_up") {
       const signal = this.joinSignal({ accepted, membership, kind: send.kind });
       return signal.kind === "invite_accepted"
@@ -144,8 +149,11 @@ export class NurturingSignupReplayService {
     calls,
     organizationId,
   }: Readonly<{ calls: CioBatchCall[]; organizationId: string }>): Promise<CioBatchCall[]> {
-    const { organizationCreatedAt } =
-      await this.dependencies.organizationsCreated.findOrganizationCreatedAt({ organizationId });
+    const { organizationCreatedAt } = await readFor({
+      step: "the organization's creation time",
+      read: () =>
+        this.dependencies.organizationsCreated.findOrganizationCreatedAt({ organizationId }),
+    });
     const created = companyTraits({ projectCount: null, organizationCreatedAt });
     return calls.map((call) =>
       call.type === "group" ? { ...call, traits: { ...call.traits, ...created } } : call,
@@ -158,8 +166,7 @@ export class NurturingSignupReplayService {
     send,
   }: Readonly<{ accepted: Accepted; membership: SignUpMembership; send: HeldBack }>) {
     if (send.kind === "signed_up") return;
-    const { customerIo } = accepted;
-    const { claims } = this.dependencies;
+    const { customerIo, claims } = accepted;
     const joined = NurturingJoinedOrganizationService.create({ claims, customerIo });
     const signal = this.joinSignal({ accepted, membership, kind: send.kind });
     if (!(await joined.deliver(signal))) throw new Error("joined_organization was not taken");

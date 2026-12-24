@@ -219,12 +219,25 @@ export class NurturingDeliveryService {
       };
     } catch (error) {
       reportFailure(error);
-      const debounce = pickCustomerIoDebounce(signal);
-      return NurturingClaimReleaseService.create(this.deps.claims).rethrowAfterReleasing({
-        error,
-        keys: debounce ? [deliveredClaim, debounce.claimKey] : [deliveredClaim],
-      });
+      return this.releaseAndRethrow({ error, signal, deliveredClaim });
     }
+  }
+
+  /** A failed send gives back this delivery's claims, so the queue's retry acts. */
+  private releaseAndRethrow({
+    error,
+    signal,
+    deliveredClaim,
+  }: {
+    error: unknown;
+    signal: NurturingSignal;
+    deliveredClaim: string;
+  }): Promise<never> {
+    const debounce = pickCustomerIoDebounce(signal);
+    return NurturingClaimReleaseService.create(this.deps.claims).rethrowAfterReleasing({
+      error,
+      keys: debounce ? [deliveredClaim, debounce.claimKey] : [deliveredClaim],
+    });
   }
 
   /** One request per batch, one after the other, so a large organization never opens a burst. */
@@ -252,7 +265,9 @@ export class NurturingDeliveryService {
       userIds: [...members].filter((userId) => userId !== signal.userId),
       traits: firstSessionMemberTraits(signal),
     });
-    for (const userId of members) {
+    // A held member's claim is left for a later session.
+    const open = await this.deps.customerIo.openUserIds({ userIds: [...members] });
+    for (const userId of open) {
       const claimKey = `nurturing:uses_coding_agent:${userId}`;
       if (!(await this.deps.claims.claim(claimKey, DELIVERED_WINDOW_SECONDS))) continue;
       // Sent at once, so a later member's claim failing never strands one already claimed.
@@ -348,7 +363,9 @@ export class NurturingDeliveryService {
       case "prompt_created":
         return this.sendCustomerIoCalls(firePromptCreated(signal));
       case "signed_up":
-        return this.sendSignup(signal);
+        return this.sendSignupUnlessHeld(signal).catch((error: unknown) =>
+          this.releaseAndRethrow({ error, signal, deliveredClaim }),
+        );
       case "user_created":
         return this.identifyCreated(signal);
       case "signup_accepted":
@@ -432,21 +449,19 @@ export class NurturingDeliveryService {
     });
   }
 
-  /** The email has one home: read fresh from the user module at send time, never stored. */
-  private sendSignup(signal: NurturingSignalOf<"signed_up">): void {
-    void this.sendSignupUnlessHeld(signal).catch(reportFailure);
-  }
-
   /** A held person's sign-up is only marked: staff's Accept sends it. */
   private async sendSignupUnlessHeld(signal: NurturingSignalOf<"signed_up">): Promise<void> {
-    if (await this.deps.customerIo?.isHeld(signal)) {
+    const customerIo = this.deps.customerIo;
+    if (!customerIo) return;
+    if (await customerIo.isHeld(signal)) {
       return NurturingHeldBackService.create(this.deps.claims).mark({ ...signal });
     }
+    // The email has one home: read fresh from the user module at send time, never stored.
     const [user, traces] = await Promise.all([
       this.deps.users.findById({ id: signal.userId }),
       this.tracesOrNull(signal),
     ]);
-    this.sendCustomerIoCalls(
+    await customerIo.batchOrThrow(
       fireSignup({ ...signal, email: user?.email, name: user?.name, traces }),
     );
   }

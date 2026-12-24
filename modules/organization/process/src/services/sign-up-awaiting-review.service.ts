@@ -1,4 +1,5 @@
 import type { Instant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 
 /**
  * Whether an account with no linked review yet will be held, from the verdict already written for
@@ -9,10 +10,8 @@ import { addressOf } from "../rules/sign-up-attempt.rules.ts";
 import { SIGN_UP_SCREENING_REUSE_MS } from "./sign-up-screening.service.ts";
 
 type SignUpAwaitingReviewDependencies = Readonly<{
-  attempts: Pick<SignUpAttemptRepository, "findLatestSince">;
-  users: Readonly<{
-    findById(input: { id: string }): Promise<Readonly<{ email: string | null }> | null>;
-  }>;
+  attempts: Pick<SignUpAttemptRepository, "findAwaitingCandidates">;
+  users: Pick<UserApi, "getProfiles">;
   now: () => Instant;
 }>;
 
@@ -23,13 +22,31 @@ export class SignUpAwaitingReviewService {
 
   private constructor(private readonly dependencies: SignUpAwaitingReviewDependencies) {}
 
-  async awaitsReview({ userId }: { userId: string }): Promise<boolean> {
-    const account = await this.dependencies.users.findById({ id: userId });
-    if (!account?.email) return false;
-    const attempt = await this.dependencies.attempts.findLatestSince({
-      email: addressOf(account.email),
+  /**
+   * Which of these accounts will be held, in two reads whatever their number. The newest attempt
+   * for the address decides; past the reuse window only one the door never linked still counts.
+   */
+  async awaitingAmong({ userIds }: { userIds: readonly string[] }): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const profiles = await this.dependencies.users.getProfiles({ userIds: [...userIds] });
+    const addresses = profiles.flatMap(({ id, email }) =>
+      email ? [{ userId: id, email: addressOf(email) }] : [],
+    );
+    if (addresses.length === 0) return new Set();
+    const attempts = await this.dependencies.attempts.findAwaitingCandidates({
+      emails: addresses.map(({ email }) => email),
       since: this.dependencies.now().subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS }),
     });
-    return !!attempt && (attempt.underReview || attempt.decision === "refuse");
+    const newest = new Map(
+      attempts
+        .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
+        .map((attempt) => [attempt.email, attempt]),
+    );
+    return new Set(
+      addresses.flatMap(({ userId, email }) => {
+        const attempt = newest.get(email);
+        return attempt && (attempt.underReview || attempt.decision === "refuse") ? [userId] : [];
+      }),
+    );
   }
 }

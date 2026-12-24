@@ -33,7 +33,6 @@ describe("SignUpReviewService", () => {
     failSends = false;
     holds = MemorySignUpReviewRepository.create();
     service = SignUpReviewService.create({
-      mode: "enforce",
       attempts,
       holds,
       now: () => START.add({ minutes: 5 }),
@@ -211,7 +210,6 @@ describe("SignUpReviewService", () => {
           userId: "user_sam",
           operatorId: "user_ops",
           occurredAt: START.add({ minutes: 5 }).epochMilliseconds,
-          wasHeld: true,
         },
       ]);
       expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([

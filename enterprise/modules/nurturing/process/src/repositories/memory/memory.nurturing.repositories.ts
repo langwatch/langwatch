@@ -35,6 +35,10 @@ export class MemoryNurturingClaimRepository implements NurturingClaimRepository 
     return true;
   }
 
+  async exists(key: string): Promise<boolean> {
+    return (this.#claimedUntil.get(key) ?? 0) > nowInstant().epochMilliseconds;
+  }
+
   async release(key: string): Promise<void> {
     this.#claimedUntil.delete(key);
   }

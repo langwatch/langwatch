@@ -10,6 +10,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
 import { personUserIdsOf, withPersonEmails } from "../rules/nurturing-person-email.rules.ts";
 import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
+import type { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
 
@@ -26,24 +27,38 @@ type TrackInput = Readonly<{
  * nothing; only OrThrow variants reject. Identifies go first: batch order is not promised.
  */
 export class NurturingService {
-  private constructor(
-    private readonly channel: CustomerIoChannel,
-    /** The address has one home: read fresh from the user module, one query per send. */
-    private readonly users: Pick<UserApi, "getProfiles">,
-    private readonly holds: Pick<OrganizationApi, "findHeldSignUps"> | undefined,
-  ) {}
+  private readonly channel: CustomerIoChannel;
+  /** The address has one home: read fresh from the user module, one query per send. */
+  private readonly users: Pick<UserApi, "getProfiles">;
+  private readonly holds: Pick<OrganizationApi, "findHeldSignUps"> | undefined;
+  private readonly heldMarks: Pick<NurturingHeldBackService, "markPerson"> | undefined;
+
+  private constructor({
+    channel,
+    users,
+    holds,
+    heldMarks,
+  }: Parameters<typeof NurturingService.create>[0]) {
+    this.channel = channel;
+    this.users = users;
+    this.holds = holds;
+    this.heldMarks = heldMarks;
+  }
 
   static create({
     channel,
     users,
     holds,
+    heldMarks,
   }: {
     channel: CustomerIoChannel;
     users: Pick<UserApi, "getProfiles">;
     /** Absent where nothing is gated, as in a test of the calls themselves. */
     holds?: Pick<OrganizationApi, "findHeldSignUps">;
+    /** Remembers who was held, for the Accept that follows. */
+    heldMarks?: Pick<NurturingHeldBackService, "markPerson">;
   }): NurturingService {
-    return new NurturingService(channel, users, holds);
+    return new NurturingService({ channel, users, holds, heldMarks });
   }
 
   /** The gate as it stands once `userId` is accepted: everyone else stays held. */
@@ -58,10 +73,11 @@ export class NurturingService {
     holds: Pick<OrganizationApi, "findHeldSignUps">;
     userId: string;
   }): NurturingService {
-    return new NurturingService(channel, users, {
-      findHeldSignUps: async (input) =>
+    const others = {
+      findHeldSignUps: async (input: { userIds: string[] }) =>
         (await holds.findHeldSignUps(input)).filter((heldId) => heldId !== userId),
-    });
+    };
+    return new NurturingService({ channel, users, holds: others });
   }
 
   /** Asked before a one-off send takes its claim, so a held one is not recorded as sent. */
@@ -185,11 +201,25 @@ export class NurturingService {
     try {
       const userIds = [...new Set(calls.map((call) => call.userId))];
       const held = new Set(await this.holds.findHeldSignUps({ userIds }));
+      await this.markHeld([...held]);
       return calls.filter((call) => !held.has(call.userId));
     } catch (error) {
       reportFailure(error);
       return [...calls];
     }
+  }
+
+  /** A mark that fails is reported: the hold still stands. */
+  private async markHeld(userIds: readonly string[]): Promise<void> {
+    await Promise.all(
+      userIds.map(async (userId) => {
+        try {
+          await this.heldMarks?.markPerson({ userId });
+        } catch (error) {
+          reportFailure(error);
+        }
+      }),
+    );
   }
 
   private async withEmails(all: readonly CioBatchCall[]): Promise<CioBatchCall[]> {

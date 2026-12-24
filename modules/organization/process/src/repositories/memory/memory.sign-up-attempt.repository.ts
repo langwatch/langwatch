@@ -89,6 +89,23 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     );
   }
 
+  async findAwaitingCandidates({
+    emails,
+    since,
+  }: {
+    emails: readonly string[];
+    since: SignUpAttemptRow["createdAt"];
+  }): Promise<SignUpAttemptRow[]> {
+    const wanted = new Set(emails);
+    return this.rows.filter(
+      (row) =>
+        wanted.has(row.email) &&
+        row.door !== "company" &&
+        (row.createdAt.epochMilliseconds >= since.epochMilliseconds ||
+          (row.userId === null && row.decision !== "allow" && !this.reviews.has(row.screeningId))),
+    );
+  }
+
   async findState({ screeningId }: { screeningId: string }): Promise<SignUpAttemptState | null> {
     const row = this.rows.find((stored) => stored.screeningId === screeningId);
     return row ? this.#stateOf(row) : null;

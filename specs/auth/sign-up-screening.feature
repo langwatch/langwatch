@@ -1161,9 +1161,10 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And nobody is named in watch, with screening off, with no verdict or when the read fails
 
   @unit
-  Scenario: The accepted fact says whether the account was waiting
-    When staff accept a screened account
-    Then the fact says it was held only when enforce held it
+  Scenario: An unlinked screening holds its account past the reuse window
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    When the accounts waiting on review are read after the reuse window
+    Then the account is still named
 
   @unit
   Scenario: The card says Refused in enforce and Would be refused in watch
