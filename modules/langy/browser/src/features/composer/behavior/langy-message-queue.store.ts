@@ -47,8 +47,6 @@ interface LangyMessageQueueState {
   dropNewChat: () => void;
   /** A left first send got its ids: its own words go with it, held for Send now. */
   adoptLeftFirstSend: (args: { firstSendId: number; conversationId: string }) => void;
-  /** A left first send failed while its page's chat is on screen: its words come back there. */
-  returnLeftFirstSend: (firstSendId: number) => void;
   /** A first send failed after its chat was left: it and its set-aside words show as not sent. */
   showUnsent: (args: { firstSendId: number; text: string | null }) => void;
   /** The not-sent words were seen, or their chat was left: they go. */
@@ -120,7 +118,7 @@ function withSetAsideMovedTo({
 }: {
   state: LangyMessageQueueState;
   firstSendId: number;
-  conversationId: string | null;
+  conversationId: string;
 }): Partial<LangyMessageQueueState> {
   const key = firstSendKey(firstSendId);
   const own = state.behindLeftFirstSend.filter((queued) => queued.conversationId === key);
@@ -209,8 +207,6 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
     dropNewChat: () => set(withNewChatDropped),
     adoptLeftFirstSend: ({ firstSendId, conversationId }) =>
       set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId })),
-    returnLeftFirstSend: (firstSendId) =>
-      set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId: null })),
     showUnsent: ({ firstSendId, text }) =>
       set((s) => withUnsentShown({ state: s, firstSendId, text })),
     dismissUnsent: () => set(withUnsentDismissed),

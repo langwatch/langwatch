@@ -185,7 +185,6 @@ describe("given words wait in a new chat whose first send waits for its ids", ()
     useLangyMessageQueue
       .getState()
       .adoptLeftFirstSend({ firstSendId: 11, conversationId: "conv-11" });
-    useLangyMessageQueue.getState().returnLeftFirstSend(11);
 
     expect(useLangyMessageQueue.getState().messages).toEqual([]);
     expect(waitingWith(firstSendKey(10)).map((m) => m.id)).toEqual(["a"]);

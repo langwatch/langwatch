@@ -363,9 +363,8 @@ function noteUnshownFirstSend({
 }
 
 /**
- * The left first send failed: no failure shows here. Its words wait held in the page's chat while
- * that is on screen; once another chat took its place (New chat bumps the epoch), they show once
- * as not sent wherever the person is, and are never sent there.
+ * The left first send failed: no failure shows here. Its words, and those queued behind it, show
+ * once as not sent wherever the person is, the page's own chat included, and are never sent there.
  */
 function handBackLeftFirstSend({
   lastSentTextRef,
@@ -375,12 +374,7 @@ function handBackLeftFirstSend({
   const store = useLangyStore.getState();
   const waiting = store.awaitingFirstSend;
   forgetLeftFirstSendText({ store, lastSentTextRef });
-  const pageChatShown =
-    store.activeConversationId === null && waiting?.epoch === store.conversationEpoch;
-  if (waiting && pageChatShown) {
-    if (waiting.text) holdUnsent({ text: waiting.text, conversationId: null });
-    useLangyMessageQueue.getState().returnLeftFirstSend(waiting.id);
-  } else if (waiting) {
+  if (waiting) {
     useLangyMessageQueue.getState().showUnsent({ firstSendId: waiting.id, text: waiting.text });
   }
   store.abandonLeftFirstSend();

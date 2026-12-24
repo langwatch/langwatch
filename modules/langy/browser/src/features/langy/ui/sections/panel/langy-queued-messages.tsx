@@ -73,7 +73,8 @@ function QueuedBubble({
       maxWidth="85%"
       data-testid={fromLeftChat ? "langy-unsent-message" : "langy-queued-message"}
     >
-      <HStack gap={0.5}>
+      {/* As tall as the 2xs Edit and Remove, so a message turning not sent keeps its place. */}
+      <HStack gap={0.5} minHeight={6}>
         {fromLeftChat ? (
           <Text textStyle="2xs" color="fg.subtle" fontWeight="medium">
             Not sent
@@ -128,7 +129,7 @@ function LangyUnsentFromLeftChat() {
         <QueuedBubble key={message.id} message={message} fromLeftChat />
       ))}
       <HStack alignSelf="flex-end" gap={2}>
-        <Text textStyle="xs" color="fg.muted">
+        <Text textStyle="xs" color="fg.muted" role="status">
           {one
             ? "This wasn't sent: you left its chat before it went out."
             : "These weren't sent: you left their chat before they went out."}
@@ -141,10 +142,9 @@ function LangyUnsentFromLeftChat() {
           aria-label={one ? "Dismiss the unsent message" : "Dismiss the unsent messages"}
           size="xs"
           variant="ghost"
-          color="fg.muted"
           onClick={() => useLangyMessageQueue.getState().dismissUnsent()}
         >
-          <X size={13} />
+          <X size={12} />
         </IconButton>
       </HStack>
     </VStack>

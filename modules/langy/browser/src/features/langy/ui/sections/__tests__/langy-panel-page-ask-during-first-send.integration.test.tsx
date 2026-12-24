@@ -1620,8 +1620,8 @@ describe("given a team member's first message in a new team chat is still sendin
   });
 
   describe("when they queue a message, a page writes a draft, and the first send fails", () => {
-    /** @scenario "A message queued behind a failed first send comes back held to the page's chat" */
-    it("hands the queued message back to the page's chat, held for Send now", async () => {
+    /** @scenario "A message queued behind a failed first send shows as not sent in the page's chat" */
+    it("shows the first and queued messages once as not sent in the page's chat, never queued there", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
       const fail = failNextCreate();
@@ -1633,15 +1633,20 @@ describe("given a team member's first message in a new team chat is still sendin
       await act(async () => fail());
       await waitFor(() => expect(useLangyStore.getState().awaitingFirstSend).toBeNull());
 
-      await waitFor(() => expect(queued()).toContainEqual([null, QUEUED]));
-      expect(queueHeldFor(null)).toBe(true);
+      await waitFor(() => expect(unsent()).toEqual([OWN, QUEUED]));
+      expect(queued()).toEqual([]);
+      expect(queueHeldFor(null)).toBe(false);
+      expect(await screen.findByText(/These weren't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent messages" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Dismiss the unsent messages" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
       expect(server.log).toHaveLength(1);
     });
   });
 
   describe("when a page writes a draft, they send it, and the first send fails", () => {
     /** @scenario "A failed first send a page left keeps its words and its failure off the page's chat" */
-    it("shows no failure on the page's chat and holds the team words for Send now", async () => {
+    it("shows no failure on the page's chat and shows the team words once as not sent there", async () => {
       const user = userEvent.setup();
       await openNewTeamChat();
       const fail = failNextCreate();
@@ -1657,12 +1662,16 @@ describe("given a team member's first message in a new team chat is still sendin
       act(() => engine.set("ready"));
 
       expect(useLangyStore.getState().draft).toBe("");
-      expect(queued()).toContainEqual([null, OWN]);
-      expect(queueHeldFor(null)).toBe(true);
+      expect(queued()).toEqual([]);
+      expect(queueHeldFor(null)).toBe(false);
       expect(screen.queryByRole("alert")).toBeNull();
-      // No team conversation was made, so nothing offers a retry: Send now sends the words again.
+      // No team conversation was made, so nothing offers a retry: the words are there to copy.
       expect(screen.queryByRole("button", { name: /try again|retry/i })).toBeNull();
-      expect(await screen.findByRole("button", { name: "Send now" })).toBeInTheDocument();
+      expect(unsent()).toEqual([OWN]);
+      expect(await screen.findByText(/This wasn't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent message" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+      expect(requestsCarrying(OWN)).toHaveLength(1);
     });
   });
 

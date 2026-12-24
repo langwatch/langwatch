@@ -493,11 +493,12 @@ Feature: Team and private Langy conversations
       And the queued message waits in the team conversation for Send now
 
     @integration
-    Scenario: A message queued behind a failed first send comes back held to the page's chat
+    Scenario: A message queued behind a failed first send shows as not sent in the page's chat
       Given a team member's first message in a new team conversation is still waiting for its id
       And they have queued a message behind it, and a page has written a draft for them
       When that first message fails to send
-      Then the queued message waits in the page's new chat for Send now
+      Then the first message and the queued message show once in the page's chat, marked as not sent, with a way to copy them
+      And neither waits in the page's chat's queue, and there is no Send now
       And nothing is sent by itself
 
     @integration
@@ -507,7 +508,8 @@ Feature: Team and private Langy conversations
       When that first message fails to send
       Then the page's chat shows no failure card for it
       And its words are not put in the page's chat's composer
-      And they wait, held, in the page's new chat for Send now
+      And they show once there, marked as not sent, with a way to copy them and no Send now
+      And they never wait in the page's chat's queue, or are sent there
 
     @integration
     Scenario: A failed first send a page left leaves another open chat's running answer alone
@@ -585,6 +587,25 @@ Feature: Team and private Langy conversations
       Then the first message and the queued words show there once, marked as not sent
       And there is a way to copy them, and no Send now
       And none of them is sent, and none shows in a new chat they start next
+
+    @integration
+    Scenario: Words shown as not sent stay in the writer's own tab
+      Given a team member's first message failed to send after they left its chat
+      And its words show in their panel, marked as not sent
+      Then the words are kept only in that tab, never stored on the device or sent anywhere
+      And a teammate viewing that chat never sees them
+
+    @integration
+    Scenario: Words shown as not sent go when the person switches organisation
+      Given words of a chat they left show in their panel, marked as not sent
+      When they switch organisation
+      Then the words no longer show
+
+    @integration
+    Scenario: Words shown as not sent go when the person signs out
+      Given words of a chat they left show in their panel, marked as not sent
+      When they sign out
+      Then nothing of the words is left for a reload, or for whoever signs in next, to show
 
     @integration
     Scenario: A first message's late ids never open its chat over the one on screen
