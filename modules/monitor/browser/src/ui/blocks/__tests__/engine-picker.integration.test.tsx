@@ -38,14 +38,15 @@ function renderPicker({ isBatch = true, disabled = false } = {}) {
 
 afterEach(cleanup);
 
-/** @scenario "Every engine's tile says what the engine is good for" */
 describe("the engine tiles", () => {
+  /** @scenario "Every engine's tile says what the engine is good for" */
   it.each(ENGINE_CHOICES.map(({ kind }) => kind))("say on hover what %s is for", async (kind) => {
     const user = renderPicker();
     await user.hover(screen.getByTestId(`engine-hint-${kind}`));
     expect(await screen.findByRole("tooltip")).toHaveTextContent(PURPOSES[kind]);
   });
 
+  /** @scenario "Every engine's tile says what the engine is good for" */
   it.each(ENGINE_CHOICES.map(({ kind }, index) => ({ kind, tabs: index + 1 })))(
     "say it on keyboard focus too: $kind",
     async ({ kind, tabs }) => {
