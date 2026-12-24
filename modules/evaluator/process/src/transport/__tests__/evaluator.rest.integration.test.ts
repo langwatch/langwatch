@@ -663,7 +663,7 @@ describe("the evaluators REST family", () => {
       };
       const engine = {
         kind: "decision" as const,
-        resultType: "boolean" as const,
+        resultType: "pass_fail" as const,
         ...judge.decisionAsks,
       };
 

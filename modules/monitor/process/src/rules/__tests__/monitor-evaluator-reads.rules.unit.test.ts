@@ -109,7 +109,7 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
     expect(
       judge(
         { settings: { prompt: "Is it polite?", model: "langwatch/instant-evals" } },
-        { kind: "decision", resultType: "boolean" },
+        { kind: "decision", resultType: "pass_fail" },
       ),
     ).toMatchObject(reads);
     expect(judge({ settings: { prompt: "{{system_instructions}}" } })).toMatchObject({
@@ -143,7 +143,7 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
       { settings: { prompt: "{{input}}", model: "langwatch/instant-evals" } },
       {
         kind: "decision",
-        resultType: "boolean",
+        resultType: "pass_fail",
         questions,
         reasons: { options: [{ name: "rude", description: "" }], askWhen: "fail" },
       },

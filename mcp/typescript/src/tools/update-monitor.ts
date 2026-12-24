@@ -58,7 +58,7 @@ export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<
           evaluatorId: params.evaluatorId,
         })
       : null;
-  const checkType = defaults?.evaluator?.checkType;
+  const checkType = params.evaluatorId === undefined ? undefined : defaults?.evaluator?.checkType;
   const endRule = needsEndRule ? defaults?.endRule : undefined;
   const monitor = await updateMonitor({
     ...params,
