@@ -237,6 +237,15 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
   return CAUSE_RULES.find((rule) => rule.cause === cause)?.hint ?? FALLBACK_HINT;
 }
 
+/**
+ * The cause a published hint names, for a reader that gets the evaluate API's answer rather than
+ * the result it was made from. Undefined when the answer carries no hint of ours.
+ */
+export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
+  if (hint === FALLBACK_HINT) return "evaluator_error";
+  return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
+}
+
 /** A JSON error's `message` (or `error.message`, or a list's first entry's); "" if none. */
 function jsonMessageOf(text: string): string {
   let parsed: unknown;
@@ -330,6 +339,21 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["classifier_input_too_large", "evaluator_input_too_large"],
   ["classifier_failed", "evaluator_error"],
   ["query_cost_ceiling", "evaluator_error"],
+  ["QueryResultUnreadable", "evaluator_error"],
+  ["QueryResultColumnMissing", "evaluator_error"],
+  ["QueryVariableMissing", "evaluator_error"],
+  ["NATIVE_EVALUATOR_NOT_FOUND", "evaluator_error"],
+  ["NATIVE_EVALUATOR_ERROR", "evaluator_error"],
+  ["EvaluationTestError", "evaluator_error"],
+  ["EvaluationTestTimedOut", "evaluator_error"],
+  ["EvaluationTestTraceTooLarge", "evaluator_error"],
+  ["pii_model_not_configured", "evaluator_error"],
+  ["pii_model_busy", "evaluator_error"],
+  ["pii_model_breaker_open", "evaluator_error"],
+  ["pii_model_timeout", "evaluator_error"],
+  ["pii_model_throttled", "evaluator_error"],
+  ["pii_model_error", "evaluator_error"],
+  ["pii_model_routing_error", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
 ]);
@@ -391,16 +415,21 @@ export function deriveStoredFailureCause({
 /** How a failure is read when the place that failed named its cause: its text is not matched. */
 type KnownCause = Readonly<{ cause?: EvaluatorFailureCause | undefined }>;
 
+function deriveCauseRule(text: string): (typeof COMPILED_RULES)[number] | undefined {
+  const lowered = text.toLowerCase();
+  return COMPILED_RULES.find(({ regex }) => regex.test(lowered));
+}
+
 /** The named failure of an error message, with its message made safe. */
 export function evaluatorFailureOf(
   details: string | null | undefined,
   { cause: known }: KnownCause = {},
 ): EvaluatorFailure {
   const message = redactSecretFragments(details?.trim() ?? "");
-  const lowered = message.toLowerCase();
-  const rule = COMPILED_RULES.find(({ cause, regex }) =>
-    known ? cause === known : regex.test(lowered),
-  );
+  const rule = known
+    ? COMPILED_RULES.find(({ cause }) => cause === known)
+    : // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
+      (deriveCauseRule(message) ?? deriveCauseRule(plainErrorLineOf(details)));
   if (!rule) {
     return {
       cause: "evaluator_error",
@@ -434,10 +463,6 @@ export function evaluatorErrorTextOf(
   const line = provider
     ? `${provider}${plainErrorLineOf(message.slice(provider.length))}`
     : plainErrorLineOf(details);
-  if (known.cause) return line || FALLBACK_HINT;
-  // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
-  const lineFailure = evaluatorFailureOf(line);
-  if (lineFailure.cause !== "evaluator_error") return lineFailure.hint;
   return line || FALLBACK_HINT;
 }
 

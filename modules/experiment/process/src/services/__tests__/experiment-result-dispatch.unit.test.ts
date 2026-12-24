@@ -1,5 +1,9 @@
 import type { TypedAgent } from "@langwatch/agent-contract";
-import type { EvaluationsV3State } from "@langwatch/experiment-contract";
+import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
+import {
+  recordEvaluatorResultCommandDataSchema,
+  type EvaluationsV3State,
+} from "@langwatch/experiment-contract";
 import type { VersionedPrompt } from "@langwatch/prompt-contract";
 /**
  * Unit tests for the result-dispatch helpers: the judge model recorded for an evaluator target
@@ -8,6 +12,7 @@ import type { VersionedPrompt } from "@langwatch/prompt-contract";
  */
 import { describe, expect, it } from "vitest";
 
+import { mapEvaluatorResult } from "../../eventing/experiment-result-mapping.process.ts";
 import { ExperimentResultDispatchService } from "../experiment-result-dispatch.service.ts";
 
 const dispatches = ExperimentResultDispatchService.create();
@@ -123,24 +128,36 @@ describe("buildEvaluatorResultDispatch", () => {
 const LEAKED_KEY_TEXT = `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
 
 describe("given a code evaluator that raises an error naming order 401", () => {
+  const ORDER_ERROR = "ValueError: order 401 has no items";
+  const mapped = mapEvaluatorResult({
+    nodeId: "target-1.code",
+    rowIndex: 0,
+    executionState: {
+      status: "success",
+      outputs: {
+        status: "error",
+        details: ORDER_ERROR,
+        hint: evaluatorFailureHintOf("evaluator_error"),
+      },
+    },
+  });
+
   /** @scenario "A customer's own error message never decides its cause" */
-  it("records the code's own message", () => {
+  /** @scenario "An experiment files an evaluator's failure under the cause its answer names" */
+  it("records and stores the code's own message, as the experiment mapper reads its answer", () => {
+    if (mapped.type !== "evaluator_result") throw new Error("expected an evaluator result");
     const dispatch = buildEvaluatorResultDispatch({
       tenantId: "project-1",
       runId: "run-1",
       experimentId: "experiment-1",
       evaluatorName: "Order check",
       occurredAt: 1234,
-      event: { rowIndex: 0, targetId: "target-1", evaluatorId: "code" },
-      result: {
-        status: "error",
-        error_type: "CODE_EVALUATOR_ERROR",
-        details: "ValueError: order 401 has no items",
-        traceback: [],
-      },
-    } as never);
+      event: mapped,
+      result: mapped.result,
+    });
 
-    expect(dispatch.details).toBe("ValueError: order 401 has no items");
+    expect(dispatch).toMatchObject({ details: ORDER_ERROR, reason: "evaluator_error" });
+    expect(recordEvaluatorResultCommandDataSchema.parse(dispatch).reason).toBe("evaluator_error");
   });
 });
 
