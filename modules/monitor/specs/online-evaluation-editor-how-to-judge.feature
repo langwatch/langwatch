@@ -443,6 +443,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then it says the evaluation stops for the rest of the UTC day
     And that calls already running, and calls that start before the latest spend is read, still finish and are charged, so a day can end over the cap
 
+  @integration @regression
+  Scenario: The daily cap says it cannot count a judge model with no price
+    Given an LLM judge whose model has no price, from a cost rule or the catalogue
+    When the member types a daily cap
+    Then the cost strip says under the cap that the cap cannot count this model
+    And it says nothing for a priced model or before a cap is typed
+
   @integration
   Scenario: The daily cap says what it counts when the evaluator is a workflow
     Given a saved online evaluation whose evaluator is a workflow
