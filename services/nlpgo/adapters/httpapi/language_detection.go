@@ -25,9 +25,12 @@ type languageDetectionRequest struct {
 func languageDetectionHandler(w http.ResponseWriter, r *http.Request) {
 	var body languageDetectionRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeHandlerError(r.Context(), w, herr.New(r.Context(), domain.ErrBadRequest, herr.M{
-			"reason": "parse_body",
-		}, err))
+		meta := herr.M{"reason": "parse_body"}
+		var unusable *languagedetection.SettingsError
+		if errors.As(err, &unusable) {
+			meta = herr.M{"reason": "invalid_settings", "message": unusable.Error()}
+		}
+		writeHandlerError(r.Context(), w, herr.New(r.Context(), domain.ErrBadRequest, meta, err))
 		return
 	}
 	settings := languagedetection.DefaultSettings()
@@ -42,10 +45,18 @@ func languageDetectionHandler(w http.ResponseWriter, r *http.Request) {
 			}, errors.New("every entry needs an output")))
 			return
 		}
-		results = append(results, languagedetection.Check(languagedetection.Entry{
+		result, err := languagedetection.Check(r.Context(), languagedetection.Entry{
 			Input:  entry.Input,
 			Output: *entry.Output,
-		}, settings))
+		}, settings)
+		if err != nil {
+			// The caller left, so the request log records it as aborted and not as a failure.
+			herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInternal, herr.M{
+				"reason": "request_ended",
+			}, err))
+			return
+		}
+		results = append(results, result)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(results)

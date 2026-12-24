@@ -4,11 +4,13 @@ package languagedetection
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	lingua "github.com/pemistahl/lingua-go"
 )
@@ -16,6 +18,10 @@ import (
 const (
 	statusProcessed = "processed"
 	statusSkipped   = "skipped"
+
+	// maxReadBytes is how much of a text's start is read for its language. It
+	// bounds the CPU one long text can take (ADR-279).
+	maxReadBytes = 100_000
 )
 
 // Entry is one pair of texts to check.
@@ -98,19 +104,23 @@ var detector = sync.OnceValue(func() lingua.LanguageDetector {
 		Build()
 })
 
-// Check answers whether the entry's texts are in the languages the settings ask for.
-func Check(entry Entry, settings Settings) Result {
+// Check answers whether the entry's texts are in the languages the settings ask
+// for. It stops before the next text once ctx is done, and returns its error.
+func Check(ctx context.Context, entry Entry, settings Settings) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	comparesInput := settings.checkFor == inputMatchesOutput
 	if comparesInput && countWords(entry.Input) < settings.minWords {
-		return skippedAsTooShort("input", settings)
+		return skippedAsTooShort("input", settings), nil
 	}
 	if countWords(entry.Output) < settings.minWords {
-		return skippedAsTooShort("output", settings)
+		return skippedAsTooShort("output", settings), nil
 	}
 
 	output := detect(entry.Output, settings.threshold)
 	if len(output) == 0 {
-		return skippedAsUnsure("output", settings)
+		return skippedAsUnsure("output", settings), nil
 	}
 	if !comparesInput {
 		return processed(verdict{
@@ -119,14 +129,17 @@ func Check(entry Entry, settings Settings) Result {
 			label:   output[0].code,
 			details: "Languages detected: " + output.String(),
 			raw:     RawResponse{Output: output},
-		})
+		}), nil
 	}
 
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	input := detect(entry.Input, settings.threshold)
 	if len(input) == 0 {
-		return skippedAsUnsure("input", settings)
+		return skippedAsUnsure("input", settings), nil
 	}
-	return compare(input, output, settings.expectedLanguage)
+	return compare(input, output, settings.expectedLanguage), nil
 }
 
 func compare(input, output languages, expected string) Result {
@@ -157,7 +170,7 @@ func compare(input, output languages, expected string) Result {
 
 func detect(text string, threshold float64) languages {
 	var found languages
-	for _, value := range detector().ComputeLanguageConfidenceValues(text) {
+	for _, value := range detector().ComputeLanguageConfidenceValues(startOf(text)) {
 		if value.Value() > threshold {
 			found = append(found, language{
 				code:       value.Language().IsoCode639_1().String(),
@@ -168,9 +181,21 @@ func detect(text string, threshold float64) languages {
 	return found
 }
 
+// startOf cuts a long text to what is read of it, never inside a character.
+func startOf(text string) string {
+	if len(text) <= maxReadBytes {
+		return text
+	}
+	end := maxReadBytes
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end]
+}
+
 // countWords also counts bytes, for the languages that put no spaces between words.
 func countWords(text string) int {
-	return max(len(strings.Split(text, " ")), len(text)/5)
+	return max(strings.Count(text, " ")+1, len(text)/5)
 }
 
 type verdict struct {

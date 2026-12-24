@@ -38,13 +38,13 @@ Feature: The NLP engine answers the language detection evaluator
 
     @unit
     Scenario: A text under the minimum number of words is skipped
-      When the engine checks a text with fewer words than the settings ask for
+      When the engine checks a text whose estimated length is under the words the settings ask for
       Then the result is skipped and says which text was too short
       And a short input is only looked at when it is compared with the output
 
     @unit
     Scenario: A text in no language is skipped
-      Given an answer of numbers and links only
+      Given an answer of numbers only
       When the engine checks it
       Then the result is skipped and names the confidence it had to pass
 
@@ -54,6 +54,20 @@ Feature: The NLP engine answers the language detection evaluator
       When the engine checks it
       Then it is read once more by its shorter letter groups
       And a long text that matches nothing there either is skipped, not read forever
+
+  Rule: A long text cannot hold the engine
+
+    @unit
+    Scenario: Only the start of a long text is read
+      Given a French text of over 100 KB with a longer German text after it
+      When the engine checks it
+      Then the language detected is French
+      And the minimum number of words is still counted over the whole text
+
+    @unit
+    Scenario: A check stops when its caller leaves
+      When the caller leaves before a text is read, or between the output and the input
+      Then the texts that are left are not read
 
   Rule: The verdicts stay the ones that were compared with langevals
 
@@ -76,4 +90,5 @@ Feature: The NLP engine answers the language detection evaluator
     Scenario: Settings the evaluator does not know are refused
       When a caller posts an unknown check, language or number
       Then the response status is 400
+      And the response and the log name the setting and what it takes, never the value it held
       And neither the response nor the log carries the texts

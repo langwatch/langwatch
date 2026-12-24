@@ -2,11 +2,13 @@ package languagedetection
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,6 +29,13 @@ func settingsOf(t *testing.T, raw string) Settings {
 	return settings
 }
 
+func check(t *testing.T, entry Entry, settings Settings) Result {
+	t.Helper()
+	result, err := Check(t.Context(), entry, settings)
+	require.NoError(t, err)
+	return result
+}
+
 func verdictOf(result Result) string {
 	switch {
 	case result.Status == statusSkipped:
@@ -40,7 +49,7 @@ func verdictOf(result Result) string {
 
 // @scenario "The input and the output are in the same language"
 func TestCheck_SameLanguage(t *testing.T) {
-	result := Check(Entry{Input: englishQuestion, Output: englishAnswer}, DefaultSettings())
+	result := check(t, Entry{Input: englishQuestion, Output: englishAnswer}, DefaultSettings())
 
 	assert.Equal(t, "passed", verdictOf(result))
 	assert.Equal(t, 1, *result.Score)
@@ -58,7 +67,7 @@ func TestCheck_SameLanguage(t *testing.T) {
 
 // @scenario "The output is in another language than the input"
 func TestCheck_OtherLanguage(t *testing.T) {
-	result := Check(Entry{Input: hindiQuestion, Output: germanAnswer}, DefaultSettings())
+	result := check(t, Entry{Input: hindiQuestion, Output: germanAnswer}, DefaultSettings())
 
 	assert.Equal(t, "failed", verdictOf(result))
 	assert.Equal(t, 3, *result.Score)
@@ -69,7 +78,7 @@ func TestCheck_OtherLanguage(t *testing.T) {
 // @scenario "The output is in the expected language"
 func TestCheck_ExpectedLanguage(t *testing.T) {
 	french := settingsOf(t, `{"check_for":"output_matches_language","expected_language":"FR"}`)
-	result := Check(Entry{Input: "Hi", Output: frenchAnswer}, french)
+	result := check(t, Entry{Input: "Hi", Output: frenchAnswer}, french)
 
 	assert.Equal(t, "passed", verdictOf(result))
 	assert.Equal(t, "FR", result.Label)
@@ -79,16 +88,16 @@ func TestCheck_ExpectedLanguage(t *testing.T) {
 	assert.Contains(t, string(raw), `"raw_response":{"input":null,"output":{"FR":`)
 
 	german := settingsOf(t, `{"check_for":"output_matches_language","expected_language":"DE"}`)
-	assert.Equal(t, "failed", verdictOf(Check(Entry{Output: frenchAnswer}, german)))
+	assert.Equal(t, "failed", verdictOf(check(t, Entry{Output: frenchAnswer}, german)))
 
 	anyLanguage := settingsOf(t, `{"check_for":"output_matches_language","expected_language":null}`)
-	assert.Equal(t, "passed", verdictOf(Check(Entry{Output: frenchAnswer}, anyLanguage)))
+	assert.Equal(t, "passed", verdictOf(check(t, Entry{Output: frenchAnswer}, anyLanguage)))
 }
 
 // @scenario "Both the shared language and the expected language are checked"
 func TestCheck_SharedAndExpectedLanguage(t *testing.T) {
 	settings := settingsOf(t, `{"expected_language":"FR"}`)
-	result := Check(Entry{Input: englishQuestion, Output: englishAnswer}, settings)
+	result := check(t, Entry{Input: englishQuestion, Output: englishAnswer}, settings)
 
 	assert.Equal(t, "failed", verdictOf(result))
 	assert.Equal(t, "Input and output do not match the expected language: FR. Input languages detected: EN. Output languages detected: EN", result.Details)
@@ -98,13 +107,13 @@ func TestCheck_SharedAndExpectedLanguage(t *testing.T) {
 func TestCheck_ShortText(t *testing.T) {
 	assert.Equal(t,
 		Result{Status: statusSkipped, Details: "Skipped because the input has less than 7 words"},
-		Check(Entry{Input: "Hi", Output: englishAnswer}, DefaultSettings()))
+		check(t, Entry{Input: "Hi", Output: englishAnswer}, DefaultSettings()))
 	assert.Equal(t,
 		Result{Status: statusSkipped, Details: "Skipped because the output has less than 7 words"},
-		Check(Entry{Input: englishQuestion, Output: "Hi"}, DefaultSettings()))
+		check(t, Entry{Input: englishQuestion, Output: "Hi"}, DefaultSettings()))
 	assert.Equal(t,
 		Result{Status: statusSkipped, Details: "Skipped because the output has less than 100 words"},
-		Check(Entry{Output: englishAnswer}, settingsOf(t, `{"check_for":"output_matches_language","min_words":"100"}`)))
+		check(t, Entry{Output: englishAnswer}, settingsOf(t, `{"check_for":"output_matches_language","min_words":"100"}`)))
 }
 
 // @scenario "A text in no language is skipped"
@@ -113,7 +122,7 @@ func TestCheck_NoLanguage(t *testing.T) {
 
 	assert.Equal(t,
 		Result{Status: statusSkipped, Details: "Skipped because no language could be detected on the output with a confidence higher than 0.25"},
-		Check(Entry{Input: englishQuestion, Output: numbers}, DefaultSettings()))
+		check(t, Entry{Input: englishQuestion, Output: numbers}, DefaultSettings()))
 	assert.Equal(t,
 		Result{Status: statusSkipped, Details: "Skipped because no language could be detected on the input with a confidence higher than 1.0"},
 		skippedAsUnsure("input", settingsOf(t, `{"threshold":1}`)))
@@ -121,13 +130,58 @@ func TestCheck_NoLanguage(t *testing.T) {
 
 // @scenario "A text the first look knows nothing about gets a second look"
 func TestCheck_SecondLook(t *testing.T) {
-	short := Check(Entry{Input: "मेरा रिफंड अभी तक क्यों नहीं आया?", Output: germanAnswer}, DefaultSettings())
+	short := check(t, Entry{Input: "मेरा रिफंड अभी तक क्यों नहीं आया?", Output: germanAnswer}, DefaultSettings())
 	assert.Equal(t, "failed", verdictOf(short), short.Details)
 	assert.Equal(t, "HI", short.Label)
 
 	// Long enough that the second look also reads three-letter groups only.
-	unknown := Check(Entry{Input: englishQuestion, Output: strings.Repeat("ॻॼॾ ॿॹॺ ", 40)}, DefaultSettings())
+	unknown := check(t, Entry{Input: englishQuestion, Output: strings.Repeat("ॻॼॾ ॿॹॺ ", 40)}, DefaultSettings())
 	assert.Equal(t, "skipped", verdictOf(unknown))
+}
+
+// @scenario "Only the start of a long text is read"
+func TestCheck_LongText(t *testing.T) {
+	french := strings.Repeat(frenchAnswer+" ", maxReadBytes/len(frenchAnswer)+1)
+	german := strings.Repeat(germanAnswer+" ", 3*maxReadBytes/len(germanAnswer))
+	settings := settingsOf(t, `{"check_for":"output_matches_language"}`)
+
+	assert.Equal(t, "DE", check(t, Entry{Output: strings.Repeat(frenchAnswer+" ", 20) + german[:maxReadBytes-1]}, settings).Label)
+	assert.Equal(t, "Languages detected: FR", check(t, Entry{Output: french + german}, settings).Details)
+
+	assert.Equal(t, "short", startOf("short"))
+	cut := startOf("a" + strings.Repeat("é", maxReadBytes))
+	assert.Len(t, cut, maxReadBytes-1)
+	assert.True(t, utf8.ValidString(cut))
+
+	// The minimum is still counted over the whole text.
+	settings.minWords = 2 * maxReadBytes / len("words ")
+	assert.Equal(t, "passed", verdictOf(check(t, Entry{Output: french + german}, settings)))
+}
+
+// endsAfter is a request context whose caller leaves after a number of looks at it.
+type endsAfter struct {
+	context.Context
+	looks int
+}
+
+func (c *endsAfter) Err() error {
+	if c.looks == 0 {
+		return context.Canceled
+	}
+	c.looks--
+	return nil
+}
+
+// @scenario "A check stops when its caller leaves"
+func TestCheck_CallerLeaves(t *testing.T) {
+	entry := Entry{Input: englishQuestion, Output: englishAnswer}
+
+	for looks := range 2 {
+		_, err := Check(&endsAfter{Context: t.Context(), looks: looks}, entry, DefaultSettings())
+		require.ErrorIs(t, err, context.Canceled)
+	}
+	_, err := Check(&endsAfter{Context: t.Context(), looks: 2}, entry, DefaultSettings())
+	require.NoError(t, err)
 }
 
 type comparedText struct {
@@ -172,7 +226,10 @@ func TestCheck_ComparedTexts(t *testing.T) {
 		running.Go(func() {
 			settings := DefaultSettings()
 			settings.checkFor, settings.expectedLanguage = text.Check, text.Expected
-			got[i] = verdictOf(Check(Entry{Input: text.Input, Output: text.Output}, settings))
+			result, err := Check(t.Context(), Entry{Input: text.Input, Output: text.Output}, settings)
+			if assert.NoError(t, err, text.ID) {
+				got[i] = verdictOf(result)
+			}
 		})
 	}
 	running.Wait()

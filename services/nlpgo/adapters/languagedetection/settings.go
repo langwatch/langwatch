@@ -2,7 +2,6 @@ package languagedetection
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -28,71 +27,98 @@ type Settings struct {
 	threshold        float64
 }
 
+// SettingsError says which stored settings cannot be used, and why. Its text
+// names the settings only, never a value or a checked text, so it can be shown.
+type SettingsError struct {
+	problems []string
+}
+
+func (e *SettingsError) Error() string {
+	return strings.Join(e.problems, "; ")
+}
+
 // UnmarshalJSON fills in the defaults of what is absent or null and refuses a
 // value the evaluator does not know, as langevals does.
 func (s *Settings) UnmarshalJSON(raw []byte) error {
 	var stored struct {
-		CheckFor         *string      `json:"check_for"`
-		ExpectedLanguage *string      `json:"expected_language"`
-		MinWords         *json.Number `json:"min_words"`
-		Threshold        *json.Number `json:"threshold"`
+		CheckFor         json.RawMessage `json:"check_for"`
+		ExpectedLanguage json.RawMessage `json:"expected_language"`
+		MinWords         json.RawMessage `json:"min_words"`
+		Threshold        json.RawMessage `json:"threshold"`
 	}
-	if err := json.Unmarshal(raw, &stored); err != nil {
-		return err
+	if json.Unmarshal(raw, &stored) != nil {
+		return &SettingsError{problems: []string{"settings must be an object"}}
 	}
 	*s = DefaultSettings()
-	return errors.Join(
-		s.readCheckFor(stored.CheckFor),
-		s.readExpectedLanguage(stored.ExpectedLanguage),
-		s.readMinWords(stored.MinWords),
-		s.readThreshold(stored.Threshold),
-	)
-}
-
-func (s *Settings) readCheckFor(stored *string) error {
-	if stored == nil {
-		return nil
+	var problems []string
+	for _, setting := range []struct {
+		stored json.RawMessage
+		read   func(json.RawMessage) string
+	}{
+		{stored.CheckFor, s.readCheckFor},
+		{stored.ExpectedLanguage, s.readExpectedLanguage},
+		{stored.MinWords, s.readMinWords},
+		{stored.Threshold, s.readThreshold},
+	} {
+		if len(setting.stored) == 0 || string(setting.stored) == "null" {
+			continue
+		}
+		if problem := setting.read(setting.stored); problem != "" {
+			problems = append(problems, problem)
+		}
 	}
-	if *stored != inputMatchesOutput && *stored != outputMatchesLanguage {
-		return fmt.Errorf("check_for must be %q or %q", inputMatchesOutput, outputMatchesLanguage)
+	if len(problems) > 0 {
+		return &SettingsError{problems: problems}
 	}
-	s.checkFor = *stored
 	return nil
 }
 
-func (s *Settings) readExpectedLanguage(stored *string) error {
-	if stored == nil {
-		return nil
+// Each reader takes one stored setting and answers what is wrong with it, or "".
+
+func (s *Settings) readCheckFor(stored json.RawMessage) string {
+	var checkFor string
+	if json.Unmarshal(stored, &checkFor) != nil || (checkFor != inputMatchesOutput && checkFor != outputMatchesLanguage) {
+		return fmt.Sprintf("check_for must be %s or %s", inputMatchesOutput, outputMatchesLanguage)
 	}
-	if !isKnownLanguage(*stored) {
-		return errors.New("expected_language is not a supported language code")
-	}
-	s.expectedLanguage = *stored
-	return nil
+	s.checkFor = checkFor
+	return ""
 }
 
-func (s *Settings) readMinWords(stored *json.Number) error {
-	if stored == nil {
-		return nil
+func (s *Settings) readExpectedLanguage(stored json.RawMessage) string {
+	var code string
+	if json.Unmarshal(stored, &code) != nil || !isKnownLanguage(code) {
+		return "expected_language must be a supported two-letter language code in capitals, such as EN"
 	}
-	words, err := stored.Float64()
-	if err != nil || words != math.Trunc(words) {
-		return errors.New("min_words must be a whole number")
+	s.expectedLanguage = code
+	return ""
+}
+
+func (s *Settings) readMinWords(stored json.RawMessage) string {
+	words, ok := numberOf(stored)
+	if !ok || words != math.Trunc(words) || math.Abs(words) > math.MaxInt32 {
+		return fmt.Sprintf("min_words must be a whole number, at most %d", math.MaxInt32)
 	}
 	s.minWords = int(words)
-	return nil
+	return ""
 }
 
-func (s *Settings) readThreshold(stored *json.Number) error {
-	if stored == nil {
-		return nil
-	}
-	threshold, err := stored.Float64()
-	if err != nil {
-		return errors.New("threshold must be a number")
+func (s *Settings) readThreshold(stored json.RawMessage) string {
+	threshold, ok := numberOf(stored)
+	if !ok {
+		return "threshold must be a number"
 	}
 	s.threshold = threshold
-	return nil
+	return ""
+}
+
+// numberOf also reads a number stored as text, as langevals does.
+func numberOf(stored json.RawMessage) (float64, bool) {
+	var number json.Number
+	if json.Unmarshal(stored, &number) != nil {
+		return 0, false
+	}
+	value, err := number.Float64()
+	return value, err == nil
 }
 
 // DefaultSettings are the settings of an evaluator that stored none.

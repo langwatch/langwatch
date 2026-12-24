@@ -75,7 +75,7 @@ Feature: A laptop install only pays for what it uses
   @unit
   Scenario: Running language detection where it is not installed fails with the explanation
     Given an install with language detection turned off
-    And no NLP service that answers it
+    And no NLP service set, or one whose version has no language detection
     When an evaluation, an experiment or the evaluate API runs language detection
     Then the failure says language detection is not installed on this server
     And says how to turn it on

@@ -6,6 +6,7 @@ Removed:
 
 - the four- and five-letter language models (`fourgrams.pb.bin.zip`, `fivegrams.pb.bin.zip`), which take the copy from 128 MB to 11 MB
 - tests, the command line tool and the accuracy reports
+- `writer.go`, which writes new language models and test data from a corpus
 
 Changed, both in `ComputeLanguageConfidenceValues` in `detector.go`:
 

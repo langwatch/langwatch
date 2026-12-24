@@ -22,7 +22,8 @@
 5. **When langevals still answers.** Only when nlpgo says it has no such route, or no NLP service is configured. An older nlpgo answers an unknown `/go` route with 502 and a text that starts "nlpgo serves only /go/* paths"; both are checked, since a proxy answers 502 too. It is not retried first. A 401, a timeout or a connection error does not fall back and keeps the retry rules evaluations have.
 6. **Which one ran is only logged**, with the project id and the nlpgo version. It is not in the result, its details or an error.
 7. **`LANGWATCH_ENABLE_LINGUA` no longer refuses the evaluator** where an NLP service is configured, so a default `npx @langwatch/server` runs it. The setting still decides whether langevals installs its Python package. The refusal stays for a server where neither can answer.
-8. **The upgrade's move does not report it.** It runs on LangWatch's own service under its own type, as the native evaluators do, so there is nothing to move.
+8. **Only the start of a long text is read.** The first 100 KB of each text give its language. `min_words` is still counted over the whole text. A check also stops before the next text once its caller has left. One text of 16 MB, the most the app sends, held the service for 26 s without the limit and takes about 0.2 s with it. langevals reads the whole text, so a text that changes language after 100 KB can get another verdict.
+9. **The upgrade's move does not report it.** It runs on LangWatch's own service under its own type, as the native evaluators do, so there is nothing to move.
 
 ## How close it is to langevals
 
@@ -38,7 +39,7 @@ Wrong is a verdict against the known answer. Unsure is a skip because no languag
 - On 7 held-out texts, all with one 33-character Hindi question, the verdict is the same and the details name Marathi next to Hindi.
 - Every text that differs has an input or an output under 160 characters.
 - The texts and both verdicts are in `services/nlpgo/adapters/languagedetection/testdata`. The test fails when a verdict changes. Write a new held-out set before tuning.
-- Loading takes about 0.7 s of CPU, on the first check. The models hold about 55 MB. A check of a chat message takes 3 ms, and one of 600 KB about 2 s.
+- Loading takes about 0.7 s of CPU, on the first check. The models hold about 55 MB. A check of a chat message takes 3 ms, and a text of 100 KB or more about 0.2 s.
 
 ## Licence
 
