@@ -48,7 +48,9 @@ describe("a topic clustering window", () => {
   let topics: MemoryEvaluationTopicsChannel;
   let windows: MemoryEvaluationBatchWindowRepository;
   let spent: boolean;
-  let checks: number;
+  let checks: { model?: string | undefined; asksEveryBudget?: boolean | undefined }[];
+  let spentModel: string | undefined;
+  let models: Record<string, string>;
   let confirmed: boolean;
   let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
   let ledgerFailures: number;
@@ -109,9 +111,10 @@ describe("a topic clustering window", () => {
       }),
       analytics,
       budgets: {
-        check: async () => {
-          checks += 1;
-          return spent ? stoppedByDailyCap() : { kind: "may_run" };
+        check: async ({ model, asksEveryBudget }) => {
+          checks.push({ model, asksEveryBudget });
+          const isSpent = spent || (model !== undefined && model === spentModel);
+          return isSpent ? stoppedByDailyCap() : { kind: "may_run" };
         },
       },
       costs: {
@@ -126,6 +129,7 @@ describe("a topic clustering window", () => {
       },
       confirmedOrganization: { allowsUnattendedSpend: async () => confirmed },
       topics,
+      models: { findModelForFeature: async ({ featureKey }) => models[featureKey] ?? null },
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -151,7 +155,12 @@ describe("a topic clustering window", () => {
     topics.answerWith(clustered(0.3));
     windows = MemoryEvaluationBatchWindowRepository.create();
     spent = false;
-    checks = 0;
+    checks = [];
+    spentModel = undefined;
+    models = {
+      "analytics.topic_clustering_embeddings": "openai/text-embedding-3-small",
+      "analytics.topic_clustering_llm": "anthropic/claude-haiku",
+    };
     confirmed = true;
     costRows = [];
     ledgerFailures = 0;
@@ -259,11 +268,44 @@ describe("a topic clustering window", () => {
     expect(await recorded()).toEqual([expect.objectContaining({ status: "capped" })]);
   });
 
+  /** @scenario "A provider budget of either model stops a topic window before anything is embedded" */
+  it.each([
+    ["embeddings", "openai/text-embedding-3-small", 3],
+    ["naming", "anthropic/claude-haiku", 2],
+  ])("asks the topic module nothing when the %s model's budget is spent", async (...given) => {
+    const [, model, asked] = given;
+    spentModel = model;
+
+    await run();
+
+    expect(topics.calls).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "capped" })]);
+    // The embeddings check is the one that may end a stop: a spent naming budget never reaches it.
+    expect(checks).toHaveLength(asked);
+  });
+
+  /** @scenario "A project with no topic models still has its other budgets asked" */
+  it("asks once without a model when the project has none set", async () => {
+    models = {};
+
+    await run();
+
+    expect(checks).toEqual([
+      { model: undefined, asksEveryBudget: false },
+      { model: undefined, asksEveryBudget: undefined },
+    ]);
+  });
+
   /** @scenario "A topic window's calls name the online evaluation they are made for" */
   it("asks the budgets before the page and before the grouping, and names the evaluation to the topic module", async () => {
     await run();
 
-    expect(checks).toBe(2);
+    expect(checks).toEqual([
+      { model: undefined, asksEveryBudget: false },
+      { model: "anthropic/claude-haiku", asksEveryBudget: false },
+      { model: "openai/text-embedding-3-small", asksEveryBudget: undefined },
+    ]);
     expect(topics.calls).toEqual([
       expect.objectContaining({ monitorId: MONITOR, monitorName: expect.any(String) }),
     ]);

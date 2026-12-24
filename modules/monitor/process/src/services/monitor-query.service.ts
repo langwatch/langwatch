@@ -407,7 +407,7 @@ function clearedMark({
   existing: MonitorQueryExisting | undefined;
 }): Pick<MonitorQueryColumns, "cappedUntil"> {
   if (!existing) return {};
-  const isChanged = (["dailyCapUsd", "evaluatorId", "checkType"] as const).some(
+  const isChanged = (["dailyCapUsd", "evaluatorId", "evaluatorLabel", "checkType"] as const).some(
     (field) => write[field] !== undefined && write[field] !== (existing[field] ?? null),
   );
   return isChanged ? { cappedUntil: null } : {};
