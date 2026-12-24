@@ -29,7 +29,7 @@ export class BatchWindowHaltedError extends Error {
 
 type BatchRow = Readonly<Record<string, unknown>>;
 
-/** What a cut page reads next: what it left out, in halves when it gave nothing; one alone, none. */
+/** A cut page's next reads: what it left out, in halves when it gave none; one alone, nothing. */
 function nextReadsOf({
   pending,
   missing,
