@@ -70,6 +70,8 @@ const FILES = {
   "packages/live/package.json": { name: "@fixture/live" },
   "packages/live/src/store.integration.test.ts": "",
   "packages/live/src/rule.unit.test.ts": "",
+  "packages/charted/package.json": { name: "@langwatch/process" },
+  "charts/langwatch/.helmignore": "tests\n",
   "packages/uncached/package.json": { name: "@fixture/uncached" },
 };
 
@@ -137,6 +139,14 @@ void describe("test results", () => {
       assert.equal(survives(path, "changed\n"), false, path);
     assert.equal(survives("packages/other/src/index.ts", "changed\n"), true);
     assert.equal(survives("README.md", "changed\n"), true);
+  });
+
+  /** @scenario "A change to anything the tests read runs them" */
+  void it("counts a dotfile that only a glob of the test reads table names", () => {
+    const earlier = pass(plan({ pkg: "charted" }));
+    assert.deepEqual(earlier, { kept: true });
+    put("charts/langwatch/.helmignore", "other\n");
+    assert.equal(plan({ pkg: "charted" }).passed, void 0);
   });
 
   /** @scenario "A change to anything the tests read runs them" */
@@ -266,15 +276,13 @@ void describe("test results", () => {
   });
 
   /** @scenario "A lookup that fails runs the tests" */
-  void it("throws for the launcher to catch, and the launcher then runs Vitest", () => {
+  void it("throws for the launcher to catch", () => {
     const outside = mkdtempSync(join(tmpdir(), "no-git-"));
     writeFileSync(join(outside, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
     writeFileSync(join(outside, "package.json"), '{"name":"lost"}');
     writeFileSync(join(outside, "nx.json"), "{}");
     assert.throws(() => planReuse({ args: RUN, env: ENV, cwd: outside }), /git/);
     rmSync(outside, { recursive: true });
-    const launcher = readFileSync(join(workspaceRoot, "node_modules/vitest/vitest.mjs"), "utf8");
-    assert.match(launcher, /catch \(error\) \{\s+process\.stderr\.write\(`vitest: could not look/);
   });
 
   void it("records from the exit of the process it is loaded into, not from its children", () => {

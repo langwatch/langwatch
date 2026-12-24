@@ -229,15 +229,21 @@ function ignoredFiles({ root, dirs, globs, holds }) {
   return found;
 }
 
+/** Node's globs skip names that start with a dot, and Nx's do not: a stand-in for that dot. */
+const undotted = (text) => text.replace(/(^|[/{,])\./g, "$1\uE000");
+
 /** Chooses the paths a key holds: root configuration, whole directories, and the globs. */
 function chooser({ dirs, globs }) {
   const prefixes = [...dirs.map((dir) => `${dir}/`), ...TOOLING];
-  const patterns = globs.map((glob) => ({ glob, fixed: glob.split(/[*?[{]/, 1)[0] }));
+  const patterns = globs.map((glob) => ({
+    glob: undotted(glob),
+    fixed: glob.split(/[*?[{]/, 1)[0],
+  }));
 
   return (path) =>
     (!path.includes("/") && !path.endsWith(".md")) ||
     prefixes.some((prefix) => path.startsWith(prefix)) ||
-    patterns.some(({ glob, fixed }) => path.startsWith(fixed) && matchesGlob(path, glob));
+    patterns.some(({ glob, fixed }) => path.startsWith(fixed) && matchesGlob(undotted(path), glob));
 }
 
 /** Every file the run can read with its state, as one digest and a list. */
