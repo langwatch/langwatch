@@ -305,7 +305,7 @@ export class ProcessRuntime {
   private gateOver(
     options: OutboxDatabasePressureOptions | undefined,
   ): DatabasePressureGate | undefined {
-    const probe = this.store.probe?.bind(this.store);
+    const probe = options?.probe ?? this.store.probe?.bind(this.store);
     if (!options || options.mode === "off" || !probe) return undefined;
     return new DatabasePressureGate({
       probe,

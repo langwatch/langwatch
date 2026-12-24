@@ -45,6 +45,7 @@ import {
   type GroupQueueContextMetadata,
 } from "@langwatch/group-queue";
 import { BlobSweeper } from "@langwatch/group-queue/operational";
+import type { Logger } from "@langwatch/observability";
 import {
   createContextFromJobData,
   getJobContextMetadata,
@@ -53,8 +54,13 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { RedisConnection } from "@langwatch/redis-client";
 
-import type { EventingConfig, EventingGroupQueueConfig, EventingStoreConfig } from "./config.ts";
-import type { BuiltMember } from "./datastore-members.ts";
+import type {
+  DatabaseConfig,
+  EventingConfig,
+  EventingGroupQueueConfig,
+  EventingStoreConfig,
+} from "./config.ts";
+import { buildPrisma, type BuiltMember } from "./datastore-members.ts";
 
 /** The event log a draining role reads. */
 export interface EventingEventLogMembers {
@@ -87,6 +93,8 @@ export function buildEventing(options: {
   readonly privateTenants?: () => AsyncIterable<string>;
   /** Whether the event log's aggregate index may bound reads; none keeps them unbounded. */
   readonly eventLogIndexReadiness?: EventLogIndexReadiness;
+  /** Where the outbox gate's probe opens its own connection; absent probes on the shared pool. */
+  readonly probeDatabase?: { readonly config: DatabaseConfig; readonly logger: Logger };
 }): BuiltMember<EventSourcing> {
   const { config } = options;
   const eventLogIndex = eventLogIndexOf(options);
@@ -114,6 +122,8 @@ export function buildEventing(options: {
           consumersEnabled: config.consumersEnabled,
         });
 
+  const ownProbe = outboxGateProbe({ config, probeDatabase: options.probeDatabase });
+
   const eventing = new EventSourcing({
     enabled: true,
     eventStore,
@@ -121,9 +131,7 @@ export function buildEventing(options: {
     consumersEnabled: config.consumersEnabled,
     executionTarget: config.executionTarget,
     processManagerMode: config.processManagerMode ?? "run",
-    ...(config.outboxDatabasePressure === undefined
-      ? {}
-      : { outboxDatabasePressure: config.outboxDatabasePressure }),
+    ...pressureOptions({ config, ownProbe }),
     warnWhenProjectionsRunInline: false,
     ...(options.participation === undefined ? {} : { participation: options.participation }),
     ...(queueFactory === undefined ? {} : { queueFactory }),
@@ -163,7 +171,76 @@ export function buildEventing(options: {
               definitions: eventing.definitions,
             }),
         });
-  return { value, close: () => eventing.close() };
+  return {
+    value,
+    close: async () => {
+      await eventing.close();
+      await ownProbe?.close();
+    },
+  };
+}
+
+/** The gate's settings as the runtime takes them, with the probe's own connection if any. */
+function pressureOptions({
+  config,
+  ownProbe,
+}: {
+  config: EventingConfig;
+  ownProbe: { probe: () => Promise<void> } | undefined;
+}): Pick<EventSourcingOptions, "outboxDatabasePressure"> {
+  if (config.outboxDatabasePressure === undefined) return {};
+  if (ownProbe === undefined) return { outboxDatabasePressure: config.outboxDatabasePressure };
+  return {
+    outboxDatabasePressure: { ...config.outboxDatabasePressure, probe: ownProbe.probe },
+  };
+}
+
+/** The gate's own-connection probe, for a role whose gate runs and whose database is stated. */
+export function outboxGateProbe({
+  config,
+  probeDatabase,
+}: {
+  config: EventingConfig;
+  probeDatabase: { readonly config: DatabaseConfig; readonly logger: Logger } | undefined;
+}): { probe: () => Promise<void>; close: () => Promise<void> } | undefined {
+  if (probeDatabase === undefined || !gateRuns(config)) return undefined;
+  return outboxProbeOver(probeDatabase);
+}
+
+/** Only a role that runs process managers, with the gate on, ever reads the probe. */
+function gateRuns(config: EventingConfig): boolean {
+  const mode = config.outboxDatabasePressure?.mode;
+  return (
+    config.consumersEnabled &&
+    config.processManagerMode !== "producer-only" &&
+    mode !== undefined &&
+    mode !== "off"
+  );
+}
+
+/**
+ * The gate's probe on a connection nothing else uses, opened at the first reading. A probe on
+ * the shared pool rides a session that just ran, and reads a busy database as calm (ADR-279).
+ */
+function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: Logger }): {
+  probe: () => Promise<void>;
+  close: () => Promise<void>;
+} {
+  let opened: { member: ReturnType<typeof buildPrisma>; store: PrismaProcessStore } | undefined;
+  return {
+    probe: async () => {
+      if (!opened) {
+        const url = new URL(config.url.trim());
+        url.searchParams.set("connection_limit", "1");
+        const member = buildPrisma({ config: { ...config, url: url.toString() }, logger });
+        opened = { member, store: PrismaProcessStore.create({ database: member.value }) };
+      }
+      await opened.store.probe();
+    },
+    close: async () => {
+      await opened?.member.close?.();
+    },
+  };
 }
 
 /**

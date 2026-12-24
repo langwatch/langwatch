@@ -82589,18 +82589,26 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 
 ### Background work and a busy PostgreSQL
 
-Workers and the app share one PostgreSQL. Each worker times a small test query and runs less background work at once while that query is slow, so page loads and API calls are served first. Background work picks up again as the database calms.
+Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
 
-Two settings in `workers.extraEnvs` change this:
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms. Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+
+The test query uses one extra database connection per worker, unless the setting is `off`.
+
+Two settings in `workers.extraEnvs` control this:
 
 | Setting                             | Default   | What it does                                                                                           |
 | ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
-| `OUTBOX_DATABASE_PRESSURE_GATE`     | `enforce` | `observe` measures and counts without slowing anything; `off` turns it off                             |
-| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `10`      | How slow the test query must be, in milliseconds, before the database counts as busy. Raise it when the database is far away |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
 
-The metric `es_process_outbox_pressure_limit` shows how much background work each worker allows at once (`0` while paused), and `es_process_outbox_pressure_paused_seconds_total` how long it has been paused.
+Three metrics show what each worker sees. With `observe` they show what `enforce` would have done:
 
-To also stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`. It is off unless you set it.
+- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
+- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
+- `es_process_outbox_pressure_held_total`: how often background work was held back
+
+To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
 
 ## Scaling Guidelines
 

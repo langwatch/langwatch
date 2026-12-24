@@ -3,7 +3,7 @@
  * Spec: packages/eventing/specs/outbox-database-pressure.feature
  */
 import { createTestLogger } from "@langwatch/test-harness";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as metricsModule from "../../../metrics.ts";
 import { DatabasePressureGate, type DatabasePressureGateOptions } from "../databasePressureGate.ts";
@@ -34,12 +34,10 @@ function gateOver(options: Partial<DatabasePressureGateOptions> = {}) {
     random: () => 0.5,
     ...options,
   });
-  /** One drain that leases nothing: a second of clock, a grant, and the grant handed back. */
-  const budget = async (): Promise<number> => {
+  /** One drain that leases nothing: a second of clock, then what the gate has room for. */
+  const budget = (): Promise<number> => {
     database.clock += 1_000;
-    const granted = await gate.leaseBudget({ batchSize: BATCH });
-    gate.returnBudget({ granted });
-    return granted;
+    return gate.leaseBudget({ batchSize: BATCH });
   };
   const read = async (times: number): Promise<number[]> => {
     const budgets: number[] = [];
@@ -50,9 +48,9 @@ function gateOver(options: Partial<DatabasePressureGateOptions> = {}) {
   return { gate, database, budget, read, messages };
 }
 
-/** One calm reading, so the gate knows a quiet probe, then slow ones until it pauses. */
+/** The warm-up and a calm reading, so the gate knows a quiet probe, then slow ones to a pause. */
 async function pause(harness: ReturnType<typeof gateOver>): Promise<void> {
-  await harness.budget();
+  await harness.read(2);
   harness.database.probeMs = 200;
   for (let reading = 0; reading < 10 && !harness.gate.snapshot().paused; reading += 1) {
     await harness.budget();
@@ -63,6 +61,10 @@ async function pause(harness: ReturnType<typeof gateOver>): Promise<void> {
 beforeEach(() => {
   held.mockClear();
   pausedSeconds.mockClear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("DatabasePressureGate", () => {
@@ -93,17 +95,43 @@ describe("DatabasePressureGate", () => {
     });
   });
 
+  describe("given a first probe that is slow because its connection is cold", () => {
+    /** @scenario "A cold first probe is not a reading" */
+    it("does not tighten, and does not become the quietest probe either", async () => {
+      const harness = gateOver();
+      harness.database.probeMs = 400;
+
+      expect(await harness.budget()).toBe(2);
+      expect(harness.gate.snapshot().smoothedProbeMs).toBeNull();
+
+      harness.database.probeMs = 1;
+      expect(await harness.read(2)).toEqual([3, 4]);
+    });
+  });
+
   describe("given two outboxes sharing a gate that admits four", () => {
-    /** @scenario "Outboxes sharing the gate lease no more than its bound between them" */
-    it("grants the second only what the first left, until the first drain settles", async () => {
+    /** @scenario "Outboxes sharing the gate run no more than its bound between them" */
+    it("offers each the room there is, and starts only four intents between them", async () => {
       const { gate, read } = gateOver();
       await read(3);
 
       expect(await gate.leaseBudget({ batchSize: 3 })).toBe(3);
-      expect(await gate.leaseBudget({ batchSize: 3 })).toBe(1);
-      expect(await gate.leaseBudget({ batchSize: 3 })).toBe(0);
-      gate.returnBudget({ granted: 3 });
       expect(await gate.leaseBudget({ batchSize: 3 })).toBe(3);
+      const started = Array.from({ length: 6 }, () => gate.tryAcquire());
+
+      expect(started).toEqual([true, true, true, true, false, false]);
+      expect(await gate.leaseBudget({ batchSize: 3 })).toBe(0);
+    });
+
+    /** @scenario "A drain that never settles holds nothing back from the other outboxes" */
+    it("keeps its room on offer whatever a drain that leased never does", async () => {
+      const { gate, read } = gateOver();
+      await read(3);
+
+      for (let drain = 0; drain < 50; drain += 1) await gate.leaseBudget({ batchSize: 10 });
+
+      expect(await gate.leaseBudget({ batchSize: 10 })).toBe(4);
+      expect(gate.tryAcquire()).toBe(true);
     });
   });
 
@@ -115,24 +143,54 @@ describe("DatabasePressureGate", () => {
       expect(await harness.gate.leaseBudget({ batchSize: 4 })).toBe(4);
       expect(harness.gate.tryAcquire()).toBe(true);
       expect(harness.gate.tryAcquire()).toBe(true);
+      expect(harness.gate.tryAcquire()).toBe(true);
 
       harness.database.probeMs = 200;
-      harness.database.clock += 1_000;
-      await harness.gate.leaseBudget({ batchSize: 4 });
+      await harness.budget();
 
       expect(harness.gate.snapshot().limit).toBe(2);
       expect(harness.gate.tryAcquire()).toBe(false);
     });
   });
 
+  describe("given a gate admitting eight and one slow probe among calm ones", () => {
+    /** @scenario "One slow probe tightens the bound until the average falls back" */
+    it("halves on each reading the average stays over the threshold, then grows again", async () => {
+      const harness = gateOver();
+      await harness.read(7);
+
+      harness.database.probeMs = 20;
+      expect(await harness.budget()).toBe(4);
+      harness.database.probeMs = 1;
+
+      // The average goes 6.7, 5.0, 3.8 and then 2.9, against a threshold of three.
+      expect(await harness.read(4)).toEqual([2, 1, 2, 3]);
+      expect(harness.gate.snapshot().paused).toBe(false);
+    });
+
+    /** @scenario "One very slow probe can pause background work by itself" */
+    it("pauses after one very slow probe, and resumes once the average has worn off", async () => {
+      const harness = gateOver();
+      await harness.read(7);
+
+      harness.database.probeMs = 500;
+      expect(await harness.budget()).toBe(4);
+      harness.database.probeMs = 1;
+
+      expect(await harness.read(3)).toEqual([2, 1, 0]);
+      expect(harness.gate.snapshot().paused).toBe(true);
+      expect(await harness.read(11)).toEqual([...Array<number>(9).fill(0), 1, 2]);
+    });
+  });
+
   describe("given a gate admitting eight and a probe that turns slow", () => {
     /** @scenario "A slow probe halves the bound and then pauses background work" */
-    it("goes to four, two and one, then pauses and says so once", async () => {
+    it("goes to four, two and one from the first slow probe, then pauses and says so once", async () => {
       const harness = gateOver();
       await harness.read(7);
       harness.database.probeMs = 200;
 
-      expect(await harness.read(5)).toEqual([4, 2, 1, 0, 0]);
+      expect(await harness.read(6)).toEqual([4, 2, 1, 0, 0, 0]);
       expect(harness.gate.snapshot().paused).toBe(true);
       expect(harness.messages()).toEqual(["Outbox work paused: the database probe reads as busy"]);
       expect(pausedSeconds).toHaveBeenCalledWith({ mode: "enforce", seconds: expect.any(Number) });
@@ -156,7 +214,7 @@ describe("DatabasePressureGate", () => {
       expect(harness.messages().at(-1)).toBe("Outbox work resumed: the database probe calmed");
     });
 
-    it("keeps the grant on offer when the drain it went to found nothing to run", async () => {
+    it("keeps the one on offer when the drain it went to found nothing to run", async () => {
       const harness = gateOver();
       await pause(harness);
       harness.database.clock += 30_000;
@@ -175,12 +233,29 @@ describe("DatabasePressureGate", () => {
       expect(harness.gate.tryAcquire()).toBe(true);
       expect(harness.gate.tryAcquire()).toBe(false);
       harness.gate.release();
-      harness.gate.returnBudget({ granted: 1 });
       expect(await harness.budget()).toBe(0);
       expect(harness.gate.tryAcquire()).toBe(false);
 
       harness.database.clock += 30_000;
       expect(await harness.budget()).toBe(1);
+    });
+
+    /** @scenario "The maximum pause lets one intent start beside a long-running one" */
+    it("starts one each maximum pause while an earlier intent is still running", async () => {
+      const harness = gateOver();
+      await harness.read(3);
+      expect(harness.gate.tryAcquire()).toBe(true);
+      await pause(harness);
+      expect(harness.gate.snapshot().inFlight).toBe(1);
+      const started: boolean[] = [];
+
+      for (let pauses = 0; pauses < 3; pauses += 1) {
+        harness.database.clock += 30_000;
+        expect(await harness.gate.leaseBudget({ batchSize: BATCH })).toBe(1);
+        started.push(harness.gate.tryAcquire(), harness.gate.tryAcquire());
+      }
+
+      expect(started).toEqual([true, false, true, false, true, false]);
     });
   });
 
@@ -195,10 +270,62 @@ describe("DatabasePressureGate", () => {
     });
   });
 
+  describe("given a probe that never answers", () => {
+    /** @scenario "A probe that never answers reads as busy" */
+    it("reads as busy at its deadline, and the next reading still happens", async () => {
+      vi.useFakeTimers();
+      const { logger } = createTestLogger();
+      let clock = 0;
+      let probes = 0;
+      let hung = false;
+      const gate = new DatabasePressureGate({
+        probe: () => {
+          probes += 1;
+          return hung ? new Promise<void>(() => {}) : Promise.resolve();
+        },
+        mode: "enforce",
+        logger,
+        now: () => clock,
+        random: () => 0.5,
+      });
+      await gate.leaseBudget({ batchSize: BATCH });
+      clock += 1_000;
+      hung = true;
+
+      const held = gate.leaseBudget({ batchSize: BATCH });
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(await held).toBe(1);
+      clock += 1_000;
+      hung = false;
+      expect(await gate.leaseBudget({ batchSize: BATCH })).toBe(2);
+      expect(probes).toBe(3);
+    });
+  });
+
+  describe("given an overload that lasts twenty minutes", () => {
+    /** @scenario "An overload longer than a few minutes still reads as busy" */
+    it("stays paused through all of it", async () => {
+      const harness = gateOver();
+      await pause(harness);
+      const budgets = new Set<number>();
+
+      for (let second = 0; second < 20 * 60; second += 1) {
+        harness.database.clock += 1_000;
+        await harness.gate.leaseBudget({ batchSize: BATCH });
+        budgets.add(harness.gate.snapshot().limit);
+        if (!harness.gate.snapshot().paused) break;
+      }
+
+      expect(harness.gate.snapshot().paused).toBe(true);
+      expect([...budgets]).toEqual([1]);
+    });
+  });
+
   describe("given every probe takes the same time, above the floor", () => {
     /** @scenario "A slow link is not mistaken for a busy database" */
     it("keeps growing the bound", async () => {
-      const harness = gateOver({ floorMs: 10 });
+      const harness = gateOver();
       harness.database.probeMs = 40;
 
       expect(await harness.read(4)).toEqual([2, 3, 4, 5]);
@@ -216,6 +343,23 @@ describe("DatabasePressureGate", () => {
       expect(harness.gate.tryAcquire()).toBe(true);
       expect(held).toHaveBeenCalledWith({ mode: "observe", held: "intent" });
       expect(held).toHaveBeenCalledWith({ mode: "observe", held: "drain" });
+    });
+  });
+
+  describe("given observe mode and a calm gate admitting four", () => {
+    /** @scenario "Observe mode counts only what enforce would have held" */
+    it("counts the two intents past the bound and no drain", async () => {
+      const harness = gateOver({ mode: "observe" });
+      await harness.read(3);
+      held.mockClear();
+
+      expect(await harness.gate.leaseBudget({ batchSize: BATCH })).toBe(BATCH);
+      for (let intent = 0; intent < 6; intent += 1) expect(harness.gate.tryAcquire()).toBe(true);
+
+      expect(held.mock.calls).toEqual([
+        [{ mode: "observe", held: "intent" }],
+        [{ mode: "observe", held: "intent" }],
+      ]);
     });
   });
 

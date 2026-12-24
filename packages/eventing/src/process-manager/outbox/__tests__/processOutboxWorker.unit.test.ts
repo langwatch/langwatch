@@ -37,7 +37,7 @@ describe("ProcessOutboxWorker", () => {
         logger: makeLogger(),
         jitter: () => 0,
         intervalMs: 100,
-        admission: { leaseBudget, returnBudget: vi.fn() },
+        admission: { leaseBudget },
       });
 
       worker.start();
@@ -57,7 +57,6 @@ describe("ProcessOutboxWorker", () => {
         .fn()
         .mockResolvedValueOnce({ ...report(), dispatched: ["message-1", "message-2"] })
         .mockResolvedValue(report());
-      const returnBudget = vi.fn();
       const worker = new ProcessOutboxWorker({
         dispatcher: { runOnce },
         logger: makeLogger(),
@@ -65,15 +64,43 @@ describe("ProcessOutboxWorker", () => {
         batchSize: 8,
         intervalMs: 60_000,
         now: () => 123,
-        admission: { leaseBudget: () => Promise.resolve(2), returnBudget },
+        admission: { leaseBudget: () => Promise.resolve(2) },
       });
 
       worker.start();
       await vi.waitFor(() => expect(runOnce).toHaveBeenCalledTimes(2));
 
       expect(runOnce).toHaveBeenNthCalledWith(1, { now: 123, limit: 2 });
-      expect(returnBudget).toHaveBeenNthCalledWith(1, { granted: 2 });
       await worker.stop();
+    });
+  });
+
+  describe("given a worker stopped while the gate's reading is still out", () => {
+    /** @scenario "A worker stopped during a reading leases nothing" */
+    it("runs no drain when the reading comes back with room", async () => {
+      const runOnce = vi.fn().mockResolvedValue(report());
+      let answer: (room: number) => void = () => {};
+      const leaseBudget = vi.fn(
+        () =>
+          new Promise<number>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 60_000,
+        admission: { leaseBudget },
+      });
+
+      worker.start();
+      await vi.waitFor(() => expect(leaseBudget).toHaveBeenCalledTimes(1));
+      const stopped = worker.stop();
+      answer(8);
+      await stopped;
+
+      expect(runOnce).not.toHaveBeenCalled();
     });
   });
 

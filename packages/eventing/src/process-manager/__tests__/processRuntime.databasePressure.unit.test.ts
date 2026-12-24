@@ -72,13 +72,30 @@ function probedStore() {
 
 describe("ProcessRuntime database pressure gate", () => {
   describe("given enforce mode and a store that can be probed", () => {
-    it("probes the store and leases what the new gate admits: one", async () => {
+    it("probes the store once and leases what a gate one calm reading old admits: two", async () => {
       const { store, probe } = probedStore();
 
       const limit = await firstDrainLimit({ store, databasePressure: { mode: "enforce" } });
 
-      expect(probe).toHaveBeenCalled();
-      expect(limit).toBeLessThanOrEqual(2);
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(limit).toBe(2);
+    });
+  });
+
+  describe("given enforce mode and a probe on a connection of its own", () => {
+    /** @scenario "The probe runs on its own connection when the composition supplies one" */
+    it("reads the supplied probe and never the store's", async () => {
+      const { store, probe } = probedStore();
+      const ownProbe = vi.fn(() => Promise.resolve());
+
+      const limit = await firstDrainLimit({
+        store,
+        databasePressure: { mode: "enforce", probe: ownProbe },
+      });
+
+      expect(ownProbe).toHaveBeenCalledTimes(1);
+      expect(probe).not.toHaveBeenCalled();
+      expect(limit).toBe(2);
     });
   });
 
@@ -94,6 +111,28 @@ describe("ProcessRuntime database pressure gate", () => {
 
       expect(probe).not.toHaveBeenCalled();
       expect(limit).toBe(10);
+    });
+  });
+
+  describe("given enforce mode and an outbox the runtime hosts for itself", () => {
+    /** @scenario "An outbox the runtime hosts for itself is not gated" */
+    it("never probes and leases a full batch", async () => {
+      const { store, probe } = probedStore();
+      const runOnce = vi
+        .spyOn(OutboxDispatcherService.prototype, "runOnce")
+        .mockResolvedValue(emptyReport);
+      const runtime = new ProcessRuntime({
+        store,
+        consumersEnabled: true,
+        databasePressure: { mode: "enforce" },
+      });
+
+      runtime.hostOutbox({ processName: "hosted", handlers: { noop: async () => {} } });
+      await vi.waitFor(() => expect(runOnce).toHaveBeenCalled(), waitOptions);
+      await runtime.stop();
+
+      expect(runOnce.mock.calls[0]?.[0].limit).toBe(10);
+      expect(probe).not.toHaveBeenCalled();
     });
   });
 

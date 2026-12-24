@@ -18,20 +18,26 @@ export interface OutboxDatabasePressureOptions {
   floorMs?: number;
   /** The most intents one process runs at once while the database stays calm. */
   maxLimit?: number;
+  /** One trivial statement on a connection nothing else uses; absent falls back to the store's. */
+  probe?: () => Promise<void>;
 }
 
 /** What a deployment that states no mode runs: the one place the default is decided. */
-export const DEFAULT_DATABASE_PRESSURE_MODE: DatabasePressureMode = "enforce";
+export const DEFAULT_DATABASE_PRESSURE_MODE: DatabasePressureMode = "observe";
 export const DATABASE_PRESSURE_MODES = ["off", "observe", "enforce"] as const;
-export const DEFAULT_DATABASE_PRESSURE_FLOOR_MS = 10;
+export const DEFAULT_DATABASE_PRESSURE_FLOOR_MS = 2;
 export const DEFAULT_DATABASE_PRESSURE_MAX_LIMIT = 32;
 const READING_INTERVAL_MS = 500;
 /** Each wait is the interval scaled into [0.75, 1.25), so processes do not read in step. */
 const READING_JITTER = 0.5;
+/** A slow probe weighs on the readings after it: bursts are how a busy database shows here. */
 const SMOOTHING_KEPT = 0.7;
 /** Busy means this many times the quietest probe of the window, or the floor if that is more. */
 const BUSY_OVER_QUIETEST = 3;
-const QUIETEST_WINDOW_MS = 5 * 60 * 1000;
+const QUIETEST_WINDOW_MS = 60 * 60 * 1000;
+const QUIETEST_BUCKET_MS = 60 * 1000;
+/** A probe that has not answered by now reads as busy, so one hung statement holds no reading. */
+const PROBE_DEADLINE_MS = 2_000;
 const MAX_PAUSE_MS = 30_000;
 
 export interface DatabasePressureGateOptions {
@@ -71,10 +77,6 @@ export class DatabasePressureGate {
 
   private limit = 1;
   private inFlight = 0;
-  /** Messages granted to drains that have not settled yet. */
-  private granted = 0;
-  /** A paused gate granted its one message and it has not started yet. */
-  private trickling = false;
   private paused = false;
   /** When the pause began or last let one intent start: the maximum pause runs from here. */
   private pauseMarkAt = 0;
@@ -83,7 +85,10 @@ export class DatabasePressureGate {
   private nextReadingAt = Number.NEGATIVE_INFINITY;
   private reading: Promise<void> | null = null;
   private smoothedProbeMs: number | null = null;
-  private readonly probes: { at: number; ms: number }[] = [];
+  /** The quietest probe of each minute of the window, oldest first. */
+  private readonly quietest: { bucket: number; ms: number }[] = [];
+  /** The first probe pays for opening its connection, so it is not a reading. */
+  private warmed = false;
 
   constructor(options: DatabasePressureGateOptions) {
     this.probe = options.probe;
@@ -96,34 +101,24 @@ export class DatabasePressureGate {
   }
 
   /**
-   * How many messages an outbox may lease now, after a reading if the last one is old. The grant
-   * is held against the bound until `returnBudget`, so outboxes never lease past it between them.
+   * How many messages an outbox may lease now, after a reading if the last one is old. Nothing
+   * is held for the caller: `tryAcquire` is the bound, and a message past it goes back unspent.
    */
   async leaseBudget({ batchSize }: { batchSize: number }): Promise<number> {
     await this.refresh();
-    const room = this.leaseRoom();
+    const room = this.room();
     if (room <= 0) incrementEsProcessOutboxPressureHeld({ mode: this.mode, held: "drain" });
-    const granted = this.mode === "observe" ? batchSize : Math.min(batchSize, room);
-    if (granted > 0 && this.paused && this.mode === "enforce") this.trickling = true;
-    this.granted += granted;
-    return granted;
-  }
-
-  /** The drain a grant was for has settled, whatever it leased. */
-  returnBudget({ granted }: { granted: number }): void {
-    this.granted = Math.max(0, this.granted - granted);
-    if (this.granted === 0) this.trickling = false;
+    return this.mode === "observe" ? batchSize : Math.min(batchSize, room);
   }
 
   /** Takes a slot for one intent; a refusal means hand the message back un-attempted. */
   tryAcquire(): boolean {
-    if (this.intentRoom() <= 0) {
+    if (this.room() <= 0) {
       incrementEsProcessOutboxPressureHeld({ mode: this.mode, held: "intent" });
       if (this.mode !== "observe") return false;
     }
-    // The maximum pause runs again from an intent that started, not from a drain that found none.
-    if (this.trickling) this.pauseMarkAt = this.now();
-    this.trickling = false;
+    // The maximum pause runs again from the intent it let through.
+    if (this.paused) this.pauseMarkAt = this.now();
     this.inFlight += 1;
     return true;
   }
@@ -149,16 +144,9 @@ export class DatabasePressureGate {
     await this.reading;
   }
 
-  /** While paused, one message is granted each maximum pause, so work never starves silently. */
-  private leaseRoom(): number {
-    if (!this.paused) return Math.max(0, this.limit - this.granted);
-    const due = this.now() - this.pauseMarkAt >= MAX_PAUSE_MS;
-    return due && this.granted === 0 && this.inFlight === 0 ? 1 : 0;
-  }
-
-  /** Short of the bound only when it fell after the lease; paused, only the trickled one runs. */
-  private intentRoom(): number {
-    if (this.paused) return this.trickling && this.inFlight === 0 ? 1 : 0;
+  /** While paused, one intent starts each maximum pause, so work never starves silently. */
+  private room(): number {
+    if (this.paused) return this.now() - this.pauseMarkAt >= MAX_PAUSE_MS ? 1 : 0;
     return Math.max(0, this.limit - this.inFlight);
   }
 
@@ -203,24 +191,48 @@ export class DatabasePressureGate {
   private async isBusy(): Promise<boolean> {
     const startedAt = this.now();
     try {
-      await this.probe();
+      await this.probeWithinDeadline();
     } catch {
       return true;
     }
     const at = this.now();
     const ms = at - startedAt;
+    if (!this.warmed) {
+      this.warmed = true;
+      return false;
+    }
     this.smoothedProbeMs =
       this.smoothedProbeMs === null
         ? ms
         : this.smoothedProbeMs * SMOOTHING_KEPT + ms * (1 - SMOOTHING_KEPT);
-    while (this.probes[0] && at - this.probes[0].at > QUIETEST_WINDOW_MS) this.probes.shift();
-    this.probes.push({ at, ms });
+    this.noteQuietest({ at, ms });
     return this.smoothedProbeMs > this.busyOverMs();
   }
 
+  private async probeWithinDeadline(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("probe deadline")), PROBE_DEADLINE_MS);
+    });
+    try {
+      await Promise.race([this.probe(), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private noteQuietest({ at, ms }: { at: number; ms: number }): void {
+    const bucket = Math.floor(at / QUIETEST_BUCKET_MS);
+    const oldest = bucket - QUIETEST_WINDOW_MS / QUIETEST_BUCKET_MS;
+    while (this.quietest[0] && this.quietest[0].bucket <= oldest) this.quietest.shift();
+    const last = this.quietest.at(-1);
+    if (last?.bucket === bucket) last.ms = Math.min(last.ms, ms);
+    else this.quietest.push({ bucket, ms });
+  }
+
   private busyOverMs(): number {
-    if (this.probes.length === 0) return this.floorMs;
-    const quietest = this.probes.reduce((least, probe) => Math.min(least, probe.ms), Infinity);
+    if (this.quietest.length === 0) return this.floorMs;
+    const quietest = this.quietest.reduce((least, minute) => Math.min(least, minute.ms), Infinity);
     return Math.max(this.floorMs, quietest * BUSY_OVER_QUIETEST);
   }
 

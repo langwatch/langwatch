@@ -65,7 +65,6 @@ export interface ProcessOutboxWorkerOptions {
   /** The process's database pressure gate: how many messages a drain may lease (ADR-279). */
   admission?: {
     leaseBudget(params: { batchSize: number }): Promise<number>;
-    returnBudget(params: { granted: number }): void;
   };
 }
 
@@ -328,13 +327,11 @@ export class ProcessOutboxWorker {
     admission: NonNullable<ProcessOutboxWorkerOptions["admission"]>,
   ): Promise<DispatchReport | undefined> {
     const granted = await admission.leaseBudget({ batchSize: this.batchSize });
-    try {
-      this.leaseLimit = granted;
-      this.heldByAdmission = granted <= 0;
-      if (this.heldByAdmission) return undefined;
-      return await this.dispatcher.runOnce({ now: this.now(), limit: granted });
-    } finally {
-      admission.returnBudget({ granted });
-    }
+    // Stopped or paused while the reading was out: lease nothing.
+    if (!this.started) return undefined;
+    this.leaseLimit = granted;
+    this.heldByAdmission = granted <= 0;
+    if (this.heldByAdmission) return undefined;
+    return this.dispatcher.runOnce({ now: this.now(), limit: granted });
   }
 }
