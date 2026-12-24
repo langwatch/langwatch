@@ -72,6 +72,18 @@ describe("withNamesAcrossTexts", () => {
     ).toEqual(["#", `{"to":"#"}`, `{"to":"#"}`, String.raw`"{\"to\":\"#\"}"`]);
   });
 
+  /** @scenario "A name is found in the other texts however its accents are written" */
+  it.each([
+    ["Zoe\u0308", "Zo\u00EB"],
+    ["Zo\u00EB", "Zoe\u0308"],
+    ["Zoe\u0308 Oldenkamp", "Zo\u00EB Oldenkamp"],
+  ])("finds %j also as %j", (found, other) => {
+    expect(masked({ texts: [`${found} called`, `for ${other}`], names: [found] })).toEqual([
+      "# called",
+      "for #",
+    ]);
+  });
+
   /** @scenario "A whole name is found in the other texts however its words are spaced" */
   it.each([
     ["spaces", "Hope   Bakker"],

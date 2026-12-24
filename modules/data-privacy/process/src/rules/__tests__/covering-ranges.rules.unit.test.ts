@@ -3,20 +3,52 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { coveringIn } from "../covering-ranges.rules.ts";
+import { coveringIn, overlappingIn } from "../covering-ranges.rules.ts";
+
+const RANGES = [
+  { start: 8, end: 9 },
+  { start: 0, end: 6 },
+  { start: 2, end: 3 },
+  { start: 5, end: 7 },
+];
+
+describe("overlappingIn", () => {
+  it("gives every range that overlaps, in order, and leaves out those past either end", () => {
+    const around = overlappingIn(RANGES);
+    const overlapping = ({ start, end }: { start: number; end: number }) =>
+      RANGES.filter((range) => range.start < end && range.end > start).toSorted(
+        (a, b) => a.start - b.start,
+      );
+    for (let start = 0; start < 11; start += 1) {
+      for (let end = start + 1; end < 11; end += 1) {
+        const found = around({ start, end });
+        const isOverlap = (range: { start: number; end: number }) =>
+          range.start < end && range.end > start;
+        expect(found.filter(isOverlap)).toEqual(overlapping({ start, end }));
+      }
+    }
+    expect(around({ start: 9, end: 10 })).toEqual([]);
+  });
+
+  /** @scenario "Thousands of markers and names are checked in one sorted pass" */
+  it("gives one range of thousands to a name that meets one", () => {
+    const ranges = Array.from({ length: 10_000 }, (_, at) => ({
+      start: at * 10,
+      end: at * 10 + 5,
+    }));
+
+    expect(overlappingIn(ranges)({ start: 50_002, end: 50_008 })).toEqual([
+      { start: 50_000, end: 50_005 },
+    ]);
+  });
+});
 
 describe("coveringIn", () => {
   it("answers as a scan of every range does, overlapping and unsorted ones included", () => {
-    const ranges = [
-      { start: 8, end: 9 },
-      { start: 0, end: 6 },
-      { start: 2, end: 3 },
-      { start: 5, end: 7 },
-    ];
-    const isCovered = coveringIn(ranges);
+    const isCovered = coveringIn(RANGES);
     for (let start = 0; start < 11; start += 1) {
       for (let end = start; end < 11; end += 1) {
-        const expected = ranges.some((range) => range.start <= start && range.end >= end);
+        const expected = RANGES.some((range) => range.start <= start && range.end >= end);
         expect(isCovered({ start, end })).toBe(expected);
       }
     }

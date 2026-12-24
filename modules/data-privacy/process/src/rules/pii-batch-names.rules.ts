@@ -9,7 +9,7 @@ import { coveringIn } from "./covering-ranges.rules.ts";
 import type { PresidioFinding } from "./pii-analysis.rules.ts";
 import { readLettersAndSpaces } from "./pii-escaped-letters.rules.ts";
 import { lowerCaseWordsOf } from "./pii-likely-names.rules.ts";
-import { findNames, isUncasedName, searchedNamesOf } from "./pii-name-rule.rules.ts";
+import { findNames, isUncasedName, searchedSpellingsOf } from "./pii-name-rule.rules.ts";
 import { ORDINARY_NAME_WORDS } from "./pii-ordinary-names.rules.ts";
 import { readableViewOf } from "./pii-read-around.rules.ts";
 
@@ -85,6 +85,7 @@ function spreadFormsOf({
   }
   const written = trimmed.split(" ").filter((word) => /\p{L}/u.test(word));
   const isWhole = written.length > 1 && !written.every((word) => INITIALS.test(word));
-  const alone = searchedNamesOf(trimmed).filter((word) => !isOrdinary(word));
-  return [...(isWhole ? [trimmed] : []), ...alone];
+  const alone = searchedSpellingsOf(trimmed).filter((word) => !isOrdinary(word.normalize("NFC")));
+  const whole = [trimmed, trimmed.normalize("NFC"), trimmed.normalize("NFD")];
+  return [...(isWhole ? whole : []), ...alone];
 }

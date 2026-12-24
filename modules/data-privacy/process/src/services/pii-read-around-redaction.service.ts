@@ -7,6 +7,7 @@ import type { PiiReadAround } from "@langwatch/data-privacy-contract";
 import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import { findStrictOnlyIds, subtractProtectedRanges } from "@langwatch/redaction/pii";
 
+import { overlappingIn } from "../rules/covering-ranges.rules.ts";
 import {
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
@@ -167,9 +168,9 @@ function maskedText({
   const kept = isNameExempt
     ? findings.filter(({ entity_type }) => !NAME_AND_PLACE_ENTITIES.has(entity_type))
     : findings;
-  const markers = redactionMarkerRanges(text);
+  const markersAt = overlappingIn(redactionMarkerRanges(text));
   const apart = [...kept, ...ids].flatMap((finding) =>
-    subtractProtectedRanges(finding, markers).map((range) => ({ ...finding, ...range })),
+    subtractProtectedRanges(finding, markersAt(finding)).map((range) => ({ ...finding, ...range })),
   );
   const ranges = mergeOverlapping(apart);
   return maskRanges({ text, ranges, marker: formatPiiMarker });

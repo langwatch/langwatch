@@ -6,6 +6,7 @@
 import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import { subtractProtectedRanges } from "@langwatch/redaction/pii";
 
+import { overlappingIn } from "./covering-ranges.rules.ts";
 import {
   codeUnitToCodepointConverter,
   mergeOverlapping,
@@ -262,8 +263,13 @@ function unprotected({
   ranges: readonly Range[];
 }): PresidioFinding[] {
   if (ranges.length === 0) return [...findings];
+  const protectedAt = overlappingIn(ranges);
   return findings.flatMap((finding) =>
-    subtractProtectedRanges(finding, ranges).map(({ start, end }) => ({ ...finding, start, end })),
+    subtractProtectedRanges(finding, protectedAt(finding)).map(({ start, end }) => ({
+      ...finding,
+      start,
+      end,
+    })),
   );
 }
 

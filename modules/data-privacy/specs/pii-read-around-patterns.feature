@@ -160,6 +160,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then the whole name is masked there too
 
   @unit
+  Scenario: A name is found in the other texts however its accents are written
+    Given a name the model found with its accents as separate characters
+    When another text of the batch writes them as one character, or the other way around
+    Then the name is masked in both texts
+
+  @unit
   Scenario: A model, provider or tool name names nobody in the other texts
     Given a tool whose name holds a word the model reads as a person
     When another text of the batch holds the same word
