@@ -16,6 +16,7 @@ import type { EvaluationV3Event } from "@langwatch/experiment-contract";
 import { expect } from "vitest";
 
 import { CONFIG } from "./config";
+import { partProse } from "./local-control-fixture";
 import { getWorkbenchState, listExperimentRuns } from "./seed-optimization-workbench";
 import { getSessionCookie, trpcQuery } from "./trpc";
 import type { WorkbenchPage } from "./workbench-page";
@@ -281,9 +282,20 @@ export async function expectColumnsFilled({
 // ── what the conversation recorded ──────────────────────────────────────────
 
 /** One part of a recorded assistant message. */
-interface RecordedPart {
-  type?: unknown;
-  text?: unknown;
+type RecordedPart = Record<string, unknown>;
+
+/**
+ * Where a recorded turn holds words and where it holds calls. A line Langy says with the `say`
+ * tool is stored as a call and drawn as prose, so it counts as words.
+ */
+export function turnOrderOf(parts: RecordedPart[]): { texts: number[]; tools: number[] } {
+  const texts: number[] = [];
+  const tools: number[] = [];
+  parts.forEach((part, index) => {
+    if (partProse(part) !== null) texts.push(index);
+    else if (typeof part.type === "string" && part.type.startsWith("tool-")) tools.push(index);
+  });
+  return { texts, tools };
 }
 
 /**
@@ -303,21 +315,7 @@ export async function expectInterleavedTranscript(conversationId: string | null)
 
   const working = messages
     .filter((message) => message.role === "assistant")
-    .map((message) => {
-      const texts: number[] = [];
-      const tools: number[] = [];
-      message.parts.forEach((part, index) => {
-        if (typeof part.type !== "string") return;
-        if (part.type === "text") {
-          if (typeof part.text === "string" && part.text.trim()) {
-            texts.push(index);
-          }
-          return;
-        }
-        if (part.type.startsWith("tool-")) tools.push(index);
-      });
-      return { texts, tools };
-    })
+    .map((message) => turnOrderOf(message.parts))
     .filter((message) => message.tools.length > 0);
 
   expect(

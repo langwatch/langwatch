@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  boundOutputForJudge,
   navigationCall,
   newTurnStreamState,
   parseTurnStreamFrame,
@@ -29,6 +30,37 @@ function messagesOf(entries: Record<string, unknown>[]) {
   }
   return turnMessages({ segments, ...turnTextOf(state) });
 }
+
+describe("boundOutputForJudge", () => {
+  const output = '{"kind":"json","payload":[0,1,2]}';
+
+  describe("when one shell line ran several langwatch commands", () => {
+    it("names the commands whose answers Langy read and the card leaves out", () => {
+      const input = { command: "langwatch experiment results a; langwatch workbench get-state a" };
+
+      const shown = boundOutputForJudge({ output, input });
+
+      expect(shown).toContain("ran 2 commands and only one answer is shown");
+      expect(shown).toContain("langwatch workbench get-state a");
+    });
+  });
+
+  describe("when the line ran one command", () => {
+    it("leaves the output as it is", () => {
+      const input = { command: "langwatch experiment results a" };
+
+      expect(boundOutputForJudge({ output, input })).toBe(output);
+    });
+  });
+
+  describe("when the card names the keys it left out", () => {
+    it("tells the judge that Langy read more than the card shows", () => {
+      const reduced = '{"kind":"card","payload":{"…":"9 more keys truncated"}}';
+
+      expect(boundOutputForJudge({ output: reduced, input: {} })).toContain("reduced for display");
+    });
+  });
+});
 
 describe("turnMessages", () => {
   describe("when the turn moved the user's browser", () => {

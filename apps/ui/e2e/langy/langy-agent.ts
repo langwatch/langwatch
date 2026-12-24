@@ -197,12 +197,30 @@ function parseHandledStreamError(entry: {
   };
 }
 
+/**
+ * The commands whose answers a card leaves out: a shell line that chains `langwatch` calls draws
+ * one card, for one of them, while the agent read every answer.
+ */
+function commandsNotShown({ output, input }: { output: string; input: unknown }): string[] {
+  const command = (input as { command?: unknown } | undefined)?.command;
+  if (typeof command !== "string" || !output.startsWith('{"kind":')) return [];
+  const calls = command.match(/(?<=^|[;&|\n]\s*)langwatch [^;&|\n]+/g) ?? [];
+  return calls.length > 1 ? calls.map((call) => call.trim()) : [];
+}
+
 /** A cut tool output, noted for the judge (README.md "langy-agent.ts"). */
-function boundOutputForJudge(output: string): string {
+export function boundOutputForJudge({ output, input }: { output: string; input: unknown }): string {
   const capped = output.slice(0, 8192);
-  const cut = output.length > capped.length || capped.includes("more items truncated");
-  if (!cut) return capped;
-  return `${capped}\n\n[Display note: this tool output was reduced for display. The agent read the full payload, so data beyond what is shown here existed. A reply citing an item or a count that is not visible here is citing the reduced part, not fabricating.]`;
+  const chained = commandsNotShown({ output: capped, input });
+  const cut = output.length > capped.length || /more (items|keys) truncated/.test(capped);
+  if (!cut && chained.length === 0) return capped;
+  const note =
+    "this tool output was reduced for display. The agent read the full payload, so data beyond what is shown here existed. A reply citing an item or a count that is not visible here is citing the reduced part, not fabricating.";
+  const missing =
+    chained.length > 0
+      ? ` This line ran ${chained.length} commands and only one answer is shown. The agent read the answer of each: ${chained.join(" ; ")}`
+      : "";
+  return `${capped}\n\n[Display note: ${note}${missing}]`;
 }
 
 /** One settled tool call observed on the turn stream, as the panel showed it. */
@@ -542,7 +560,7 @@ function pushToolResultMessage(messages: ModelMessage[], batch: SettledToolCall[
       toolName: call.name,
       output: {
         type: call.isError ? ("error-text" as const) : ("text" as const),
-        value: boundOutputForJudge(call.output),
+        value: boundOutputForJudge(call),
       },
     })),
   });

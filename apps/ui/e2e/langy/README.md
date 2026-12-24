@@ -1278,8 +1278,9 @@ cookie. Wire format is plain JSON (POST body `input`, response
   or the judge reads a missing item as nonexistent and fails a genuinely
   grounded reply as fabrication (it did, twice: real seeded trace ids
   cited from an elided array tail, and a result count past this adapter's
-  own byte cap). Two cuts exist: the manager's structural reduction for
-  the panel, and the byte cap this adapter applies. The note states a cut
+  own byte cap). Three cuts exist: the manager's structural reduction for
+  the panel, the one card a shell line of several `langwatch` calls draws
+  for the first of them, and the byte cap this adapter applies. The note states a cut
   happened; it adds no evidence.
 - `TurnText.hasEndedOnText`: false when the turn ran tools and went
   quiet — there `text` is the whole narration, already reported passage
