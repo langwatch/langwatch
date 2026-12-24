@@ -964,13 +964,14 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
 });
 
 describe("given the project's own cost rule for a judge model the catalogue does not list (10986)", () => {
+  const OWN_MODEL = "openai/acme-judge";
   const ownRule: ModelCost = {
     id: "cost_acme",
     organizationId: "organization_1",
     scopeType: "PROJECT",
     scopeId: "project_1",
-    model: UNPRICED_MODEL,
-    regex: "^acme/in-house-judge$",
+    model: OWN_MODEL,
+    regex: "^openai/acme-judge$",
     inputCostPerToken: 3.5e-6,
     outputCostPerToken: 1e-5,
     cacheReadCostPerToken: 1e-6,
@@ -980,47 +981,106 @@ describe("given the project's own cost rule for a judge model the catalogue does
     updatedAt: new Date(0),
   };
 
-  /** The judge over a handle metered to a memory ledger; `isOwnAccount` is the handle's answer. */
-  function meteredJudge({ isOwnAccount }: { isOwnAccount: boolean }) {
+  /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
+  function providerAnswer(): Response {
+    const body = {
+      id: "chatcmpl-acme",
+      object: "chat.completion",
+      created: 0,
+      model: "acme-judge",
+      choices: [
+        {
+          index: 0,
+          finish_reason: "tool_calls",
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "submit_verdict",
+                  arguments: JSON.stringify({ reasoning: "Polite.", verdict: true }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: 1_200,
+        completion_tokens: 80,
+        total_tokens: 1_280,
+        prompt_tokens_details: { cached_tokens: 200 },
+      },
+    };
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  }
+
+  /** The judge over the real execution handle, metered to a memory ledger; only fetch is faked. */
+  function meteredJudge({ isManaged }: { isManaged: boolean }) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => providerAnswer()),
+    );
     const ledger = MemoryModelProviderSpendChannel.create();
-    const metering = ModelProviderUsageMeteringService.create({
-      spend: ledger,
-      handOff: ModelProviderPlatformSpendHandOffService.create(),
+    const openai: ModelProviderExecution = {
+      id: "mp_openai",
+      organizationId: "organization-1",
+      provider: "openai",
+      name: "OpenAI",
+      enabled: true,
+      routingHandle: null,
+      scopes: [],
+      customKeys: null,
+      customModels: [],
+      customEmbeddingsModels: [],
+      extraHeaders: [],
+      rateLimitRpm: null,
+      rateLimitTpm: null,
+      rateLimitRpd: null,
+      fallbackPriorityGlobal: null,
+      providerConfig: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      models: ["acme-judge"],
+      embeddingsModels: null,
+      isSystem: false,
+      embeddingsUnsupported: false,
+    };
+    const modelProviders = createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: OWN_MODEL }),
+      isManagedProvider: () => isManaged,
+      listCosts: async () => [ownRule],
     });
     const execution = ModelProviderExecutionHandleService.create({
-      modelProviders: createApiFixture<ModelProviderApi>(),
-      projects: createApiFixture<ProjectApi>(),
+      modelProviders,
+      projects: createModelProviderTestProjects(),
       executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
-    });
-    vi.spyOn(execution, "resolveWithModel").mockImplementation(async (input) => {
-      const projectRates = isOwnAccount ? (input.projectRates ?? []) : [];
-      const provider = answering(JSON.stringify({ reasoning: "Polite.", verdict: true }));
-      return {
-        handle: metering.metered(provider, {
-          projectId: input.projectId,
-          model: UNPRICED_MODEL,
-          modelProviderId: "mp_acme",
-          featureKey: input.featureKey ?? "",
-          projectRates,
-        }),
-        model: UNPRICED_MODEL,
-        dialect: "chat",
-        projectRates,
-      };
+      metering: ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      }),
     });
     const service = ModelProviderJudgeStructuredService.create({
       execution,
       aiCallFailures: AiCallFailureService.create(),
-      costRules: createApiFixture<ModelProviderApi>({ listCosts: async () => [ownRule] }),
+      costRules: modelProviders,
     });
     return { judge: service.judge.bind(service), ledger };
   }
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   /** @scenario A judge call priced by the project's own cost rule is charged to the ledger at that price */
   it("charges the spend row the run's cost, to the nano-dollar", async () => {
-    const { judge, ledger } = meteredJudge({ isOwnAccount: true });
+    const { judge, ledger } = meteredJudge({ isManaged: false });
 
-    const answer = await judge({ ...request, model: UNPRICED_MODEL });
+    const answer = await judge({ ...request, model: OWN_MODEL });
 
     // 1,000 x 3.5e-6 + 200 x 1e-6 + 80 x 1e-5 = 0.0045 USD.
     expect(answer.costUsd).toBeCloseTo(0.0045, 12);
@@ -1033,9 +1093,9 @@ describe("given the project's own cost rule for a judge model the catalogue does
 
   /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
   it("prices neither the run nor the row by the rule when the provider is LangWatch's", async () => {
-    const { judge, ledger } = meteredJudge({ isOwnAccount: false });
+    const { judge, ledger } = meteredJudge({ isManaged: true });
 
-    const answer = await judge({ ...request, model: UNPRICED_MODEL });
+    const answer = await judge({ ...request, model: OWN_MODEL });
 
     expect(answer.costUsd).toBeNull();
     expect(ledger.recorded[0]?.projectPrice).toBeUndefined();

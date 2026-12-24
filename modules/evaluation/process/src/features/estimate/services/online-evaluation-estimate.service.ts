@@ -22,6 +22,7 @@ import {
 } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
@@ -81,7 +82,8 @@ type OnlineEvaluationEstimateDeps = Readonly<{
     | "assertLangWatchQLWithinBounds"
   >;
   monitors: Pick<MonitorApi, "describeQuery">;
-  modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts">;
+  modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts" | "isManagedProvider">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   cache: OnlineEvaluationEstimateCacheRepository;
   now?: () => Instant;
@@ -209,7 +211,7 @@ export class OnlineEvaluationEstimateService {
         : 1;
     const rates =
       input.engine.kind === "llm_judge" && input.engine.model !== undefined
-        ? await this.#projectRates(run.projectId)
+        ? await this.#projectRates({ projectId: run.projectId, model: input.engine.model })
         : [];
     const price =
       turns === null
@@ -261,8 +263,15 @@ export class OnlineEvaluationEstimateService {
    * The project's cost rules, or null when they cannot be read: a rule may name the model, so
    * the catalogue price could be wrong and the call is left unpriced, as the judge leaves it.
    */
-  async #projectRates(projectId: string): Promise<ModelCostRate[] | null> {
+  async #projectRates({
+    projectId,
+    model,
+  }: {
+    projectId: string;
+    model: string;
+  }): Promise<ModelCostRate[] | null> {
     try {
+      if (await this.#runsOnManagedProvider({ projectId, model })) return [];
       return modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
     } catch (error) {
       logger.warn(
@@ -271,6 +280,19 @@ export class OnlineEvaluationEstimateService {
       );
       return null;
     }
+  }
+  /** A provider LangWatch supplies charges the catalogue price, so the call skips project rules. */
+  async #runsOnManagedProvider({
+    projectId,
+    model,
+  }: {
+    projectId: string;
+    model: string;
+  }): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    const provider = model.split("/")[0] ?? "";
+    return this.deps.modelProviders.isManagedProvider({ organizationId, provider });
   }
 
   /**

@@ -235,6 +235,18 @@ describe("ModelProviderUsageMeteringService", () => {
       expect(entry?.projectPrice).toBeUndefined();
     });
 
+    /** @scenario A project cost rule that would price a call below zero leaves it at the list price */
+    it("carries no price when the rule would price the call below zero", async () => {
+      const entry = await recordedFor({
+        ...CALL,
+        model: "acme/in-house-judge",
+        projectRates: [{ ...RULE, inputCostPerToken: -0.000003 }],
+      });
+
+      expect(entry).toBeDefined();
+      expect(entry?.projectPrice).toBeUndefined();
+    });
+
     /** @scenario A platform call priced by the project's own cost rule carries that price to the ledger */
     it("carries the rule's price for an embeddings call's tokens", async () => {
       const ledger = MemoryModelProviderSpendChannel.create();

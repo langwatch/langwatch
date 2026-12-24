@@ -56,3 +56,10 @@ Feature: A platform call's provider usage reaches the spend ledger even when the
     Then the usage carries the rule's price with the rate version project-cost-rule
     When no project rule matches the model
     Then the usage carries no price and the gateway rates it from the catalogue
+
+  @unit @regression
+  Scenario: A project cost rule that would price a call below zero leaves it at the list price
+    Given a project cost rule with a negative price for a model
+    When a call's quantities at that rule add up to less than 0 USD
+    Then the usage carries no project price and the gateway rates it from the catalogue
+    And the run is priced at the catalogue price too, so spend never goes down

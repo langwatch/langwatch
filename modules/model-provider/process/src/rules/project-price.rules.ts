@@ -14,10 +14,10 @@ import {
   type ModelCostRate,
 } from "@langwatch/model-provider-contract";
 
-import { judgeCostOf } from "./judge-structured.rules.ts";
+import { judgeCostAtRatesOf } from "./judge-structured.rules.ts";
 import type { ChatCallQuantities } from "./vercel-provider-usage.rules.ts";
 
-/** The project's price for one call; none when no project rule matches the model. */
+/** The project's price for one call; none when no rule matches or it prices the call below 0. */
 export function projectPriceOf({
   model,
   quantities,
@@ -28,7 +28,7 @@ export function projectPriceOf({
   projectRates: readonly ModelCostRate[];
 }): GatewayProviderUsage["projectPrice"] {
   if (findMatchingModelCost(model, projectRates).length === 0) return undefined;
-  const cost = judgeCostOf({
+  const cost = judgeCostAtRatesOf({
     model,
     usage: {
       inputTokens: quantities.input_tokens,
@@ -41,7 +41,7 @@ export function projectPriceOf({
     projectRates,
     catalogueRates: getStaticModelCostRates(),
   });
-  if (!cost.priced) return undefined;
+  if (!cost.priced || cost.usd < 0) return undefined;
   return {
     costNanoUsd: Math.round(cost.usd * NANO_USD_PER_USD),
     rateVersion: PROJECT_COST_RULE_RATE_VERSION,

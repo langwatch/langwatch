@@ -157,6 +157,14 @@ Feature: Cost strip for a draft online evaluation
       Then each call is priced at the project's rule, not the catalogue rate
       And a model only the project's rule names is priced, at 0 when the rule says 0
 
+    @unit @regression
+    Scenario: An LLM judge on a provider LangWatch supplies is priced at the catalogue rate
+      Given the judge's model runs on a provider LangWatch supplies to the organization
+      And the project has a cost rule for that model
+      When the viewer asks for the estimate
+      Then each call is priced at the catalogue rate, as the call itself is charged
+      And a model the catalogue does not list is left unpriced, so the daily cap warns
+
     @unit
     Scenario: Cost rules that cannot be read leave an LLM judge unpriced
       Given the project's cost rules cannot be read

@@ -445,6 +445,7 @@ export class EvaluationModule implements EvaluationApiContract {
       analytics: dependencies.analytics,
       monitors: dependencies.monitors,
       modelProviders: dependencies.modelProviders,
+      projects: dependencies.projects,
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
