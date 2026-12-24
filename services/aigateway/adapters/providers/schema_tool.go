@@ -46,7 +46,7 @@ func (c schemaToolCase) rule() schemaToolRule {
 		return schemaToolAlone
 	case "", "auto":
 		// Bedrock always forces the schema tool.
-		if c.provider == bfschemas.Vertex && !c.onlyAsked() {
+		if c.provider == bfschemas.Vertex && !c.unforcedOnVertex() {
 			return schemaToolOrCall
 		}
 		return schemaToolStays
@@ -59,11 +59,16 @@ func (c schemaToolCase) rule() schemaToolRule {
 	}
 }
 
-// onlyAsked reports a model that may not be forced to call the schema tool: one
-// that refuses any forced tool, such as Opus 5.5, or Claude while it thinks. For
-// thinking on Bedrock bifrost already sends the tool unforced.
+// onlyAsked reports a model that refuses any forced tool, such as Opus 5.5, so
+// the gateway asks it to call the schema tool.
 func (c schemaToolCase) onlyAsked() bool {
-	return claudemodel.RefusesForcedTools(c.model) || (c.thinking && c.provider == bfschemas.Vertex)
+	return c.usesSchemaTool() && claudemodel.RefusesForcedTools(c.model)
+}
+
+// unforcedOnVertex reports a schema tool that Vertex may not force: Claude also
+// refuses a forced tool while it thinks. On Bedrock bifrost decides that itself.
+func (c schemaToolCase) unforcedOnVertex() bool {
+	return c.provider == bfschemas.Vertex && (c.thinking || claudemodel.RefusesForcedTools(c.model))
 }
 
 // settleChatSchema applies the rule to a chat request for the model the
@@ -84,6 +89,9 @@ func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) (askedToo
 	switch c.releaseNone(p.ExtraParams).rule() {
 	case schemaToolAlone:
 		p.ToolChoice, p.Tools = nil, nil
+		if c.unforcedOnVertex() {
+			p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeAuto))}
+		}
 	case schemaToolOrCall:
 		p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeRequired))}
 	case callerToolOnly:
@@ -91,7 +99,7 @@ func settleChatSchema(req *bfschemas.BifrostChatRequest, model string) (askedToo
 		return "", nil
 	default:
 	}
-	if !c.usesSchemaTool() || !c.onlyAsked() {
+	if !c.onlyAsked() {
 		return "", nil
 	}
 	return askForChatSchema(req)
@@ -110,6 +118,9 @@ func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string)
 	switch c.releaseNone(p.ExtraParams).rule() {
 	case schemaToolAlone:
 		p.ToolChoice, p.Tools = nil, nil
+		if c.unforcedOnVertex() {
+			p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeAuto))}
+		}
 	case schemaToolOrCall:
 		p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeRequired))}
 	case callerToolOnly:
@@ -117,7 +128,7 @@ func settleResponsesSchema(req *bfschemas.BifrostResponsesRequest, model string)
 		return "", nil
 	default:
 	}
-	if !c.usesSchemaTool() || !c.onlyAsked() {
+	if !c.onlyAsked() {
 		return "", nil
 	}
 	return askForResponsesSchema(req)

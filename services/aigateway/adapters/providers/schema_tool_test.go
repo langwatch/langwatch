@@ -68,6 +68,9 @@ func TestSchemaTool_ClaudeOnVertex(t *testing.T) {
 		"auto, a model that refuses a forced tool":  {opus, `"tool_choice":"auto",`, `{"type":"auto"}`, []string{schemaTool, "look"}},
 		"unset, a model that refuses a forced tool": {opus, "", `{"type":"auto"}`, []string{schemaTool, "look"}},
 
+		"none, while thinking": {haiku, `"reasoning":{"effort":"low"},"tool_choice":"none",`, `{"type":"auto"}`, []string{schemaTool}},
+		"auto, while thinking": {haiku, `"reasoning":{"effort":"low"},"tool_choice":"auto",`, `{"type":"auto"}`, []string{schemaTool, "look"}},
+
 		"none":     {haiku, `"tool_choice":"none",`, `{"type":"tool","name":"bf_so_verdict"}`, []string{schemaTool}},
 		"auto":     {haiku, `"tool_choice":"auto",`, `{"type":"any"}`, []string{schemaTool, "look"}},
 		"unset":    {haiku, ``, `{"type":"any"}`, []string{schemaTool, "look"}},

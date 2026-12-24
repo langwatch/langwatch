@@ -139,6 +139,15 @@ Feature: The Responses API answers for every chat provider
     And the arguments of that call are the answer, whole and streamed, in place of any words beside it
     And a call to a tool of the caller stays a tool call
     And when the model calls no tool at all, its words are the answer
+    And a conversation of system messages alone keeps its last one as the user's turn
+
+  @unit
+  Scenario: A streamed answer in the schema is the same as a whole one
+    Given Opus 5.5 or Sonnet 5.5 answering with words, the schema and tool calls in any order
+    When the same answer is streamed
+    Then it ends with the same items in the same order, and the same stop reason
+    And a schema call without arguments is an empty object in both
+    And words that were held back are sent before a stream that is cut off ends
 
   @unit
   Scenario: A required tool is refused on a model that cannot be forced

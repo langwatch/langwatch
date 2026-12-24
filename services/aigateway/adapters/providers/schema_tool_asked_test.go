@@ -1,8 +1,12 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,62 +183,265 @@ func TestResponsesStream_OrdinaryBedrockClosingHalfway(t *testing.T) {
 	assert.NotContains(t, last, "response.completed")
 }
 
-func parsedChunk(t *testing.T, delta, finish string) *bfschemas.BifrostChatResponse {
+// askedBlock is one block of a provider's answer, whole or as stream frames.
+type askedBlock struct{ text, tool, input string }
+
+func (b askedBlock) whole() string {
+	if b.tool == "" {
+		return `{"text":"` + b.text + `"}`
+	}
+	return `{"toolUse":{"toolUseId":"` + b.text + `","name":"` + b.tool + `","input":` + cmp.Or(b.input, "{}") + `}}`
+}
+
+func (b askedBlock) frames(at int) []converseFrame {
+	block := strconv.Itoa(at)
+	if b.tool == "" {
+		half := len(b.text) / 2
+		return []converseFrame{frameDelta(block, `{"text":"`+b.text[:half]+`"}`), frameDelta(block, `{"text":"`+b.text[half:]+`"}`), frameBlockStop(block)}
+	}
+	out := []converseFrame{frameTool(block, b.text, b.tool)}
+	if b.input != "" {
+		for _, piece := range []string{b.input[:4], b.input[4:]} {
+			out = append(out, frameDelta(block, `{"toolUse":{"input":`+strconv.Quote(piece)+`}}`))
+		}
+	}
+	return append(out, frameBlockStop(block))
+}
+
+var (
+	blockWords  = askedBlock{text: "Here is the answer."}
+	blockMore   = askedBlock{text: "I looked."}
+	blockSchema = askedBlock{text: "s1", tool: schemaTool, input: `{"even":true}`}
+	blockEmpty  = askedBlock{text: "s1", tool: schemaTool}
+	blockSecond = askedBlock{text: "s2", tool: schemaTool, input: `{"even":false}`}
+	blockLook   = askedBlock{text: "c1", tool: "look", input: `{"q":"4"}`}
+)
+
+func askedRequests(more string) (chat, responses *domain.Request) {
+	return bedrockChatRequest(bedrockOpus, askedPrompt+","+chatWithSchema+","+chatLookTool+more),
+		bedrockResponsesRequest(bedrockOpus, askedInput+","+responsesWithSchema+`,"tools":[`+lookTool+`]`+more)
+}
+
+func askedStreamOf(ctx context.Context, t *testing.T, req *domain.Request, frames []converseFrame) domain.StreamIterator {
 	t.Helper()
-	chunk := &bfschemas.BifrostChatResponse{}
-	require.NoError(t, json.Unmarshal([]byte(deltaChunk(delta, finish)), chunk))
-	return chunk
+	router, standIn := newBedrockStandIn(t)
+	standIn.frames = frames
+	it, err := router.DispatchStream(ctx, req, ordinaryBedrockCred())
+	require.NoError(t, err)
+	return it
+}
+
+// itemsOf renders the output items of a Responses answer, in their order.
+func itemsOf(output gjson.Result) (items []string) {
+	for _, item := range output.Array() {
+		if item.Get("type").String() == "message" {
+			items = append(items, "text "+item.Get("content.0.text").String())
+		} else {
+			items = append(items, item.Get("name").String()+" "+item.Get("arguments").String())
+		}
+	}
+	return items
+}
+
+// itemsByIndex renders the finished items of a stream by their output index.
+func itemsByIndex(events []gjson.Result, count int) []string {
+	items := make([]string, count)
+	for _, event := range events {
+		if event.Get("type").String() == "response.output_item.done" {
+			items[event.Get("output_index").Int()] = itemsOf(gjson.Parse("[" + event.Get("item").Raw + "]"))[0]
+		}
+	}
+	return items
+}
+
+// chatAnswer collects a chat answer: its words, its tool calls and its finish.
+type chatAnswer struct {
+	text, finish string
+	calls        []string
+}
+
+func (a *chatAnswer) add(choice gjson.Result, message string) {
+	content := choice.Get(message + ".content")
+	if content.IsArray() {
+		a.text += strings.Join(textsOf(content), "")
+	} else {
+		a.text += content.String()
+	}
+	a.finish += choice.Get("finish_reason").String()
+	for _, call := range choice.Get(message + ".tool_calls").Array() {
+		index := int(call.Get("index").Int())
+		if index == len(a.calls) {
+			a.calls = append(a.calls, call.Get("function.name").String()+" ")
+		}
+		a.calls[index] += call.Get("function.arguments").String()
+	}
+}
+
+func textsOf(blocks gjson.Result) (texts []string) {
+	for _, text := range blocks.Get("#.text").Array() {
+		texts = append(texts, text.String())
+	}
+	return texts
+}
+
+// readChat reads a chat stream to its end and returns its error.
+func readChat(ctx context.Context, t *testing.T, it domain.StreamIterator) (chatAnswer, error) {
+	t.Helper()
+	var answer chatAnswer
+	for it.Next(ctx) {
+		assert.NotContains(t, string(it.Chunk()), schemaTool)
+		answer.add(gjson.GetBytes(it.Chunk(), "choices.0"), "delta")
+	}
+	return answer, it.Err()
+}
+
+// @scenario "A streamed answer in the schema is the same as a whole one"
+func TestAskedSchema_StreamedAsWhole(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	const schema, look, words = `text {"even":true}`, `look {"q":"4"}`, "text Here is the answer."
+	for name, tc := range map[string]struct {
+		blocks []askedBlock
+		items  []string
+	}{
+		"the schema":                       {[]askedBlock{blockSchema}, []string{schema}},
+		"words before the schema":          {[]askedBlock{blockWords, blockSchema}, []string{schema}},
+		"words after the schema":           {[]askedBlock{blockSchema, blockWords}, []string{schema}},
+		"empty arguments":                  {[]askedBlock{blockWords, blockEmpty}, []string{"text {}"}},
+		"empty arguments before a tool":    {[]askedBlock{blockEmpty, blockLook}, []string{"text {}", look}},
+		"the schema twice":                 {[]askedBlock{blockSchema, blockSecond}, []string{schema}},
+		"words before a tool":              {[]askedBlock{blockWords, blockLook}, []string{words, look}},
+		"words around a tool":              {[]askedBlock{blockWords, blockLook, blockMore}, []string{words, look, "text I looked."}},
+		"words, a tool, then the schema":   {[]askedBlock{blockWords, blockLook, blockSchema}, []string{look, schema}},
+		"a tool, words, then the schema":   {[]askedBlock{blockLook, blockWords, blockSchema}, []string{look, schema}},
+		"the schema, then words and tools": {[]askedBlock{blockSchema, blockWords, blockLook}, []string{schema, look}},
+		"words alone":                      {[]askedBlock{blockWords}, []string{words}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stop := "tool_use"
+			if name == "words alone" {
+				stop = "end_turn"
+			}
+			frames, content := []converseFrame{frameStart}, make([]string, 0, len(tc.blocks))
+			for at, block := range tc.blocks {
+				frames = append(frames, block.frames(at)...)
+				content = append(content, block.whole())
+			}
+			frames = append(frames, frameStop(stop), frameMetadata)
+			whole := func(req *domain.Request) gjson.Result {
+				router, standIn := newBedrockStandIn(t)
+				standIn.answer = converseWhole(strings.Join(content, ","), stop)
+				resp, err := router.Dispatch(ctx, req, ordinaryBedrockCred())
+				require.NoError(t, err)
+				return gjson.ParseBytes(resp.Body)
+			}
+			wholeChat, wholeResponses := askedRequests("")
+			streamedChat, streamedResponses := askedRequests(`,"stream":true`)
+
+			var chat chatAnswer
+			chat.add(whole(wholeChat).Get("choices.0"), "message")
+			got, err := readChat(ctx, t, askedStreamOf(ctx, t, streamedChat, frames))
+			require.NoError(t, err)
+			assert.Equal(t, chat, got)
+
+			assert.Equal(t, tc.items, itemsOf(whole(wholeResponses).Get("output")))
+			events := readEvents(ctx, t, askedStreamOf(ctx, t, streamedResponses, frames))
+			assertAnnounced(t, events)
+			final := events[len(events)-1]
+			assert.Equal(t, "response.completed", final.Get("type").String())
+			assert.Equal(t, tc.items, itemsOf(final.Get("response.output")))
+			assert.Equal(t, tc.items, itemsByIndex(events, len(tc.items)))
+		})
+	}
+}
+
+// @scenario "An answer that is cut off does not read as whole"
+func TestAskedSchema_StreamCutHalfway(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for name, tc := range map[string]struct {
+		frames []converseFrame
+		text   string
+		calls  []string
+	}{
+		"in words":      {blockWords.frames(0)[:1], "Here is t", nil},
+		"in a tool":     {slices.Concat(blockWords.frames(0), blockLook.frames(1)[:2]), "Here is the answer.", []string{`look {"q"`}},
+		"in the schema": {slices.Concat(blockWords.frames(0), blockSchema.frames(1)[:2]), `{"ev`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			chat, responses := askedRequests(`,"stream":true`)
+			frames := append([]converseFrame{frameStart}, tc.frames...)
+			got, err := readChat(ctx, t, askedStreamOf(ctx, t, chat, frames))
+			require.NoError(t, err)
+			assert.Equal(t, chatAnswer{text: tc.text, calls: tc.calls}, got, "no finish reason: the answer is not whole")
+
+			text, err := readText(ctx, t, askedStreamOf(ctx, t, responses, frames))
+			assert.Equal(t, errStreamEndedEarly, err)
+			assert.Equal(t, tc.text, text)
+		})
+	}
+}
+
+// readText reads the words of a Responses stream that does not complete.
+func readText(ctx context.Context, t *testing.T, it domain.StreamIterator) (string, error) {
+	t.Helper()
+	text := ""
+	for it.Next(ctx) {
+		event := gjson.ParseBytes(it.Chunk())
+		if event.Get("type").String() == "response.output_text.delta" {
+			text += event.Get("delta").String()
+		}
+		assert.NotEqual(t, "response.completed", event.Get("type").String())
+	}
+	return text, it.Err()
+}
+
+// @scenario "An answer that is cut off does not read as whole"
+func TestAskedSchema_StreamFailingHalfway(t *testing.T) {
+	failure := &bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{Error: &bfschemas.ErrorField{Message: "throttled"}}}
+	words := &bfschemas.BifrostChatResponse{}
+	require.NoError(t, json.Unmarshal([]byte(deltaChunk(`{"content":"Here is "}`, "null")), words))
+	ch := make(chan *bfschemas.BifrostStreamChunk, 2)
+	ch <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: words}
+	ch <- failure
+	got, err := readChat(context.Background(), t, &bifrostStreamIterator{ch: ch, asked: askedTool(schemaTool).chatStream()})
+	require.ErrorContains(t, err, "throttled")
+	assert.Equal(t, chatAnswer{text: "Here is "}, got)
+
+	events := make(chan *bfschemas.BifrostStreamChunk, 2)
+	events <- &bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: &bfschemas.BifrostResponsesStreamResponse{
+		Type: bfschemas.ResponsesStreamResponseTypeOutputTextDelta, OutputIndex: bfschemas.Ptr(0), Delta: bfschemas.Ptr("Here is "),
+	}}
+	events <- failure
+	it := newTranslatedResponsesIterator(events, "m")
+	it.asked = askedTool(schemaTool).responsesStream()
+	text, err := readText(context.Background(), t, it)
+	require.ErrorContains(t, err, "throttled")
+	assert.Equal(t, "Here is ", text)
 }
 
 // @scenario "A Claude model that refuses a forced tool is asked for the schema"
-func TestAskedSchema_ChatStream(t *testing.T) {
-	const (
-		words  = `{"content":"Here is "}`
-		more   = `{"content":"the answer."}`
-		schema = `{"tool_calls":[{"index":1,"id":"s1","type":"function","function":{"name":"bf_so_verdict","arguments":""}}]}`
-		half   = `{"tool_calls":[{"index":1,"function":{"arguments":"{\"even\":"}}]}`
-		rest   = `{"tool_calls":[{"index":1,"function":{"arguments":"true}"}}]}`
-		look   = `{"tool_calls":[{"index":2,"id":"c1","type":"function","function":{"name":"look","arguments":"{}"}}]}`
-	)
-	for name, tc := range map[string]struct {
-		deltas       []string
-		text, finish string
-		calls        int
+func TestAskedSchema_SystemMessagesAlone(t *testing.T) {
+	instruction := askedTool(schemaTool).askInstruction()
+	const last = `{"role":"system","content":"Is 4 even?"}`
+	for _, tc := range []struct {
+		messages string
+		system   []string
 	}{
-		"words beside the schema":   {[]string{words, more, schema, half, rest}, `{"even":true}`, "stop", 0},
-		"a tool of the caller":      {[]string{words, more, look}, "Here is the answer.", "tool_calls", 1},
-		"a tool beside the schema":  {[]string{schema, half, rest, look}, `{"even":true}`, "tool_calls", 1},
-		"words, and no tool at all": {[]string{words, more}, "Here is the answer.", "stop", 0},
+		{"[" + last + "]", []string{instruction}},
+		{`[{"role":"developer","content":"Is 4 even?"}]`, []string{instruction}},
+		{`[{"role":"system","content":"Be brief."},{"role":"developer","content":"Be kind."},` + last + "]", []string{"Be brief.", "Be kind.", instruction}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			ch := make(chan *bfschemas.BifrostStreamChunk, len(tc.deltas)+1)
-			for _, delta := range tc.deltas {
-				ch <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: parsedChunk(t, delta, "null")}
-			}
-			provider := `"tool_calls"`
-			if name == "words, and no tool at all" {
-				provider = `"stop"`
-			}
-			ch <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: parsedChunk(t, "{}", provider)}
-			close(ch)
-
-			it := &bifrostStreamIterator{ch: ch, asked: askedTool(schemaTool).chatStream()}
-			text, finish, calls := "", "", 0
-			for it.Next(context.Background()) {
-				choice := gjson.GetBytes(it.Chunk(), "choices.0")
-				text += choice.Get("delta.content").String()
-				finish += choice.Get("finish_reason").String()
-				for _, call := range choice.Get("delta.tool_calls").Array() {
-					assert.Equal(t, int64(calls), call.Get("index").Int(), "the caller's calls are numbered from 0")
-					calls++
-				}
-				assert.NotContains(t, string(it.Chunk()), schemaTool)
-			}
-			require.NoError(t, it.Err())
-			assert.Equal(t, tc.text, text)
-			assert.Equal(t, tc.finish, finish)
-			assert.Equal(t, tc.calls, calls)
-		})
+		for _, req := range []*domain.Request{
+			bedrockChatRequest(bedrockOpus, `"messages":`+tc.messages+","+chatWithSchema),
+			bedrockResponsesRequest(bedrockOpus, `"input":`+tc.messages+","+responsesWithSchema),
+		} {
+			sent := bifrostBedrockBody(t, req, ordinaryBedrockCred())
+			assert.Equal(t, tc.system, textsOf(sent.Get("system")), "%s: %s", req.Type, sent.Raw)
+			require.Len(t, sent.Get("messages").Array(), 1, "%s: %s", req.Type, sent.Raw)
+			assert.Equal(t, "user", sent.Get("messages.0.role").String())
+			assert.Equal(t, "Is 4 even?", sent.Get("messages.0.content.0.text").String())
+		}
 	}
 }
 

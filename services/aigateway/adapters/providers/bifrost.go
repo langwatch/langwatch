@@ -2499,6 +2499,9 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 		return false
 	case chunk, ok := <-it.ch:
 		if !ok {
+			if it.showHeld(nil) {
+				return true
+			}
 			it.done = true
 			return false
 		}
@@ -2506,8 +2509,22 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 	}
 }
 
+// showHeld gives the words an asked schema tool still held when the stream ends
+// on an error, or on none. It keeps the error for the next call.
+func (it *bifrostStreamIterator) showHeld(failed *bfschemas.BifrostStreamChunk) bool {
+	held := it.asked.cut()
+	if held == nil {
+		return false
+	}
+	it.pending = failed
+	return it.show(&bfschemas.BifrostStreamChunk{BifrostChatResponse: held})
+}
+
 // take makes one received chunk the iterator's current one.
 func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool {
+	if chunk.BifrostError != nil && it.showHeld(chunk) {
+		return true
+	}
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
@@ -2515,6 +2532,13 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	}
 	if chunk.BifrostChatResponse != nil {
 		it.asked.take(chunk.BifrostChatResponse)
+	}
+	return it.show(chunk)
+}
+
+// show renders a chunk as the current one.
+func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool {
+	if chunk.BifrostChatResponse != nil {
 		it.ensureLeadingRoleDelta(chunk.BifrostChatResponse)
 		data := publicWireBody(chunk.BifrostChatResponse)
 		if chunk.BifrostChatResponse.Usage != nil {

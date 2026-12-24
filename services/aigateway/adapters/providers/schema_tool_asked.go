@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 )
@@ -62,15 +63,10 @@ func askForChatSchema(req *bfschemas.BifrostChatRequest) (askedTool, error) {
 	}}, p.Tools...)
 	p.ToolChoice = &bfschemas.ChatToolChoice{ChatToolChoiceStr: bfschemas.Ptr(string(bfschemas.ChatToolChoiceTypeAuto))}
 
-	at := 0
-	for at < len(req.Input) && (req.Input[at].Role == bfschemas.ChatMessageRoleSystem || req.Input[at].Role == bfschemas.ChatMessageRoleDeveloper) {
-		at++
-	}
-	asked := bfschemas.ChatMessage{
+	req.Input = instructed(req.Input, bfschemas.ChatMessage{
 		Role:    bfschemas.ChatMessageRoleSystem,
 		Content: &bfschemas.ChatMessageContent{ContentStr: bfschemas.Ptr(spec.name.askInstruction())},
-	}
-	req.Input = append(req.Input[:at:at], append([]bfschemas.ChatMessage{asked}, req.Input[at:]...)...)
+	}, func(message *bfschemas.ChatMessage) *bfschemas.ChatMessageRole { return &message.Role })
 	return spec.name, nil
 }
 
@@ -94,17 +90,34 @@ func askForResponsesSchema(req *bfschemas.BifrostResponsesRequest) (askedTool, e
 	}}, p.Tools...)
 	p.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(bfschemas.ResponsesToolChoiceTypeAuto))}
 
-	at := 0
-	for at < len(req.Input) && req.Input[at].Role != nil && *req.Input[at].Role == bfschemas.ResponsesInputMessageRoleSystem {
-		at++
-	}
-	asked := bfschemas.ResponsesMessage{
+	req.Input = instructed(req.Input, bfschemas.ResponsesMessage{
 		Type:    bfschemas.Ptr(bfschemas.ResponsesMessageTypeMessage),
 		Role:    bfschemas.Ptr(bfschemas.ResponsesInputMessageRoleSystem),
 		Content: &bfschemas.ResponsesMessageContent{ContentStr: bfschemas.Ptr(spec.name.askInstruction())},
-	}
-	req.Input = append(req.Input[:at:at], append([]bfschemas.ResponsesMessage{asked}, req.Input[at:]...)...)
+	}, func(item *bfschemas.ResponsesMessage) *bfschemas.ResponsesMessageRoleType { return item.Role })
 	return spec.name, nil
+}
+
+// instructed puts the instruction after the caller's own system messages. A
+// conversation of system messages alone keeps its last one as the user's turn:
+// bifrost does so for a lone system message, and would no longer see it.
+func instructed[M any, R ~string](input []M, instruction M, roleOf func(*M) *R) []M {
+	at := 0
+	for at < len(input) && isSystemRole(roleOf(&input[at])) {
+		at++
+	}
+	out := append(slices.Clone(input[:at]), instruction)
+	if at == 0 || at < len(input) {
+		return append(out, input[at:]...)
+	}
+	last := input[at-1]
+	*roleOf(&last) = "user"
+	out[at-1], out[at] = instruction, last
+	return out
+}
+
+func isSystemRole[R ~string](role *R) bool {
+	return role != nil && (*role == "system" || *role == "developer")
 }
 
 // liftChat puts the arguments of the schema tool in the message, in place of

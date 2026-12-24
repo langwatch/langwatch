@@ -40,19 +40,20 @@ func newTranslatedResponsesIterator(ch chan *bfschemas.BifrostStreamChunk, model
 
 func (it *translatedResponsesIterator) Next(ctx context.Context) bool {
 	for len(it.queue) == 0 {
-		chunk := it.receive(ctx)
-		if chunk == nil {
-			if len(it.queue) == 0 {
-				return false
-			}
-			break
+		if it.done {
+			return false
 		}
+		chunk := it.receive(ctx)
 		switch {
-		case chunk.BifrostChatResponse != nil && chunk.BifrostError == nil:
+		case chunk == nil:
+		case chunk.BifrostError != nil:
+			it.queue = it.completeAll(it.asked.release())
+			it.take(chunk)
+		case chunk.BifrostChatResponse != nil:
 			it.queue = it.completeAll(it.chat.take(chunk.BifrostChatResponse))
 		case it.endsWithoutStop(chunk.BifrostResponsesStreamResponse):
+			it.queue = it.completeAll(it.asked.release())
 			it.err, it.done = errStreamEndedEarly, true
-			return false
 		case chunk.BifrostResponsesStreamResponse != nil:
 			it.queue = it.completeAll(it.asked.take(chunk.BifrostResponsesStreamResponse))
 		default:
@@ -75,9 +76,6 @@ func (it *translatedResponsesIterator) completeAll(events []*bfschemas.BifrostRe
 
 // receive waits for the conversion's next chunk, nil once there is none.
 func (it *translatedResponsesIterator) receive(ctx context.Context) *bfschemas.BifrostStreamChunk {
-	if it.done {
-		return nil
-	}
 	select {
 	case <-ctx.Done():
 		it.err, it.done = ctx.Err(), true
@@ -85,7 +83,7 @@ func (it *translatedResponsesIterator) receive(ctx context.Context) *bfschemas.B
 	case chunk := <-it.ch:
 		if chunk == nil {
 			it.done = true
-			it.queue = it.completeAll(it.chat.end())
+			it.queue = it.completeAll(append(it.asked.release(), it.chat.end()...))
 			it.err = it.endedEarly(ctx)
 		}
 		return chunk
