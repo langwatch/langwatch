@@ -6,9 +6,19 @@ import { passesEvaluatorDataThrough } from "@langwatch/evaluation-contract";
 import type {
   GatewayGuardrailDirection,
   GatewayGuardrailVariables,
+  GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
 
 type CallText = Readonly<{ input: string; output: string }>;
+
+/** The parts of a call the data plane sends with a check. */
+export type GuardrailCheckContent = {
+  messages?: unknown;
+  output?: unknown;
+  chunk?: unknown;
+  tools?: unknown;
+  mcps?: unknown;
+};
 
 /** Whether the gateway sends the request with a check after the model call. */
 export function guardrailReadsRequest({
@@ -55,4 +65,51 @@ export function guardrailEvaluatorDataOf({
     },
     mappings: null,
   };
+}
+
+function asText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/**
+ * Turn the content the data plane sent into the input/output pair evaluators
+ * expect. Request-direction content carries the prompt, response and
+ * stream_chunk carry generated text.
+ */
+export function guardrailCallTextOf({
+  direction,
+  content,
+  toolsFirst = false,
+  readsRequest = false,
+}: {
+  direction: GuardrailWireDirection;
+  content: GuardrailCheckContent | undefined;
+  /** Tools and MCP servers before the messages, which grow at the end turn by turn. */
+  toolsFirst?: boolean;
+  /** Whether a check after the model call reads the request that came with the reply. */
+  readsRequest?: boolean;
+}): CallText {
+  if (direction === "request" || readsRequest) {
+    // tools and mcps are part of what a request-direction guardrail is meant
+    // to inspect. Scoring only the messages would let a policy that exists to
+    // catch a dangerous tool call pass on an empty string.
+    const parts = (
+      toolsFirst
+        ? [content?.tools, content?.mcps, content?.messages]
+        : [content?.messages, content?.tools, content?.mcps]
+    )
+      .filter((part) => part !== undefined && part !== null)
+      .map(asText)
+      .filter((part) => part !== "");
+
+    const output = direction === "response" ? asText(content?.output) : "";
+    return { input: parts.join("\n"), output };
+  }
+
+  if (direction === "response") {
+    return { input: "", output: asText(content?.output) };
+  }
+
+  return { input: "", output: asText(content?.chunk) };
 }

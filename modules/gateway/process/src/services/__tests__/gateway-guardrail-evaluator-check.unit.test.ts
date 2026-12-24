@@ -19,10 +19,8 @@ import {
 } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import { MemoryGatewayGuardrailRepository } from "../../repositories/memory/memory.gateway-guardrail.repository.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
-import {
-  GatewayGuardrailEvaluationService,
-  type GuardrailCheckContent,
-} from "../gateway-guardrail-evaluation.service.ts";
+import type { GuardrailCheckContent } from "../../rules/gateway-guardrail-variables.rules.ts";
+import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluation.service.ts";
 
 const PROJECT_ID = "project-1";
 const REPLY = { messages: "what is my balance?", output: "It is 10." };

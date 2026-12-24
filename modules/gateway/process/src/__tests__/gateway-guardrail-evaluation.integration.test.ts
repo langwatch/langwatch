@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../app/__tests__/gateway-prisma.fixture.ts";
 import { PrismaGatewayGuardrailRepository } from "../repositories/prisma/prisma.gateway-guardrail.repository.ts";
+import { guardrailCallTextOf } from "../rules/gateway-guardrail-variables.rules.ts";
 import type { GuardrailCheckVerdict } from "../rules/gateway-guardrail-verdict.rules.ts";
 import {
   GatewayGuardrailEvaluationService,
@@ -554,7 +555,7 @@ describe("wire direction mapping", () => {
 
 describe("evaluation input", () => {
   it("scores the prompt on the request direction", () => {
-    const data = guardrailWire.evaluationDataFor({
+    const data = guardrailCallTextOf({
       direction: "request",
       content: { messages: [{ role: "user", content: "hi" }] },
     });
@@ -563,7 +564,7 @@ describe("evaluation input", () => {
   });
 
   it("scores the completion on the response direction", () => {
-    const data = guardrailWire.evaluationDataFor({
+    const data = guardrailCallTextOf({
       direction: "response",
       content: { output: "the answer" },
     });
@@ -572,7 +573,7 @@ describe("evaluation input", () => {
   });
 
   it("scores the chunk on the stream direction", () => {
-    const data = guardrailWire.evaluationDataFor({
+    const data = guardrailCallTextOf({
       direction: "stream_chunk",
       content: { chunk: "partial" },
     });
