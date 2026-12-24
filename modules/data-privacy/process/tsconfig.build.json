@@ -115,6 +115,7 @@
       "ignoredDependencies": [
         "@langwatch/module",
         "@langwatch/process-stores",
+        "@langwatch/span-normalisation",
         "@langwatch/test-harness",
         "@langwatch/vitest-config"
       ]

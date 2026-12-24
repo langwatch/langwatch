@@ -10,6 +10,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import { isToolContentKey, isToolSpan } from "../rules/tool-span-content.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 
@@ -105,16 +106,21 @@ export class OtlpSpanContentDropService {
     // chat-message array. Done before canonicalization can re-derive
     // gen_ai.system_instructions from a system turn that was left behind.
     const roleStrip = this.policies.rolesDroppedFromChatArrays(policy);
-    const pass = (attributes: OtlpSpan["attributes"]): OtlpSpan["attributes"] =>
-      this.stripRoles(
-        this.stripKeys(attributes, { droppedKeys, dropMatchers }, tally),
-        roleStrip,
-        tally,
-      );
+    // Read before the strip, which may remove the attributes that type the span.
+    const dropsTools = policy.categories.tools.disposition === "drop";
+    const onToolSpan = dropsTools && isToolSpan(span);
+    const pass = (attributes: OtlpSpan["attributes"], eventName = ""): OtlpSpan["attributes"] => {
+      const kept = this.stripKeys(attributes, { droppedKeys, dropMatchers }, tally);
+      const withoutTools = dropsTools
+        ? this.stripToolContent(kept, { onToolSpan, eventName }, tally)
+        : kept;
+
+      return this.stripRoles(withoutTools, roleStrip, tally);
+    };
 
     span.attributes = pass(span.attributes);
     for (const event of span.events) {
-      event.attributes = pass(event.attributes);
+      event.attributes = pass(event.attributes, event.name);
     }
 
     const categories = this.policies.droppedCategories(policy);
@@ -150,6 +156,18 @@ export class OtlpSpanContentDropService {
 
       return true;
     });
+  }
+
+  /** Drop a tool's arguments and result from one attribute list of the span. */
+  private stripToolContent(
+    attributes: OtlpSpan["attributes"],
+    context: { onToolSpan: boolean; eventName: string },
+    tally: DropTally,
+  ): OtlpSpan["attributes"] {
+    const kept = attributes.filter((attr) => !isToolContentKey({ key: attr.key, ...context }));
+    tally.droppedCount += attributes.length - kept.length;
+
+    return kept;
   }
 
   /** Remove dropped message roles from every surviving conversation. */

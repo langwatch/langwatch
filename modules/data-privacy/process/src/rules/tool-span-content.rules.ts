@@ -1,0 +1,224 @@
+/**
+ * Which spans are tool steps, and which attributes hold a tool's content on them.
+ * Read by the ingestion drop when a project drops the tools category.
+ * Spec: modules/data-privacy/specs/span-content-drop.feature
+ */
+import { CONTENT_KEY_CATALOG } from "@langwatch/data-privacy-contract";
+import type { OtlpSpan } from "@langwatch/otlp/trace-request";
+
+/** A set of attribute keys: exact names, and namespaces matched by prefix. */
+type KeyRule = Readonly<{ keys: ReadonlySet<string>; prefixes: readonly string[] }>;
+
+/** Keys that hold a tool's arguments or result whatever kind of span carries them. */
+const TOOL_CONTENT: KeyRule = {
+  keys: new Set([
+    "ai.toolCall.result",
+    "ai.response.toolCalls",
+    "full_command",
+    "gcp.vertex.agent.tool_call_args",
+    "gcp.vertex.agent.tool_response",
+    "gen_ai.tool.arguments",
+    "gen_ai.tool.result",
+    "mastra.tool_call.input",
+    "mastra.tool_call.output",
+    "mastra.mcp_tool_call.input",
+    "mastra.mcp_tool_call.output",
+    "tool.parameters",
+    "tool.result",
+    "tool_arguments",
+    "tool_response",
+  ]),
+  prefixes: ["tool.parameters.", "github.copilot.tool.parameters."],
+};
+
+/** Keys that hold a step's input or output, which on a tool step is the tool's content. */
+const TOOL_SPAN_CONTENT: KeyRule = {
+  keys: new Set([
+    ...CONTENT_KEY_CATALOG.input,
+    ...CONTENT_KEY_CATALOG.output,
+    "file_path",
+    "langwatch.params",
+    "mastra.output",
+  ]),
+  prefixes: ["llm.input_messages.", "llm.output_messages.", "gen_ai.prompt.", "gen_ai.completion."],
+};
+
+/** Names a prompt template, so it is an identifier although its namespace holds content. */
+const PROMPT_NAME_KEY = "gen_ai.prompt.name";
+
+const TOOL_MESSAGE_EVENT = "gen_ai.tool.message";
+
+/** Message events that on a tool step carry its arguments or its result. */
+const MESSAGE_EVENTS: ReadonlySet<string> = new Set([
+  TOOL_MESSAGE_EVENT,
+  "gen_ai.system.message",
+  "gen_ai.user.message",
+  "gen_ai.assistant.message",
+  "gen_ai.choice",
+]);
+
+/** The content keys of a message event; its name, id and role are not among them. */
+const MESSAGE_CONTENT_KEYS: ReadonlySet<string> = new Set([
+  "content",
+  "gen_ai.content",
+  "gen_ai.event.content",
+  "gen_ai.prompt.content",
+  "message",
+  "text",
+]);
+
+/** Claude Code's record of a tool run, sent on the tool span or on its untyped execution child. */
+const TOOL_OUTPUT_EVENT = "tool.output";
+
+const TOOL_OUTPUT_CONTENT_KEYS: ReadonlySet<string> = new Set([
+  "bash_command",
+  "content",
+  "diff",
+  "file_path",
+  "output",
+]);
+
+/** The span types trace canonicalisation accepts from any attribute that declares one. */
+const SPAN_TYPES: ReadonlySet<string> = new Set([
+  "span",
+  "llm",
+  "tool",
+  "agent",
+  "rag",
+  "workflow",
+  "component",
+  "evaluation",
+  "server",
+  "client",
+  "producer",
+  "consumer",
+]);
+
+const EXPLICIT_TYPE_KEY = "langwatch.span.type";
+const OPENINFERENCE_KIND_KEY = "openinference.span.kind";
+
+/** Attributes that declare a type when the explicit one is absent, strongest first. */
+const SPAN_TYPE_KEYS = [
+  "type",
+  "langwatch.type",
+  "traceloop.span.kind",
+  OPENINFERENCE_KIND_KEY,
+] as const;
+
+/** An explicit type outside SPAN_TYPES, such as `chain`: declared, and not a tool. */
+const OTHER_TYPE = "other";
+
+const MASTRA_TOOL_TYPES: ReadonlySet<string> = new Set(["tool_call", "mcp_tool_call"]);
+const TOOL_OPERATIONS: ReadonlySet<string> = new Set(["execute_tool", "tool"]);
+const TOOL_SPAN_NAMES: ReadonlySet<string> = new Set(["pi.harness.tool", "claude_code.tool"]);
+const VERCEL_TOOL_CALL = "ai.toolCall";
+
+const STRANDS_OPERATION_TYPES: ReadonlyMap<string, string> = new Map([
+  ["chat", "llm"],
+  ["execute_tool", "tool"],
+  ["invoke_agent", "agent"],
+]);
+
+type SpanSignals = ReadonlyMap<string, string>;
+
+/**
+ * Whether a span is a tool step, in the order trace canonicalisation types spans:
+ * a declared type wins, and only an undeclared span is typed by its other signals.
+ */
+export function isToolSpan(span: Pick<OtlpSpan, "name" | "attributes">): boolean {
+  const signals: SpanSignals = new Map(
+    span.attributes.map((attr) => [attr.key, attr.value?.stringValue ?? ""]),
+  );
+  const declared = declaredSpanType({ name: span.name, signals });
+
+  return declared === "" ? hasToolSignal({ name: span.name, signals }) : declared === "tool";
+}
+
+/** Whether an attribute holds a tool's content on this span, or on the named event of it. */
+export function isToolContentKey({
+  key,
+  onToolSpan,
+  eventName = "",
+}: {
+  key: string;
+  onToolSpan: boolean;
+  eventName?: string;
+}): boolean {
+  if (key === PROMPT_NAME_KEY) return false;
+  if (matchesRule(key, TOOL_CONTENT)) return true;
+  if (eventName === TOOL_OUTPUT_EVENT && TOOL_OUTPUT_CONTENT_KEYS.has(key)) return true;
+  if (onToolSpan && matchesRule(key, TOOL_SPAN_CONTENT)) return true;
+  if (!MESSAGE_CONTENT_KEYS.has(key)) return false;
+
+  return eventName === TOOL_MESSAGE_EVENT || (onToolSpan && MESSAGE_EVENTS.has(eventName));
+}
+
+function matchesRule(key: string, rule: KeyRule): boolean {
+  return rule.keys.has(key) || rule.prefixes.some((prefix) => key.startsWith(prefix));
+}
+
+/**
+ * The type the span declares, or "" for none. Strands' operation and the AI SDK's
+ * tool span name come first, because canonicalisation lets both override an explicit type.
+ */
+function declaredSpanType({ name, signals }: { name: string; signals: SpanSignals }): string {
+  const overriding = strandsSpanType(signals) || (name === VERCEL_TOOL_CALL ? "tool" : "");
+  if (overriding !== "") return overriding;
+
+  const explicit = signals.get(EXPLICIT_TYPE_KEY);
+  if (explicit !== undefined) return explicitSpanType({ explicit, signals });
+
+  const declarations = [
+    ...SPAN_TYPE_KEYS.map((key) => acceptedSpanType(signals.get(key) ?? "")),
+    mastraSpanType(signals.get("mastra.span.type") ?? ""),
+  ];
+
+  return declarations.find((type) => type !== "") ?? "";
+}
+
+/**
+ * The type of a span carrying `langwatch.span.type`. Canonicalisation keeps even a value it
+ * does not know, and lets only an OpenInference kind replace that one.
+ */
+function explicitSpanType({
+  explicit,
+  signals,
+}: {
+  explicit: string;
+  signals: SpanSignals;
+}): string {
+  return (
+    acceptedSpanType(explicit) ||
+    acceptedSpanType(signals.get(OPENINFERENCE_KIND_KEY) ?? "") ||
+    OTHER_TYPE
+  );
+}
+
+function acceptedSpanType(value: string): string {
+  const type = value.toLowerCase();
+
+  return SPAN_TYPES.has(type) ? type : "";
+}
+
+function mastraSpanType(value: string): string {
+  if (value === "") return "";
+
+  return MASTRA_TOOL_TYPES.has(value) ? "tool" : "span";
+}
+
+function strandsSpanType(signals: SpanSignals): string {
+  const isStrands =
+    ["gen_ai.system", "system.name", "service.name"].some(
+      (key) => signals.get(key) === "strands-agents",
+    ) || signals.get("gen_ai.agent.name") === "Strands Agents";
+  if (!isStrands) return "";
+
+  return STRANDS_OPERATION_TYPES.get(signals.get("gen_ai.operation.name") ?? "") ?? "";
+}
+
+function hasToolSignal({ name, signals }: { name: string; signals: SpanSignals }): boolean {
+  if (TOOL_SPAN_NAMES.has(name) || signals.has("ai.toolCall.name")) return true;
+  if (signals.get("operation.name") === VERCEL_TOOL_CALL) return true;
+
+  return TOOL_OPERATIONS.has(signals.get("gen_ai.operation.name") ?? "");
+}

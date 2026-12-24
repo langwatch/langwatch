@@ -71,6 +71,58 @@ Feature: Dropping span content a project asked never to store
     Then all of them are removed and the other turns are kept
 
   @unit
+  Scenario: A dropped tools category strips a tool step's input and output
+    Given a policy dropping tool calls
+    When a tool step is stripped, with the keys sent by LangWatch, OpenInference, Traceloop, Vercel AI SDK, OpenTelemetry GenAI, Google ADK, Mastra, Claude Code, Strands, GitHub Copilot, Copilot Studio and Genie, pi, the Langy worker or Pydantic AI
+    Then its arguments and result are removed, on the span and on its events
+    And the commands it ran and the file paths it touched are removed
+    And its tool name, ids, type, timings, token counts and `gen_ai.tool.definitions` are kept, while `tool.parameters` is removed because it may hold arguments or a schema
+
+  @unit
+  Scenario: A dropped tools category strips tool content keys from any span
+    Given a policy dropping tool calls
+    When a span that is not a tool step carries a tool's arguments or result
+    Then those keys and the content of tool message events are removed
+    And the span's own input and output are kept
+
+  @unit
+  Scenario: A tool's result on a model or agent step's events is removed
+    Given a policy dropping tool calls
+    When a span that is not a tool step carries a tool's result on one of its events
+    Then the tool's result is removed from the event
+    And the model's own answer on that event is kept
+
+  @unit
+  Scenario: A span with an explicit type that is not tool keeps its input and output
+    Given a policy dropping tool calls
+    When a span declares itself an llm, agent, chain, guardrail or module step and also names a tool
+    Then its input and output are kept
+
+  @unit
+  Scenario: Other steps of the same trace keep their input and output
+    Given a policy dropping tool calls
+    When a tool step and an llm step of one trace are stripped
+    Then only the tool step loses its input and output
+
+  @unit
+  Scenario: A tool step is unchanged while tool calls are not dropped
+    Given a policy that captures or restricts tool calls
+    When a tool step is stripped
+    Then no attribute is removed and no marker is stamped
+
+  @unit
+  Scenario: Dropping only input or output leaves a tool step's other content
+    Given a policy dropping only the input or only the output category
+    When a tool step is stripped
+    Then only that category's keys are removed
+
+  @unit
+  Scenario: The drop and trace canonicalisation agree on what a tool step is
+    Given a span carrying one of the signals an SDK uses to mark a step's type
+    When the drop and trace canonicalisation each read it
+    Then both call it a tool step, or neither does
+
+  @unit
   Scenario: A value that is not a conversation is left untouched
     Given a chat-array key whose value is not valid JSON
     When a role-based category is dropped
