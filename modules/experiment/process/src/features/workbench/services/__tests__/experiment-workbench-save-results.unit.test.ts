@@ -51,6 +51,17 @@ describe("given a stored board with results", () => {
     },
   );
 
+  /** @scenario "A placeholder that may stand for another result refuses the save" */
+  it("changes nothing and says to reload when a placeholder is no copy of its cell", async () => {
+    const { save, stored } = await storedBoard();
+    const before = await stored();
+
+    const refused = save({ ...boardOf(outputs("First", PLACEHOLDER)), name: "Renamed" });
+
+    await expect(refused).rejects.toMatchObject(STALE);
+    expect(await stored()).toEqual(before);
+  });
+
   /** @scenario "A new board stores no placeholder" */
   it("stores a placeholder empty over a board that holds no results", async () => {
     const { save, stored } = await storedBoard();
@@ -130,6 +141,33 @@ describe("given a board another writer keeps saving", () => {
 
     expect((await stored())?.name).toBe("Renamed");
     expect(agentOf(await stored())).toEqual(["Moved 2"]);
+  });
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it.each([
+    { copy: "complete", metadata: { cost: 0.02, duration: 5, traceId: "trace-1" } },
+    { copy: "costless", metadata: { duration: 5, traceId: "trace-1" } },
+  ])("keeps them over a $copy copy of what was read first", async ({ metadata }) => {
+    const { save, stored, movedAfterEachRead } = await storedBoard();
+    const read = { cost: 0.02, duration: 5, traceId: "trace-1" };
+    await save(boardOf({ ...outputs("First"), targetMetadata: { agent: [read] } }));
+    movedAfterEachRead(2);
+
+    const copied = { ...outputs("First", "Second"), targetMetadata: { agent: [metadata] } };
+    await save({ ...boardOf(copied), name: "Renamed" });
+
+    expect((await stored())?.name).toBe("Renamed");
+    expect(agentOf(await stored())).toEqual(["Moved 2", "Second"]);
+  });
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it("saves a result that the save itself changed", async () => {
+    const { save, stored, movedAfterEachRead } = await storedBoard();
+    movedAfterEachRead(1);
+
+    await save(boardOf(outputs("Changed")));
+
+    expect(agentOf(await stored())).toEqual(["Changed"]);
   });
 
   /** @scenario "A save gives up when the board keeps moving" */

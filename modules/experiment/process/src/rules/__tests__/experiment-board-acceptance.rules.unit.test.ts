@@ -1,26 +1,24 @@
 /** What a save may store over the results already held. */
-import {
-  type PersistedEvaluationsV3State,
-  type PersistedResults,
-  persistedResultsSchema,
-  type TargetRowMetadata,
-} from "@langwatch/experiment-contract";
+import type { PersistedResults } from "@langwatch/experiment-contract";
 import { describe, expect, it } from "vitest";
 
 import { acceptedBoard, newBoard } from "../experiment-board-acceptance.rules.ts";
-
-const PLACEHOLDER = "[REDACTED]";
-const column = { inputs: [], outputs: [], mappings: {} };
-const FAILURE = {
-  code: "agent_unreachable",
-  kind: "agent_unreachable",
-  retryable: true,
-  meta: {},
-  httpStatus: 502,
-  fault: "customer" as const,
-  reasons: [],
-};
-const cost = { currency: "USD", amount: 0.003 };
+import {
+  asStored,
+  boardOf,
+  boardWith,
+  COST as cost,
+  EMPTY,
+  FAILURE,
+  FIRST,
+  NEW,
+  PLACEHOLDER,
+  REFUSED,
+  resultsOf,
+  type Row,
+  savedOver,
+  SECOND,
+} from "./experiment-board-acceptance.fixture.ts";
 
 const STORED: PersistedResults = {
   runId: "run-1",
@@ -44,39 +42,6 @@ const STORED: PersistedResults = {
     },
   },
   errors: { agent: [null, "Provider refused", null] },
-};
-const EMPTY: PersistedResults = {
-  targetOutputs: {},
-  targetMetadata: {},
-  evaluatorResults: {},
-  errors: {},
-};
-
-const boardWith = (results?: PersistedResults): PersistedEvaluationsV3State => ({
-  name: "Support",
-  activeDatasetId: "inline-1",
-  datasets: [],
-  evaluators: [],
-  targets: [
-    { id: "agent", type: "prompt", ...column },
-    { id: "judge", type: "evaluator", ...column },
-  ],
-  ...(results ? { results } : {}),
-});
-
-type Answer = ReturnType<typeof acceptedBoard>;
-const REFUSED: Answer = { kind: "refused" };
-
-const boardOf = (answer: Answer): PersistedEvaluationsV3State => {
-  if (answer.kind === "refused") throw new Error("the save was refused");
-  return answer.board;
-};
-
-/** The results of an accepted board as JSON holds them. */
-const asStored = (answer: Answer): PersistedResults => {
-  const { results } = boardOf(answer);
-  if (!results) throw new Error("the board holds no results");
-  return persistedResultsSchema.parse(JSON.parse(JSON.stringify(results)));
 };
 
 const accepted = (sent: Partial<PersistedResults>) =>
@@ -142,6 +107,7 @@ const UNPLACED: { name: string; sent: Partial<PersistedResults> }[] = [
   { name: "an output", sent: { targetOutputs: { agent: [null, null, PLACEHOLDER, null] } } },
   { name: "a new row", sent: { targetOutputs: { agent: [null, null, null, null, PLACEHOLDER] } } },
   { name: "another column", sent: { targetOutputs: { late: [{ a: PLACEHOLDER }] } } },
+  { name: "a nested output", sent: { targetOutputs: { late: [{ a: { b: PLACEHOLDER } }] } } },
   { name: "an error", sent: { errors: { agent: [PLACEHOLDER, null, null, null] } } },
   {
     name: "a verdict",
@@ -210,6 +176,16 @@ describe("given a stored board with results", () => {
     expect(targetMetadata.agent?.[2]).toEqual({});
   });
 
+  /** @scenario "A cell run again does not take the earlier run's details" */
+  it("does not keep a failure's code beside another error", () => {
+    const stored: Row[] = [{ error: "Provider refused", metadata: { domainError: FAILURE } }];
+    const sent: Row[] = [{ error: "Timed out", metadata: {} }];
+
+    const result = savedOver({ stored, sent, runId: "run-2" });
+
+    expect(asStored(result)).toEqual(resultsOf(sent, "run-2"));
+  });
+
   /** @scenario "A placeholder that may stand for another result refuses the save" */
   it.each(UNPLACED)("refuses $name whose placeholder stands for nothing stored", ({ sent }) => {
     expect(accepted(sent)).toEqual(REFUSED);
@@ -222,37 +198,6 @@ describe("given a stored board with results", () => {
     expect(saved({ targetOutputs }).targetOutputs).toEqual(targetOutputs);
   });
 });
-
-/** One row of the "agent" column, as a run leaves it. */
-type Row = {
-  output?: unknown;
-  metadata?: TargetRowMetadata;
-  error?: string;
-  verdict?: Record<string, unknown>;
-};
-
-const resultsOf = (rows: Row[], runId = "run-1"): PersistedResults => ({
-  runId,
-  targetOutputs: { agent: rows.map(({ output }) => output ?? null) },
-  targetMetadata: { agent: rows.map(({ metadata }) => metadata ?? null) },
-  errors: { agent: rows.map(({ error }) => error ?? null) },
-  evaluatorResults: { agent: { exact: rows.map(({ verdict }) => verdict ?? null) } },
-});
-const savedOver = ({ stored, sent, runId }: { stored: Row[]; sent: Row[]; runId?: string }) =>
-  acceptedBoard({ sent: boardWith(resultsOf(sent, runId)), stored: boardWith(resultsOf(stored)) });
-
-const FIRST: Row = {
-  output: "One",
-  metadata: { cost: 0.02, duration: 120, traceId: "trace-1" },
-  verdict: { status: "processed", passed: true, details: "Matches", cost },
-};
-const SECOND: Row = {
-  output: "Two",
-  metadata: { cost: 0.05, duration: 80, traceId: "trace-2" },
-  verdict: { status: "processed", passed: false, details: "Differs", cost },
-};
-const SECOND_COSTLESS: Row = { ...SECOND, metadata: { duration: 80, traceId: "trace-2" } };
-const NEW: Row = { output: "New", metadata: { duration: 3, traceId: "trace-9" } };
 
 describe("given a save that holds the whole results", () => {
   /** @scenario "Complete results that move are saved as sent" */
@@ -332,6 +277,23 @@ describe("given a run's placeholder row before the run has written its own", () 
   });
 });
 
+describe("given a run that recorded a placeholder, as the run before it did", () => {
+  const trace = (traceId: string) => ({ metadata: { duration: 5, traceId } });
+
+  /** @scenario "An output that reads as a placeholder is kept" */
+  it.each<{ name: string; row: Row }>([
+    { name: "output", row: { output: PLACEHOLDER } },
+    { name: "error", row: { error: PLACEHOLDER } },
+    { name: "verdict", row: { output: "One", verdict: { details: PLACEHOLDER } } },
+  ])("saves the newer run's row with the $name both hold", ({ row }) => {
+    const sent = [{ ...row, ...trace("trace-9") }];
+
+    const result = savedOver({ stored: [{ ...row, ...trace("trace-1") }], sent, runId: "run-2" });
+
+    expect(asStored(result)).toEqual(resultsOf(sent, "run-2"));
+  });
+});
+
 describe("given a run's placeholder row that is not a stored result", () => {
   /** @scenario "A run's placeholder over an empty cell is saved empty" */
   it("empties the placeholders where nothing is stored", () => {
@@ -386,68 +348,6 @@ describe("given a placeholder beside a stored row that failed", () => {
     expect(savedOver({ stored, sent })).toEqual(REFUSED);
   });
 });
-
-describe("given placeholder rows without metadata", () => {
-  const stored: Row[] = [{ output: "One" }, { output: "Two" }, {}];
-  const copied: Row = { output: PLACEHOLDER };
-
-  /** @scenario "A placeholder that could be one of several rows refuses the save" */
-  it.each([
-    { name: "another row was emptied", sent: [copied, {}, {}] },
-    { name: "another row is no longer there", sent: [copied] },
-    { name: "another row changed", sent: [{ output: "New" }, copied, {}] },
-    { name: "another row is gone and an empty one filled", sent: [{ output: "One" }, {}, copied] },
-  ])("refuses the save when $name", ({ sent }) => {
-    expect(savedOver({ stored, sent })).toEqual(REFUSED);
-  });
-
-  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
-  it.each([
-    { name: "the rows are unchanged", sent: [copied, copied, {}], kept: stored },
-    {
-      name: "an empty row was filled",
-      sent: [copied, copied, NEW],
-      kept: [{ output: "One" }, { output: "Two" }, NEW],
-    },
-  ])("keeps the stored rows when $name", ({ sent, kept }) => {
-    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(kept));
-  });
-
-  /** @scenario "A placeholder that could be one of several rows refuses the save" */
-  it("refuses the save when the column is stored under another name", () => {
-    const held = boardWith(resultsOf(stored));
-    const sent = { ...EMPTY, runId: "run-1", targetOutputs: { late: [PLACEHOLDER] } };
-
-    expect(acceptedBoard({ sent: boardWith(sent), stored: held })).toEqual(REFUSED);
-  });
-
-  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
-  it("keeps the stored row when every row it could be says the same", () => {
-    const alike: Row[] = [{ output: "Yes" }, { output: "Yes" }];
-
-    const result = savedOver({ stored: alike, sent: [copied, {}] });
-
-    expect(asStored(result)).toEqual(resultsOf([{ output: "Yes" }, {}]));
-  });
-});
-
-describe("given a row without its cost", () => {
-  /** @scenario "A row without its cost that is stored at another row refuses the save" */
-  it.each([
-    { name: "deleted", sent: [SECOND_COSTLESS] },
-    { name: "reordered", sent: [SECOND_COSTLESS, FIRST] },
-  ])("refuses the save when rows were $name", ({ sent }) => {
-    expect(savedOver({ stored: [FIRST, SECOND], sent })).toEqual(REFUSED);
-  });
-
-  /** @scenario "A new result without a cost is saved as sent" */
-  it("saves a new result and keeps the cost of the row beside it", () => {
-    const result = savedOver({ stored: [FIRST, SECOND], sent: [NEW, SECOND_COSTLESS] });
-
-    expect(asStored(result)).toEqual(resultsOf([NEW, SECOND]));
-  });
-});
-
 describe("given a stored evaluator error with a code", () => {
   const verdict = { status: "error", error_type: "EvaluatorError", traceback: [] };
   const failed: Row = {
@@ -510,29 +410,6 @@ describe("given a large board", () => {
       ].some(([own, held]) => !held || held.some((cell, row) => cell !== own?.[row])),
     );
     expect(replaced).toEqual([]);
-  });
-});
-
-describe("given a large column whose rows are alike and carry nothing that identifies them", () => {
-  const verdict = { status: "processed", passed: true, details: "Matches" };
-  const answered: Row = { output: "Yes", verdict };
-  const copied: Row = { output: PLACEHOLDER, verdict: { ...verdict, details: PLACEHOLDER } };
-  const everyOther = (row: Row): Row[] =>
-    Array.from({ length: 1000 }, (_none, index) => (index % 2 === 0 ? row : {}));
-  const alike = Array.from({ length: 1000 }, () => answered);
-
-  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
-  it("keeps the stored rows when half of them are cleared", () => {
-    const result = savedOver({ stored: alike, sent: everyOther(copied) });
-
-    expect(asStored(result)).toEqual(resultsOf(everyOther(answered)));
-  });
-
-  /** @scenario "A placeholder that could be one of several rows refuses the save" */
-  it("refuses the save when one of the cleared rows differs", () => {
-    const stored = [...alike.slice(0, -1), { ...answered, output: "No" }];
-
-    expect(savedOver({ stored, sent: everyOther(copied) })).toEqual(REFUSED);
   });
 });
 

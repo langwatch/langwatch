@@ -2,12 +2,15 @@
  * A board's results row by row: one column's output, metadata, error and verdicts together.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
-import type { PersistedResults, TargetRowMetadata } from "@langwatch/experiment-contract";
+import type {
+  PersistedEvaluationsV3State,
+  PersistedResults,
+  TargetRowMetadata,
+} from "@langwatch/experiment-contract";
 
 import {
   holdsPlaceholder,
   isCellCopy,
-  isCostLeftOut,
   isMetadataCopy,
   isPresent,
 } from "./experiment-incomplete-cells.rules.ts";
@@ -30,6 +33,19 @@ export const isEmptyRow = ({ output, metadata, error, verdicts }: ResultRow): bo
   !isPresent(metadata) &&
   !isPresent(error) &&
   !Object.values(verdicts).some(isPresent);
+
+/** Columns known to hold no verdicts. Any other may, one the board no longer has included. */
+export function plainColumns(
+  boards: readonly (PersistedEvaluationsV3State | null | undefined)[],
+): ReadonlySet<string> {
+  const columns = boards.flatMap((board) => {
+    // A stored state may predate columns altogether.
+    const targets = board?.targets;
+    return Array.isArray(targets) ? targets : [];
+  });
+  const verdicts = new Set(columns.filter(({ type }) => type === "evaluator").map(({ id }) => id));
+  return new Set(columns.map(({ id }) => id).filter((id) => !verdicts.has(id)));
+}
 
 /** Every column that holds results, by its id. A stored board may lack whole groups. */
 export function rowsByColumn({
@@ -168,10 +184,24 @@ export const rowHoldsPlaceholder = ({
   holdsPlaceholder({ value: row.error, isVerdict: false }) ||
   Object.values(row.verdicts).some((value) => holdsPlaceholder({ value, isVerdict: true }));
 
-/** Whether the stored row holds a cost that the one sent lacks. */
-export const rowLacksCost = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
-  isCostLeftOut({ sent: sent.metadata, stored: stored.metadata }) ||
-  (isVerdict && isCostLeftOut({ sent: sent.output, stored: stored.output })) ||
-  Object.entries(sent.verdicts).some(([name, verdict]) =>
-    isCostLeftOut({ sent: verdict, stored: stored.verdicts[name] }),
+/** Whether any cell sent is a copy of the stored row's that lacks some of it. */
+export function isRowCutShort({ sent, stored, isVerdict }: ComparedRow): boolean {
+  type Pair = Omit<ComparedRow, "isVerdict">;
+  const copies: ((pair: Pair) => boolean)[] = [
+    (pair) =>
+      isMetadataCopy({ sent: pair.sent.metadata ?? {}, stored: pair.stored.metadata ?? {} }),
+    (pair) => isCellCopy({ sent: pair.sent.output, stored: pair.stored.output, isVerdict }),
+    isErrorCopy,
+    ...Object.keys(sent.verdicts).map(
+      (name) => (pair: Pair) =>
+        isCellCopy({
+          sent: pair.sent.verdicts[name],
+          stored: pair.stored.verdicts[name],
+          isVerdict: true,
+        }),
+    ),
+  ];
+  return copies.some(
+    (isCopy) => isCopy({ sent, stored }) && !isCopy({ sent: stored, stored: sent }),
   );
+}

@@ -34,6 +34,7 @@ import {
 
 import type { ExperimentRepository } from "../../../repositories/experiment.repository.ts";
 import { acceptedBoard, newBoard } from "../../../rules/experiment-board-acceptance.rules.ts";
+import { rebasedBoard } from "../../../rules/experiment-board-rebase.rules.ts";
 import {
   isPostgresUniqueConflict,
   postgresUniqueConflictTargets,
@@ -139,16 +140,19 @@ export class ExperimentWorkbenchService {
 
   /**
    * The stored results are read with the version they belong to and written back only over that
-   * version. With no expected version the last write wins, so a moved board is read again.
+   * version. With no expected version a moved board is read again: what the save changed since
+   * the first read, `read`, wins, and everything else is what another writer stored meanwhile.
    */
   private async saveOverStored({
     command,
     state,
     attemptsLeft = KEEP_RESULTS_ATTEMPTS,
+    read,
   }: {
     command: SaveWorkbenchStateInput;
     state: PersistedEvaluationsV3State;
     attemptsLeft?: number;
+    read?: WorkbenchStateView["state"];
   }): Promise<WorkbenchSaveResult> {
     const target = await this.repository.resolveWorkbenchSaveTarget(command);
     if (target.kind === "create") {
@@ -163,7 +167,8 @@ export class ExperimentWorkbenchService {
     if (!state.results) return this.writeBoard({ command, state, experimentId });
     assertExpectedVersion({ expectedVersion: command.expectedVersion, stored: target.state });
 
-    const accepted = acceptedBoard({ sent: state, stored });
+    const sent = read === undefined ? state : rebasedBoard({ sent: state, read, stored });
+    const accepted = acceptedBoard({ sent, stored });
     // Its last writer is not named: a page would take a run of its own for the cause and retry.
     if (accepted.kind === "refused") {
       throw new StaleWorkbenchStateError({ currentVersion: version });
@@ -178,7 +183,12 @@ export class ExperimentWorkbenchService {
     } catch (error) {
       const mayRetry = command.expectedVersion === undefined && attemptsLeft > 1;
       if (!(error instanceof StaleWorkbenchStateError) || !mayRetry) throw error;
-      return this.saveOverStored({ command, state, attemptsLeft: attemptsLeft - 1 });
+      return this.saveOverStored({
+        command,
+        state,
+        attemptsLeft: attemptsLeft - 1,
+        read: read === undefined ? stored : read,
+      });
     }
   }
 

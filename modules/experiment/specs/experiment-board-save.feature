@@ -8,8 +8,10 @@ Feature: A board saved over a stored one keeps its complete results
   of another run or with a trace of its own, keeps the stored row whole until the run writes its
   result. So does a placeholder of the stored run where that run's cell is still empty, or its
   verdict still running. Any other placeholder refuses the save, and so does an incomplete row that
-  is stored at another place. Everything else is saved as sent. A refused save changes nothing: read
-  the board again and save from that copy.
+  is stored at another place: another row, or a column the save holds nothing of. A row lacks some
+  of its result when a text in it, a cost or an explanation is left out. Everything
+  else is saved as sent. A refused save changes nothing: read the board again and save from that
+  copy.
 
   Results stay at their places when dataset rows are added, deleted or reordered. A save that
   moves a run's incomplete results to other rows is refused each time.
@@ -25,7 +27,7 @@ Feature: A board saved over a stored one keeps its complete results
   @unit
   Scenario: An incomplete copy of a stored cell keeps the stored cell
     Given a stored board with outputs, costs, errors and verdicts
-    When a save carries them without texts, without costs, or without both
+    When a save carries them without some or all of their texts, without costs, or without both
     Then the stored outputs, costs, errors and verdicts are unchanged
 
   @unit
@@ -55,8 +57,8 @@ Feature: A board saved over a stored one keeps its complete results
   @unit
   Scenario: A cell run again does not take the earlier run's details
     Given a stored cell that failed with a code
-    When a save carries a new output for it and no failure
-    Then the cell holds the new output and no failure
+    When a save carries a new output for it and no failure, or another error without a code
+    Then the cell holds what was sent, and not the earlier failure's code
 
   @unit
   Scenario: A run's placeholder keeps the stored result until the run writes its own
@@ -111,10 +113,22 @@ Feature: A board saved over a stored one keeps its complete results
     Then the save is refused
 
   @unit
-  Scenario: A row without its cost that is stored at another row refuses the save
-    Given a stored board with results
-    When a save holds a row without its cost whose trace is stored at another row of the column
+  Scenario: An incomplete row that is stored at another place refuses the save
+    Given stored rows of one column, with or without trace ids
+    When a save deletes or reorders them, and its rows lack a text, a cost or an explanation
     Then the save is refused
+
+  @unit
+  Scenario: An incomplete column that is stored under another name refuses the save
+    Given a stored column with results, with or without trace ids
+    When a save holds its incomplete rows under another name and nothing under the stored one
+    Then the save is refused
+
+  @unit
+  Scenario: A large board is settled without comparing every row with every other
+    Given a stored board of 1,000 distinct rows by 20 columns that carries no trace ids or durations
+    When a save holds new results in half of each column and incomplete copies in the rest
+    Then the save is accepted after reading each stored output only a few times
 
   @unit
   Scenario: A new result without a cost is saved as sent
@@ -150,7 +164,8 @@ Feature: A board saved over a stored one keeps its complete results
   Scenario: A save over a board that moved reads the stored results again
     Given a board that another writer saves while this save is prepared
     When this save names no version
-    Then it keeps the results the other writer stored
+    Then each result it holds as it was first read, complete or not, is the one now stored
+    And each result it changed or cleared is stored as this save holds it
 
   @unit
   Scenario: A save gives up when the board keeps moving

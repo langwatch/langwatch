@@ -19,12 +19,17 @@ import {
   isEmptyRow,
   isErrorCopy,
   isRowCopy,
+  isRowCutShort,
+  plainColumns,
   type ResultRow,
   resultsWithRows,
-  rowHoldsPlaceholder,
-  rowLacksCost,
   rowsByColumn,
 } from "./experiment-result-rows.rules.ts";
+import {
+  type CopiedRows,
+  holdsAmbiguousRow,
+  rowsCopiedBy,
+} from "./experiment-unidentified-rows.rules.ts";
 
 type Board = PersistedEvaluationsV3State;
 
@@ -36,6 +41,9 @@ type ComparedColumn = Readonly<{
   isOtherRun: boolean;
   isNamedRun: boolean;
 }>;
+
+/** The stored rows of the columns that a save holds nothing of. */
+type DroppedRows = Readonly<{ rows: readonly ResultRow[]; copiedBy: CopiedRows }>;
 
 /** The save cannot be stored without losing or misplacing a result. */
 type Refused = Readonly<{ kind: "refused" }>;
@@ -74,6 +82,29 @@ const isAwaitedVerdict = ({ sent, stored }: { sent: unknown; stored: unknown }):
   stored.status === "running" &&
   holdsPlaceholder({ value: sent, isVerdict: true });
 
+/** The verdicts of a row, each beside the stored one of the same evaluator. */
+function settledVerdicts({
+  sent,
+  stored,
+  isSameRun,
+}: Readonly<{
+  sent: ResultRow["verdicts"];
+  stored: ResultRow["verdicts"];
+  isSameRun: boolean;
+}>): Settled<ResultRow["verdicts"]> | Refused {
+  const verdicts: Record<string, unknown> = {};
+  for (const [name, verdict] of Object.entries(sent)) {
+    const cell = { sent: verdict, stored: stored[name] };
+    const isCopied = isSameRun
+      ? isCellCopy({ ...cell, isVerdict: true }) || isAwaitedVerdict(cell)
+      : isDeepStrictEqual(cell.sent, cell.stored);
+    const settled = settledCell({ ...cell, isCopied, isVerdict: true });
+    if (settled.kind === "refused") return REFUSED;
+    verdicts[name] = settled.value;
+  }
+  return { kind: "settled", value: verdicts };
+}
+
 /** A row that differs from the stored one, cell by cell. Refused when any of its cells is. */
 function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow> | Refused {
   // Other metadata is another run's: only what that run recorded alike is the same cell.
@@ -87,77 +118,24 @@ function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow
     isCopied: isOutputCopied,
     isVerdict,
   });
+  const isErrorCopied = isSameRun ? isErrorCopy({ sent, stored }) : sent.error === stored.error;
   const error = settledCell({
     sent: sent.error,
     stored: stored.error,
-    isCopied: isSameRun ? isErrorCopy({ sent, stored }) : sent.error === stored.error,
+    isCopied: isErrorCopied,
     isVerdict: false,
   });
   if (output.kind === "refused" || error.kind === "refused") return REFUSED;
 
-  const verdicts: Record<string, unknown> = {};
-  for (const [name, verdict] of Object.entries(sent.verdicts)) {
-    const cell = { sent: verdict, stored: stored.verdicts[name] };
-    const isCopied = isSameRun
-      ? isCellCopy({ ...cell, isVerdict: true }) || isAwaitedVerdict(cell)
-      : isDeepStrictEqual(cell.sent, cell.stored);
-    const settled = settledCell({ ...cell, isCopied, isVerdict: true });
-    if (settled.kind === "refused") return REFUSED;
-    verdicts[name] = settled.value;
-  }
+  const verdicts = settledVerdicts({ sent: sent.verdicts, stored: stored.verdicts, isSameRun });
+  if (verdicts.kind === "refused") return REFUSED;
 
-  // Without a trace id, metadata beside another output may be another run's.
-  const keepsMetadata = isSameRun && (isOutputCopied || isPresent(sent.metadata?.traceId));
+  // Without a trace id, metadata beside another output or error may be another run's.
+  const isResultCopied = isOutputCopied && isErrorCopied;
+  const keepsMetadata = isSameRun && (isResultCopied || isPresent(sent.metadata?.traceId));
   const metadata = keepsMetadata ? stored.metadata : sent.metadata;
-  const value = { output: output.value, metadata, error: error.value, verdicts };
+  const value = { output: output.value, metadata, error: error.value, verdicts: verdicts.value };
   return { kind: "settled", value };
-}
-
-/** The distinct rows without a trace id, by duration: a copy of a row has that row's own. */
-function unidentifiedRows(
-  rows: readonly ResultRow[],
-): ReadonlyMap<number | undefined, readonly ResultRow[]> {
-  const distinct = new Map(
-    rows.filter((row) => !row.metadata?.traceId).map((row) => [JSON.stringify(row), row]),
-  );
-  const byDuration = new Map<number | undefined, ResultRow[]>();
-  for (const row of distinct.values()) {
-    const duration = row.metadata?.duration;
-    const alike = byDuration.get(duration);
-    if (alike) alike.push(row);
-    else byDuration.set(duration, [row]);
-  }
-  return byDuration;
-}
-
-/**
- * Whether a placeholder row could be another stored row, one no longer at its place. Its trace id
- * would tell, and a save that names another run holds that run's changes, not moved rows.
- */
-function holdsAmbiguousRow({
-  sent,
-  stored,
-  isVerdict,
-  isOtherRun,
-  gone,
-}: ComparedColumn & Readonly<{ gone: readonly ResultRow[] }>): boolean {
-  if (isOtherRun || gone.length === 0) return false;
-  const placeholders = [...sent.entries()].filter(
-    ([, row]) => !row.metadata?.traceId && rowHoldsPlaceholder({ row, isVerdict }),
-  );
-  if (placeholders.length === 0) return false;
-
-  const candidates = unidentifiedRows(gone);
-  const differ = (one: ResultRow, other: ResultRow): boolean =>
-    !isRowCopy({ sent: one, stored: other, isVerdict }) ||
-    !isRowCopy({ sent: other, stored: one, isVerdict });
-
-  return placeholders.some(([index, row]) => {
-    const own = stored[index] ?? EMPTY_ROW;
-    return (candidates.get(row.metadata?.duration) ?? []).some(
-      (other) => isRowCopy({ sent: row, stored: other, isVerdict }) && differ(own, other),
-    );
-  });
 }
 
 /** A row where nothing is stored that a placeholder could stand for. */
@@ -181,7 +159,7 @@ function rowWithoutPlaceholders({
   return { output, error, metadata: isLeftEmpty ? null : row.metadata, verdicts };
 }
 
-/** The row to store at one place, refused when it could be, or lacks the cost of, another. */
+/** The row to store at one place, refused when it is an incomplete copy of one stored elsewhere. */
 function placedRow({
   sent,
   stored,
@@ -198,7 +176,7 @@ function placedRow({
   const traceId = sent.metadata?.traceId;
   const elsewhere =
     traceId && traceId !== stored.metadata?.traceId ? byTraceId.get(traceId) : undefined;
-  if (elsewhere && rowLacksCost({ sent, stored: elsewhere, isVerdict })) return REFUSED;
+  if (elsewhere && isRowCutShort({ sent, stored: elsewhere, isVerdict })) return REFUSED;
   const row = settledRow({ sent, stored, isVerdict });
   if (row.kind === "settled") return row;
   const isNewer = isOtherRun || !!traceId;
@@ -212,25 +190,30 @@ function placedRow({
 }
 
 /**
- * The rows to store in one column, unless the save has to be refused. `dropped` holds the
- * stored rows of columns no longer sent: a column that stores none may be one of them, renamed.
+ * The rows to store in one column, unless the save has to be refused. `dropped` holds
+ * the stored rows of columns sent without results: this one may be one of them, renamed.
  */
 function settledColumn({
   dropped,
   ...column
-}: ComparedColumn & Readonly<{ dropped: readonly ResultRow[] }>): SettledColumn | Refused {
+}: ComparedColumn & Readonly<{ dropped: DroppedRows }>): SettledColumn | Refused {
   const { sent, stored, isVerdict, isOtherRun, isNamedRun } = column;
   const awaited = new Set<number>();
   const isCopied = sent.map((row, index) =>
     isRowCopy({ sent: row, stored: stored[index] ?? EMPTY_ROW, isVerdict }),
   );
-  const gone = stored.every(isEmptyRow)
-    ? dropped
-    : stored.filter((row, index) => !isCopied[index] && !isEmptyRow(row));
-  if (holdsAmbiguousRow({ ...column, gone })) return REFUSED;
+  // A save that names another run holds that run's changes, not moved rows.
+  if (!isOtherRun) {
+    const copiedBy = stored.every(isEmptyRow)
+      ? dropped.copiedBy
+      : rowsCopiedBy(stored.filter((row, index) => !isCopied[index] && !isEmptyRow(row)));
+    if (holdsAmbiguousRow({ sent, stored, isVerdict, copiedBy })) return REFUSED;
+  }
   if (isCopied.every(Boolean)) return { kind: "settled", value: stored, awaited };
 
-  const byTraceId = new Map(stored.map((row) => [row.metadata?.traceId, row]));
+  const byTraceId = new Map(
+    [...dropped.rows, ...stored].map((row) => [row.metadata?.traceId, row] as const),
+  );
   const rows: ResultRow[] = [];
   for (const [index, row] of sent.entries()) {
     const own = stored[index] ?? EMPTY_ROW;
@@ -251,17 +234,6 @@ function settledColumn({
     if (placed.kind === "awaited") awaited.add(index);
   }
   return { kind: "settled", value: rows, awaited };
-}
-
-/** Columns known to hold no verdicts. Any other may, one the board no longer has included. */
-function plainColumns(boards: readonly (Board | null | undefined)[]): ReadonlySet<string> {
-  const columns = boards.flatMap((board) => {
-    // A stored state may predate columns altogether.
-    const targets = board?.targets;
-    return Array.isArray(targets) ? targets : [];
-  });
-  const verdicts = new Set(columns.filter(({ type }) => type === "evaluator").map(({ id }) => id));
-  return new Set(columns.map(({ id }) => id).filter((id) => !verdicts.has(id)));
 }
 
 /** A board saved over none. A placeholder is stored empty. */
@@ -297,9 +269,10 @@ export function acceptedBoard({
     : [...held.values()].every((own) => own.every(isEmptyRow));
 
   const sentRows = rowsByColumn(results);
-  const dropped = [...held].flatMap(([id, own]) =>
-    sentRows.get(id)?.length ? [] : own.filter((row) => !isEmptyRow(row)),
+  const droppedRows = [...held].flatMap(([id, own]) =>
+    sentRows.get(id)?.some((row) => !isEmptyRow(row)) ? [] : own.filter((row) => !isEmptyRow(row)),
   );
+  const dropped = { rows: droppedRows, copiedBy: rowsCopiedBy(droppedRows) };
 
   const plain = plainColumns([sent, stored]);
   const rows = new Map<string, readonly ResultRow[]>();

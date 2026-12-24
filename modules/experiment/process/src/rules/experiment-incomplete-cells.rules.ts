@@ -6,7 +6,7 @@
 import type { TargetRowMetadata } from "@langwatch/experiment-contract";
 
 /** What an incomplete copy holds where a text was. */
-const PLACEHOLDER_TEXT = "[REDACTED]";
+export const PLACEHOLDER_TEXT = "[REDACTED]";
 
 /** A cell as it was sent, beside a stored one. */
 type ComparedCell = Readonly<{ sent: unknown; stored: unknown }>;
@@ -27,7 +27,7 @@ const NOTHING: ReadonlySet<string> = new Set();
 
 export const isPresent = (value: unknown): boolean => value !== null && value !== undefined;
 
-const isFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
+export const isFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
 /** A field left out says the same as an empty one. */
@@ -82,21 +82,20 @@ export function isMetadataCopy({ sent, stored }: { sent: Metadata; stored: Metad
   );
 }
 
-/** Whether the stored value has a cost that the one sent lacks. */
-export const isCostLeftOut = ({ sent, stored }: ComparedCell): boolean =>
-  isFields(sent) && isFields(stored) && isPresent(stored.cost) && !isPresent(sent.cost);
+/** Whether every text and value in it was left out, at any depth. */
+function isAllPlaceholders(value: unknown): boolean {
+  if (value === PLACEHOLDER_TEXT) return true;
+  if (!isFields(value)) return false;
+  const held = Object.values(value).filter(isPresent);
+  return held.length > 0 && held.every(isAllPlaceholders);
+}
 
 /** Whether a value holds placeholders where its text was, so it is no result of its own. */
-export function holdsPlaceholder({
+export const holdsPlaceholder = ({
   value,
   isVerdict,
 }: {
   value: unknown;
   isVerdict: boolean;
-}): boolean {
-  if (value === PLACEHOLDER_TEXT) return true;
-  if (!isFields(value)) return false;
-  if (isVerdict && value.details === PLACEHOLDER_TEXT) return true;
-  const held = Object.values(value).filter(isPresent);
-  return held.length > 0 && held.every((field) => field === PLACEHOLDER_TEXT);
-}
+}): boolean =>
+  isAllPlaceholders(value) || (isVerdict && isFields(value) && value.details === PLACEHOLDER_TEXT);
