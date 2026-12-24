@@ -311,6 +311,7 @@ export const installableEvaluation: typeof evaluationProcessModule = {
 export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   foldCacheTtlSeconds: 300,
   langevalsEndpoint: undefined,
+  nlpServiceUrl: undefined,
   stagingThresholdBytes: undefined,
   stagingTtlSeconds: 600,
   evaluationMaxPayloadBytes: 16_000_000,
