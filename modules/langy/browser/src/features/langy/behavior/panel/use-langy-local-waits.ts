@@ -85,10 +85,11 @@ export function useLangyLocalWaits({
     [questionCards],
   );
 
-  // A card holding the turn changes what the waiting line and the composer say.
+  // A card holding the turn changes what the waiting line and the composer say. Read off the
+  // cards: they keep an answer given here that names no tool call, which `questionWaits` drops.
   const awaitingAnswer =
     permissionCards.some((card) => card.status === "pending") ||
-    [...questionWaits.values()].some((wait) => wait.status === "pending");
+    questionCards.some((card) => card.toolCallId !== null && card.status === "pending");
 
   // The live entries belong to one conversation; opening another drops them.
   useEffect(() => {
