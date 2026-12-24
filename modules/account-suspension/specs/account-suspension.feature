@@ -432,3 +432,16 @@ Feature: Suspending an abusive account
     Given the Ops page lists Sam's suspension
     When refreshing the list fails
     Then the page says so above the list and still shows Sam's suspension
+
+  @integration
+  Scenario: No scheduled topic clustering runs after the only member is suspended
+    Given Sam and Ravi are each the only member of an organization whose project has daily topic clustering armed
+    When Olivia suspends Sam and a day passes
+    Then the clustering of Ravi's project runs
+    And none runs for Sam's project
+
+  @integration
+  Scenario: Scheduled topic clustering resumes after the suspension is lifted
+    Given Sam is suspended and his project's daily topic clustering was passed over
+    When Olivia lifts the suspension and the next day passes
+    Then the clustering of Sam's project runs from the schedule it already had

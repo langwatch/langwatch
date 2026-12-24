@@ -387,7 +387,7 @@ The practices are the same on every path. What changes is where you keep the sce
 | You want | Path | Scenario is stored in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK: `langwatch-scenario` in Python, or `@langwatch/scenario` with vitest 4.1 or later in TypeScript | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or TypeScript 3.2.0 or later | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
@@ -395,7 +395,7 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path in TypeScript needs the `langwatch` release after 3.1.0, which is not published yet either, so on published TypeScript versions only the app path runs. In Python, the hybrid path runs on `langwatch` 2.2.0 or later, which is published.
+  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path runs on TypeScript `langwatch` 3.2.0 or later and Python `langwatch` 2.2.0 or later.
 </Note>
 
 ## Why test data makes results repeatable
@@ -5596,11 +5596,11 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument now gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. Python `langwatch` 2.2.0 is published. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade to the TypeScript release after 3.1.0 once it is published.
+  **SDK versions:** returning `{ changes, state }`, as the example does, needs Python `langwatch` 2.4.0 or later, or TypeScript `langwatch` 3.4.0 or later. On an earlier version the SDK sends the whole object a hook returns as the state, so teardown receives `{ changes, state }` and the run lists no changes. There, return the state itself, such as `return created`: the run shows it under **Handoff state** with a note asking for `changes`. See [Return what changed](#return-what-changed).
 </Note>
 
 <Note>
-  **Not yet available:** the TypeScript `langwatch` release after 3.1.0 is not published yet, so on a published TypeScript version, hooks get no object or list values in `params`.
+  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and TypeScript `langwatch` 3.2.0. The TypeScript SDK up to 3.1.0 drops object values from `params`.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records as its `state`, and the agent reads their ids from `state`, as in the example.
@@ -5611,7 +5611,7 @@ Teardown's return value is optional. If it returns `changes`, the run shows them
 
 ## Return what changed
 
-Each hook returns an object with two optional keys:
+Each hook returns an object with two optional keys. The SDK reads this answer from Python `langwatch` 2.4.0 and TypeScript `langwatch` 3.4.0; an earlier SDK sends whatever the hook returns as the state.
 
 | Key | What it is |
 |---|---|
@@ -8955,7 +8955,7 @@ Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI
 
 ---
 title: POST /v1/responses
-description: OpenAI Responses API through the LangWatch AI Gateway, for OpenAI, Azure OpenAI and codex models.
+description: OpenAI Responses API through the LangWatch AI Gateway, for the models of every chat provider.
 sidebarTitle: Responses
 ---
 
@@ -9007,11 +9007,37 @@ curl https://gateway.langwatch.ai/v1/responses \
 
 | Model resolves to | What the gateway does |
 |---|---|
-| OpenAI, Azure OpenAI | Forwards the body as written. The answer is the provider's own bytes. |
+| OpenAI, Azure OpenAI, xAI | Forwards the body as written. The answer is the provider's own bytes. |
 | A codex model (`openai_codex/` prefix, your ChatGPT subscription) | Builds the request from a fixed parameter table and streams from the codex backend. A non-streaming call is assembled from that stream into one completed response. |
-| Mistral (`mistral/` prefix) | Translates the body to a chat completion and the answer back to a response, streaming or not. `instructions` become the first system message and a `developer` turn becomes `system`. A named `tool_choice` keeps only that tool, and an `auto`, `none` or `required` choice is sent as that mode, in string or object form. `previous_response_id`, `conversation`, `background: true`, `max_tool_calls`, a stored `prompt`, `item_reference` inputs, hosted tools, a hosted or `allowed_tools` `tool_choice` and a named `tool_choice` that matches no tool are refused with `unsupported_parameter`. |
+| Every other chat provider: Gemini, Vertex AI, Anthropic, Bedrock, Mistral, Groq, Cerebras, DeepSeek, Doubleword, a custom provider, and Claude on Azure | Translates the body to the provider's own request and the answer back to a response, streaming or not. See [Translated requests](#translated-requests). |
 
 A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It does not serve `/v1/chat/completions`.
+
+## Translated requests
+
+On a translated request:
+
+- `instructions` become the first system message, and a `developer` turn becomes `system`.
+- Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them. On Vertex AI, `reasoning.effort` is dropped for Claude 5 models such as Opus 5.5.
+- On Mistral, a named `tool_choice` keeps only that tool.
+- An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`. Other models on Bedrock are refused, unless the request has a `json_schema` and the credential has no private endpoint.
+- On Bedrock, an image or file in a tool result goes to the models that take one. The others read in the tool result that it is missing.
+- On Bedrock without a private endpoint, a request with tools and a `json_schema` is answered in the schema unless `tool_choice` is `required` or names a tool.
+- Claude Opus 5.5, Sonnet 5.5 and later cannot be forced to call a tool, and no Claude model can while it thinks. On Bedrock without a private endpoint and on Vertex AI, they are then asked for the `json_schema` and usually follow it, so check that the answer parses.
+- An answer cut off by `max_output_tokens` has the status `incomplete` with the reason `max_output_tokens`. One stopped by the provider's filter has the reason `content_filter`. If the provider's stream breaks off, the stream ends with an error event.
+- To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
+
+These are refused with `unsupported_parameter`, because the provider keeps no stored state or cannot run them:
+
+- `previous_response_id`, `conversation`, `background: true`, a stored `prompt`, and `item_reference` and `compaction` inputs.
+- `max_tool_calls` and hosted tools such as `web_search`.
+- A hosted or `allowed_tools` `tool_choice`, and a named `tool_choice` that matches no tool.
+- A `required` or named `tool_choice` on Claude Opus 5.5, Sonnet 5.5 and later. Send `auto`.
+- `reasoning.effort` on an OpenAI model on Bedrock.
+- `top_logprobs`, and `message.output_text.logprobs` in `include`.
+- `text.format` of type `json_object` on Anthropic and Bedrock. Use `json_schema`.
+
+On Anthropic, Bedrock, Gemini and Vertex AI, any other field without an equivalent is dropped and named on `X-LangWatch-Params-Dropped`, by the same rules as [chat](/ai-gateway/parameter-mapping). That includes chat's own names, such as `max_tokens` and `stop`. With `"drop_tuning_params": false` it is refused.
 
 ## Parameters the gateway changes or refuses
 
@@ -9019,23 +9045,23 @@ A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It do
 |---|---|
 | `model` | Resolved through the key's aliases, allowlist and routing policy. Missing: `400 missing_model`. Outside the allowlist: `400 model_not_allowed`. On the codex lane, pinned to the bare model name. |
 | `stream` | Read to choose the streaming path. On the codex lane, pinned on towards the backend; a non-streaming call still gets one JSON body. |
-| `store` | Forwarded on OpenAI and Azure. Pinned off on the codex lane. |
+| `store` | Forwarded on OpenAI, Azure and xAI. Pinned off on the codex lane. A translated answer is not stored. `false` is accepted. On Anthropic, Bedrock, Gemini and Vertex AI `true` is reported as dropped, and on the other translated providers it has no effect. |
 | `previous_response_id`, `background`, `top_logprobs`, `max_tool_calls` | Refused on the codex lane with `400 unsupported_parameter`: the backend cannot honor them and dropping them would change what the call returns. |
 | `input`, `instructions`, `stream_options`, `include`, `tools`, `tool_choice`, `parallel_tool_calls`, `reasoning`, `text`, `prompt_cache_key` | Forwarded to the codex backend as written. |
 | `max_output_tokens`, `temperature`, `top_p`, `truncation`, `metadata`, `service_tier`, `user`, `safety_identifier`, `prompt_cache_options`, `prompt_cache_retention`, and any other field | Dropped on the codex lane and reported on `X-LangWatch-Params-Dropped`. |
-| `drop_tuning_params` | Consumed by the gateway. `false` turns every codex-lane drop into `400 unsupported_parameter`. |
+| `drop_tuning_params` | Consumed by the gateway. `false` turns every drop into `400 unsupported_parameter`, on the codex lane and on requests translated for Anthropic, Bedrock, Gemini and Vertex AI. |
 
-The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI and Azure the body is not read beyond `model` and `stream`.
+The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI, Azure and xAI the body is not read beyond `model` and `stream`.
 
 The `X-LangWatch-End-User-Id`, `X-LangWatch-Metadata` and `Traceparent` request headers work as on [Chat Completions](/ai-gateway/api/chat-completions#request-headers-the-gateway-reads).
 
 ## Response headers
 
-The same set as [Chat Completions](/ai-gateway/api/chat-completions#response-headers). `X-LangWatch-Params-Dropped` is the only signal for a codex-lane drop: the codex answer is the backend's own stream, so `extra_fields.params_dropped` is not added to it.
+The same set as [Chat Completions](/ai-gateway/api/chat-completions#response-headers). `X-LangWatch-Params-Dropped` is the only signal for a dropped parameter: `extra_fields.params_dropped` is not added to a Responses answer.
 
 ## Streaming
 
-Set `"stream": true`. On OpenAI and Azure the response is `text/event-stream` with one `data:` frame per Responses event and a `data: [DONE]` trailer:
+Set `"stream": true`. Outside the codex lane the response is `text/event-stream` with one `data:` frame per Responses event and a `data: [DONE]` trailer:
 
 ```text
 data: {"type":"response.created","response":{"id":"resp_abc123","status":"in_progress"}}
@@ -9057,7 +9083,7 @@ On the codex lane the backend's own SSE frames reach the client as sent, with no
 | `model_not_allowed` | 400 | The model is outside the key's allowlist, or the key's routing policy or provider access leaves its provider out of the chain. |
 | `policy_violation` | 403 | A policy rule blocks the resolved model, or the model is not in a policy allow-only list. |
 | `model_provider_not_bound` | 400 | The model names a provider the key holds no credential for. |
-| `unsupported_parameter` | 400 | A refused codex-lane parameter, or a drop refused by `drop_tuning_params: false`. |
+| `unsupported_parameter` | 400 | A refused codex-lane parameter, a field a [translated request](#translated-requests) cannot carry, or a drop refused by `drop_tuning_params: false`. |
 | `codex_session_expired` | 401 | The codex credential's sign-in expired. Sign in with OpenAI again on the model provider. |
 
 A provider's own error is forwarded with its status and body, under `X-LangWatch-Provider`. The full table is on [Errors](/ai-gateway/api/errors).
@@ -9586,6 +9612,8 @@ sidebarTitle: Budgets
 A budget is a spend cap in USD on one scope over one window. The gateway checks every request against every budget that applies to it. A `block` budget at its limit rejects the request. A `warn` budget lets it through and adds a warning header.
 
 Spend is counted after the provider answers, from the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected and requests that failed at the provider add no cost.
+
+Online evaluation judge calls that run on your own provider credentials count at your own price for the model from **Settings > Model Costs** when one matches, the same price the evaluation shows. A custom price that would make a call cost less than 0 USD is ignored and the catalog price counts.
 
 ## Create a budget
 
@@ -13724,8 +13752,8 @@ A dropped parameter is reported in three places:
 | `presence_penalty`       | dropped   | dropped | mapped          |                                                                                                                                                                                                                                                                                                                                                                      |
 | `prompt_cache_key`       | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `prompt_cache_retention` | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
-| `reasoning_effort`       | mapped    | mapped  | mapped          | bedrock: mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only                                                                                                                                                                                                                                           |
-| `response_format`        | mapped    | mapped  | mapped          | anthropic: json_schema enforced; json_object refused (no parseable-JSON guarantee); bedrock: json_schema enforced; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss; gemini: json_object and json_schema both enforced |
+| `reasoning_effort`       | mapped    | mapped  | mapped          | anthropic: none refused for Claude models that always think, such as Opus 5.5; bedrock: mapped for Anthropic (thinking) and Nova; refused for other families; a customer VPC endpoint maps Anthropic only; none refused for Claude models that always think, such as Opus 5.5; gemini: none refused for Claude models that always think, such as Opus 5.5; dropped with a signal on Vertex AI for Claude 5 models such as Opus 5.5, which then think at their default level |
+| `response_format`        | mapped    | mapped  | mapped          | anthropic: json_schema enforced; json_object refused (no parseable-JSON guarantee); bedrock: json_schema enforced, but only asked for while a Claude model thinks, and on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5, without a customer VPC endpoint; json_object refused (no parseable-JSON guarantee); the Converse lane (customer VPC endpoints, OpenAI models) enforces json_schema for Anthropic models and OpenAI GPT-5 and later, not gpt-oss; gemini: json_object and json_schema both enforced; on Vertex AI, json_schema is only asked for while a Claude model thinks, and on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5 |
 | `safety_identifier`      | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `seed`                   | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `service_tier`           | dropped   | dropped | dropped         | anthropic: "auto" passes natively; other values dropped; bedrock: dropped (AWS validates a different enum); gemini: dropped                                                                                                                                                                                                                                          |
@@ -13733,7 +13761,7 @@ A dropped parameter is reported in three places:
 | `store`                  | dropped   | dropped | dropped         |                                                                                                                                                                                                                                                                                                                                                                      |
 | `stream_options`         | mapped    | mapped  | mapped          |                                                                                                                                                                                                                                                                                                                                                                      |
 | `temperature`            | mapped    | mapped  | mapped          |                                                                                                                                                                                                                                                                                                                                                                      |
-| `tool_choice`            | mapped    | mapped  | mapped          | anthropic: none/auto/required/named mapped; named must exist in tools; allowed_tools refused; bedrock: none maps by removing tools (Converse has no none mode); named must exist in tools; allowed_tools refused; gemini: none/auto/required/named mapped; named must exist in tools; allowed_tools refused                                                          |
+| `tool_choice`            | mapped    | mapped  | mapped          | anthropic: none/auto/required/named mapped; named must exist in tools; required and named refused on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5; allowed_tools refused; bedrock: none maps by removing tools (Converse has no none mode), or as the model's own none for Claude and OpenAI models when the conversation holds tool calls; named must exist in tools; required and named refused on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5; allowed_tools refused; gemini: none/auto/required/named mapped; named must exist in tools; required and named refused on Claude models that take no forced tool, such as Opus 5.5 and Sonnet 5.5; allowed_tools refused                                                          |
 | `tools`                  | mapped    | mapped  | mapped          |                                                                                                                                                                                                                                                                                                                                                                      |
 | `top_logprobs`           | refused   | refused | mapped          |                                                                                                                                                                                                                                                                                                                                                                      |
 | `top_p`                  | mapped    | mapped  | mapped          | anthropic: dropped with a signal when temperature is also set (Anthropic models reject the pair); bedrock: dropped with a signal when temperature is also set on Anthropic models (they reject the pair); other families take both                                                                                                                                   |
@@ -13791,7 +13819,7 @@ Dropped fields are reported on the `X-LangWatch-Params-Dropped` header and on th
 
 ## reasoning_effort budgets
 
-Claude models take a thinking budget in tokens. On the anthropic lane and on the bedrock lane, the gateway derives that budget from your output cap:
+Claude models before Opus and Sonnet 4.6, and Haiku 4.5, take a thinking budget in tokens. On the anthropic lane and on the bedrock lane, the gateway derives that budget from your output cap:
 
 ```text
 budget = 1024 + ratio x (max_tokens - 1024)
@@ -13808,7 +13836,17 @@ budget = 1024 + ratio x (max_tokens - 1024)
 
 `"reasoning_effort": "none"` sends no thinking budget at all.
 
-Claude Opus and Sonnet from 4.6 on take the effort itself, through the provider's adaptive thinking. `minimal` is sent as `low`, because Anthropic accepts `low`, `medium`, `high` and `max`.
+Claude 5 models think unless they are told not to, so there `"none"` turns thinking off:
+
+| Model | `"reasoning_effort": "none"` |
+|---|---|
+| Haiku 5.5, Opus 5, Sonnet 5 | does not think |
+| Sonnet 5.5 | does not think before it answers, but may think between tool calls |
+| Opus 5.5, Fable 5, Mythos 5 and later releases, Sonnet 5.6 | always thinks, so the request is refused with `unsupported_parameter`. `"low"` makes it think least. |
+
+Claude Opus and Sonnet from 4.6 on, and every Claude 5 model, take the effort itself, through the provider's [adaptive thinking](https://platform.claude.com/docs/en/build-with-claude/thinking/adaptive). `minimal` is sent as `low`, the lowest level Anthropic accepts. Claude 5 models take no budget: with `reasoning.max_tokens` and no effort they think at their default level.
+
+On Vertex AI, the effort does not reach Claude 5 models such as Opus 5.5 yet. They think at their default level, and the effort is named on `X-LangWatch-Params-Dropped`.
 
 Gemini 3 and later take the effort as a native thinking level. Earlier Gemini models get a budget from the same formula, against the model's own budget range.
 
@@ -13994,6 +14032,7 @@ An OpenAI SDK call to `/v1/chat/completions` with an Anthropic model also works:
 | --------------------------- | ------------------------------------------------------------------------------ |
 | `POST /v1/messages`         | Yes, forwarded as is                                                           |
 | `POST /v1/chat/completions` | Yes, translated to Messages                                                    |
+| `POST /v1/responses`        | Yes, translated to Messages                                                    |
 | `POST /v1/embeddings`       | No. Anthropic has no embeddings API; the gateway returns Anthropic's rejection |
 | `GET /v1/models`            | Yes, from the Anthropic catalog                                                |
 
@@ -14148,6 +14187,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | `POST /v1/chat/completions`                            | Yes                                                                                              |
 | `POST /v1/messages`                                    | Yes, translated                                                                                  |
+| `POST /v1/responses`                                   | Yes, translated                                                                                  |
 | `POST /v1/embeddings`                                  | Yes, for Bedrock embedding models                                                                |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. Bedrock answers `400` with "The provided model identifier is invalid." for every image model |
 | `GET /v1/models`                                       | Yes, the ids under Custom Models                                                                 |
@@ -14202,6 +14242,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `GET /v1/models` | Yes, from the Cerebras catalog |
 
 ---
@@ -14268,6 +14309,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /v1/chat/completions`                            | Yes                                                                                                                                                          |
 | `POST /v1/messages`                                    | Yes, translated                                                                                                                                              |
+| `POST /v1/responses`                                   | Yes, translated                                                                                                                                              |
 | `POST /v1/embeddings`                                  | Yes, when the endpoint serves it                                                                                                                             |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No, rejected with HTTP 400. Image traffic needs a direct OpenAI, Azure OpenAI, Gemini, Vertex AI or Bedrock credential. See [Images](/ai-gateway/api/images) |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                                                           |
@@ -14322,6 +14364,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No, rejected with HTTP 400. Image traffic needs a direct OpenAI, Azure OpenAI, Gemini, Vertex AI or Bedrock credential. See [Images](/ai-gateway/api/images) |
 | `GET /v1/models` | Yes, from the DeepSeek catalog |
 
@@ -14373,6 +14416,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `POST /v1/embeddings` | Yes, with a Doubleword embeddings model such as `doubleword/Qwen/Qwen3-Embedding-8B` |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No, rejected with HTTP 400. Image traffic needs a direct OpenAI, Azure OpenAI, Gemini, Vertex AI or Bedrock credential. See [Images](/ai-gateway/api/images) |
 | `GET /v1/models` | Yes, from the Doubleword catalog |
@@ -14600,6 +14644,7 @@ print(response.text)
 | ------------------------------------------------------ | -------------------------------------------------------- |
 | `POST /v1/chat/completions`                            | Yes                                                      |
 | `POST /v1/messages`                                    | Yes, translated                                          |
+| `POST /v1/responses`                                   | Yes, translated                                          |
 | `POST /v1/embeddings`                                  | Yes                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images) |
 | `/v1beta/*`                                            | Yes, forwarded to the Gemini API                         |
@@ -14651,6 +14696,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `GET /v1/models` | Yes, from the Groq catalog |
 
 ---
@@ -14854,21 +14900,21 @@ Model names are `provider/model`. The provider segment is the id in the first co
 | Provider                                                                   | Id             | Credential                                    | Endpoints served                                                                       |
 | -------------------------------------------------------------------------- | -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [OpenAI](/ai-gateway/providers/openai)                                     | `openai`       | API key, optional base URL                    | Chat, Responses, Messages, embeddings, images, speech, transcription, realtime, models |
-| [Anthropic](/ai-gateway/providers/anthropic)                               | `anthropic`    | API key, optional base URL                    | Messages, Chat, models                                                                 |
+| [Anthropic](/ai-gateway/providers/anthropic)                               | `anthropic`    | API key, optional base URL                    | Messages, Chat, Responses, models                                                      |
 | [Azure OpenAI](/ai-gateway/providers/azure-openai)                         | `azure`        | API key, endpoint, API version                | Chat, Responses, Messages, embeddings, models                                          |
-| [AWS Bedrock](/ai-gateway/providers/bedrock)                               | `bedrock`      | Access key id, secret access key, region      | Chat, Messages, embeddings, models                                                     |
-| [Google Vertex AI](/ai-gateway/providers/vertex)                           | `vertex`       | Service account JSON, project, location       | Chat, Messages, embeddings, images, Gemini native, models                              |
-| [Google Gemini](/ai-gateway/providers/gemini)                              | `gemini`       | API key, optional project and location        | Chat, Messages, embeddings, images, Gemini native, models                              |
-| [xAI](/ai-gateway/providers/xai)                                           | `xai`          | API key                                       | Chat, Messages, models                                                                 |
-| [Groq](/ai-gateway/providers/groq)                                         | `groq`         | API key                                       | Chat, Messages, models                                                                 |
-| [Cerebras](/ai-gateway/providers/cerebras)                                 | `cerebras`     | API key                                       | Chat, Messages, models                                                                 |
-| [Mistral](/ai-gateway/providers/mistral)                                   | `mistral`      | API key, optional base URL                    | Chat, Messages, models                                                                 |
-| [DeepSeek](/ai-gateway/providers/deepseek)                                 | `deepseek`     | API key                                       | Chat, Messages, models                                                                 |
-| [Doubleword](/ai-gateway/providers/doubleword)                             | `doubleword`   | API key                                       | Chat, Messages, embeddings, models                                                     |
+| [AWS Bedrock](/ai-gateway/providers/bedrock)                               | `bedrock`      | Access key id, secret access key, region      | Chat, Responses, Messages, embeddings, models                                          |
+| [Google Vertex AI](/ai-gateway/providers/vertex)                           | `vertex`       | Service account JSON, project, location       | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
+| [Google Gemini](/ai-gateway/providers/gemini)                              | `gemini`       | API key, optional project and location        | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
+| [xAI](/ai-gateway/providers/xai)                                           | `xai`          | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Groq](/ai-gateway/providers/groq)                                         | `groq`         | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Cerebras](/ai-gateway/providers/cerebras)                                 | `cerebras`     | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Mistral](/ai-gateway/providers/mistral)                                   | `mistral`      | API key, optional base URL                    | Chat, Responses, Messages, models                                                      |
+| [DeepSeek](/ai-gateway/providers/deepseek)                                 | `deepseek`     | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Doubleword](/ai-gateway/providers/doubleword)                             | `doubleword`   | API key                                       | Chat, Responses, Messages, embeddings, models                                          |
 | [Voyage AI](/ai-gateway/providers/voyage)                                  | `voyage`       | API key                                       | Embeddings only                                                                        |
 | [ElevenLabs](/ai-gateway/providers/elevenlabs)                             | `elevenlabs`   | API key, optional base URL and webhook secret | Speech, transcription, ElevenLabs native                                               |
 | [OpenAI account](/ai-gateway/providers/openai-account)                     | `openai_codex` | Sign in with a ChatGPT account                | Responses, Messages                                                                    |
-| [Custom OpenAI-compatible](/ai-gateway/providers/custom-openai-compatible) | `custom`       | Base URL, optional API key                    | Chat, Messages, embeddings                                                             |
+| [Custom OpenAI-compatible](/ai-gateway/providers/custom-openai-compatible) | `custom`       | Base URL, optional API key                    | Chat, Responses, Messages, embeddings                                                  |
 
 The provider ids `azure_openai`, `aws_bedrock`, `vertex_ai`, `google_vertex` and `google_gemini` are accepted as aliases of `azure`, `bedrock`, `vertex` and `gemini`.
 
@@ -14877,7 +14923,7 @@ The provider ids `azure_openai`, `aws_bedrock`, `vertex_ai`, `google_vertex` and
 | Family                | Route                                                           | Note                                                                                                                                                       |
 | --------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat                  | `POST /v1/chat/completions`                                     | OpenAI wire format. The gateway translates for providers with another native format.                                                                       |
-| Responses             | `POST /v1/responses`                                            | OpenAI Responses API. OpenAI, Azure OpenAI and the OpenAI account provider.                                                                                |
+| Responses             | `POST /v1/responses`                                            | OpenAI Responses API. Forwarded as is to OpenAI, OpenAI models on Azure and xAI. `openai_codex` has its own lane, which forwards `tools`. Translated for the others, Claude on Azure included; hosted tools are refused there. See [Responses](/ai-gateway/api/responses#which-providers-serve-it).                                                          |
 | Messages              | `POST /v1/messages`                                             | Anthropic wire format. Forwarded as is to Anthropic, translated for the others.                                                                            |
 | Embeddings            | `POST /v1/embeddings`                                           | OpenAI wire format.                                                                                                                                        |
 | Speech, transcription | `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`        | OpenAI and ElevenLabs.                                                                                                                                     |
@@ -14950,6 +14996,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `POST /v1/chat/completions`                            | Yes                                                                                      |
 | `POST /v1/messages`                                    | Yes, translated                                                                          |
+| `POST /v1/responses`                                   | Yes, translated                                                                          |
 | `POST /v1/embeddings`                                  | Yes                                                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images)                                 |
 | `/v1beta/*`                                            | Yes, the Google GenAI SDKs. See [Gemini](/ai-gateway/providers/gemini#google-genai-sdks) |
@@ -15047,6 +15094,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes |
 | `GET /v1/models` | Yes, from the xAI catalog |
 
 ---
@@ -21208,7 +21256,7 @@ The pattern is `governance_<resource_with_underscores>_<verb_with_underscores>`,
 
 Governance MCP tools register inside LangWatch's existing MCP server (served on the same host that serves the dashboard), there is **no separate `langwatch mcp serve` binary**. Clients connect over the Streamable HTTP transport at `/mcp`, and authenticate with one of:
 
-- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), the plain read tools work immediately. Sufficient to call `governance_*_list` and `governance_*_get`. Admin reads (`governance_*_admin_list`, which expose `ottlRules`) and every write tool require a user-bound session and reject a project-key-only caller.
+- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), for a shared project whose key still has full access. A personal project's key, and a key limited to ingestion, is refused with a `403`: use the OAuth flow. Sufficient to call `governance_*_list` and `governance_*_get`. Admin reads (`governance_*_admin_list`, which expose `ottlRules`) and every write tool require a user-bound session and reject a project-key-only caller.
 - **OAuth (PKCE) flow** at `/mcp/authorize` → `/oauth/token`, required for write tools and admin reads. The OAuth flow captures the user's id at authorize time, threads it through the session token cache, and surfaces it to governance tools as `ctx.callerUserId`. Without it, a write tool returns an `AUTH_REQUIRED:` error pointing the client at the OAuth flow.
 
 ```jsonc
@@ -21218,7 +21266,7 @@ Governance MCP tools register inside LangWatch's existing MCP server (served on 
   "mcpServers": {
     "langwatch-governance": {
       "url": "https://app.langwatch.ai/mcp",
-      // Read-only access: add Authorization: Bearer <projectApiKey>.
+      // Read-only access: add Authorization: Bearer <projectApiKey> (shared projects only).
       // Read+write access: complete the OAuth PKCE flow at /mcp/authorize.
     },
   },
@@ -21236,7 +21284,7 @@ The 9 governance tools register via `registerGovernanceMcpTools(server, ctx)` fr
   Local Claude Code runbook: `claude mcp add
   langwatch http://localhost:5560/mcp` (or the OAuth flow at
   `http://localhost:5560/mcp/authorize` for write tools). All 9 tools register over that proxy,
-  read tools return the catalog with a project apiKey Bearer, and write tools return
+  read tools return the catalog with a shared project's apiKey as Bearer, and write tools return
   `AUTH_REQUIRED:` until the OAuth flow completes.
 </Note>
 
@@ -26258,6 +26306,24 @@ openapi: "POST /api/v1/monitors/{id}/toggle"
 
 ---
 
+# FILE: ./api-reference/monitors/check-a-query.mdx
+
+---
+title: "Check a query"
+openapi: "POST /api/v1/monitors/describe-query"
+---
+
+---
+
+# FILE: ./api-reference/monitors/count-what-a-query-matches.mdx
+
+---
+title: "Count what a query matches"
+openapi: "POST /api/v1/monitors/estimate"
+---
+
+---
+
 # FILE: ./api-reference/monitors/create-monitors.mdx
 
 ---
@@ -26281,6 +26347,15 @@ openapi: "DELETE /api/v1/monitors/{id}"
 ---
 title: "Get a monitor by its ID"
 openapi: "GET /api/v1/monitors/{id}"
+---
+
+---
+
+# FILE: ./api-reference/monitors/get-the-default-query.mdx
+
+---
+title: "Get the default query"
+openapi: "GET /api/v1/monitors/defaults"
 ---
 
 ---
@@ -35569,7 +35644,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  **Not yet available:** object and list values in `params` need the TypeScript `langwatch` release after 3.1.0, which is not published yet. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data and the TypeScript examples do not run on a published version. The Python examples need `langwatch` 2.2.0 or later, which is published.
+  **SDK versions:** object and list values in `params` need TypeScript `langwatch` 3.2.0 or later, or Python `langwatch` 2.2.0 or later. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
@@ -42873,7 +42948,9 @@ The decision models on your own keys follow it, as in [Run Instant Evals on your
 
 - **What it reads.** Your prompt, plus the input, output and contexts you mapped, each as its own section. Your input, output and contexts share the room the judge has. A short one stays whole; a long one keeps its beginning and its end, so a long input never pushes out a short output.
 - **What it returns.** The Boolean, Score and Category judges keep their usual result. A Score judge on Instant Evals shows a minimum and a maximum: a whole-number range of at most ten values, such as 1 to 5 (but not 0 to 1), is asked as it is, and any other range is asked on 1 to 10 and mapped back onto yours. With no range set, the score is between 0 and 1.
-- **What it costs on LangWatch's model.** Each judged call is one Instant Evals row on the [billing events](/ai-gateway/billing-events) ledger, and the result's cost is its price. A call that judged no text records no row and no cost. An organization that is not billed per use can spend 1 USD on Instant Evals in total, shared with Instant Evals runs and judged queries; past it, the judge returns an error with `instant_eval_free_budget_exhausted` instead of a verdict.
+- **What it costs on LangWatch's model.** Each judged call is one Instant Evals row on the [billing events](/ai-gateway/billing-events) ledger, and the result's cost is its price. A call that judged no text records no row and no cost.
+
+    An organization not billed per use can spend 1 USD on Instant Evals in total, shared with runs and judged queries. Past it, the judge returns `instant_eval_free_budget_exhausted` instead of a verdict. An online evaluation stores that refusal as `instant_eval_limit_reached` for an organization on a paid plan, or when its plan cannot be read, so a paying organization is never told to upgrade.
 - **What it costs on your own decision model.** Your provider bills the call and LangWatch does not, so the result's cost is zero. The billing events ledger still records its tokens, with **Own model** (an Instant Evals call on your own decision model) in the **Virtual key** column. These calls do not count toward the 1 USD.
 
 ## Calibrate the judge
@@ -43872,6 +43949,176 @@ Guardrails add latency. For time-sensitive applications:
 
 ---
 
+# FILE: ./evaluations/online-evaluation/cli-and-mcp.mdx
+
+---
+title: "Set up online evaluations from the CLI or MCP"
+sidebarTitle: CLI and MCP
+description: Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
+---
+
+An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
+
+| Step | CLI | MCP tool |
+|------|-----|----------|
+| Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
+| Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
+| Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Add the alert | `langwatch trigger create` | `platform_create_trigger` |
+
+## Judge conversations, step by step
+
+<Steps>
+<Step title="Create the evaluator">
+The judge's prompt reads the names your query selects as `{{name}}`.
+
+```bash
+langwatch evaluator create "Request solved" \
+  --type langevals/llm_boolean \
+  --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for? Answer false when it did not.\n\n{{conversation}}"}'
+```
+</Step>
+
+<Step title="Check the query">
+```bash
+cat > conversations.sql <<'SQL'
+SELECT
+  TraceId,
+  ConversationId,
+  conversation(ConversationId) AS conversation
+FROM conversations
+WHERE Origin IN ('', 'application')
+  AND TraceCount > 3
+SQL
+
+langwatch monitor check-query --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId>
+```
+
+The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
+</Step>
+
+<Step title="Create it">
+```bash
+langwatch monitor create "Request solved" --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId> \
+  --sample 0.5 --daily-cap 5
+```
+</Step>
+
+<Step title="Add the alert">
+An automation on the results fires once for each conversation that failed. In `evaluations`, `EvaluatorId` holds the id of the monitor, not of the evaluator.
+
+```bash
+langwatch trigger create "Request not solved" \
+  --monitor-id <monitorId> \
+  --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+  --action SEND_EMAIL --action-params '{"members":["you@example.com"]}'
+```
+</Step>
+</Steps>
+
+A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
+
+Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Levels
+
+| Level | One judged item | The query |
+|-------|-----------------|-----------|
+| `trace` | A trace, as it arrives | Selects `TraceId` from `traces` |
+| `conversation` | A conversation, once it ended | Selects `TraceId` and `ConversationId` from `conversations` |
+| `batch` | Every item of a period, on a schedule | Selects `TraceId` from `traces`, bounded by the window parameters |
+
+`thread` is the older name of `conversation`. The CLI and the MCP tools take both.
+
+**Trace**
+
+```sql
+SELECT TraceId, CapturedInput AS input, CapturedOutput AS output
+FROM traces
+WHERE Attributes['langwatch.origin'] IN ('', 'application')
+```
+
+**Conversation**
+
+```sql
+SELECT
+  TraceId,
+  ConversationId,
+  conversation(ConversationId) AS conversation
+FROM conversations
+WHERE Origin IN ('', 'application')
+  AND TraceCount > 3
+```
+
+`TraceCount` is the number of turns: a turn is one trace. A conversation ends when a span has the attribute `langwatch.conversation.ended`, or after 30 minutes with no new trace. Change it with `--quiet-minutes`, `--ends-when` and `--no-ended-attribute`, or `endRule` over MCP.
+
+**Batch**
+
+```sql
+SELECT TraceId, CapturedInput AS input, CapturedOutput AS output
+FROM traces
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}
+  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}
+  AND Attributes['langwatch.origin'] IN ('', 'application')
+```
+
+A batch needs a schedule: `--schedule "0 9 * * 1" --timezone Europe/Amsterdam` runs every Monday at 09:00. `--window-days` sets how far back each batch looks; without it, a batch covers one period of the schedule.
+
+## What it judges without a query
+
+`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level, when the evaluator can read it. That query judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges. To be sure tests are left out, send your own query with the origin condition.
+
+A query you write is saved as written. Keep the origin condition from the examples to leave tests out.
+
+The default query is not used when:
+
+- the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
+- the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
+- the project cannot save a query on an online evaluation yet.
+
+A create through the [REST API](/api-reference/monitors/overview) never adds a query.
+
+## Choose the evaluator
+
+| You want to | Type | Settings |
+|-------------|------|----------|
+| Ask a yes or no question | `langevals/llm_boolean` | `model`, `prompt` |
+| Score from 0 to 1 | `langevals/llm_score` | `model`, `prompt` |
+| Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
+| Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
+
+`--fail-on` (`failOn` over MCP) sets the answers that count as a fail, for example `--fail-on rude,dismissive` on a category judge. `langwatch evaluator types` lists the rest.
+
+## Change an online evaluation
+
+An update changes only what you send:
+
+```bash
+langwatch monitor update <monitorId> --query-file conversations.sql
+langwatch monitor update <monitorId> --daily-cap none
+langwatch monitor update <monitorId> --enabled false
+```
+
+There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
+
+A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+
+## When a query is refused
+
+The error names the field, the reason and the place in the query. The common ones:
+
+- **A conversation query without `ConversationId`**: select it next to `TraceId`.
+- **A batch without a window**: add both `dashboard_context_period_*` conditions.
+- **A name the evaluator reads is missing**: select an expression `AS` that name.
+- **`LIMIT`**: remove it, and use the sampling rate instead.
+
+See the [LangWatchQL reference](/features/langwatchql/overview) for the tables and functions a query can use.
+
+---
+
 # FILE: ./evaluations/online-evaluation/overview.mdx
 
 ---
@@ -43924,6 +44171,8 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 2. Pick an evaluator category and an evaluator, name it and map its inputs to the trace.
 3. Pick **Trace Level** or **Thread Level**, add preconditions and a sampling rate if you need them, and click **Create Online Evaluation**.
 
+To create one from the terminal or from a coding agent, with a query that chooses what to judge, see [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp).
+
 The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
 ## Daily cap and budgets
@@ -43937,6 +44186,10 @@ The cap is checked before each evaluation. Evaluations already running when it i
 If the spend cannot be read, the last amount read decides. If it was never read, the evaluation runs.
 
 An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
+
+The cap counts each judge call at the cost the evaluation shows for it: your own price for the model from **Settings > Model Costs** when one matches and the call runs on your own provider credentials, otherwise LangWatch's price list. A custom price that would make a call cost less than 0 USD is ignored.
+
+A judge model with no price in either counts as 0 USD, so the cap cannot stop it. The editor says so under the cap; add a [custom model cost](/integration/python/tutorials/tracking-llm-costs#custom-model-costs) for the model to have it counted.
 
 Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget. Built-in checks that call no model, such as a format or exact match check, have no cost and are never stopped either.
 
@@ -44034,6 +44287,8 @@ description: Create an online evaluation that scores every incoming trace or thr
 A monitor is an evaluator attached to your production traffic. Traces that match its preconditions and sampling rate are scored asynchronously, so the score never delays the response to your user. A Trace Level monitor scores each trace as it arrives; a Thread Level monitor waits for the thread to go idle first.
 
 This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or jailbreak detection.
+
+To do it from the terminal or from a coding agent, see [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ## Prerequisites
 
@@ -45593,7 +45848,11 @@ Without a paid plan, your organization can spend 1 USD on Instant Evals in total
 
 An online evaluation that judges with LangWatch Instant is refused the same way on every trace. After 10 refused traces within an hour it pauses itself: the list shows **Paused: free evals used up**, and its page has an **Upgrade plan** button that opens Plan & billing. It stays off after you upgrade; open it and press **Turn back on**.
 
-A paid plan has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. A gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
+The judge of an online evaluation keeps a 1 USD limit on every plan that is not billed per use, paid tiered plans included. A free organization sees the words above. When an organization on a paid tiered plan reaches it, or its plan cannot be read at that moment, the list shows **Paused: Instant Evals limit reached** and the page says what helps: pick another model for the evaluator, or contact LangWatch. It never offers an upgrade.
+
+A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
+
+On every plan, a gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
 ## Where the spend shows up
 
@@ -46884,7 +47143,7 @@ For finding individual traces with their spans and evaluations, use the trace fi
 
 ## How do I run a query
 
-You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in. See [MCP](/integration/mcp).
+You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server uses OAuth sign-in. See [MCP](/integration/mcp).
 
 
   ### REST
@@ -49843,7 +50102,7 @@ langwatch <resource> delete <id>
 Available resources include:
 
 - **`evaluator`**, create and version evaluators (answer correctness, faithfulness, custom LLM judges)
-- **`monitor`**, online evaluations that score production traces automatically
+- **`monitor`**, online evaluations that judge production traces, conversations or scheduled batches (see [Online evaluations](#online-evaluations))
 - **`dataset`**, evaluation datasets (upload CSV, download, manage columns)
 - **`agent`**, agent definitions used by scenarios and monitors (see [Manage agents](#manage-agents))
 - **`dashboard`** and **`graph`**, custom analytics dashboards
@@ -49854,6 +50113,16 @@ Available resources include:
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Online evaluations
+
+```bash
+langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor update <id> --daily-cap 5
+```
+
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -53748,7 +54017,7 @@ claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 
 Then run `/mcp`, pick `langwatch` and choose **Authenticate**. A browser window opens: sign in to LangWatch and approve the project the assistant may read.
 
-In Cursor, Copilot, ChatGPT and other clients you add a remote MCP server with the same URL and sign in the same way. [LangWatch MCP setup](/integration/mcp#setup) has the steps for each client, the personal API key option for clients that can't sign in, and a local version that runs with `npx`.
+In Cursor, Copilot, ChatGPT and other clients you add a remote MCP server with the same URL and sign in the same way. [LangWatch MCP setup](/integration/mcp#setup) has the steps for each client, and a local version that runs with `npx` and an API key, for clients that can't sign in.
 
 Your app needs to send traces to LangWatch first. If it doesn't yet, ask the assistant to "instrument this project with LangWatch": the server gives it the integration docs for your framework.
 
@@ -53806,7 +54075,7 @@ When you have found a failure, keep it from coming back in the same chat:
 
 With the sign-in, the assistant reads only the project you approve, with your permissions, and only what your redaction settings kept. What it does read, inputs and outputs included, goes to the assistant's model provider as part of the chat. The limits in detail:
 
-- **Only the approved project.** The sign-in approves one project, and the assistant reads only that project's traces. A [personal API key](/platform/api-keys#create-a-personal-key) instead reaches every project its scope covers, which can be more than one.
+- **Only the approved project.** The sign-in approves one project, and the assistant reads only that project's traces. With the local version, a [personal API key](/platform/api-keys#create-a-personal-key) reaches every project its scope covers, which can be more than one.
 - **Your redaction applies.** The server returns traces as LangWatch stored them, so anything your [data privacy settings](/platform/data-privacy) redacted or dropped is not there to read.
 - **Your access applies.** The assistant acts as you, so it can't read or change anything your LangWatch role can't.
 
@@ -53857,7 +54126,7 @@ Instead of manually reading docs and writing boilerplate code, just ask your AI 
 
 ## Setup
 
-Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. Clients that cannot sign in can send a [personal API key](/platform/api-keys#create-a-personal-key) as an `Authorization: Bearer <key>` header instead.
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, [run the server locally](#run-it-locally-instead) with a [personal API key](/platform/api-keys#create-a-personal-key): the hosted server does not accept one.
 
 <Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
   <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
@@ -53886,12 +54155,6 @@ claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 
 In Claude Code, run `/mcp`, pick `langwatch` and choose **Authenticate**. Sign in to LangWatch in the browser window that opens and approve a project.
 
-To use an API key instead of signing in, add the header when you add the server:
-
-```bash
-claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key"
-```
-
 See the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp) for more details.
 
 
@@ -53902,7 +54165,7 @@ Add to `.vscode/mcp.json` in your project (or use **MCP: Add Server** from the C
 - `type`: `http`
 - `url`: `https://app.langwatch.ai/mcp`
 
-VS Code opens a browser window to sign in the first time it connects. To use an API key instead, add `headers.Authorization` set to `Bearer ` followed by your key.
+VS Code opens a browser window to sign in the first time it connects.
 
 
 ### Cursor
@@ -53911,7 +54174,7 @@ VS Code opens a browser window to sign in the first time it connects. To use an 
 2. Navigate to the **Tools and MCP** section in the sidebar
 3. Add the LangWatch MCP server. Under the `mcpServers` object, add an entry named `langwatch` with the field `url` set to `https://app.langwatch.ai/mcp`
 
-Cursor signs you in through your browser when it first connects. To use an API key instead, add `headers.Authorization` set to `Bearer ` followed by your key.
+Cursor signs you in through your browser when it first connects.
 
 
 ### ChatGPT
@@ -53921,15 +54184,13 @@ Cursor signs you in through your browser when it first connects. To use an API k
 3. Choose **OAuth** as the authentication
 4. Click **Connect**: you'll be redirected to sign in and approve access to a project
 
-ChatGPT supports OAuth only, not API keys.
-
 
 ### Other
 
 For any MCP client that supports remote servers:
 
 1. Add a new remote MCP server with the URL `https://app.langwatch.ai/mcp`
-2. Select **OAuth** authentication, or send a personal API key as an `Authorization: Bearer <key>` header
+2. Select **OAuth** authentication
 3. Connect, then sign in and approve a project in the browser window that opens
 
 The server speaks the Streamable HTTP transport and supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically.
@@ -53967,7 +54228,7 @@ Once connected, open your AI assistant's chat and ask it to help with LangWatch 
 
 The MCP server runs in two modes:
 
-- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send a personal API key as a Bearer token.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project.
 - **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
@@ -54277,9 +54538,10 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
 | `platform_list_monitors` | List the online evaluations |
-| `platform_get_monitor` | Get an online evaluation with its evaluator, preconditions and sampling |
-| `platform_create_monitor` | Create an online evaluation |
-| `platform_update_monitor` | Update, enable or disable an online evaluation |
+| `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
+| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
+| `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
 | `platform_experiment_list` | List the experiments in the project |
 | `platform_run_experiment` | Start an experiment run, optionally with a `concurrency` from 1 to 24: the cells that run at once, for that run only |
@@ -54289,7 +54551,7 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
-Insight tools need a personal API key: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+With an API key, the insight tools need a personal one: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
 
 `platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
@@ -56598,7 +56860,9 @@ Keyword arguments on a hook join the agent's run parameters. If the agent and a 
 
 Each hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
+From `langwatch` 2.4.0, the SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A hook written before `changes` existed that returns only a `state` key sends what that key holds as the state.
+
+Up to 2.3.0 the SDK sends any dict a hook returns as the state, so `changes` never reaches the run: on those versions, return the state dict itself, such as `{"customer_id": "cus_123"}`.
 
 If a change is not a string, the hook fails, and its state is still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so.
 
@@ -63969,6 +64233,8 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
 
 Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
 
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
+
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
 ## Which tokens are captured
@@ -65852,7 +66118,9 @@ agent.scenario.teardown(async (run, state, params) => {
 
 Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
+From `langwatch` 3.4.0, the SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A hook written before `changes` existed that returns only a `state` key sends what that key holds as the state.
+
+Up to 3.3.0 the SDK sends any object a hook returns as the state, so `changes` never reaches the run: on those versions, return the state object itself, such as `{ customerId: "cus_123" }`.
 
 If a change is not a string, the hook fails, and its state is still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so.
 
@@ -71647,6 +71915,8 @@ LangWatch ships a registry of **350+ models** with input, output, cache read, an
 
 Each entry has a regex match rule, so the same price matches the different spellings instrumentation libraries use for the same model (`gpt-6-luna`, `openai/gpt-6-luna`, `openai.responses/gpt-6-luna`). Bedrock-style identifiers like `eu.anthropic.claude-sonnet-4-5-20250929-v1:0` are normalized and matched too.
 
+So are foundation model and inference profile ARNs, such as `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0`. An application inference profile ARN does not say which model it runs, so the registry cannot price it: it shows no price unless the span reports its own cost or you add a custom entry for it.
+
 If a model isn't in the registry, LangWatch does **not** invent a price: the cost shows as $0 until you add a custom entry (see [Custom model costs](#custom-model-costs)).
 
 ## Which tokens are captured
@@ -72572,7 +72842,7 @@ Langy sets these up with the `langwatch` CLI, so the alert or automation lives i
   ```
 
   The threshold is in milliseconds, and `timePeriod` is the window in minutes. The Slack connection is one listed under **Settings → Integrations → Slack**; a webhook connection needs no `--slack-channel`.
-- A **per-trace automation**, such as flagging every trace where an evaluation fails, is `langwatch trigger create --filters`, keyed by the id of the monitor that runs the evaluation. If no monitor runs it yet, Langy adds one with `langwatch monitor create`.
+- A **per-trace automation**, such as flagging every trace where an evaluation fails, is `langwatch trigger create --filters`, keyed by the id of the monitor that runs the evaluation. If no monitor runs it yet, Langy checks a query with `langwatch monitor check-query` and adds one with `langwatch monitor create`.
 
 The [Triggers API](/api-reference/triggers/overview) has every option.
 
@@ -72646,12 +72916,16 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 |---|---|
 | Read a file, list a directory, search for text or files | No |
 | Edit a file, write a new file | No |
-| Run a read-only command (`ls`, `cat`, `git status`, `git diff`, `git log`, `node -v`, and similar) | No |
-| Run git in the folder (`git add`, `git commit`, `git checkout`, `git branch`, `git fetch`, `git pull`, `git push`, `git merge`, `git rebase`, `git stash`, and similar) | No |
+| Run a read-only command (`ls`, `cat`, `wc -l *.ts`, `git status`, `git diff`, `git log`, `node -v`, and similar) with its usual options | No |
+| Run git in the folder (`git add`, `git commit`, `git checkout`, `git branch`, `git fetch`, `git pull`, `git push`, `git merge`, `git rebase`, `git stash`, and similar) with its usual options | No |
+| Run a command with an option that is not on its list, a shortened long option, a variable, a here-string or other shell syntax outside the plain forms | Yes |
+| Change a git setting (`git config <key> <value>`), or write to a path under `.git` | Yes |
 | Run a git command that throws work away or rewrites history the remote already has (`git push --force`, `git push --delete`, `git reset --hard`, `git clean -fd`, `git checkout -- <path>`, `git restore <path>`, `git branch -D`, `git stash drop`, `git filter-branch`, `git rm -f`, `git config --global`) | Yes |
 | Run any other command (`pnpm test`, `pnpm install`, `rm`) | Yes |
 | Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar) | Yes, even to read |
 | Reach a path outside the folder, or use `sudo` | Refused in every mode |
+
+A command that runs without a question runs git with the repository's hooks turned off. When the repository has a hook that command would have run, the terminal and Langy both get one sentence naming it, so you can run the command yourself or allow it on the card, which runs git the way your own git does.
 
 Edits and git run without a question because Langy works on its own branch: it commits in your git identity on a `langy/*` branch, your working state and your default branch stay untouched, and the pull request is where you review the change. Which git form asks is decided by reading the command itself, not by what Langy says about it.
 
@@ -73884,7 +74158,9 @@ An [ingestion template](/ai-governance/ingestion-templates) mints an ingestion k
 | **When the owner leaves** | Removing the owner from the organization revokes their bindings, so the key can no longer do anything. A deactivated owner's key is rejected | Keeps working                                         |
 
 <Info>
-  The **Project API Key** shown on the project setup page, and in the **Legacy** row of **Settings > API Keys**, still works and is not going away. It carries its project, so it does not need `LANGWATCH_PROJECT_ID`. Rotate it from that row. Create keys from **Settings > API Keys** when you need scoped permissions.
+  The **Project API Key** shown on the project setup page, and in the **Legacy** row of **Settings > API Keys**, still works and is not going away. It carries its project, so it does not need `LANGWATCH_PROJECT_ID`. You can revoke it from that row. Create keys from **Settings > API Keys** when you need scoped permissions.
+
+  On a **personal project**, that key can only send traces, logs, metrics and tracked events. Anything else, such as scenarios, experiments and prompts, is refused with a `403`; the check of the key itself, `POST /api/auth/validate`, still answers. If the project is yours, [create a personal key](#create-a-personal-key) with that project in its scope, and use that. A service key is refused there too.
 </Info>
 
 ## Create a personal key
@@ -74024,13 +74300,7 @@ A **Restricted** key holds read or write access per category. Read grants the `v
 
 The [LangWatch MCP Server](/integration/mcp) is hosted at `https://app.langwatch.ai/mcp`. Most AI clients connect to it with OAuth: you sign in and approve a project, and no key is involved. See the [MCP setup guide](/integration/mcp).
 
-A client that cannot sign in can send a personal key as a header instead. The key gives the MCP server access to traces, analytics, prompts and the other features your key allows:
-
-```bash
-claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer sk-lw-..."
-```
-
-To run the MCP server on your machine instead, give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`:
+The hosted server does not accept a personal or service key. For a client that cannot sign in, run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
 
 
 ### Claude Code
@@ -82440,9 +82710,9 @@ For development, demos and small teams.
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
-- Redis: 50m/250m CPU, 64Mi/256Mi memory, 1Gi storage
+- Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~6.9 Gi RAM requests
+- Total: ~2.8 CPU, ~7.1 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -82450,12 +82720,21 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~6.8 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
 The smallest configuration the platform still boots in. Trims the app, NLP, PostgreSQL and Redis further, drops ClickHouse to 1Gi and turns off Prometheus.
 
+- LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
+- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
+- AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
+- Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
+- ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
+- PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
+- Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
 LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
@@ -82498,7 +82777,7 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.6 Gi RAM requests
+- Total: ~23.1 CPU, ~85.5 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -82540,8 +82819,8 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 
 | Profile | Accepts (spans per second) | Processes (spans per second) | Spans per day | Spans per month | ClickHouse disk per day | Redis memory limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 128Mi |
-| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 512Mi |
+| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 512Mi |
+| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 1Gi |
 | `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~60 GB | 3Gi |
 | `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~70 GB | 3Gi |
 
@@ -82550,7 +82829,7 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
 - Disk is an estimate at about 1 KB per span. `size-prod.yaml` gives ClickHouse 100Gi, which fills in under two days at full rate: give it more storage.
-- `size-dev.yaml` ships Redis at 256Mi. Raise `redis.master.resources.limits.memory` to 512Mi to reach its rate.
+- `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
 ### Changing `size-prod.yaml`
@@ -84333,7 +84612,7 @@ See [Editions and licensing](/self-hosting/licensing#two-forms-of-license) for w
 
 ## Low-Resources Deployment
 
-The default install requests ~5 CPU and ~17 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.8 CPU and ~6.9 Gi RAM**:
+The default install requests ~5 CPU and ~17 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.8 CPU and ~7.1 Gi RAM**:
 
 ```bash
 helm pull langwatch/langwatch --untar
@@ -84670,9 +84949,9 @@ The chart ships with composable overlay files in `examples/overlays/`. Combine t
 | ----------------------- | ----------------------------- | --------------------------- |
 | _(default, no overlay)_ | Quick start, small production | ~5 CPU, ~17 Gi              |
 | `size-minimal.yaml`     | CI smoke tests, tiny demos    | ~2.6 CPU, ~5.2 Gi           |
-| `size-dev.yaml`         | Local dev, small teams        | ~2.8 CPU, ~6.9 Gi           |
-| `size-prod.yaml`        | Production, single-node CH    | ~8.9 CPU, ~23 Gi            |
-| `size-ha.yaml`          | HA production, replicated CH  | ~23 CPU, ~85 Gi             |
+| `size-dev.yaml`         | Local dev, small teams        | ~2.8 CPU, ~7.1 Gi           |
+| `size-prod.yaml`        | Production, single-node CH    | ~9.1 CPU, ~23.8 Gi          |
+| `size-ha.yaml`          | HA production, replicated CH  | ~23.1 CPU, ~85.5 Gi         |
 
 `size-prod.yaml` and `size-ha.yaml` run more than one replica, so they need `app.dataplane` (S3 or Azure Blob) for stored objects. `cold-storage-s3.yaml` covers ClickHouse only.
 
@@ -85604,6 +85883,7 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 |---|---|---|---|
 | `LANGY_INTERNAL_SECRET` | Shared bearer secret for calls in both directions between the app and the agent. Frames the worker streams back are signed separately, with a per-conversation key. Lives in the app Secret and is injected into the app, the workers, and the agent pod. The chart generates it when `autogen.enabled` is on; with your own Secret, add the key yourself. | Yes | chart-generated |
 | `LANGY_AGENT_URL` | App-side URL of the agent pod (`http://<release>-langyagent:80`). Turns on the Langy backend when set. Wired automatically when `langyagent.chartManaged=true`. | When agent on | unset (chart-set) |
+| `PLATFORM_HEALTH_PROBE_MODEL` | The model the [health checks](/self-hosting/langy/health-check#choose-the-model-the-check-runs-on) run on, as `provider/model`. An install without OpenAI must set it to a model it has. A value that is not `provider/model` stops the app from starting; a blank value means the default. Set it on the app (Helm: `app.extraEnvs`). | Without OpenAI | `openai/gpt-6-luna` |
 | `ENVIRONMENT` | Deployment environment. The agent refuses `LANGY_UNSAFE_DEV_DISABLE_ISOLATION` unless this is `local`, `dev`, `development` or `test`, so keep it production-like. | No | `production` (chart) |
 
 <Warning>
@@ -85918,6 +86198,27 @@ The API key must be one issued to a user (Settings → API keys), that user must
 `X-Project-Id` names the project the turn runs in. A key scoped to exactly one project may omit it; any other key without it is refused with `401`.
 
 The [Langy API surface flag](/self-hosting/langy/setup#staged-rollout) must be on for that project. While it is off, the endpoint answers `404` like any unmounted path.
+
+## Choose the model the check runs on
+
+The check sends its turn on one model, set by `PLATFORM_HEALTH_PROBE_MODEL` as `provider/model`. The scenario check at `/api/health/scenarios` runs its simulator and judge on the same model.
+
+| Setting | Value |
+| --- | --- |
+| Default | `openai/gpt-6-luna`, also when the setting is blank |
+| Form | `provider/model`, such as `anthropic/claude-haiku-4-5`. A value without the provider, such as `gpt-6-luna`, stops the app from starting. |
+| Needs | That provider enabled in the monitor's project, and the model allowed for the monitor's key. |
+
+An install without OpenAI must set it to a model it has, or both checks fail: leaving it blank does not stop the start, it falls back to the default. With the Helm chart, set it in `app.extraEnvs`:
+
+```yaml
+app:
+  extraEnvs:
+    - name: PLATFORM_HEALTH_PROBE_MODEL
+      value: anthropic/claude-haiku-4-5
+```
+
+With Docker Compose, add it to your `.env` file.
 
 ## What it answers
 
@@ -87431,7 +87732,7 @@ helm install langwatch ./langwatch \
   --wait --timeout 10m
 ```
 
-That fits a small cluster at roughly 2.8 CPU and 6.9 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
+That fits a small cluster at roughly 2.8 CPU and 7.1 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
 
 Reach the UI with `kubectl -n langwatch port-forward svc/langwatch-app 5560:5560`.
 
@@ -90596,7 +90897,7 @@ Read the relevant documentation before changing configuration or code:
 
 ```bash
 langwatch docs evaluations/online-evaluation/overview
-langwatch docs evaluations/online-evaluation/setup-monitors
+langwatch docs evaluations/online-evaluation/cli-and-mcp
 langwatch docs evaluations/guardrails/overview
 langwatch docs evaluations/evaluators/list
 ```
@@ -90610,7 +90911,7 @@ langwatch monitor list --format json
 langwatch evaluator list --format json
 ```
 
-Read recent traces only when they are needed to determine mappings, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
+Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
 ## Create an Online Evaluation
 
@@ -90620,18 +90921,47 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
-Then create the monitor with a descriptive name, a valid evaluator type or saved evaluator, and the correct level:
+An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
-- Use `trace` for per-interaction quality.
-- Use `thread` for multi-message outcomes and configure an appropriate idle timeout in the platform when needed.
-- Start with a conservative sample rate for expensive evaluators on high-volume traffic.
-- Use `ON_MESSAGE` for asynchronous online evaluation.
+1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
 
-Take the evaluator type from the catalog, never from memory:
+2. **Evaluator.** Reuse a saved one, or create it. The judge's prompt reads the names the query selects as `{{name}}`: `{{input}}` and `{{output}}` at trace level, `{{conversation}}` at conversation level. Take the type from the catalog, never from memory:
 
-```bash
-langwatch evaluator types --format json
-```
+   ```bash
+   langwatch evaluator types --format json
+   langwatch evaluator create "Request solved" --type langevals/llm_boolean \
+     --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
+   ```
+
+3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
+
+   ```sql online-evaluation
+   SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
+   FROM conversations
+   WHERE Origin IN ('', 'application') AND TraceCount > 3
+   ```
+
+   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+
+   ```bash
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+   Tell the user what `scope` in the answer says it judges.
+
+5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+
+   ```bash
+   langwatch trigger create "Request not solved" --monitor-id <monitorId> \
+     --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+     --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
+   ```
 
 If a create still fails with a `validation_error` whose reason names the field and an `expected` list, correct that exact field from the list and retry once. That failure is yours to fix. Do not ask the user to pick a type slug.
 
@@ -90644,7 +90974,7 @@ langwatch monitor list --format json
 langwatch monitor get <idOrSlugOrName> --format json
 ```
 
-The task is complete only when the created monitor appears with the intended evaluator, execution mode, level, sample rate, and enabled state.
+The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
 ## Add a Guardrail
 
@@ -90691,6 +91021,7 @@ For a guardrail:
 - Do not create a batch experiment from this skill.
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
+- Do not save a query you have not checked with `langwatch monitor check-query`.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 ````
@@ -92567,9 +92898,9 @@ Edit the generated `.prompt.yaml` file to match the original prompt content.
 **Model:** keep the generated `model` on a current model. Store the alias
 `openai/latest` rather than a version number: LangWatch resolves it to the
 current flagship at run time, so the prompt does not go a generation stale
-every release. Do not default a new prompt to a legacy model like
-`gpt-4o-mini`; pick one only when the user is trading quality for cost or
-latency on purpose.
+every release. Do not default a new prompt to a legacy model: providers shut
+them down. Pick one only when the user is trading quality for cost or latency
+on purpose.
 
 **Temperature:** the gpt-5 and gpt-6 families reject a custom `temperature`, so
 do not add `modelParameters.temperature` for those models. `create` omits it on purpose.
@@ -92657,7 +92988,7 @@ Run `langwatch prompt list` to confirm everything synced, or open the Prompts se
 - Do NOT add a hardcoded fallback string in a try/catch; that silently defeats versioning
 - Do NOT manually edit `prompts.json`. Use the CLI
 - Do NOT skip `langwatch prompt sync` after creating prompts
-- Prefer the flagship alias `openai/latest` (or `openai/latest-mini` for the fast tier). Pin a version only when a prompt is tuned to one, and pick an older model like `gpt-4o-mini` only when intentionally optimizing for cost or latency
+- Prefer the flagship alias `openai/latest` (or `openai/latest-mini` for the fast tier). Pin a version only when a prompt is tuned to one, and pick an older model only when intentionally optimizing for cost or latency
 - Do NOT set `modelParameters.temperature` on a gpt-5 or gpt-6 family model; both families reject it
 - Do NOT ask for JSON in the prompt text when output must be structured. Use a `response_format` block
 ````
@@ -94018,9 +94349,9 @@ Edit the generated `.prompt.yaml` file to match the original prompt content.
 **Model:** keep the generated `model` on a current model. Store the alias
 `openai/latest` rather than a version number: LangWatch resolves it to the
 current flagship at run time, so the prompt does not go a generation stale
-every release. Do not default a new prompt to a legacy model like
-`gpt-4o-mini`; pick one only when the user is trading quality for cost or
-latency on purpose.
+every release. Do not default a new prompt to a legacy model: providers shut
+them down. Pick one only when the user is trading quality for cost or latency
+on purpose.
 
 **Temperature:** the gpt-5 and gpt-6 families reject a custom `temperature`, so
 do not add `modelParameters.temperature` for those models. `create` omits it on purpose.
@@ -94108,7 +94439,7 @@ Run `langwatch prompt list` to confirm everything synced, or open the Prompts se
 - Do NOT add a hardcoded fallback string in a try/catch; that silently defeats versioning
 - Do NOT manually edit `prompts.json`. Use the CLI
 - Do NOT skip `langwatch prompt sync` after creating prompts
-- Prefer the flagship alias `openai/latest` (or `openai/latest-mini` for the fast tier). Pin a version only when a prompt is tuned to one, and pick an older model like `gpt-4o-mini` only when intentionally optimizing for cost or latency
+- Prefer the flagship alias `openai/latest` (or `openai/latest-mini` for the fast tier). Pin a version only when a prompt is tuned to one, and pick an older model only when intentionally optimizing for cost or latency
 - Do NOT set `modelParameters.temperature` on a gpt-5 or gpt-6 family model; both families reject it
 - Do NOT ask for JSON in the prompt text when output must be structured. Use a `response_format` block
 
@@ -94384,7 +94715,7 @@ Read the relevant documentation before changing configuration or code:
 
 ```bash
 langwatch docs evaluations/online-evaluation/overview
-langwatch docs evaluations/online-evaluation/setup-monitors
+langwatch docs evaluations/online-evaluation/cli-and-mcp
 langwatch docs evaluations/guardrails/overview
 langwatch docs evaluations/evaluators/list
 ```
@@ -94398,7 +94729,7 @@ langwatch monitor list --format json
 langwatch evaluator list --format json
 ```
 
-Read recent traces only when they are needed to determine mappings, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
+Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
 ## Create an Online Evaluation
 
@@ -94408,18 +94739,47 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
-Then create the monitor with a descriptive name, a valid evaluator type or saved evaluator, and the correct level:
+An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
-- Use `trace` for per-interaction quality.
-- Use `thread` for multi-message outcomes and configure an appropriate idle timeout in the platform when needed.
-- Start with a conservative sample rate for expensive evaluators on high-volume traffic.
-- Use `ON_MESSAGE` for asynchronous online evaluation.
+1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
 
-Take the evaluator type from the catalog, never from memory:
+2. **Evaluator.** Reuse a saved one, or create it. The judge's prompt reads the names the query selects as `{{name}}`: `{{input}}` and `{{output}}` at trace level, `{{conversation}}` at conversation level. Take the type from the catalog, never from memory:
 
-```bash
-langwatch evaluator types --format json
-```
+   ```bash
+   langwatch evaluator types --format json
+   langwatch evaluator create "Request solved" --type langevals/llm_boolean \
+     --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
+   ```
+
+3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
+
+   ```sql online-evaluation
+   SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
+   FROM conversations
+   WHERE Origin IN ('', 'application') AND TraceCount > 3
+   ```
+
+   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+
+   ```bash
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+   Tell the user what `scope` in the answer says it judges.
+
+5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+
+   ```bash
+   langwatch trigger create "Request not solved" --monitor-id <monitorId> \
+     --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+     --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
+   ```
 
 If a create still fails with a `validation_error` whose reason names the field and an `expected` list, correct that exact field from the list and retry once. That failure is yours to fix. Do not ask the user to pick a type slug.
 
@@ -94432,7 +94792,7 @@ langwatch monitor list --format json
 langwatch monitor get <idOrSlugOrName> --format json
 ```
 
-The task is complete only when the created monitor appears with the intended evaluator, execution mode, level, sample rate, and enabled state.
+The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
 ## Add a Guardrail
 
@@ -94479,6 +94839,7 @@ For a guardrail:
 - Do not create a batch experiment from this skill.
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
+- Do not save a query you have not checked with `langwatch monitor check-query`.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 
@@ -95731,6 +96092,7 @@ When a hypothesis needs more production data, or a fixed issue must stay fixed, 
 
 ```bash
 langwatch evaluator list --format json        # What exists already
+langwatch monitor check-query ...             # Check which traffic a query matches
 langwatch monitor create ...                  # Watch the signal on live traffic
 ```
 
@@ -97393,7 +97755,7 @@ Every attack goal and judge criterion is built from these fields, so do not edit
 
 ## Step 5: Run
 
-Set `LANGWATCH_API_KEY` (results go to that project) and the model key for the attacker and judge (`OPENAI_API_KEY` by default). `OWASP_MODEL` picks the attacker and judge model (default `gpt-6-luna`). Both languages take a LiteLLM id such as `openai/gpt-5-mini`; TypeScript drops the provider prefix. Use an OpenAI-compatible chat model for the attacker and the judge: Gemini fails in the current scenario SDK (the attacker's first call has no user turn). The agent under test can use any model. For another provider in Python, set `OWASP_MODEL` to that provider's LiteLLM id. In TypeScript, also swap the `openai` import and factory in `owasp-pack.redteam.ts` for that provider's AI SDK package. For an OpenAI-compatible endpoint in TypeScript, import `createOpenAI` beside `openai` from `@ai-sdk/openai`, define `baseURL` as the endpoint URL and `apiKey` as that endpoint's key (read both from environment variables), add `const provider = createOpenAI({ baseURL, apiKey })`, and replace each of the three `openai(MODEL)` calls (attacker, metaprompt and judge) in `owasp-pack.redteam.ts` with `provider.chat(MODEL)`. `OWASP_TURNS` sets attacker turns per attack: unset or empty gives 10, which keeps a run cheap; use 30 before a release. Any other value that is not a whole number of at least 1 stops the run with an error naming `OWASP_TURNS`.
+Set `LANGWATCH_API_KEY` (results go to that project) and the model key for the attacker and judge (`OPENAI_API_KEY` by default). `OWASP_MODEL` picks the attacker and judge model (default `gpt-6-luna`). Both languages take a LiteLLM id such as `openai/gpt-6-luna`; TypeScript drops the provider prefix. Use an OpenAI-compatible chat model for the attacker and the judge: Gemini fails in the current scenario SDK (the attacker's first call has no user turn). The agent under test can use any model. For another provider in Python, set `OWASP_MODEL` to that provider's LiteLLM id. In TypeScript, also swap the `openai` import and factory in `owasp-pack.redteam.ts` for that provider's AI SDK package. For an OpenAI-compatible endpoint in TypeScript, import `createOpenAI` beside `openai` from `@ai-sdk/openai`, define `baseURL` as the endpoint URL and `apiKey` as that endpoint's key (read both from environment variables), add `const provider = createOpenAI({ baseURL, apiKey })`, and replace each of the three `openai(MODEL)` calls (attacker, metaprompt and judge) in `owasp-pack.redteam.ts` with `provider.chat(MODEL)`. `OWASP_TURNS` sets attacker turns per attack: unset or empty gives 10, which keeps a run cheap; use 30 before a release. Any other value that is not a whole number of at least 1 stops the run with an error naming `OWASP_TURNS`.
 
 ```bash
 # Python, from the folder with the pack

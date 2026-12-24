@@ -118,6 +118,8 @@ export type StoredLatestResult = {
   score: number | null;
   label: string | null;
   text: string | null;
+  /** The code a skip was stored with, when it has one. */
+  skipCode?: string;
 };
 
 export type OnlineEvaluationFailureReasonQuery = {
@@ -131,7 +133,13 @@ export type OnlineEvaluationFailureReasonQuery = {
   byConversation?: boolean;
 };
 
-export type FailureReason = { status: "error" | "skipped"; message: string; count: number };
+export type FailureReason = {
+  status: "error" | "skipped";
+  message: string;
+  count: number;
+  /** The code a skip was stored with, when it has one. */
+  skipCode?: string;
+};
 
 /**
  * The window of one topic clustering evaluation. Items are keyed by their conversation, or their

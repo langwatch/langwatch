@@ -44,6 +44,7 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
+import type { StaffAccessModelShutdownReadsService } from "./staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessOnlineEvaluationReadsService } from "./staff-access-online-evaluation-reads.service.ts";
 import { StaffAccessPiiUsageReadsService } from "./staff-access-pii-usage-reads.service.ts";
 
@@ -78,6 +79,7 @@ type PlatformReadsDeps = Readonly<{
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
   gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   billing: Pick<BillingApi, "getCreditPayer">;
+  modelShutdowns: Pick<StaffAccessModelShutdownReadsService, "shutdownUsage">;
   /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
   lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
@@ -108,6 +110,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "automation.trigger_sent_retention": () => onlineEvaluationReads.triggerSentRetention(),
       "automation.alert_fire_lag": (call) => onlineEvaluationReads.alertFireLag(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
+      "models.shutdown_usage": (call) => this.deps.modelShutdowns.shutdownUsage(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
       "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),

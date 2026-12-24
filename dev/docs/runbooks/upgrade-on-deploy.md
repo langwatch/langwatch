@@ -256,6 +256,25 @@ creates `coding_session_events__unjoined` and grants it (analytics ADR 012). Unt
 and the reader may read it, a statement that reads no `Attributes` is answered with the join, at its
 old cost and after one refused try.
 
+**traces__window twin.** The blocking step
+`analytics:reprovision-lwql-traces-window-twin` starts the upgrade so the reconciler creates the
+`traces__window` twin (analytics ADR 006, amendment 2026-12-23). With `LWQL_ACCESS_MODEL_MODE=sql` the
+reconciler also grants it. In `rendered` mode, the default, the grant comes from the rendered
+ClickHouse access config, which must roll out to every serving replica; retrying the reconciler does
+not add it. Until the twin exists and is granted, a batch online evaluation and its cost estimate
+count and list traces as written: the results are the same, at their old memory cost.
+
+To check it is in use, read it as the restricted LangWatchQL user on each serving ClickHouse target;
+finding the view in `system.tables` as another user does not show the grant:
+
+```sql
+SELECT count() FROM traces__window(
+  lwql_window_from = '2026-01-01 00:00:00', lwql_window_to = '2026-01-02 00:00:00')
+```
+
+A count of 0 is a pass, since no tenant key is set. `ACCESS_DENIED` means the grant is missing, and
+`UNKNOWN_FUNCTION` that the view is.
+
 **conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
 the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
 (analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an

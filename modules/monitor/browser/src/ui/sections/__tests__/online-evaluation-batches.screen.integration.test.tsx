@@ -37,6 +37,7 @@ type BatchesClient = {
     toggle: { useMutation: () => unknown };
   };
   experiments: { getAllByProjectId: Query };
+  plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
     listOnlineEvaluationBatches: Query;
@@ -59,6 +60,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
           "monitorApi.monitors",
         ),
+        plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
         experiments: createApiFixture<BatchesClient["experiments"]>(
           {
             getAllByProjectId: {
