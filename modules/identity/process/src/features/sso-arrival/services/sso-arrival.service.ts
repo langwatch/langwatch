@@ -1,5 +1,4 @@
 import type { AuthApi } from "@langwatch/auth-contract";
-import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import { type AuthzApi, AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
@@ -23,6 +22,7 @@ import type {
   SsoArrivalMemberships,
   SsoArrivalNotifications,
 } from "../rules/sso-arrival-contract.rules.ts";
+import { grantDefaultMembership } from "./sso-arrival-grant.service.ts";
 import { ARRIVAL_WAIT_MS, settlesInTime } from "./sso-arrival-wait.service.ts";
 import { recordJoinFactInTime } from "./sso-join-fact.service.ts";
 
@@ -243,7 +243,8 @@ export class SsoArrivalService {
     if (!read.pending) return;
 
     if (read.admission.state === "pending") {
-      await this.grantDefaultMembership({ ...scope, ...read.admission, role: await role() });
+      const grant = { ...scope, ...read.admission, role: await role() };
+      await grantDefaultMembership({ authz: this.deps.authz, grant });
       read = await this.deps.authz.readPendingAdmission(scope);
       if (!read.pending) return;
       if (read.admission.state === "pending") throw new AuthzGrantNotConfirmedError();
@@ -436,43 +437,6 @@ export class SsoArrivalService {
     if (!proved) return "domain_not_proved";
     if (lapsed) return "domain_proof_lapsed";
     return undefined;
-  }
-
-  /** An admission retry re-emits the same fact, including its idempotency key. */
-  private grantDefaultMembership({
-    organizationId,
-    userId,
-    grantId,
-    occurredAtMs,
-    role,
-  }: {
-    organizationId: string;
-    userId: string;
-    grantId: string;
-    occurredAtMs: number;
-    role: "MEMBER" | "VIEWER";
-  }): Promise<unknown> {
-    return this.deps.authz.attachBindings({
-      organizationId,
-      bindings: [
-        {
-          bindingId: grantId,
-          principal: { userId },
-          role,
-          customRoleId: null,
-          scopeType: "ORGANIZATION",
-          scopeId: organizationId,
-        },
-      ],
-      // The signup is the product acting on a domain rule, not an
-      // administrator granting access.
-      caller: { type: "system" },
-      actor: { type: "system", id: SYSTEM_ACTORS.ssoAutoJoin },
-      onDuplicate: "skip",
-      commandId: `sso-admission:${grantId}`,
-      occurredAtMs,
-      requireProjection: true,
-    });
   }
 
   /** The success-side announcements once the membership landed, and the join's fact. */
