@@ -39,12 +39,25 @@ func readSilent(root string) ([]string, error) {
 
 // vitestReport is the part of vitest's JSON report the proof reads.
 type vitestReport struct {
-	TestResults []struct {
-		Name             string `json:"name"`
-		AssertionResults []struct {
-			Status string `json:"status"`
-		} `json:"assertionResults"`
-	} `json:"testResults"`
+	TestResults []vitestFile `json:"testResults"`
+}
+
+// vitestFile is one test file of the report.
+type vitestFile struct {
+	Name             string `json:"name"`
+	AssertionResults []struct {
+		Status string `json:"status"`
+	} `json:"assertionResults"`
+}
+
+// passed is whether at least one test of the file passed.
+func (f *vitestFile) passed() bool {
+	for _, assertion := range f.AssertionResults {
+		if assertion.Status == "passed" {
+			return true
+		}
+	}
+	return false
 }
 
 // SilentFiles is the files of a vitest JSON report that passed no test, relative to root.
@@ -57,18 +70,15 @@ func SilentFiles(raw []byte, root string) ([]string, error) {
 		return nil, errors.New("the vitest report names no test file")
 	}
 	var silent []string
-	for _, result := range report.TestResults {
-		passed := false
-		for _, assertion := range result.AssertionResults {
-			passed = passed || assertion.Status == "passed"
+	for i := range report.TestResults {
+		if report.TestResults[i].passed() {
+			continue
 		}
-		if !passed {
-			file, err := filepath.Rel(root, result.Name)
-			if err != nil {
-				return nil, err
-			}
-			silent = append(silent, filepath.ToSlash(file))
+		file, err := filepath.Rel(root, report.TestResults[i].Name)
+		if err != nil {
+			return nil, err
 		}
+		silent = append(silent, filepath.ToSlash(file))
 	}
 	return silent, nil
 }
