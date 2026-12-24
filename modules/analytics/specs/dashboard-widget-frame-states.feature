@@ -284,6 +284,7 @@ Feature: A dashboard widget frame shows what its queries report
       When it shows no traffic, the setup view, or every query returned no rows
       Then the frame tells its card the widget is empty
       And a widget with rows, or still loading, is not empty
+      And a frame that leaves its card, such as for the outside Data from view, is not empty
 
   Rule: Partial data keeps a clean face and goes in the (i)
 

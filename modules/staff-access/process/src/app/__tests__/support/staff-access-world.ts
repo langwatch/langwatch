@@ -61,6 +61,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
 import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
@@ -71,6 +72,7 @@ import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
+import { modelPeers } from "./staff-access-model-peers.ts";
 import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
@@ -558,6 +560,7 @@ export function staffAccessWorld({
       }),
       modelProviders: createApiFixture<ModelProviderApi>({
         ...providerPeers.modelProviders(state.providers),
+        countDefaultsByModel: modelPeers.defaults,
         findResolvedDefault: async ({ projectId, featureKey }) => {
           state.modelDefaultAsks.push(`${projectId}/${featureKey}`);
           const model = state.modelDefaults.get(`${projectId}/${featureKey}`);
@@ -632,12 +635,14 @@ export function staffAccessWorld({
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
+        countByOwnModel: modelPeers.monitors,
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
         findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
+      workflows: createApiFixture<WorkflowApi>({ countByModel: modelPeers.workflows }),
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
         previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),
