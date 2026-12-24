@@ -71,7 +71,7 @@ const textOf = (call: JudgeCall | undefined) =>
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n");
 
-/** The real execution over a judge that refuses the kinds it does not read, as the provider does. */
+/** The real execution over a judge that refuses the kinds it does not read, as a provider does. */
 function project({
   stored = {},
   links = {},
@@ -557,24 +557,25 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
   });
 });
 
+type FilePart = Record<string, string | Record<string, string>>;
+
 /** A trace of one model call asked with an image and answered with a voice clip. */
 function spansWithFiles({
   asks = [{ type: "image_url", image_url: { url: dataUriOf(CAT) } }],
   answers = [{ type: "input_audio", input_audio: { data: base64Of(VOICE), format: "wav" } }],
-}: { asks?: unknown[]; answers?: unknown[] } = {}): Trace["spans"] {
-  const messages = (role: string, text: string, files: unknown[]) => ({
-    type: "chat_messages",
+}: { asks?: FilePart[]; answers?: FilePart[] } = {}): Trace["spans"] {
+  const messages = (role: string, text: string, files: FilePart[]) => ({
+    type: "json" as const,
     value: [{ role, content: [{ type: "text", text }, ...files] }],
   });
   return [
     {
       span_id: "span-1",
       trace_id: "trace-1",
-      project_id: PROJECT,
       type: "llm",
       input: messages("user", "What is on this picture?", asks),
       output: messages("assistant", "Listen to my answer.", answers),
       timestamps: { started_at: 1, finished_at: 2 },
     },
-  ] as unknown as Trace["spans"];
+  ];
 }

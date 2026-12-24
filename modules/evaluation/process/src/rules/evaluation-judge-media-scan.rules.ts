@@ -80,8 +80,16 @@ const EMBEDDED = new RegExp(
 const MEDIA_HINT = /;base64,|image|audio|\/api\/files\//;
 /** Keys whose text names or shapes a part and never says anything a judge would read. */
 const LABEL_KEYS: ReadonlySet<string> = new Set([
-  ...["type", "role", "id", "format", "name", "detail"],
-  ...["mimeType", "mime_type", "mediaType", "media_type"],
+  "type",
+  "role",
+  "id",
+  "format",
+  "name",
+  "detail",
+  "mimeType",
+  "mime_type",
+  "mediaType",
+  "media_type",
 ]);
 
 function kindOfMediaType(mediaType: string | undefined): JudgeMediaKind {
@@ -111,7 +119,8 @@ function sourceOf(address: string): SourceReading {
     const { projectId, storedObjectId: id } = reference;
     return { kind: "source", source: { type: "stored", projectId, id } };
   }
-  if (/^https?:\/\//i.test(text) && !/\s/.test(text) && URL.canParse(text)) {
+  const isPublic = /^https?:\/\/\S+$/i.test(text) && URL.canParse(text);
+  if (isPublic) {
     return { kind: "source", source: { type: "url", url: text } };
   }
   return { kind: "none" };
@@ -119,15 +128,21 @@ function sourceOf(address: string): SourceReading {
 
 type FileReading = { kind: "file"; file: JudgeMediaFile } | { kind: "text" };
 
+type PartBytes = Readonly<Partial<Record<"address" | "inline" | "mediaType", string | undefined>>>;
+
+/** Where a content part keeps its bytes: at an address, or in the part itself. */
+function bytesOfPart(media: MediaPartData): PartBytes {
+  if (media.type === "binary") {
+    return { address: media.url, inline: media.data, mediaType: media.mimeType };
+  }
+  const { type, value, mimeType: mediaType } = media.source;
+  return type === "url" ? { address: value, mediaType } : { inline: value, mediaType };
+}
+
 /** The file a content part carries; text when it is no media part or names no bytes. */
 function fileOfPart(media: MediaPartData | null): FileReading {
   if (!media) return { kind: "text" };
-  const [address, inline, mediaType] =
-    media.type === "binary"
-      ? [media.url, media.data, media.mimeType]
-      : media.source.type === "url"
-        ? [media.source.value, undefined, media.source.mimeType]
-        : [undefined, media.source.value, media.source.mimeType];
+  const { address, inline, mediaType } = bytesOfPart(media);
   const named = media.type === "image" || media.type === "audio" ? media.type : undefined;
   if (inline !== undefined) {
     const type = mediaType ?? "application/octet-stream";
@@ -151,8 +166,10 @@ function fileOfWholeText(value: string): FileReading {
   if (read.kind === "none") return { kind: "text" };
   if (read.source.type === "url") {
     const { pathname } = new URL(read.source.url);
-    const kind = IMAGE_PATH.test(pathname) ? "image" : AUDIO_PATH.test(pathname) ? "audio" : "text";
-    return kind === "text" ? { kind } : { kind: "file", file: { kind, source: read.source } };
+    const { source } = read;
+    if (IMAGE_PATH.test(pathname)) return { kind: "file", file: { kind: "image", source } };
+    if (AUDIO_PATH.test(pathname)) return { kind: "file", file: { kind: "audio", source } };
+    return { kind: "text" };
   }
   return { kind: "file", file: { kind: kindOfMediaType(read.mediaType), source: read.source } };
 }
@@ -218,7 +235,7 @@ function walkValue({ walk, value }: { walk: Walk; value: unknown }): unknown {
   const deeper = { ...walk, depth: walk.depth + 1 };
   if (Array.isArray(value)) return value.map((item) => walkValue({ walk: deeper, value: item }));
   if (typeof value !== "object") {
-    walk.onText(String(value));
+    walk.onText(JSON.stringify(value) ?? "");
     return value;
   }
   const file = fileOfPart(convertMediaPartToMediaData(value));
@@ -243,31 +260,33 @@ function walkValue({ walk, value }: { walk: Walk; value: unknown }): unknown {
 const NO_MESSAGES = () => 0;
 
 /** The files found so far: one entry per file, however often the content names it. */
-class FoundFiles {
-  readonly found: FoundJudgeMedia[] = [];
-  private readonly indexOf = new Map<string, number>();
+type FoundFiles = Readonly<{ found: FoundJudgeMedia[]; indexOf: Map<string, number> }>;
 
-  has(file: JudgeMediaFile): boolean {
-    return this.indexOf.has(keyOf(file));
+/** The token that stands for a file in the text; a file met before keeps its token. */
+function tokenOf({
+  files: { found, indexOf },
+  file,
+  field,
+}: {
+  files: FoundFiles;
+  file: JudgeMediaFile;
+  field: string;
+}): string {
+  const key = keyOf(file);
+  const known = file.source.type === "cut" ? undefined : indexOf.get(key);
+  const index = known ?? found.length;
+  if (known === undefined) {
+    found.push({ ...file, field, isAlone: false });
+    indexOf.set(key, index);
   }
+  return `${TOKEN_OPEN}${index}${TOKEN_CLOSE}`;
+}
 
-  tokenOf({ file, field }: { file: JudgeMediaFile; field: string }): string {
-    const key = keyOf(file);
-    const known = file.source.type === "cut" ? undefined : this.indexOf.get(key);
-    const index = known ?? this.found.length;
-    if (known === undefined) {
-      this.found.push({ ...file, field, isAlone: false });
-      this.indexOf.set(key, index);
-    }
-    return `${TOKEN_OPEN}${index}${TOKEN_CLOSE}`;
-  }
-
-  /** Marks the files of a text that holds nothing else. */
-  markAlone(text: string): void {
-    for (const [, index] of text.matchAll(TOKEN)) {
-      const entry = this.found[Number(index)];
-      if (entry) this.found[Number(index)] = { ...entry, isAlone: true };
-    }
+/** Marks the files of a text that holds nothing else. */
+function markAlone({ files: { found }, text }: { files: FoundFiles; text: string }): void {
+  for (const [, index] of text.matchAll(TOKEN)) {
+    const entry = found[Number(index)];
+    if (entry) found[Number(index)] = { ...entry, isAlone: true };
   }
 }
 
@@ -275,8 +294,8 @@ function scanField({ files, field, value }: { files: FoundFiles; field: string; 
   if (typeof value === "string") {
     const whole = fileOfWholeText(value);
     if (whole.kind === "file") {
-      const token = files.tokenOf({ file: whole.file, field });
-      files.markAlone(token);
+      const token = tokenOf({ files, file: whole.file, field });
+      markAlone({ files, text: token });
       return token;
     }
   }
@@ -284,7 +303,7 @@ function scanField({ files, field, value }: { files: FoundFiles; field: string; 
   const scanned = walkValue({
     value,
     walk: {
-      visit: (file) => files.tokenOf({ file, field }),
+      visit: (file) => tokenOf({ files, file, field }),
       depth: 0,
       message: 0,
       onText: (text) => {
@@ -293,8 +312,10 @@ function scanField({ files, field, value }: { files: FoundFiles; field: string; 
       onMessage: NO_MESSAGES,
     },
   });
-  if (!hasText)
-    files.markAlone(typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? ""));
+  if (!hasText) {
+    const text = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");
+    markAlone({ files, text });
+  }
   return scanned;
 }
 
@@ -332,11 +353,14 @@ function withTraceFiles({
   for (const side of ["input", "output"] as const) {
     const captured = traceMedia?.[side];
     if (!captured || captured.text !== text || (text === "" && field !== side)) continue;
-    const missing = captured.files.filter((file) => !files.has(file));
+    const missing = captured.files.filter((file) => !files.indexOf.has(keyOf(file)));
     if (missing.length === 0) return scanned;
-    const tokens = missing.map((file) => files.tokenOf({ file, field })).join("\n");
-    if (text.trim() === "") files.markAlone(tokens);
-    return text.trim() === "" ? tokens : `${String(scanned)}\n${tokens}`;
+    const tokens = missing.map((file) => tokenOf({ files, file, field })).join("\n");
+    if (text.trim() === "") {
+      markAlone({ files, text: tokens });
+      return tokens;
+    }
+    return typeof scanned === "string" ? `${scanned}\n${tokens}` : tokens;
   }
   return scanned;
 }
@@ -352,7 +376,7 @@ export function judgeMediaScanOf({
   names: readonly string[];
   traceMedia?: JudgeTraceMedia | undefined;
 }): JudgeMediaScan {
-  const files = new FoundFiles();
+  const files: FoundFiles = { found: [], indexOf: new Map() };
   const values: Record<string, unknown> = {};
   for (const field of new Set(names)) {
     if (!Object.hasOwn(data, field)) continue;

@@ -127,11 +127,13 @@ describe("unreadableMediaKindsOf", () => {
 
 describe("inputAudioTokensOf", () => {
   const model = "openai/gpt-audio";
-  const raw = { prompt_tokens: 1_000, prompt_tokens_details: { audio_tokens: 600 } };
+  const responseBody = {
+    usage: { prompt_tokens: 1_000, prompt_tokens_details: { audio_tokens: 600 } },
+  };
 
   /** @scenario "Audio a judge listened to is priced at the model's audio rate" */
   it("prices the audio at its own rate and the rest at the input rate", () => {
-    const inputAudioTokens = inputAudioTokensOf({ raw, uncached: 1_000 });
+    const inputAudioTokens = inputAudioTokensOf({ responseBody, uncached: 1_000 });
     const cost = judgeCostOf({
       model,
       usage: { ...NO_USAGE, inputTokens: 1_000 },
@@ -148,9 +150,11 @@ describe("inputAudioTokensOf", () => {
   /** @scenario "Audio a judge listened to is priced at the model's audio rate" */
   it("counts the audio apart on the spend row, at the run's price", () => {
     const quantities = vercelSpendUsageOf({
-      inputTokens: { total: 1_000, noCache: 1_000, cacheRead: 0, cacheWrite: 0 },
-      outputTokens: { total: 0, text: 0, reasoning: 0 },
-      raw,
+      usage: {
+        inputTokens: { total: 1_000, noCache: 1_000, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 0, text: 0, reasoning: 0 },
+      },
+      responseBody,
     });
     const rule = { model, regex: "^openai\\/gpt-audio$", inputCostPerToken: 1e-6 };
 
@@ -162,8 +166,10 @@ describe("inputAudioTokensOf", () => {
 
   /** @scenario "Audio a judge listened to is priced at the model's audio rate" */
   it("counts none when the provider reports none, and never more than the uncached prompt", () => {
-    expect(inputAudioTokensOf({ raw: { prompt_tokens: 10 }, uncached: 10 })).toBe(0);
-    expect(inputAudioTokensOf({ raw, uncached: 200 })).toBe(200);
+    expect(
+      inputAudioTokensOf({ responseBody: { usage: { prompt_tokens: 10 } }, uncached: 10 }),
+    ).toBe(0);
+    expect(inputAudioTokensOf({ responseBody, uncached: 200 })).toBe(200);
   });
 });
 

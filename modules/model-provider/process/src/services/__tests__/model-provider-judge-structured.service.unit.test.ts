@@ -1078,7 +1078,9 @@ describe("given the project's own cost rule for a judge model the catalogue does
   };
 
   /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
-  function providerAnswer(): Response {
+  function providerAnswer(
+    promptDetails: Record<string, number> = { cached_tokens: 200 },
+  ): Response {
     const body = {
       id: "chatcmpl-acme",
       object: "chat.completion",
@@ -1108,17 +1110,25 @@ describe("given the project's own cost rule for a judge model the catalogue does
         prompt_tokens: 1_200,
         completion_tokens: 80,
         total_tokens: 1_280,
-        prompt_tokens_details: { cached_tokens: 200 },
+        prompt_tokens_details: promptDetails,
       },
     };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }
 
   /** The judge over the real execution handle, metered to a memory ledger; only fetch is faked. */
-  function meteredJudge({ isManaged }: { isManaged: boolean }) {
+  function meteredJudge({
+    isManaged,
+    model = OWN_MODEL,
+    promptDetails,
+  }: {
+    isManaged: boolean;
+    model?: string;
+    promptDetails?: Record<string, number>;
+  }) {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => providerAnswer()),
+      vi.fn(async () => providerAnswer(promptDetails)),
     );
     const ledger = MemoryModelProviderSpendChannel.create();
     const openai: ModelProviderExecution = {
@@ -1140,14 +1150,14 @@ describe("given the project's own cost rule for a judge model the catalogue does
       providerConfig: null,
       createdAt: new Date(0),
       updatedAt: new Date(0),
-      models: ["acme-judge"],
+      models: [model.replace("openai/", "")],
       embeddingsModels: null,
       isSystem: false,
       embeddingsUnsupported: false,
     };
     const modelProviders = createApiFixture<ModelProviderApi>({
       getExecutionProviders: async () => ({ openai }),
-      prepareExecution: async () => ({ model: OWN_MODEL }),
+      prepareExecution: async () => ({ model }),
       isManagedProvider: () => isManaged,
       listCosts: async () => [ownRule],
     });
@@ -1184,6 +1194,25 @@ describe("given the project's own cost rule for a judge model the catalogue does
     expect(ledger.recorded[0]?.projectPrice).toEqual({
       costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
       rateVersion: "project-cost-rule",
+    });
+  });
+
+  /** @scenario "Audio a judge listened to is priced at the model's audio rate" */
+  it("prices the audio tokens OpenAI reports, on the run and on the spend row", async () => {
+    const model = "openai/gpt-audio";
+    const { judge, ledger } = meteredJudge({
+      isManaged: true,
+      model,
+      promptDetails: { text_tokens: 700, audio_tokens: 500, cached_tokens: 0 },
+    });
+
+    const answer = await judge({ ...request, model });
+
+    // 700 x 2.5e-6 + 500 x 3.2e-5 + 80 x 1e-5 = 0.01855 USD.
+    expect(answer.costUsd).toBeCloseTo(0.01855, 12);
+    expect(ledger.recorded[0]?.usage).toMatchObject({
+      input_tokens: 700,
+      input_audio_tokens: 500,
     });
   });
 

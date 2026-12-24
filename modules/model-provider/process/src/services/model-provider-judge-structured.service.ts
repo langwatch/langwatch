@@ -142,6 +142,8 @@ type JudgeAnswer = {
     | { kind: "refused"; error: unknown }
     | { kind: "missing"; reason: string };
   usage: LanguageModelUsage | undefined;
+  /** The provider's own answer, which reports what the SDK's usage leaves out. */
+  responseBody?: unknown;
 };
 
 /** Everything one judge call sends beside its schema and how the verdict comes back. */
@@ -188,6 +190,7 @@ async function verdictByTool({
     return { verdict: { kind: "missing", reason }, usage: result.usage };
   }
   return {
+    responseBody: result.response.body,
     verdict: called.invalid
       ? { kind: "refused", error: called.error }
       : { kind: "given", object: called.input },
@@ -216,7 +219,11 @@ async function verdictByJson({
       });
       return { verdict: { kind: "missing", reason }, usage: result.usage };
     }
-    return { verdict: { kind: "given", object: result.output }, usage: result.usage };
+    return {
+      verdict: { kind: "given", object: result.output },
+      usage: result.usage,
+      responseBody: result.response.body,
+    };
   } catch (error) {
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
     return { verdict: { kind: "refused", error }, usage: error.usage };
@@ -323,7 +330,7 @@ export class ModelProviderJudgeStructuredService {
           model,
           usage,
           inputAudioTokens: inputAudioTokensOf({
-            raw: answered.usage?.raw,
+            responseBody: answered.responseBody,
             uncached: usage.inputTokens,
           }),
           cacheWrite1hTokens: answered.hourWrites,

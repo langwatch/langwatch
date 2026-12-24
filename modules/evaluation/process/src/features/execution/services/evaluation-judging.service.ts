@@ -15,6 +15,7 @@ import {
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeRefusalCode,
+  type InstantEvalJudgeCall,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
@@ -122,6 +123,23 @@ function withUnreadNote({
   return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
 }
 
+/** What a call carries only when it is so: the files read, the project's own model, the route. */
+function judgeOptionsOf({
+  resolved,
+  route,
+  parts,
+}: {
+  resolved: DecisionResolution;
+  route: InstantEvalJudgeRouteRequest | undefined;
+  parts: JudgeMediaView["parts"];
+}): Pick<InstantEvalJudgeCall, "media" | "decisionModel" | "route"> {
+  return {
+    ...(parts.length === 0 ? {} : { media: parts }),
+    ...(resolved.kind === "own" ? { decisionModel: instantEvalOwnDecisionModelOf(resolved) } : {}),
+    ...(route ? { route } : {}),
+  };
+}
+
 export class EvaluationJudgingService {
   private readonly decisionMedia: EvaluationDecisionMediaService;
 
@@ -219,6 +237,30 @@ export class EvaluationJudgingService {
     return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? extra : [];
   }
 
+  /** Whether the resolved model may judge, or the skip that says why it may not. */
+  private async offerOf({
+    resolved,
+    projectId,
+    organizationOf,
+  }: {
+    resolved: DecisionResolution;
+    projectId: string;
+    organizationOf: () => Promise<string | undefined>;
+  }): Promise<{ kind: "offered" } | { kind: "none"; result: SingleEvaluationResult }> {
+    // A broken own key never falls back to LangWatch's classifier (ADR-182 decision 9).
+    if (resolved.kind === "own_unavailable") {
+      const result = instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved));
+      return { kind: "none", result: decisionJudgeResultOf({ resolved, result }) };
+    }
+    if (resolved.kind !== "langwatch") return { kind: "offered" };
+    // An organization LangWatch keeps on its own models never reaches the hosted judge.
+    const organizationId = await organizationOf();
+    const isOff = await this.deps.judgeRouting.isHostedOff({ projectId, organizationId });
+    return isOff
+      ? { kind: "none", result: instantEvalSkipResultOf("classifier_not_configured") }
+      : { kind: "offered" };
+  }
+
   private async judged({
     projectId,
     judge,
@@ -285,21 +327,8 @@ export class EvaluationJudgingService {
     }
 
     const resolved = await resolve();
-    // A broken own key never falls back to LangWatch's classifier (ADR-182 decision 9).
-    if (resolved.kind === "own_unavailable") {
-      const result = instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved));
-      return { result: decisionJudgeResultOf({ resolved, result }) };
-    }
-    // An organization LangWatch keeps on its own models never reaches the hosted judge.
-    if (
-      resolved.kind === "langwatch" &&
-      (await this.deps.judgeRouting.isHostedOff({
-        projectId,
-        organizationId: await organizationOf(),
-      }))
-    ) {
-      return { result: instantEvalSkipResultOf("classifier_not_configured") };
-    }
+    const offered = await this.offerOf({ resolved, projectId, organizationOf });
+    if (offered.kind === "none") return { result: offered.result };
     const { route, recall } = await this.recalled({
       projectId,
       organizationOf,
@@ -327,11 +356,7 @@ export class EvaluationJudgingService {
       ...(idempotencyKey === undefined ? {} : { requestKey: idempotencyKey }),
       onlineEvaluation,
       ...(signal === undefined ? {} : { signal }),
-      ...(view.parts.length === 0 ? {} : { media: view.parts }),
-      ...(resolved.kind === "own"
-        ? { decisionModel: instantEvalOwnDecisionModelOf(resolved) }
-        : {}),
-      ...(route ? { route } : {}),
+      ...judgeOptionsOf({ resolved, route, parts: view.parts }),
     });
     if (answer.outcome === "refused") {
       return { result: await this.refusalResultOf({ answer, projectId, organizationOf }) };

@@ -207,6 +207,12 @@ function leftOutNoteOf(left: readonly { field: string; noun: string; reason: str
   return `The judge did not get ${lines.join("; ")}.`;
 }
 
+/** What a call was judged on; audio wins over an image. */
+function judgedOnOf({ image, audio }: { image: number; audio: number }): EvaluationJudgedOn {
+  if (audio > 0) return "audio";
+  return image > 0 ? "image" : "text";
+}
+
 /**
  * The content with each file's label in the text and its part beside it. With `deafModel`, a
  * model that reads no audio, the clips stay out and both the judge and the details are told.
@@ -263,7 +269,7 @@ export function judgeMediaViewOf({
     ),
     parts,
     note: [deafNote, leftOutNoteOf(left)].filter(Boolean).join(" "),
-    judgedOn: counts.audio > 0 ? "audio" : counts.image > 0 ? "image" : "text",
+    judgedOn: judgedOnOf(counts),
     tokens: mediaTokensOf(sent),
   };
 }

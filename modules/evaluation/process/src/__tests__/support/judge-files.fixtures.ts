@@ -23,15 +23,15 @@ export function judgeFiles({
   links?: Readonly<Record<string, JudgeTestFile>>;
   opened?: string[];
 } = {}): EvaluationJudgeMediaService {
-  type StoredFile = Awaited<ReturnType<StoredObjectApi["readById"]>>;
   const storedObjects = createApiFixture<StoredObjectApi>({
     readById: async ({ projectId, id }) => {
       opened.push(`${projectId}/${id}`);
       const file = stored[`${projectId}/${id}`];
       if (!file) throw new StoredObjectNotFoundError();
       const { mediaType, bytes } = file;
-      const row = { media_type: mediaType, size_bytes: bytes.byteLength };
-      return { row, stream: new Blob([Buffer.from(bytes)]).stream() } as unknown as StoredFile;
+      const size_bytes = bytes.byteLength;
+      const row = { id, purpose: "trace", owner_kind: "trace", media_type: mediaType, size_bytes };
+      return { row, stream: new Blob([Buffer.from(bytes)]).stream() };
     },
   });
   return EvaluationJudgeMediaService.create({

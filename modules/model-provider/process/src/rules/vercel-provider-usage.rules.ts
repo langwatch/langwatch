@@ -58,27 +58,41 @@ export function hourCacheWritesOf(raw: unknown): number {
 }
 
 const audioPromptSchema = z.object({
-  prompt_tokens_details: z.object({ audio_tokens: z.number().positive() }),
+  usage: z.object({
+    prompt_tokens_details: z.object({ audio_tokens: z.number().positive() }),
+  }),
 });
 
 /**
- * The audio share of a call's uncached prompt, which the SDK keeps only in the raw usage of the
- * chat route (`prompt_tokens_details.audio_tokens`). A provider that reports none prices every
- * input token alike.
+ * The audio share of a call's uncached prompt, read from the answer's own body: the OpenAI SDK
+ * drops `prompt_tokens_details.audio_tokens` from the usage it hands back, the raw one included.
+ * An answer that reports none prices every input token alike.
  */
-export function inputAudioTokensOf({ raw, uncached }: { raw: unknown; uncached: number }): number {
-  const usage = audioPromptSchema.safeParse(raw);
-  return usage.success ? Math.min(usage.data.prompt_tokens_details.audio_tokens, uncached) : 0;
+export function inputAudioTokensOf({
+  responseBody,
+  uncached,
+}: {
+  responseBody: unknown;
+  uncached: number;
+}): number {
+  const body = audioPromptSchema.safeParse(responseBody);
+  return body.success ? Math.min(body.data.usage.prompt_tokens_details.audio_tokens, uncached) : 0;
 }
 
 /**
  * The ledger quantities of one answered call: input counts only the uncached prompt (ADR-193),
- * and its audio apart, which has a rate of its own.
+ * and its audio apart, which has a rate of its own. A streamed call has no body to read it from.
  */
-export function vercelSpendUsageOf(usage: ProviderCallUsage | undefined): ChatCallQuantities {
+export function vercelSpendUsageOf({
+  usage,
+  responseBody,
+}: {
+  usage: ProviderCallUsage | undefined;
+  responseBody?: unknown;
+}): ChatCallQuantities {
   if (!usage) return NO_QUANTITIES;
   const input = disjointInputTokensOf(usage.inputTokens);
-  const audio = inputAudioTokensOf({ raw: usage.raw, uncached: input.uncached });
+  const audio = inputAudioTokensOf({ responseBody, uncached: input.uncached });
   return {
     input_tokens: input.uncached - audio,
     input_audio_tokens: audio,
