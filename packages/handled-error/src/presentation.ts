@@ -288,6 +288,15 @@ const num = (error: HandledErrorShape, key: string, fallback: number): number =>
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 };
 
+/**
+ * A limit refusal's body: the step that narrows the read, or only what happened when the server
+ * says no time range or filter shortens it. The reader may be unable to edit the query.
+ */
+const limitCopy =
+  ({ step, reason }: { step: string; reason: string }) =>
+  (error: HandledErrorShape): string =>
+    error.meta.ignoresTimeRange === true ? reason : step;
+
 const VIEW_PERSONAL_PROJECTS = "personalProjects:view";
 
 /**
@@ -615,15 +624,24 @@ const presentations = {
   // ---- querying & filtering ----
   query_timeout: {
     title: "This search took too long",
-    describe: () => "Narrow the time range or add a filter, then try again.",
+    describe: limitCopy({
+      step: "Narrow the time range or add a filter, then try again.",
+      reason: "This query took longer than LangWatch allows.",
+    }),
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the search so it reads less, then try again.",
+    describe: limitCopy({
+      step: "Narrow the search so it reads less, then try again.",
+      reason: "This query needed more memory than LangWatch allows.",
+    }),
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
-    describe: () => "Narrow the time range or add filters so the query reads less.",
+    describe: limitCopy({
+      step: "Narrow the time range or add filters so the query reads less.",
+      reason: "This query had to read more data than LangWatch allows.",
+    }),
   },
   page_too_deep: {
     title: "That page is too deep to open by number",
