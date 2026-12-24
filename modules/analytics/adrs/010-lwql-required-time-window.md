@@ -47,6 +47,9 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
    the statement referenced) and a hint for the likeliest read leading its tips. Code, status
    and `retryable` are unchanged. Only catalog names go in: no statement, literal, project or
    twin name. The failure log line adds `code` and each read's view, window and wide columns.
+   The hint fits the database that stopped the run: a PostgreSQL read's when PostgreSQL cancelled
+   it or holds every read, with `meta.ignoresTimeRange` set and no other tip; else a ClickHouse
+   read's. The executor names PostgreSQL on the error, as the reads alone cannot tell.
 7. **Server-wide memory.** ClickHouse raises 241 `MEMORY_LIMIT_EXCEEDED` for a query's own cap
    and the server's total alike, and `@clickhouse/client` 1.23.0 exposes only `code` and `type`.
    Telling them apart would mean reading the message text, which echoes the caller's SQL, so

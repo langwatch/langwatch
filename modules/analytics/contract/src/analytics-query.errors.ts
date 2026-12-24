@@ -17,6 +17,12 @@ export interface QueryLimitRefusalOptions {
   readonly reasons?: readonly Error[];
 }
 
+/** What a timeout may add: the options every limit refusal has, and who stopped the read. */
+export interface QueryTimeoutOptions extends QueryLimitRefusalOptions {
+  /** Set when PostgreSQL cancelled a table's read: a time range or a filter never shortens one. */
+  readonly stoppedBy?: "postgresql";
+}
+
 /** The registry's entry for `code`, with the call-site hint leading its tips. */
 function limitRefusal(
   code: "query_memory_exceeded" | "query_scan_limit_exceeded",
@@ -34,9 +40,11 @@ function limitRefusal(
 
 export class QueryTimeoutError extends HandledError {
   declare readonly code: "query_timeout";
+  /** Chooses the advice in the process that raised it; `serialize` leaves it out. */
+  readonly stoppedBy: QueryTimeoutOptions["stoppedBy"];
 
-  constructor(durationMs: number, options: QueryLimitRefusalOptions = {}) {
-    const { hint, tips, reasons, meta } = options;
+  constructor(durationMs: number, options: QueryTimeoutOptions = {}) {
+    const { hint, tips, reasons, meta, stoppedBy } = options;
     const base = remediation("query_timeout");
     super("query_timeout", `Query timed out (${(durationMs / 1000).toFixed(1)}s)`, {
       httpStatus: 504,
@@ -53,6 +61,7 @@ export class QueryTimeoutError extends HandledError {
       reasons,
     });
     this.name = "QueryTimeoutError";
+    this.stoppedBy = stoppedBy;
   }
 }
 

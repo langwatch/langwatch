@@ -345,17 +345,19 @@ describe("given a timed-out read of a view no filter makes cheaper", () => {
 
     expect(error.code).toBe("query_timeout");
     expect(error.meta.hint).toBe(hint);
+    expect(error.meta.ignoresTimeRange).toBe(true);
     expect(error.tips).toEqual([hint]);
   });
 
   /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
-  it("still leads with the bound an unbounded traces read beside it lacks", async () => {
-    const error = await refusalOf({
-      sql: "SELECT count() AS n FROM traces WHERE TraceId IN (SELECT PromptId FROM prompt_versions)",
-      refusal: timeout,
-    });
+  it.each([
+    ["memory", () => new QueryMemoryExceededError()],
+    ["scan", () => new QueryScanLimitExceededError()],
+  ])("gives it alone on a %s refusal too", async (_kind, refusal) => {
+    const error = await refusalOf({ sql: "SELECT count() AS n FROM prompt_versions", refusal });
 
-    expect(error.tips).toEqual([HINTS.none, ...new QueryTimeoutError(10_000).tips]);
+    expect(error.code).toBe(refusal().code);
+    expect(error.tips).toEqual([`${NO_EFFECT}choose only the columns you need.`]);
   });
 });
 

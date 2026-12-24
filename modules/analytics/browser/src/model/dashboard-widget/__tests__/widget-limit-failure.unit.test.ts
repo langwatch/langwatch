@@ -12,7 +12,7 @@ import {
   type WidgetLimitAudience,
   editorLimitError,
   isWidgetLimitFailure,
-  readsIgnoreTimeRange,
+  refusalIgnoresTimeRange,
   widgetLimitWords,
   widgetServerHint,
 } from "../widget-limit-failure.ts";
@@ -211,7 +211,7 @@ describe("widgetLimitWords", () => {
       ["query_scan_limit_exceeded", "This widget had to read more data than LangWatch allows."],
     ] as const;
 
-    /** @scenario "A reader who cannot edit is told to ask someone who can" */
+    /** @scenario "A card proposes no time range when the server says none helps" */
     it.each(REASONS)("gives a reader no time range step on %s", (code, reason) => {
       const message = `Nothing is broken. ${reason}`;
       const refused = { code, ignoresTimeRange: true };
@@ -231,6 +231,16 @@ describe("widgetLimitWords", () => {
         widgetLimitWords(refused),
       );
     });
+
+    /** @scenario "A card proposes no time range when the server says none helps" */
+    it.each(REASONS)("gives an editor with no hint no time range step on %s", (code, reason) => {
+      const refused = { code, title: "Refused", message: "No.", ignoresTimeRange: true };
+
+      expect(widgetLimitWords({ ...refused, audience: CAN_EDIT })?.message).toBe(
+        `Nothing is broken. ${reason}`,
+      );
+      expect(editorLimitError(refused).message).toBe(reason);
+    });
   });
 
   describe("when the failure is not a limit", () => {
@@ -243,21 +253,23 @@ describe("widgetLimitWords", () => {
   });
 });
 
-describe("readsIgnoreTimeRange", () => {
+describe("refusalIgnoresTimeRange", () => {
   const NO_EFFECT = { view: "prompt_versions", window: "no-effect", wideColumns: ["ConfigData"] };
-  const BOUNDED = { view: "traces", window: "reaches-scan", wideColumns: [] };
+  const BOUNDED = { view: "trace_metrics", window: "reaches-scan", wideColumns: [] };
 
-  /** @scenario "A reader who cannot edit is told to ask someone who can" */
+  /** @scenario "A card proposes no time range when the server says none helps" */
   it.each([
-    ["its only read gains nothing", { reads: [NO_EFFECT] }, true],
-    ["every read gains nothing", { reads: [NO_EFFECT, NO_EFFECT] }, true],
-    ["one read of two gains from it", { reads: [NO_EFFECT, BOUNDED] }, false],
-    ["its read gains from it", { reads: [BOUNDED] }, false],
-    ["it lists no read", { reads: [] }, false],
-    ["it carries no reads", {}, false],
-    ["its reads are malformed", { reads: [null] }, false],
-  ])("says whether a time range is no help when %s", (_case, meta, expected) => {
-    expect(readsIgnoreTimeRange({ meta })).toBe(expected);
+    ["the server says so", { ignoresTimeRange: true }, true],
+    [
+      "it says so beside a read a time range shortens",
+      { reads: [NO_EFFECT, BOUNDED], ignoresTimeRange: true },
+      true,
+    ],
+    ["it does not say so", { reads: [NO_EFFECT, BOUNDED] }, false],
+    ["the flag is malformed", { ignoresTimeRange: "yes" }, false],
+    ["it carries nothing", {}, false],
+  ])("follows the server's flag when %s", (_case, meta, expected) => {
+    expect(refusalIgnoresTimeRange({ meta })).toBe(expected);
   });
 });
 

@@ -229,8 +229,24 @@ Feature: A query error tells the caller how to fix it
       Then the read's window is "no-effect" and the hint proposes no time bound
       And the hint is "A time range or a filter on prompt_versions does not make this read shorter: read fewer columns, and leave out ConfigData if you can."
       And with no wide column read it ends "choose only the columns you need."
-      And when every read is such a read, the hint is the only tip
-      And an unbounded read of a ClickHouse view in the same statement still leads with its own hint
+      And when every read is such a read, the hint is the only tip and meta.ignoresTimeRange is true
+
+    @unit
+    Scenario: A timeout's advice fits the database that stopped the run
+      Given a statement that reads prompt_versions, whose rows PostgreSQL holds, and a ClickHouse view
+      When PostgreSQL cancels its read at the statement timeout
+      Then the hint is the one for the PostgreSQL read, and it is the only tip
+      And meta.ignoresTimeRange is true, even when the ClickHouse read has no lower bound
+      When ClickHouse stops the same statement at its own time limit instead
+      Then the hint, if any, is the one for the ClickHouse read, and the registry's tips follow
+      And meta holds no ignoresTimeRange
+
+    @unit
+    Scenario: A table with no time column is not told to use a time range
+      Given a timed-out run that reads only annotation_queue_scores, which PostgreSQL holds and which has no time column
+      Then meta.reads lists it with the window "no-effect" and no timeColumn
+      And meta.ignoresTimeRange is true
+      And the only tip is "A time range or a filter on annotation_queue_scores does not make this read shorter: choose only the columns you need."
 
     @unit
     Scenario: A refusal's reads and hint carry no SQL, literal, project or twin name

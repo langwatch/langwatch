@@ -111,7 +111,7 @@ export interface ChartQueryError {
    * refusal's lead tip, or a `TIME_RANGE_REQUIRED` rewrite. Shown to a reader who can edit.
    */
   readonly hint?: string;
-  /** Set when a time range makes none of the refused reads shorter, so the card proposes none. */
+  /** Set when no time range shortens the read that was stopped, so the card proposes none. */
   readonly ignoresTimeRange?: boolean;
 }
 

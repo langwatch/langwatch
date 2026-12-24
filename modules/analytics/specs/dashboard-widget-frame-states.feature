@@ -103,8 +103,15 @@ Feature: A dashboard widget frame shows what its queries report
       When its query fails with "query_memory_exceeded"
       Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help."
       And it says "Ask someone who can edit this dashboard to change the query."
-      And it leaves out the time range step when a time range makes none of the refused reads shorter
       And it offers no edit action
+
+    @unit @integration
+    Scenario: A card proposes no time range when the server says none helps
+      Given a built-in widget, or a stored widget on a board the reader cannot edit
+      When its query fails on a limit and the refusal's meta holds ignoresTimeRange
+      Then the card says nothing is broken and what happened, with no time range step
+      And it does so when the refusal also lists a read that a time range would shorten
+      And an editor whose refusal carries no hint gets no time range step either
 
     @integration
     Scenario: A failed limit card carries short words beside the full words

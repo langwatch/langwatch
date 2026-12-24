@@ -6,7 +6,6 @@
 
 import { timeRangeRequiredViolationsOf } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
-import { z } from "zod";
 
 /** Who reads the card, which decides whether the limit is theirs to fix. */
 export type WidgetLimitAudience =
@@ -61,6 +60,15 @@ const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
+/** The step for an editor when the server sends no hint; none when a time range cannot help. */
+const editorStepFor = ({
+  code,
+  ignoresTimeRange,
+}: {
+  code: string;
+  ignoresTimeRange: boolean | undefined;
+}) => (ignoresTimeRange ? undefined : EDITOR_STEP[code]);
+
 const limitMessage = ({ code, step }: { code: string; step: string | undefined }) =>
   [NOTHING_BROKEN, REASON[code], step].filter(Boolean).join(" ");
 
@@ -85,18 +93,16 @@ export function widgetServerHint({
   return timeRangeRequiredViolationsOf(meta).find(({ hint }) => hint !== undefined)?.hint;
 }
 
-/** A limit refusal's `meta` when a time range makes none of its reads shorter. */
-const unnarrowableReadsSchema = z.object({
-  reads: z.array(z.object({ window: z.literal("no-effect") })).min(1),
-});
-
-/** Whether a time range makes no read of a refusal shorter; false when it lists no reads. */
-export function readsIgnoreTimeRange({
+/**
+ * Whether the server says no time range shortens the read it stopped. Never worked out from the
+ * reads: only the server knows which database stopped a statement that reads two.
+ */
+export function refusalIgnoresTimeRange({
   meta,
 }: {
   meta: Readonly<Record<string, unknown>>;
 }): boolean {
-  return unnarrowableReadsSchema.validate(meta);
+  return meta.ignoresTimeRange === true;
 }
 
 /** A card that failed on anything but a limit: the hint to an editor, else the message. */
@@ -129,7 +135,7 @@ export function widgetLimitWords({
   audience: WidgetLimitAudience | undefined;
   /** The server's hint for this refusal; an editor reads it in place of the generic step. */
   hint?: string | undefined;
-  /** True when no time range helps, so a reader is not told to pick a shorter one. */
+  /** True when no time range helps, so nobody is told to pick a shorter one. */
   ignoresTimeRange?: boolean | undefined;
 }): WidgetLimitWords | null {
   if (!isWidgetLimitFailure(code)) return null;
@@ -139,8 +145,9 @@ export function widgetLimitWords({
   });
   if (!audience || audience.kind === "built_in") return { message: readerMessage };
   const shortMessage = SHORT_MESSAGE[code] as string;
+  const editorStep = hint ?? editorStepFor({ code, ignoresTimeRange });
   return canEditQuery(audience)
-    ? { message: limitMessage({ code, step: hint ?? (EDITOR_STEP[code] as string) }), shortMessage }
+    ? { message: limitMessage({ code, step: editorStep }), shortMessage }
     : {
         message: readerMessage,
         note: "Ask someone who can edit this dashboard to change the query.",
@@ -156,9 +163,11 @@ export function widgetLimitWords({
 export function editorLimitError(error: ChartQueryError): ChartQueryError {
   const reason = isWidgetLimitFailure(error.code) ? REASON[error.code] : undefined;
   if (!reason) return error.hint ? { ...error, message: error.hint } : error;
+  const { code, hint, ignoresTimeRange } = error;
+  const step = hint ?? editorStepFor({ code, ignoresTimeRange });
   return {
     ...error,
     title: "Couldn't load",
-    message: `${reason} ${error.hint ?? EDITOR_STEP[error.code] ?? error.message}`,
+    message: [reason, step].filter(Boolean).join(" "),
   };
 }

@@ -163,10 +163,21 @@ export type LangWatchQLTimeWindowReach =
 export interface TimeWindowRead {
   readonly viewName: string;
   readonly view: LangWatchQLViewDefinition;
-  readonly timeColumn: string;
+  /** Absent only on a PostgreSQL-resident view that has none. */
+  readonly timeColumn?: string;
   readonly window: LangWatchQLTimeWindowReach;
   /** The view's wide columns this read's block references, never the view's whole list. */
   readonly wideColumns: readonly string[];
+}
+
+/** A read of a view with a time column, so a bound on it can be named. */
+export interface TimedViewRead extends TimeWindowRead {
+  readonly timeColumn: string;
+}
+
+/** Whether the view read has a time column a bound could be written on. */
+export function hasTimeColumn(read: TimeWindowRead): read is TimedViewRead {
+  return read.timeColumn !== undefined;
 }
 
 /**
@@ -185,9 +196,9 @@ export function unboundedReadsOnce({
   reads,
 }: {
   reads: readonly TimeWindowRead[];
-}): TimeWindowRead[] {
-  const byView = new Map<string, TimeWindowRead>();
-  for (const read of reads) {
+}): TimedViewRead[] {
+  const byView = new Map<string, TimedViewRead>();
+  for (const read of reads.filter(hasTimeColumn)) {
     if (!isUnboundedWindow(read)) continue;
     const seen = byView.get(read.viewName);
     if (seen === undefined || (seen.window !== "none" && read.window === "none")) {
@@ -222,7 +233,7 @@ export function boundingKeyColumns(view: LangWatchQLViewDefinition): readonly st
   return view.joinKeys.filter((key) => key !== tenant).slice(0, 1);
 }
 
-/** How far one read's window reaches, given what its block filters and bounds. */
+/** How far a ClickHouse read's window reaches, given what its block filters and bounds. */
 function windowOf({
   view,
   isFiltered,
@@ -235,12 +246,29 @@ function windowOf({
   /** Whether the floor rewrite sends this very read to its twin. */
   isFloored: boolean;
 }): LangWatchQLTimeWindowReach {
-  // ClickHouse sends PostgreSQL only the tenant condition inside the view, never the caller's.
-  if (view.postgres !== undefined) return "no-effect";
   if (!isFiltered) return "none";
   if (!isUsable) return "not-usable";
   if (hasHistoryFloor(view) && !isFloored) return "after-dedup";
   return "reaches-scan";
+}
+
+/**
+ * A read of a view PostgreSQL holds, with a time column or without one: ClickHouse sends it only
+ * the tenant condition inside the view, never the caller's, so no condition shortens the read.
+ */
+function postgresRead({
+  viewName,
+  view,
+  wideColumns,
+}: Pick<TimeWindowRead, "viewName" | "view" | "wideColumns">): TimeWindowRead {
+  const { timeColumn } = view;
+  return {
+    viewName,
+    view,
+    ...(timeColumn ? { timeColumn } : {}),
+    window: "no-effect",
+    wideColumns,
+  };
 }
 
 /**
@@ -268,9 +296,9 @@ function isFlooredRead({
 }
 
 /**
- * The one window rule: each catalogued view read with a time column, per block, and how far its
- * window reaches. A bound counts only on the read's own column, or an equality on its bounding
- * key; on a whole-history view it reaches the scan only where the floor rewrite floors (ADR-010).
+ * The one window rule: each read of a view with a time column or held by PostgreSQL, per block,
+ * and how far its window reaches. A bound counts only on the read's own column, or an equality on
+ * its bounding key; on a whole-history view it reaches the scan only where the rewrite floors.
  */
 export function timeWindowReads({
   validation,
@@ -286,9 +314,14 @@ export function timeWindowReads({
     const bounded = new Set(block.lowerBoundedColumns);
     const equated = new Set(block.keyEqualities);
     const referenced = new Set(block.referencedColumns);
-    return resolveTableReferences({ block, database, views }).flatMap((read) => {
+    return resolveTableReferences({ block, database, views }).flatMap((read): TimeWindowRead[] => {
       const { qualifier, viewName, view } = read;
       const { timeColumn } = view;
+      const wideColumns = view.columns
+        .filter((candidate) => isWideColumn(candidate))
+        .filter((candidate) => referenced.has(candidate.name.toLowerCase()))
+        .map(({ name }) => name);
+      if (view.postgres !== undefined) return [postgresRead({ viewName, view, wideColumns })];
       if (!timeColumn) return [];
       const isOwn = (written: ReadonlySet<string>, name: string) =>
         written.has(`${qualifier.toLowerCase()}.${name.toLowerCase()}`) ||
@@ -303,10 +336,6 @@ export function timeWindowReads({
             isUsable: isOwn(bounded, timeColumn),
             isFloored: isFlooredRead({ block, read, keyedFloor }),
           });
-      const wideColumns = view.columns
-        .filter((candidate) => isWideColumn(candidate))
-        .filter((candidate) => referenced.has(candidate.name.toLowerCase()))
-        .map(({ name }) => name);
       return [{ viewName, view, timeColumn, window, wideColumns }];
     });
   });

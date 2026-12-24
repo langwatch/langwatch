@@ -230,7 +230,7 @@ describe("the frame bridge session", () => {
     ]);
   });
 
-  /** @scenario "A reader who cannot edit is told to ask someone who can" */
+  /** @scenario "A card proposes no time range when the server says none helps" */
   it("marks a refusal no time range helps, and leaves any other unmarked", async () => {
     const refused = { code: "query_timeout", title: "Slow", message: "No" };
     const answers = [
