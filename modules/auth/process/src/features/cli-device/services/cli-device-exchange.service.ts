@@ -228,7 +228,7 @@ async function assertMayMintKey({
   if (!mintsKey || (record.credential_type ?? "device_session") === "project_api_key") return;
   if (!(await flow.directory().isHeldForReview({ userId }))) return;
   await flow.sessions().releaseExchangeClaim(record.device_code);
-  throw new AccountUnderReviewError();
+  throw new AccountUnderReviewError({ selfHosted: flow.selfHosted });
 }
 
 /** A login in one organization, the flow older CLIs ask for: one key, one session. */

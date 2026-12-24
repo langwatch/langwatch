@@ -1116,10 +1116,11 @@ describe("the organization's second-factor gate (Q184)", () => {
 });
 
 describe("the door's review hold (ADR-223 decision 3)", () => {
-  function held(underReview: readonly string[]) {
+  function held(underReview: readonly string[], { selfHosted = false } = {}) {
     const asked: string[] = [];
     const { authz } = ApiDoorService.create({
       ...peers,
+      selfHosted,
       organizations: {
         ...peers.organizations,
         isUnderReview: async ({ userId }) => {
@@ -1147,9 +1148,22 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
         code: "account_under_review",
         httpStatus: 403,
-        message: "Your account is being reviewed; this unlocks shortly.",
+        message:
+          "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
+        meta: {},
       });
       expect(asked).toEqual(["user-unsure"]);
+    });
+
+    /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
+    it("sends the person to their administrator on a self-hosted install", async () => {
+      const { assertReviewSettled } = held(["user-unsure"], { selfHosted: true });
+
+      await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
+        message:
+          "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator.",
+        meta: { deployment: "self_hosted" },
+      });
     });
   });
 

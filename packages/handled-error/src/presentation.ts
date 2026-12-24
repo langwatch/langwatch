@@ -2934,8 +2934,10 @@ const presentations = {
     // A new account waits on a short review before it may spend, mint keys or send outside.
     // Reading and setting up still work; nothing the person does speeds it up.
     title: "Your account is being reviewed",
-    describe: () =>
-      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+    describe: (error) =>
+      error.meta.deployment === "self_hosted"
+        ? "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator."
+        : "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",

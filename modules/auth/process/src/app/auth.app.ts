@@ -366,6 +366,13 @@ export class AuthModule implements AuthApiContract {
   /** Seals the sign-in hint cookie; sealed under the session secret once it resolves. */
   #signInHints = signInHintSealer({ secret: undefined });
 
+  readonly #selfHosted: boolean;
+
+  /** Read by the API door: who a held account is told to ask. */
+  isSelfHosted(): boolean {
+    return this.#selfHosted;
+  }
+
   /** This deployment's answer to {@link AuthModule.offersPasskeys}. */
   #offersPasskeys = false;
 
@@ -525,12 +532,13 @@ export class AuthModule implements AuthApiContract {
     twoStep,
     passwordResetMarks,
     operatorAddressesFixed,
+    selfHosted,
     humanCheck,
     blockedSignUps,
   }: {
     sessions: BrowserSessionService;
     cliSessions: CliDeviceSessionService;
-    cliDeviceFlow: Omit<CliDeviceFlowCollaborators, "session">;
+    cliDeviceFlow: Omit<CliDeviceFlowCollaborators, "session" | "selfHosted">;
     signUp: SignUpVerificationService | null;
     processName: string;
     rateLimits: AuthRateLimitRepository;
@@ -547,6 +555,8 @@ export class AuthModule implements AuthApiContract {
     passwordResetMarks: PasswordResetMarks;
     /** The hosted service keeps operating to staff, so an operator's address is fixed there. */
     operatorAddressesFixed: boolean;
+    /** Whether this is a customer's own install rather than the hosted service. */
+    selfHosted: boolean;
     /** The Turnstile check before a social or OAuth sign-in starts; null without both keys. */
     humanCheck: SignUpChallengeChannel | null;
     /** Refused sign-ups' addresses by `blockId`, kept 24 hours (ADR-228). */
@@ -554,8 +564,13 @@ export class AuthModule implements AuthApiContract {
   }) {
     this.#sessions = sessions;
     this.#cliSessions = cliSessions;
+    this.#selfHosted = selfHosted;
     this.#cliDeviceFlow = CliDeviceFlowService.create({
-      collaborators: { ...cliDeviceFlow, session: (headers) => this.#cliBrowserSession(headers) },
+      collaborators: {
+        ...cliDeviceFlow,
+        selfHosted,
+        session: (headers) => this.#cliBrowserSession(headers),
+      },
     });
     this.#signUp = signUp;
     this.#processName = processName;
@@ -705,6 +720,7 @@ export class AuthModule implements AuthApiContract {
     const app = new AuthModule({
       passwordResetMarks: accountRows,
       operatorAddressesFixed: config.isSaas && config.nodeEnvironment !== "development",
+      selfHosted: !config.isSaas,
       humanCheck: channels.signUpChallenge,
       blockedSignUps: repositories.blockedSignUps,
       sessions,
