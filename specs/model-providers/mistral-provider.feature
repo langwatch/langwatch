@@ -195,6 +195,13 @@ Feature: Mistral model provider
     Then the server receives all three with the caller's values
 
   @unit
+  Scenario: A base URL on Mistral's own API gets the limit under Mistral's name
+    Given a Mistral credential whose base URL names a mistral.ai host
+    When a call sets "max_completion_tokens", or a /v1/messages call sets "max_tokens"
+    Then Mistral receives that limit as "max_tokens" alone
+    But a server on any other host receives the limit as it was sent before
+
+  @unit
   Scenario: A failed whole call returns the server's own error
     Given a Mistral credential, with or without a base URL
     When the server refuses a whole chat or Responses call

@@ -139,8 +139,12 @@ func mistralAnthropicDocument(ctx context.Context, part gjson.Result) (mistralCo
 	if title := part.Get("title").String(); title != "" {
 		file.Filename = &title
 	}
-	if part.Get("source.type").String() == "text" {
-		file.FileData = aws.String("data:text/plain;base64," + base64.StdEncoding.EncodeToString([]byte(aws.ToString(file.FileData))))
+	if link := statedDataURL(part.Get("source")); link != "" {
+		data, mediaType, err := fileBytes(ctx, &bfschemas.ChatInputFile{FileData: &link})
+		if err != nil {
+			return mistralContentPart{}, fmt.Errorf("a file could not be read: %w", err)
+		}
+		file.FileData = aws.String("data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data))
 	}
 	return mistralInputFile(ctx, &file)
 }

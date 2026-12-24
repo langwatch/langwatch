@@ -114,7 +114,7 @@ describe("the platform ops functions", () => {
       });
       const text = JSON.stringify(answered.output);
       expect(text).not.toContain("ACME");
-      expect(text).not.toContain("clickhouse_timeout");
+      expect(text).not.toContain("query_timeout");
     });
 
     /** @scenario "releases.state answers only allowlisted settings" */
@@ -161,7 +161,7 @@ describe("the platform ops functions", () => {
             mode: "blocking",
             state: "failed",
             attempt: 2,
-            errorCode: "clickhouse_timeout",
+            errorCode: "query_timeout",
             failedTenants: 0,
             tenantIds: [],
             lastAttemptAt: "2026-11-02T09:10:00.000Z",
