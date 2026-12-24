@@ -401,6 +401,14 @@ Feature: The upgrade command
     And any other ClickHouse error still fails the read
 
   @unit
+  Scenario: The upgrade's ClickHouse reads wait out a server with every query slot taken
+    Given ClickHouse refuses a read with code 202 because every query slot is taken
+    When the upgrade reads goose's history
+    Then it asks again after a growing pause until ClickHouse answers
+    And a shared server still busy after a minute fails the read with code 202
+    And a private target is asked again for five seconds at most
+
+  @unit
   Scenario: A private ClickHouse route with no database in its URL reads as unreadable
     Given a route "private:org_1" whose URL names no database
     When the upgrade reads each ClickHouse target's goose history

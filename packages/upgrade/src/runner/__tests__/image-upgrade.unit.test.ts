@@ -4,9 +4,10 @@
  * @see specs/upgrade/stepping.feature
  */
 import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
+  BUSY_READ_WAIT_MS,
   clickHouseRunOptions,
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
@@ -32,6 +33,59 @@ describe("the upgrade's ClickHouse reader", () => {
 
     const denied = sqlReader({ client: failingClient({ code: "497", type: "ACCESS_DENIED" }) });
     await expect(denied.queryRows("SELECT 1")).rejects.toMatchObject({ code: "497" });
+  });
+
+  describe("given a server with every query slot taken", () => {
+    const refusal = () =>
+      new ClickHouseError({
+        message: "Too many simultaneous queries. Maximum: 16.",
+        code: "202",
+        type: "TOO_MANY_SIMULTANEOUS_QUERIES",
+      });
+
+    /** A server that is busy for its first reads, on a clock only the waits move. */
+    function busyServer({ refusals, busyWaitMs }: { refusals: number; busyWaitMs?: number }) {
+      const waits: number[] = [];
+      const query = vi.fn().mockResolvedValue({ json: async () => [{ version_id: 7 }] });
+      for (let i = 0; i < refusals; i += 1) query.mockRejectedValueOnce(refusal());
+      const reader = sqlReader({
+        client: { query },
+        busyWaitMs,
+        wait: async (ms) => waits.push(ms),
+        now: () => waits.reduce((sum, ms) => sum + ms, 0),
+      });
+      return { reader, waits };
+    }
+
+    /** @scenario "The upgrade's ClickHouse reads wait out a server with every query slot taken" */
+    it("asks again after a growing pause until the server answers", async () => {
+      const { reader, waits } = busyServer({ refusals: 3 });
+
+      await expect(reader.queryRows("SELECT 1")).resolves.toEqual([{ version_id: 7 }]);
+      expect(waits).toEqual([500, 1_000, 2_000]);
+    });
+
+    /** @scenario "The upgrade's ClickHouse reads wait out a server with every query slot taken" */
+    it.each([
+      { target: "shared", busyWaitMs: undefined, waitedMs: BUSY_READ_WAIT_MS },
+      { target: "private", busyWaitMs: PRIVATE_TARGET_WAIT_SECONDS * 1000, waitedMs: 5_000 },
+    ])(
+      "fails a $target read with code 202 after $waitedMs ms",
+      async ({ busyWaitMs, waitedMs }) => {
+        const { reader, waits } = busyServer({ refusals: 50, busyWaitMs });
+
+        await expect(reader.queryRows("SELECT 1")).rejects.toMatchObject({ code: "202" });
+        expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(waitedMs);
+      },
+    );
+
+    it("stops waiting once the upgrade is aborted", async () => {
+      const query = vi.fn().mockRejectedValue(refusal());
+      const reader = sqlReader({ client: { query }, signal: AbortSignal.abort() });
+
+      await expect(reader.queryRows("SELECT 1")).rejects.toMatchObject({ name: "AbortError" });
+      expect(query).toHaveBeenCalledTimes(1);
+    });
   });
 
   /** @scenario "A private ClickHouse route with no database in its URL reads as unreadable" */
