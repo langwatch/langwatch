@@ -244,6 +244,8 @@ export function useLangyPanelSend({
     if (route === "queue") return queueWhileBusy({ text });
     if (!keepDraft) setDraft("");
     if (route === "feedback") return pinFeedbackOn(latestAssistantMessageId);
+    // This send replaces the retry a refused one was waiting on: its clicks go back first.
+    holdClicks(lastSentRef.current?.clicks ?? []);
     const parts = sendPartsFor({ text, askedFrom, queued: given });
     if (askedFrom) analytics.track(langyQuestionAsked({ surface: askedFrom }));
     // A new question opens a new recovery chain: the attempt budget is per question.

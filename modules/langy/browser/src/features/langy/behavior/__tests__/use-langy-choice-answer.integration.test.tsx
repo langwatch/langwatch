@@ -6,6 +6,7 @@
  */
 import type { LangyDerivedChoicesCard } from "@langwatch/langy-contract";
 import { act, renderHook } from "@testing-library/react";
+import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useLangyStore } from "../../../../behavior/langy.store.ts";
@@ -16,19 +17,27 @@ import {
   RecordingUiAnalytics,
 } from "../../__tests__/recording-analytics.test-helpers.tsx";
 import { useLangyChoiceAnswer } from "../panel/use-langy-local-waits.ts";
-import { useLangyPanelSend } from "../panel/use-langy-panel-send.ts";
+import {
+  type LangyUnsentMessage,
+  useLangyDraftRestore,
+  useLangyPanelSend,
+} from "../panel/use-langy-panel-send.ts";
 import { holdQueueForStop, useLangyQueuedFollowUp } from "../panel/use-langy-queued-follow-up.ts";
 
-type Callbacks = { onSuccess: () => void; onError: (error: unknown) => void };
-
-const answerQuestion = vi.fn((_input: unknown, _callbacks: Callbacks) => undefined);
+const requests: { resolve: () => void; reject: (reason: unknown) => void }[] = [];
+const answerQuestion = vi.fn(
+  (_input: unknown) =>
+    new Promise<void>((resolve, reject) => {
+      requests.push({ resolve, reject });
+    }),
+);
 
 vi.mock("../../../../behavior/langy-api.ts", () => ({
   api: {
     langy: {
       answerQuestion: {
         useMutation: () => ({
-          mutate: (input: unknown, callbacks: Callbacks) => answerQuestion(input, callbacks),
+          mutateAsync: (input: unknown) => answerQuestion(input),
         }),
       },
     },
@@ -51,22 +60,29 @@ const yes = (card: LangyDerivedChoicesCard) => ({
   selection: { blockId: card.blockId, optionIds: ["opt-1"] },
 });
 
-function renderPanel({ waits }: { waits: [string, LangyQuestionWait][] }) {
+function renderPanel({
+  waits,
+  isBusy: startsBusy = true,
+}: {
+  waits: [string, LangyQuestionWait][];
+  isBusy?: boolean;
+}) {
   const sendMessage = vi.fn().mockResolvedValue(undefined);
   const analytics = new RecordingUiAnalytics();
   const questionWaits = new Map(waits);
   const hook = renderHook(
     ({ isBusy }: { isBusy: boolean }) => {
       const resetRecovery = () => undefined;
+      const lastSentRef = useRef<LangyUnsentMessage | null>(null);
       const send = useLangyPanelSend({
         projectId: "proj_1",
         isBusy,
         holdsFirstMessage: false,
         latestAssistantMessageId: void 0,
-        lastSentRef: { current: null },
+        lastSentRef,
         resetRecovery,
         sendMessage,
-        restoreDraftOnFailure: () => undefined,
+        restoreDraftOnFailure: useLangyDraftRestore({ lastSentRef }),
       });
       useLangyQueuedFollowUp({
         projectId: "proj_1",
@@ -80,12 +96,11 @@ function renderPanel({ waits }: { waits: [string, LangyQuestionWait][] }) {
         projectId: "proj_1",
         isBusy,
         questionWaits,
-        resetRecovery,
-        sendMessage,
+        send,
       });
     },
     {
-      initialProps: { isBusy: true },
+      initialProps: { isBusy: startsBusy },
       wrapper: ({ children }) => (
         <RecordingAnalyticsProvider analytics={analytics}>{children}</RecordingAnalyticsProvider>
       ),
@@ -96,9 +111,8 @@ function renderPanel({ waits }: { waits: [string, LangyQuestionWait][] }) {
     await act(async () => hook.rerender({ isBusy: false }));
   };
   const click = (answer: ReturnType<typeof yes>) => act(async () => hook.result.current(answer));
-  const settle = (index = 0) => act(async () => answerQuestion.mock.calls[index]?.[1].onSuccess());
-  const refuse = (error: unknown) =>
-    act(async () => answerQuestion.mock.calls[0]?.[1].onError(error));
+  const settle = (index = 0) => act(async () => requests[index]?.resolve());
+  const refuse = (error: unknown) => act(async () => requests[0]?.reject(error));
   return { sendMessage, analytics, endTurn, click, settle, refuse };
 }
 
@@ -106,6 +120,7 @@ const queued = () => useLangyMessageQueue.getState().messages;
 
 beforeEach(() => {
   answerQuestion.mockClear();
+  requests.length = 0;
   useLangyStore.setState({
     draft: "",
     turnPhase: "active",
@@ -239,12 +254,18 @@ describe("given a confirmation card on a turn that still runs", () => {
   });
 
   describe("when I answer two cards", () => {
-    it("carries each click with its own card in one follow-up", async () => {
-      const second = confirmation("wait_2");
-      const { sendMessage, endTurn, click, settle } = renderPanel({
+    const second = confirmation("wait_2");
+    let panel: ReturnType<typeof renderPanel>;
+
+    beforeEach(async () => {
+      panel = renderPanel({
         waits: [...waits, ["wait_2", { waitId: "wait_2", status: "pending" }]],
       });
-      await click(yes(card));
+      await panel.click(yes(card));
+    });
+
+    it("carries each click with its own card in one follow-up", async () => {
+      const { sendMessage, endTurn, click, settle } = panel;
       await settle(0);
       await click(yes(second));
       await settle(1);
@@ -258,6 +279,41 @@ describe("given a confirmation card on a turn that still runs", () => {
         second.blockId,
       ]);
     });
+
+    /** @scenario "A click while the turn still runs starts the next turn once it ends" */
+    it("records both when the second is clicked before the first is answered", async () => {
+      const { sendMessage, endTurn, click, settle } = panel;
+      await click(yes(second));
+
+      await settle(1);
+      await settle(0);
+      await endTurn();
+
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      const sent = sendMessage.mock.calls[0]?.[0] as { parts: { blockId?: string }[] } | undefined;
+      expect(sent?.parts.flatMap(({ blockId }) => blockId ?? []).toSorted()).toEqual([
+        card.blockId,
+        second.blockId,
+      ]);
+    });
+  });
+});
+
+describe("given a card clicked when no turn runs", () => {
+  /** @scenario "A click whose follow-up is refused waits for Send now" */
+  it("holds the click in the queue when its send is refused", async () => {
+    useLangyStore.setState({ turnPhase: "idle" });
+    const card = confirmation("wait_1");
+    const { sendMessage, click } = renderPanel({ waits: [], isBusy: false });
+    sendMessage.mockRejectedValue(new Error("refused"));
+
+    await click(yes(card));
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(queued()).toEqual([
+      expect.objectContaining({ selection: expect.objectContaining({ blockId: card.blockId }) }),
+    ]);
+    expect(useLangyMessageQueue.getState().held).toEqual({ "conv-1": true });
   });
 });
 

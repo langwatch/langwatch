@@ -541,8 +541,7 @@ function LangyPanel({
     projectId,
     isBusy,
     questionWaits: waits.questionWaits,
-    resetRecovery: failure.recovery.reset,
-    sendMessage: engine.sendMessage,
+    send,
   });
   const askCodeAccessAgain = useLangyCodeAccessReAsk({
     busy: isBusy || turnActive,

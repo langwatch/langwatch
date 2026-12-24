@@ -83,11 +83,12 @@ Feature: Messages sent while Langy is working wait their turn
 
   @integration
   Scenario: A click whose follow-up is refused waits for Send now
-    Given a click on a card is being sent as the follow-up turn
+    Given a click on a card is being sent, as the follow-up turn or on its own
     When that send fails before a turn starts
     Then the click is back in the queue with its card, and Send now sends it
     And words sent with it go back to the composer without the click
     But while the panel retries the send itself, the click stays with the retry
+    And a message I send before that retry goes carries the click with it
 
   @unit
   Scenario: A message sent while a stop settles waits for Send now

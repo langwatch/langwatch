@@ -316,6 +316,26 @@ describe("given Langy is working on a turn", () => {
       expect(useLangyMessageQueue.getState().messages).toEqual([click]);
       expect(hook.result.current.queue.paused).toBe(true);
     });
+
+    /** @scenario A click whose follow-up is refused waits for Send now */
+    it("sends the click with my next message when I write one before the retry goes", async () => {
+      const { hook, sendMessage, endTurn } = renderPanel();
+      sendMessage.mockReturnValue(new Promise(() => undefined));
+      useLangyMessageQueue.getState().enqueue(click);
+      await endTurn();
+      act(() => hook.result.current.restoreDraftOnFailure({ willRetry: true }));
+
+      act(() => {
+        void hook.result.current.send("and rename it", { askedFrom: "composer" });
+      });
+
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(sendMessage.mock.calls[1]?.[0].parts).toEqual([
+        { type: "langy-choice-selection", ...click.selection },
+        { type: "text", text: "Chose: Yes, delete\n\nand rename it" },
+      ]);
+      expect(useLangyMessageQueue.getState().messages).toEqual([]);
+    });
   });
 
   describe("when I send my own words with a new image after the turn and the send fails", () => {

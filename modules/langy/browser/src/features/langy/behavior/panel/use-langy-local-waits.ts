@@ -2,13 +2,11 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { generate } from "@langwatch/ksuid";
 import {
-  LANGY_CHOICE_SELECTION_PART_TYPE,
   type LangyChoiceSelection,
   type LangyDerivedChoicesCard,
   type LangyEventCursor,
   renderLangyChoiceSelectionText,
 } from "@langwatch/langy-contract";
-import type { UIMessage } from "ai";
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
@@ -23,11 +21,13 @@ import {
   routeLangyQuestionRefusal,
 } from "../../../../model/langy-local-waits.ts";
 import { parseLangyLocalWorkspace } from "../../../../model/langy-local-workspace.ts";
-import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
-import { toEngineParts } from "../../model/langy-engine-parts.ts";
+import {
+  type LangyQueuedMessage,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyLocalRecord } from "../data/use-langy-local-record.ts";
-import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 import { presentReadError } from "./use-langy-panel-errors.ts";
+import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 
 const RECORD_UNAVAILABLE = {
   kind: "langy_record_unavailable",
@@ -131,6 +131,13 @@ function selectedLabels({ selection, card }: ChoiceAnswer): string[] {
   });
 }
 
+/** A click as the message it is sent as, kept whole so a refused send can give it back. */
+function clickMessage(
+  click: Pick<LangyQueuedMessage, "conversationId" | "text"> & { selection: LangyChoiceSelection },
+): LangyQueuedMessage {
+  return { ...click, id: generate("langy").toString(), images: [] };
+}
+
 /**
  * A click made while a turn runs waits in the conversation's queue, with the card it was on, and
  * goes as the follow-up turn. A card is queued once, and Stop holds it like anything queued.
@@ -153,13 +160,7 @@ function queueSelection({
       queued.conversationId === conversationId && queued.selection?.blockId === selection.blockId,
   );
   if (isQueued) return;
-  queue.enqueue({
-    id: generate("langy").toString(),
-    conversationId,
-    text,
-    images: [],
-    selection,
-  });
+  queue.enqueue(clickMessage({ conversationId, text, selection }));
   if (isStopped) queue.hold(conversationId);
 }
 
@@ -243,14 +244,13 @@ export function useLangyChoiceAnswer({
   projectId,
   isBusy,
   questionWaits,
-  resetRecovery,
-  sendMessage,
+  send,
 }: {
   projectId: string | undefined;
   isBusy: boolean;
   questionWaits: ReturnType<typeof langyQuestionWaitsByToolCall>;
-  resetRecovery: () => void;
-  sendMessage: (message: Pick<UIMessage, "role" | "parts">) => Promise<void>;
+  /** The panel's own send, which gives the click back when it is refused. */
+  send: LangyPanelSend;
 }) {
   const answerQuestion = api.langy.answerQuestion.useMutation();
   const implementationRef = useRef<(answer: ChoiceAnswer) => void>(() => undefined);
@@ -274,18 +274,9 @@ export function useLangyChoiceAnswer({
       queueSelection({ conversationId, text, selection, isStopped });
       return;
     }
-    resetRecovery();
-    useLangyDevLog.getState().recordOutbound("send", `choice: ${text}`, {
-      text,
-      conversationId,
-    });
-    void sendMessage({
-      role: "user",
-      // The selection part rides beside its text rendering.
-      parts: toEngineParts([
-        { type: LANGY_CHOICE_SELECTION_PART_TYPE, ...selection },
-        { type: "text", text },
-      ]),
+    void send(text, {
+      queued: [clickMessage({ conversationId, text, selection })],
+      keepDraft: true,
     });
   };
 
@@ -312,29 +303,29 @@ export function useLangyChoiceAnswer({
       useLangyLocalControlStore.getState().settleWait({ waitId, kind: "question", status });
     const { selection, card } = answer;
     const other = selection.otherText !== undefined ? { other: selection.otherText } : {};
-    answerQuestion.mutate(
-      {
+    // Each click settles on its own promise: callbacks given to `mutate` run for the last one only.
+    void answerQuestion
+      .mutateAsync({
         projectId,
         conversationId,
         waitId,
         answers: [{ question: card.question, selected: selectedLabels(answer), ...other }],
-      },
-      {
-        onSuccess: () =>
+      })
+      .then(
+        () =>
           settleAnswered({
             settle,
             startsNextTurn: followUp,
             send: () => sendAsMessage({ clicked, answer }),
           }),
-        onError: (error) =>
+        (error: unknown) =>
           settleRefusedAnswer({
             error,
             settle,
             retry: () => answeringWaits.current.delete(waitId),
             sendAsMessage: () => sendAsMessage({ clicked, answer }),
           }),
-      },
-    );
+      );
   };
 
   implementationRef.current = (answer) => {
