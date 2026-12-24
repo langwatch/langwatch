@@ -20,7 +20,7 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ClickHousePasswordFileError } from "@langwatch/process-stores/clickhouse-password-file";
 import { createTestLogger } from "@langwatch/test-harness";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { clickhouseCopyOrganization } from "../clickhouse-copy-organization.ts";
 
@@ -136,6 +136,7 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
   describe("when it plans the copy of one organization", () => {
     /** @scenario "The copy takes the organization and every project in its teams" */
     it("counts the organization's own rows and every project's in its teams, and no other organization's", async () => {
+      const printed = vi.spyOn(process.stdout, "write").mockReturnValue(true);
       const report = await clickhouseCopyOrganization({
         input: { environment: environmentWith(), connections: { database: { client: prisma } } },
         args: ["--org", ORG, "--label", "dedicated"],
@@ -147,6 +148,13 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
         sourceRows: 4,
         verdict: "planned",
       });
+      const note = printed.mock.calls
+        .map(([line]) => String(line))
+        .find((l) => l.includes("pause"));
+      printed.mockRestore();
+      expect(note?.split(": ")[1]?.trim().split(", ").toSorted()).toEqual(
+        [ORG, PROJECTS.app, PROJECTS.archived, PROJECTS.governance].toSorted(),
+      );
     });
 
     /**

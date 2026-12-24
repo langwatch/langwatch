@@ -42,6 +42,17 @@ Feature: Moving an organization's ClickHouse data to its own server
   the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
+  A rolling deploy runs old and new processes side by side, and each writes to the server its own
+  route names. Stored events and spans are safe: the last delta copy brings them across. A trace
+  folded by both is not: each server keeps a summary of its own part, and the newer part wins. So the
+  organization's tenants are paused in the Ops console while the route changes. Ingestion goes on,
+  and the jobs wait in Redis. In order, the same in both directions:
+    1. Copy, then run deltas until one takes little time.
+    2. Pause the organization id and each project id, and wait until none of their jobs runs.
+    3. Run a delta with --since set to the time the previous one started.
+    4. Deploy the changed variable, and wait until the last old process has stopped.
+    5. Run the same delta once more, then unpause every tenant.
+
   Background:
     Given a shared ClickHouse configured via CLICKHOUSE_URL
     And the organization "org_1" with projects "project_a" and "project_b"
@@ -154,6 +165,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     And another organization with a project of its own
     When the task plans the copy of "org_1"
     Then it counts the rows of "org_1" and of each of its three projects
+    And it names those four tenants as the ones to pause while the route changes
     And none of the other organization's
 
   @integration

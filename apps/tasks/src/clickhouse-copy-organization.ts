@@ -99,6 +99,14 @@ async function tenantIdsOf({
   return [organizationId, ...projects.map((project) => project.id)];
 }
 
+/**
+ * The tenants whose queued jobs an operator holds while the route changes. An old and a new process
+ * that fold one trace on different servers each store a part of it, and no copy joins the parts.
+ */
+function pauseNoteOf({ tenantIds }: { tenantIds: readonly string[] }): string {
+  return `tenants to pause in the Ops console while the route changes: ${tenantIds.join(", ")}`;
+}
+
 /** The shared password from CLICKHOUSE_PASSWORD_FILE; an empty or unreadable file is refused. */
 async function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
   const path = environment.CLICKHOUSE_PASSWORD_FILE;
@@ -253,7 +261,10 @@ async function copyOut({
       ...(managedTarget ? { push: true, ...managedTarget } : {}),
     }),
     beforeWrite: undefined,
-    notes: isManaged ? ["the target is managed: shared writes the rows to it"] : [],
+    notes: [
+      ...(isManaged ? ["the target is managed: shared writes the rows to it"] : []),
+      pauseNoteOf({ tenantIds }),
+    ],
   };
 }
 
@@ -321,7 +332,7 @@ async function copyBack({
       recorded === null
         ? undefined
         : () => releaseRecordedLabel({ database, organizationId, label }),
-    notes: [`copy back to shared, ${phase}`, ...release],
+    notes: [`copy back to shared, ${phase}`, ...release, pauseNoteOf({ tenantIds })],
   };
 }
 
