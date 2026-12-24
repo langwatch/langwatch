@@ -252,7 +252,7 @@ checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
 
 #### `guardrailCallsFailClosed`
 
-Whether the project's REST and SDK guardrails answer within a deadline and never pass content their evaluator did not judge: `release_online_evaluations_editor` (ADR-281).
+Whether the project's REST and SDK guardrails answer within a deadline and never pass content their evaluator did not judge: `release_online_evaluations_editor` (ADR-282).
 
 ```typescript
 guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
