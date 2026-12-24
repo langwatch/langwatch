@@ -423,13 +423,20 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
-    // Each row by its key: a verdict has no trace of its own, so it goes by its cell's.
+    // A target's version goes only with its own trace; a verdict has none, so it goes by its key.
+    const owned = rows.flatMap(({ key, traceIds }) => traceIds.map((trace) => `${key}\n${trace}`));
     await this.client.command({
       tenantId,
       table: TABLE_NAME,
       kind: "write",
-      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND ${ROW_KEY} IN {keys:Array(String)}`,
-      params: { tenantId, keys: rows.map((row) => row.key) },
+      sql: `
+        ALTER TABLE ${TABLE_NAME} DELETE
+        WHERE TenantId = {tenantId:String}
+          AND ${ROW_KEY} IN {keys:Array(String)}
+          AND (ifNull(TraceId, '') = ''
+            OR concat(${ROW_KEY}, '\\n', ifNull(TraceId, '')) IN {owned:Array(String)})
+      `,
+      params: { tenantId, keys: rows.map((row) => row.key), owned },
       settings: { mutations_sync: 2 },
     });
   }

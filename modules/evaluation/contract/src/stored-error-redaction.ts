@@ -89,7 +89,7 @@ export interface StoredErrorRows<Row extends StoredErrorRow> {
     row: Row;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
-  /** Deletes every version of the rows, as the erasure of their traces does (ADR-217). */
+  /** Deletes the rows' versions of their traces, as the erasure of those does (ADR-217). */
   eraseRows(params: { tenantId: string; rows: StoredErrorRow[] }): Promise<void>;
 }
 

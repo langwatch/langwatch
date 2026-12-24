@@ -1,4 +1,6 @@
 /** Spec: modules/evaluation/specs/evaluation-service.feature */
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluationStoredErrorRow } from "../../repositories/evaluation-stored-error.repository.ts";
@@ -33,7 +35,7 @@ describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
     });
     const service = EvaluationStoredErrorRedactionService.create({
       storedErrors,
-      traces: { findErasedTraceIds: async () => [] },
+      traces: createApiFixture<TraceApi>({ findErasedTraceIds: async () => [] }),
     });
     const redact = () =>
       service.redact({
@@ -68,7 +70,7 @@ describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
 
     const report = await EvaluationStoredErrorRedactionService.create({
       storedErrors,
-      traces: { findErasedTraceIds: async () => [] },
+      traces: createApiFixture<TraceApi>({ findErasedTraceIds: async () => [] }),
     }).redact({
       dryRun: false,
       signal: new AbortController().signal,
@@ -78,6 +80,9 @@ describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
 
     expect(report.keptRows).toEqual([{ tenantId, key: "e1" }]);
     expect(report.rowsRewritten).toBe(1);
+    expect(storedErrors.findLatest({ tenantId, week: 202601 })).toEqual([
+      run("e1", { error: LEAKED }),
+    ]);
     expect(storedErrors.findLatest({ tenantId })[0]).toMatchObject({
       version: "1002",
       error: "Error code: 401 - Incorrect API key provided: [redacted]",

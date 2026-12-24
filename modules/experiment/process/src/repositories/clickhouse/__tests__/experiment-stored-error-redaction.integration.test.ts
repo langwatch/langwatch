@@ -335,6 +335,50 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(await rows.json()).toEqual([{ n: "0" }]);
   });
 
+  /** @scenario "Erasing an older result's trace leaves a newer result of another trace" */
+  it("keeps a target's newer result of another trace when the older one's trace is erased", async () => {
+    const target = { ResultType: "target", EvaluationStatus: "", TargetId: "target_rerun" };
+    await ch.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [
+        item("target_rerun", {
+          ...target,
+          TargetError: LEAKED,
+          TraceId: "trace_older",
+          OccurredAt: time(-14 * 24 * 60 * 60 * 1000),
+        }),
+        item("target_rerun", { ...target, TraceId: "trace_newer" }),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    await ExperimentStoredErrorRedactionService.create({
+      storedErrors: ClickHouseExperimentStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: ch, indexes: [] }),
+      }),
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          traceIds.filter((traceId) => traceId === "trace_older"),
+      },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    const rows = await ch.query({
+      query: `
+        SELECT TraceId FROM experiment_run_items
+        WHERE TenantId = {tenantId:String} AND ProjectionId = 'target_rerun'
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([{ TraceId: "trace_newer" }]);
+  });
+
   /** @scenario "The stored-error cleanup's newer version keeps every other column of the row" */
   it("carries every other column of a fully filled row into its newer version", async () => {
     const stored = async () => {

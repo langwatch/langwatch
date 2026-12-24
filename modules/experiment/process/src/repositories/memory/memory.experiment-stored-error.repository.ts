@@ -139,9 +139,10 @@ export class MemoryExperimentStoredErrorRepository extends ExperimentStoredError
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
-    const keys = new Set(rows.map((row) => row.key));
+    const isErased = ({ key, traceIds }: StoredErrorRow): boolean =>
+      rows.some((row) => row.key === key && row.traceIds.some((id) => traceIds.includes(id)));
     const kept = this.versions.filter(
-      (entry) => entry.tenantId !== tenantId || !keys.has(entry.row.key),
+      (entry) => entry.tenantId !== tenantId || !isErased(entry.row),
     );
     this.versions.splice(0, this.versions.length, ...kept);
   }
