@@ -21,6 +21,7 @@ const backend = {
   isReadFailing: false,
   isAskFailing: false,
   isStaffReachable: true,
+  hasStaffChannel: true,
   calls: [] as UiProcedureCall[],
   respond: async (call: UiProcedureCall): Promise<unknown> => {
     backend.calls.push(call);
@@ -34,7 +35,8 @@ const backend = {
         status: "requested",
         requestedBy: "Ada Admin",
         requestedAt: Date.UTC(2026, 11, 23, 12),
-        isStaffTold: backend.isStaffReachable,
+        isStaffTold: backend.hasStaffChannel && backend.isStaffReachable,
+        hasStaffChannel: backend.hasStaffChannel,
       };
       return backend.access;
     }
@@ -53,6 +55,7 @@ afterEach(() => {
   backend.isReadFailing = false;
   backend.isAskFailing = false;
   backend.isStaffReachable = true;
+  backend.hasStaffChannel = true;
   backend.calls = [];
 });
 
@@ -124,6 +127,23 @@ describe("the overseer access card", () => {
           .filter(({ path }) => path === "overseerAccess.request")
           .map(({ input }) => input),
       ).toEqual([{ organizationId: "org-1" }, { organizationId: "org-1" }]);
+    });
+  });
+
+  describe("given an installation that cannot tell LangWatch staff", () => {
+    /** @scenario "The card on an installation without the staff Slack says who to ask" */
+    it("says the request is saved and who to ask, and offers no way to try again", async () => {
+      backend.hasStaffChannel = false;
+      renderCard();
+      await userEvent.click(await askButton());
+
+      expect(
+        await screen.findByText(
+          /^Requested by Ada Admin on .*2026\. Your request is saved\. Ask whoever runs your LangWatch installation to turn on overseer access\.$/,
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/We couldn't reach our team/)).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
     });
   });
 

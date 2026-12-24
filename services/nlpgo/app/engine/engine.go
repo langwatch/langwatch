@@ -1092,6 +1092,10 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		"status":  res.Status,
 		"details": res.Details,
 	}
+	// The failure's hint names its cause, so a reader never matches the message's text.
+	if res.Status == "error" && res.Hint != "" {
+		out["hint"] = res.Hint
+	}
 	if res.Score != nil {
 		out["score"] = *res.Score
 	}
@@ -1112,7 +1116,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	// The evaluator node may declare a subset of its VALUE outputs (e.g. a
 	// workflow that only wires `passed`). Restrict those to the declared
 	// set, but ALWAYS surface the EvaluationResultWithMetadata envelope
-	// (status / details / cost) regardless of what the node declares.
+	// (status / details / hint / cost) regardless of what the node declares.
 	//
 	// The envelope is evaluation metadata, not workflow data: the Studio
 	// result panel, the experiments-v3 SSE consumer (resultMapper reads
@@ -1126,7 +1130,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	if len(declared) == 0 {
 		return out, nil
 	}
-	envelopeKeys := []string{"status", "details", "cost"}
+	envelopeKeys := []string{"status", "details", "hint", "cost"}
 	filtered := make(map[string]any, len(declared)+len(envelopeKeys))
 	for _, name := range envelopeKeys {
 		if v, ok := out[name]; ok {

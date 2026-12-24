@@ -149,8 +149,8 @@ describe("Feature: A decision model judge records a reason code on a fail", () =
   });
 
   describe("given a run the judge did not answer", () => {
-    /** @scenario A run the judge did not answer records no reason and no extra lines */
-    it("records an errored run with no reason", async () => {
+    /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
+    it("records no reason for an error whose cause nothing names", async () => {
       const reported = await passFail({ status: "error", error: "Instant Evals refused" });
 
       expect(reported).toMatchObject({ status: "error", reason: null });

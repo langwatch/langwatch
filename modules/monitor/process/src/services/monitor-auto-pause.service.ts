@@ -9,7 +9,8 @@ import { fromDate, nowInstant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import { monitorAutoPauseReason, monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorAutoPauseReason } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
 
 const logger = createLogger("langwatch:monitor:auto-pause");
 
@@ -26,6 +27,8 @@ type MonitorAutoPauseDeps = {
   users: Pick<UserApi, "getProfiles">;
   mail: Pick<NotificationService, "sendEmail">;
   renderer: Pick<MailRender, "renderMonitorAutoPaused">;
+  /** Whether the project has the page an online evaluation with a query opens on. */
+  hasQueryPage: (projectId: string) => Promise<boolean>;
   /** The platform address of a project path; absent where the deployment named no public URL. */
   platformUrl?: (input: { projectSlug: string; path: string }) => string;
 };
@@ -58,6 +61,7 @@ export class MonitorAutoPauseService {
       revision: fromDate(monitor.updatedAt),
       pausedAt,
       reason: monitorAutoPauseReason(fact),
+      cause: fact.topCause ?? null,
     });
     if (!applied) return;
 
@@ -114,6 +118,8 @@ export class MonitorAutoPauseService {
       email && !deactivatedAt ? [{ to: email, readsError: !isClosed || id === ownerUserId }] : [],
     );
 
+    const hasPage = Boolean(monitor.query) && (await this.deps.hasQueryPage(fact.projectId));
+    const path = monitorPath(hasPage ? monitor : { id: monitor.id });
     const sends = await Promise.allSettled(
       recipients.map(async ({ to, readsError }) => {
         const { subject, html } = await renderer.renderMonitorAutoPaused({
@@ -123,10 +129,7 @@ export class MonitorAutoPauseService {
           errors: fact.errors,
           topError: readsError ? fact.topError : null,
           ...(readsError ? {} : { isErrorWithheld: true }),
-          monitorUrl: platformUrl({
-            projectSlug: project.slug,
-            path: monitorDrawerPath(monitor.id),
-          }),
+          monitorUrl: platformUrl({ projectSlug: project.slug, path }),
         });
         await mail.sendEmail({
           to,

@@ -5,7 +5,6 @@ import {
   defineEventingModule,
   definePipeline,
   type EventingSetup,
-  type PriorEventsRead,
 } from "@langwatch/eventing";
 import { USER_ERASED_EVENT_TYPE, userErasedPayloadSchema } from "@langwatch/identity-contract";
 import {
@@ -65,8 +64,6 @@ interface EventingAuthzAdapterOptions {
   authzBraidReads?: Pick<AuthzLedgerReadRepository, "findBraids">;
   /** Lets the audit trail tell who gave and took the right to look inside (ADR-272). */
   authzViewerRightReads?: ViewerRightReads;
-  /** This pipeline's own log, for the role as it was when the right moved (ADR-272). */
-  findEventsRead?: () => PriorEventsRead | undefined;
   /** Absent on the consumer-only twin, which bumps no session version. */
   sessionVersions?: AuthzSessionVersionService;
   /** Absent on the consumer-only twin, which keeps no user standing. */
@@ -105,7 +102,6 @@ const buildAuthzGrantPipeline = (options: EventingAuthzAdapterOptions) => {
         store: options.authzAuditTrailStore,
         ...(options.authzBraidReads ? { braids: options.authzBraidReads } : {}),
         ...(options.authzViewerRightReads ? { viewerRights: options.authzViewerRightReads } : {}),
-        ...(options.findEventsRead ? { findEventsRead: options.findEventsRead } : {}),
       }),
     )
     // One grant per lane via serializeByAggregate: prevents same-grant
@@ -228,7 +224,6 @@ export class EventingAuthzAdapter {
 
 export const authzEventing = defineEventingModule({
   pipeline: AUTHZ_GRANT_PIPELINE_NAME,
-  build: ({ app, priorEvents }: EventingSetup<AuthzRepositories, AuthzModule>) =>
-    app.eventingPipeline({ priorEvents }),
+  build: ({ app }: EventingSetup<AuthzRepositories, AuthzModule>) => app.eventingPipeline(),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });

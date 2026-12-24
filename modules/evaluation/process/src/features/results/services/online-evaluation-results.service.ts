@@ -20,6 +20,7 @@ import { type Instant, nowInstant } from "@langwatch/time";
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 
 import type {
+  FailureReason,
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
@@ -181,7 +182,7 @@ export class OnlineEvaluationResultsService {
       window: { ...window, timeZone },
       evaluations: evaluations.map((summary) => ({
         ...summary,
-        topSkipReason: reasons.get(summary.monitorId) ?? null,
+        ...topSkipFieldsOf(reasons.get(summary.monitorId)),
         ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
@@ -199,8 +200,8 @@ export class OnlineEvaluationResultsService {
     projectId: string;
     window: { start: number; end: number };
     monitors: readonly ListedMonitor[];
-  }): Promise<ReadonlyMap<string, string>> {
-    const reasons = new Map<string, string>();
+  }): Promise<ReadonlyMap<string, FailureReason>> {
+    const reasons = new Map<string, FailureReason>();
     if (monitors.length === 0) return reasons;
     const waiting = [...monitors];
     let isOver = false;
@@ -233,7 +234,7 @@ export class OnlineEvaluationResultsService {
     projectId: string;
     window: { start: number; end: number };
     monitor: ListedMonitor;
-  }): Promise<string | null> {
+  }): Promise<FailureReason | null> {
     const reasons = await this.deps.repository
       .findFailureReasons({
         tenantId: projectId,
@@ -247,7 +248,7 @@ export class OnlineEvaluationResultsService {
         logger.warn({ error, monitorId: monitor.id }, "could not read the skip reason");
         return [];
       });
-    return reasons.find((reason) => reason.status === "skipped")?.message ?? null;
+    return reasons.find((reason) => reason.status === "skipped") ?? null;
   }
 
   /**
@@ -376,12 +377,13 @@ export class OnlineEvaluationResultsService {
     const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
     const showsText = canReadCapturedContent(protections);
     return {
-      results: stored.map(({ scheduledAt, text, ...result }) => ({
+      results: stored.map(({ scheduledAt, text, skipCode, ...result }) => ({
         ...result,
         traceName: headlines.get(result.traceId)?.name ?? null,
         durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,
         details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
+        ...(showsText && skipCode ? { skipCode } : {}),
       })),
     };
   }
@@ -445,11 +447,16 @@ function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: numbe
   return lateTraces === undefined ? {} : { lateTraces };
 }
 
+/** Why an evaluation skipped everything: the stored text with its code, each null when absent. */
+function topSkipFieldsOf(reason?: FailureReason) {
+  return { topSkipReason: reason?.message ?? null, topSkipCode: reason?.skipCode ?? null };
+}
+
 /** A skip reason is stored text that can quote a trace, as a failure reason can. */
 function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluationSummaries {
   return {
     ...summaries,
-    evaluations: summaries.evaluations.map((summary) => ({ ...summary, topSkipReason: null })),
+    evaluations: summaries.evaluations.map((summary) => ({ ...summary, ...topSkipFieldsOf() })),
   };
 }
 
