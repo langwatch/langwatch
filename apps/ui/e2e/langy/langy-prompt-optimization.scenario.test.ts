@@ -28,7 +28,7 @@ import { api, ensurePromptId, request } from "./workbench-rest";
 /** The refund question whose golden answer the wrong-golden scenario corrupts. */
 const WRONG_GOLDEN_ROW = 5;
 
-const model = openai.chat(process.env.LANGY_SCENARIO_MODEL ?? "gpt-6-luna");
+const model = openai(process.env.LANGY_SCENARIO_MODEL ?? "gpt-6-luna");
 
 describe("Langy prompt optimization: the improvement loop", () => {
   describe("when everything is present and the user asks for better answers", () => {
