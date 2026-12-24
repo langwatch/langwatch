@@ -494,6 +494,21 @@ Feature: Nurturing sends the signals its owners record
     And governance_source_connected and governance_source_live stay unsent
 
   @unit
+  Scenario: A held owner's budget warning is not sent and its claim is left to lapse
+    Given a key whose owner is held
+    When the key's budget crosses
+    Then no key_budget_threshold is sent
+    And its claim is left unconfirmed, so a later debit tries again
+
+  # Retrying the old fact would send old spend figures, perhaps after the Accept.
+  @unit
+  Scenario: A budget warning is dropped, not retried, when the hold cannot be read
+    Given whether a key's owner is held cannot be read
+    When the key's budget crosses
+    Then nothing is sent, the delivery succeeds and its claim is given back
+    And a later debit sends the warning with its own figures
+
+  @unit
   Scenario: An Accept tells the organization its onboarding variant
     Given a held sign-up whose organization was given an onboarding variant
     When staff accept it

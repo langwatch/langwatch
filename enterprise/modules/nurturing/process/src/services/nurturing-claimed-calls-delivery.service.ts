@@ -12,7 +12,7 @@ import {
 } from "../rules/nurturing-delivered-window.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
-import type { NurturingService } from "./nurturing.service.ts";
+import { NurturingHoldUnreadError, type NurturingService } from "./nurturing.service.ts";
 
 type ClaimedCallsDeliveryDependencies = Readonly<{
   claims: NurturingClaimRepository;
@@ -28,8 +28,8 @@ function recipientDigestOf(userId: string): string {
 /**
  * Sends a claimed signal's calls in order, each claimed by type and recipient inside the
  * signal's claim: a retry after the first call went sends the rest alone, or all of them to a new
- * person. A refused call gives back its claim and the signal's, then fails the delivery so its
- * job retries. `deliver` is true only when every call went this attempt.
+ * person. A refused call gives back its claims and fails the delivery, to retry; a confirmed
+ * signal whose hold is unread is dropped instead. `deliver` is true only when every call went.
  */
 export class NurturingClaimedCallsDeliveryService {
   static create(
@@ -64,7 +64,7 @@ export class NurturingClaimedCallsDeliveryService {
     return allSent;
   }
 
-  /** True when Customer.io took the call; false when another attempt still holds its claim. */
+  /** True when Customer.io took the call; false when held, claimed elsewhere or dropped. */
   private async sendOnce({
     call,
     deliveredClaim,
@@ -94,10 +94,15 @@ export class NurturingClaimedCallsDeliveryService {
       if (!claimed) return false;
       await customerIo.batchOrThrow([call]);
     } catch (error) {
-      await NurturingClaimReleaseService.create(claims).rethrowAfterReleasing({
-        error,
-        keys: claimed ? [callClaim, deliveredClaim] : [deliveredClaim],
-      });
+      const keys = claimed ? [callClaim, deliveredClaim] : [deliveredClaim];
+      const release = NurturingClaimReleaseService.create(claims);
+      // A retry would send old spend figures, so only a fresh debit sends it. The unread hold is
+      // already logged, and a claim that cannot be given back lapses.
+      if (confirms && error instanceof NurturingHoldUnreadError) {
+        await release.releasedAll(keys);
+        return false;
+      }
+      await release.rethrowAfterReleasing({ error, keys });
     }
     // Outside the try: a failed confirm must not give back the claim of a call that went.
     if (confirms) await claims.confirm(callClaim, windowSeconds);
