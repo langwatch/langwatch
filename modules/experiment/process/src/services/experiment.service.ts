@@ -89,7 +89,10 @@ type ExperimentServiceOptions = {
   /** Refuses by name where the runtime composes no Eventing pipeline. */
   execution?: ExperimentExecution;
   slugify: (value: string) => string;
+  /** Disambiguates a draft name or an archived slug; never a row's own id. */
   newId: () => string;
+  /** Names the row of a workbench saved without an id. */
+  newExperimentId?: () => string;
   now?: () => Instant;
   references: ExperimentWorkbenchReferenceServices;
   /** Drops workbench update notices where no live update transport is composed. */
@@ -128,7 +131,7 @@ export class ExperimentService {
     });
     this.workbench = ExperimentWorkbenchService.create({
       repository: options.repository,
-      newId: options.newId,
+      newId: options.newExperimentId ?? options.newId,
       updates: this.updates,
       slugs: this.slugs,
       references: this.workbenchReferences,
