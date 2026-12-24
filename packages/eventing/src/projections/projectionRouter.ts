@@ -747,6 +747,8 @@ export class ProjectionRouter<
         );
       },
       onRebuild: (projectionName, missed, context) =>
+        this.rebuildFold({ projectionName, missed: [missed], context }),
+      onRebuildBatch: (projectionName, missed, context) =>
         this.rebuildFold({ projectionName, missed, context }),
       onRefold: (projectionName, job) => this.refoldFold({ projectionName, job }),
     });
@@ -1065,7 +1067,7 @@ export class ProjectionRouter<
       return;
     }
     const context = { tenantId: event.tenantId };
-    if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: event, context });
+    if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: [event], context });
     else await this.rebuildState({ projectionName: lane, missed: event, context });
   }
 
@@ -1087,26 +1089,28 @@ export class ProjectionRouter<
     return undefined;
   }
 
-  /** The fold rebuild job: the aggregate's whole history, folded from init. */
+  /** The fold rebuild job: one aggregate's whole history, folded from init for all it missed. */
   private async rebuildFold({
     projectionName,
     missed,
     context,
   }: {
     projectionName: string;
-    missed: EventType;
+    missed: EventType[];
     context: EventStoreReadContext<EventType>;
   }): Promise<void> {
     await this.getFoldProjection(projectionName).open(async (fold) => {
-      const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
-      if (kept.length === 0) return;
+      const kept = await this.withoutReplaySkipped({ projectionName, events: missed });
+      const events = kept.toSorted((a, b) => a.occurredAt - b.occurredAt);
+      const [first] = events;
+      if (!first) return;
       const storeContext = await this.buildStoreContext({
         projectionName,
-        event: missed,
+        event: first,
         deliveryAttempt: context.deliveryAttempt,
       });
-      const foldState = await this.foldExecutor.rebuild(fold, missed, storeContext);
-      await this.dispatchSubscribersAfterStore({ projectionName, events: [missed], foldState });
+      const foldState = await this.foldExecutor.rebuildBatch(fold, events, storeContext);
+      await this.dispatchSubscribersAfterStore({ projectionName, events, foldState });
     });
   }
 

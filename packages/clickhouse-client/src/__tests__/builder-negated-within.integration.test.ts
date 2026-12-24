@@ -8,7 +8,6 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { sealAuthorization } from "@langwatch/authorization";
-import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { column } from "../builder/expression.ts";
@@ -17,9 +16,8 @@ import { clickhouseRead } from "../builder/read.ts";
 import { tenantScope } from "../builder/scope.ts";
 import { defineClickHouseTable } from "../builder/table.ts";
 import {
-  TEST_CLICKHOUSE_IMAGE,
-  TEST_CLICKHOUSE_TUNING,
-  testClickHouseProfilePins,
+  startTestClickHouseServer,
+  type TestClickHouseServer,
 } from "../clickhouse-test-endpoints.ts";
 import { TENANT_IDS_SETTING } from "../identity/tenantSetting.ts";
 
@@ -99,7 +97,7 @@ const proof = () =>
     now: () => NOW,
   });
 
-let container: StartedClickHouseContainer | undefined;
+let server: TestClickHouseServer | undefined;
 let admin: ClickHouseClient;
 let reader: ClickHouseClient;
 
@@ -134,19 +132,13 @@ async function rowsOf({
 
 describe("given a negated set subquery sent as a reader on ClickHouse 26.8", () => {
   beforeAll(async () => {
-    const pins = testClickHouseProfilePins();
-    container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
-      .withName(`rp-b13-${process.pid}-ch`)
-      .withResourcesQuota({ memory: 3 })
-      .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
-      .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
-      .withStartupTimeout(120_000)
-      .start();
-    const url = container.getHttpUrl();
+    server = await startTestClickHouseServer({ name: "rp-b13", environment: process.env });
+    const { url, settings } = server;
     admin = createClient({
       url,
-      username: container.getUsername(),
-      password: container.getPassword(),
+      username: server.username,
+      password: server.password,
+      clickhouse_settings: settings,
     });
     for (const query of [
       `CREATE DATABASE IF NOT EXISTS ${DATABASE}`,
@@ -174,13 +166,19 @@ describe("given a negated set subquery sent as a reader on ClickHouse 26.8", () 
       format: "JSONEachRow",
     });
     await admin.insert({ table: `${DATABASE}.stored_spans`, values: SPANS, format: "JSONEachRow" });
-    reader = createClient({ url, username: READER, password: READER_PASSWORD, database: DATABASE });
+    reader = createClient({
+      url,
+      username: READER,
+      password: READER_PASSWORD,
+      database: DATABASE,
+      clickhouse_settings: settings,
+    });
   }, 300_000);
 
   afterAll(async () => {
     await reader?.close();
     await admin?.close();
-    await container?.stop();
+    await server?.release({ databases: [DATABASE], users: [READER] });
   }, 60_000);
 
   describe("when the read is single-tenant and tests the trace id alone", () => {

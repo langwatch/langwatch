@@ -27,6 +27,7 @@ const probes = defineClickHouseTable({
     Cost: column.nullable(column.float64()),
     At: column.dateTime(),
     At64: column.dateTime64({ precision: 3 }),
+    At9: column.dateTime64({ precision: 9 }),
   },
 });
 
@@ -169,13 +170,33 @@ describe("given the expression layer of the typed builder", () => {
   });
 
   describe("when a date tests membership in epoch milliseconds", () => {
-    it("widens a DateTime to DateTime64(3) before reading its milliseconds", () => {
+    it("converts the bound milliseconds and leaves a DateTime column as it is", () => {
       const built = read()
         .where(({ oneOf }) => oneOf(probes.At, [1000]))
         .build();
       expect(built.sql).toBe(
-        `${HEAD} AND toUnixTimestamp64Milli(toDateTime64(At, 3)) IN ({v0:Array(Int64)})`,
+        `${HEAD} AND At IN (SELECT toDateTime64(fromUnixTimestamp64Milli(arrayJoin({v0:Array(Int64)})), 3))`,
       );
+    });
+
+    it("builds the set at a finer column's own scale", () => {
+      const built = read()
+        .where(({ oneOf }) => oneOf(probes.At9, [1000]))
+        .build();
+      expect(built.sql).toBe(
+        `${HEAD} AND At9 IN (SELECT toDateTime64(fromUnixTimestamp64Milli(arrayJoin({v0:Array(Int64)})), 9))`,
+      );
+    });
+
+    it("builds the set at the scale a toDateTime64 or now64 names", () => {
+      const widened = read()
+        .where(({ oneOf }) => oneOf(fn.toDateTime64(probes.At64, 9), [1000]))
+        .build();
+      const now = read()
+        .where(({ oneOf }) => oneOf(fn.now64(6), [1000]))
+        .build();
+      expect(widened.sql).toContain("arrayJoin({v0:Array(Int64)})), 9))");
+      expect(now.sql).toContain("arrayJoin({v0:Array(Int64)})), 6))");
     });
 
     it("does the same for a rounded DateTime64", () => {
@@ -183,7 +204,7 @@ describe("given the expression layer of the typed builder", () => {
         .where(({ oneOf }) => oneOf(fn.toStartOfDay(probes.At64), [0]))
         .build();
       expect(built.sql).toBe(
-        `${HEAD} AND toUnixTimestamp64Milli(toDateTime64(toStartOfDay(At64), 3)) IN ({v0:Array(Int64)})`,
+        `${HEAD} AND toStartOfDay(At64) IN (SELECT toDateTime64(fromUnixTimestamp64Milli(arrayJoin({v0:Array(Int64)})), 3))`,
       );
     });
   });

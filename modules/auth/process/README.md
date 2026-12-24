@@ -773,7 +773,7 @@ Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:9
 
 ```typescript
 // auth.signUpEnrollment
-// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:93
+// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:94
 interface Input {
   email: string;
   addressProof: string;
@@ -781,7 +781,7 @@ interface Input {
 type Output = z.infer<typeof signUpEnrollmentSchema>; // ../contract/src/front-door.responses.ts:110
 
 // auth.route
-// Input: frontDoorRouteInputSchema, ../contract/src/front-door.schemas.ts:25
+// Input: frontDoorRouteInputSchema, ../contract/src/front-door.schemas.ts:26
 interface Input {
   identifier: string | null;
   breakGlass?: boolean;
@@ -789,7 +789,7 @@ interface Input {
 type Output = z.infer<typeof routingDecisionSchema>; // ../../identity/contract/src/features/signin/signin-routing.ts:155
 
 // auth.requestSignUpVerification
-type Input = z.infer<typeof signUpVerificationInputSchema>; // ../contract/src/front-door.schemas.ts:50
+type Input = z.infer<typeof signUpVerificationInputSchema>; // ../contract/src/front-door.schemas.ts:51
 // Output: signUpVerificationRequestSchema, ../contract/src/front-door.responses.ts:25
 type Output =
   | {
@@ -801,7 +801,7 @@ type Output =
     };
 
 // auth.inviteLanding
-// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:81
+// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:82
 interface Input {
   inviteCode: string;
 }
@@ -813,7 +813,7 @@ interface Output {
 }
 
 // auth.requestFreshInvite
-type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:81
+type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:82
 // Output: frontDoorAskedSchema, ../contract/src/front-door.responses.ts:42
 interface Output {
   asked: boolean;
@@ -830,7 +830,7 @@ interface Output {
 }
 
 // auth.sendMyAddressConfirmation
-// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:63
+// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:64
 interface Input {
   codeChallenge: string;
 }

@@ -896,7 +896,11 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
@@ -1037,6 +1041,12 @@ const presentations = {
   clickhouse_overloaded: {
     title: "Too much running at once",
     describe: () => "We paused this one to keep the rest responsive. Try again.",
+  },
+  clickhouse_system_identity_absent: {
+    // fault: platform. A read-only process was asked to write or to read across tenants:
+    // a deployment wiring defect, never the customer's.
+    title: "This could not be completed right now",
+    describe: () => "We're on it. Try again in a moment.",
   },
   client_outdated: {
     // fault: customer. A tab left open across an upgrade still speaks the
@@ -8067,9 +8077,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

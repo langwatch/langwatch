@@ -19,6 +19,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LWQL_ACCESS_MODEL_ANSWER_TTL_MS } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { MemoryLangWatchQLPlacementRepository } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import {
@@ -54,7 +55,11 @@ const reads = ({ id, projectId }: { id: string; projectId: string }) =>
 /** The app over one organization, with who is let in held constant. */
 async function appOver() {
   const memory = MemoryAnalyticsRepositories.create();
-  await memory.lwqlAccessModelAnswer.recordAnswer({ origin: TARGET_ORIGIN, answer: "provisioned" });
+  await memory.lwqlAccessModelAnswer.recordAnswer({
+    origin: TARGET_ORIGIN,
+    answer: "provisioned",
+    ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  });
   return AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(false) }),
