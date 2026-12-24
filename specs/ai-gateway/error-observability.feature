@@ -40,10 +40,9 @@ Feature: Gateway errors are logged with fault attribution
   Scenario: A forwarded provider rejection names the provider's own reason
     Given the upstream provider rejects the request with a reason in its body
     When the gateway forwards the rejection to the client
-    Then the operator reads the parameter it refused next to the status, and the reason itself when it is about the account
+    Then the operator reads the refused parameter, the error type and code and the length of the reason next to the status
     And a rejection worded in any of the ways providers word it reads the same
-    And a body that states no reason is described, never quoted, so nothing the customer sent can reach the log
-    And a reason our own message already states is not repeated
+    And the reason itself is never quoted, so nothing the customer sent can reach the log
 
   @unit
   Scenario: A gateway-classified error is logged by its error code

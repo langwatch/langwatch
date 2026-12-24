@@ -4,17 +4,18 @@ Feature: A failed AI call leaves its facts in the log, never its content
   of its messages quote them. Every process logs errors through one serialiser, so that is where
   the content is dropped, whichever module wrote the line.
 
-  What stays: the error's name, the HTTP status, the provider's error code and type, a refused
-  parameter we sent, the host, the model, whether a retry could help, the number of attempts and
-  the call sites. The provider's sentence stays only for a refusal about the account or the model
-  (402, 403, 404, 429), and only when it repeats nothing of the request.
+  What stays is a fixed list of facts: the error's name, the HTTP status, the provider's error code
+  and type, a parameter name from a list we keep, the host, the model, whether a retry could help,
+  the number of attempts, the call sites and the length of the text that was dropped. No sentence
+  of a provider, of a customer's code or of a customer's data is logged, for any status. A log
+  line does not compare the text with the request, because a short value would pass.
 
-  The Go services follow the same rule through pkg/logsafe. A sentence the service wrote itself
-  stays unless it repeats the request, and then the line says where it was raised. What the caller
-  is answered does not change.
+  The Go services follow the same rule through pkg/logsafe. An error of our own is logged by its
+  code and the file and line that raised it, which name the message the caller read. What the
+  caller is answered does not change.
 
   Background:
-    Given a prompt that holds a marker text
+    Given a prompt that holds a marker of eight characters
 
   @unit
   Scenario: A failed AI call is logged without its request
@@ -29,11 +30,24 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then the marker is nowhere in the line
 
   @unit
-  Scenario: A provider's sentence about the account stays readable
-    Given a provider that answers 429 with a sentence about the rate limit
+  Scenario: A provider's sentence is not logged for any status
+    Given a provider that answers 402, 403, 404 or 429 with a sentence that holds the marker
     When the error is logged
-    Then the line holds that sentence
-    But a 429 whose sentence quotes the prompt is logged without it
+    Then the marker is nowhere in the line
+    And the line holds the length of the sentence and the known parameters it names
+
+  @unit
+  Scenario: Errors around an AI error are logged without their text
+    Given an error that holds an AI SDK error in its cause, a list or a plain field
+    When it is logged with or without a message
+    Then neither its own text nor that of the errors beside it is in the line
+    And an error with no AI SDK error in it is logged as before
+
+  @unit
+  Scenario: Logging an error never throws
+    Given an error whose fields cannot be read
+    When the error is logged
+    Then the line is written and the caller goes on
 
   @unit
   Scenario: A model answer the SDK could not read is not logged
@@ -60,6 +74,13 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then neither the module's line nor the raised error's line holds the marker
 
   @unit
+  Scenario: A failed judge call is logged by its cause and its model
+    Given a judge model whose provider refuses with the marker
+    When the evaluation records the failure
+    Then the line holds the cause, the model and the reference the run shows
+    And the marker is nowhere in the line
+
+  @unit
   Scenario: A content filter refusal logs the filters that fired and not the answer
     Given a provider whose content filter refuses the prompt
     When the failure is logged
@@ -73,17 +94,17 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then nothing is printed to the console
 
   @unit
-  Scenario: A Go service keeps a provider's sentence only when it is about the account and quotes nothing
-    Given a provider's refusal and the request it refused
-    When the service states the refusal for a log line
-    Then the sentence stays for a 402, 403, 404 or 429 that repeats nothing of the request
-    And any other sentence is withheld, also when the request is not at hand to compare with
+  Scenario: A Go service states an error by its types and its length
+    Given an error whose text holds the marker
+    When the service states it for a log line
+    Then the line holds the Go types of the error, its length and a failure of the network by name
+    And a handled error is stated by its code and where it was raised
 
   @unit
   Scenario: A Go service names what a provider refused without its words
     Given a 400 that names a parameter and quotes the marker
     When the service states the refusal for a log line
-    Then the line holds the provider, the model, the error type and code, and the parameter we sent
+    Then the line holds the provider, the model, the error type and code, and a parameter from the known list
     And the marker is nowhere in the line
 
   @unit
@@ -95,18 +116,48 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the caller reads the same answer as before
 
   @unit
-  Scenario: A provider's sentence about the account stays on the gateway's line
-    Given a provider that answers 429 with a sentence about the rate limit
-    When the error response is written
-    Then the failure line holds that sentence
-    But a message that quotes the prompt is replaced by the place that raised it
+  Scenario: The provider engine's own log lines carry no text
+    Given a provider answer the engine cannot decode, or a line the engine logs itself
+    When the gateway writes the line
+    Then it holds where the line came from, the field that did not fit and lengths
+    And the marker is nowhere in the line
+
+  @unit
+  Scenario: A panic is recorded by the type of its value
+    Given a panic whose value holds the marker
+    When it is recovered
+    Then the log line and the span hold the type of the value and the stack
+    And the marker is in neither
+
+  @unit
+  Scenario: A results batch that was refused is logged by its status
+    Given an evaluation whose results batch is answered 500 with the marker
+    When the run ends
+    Then every line holds the status and none holds the marker
+    And the author still reads the whole answer
+
+  @unit
+  Scenario: An error another service sent us is logged by its code
+    Given an error rebuilt from the answer of a Go service, whose text holds the marker
+    When a request that failed on it is logged
+    Then the line holds its code and status
+    And the marker is nowhere in the line
+    And the caller reads the same answer as before
+
+  @unit
+  Scenario: A scenario run that fails logs its error without its text
+    Given a scenario whose failure quotes the marker anywhere in its causes
+    When the run or the generation fails
+    Then the log line holds the error's name, code and status
+    And the marker is nowhere in the line
+    And the result the platform reads is unchanged
 
   @unit
   Scenario: A failed node's log line never holds what the node was given
     Given a workflow node whose failure quotes the marker
     When the node failure is recorded
     Then the line holds the node, the error type and the provider's status, code and model
-    And the marker is nowhere in the line
+    And the marker is nowhere in the line, also for a short dataset value or what a code block printed
     And the error the author reads is unchanged
 
   @unit

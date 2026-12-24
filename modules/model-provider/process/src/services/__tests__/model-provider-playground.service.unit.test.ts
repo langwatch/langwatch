@@ -65,7 +65,7 @@ describe("ModelProviderPlaygroundService", () => {
 
     /** @scenario "A playground stream that fails prints no request to the console" */
     it("prints nothing to the console", async () => {
-      const marker = "zebra-marker-7291";
+      const marker = "zq7marka";
       vi.stubGlobal("fetch", async () =>
         Response.json({ error: { message: `Invalid value: ${marker}` } }, { status: 400 }),
       );

@@ -1,22 +1,23 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -24,7 +25,6 @@ import (
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
-	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -65,7 +65,7 @@ func TestWriteErrorLogsUpstreamServerErrorAsProviderFault(t *testing.T) {
 	assert.Equal(t, "provider", fields["fault"])
 	assert.Equal(t, "upstream_error", fields["code"])
 	assert.Equal(t, int64(504), fields["status"])
-	assert.Equal(t, logsafe.Withheld, fields["message"])
+	assert.Equal(t, int64(len("request timed out (default is 30 seconds)")), fields["provider_text_length"])
 }
 
 // @scenario "A customer-caused provider rejection is logged with customer fault"
@@ -80,73 +80,79 @@ func TestWriteErrorLogsUpstreamRejectionAsCustomerFault(t *testing.T) {
 }
 
 // @scenario "A forwarded provider rejection names the provider's own reason"
-func TestWriteErrorLogsTheProviderReasonFromTheForwardedBody(t *testing.T) {
-	// The line that named nothing: the codex backend answered 400 with the
-	// parameter it refused, the client got that body verbatim, and the log said
-	// only "codex backend HTTP 400". Every codex turn in production failed for
-	// a week's worth of debugging over a sentence we already held.
-	ctx := requestContext(t, `{"model":"gpt-5-codex","input":"hello","prompt_cache_retention":"24h"}`)
-	logs := observedWriteError(t, ctx, &domain.UpstreamError{
-		StatusCode: 400,
-		Provider:   "codex",
-		Message:    "codex backend HTTP 400",
-		Body:       []byte(`{"detail":"Unsupported parameter: prompt_cache_retention"}`),
-	})
-	fields := requireSingleFailureLog(t, logs).ContextMap()
-	assert.Equal(t, []any{"prompt_cache_retention"}, fields["provider_named_params"])
-	assert.Equal(t, int64(400), fields["status"])
-	assert.Equal(t, "codex", fields["provider"])
-	assert.Equal(t, "gpt-5-codex", fields["model"])
-	assert.NotEmpty(t, fields["request_id"])
+func TestWriteErrorNamesTheRefusedParameterInEveryShapeProvidersUse(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/", nil)
+	httpmiddleware.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { request = r })).
+		ServeHTTP(httptest.NewRecorder(), request)
+	bodies := map[string]string{
+		"openai and anthropic": `{"error":{"type":"invalid_request_error","message":"Unsupported parameter: prompt_cache_retention"}}`,
+		"the codex backend":    `{"detail":"Unsupported parameter: prompt_cache_retention"}`,
+		"a named field":        `{"error":{"message":"not supported","param":"prompt_cache_retention"}}`,
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			fields := requireSingleFailureLog(t, observedWriteError(t, request.Context(), &domain.UpstreamError{
+				StatusCode: 400, Provider: "codex", Model: "gpt-5-codex", Body: []byte(body),
+			})).ContextMap()
+			assert.Equal(t, []any{"prompt_cache_retention"}, fields["provider_named_params"])
+			assert.Equal(t, int64(400), fields["status"])
+			assert.Equal(t, "codex", fields["provider"])
+			assert.Equal(t, "gpt-5-codex", fields["model"])
+			assert.Equal(t, int64(len(body)), fields["provider_text_length"])
+			assert.NotEmpty(t, fields["request_id"])
+		})
+	}
 }
 
-const promptMarker = "MARKER-the-private-sentence-of-the-prompt"
-
-// requestContext runs a request through the middlewares a live one passes, and
-// holds its body the way the handlers do.
-func requestContext(t *testing.T, body string) context.Context {
-	t.Helper()
-	seen := make(chan context.Context, 1)
-	handler := httpmiddleware.RequestID(logsafe.Middleware(http.HandlerFunc(
-		func(w http.ResponseWriter, r *http.Request) {
-			if _, ok := readFullBody(zap.NewNop(), w, r, 0); ok {
-				seen <- r.Context()
-			}
-		})))
-	handler.ServeHTTP(httptest.NewRecorder(),
-		httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
-	require.Len(t, seen, 1)
-	return <-seen
-}
-
-func promptContext(t *testing.T) context.Context {
-	t.Helper()
-	return requestContext(t, `{"model":"gpt-5-mini","messages":[{"role":"user","content":"`+promptMarker+`"}]}`)
-}
+// promptMarker is short on purpose: no length of private text is safe to log.
+const promptMarker = "zq7marka"
 
 // @scenario "A refusal that quotes the prompt is logged without it and answered with it"
 func TestWriteErrorNeverLogsThePrompt(t *testing.T) {
 	quoting := "Invalid input: " + promptMarker
 	body := []byte(`{"error":{"message":"` + quoting + `","type":"invalid_request_error","code":"bad_input"}}`)
+	refusal := func(status int, body []byte) error {
+		return &domain.UpstreamError{
+			StatusCode: status, Message: quoting, Body: body, Provider: "openai", Model: "gpt-5-mini",
+			ErrorType: "invalid_request_error", ErrorCode: "bad_input",
+		}
+	}
+	bg := context.Background()
 	cases := map[string]error{
-		"a refused request":       &domain.UpstreamError{StatusCode: 400, Message: quoting, Body: body, Provider: "openai"},
-		"a rate limit":            &domain.UpstreamError{StatusCode: 429, Message: quoting, Body: body, Provider: "openai"},
-		"a refusal with no body":  &domain.UpstreamError{StatusCode: 400, Message: quoting, ErrorCode: "bad_input", ErrorType: "invalid_request_error", Provider: "openai"},
-		"a guardrail's sentence":  herr.New(context.Background(), domain.ErrGuardrailBlocked, herr.M{"message": quoting}),
-		"a provider error":        herr.New(context.Background(), domain.ErrProviderError, herr.M{"reason": quoting, "provider": "openai"}),
-		"a wrapped provider text": herr.New(context.Background(), domain.ErrInternal, nil, errors.New(quoting)),
+		"a refused request":       refusal(400, body),
+		"a rate limit":            refusal(429, body),
+		"a refusal with no body":  refusal(400, nil),
+		"a page that reflects it": refusal(403, []byte("<html>"+quoting+"</html>")),
+		"a guardrail's sentence":  herr.New(bg, domain.ErrGuardrailBlocked, herr.M{"message": quoting}),
+		"an unknown model":        herr.New(bg, domain.ErrModelNotRecognized, herr.M{"message": quoting}),
+		"a provider error":        herr.New(bg, domain.ErrProviderError, herr.M{"reason": quoting, "provider": "openai"}),
+		"a wrapped provider text": herr.New(bg, domain.ErrInternal, nil, errors.New(quoting)),
 		"an unexpected error":     errors.New(quoting),
 	}
 	for name, err := range cases {
 		t.Run(name, func(t *testing.T) {
-			w, logs := observedWriteErrorResponse(t, promptContext(t), err)
-			fields := requireSingleFailureLog(t, logs).ContextMap()
-			assert.NotContains(t, fmt.Sprint(fields), "MARKER")
-			assert.Equal(t, "gpt-5-mini", fields["model"])
+			core, requestLogs := observer.New(zapcore.DebugLevel)
+			var failures *observer.ObservedLogs
+			spans := tracetest.NewSpanRecorder()
+			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
+			w := httptest.NewRecorder()
+			httpmiddleware.Tracing("test")(httpmiddleware.Telemetry()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var failureCore zapcore.Core
+				failureCore, failures = observer.New(zapcore.DebugLevel)
+				writeError(zap.New(failureCore), w, r.Context(), err)
+			}))).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(clog.Set(bg, zap.New(core))))
+
+			fields := requireSingleFailureLog(t, failures).ContextMap()
+			assert.NotContains(t, fmt.Sprint(fields), promptMarker)
+			require.Len(t, requestLogs.FilterMessage("request_completed").All(), 1)
+			assert.NotContains(t, fmt.Sprint(requestLogs.All()[0].ContextMap()), promptMarker)
+			require.Len(t, spans.Ended(), 1)
+			assert.NotContains(t, fmt.Sprint(spans.Ended()[0].Events()), promptMarker)
 
 			var ue *domain.UpstreamError
 			if errors.As(err, &ue) {
 				assert.Equal(t, "openai", fields["provider"])
+				assert.Equal(t, "gpt-5-mini", fields["model"])
 				assert.Equal(t, "invalid_request_error", fields["provider_error_type"])
 				assert.Equal(t, "bad_input", fields["provider_error_code"])
 				assert.Contains(t, w.Body.String(), promptMarker, "the caller still reads the provider's answer")
@@ -155,132 +161,8 @@ func TestWriteErrorNeverLogsThePrompt(t *testing.T) {
 	}
 
 	t.Run("and the caller reads the guardrail's sentence", func(t *testing.T) {
-		w, _ := observedWriteErrorResponse(t, promptContext(t), cases["a guardrail's sentence"])
+		w, _ := observedWriteErrorResponse(t, bg, cases["a guardrail's sentence"])
 		assert.Contains(t, w.Body.String(), promptMarker)
-	})
-}
-
-// @scenario "A refusal that quotes the prompt is logged without it and answered with it"
-func TestTheRequestLineNeverHoldsThePrompt(t *testing.T) {
-	core, logs := observer.New(zapcore.DebugLevel)
-	handler := logsafe.Middleware(httpmiddleware.Telemetry()(http.HandlerFunc(
-		func(w http.ResponseWriter, r *http.Request) {
-			if _, ok := readFullBody(zap.NewNop(), w, r, 0); !ok {
-				return
-			}
-			writeError(zap.NewNop(), w, r.Context(), herr.New(r.Context(), domain.ErrProviderError,
-				herr.M{"message": "said " + promptMarker, "model": "gpt-5-mini"}, errors.New(promptMarker)))
-		})))
-	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"input":"`+promptMarker+`"}`))
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r.WithContext(clog.Set(r.Context(), zap.New(core))))
-
-	entries := logs.FilterMessage("request_completed").All()
-	require.Len(t, entries, 1)
-	fields := fmt.Sprint(entries[0].ContextMap())
-	assert.NotContains(t, fields, "MARKER")
-	assert.Contains(t, fields, "provider_error")
-	assert.Contains(t, w.Body.String(), promptMarker)
-}
-
-// @scenario "A provider's sentence about the account stays on the gateway's line"
-func TestWriteErrorKeepsASentenceAboutTheAccount(t *testing.T) {
-	logs := observedWriteError(t, promptContext(t), &domain.UpstreamError{
-		StatusCode: 429, Message: "Rate limit reached for gpt-5-mini", Provider: "openai",
-	})
-	assert.Equal(t, "Rate limit reached for gpt-5-mini", requireSingleFailureLog(t, logs).ContextMap()["message"])
-}
-
-// @scenario "A provider's sentence about the account stays on the gateway's line"
-func TestWriteErrorSaysWhereAWithheldMessageWasRaised(t *testing.T) {
-	fields := requireSingleFailureLog(t, observedWriteError(t, promptContext(t),
-		herr.New(context.Background(), domain.ErrBadRequest, herr.M{"message": "bad part: " + promptMarker}))).ContextMap()
-	assert.Equal(t, logsafe.Withheld, fields["message"])
-	assert.Contains(t, fields["raised_at"], "faults_test.go:")
-}
-
-// @scenario "A refusal that quotes the prompt is logged without it and answered with it"
-func TestAFormIsHeldToCheckTheLineAgainst(t *testing.T) {
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	require.NoError(t, form.WriteField("prompt", promptMarker))
-	require.NoError(t, form.WriteField("model", "gpt-image-1"))
-	require.NoError(t, form.Close())
-	r := httptest.NewRequest(http.MethodPost, "/v1/images/edits", &body)
-	r.Header.Set("Content-Type", form.FormDataContentType())
-	r = r.WithContext(logsafe.NewContext(r.Context()))
-	require.NoError(t, r.ParseMultipartForm(1<<20))
-	holdForm(r, nil)
-
-	fields := requireSingleFailureLog(t, observedWriteError(t, r.Context(),
-		&domain.UpstreamError{StatusCode: 429, Message: "refused: " + promptMarker})).ContextMap()
-	assert.Equal(t, logsafe.Withheld, fields["message"])
-	assert.Equal(t, "gpt-image-1", fields["model"])
-}
-
-// @scenario "A forwarded provider rejection names the provider's own reason"
-func TestUpstreamReasonReadsEveryShapeProvidersUse(t *testing.T) {
-	cases := []struct {
-		name string
-		body string
-		want string
-	}{
-		{"openai and anthropic", `{"error":{"type":"invalid_request_error","message":"credit balance too low"}}`, "credit balance too low"},
-		{"the codex backend", `{"detail":"Unsupported parameter: prompt_cache_retention"}`, "Unsupported parameter: prompt_cache_retention"},
-		{"a bare message", `{"message":"model not found"}`, "model not found"},
-		{"a plain error string", `{"error":"invalid virtual key"}`, "invalid virtual key"},
-		{"a body with nothing in it", "", ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, upstreamReason([]byte(tc.body)))
-		})
-	}
-}
-
-// @scenario "A forwarded provider rejection names the provider's own reason"
-func TestUpstreamReasonNeverQuotesABodyItCannotRead(t *testing.T) {
-	// An edge page or a plain-text rejection can reflect the request that
-	// caused it. Quoting one would copy a prompt, a key or personal data onto
-	// an operator's log line, so an unreadable body is described by its size.
-	//
-	// The stand-in key is assembled rather than written out: a test about not
-	// leaking a credential should not commit something shaped like one.
-	credential := "sk-" + "live-" + strings.Repeat("0", 24)
-	reflected := "Bad request: input=my patient's diagnosis is ... key=" + credential
-	reason := upstreamReason([]byte(reflected))
-	assert.NotContains(t, reason, "patient")
-	assert.NotContains(t, reason, credential)
-	assert.Equal(t, fmt.Sprintf("unrecognized upstream body, %d bytes", len(reflected)), reason)
-
-	edge := "<html>\n<body>error 1010</body>\n</html>"
-	assert.Equal(t, fmt.Sprintf("unrecognized upstream body, %d bytes", len(edge)),
-		upstreamReason([]byte(edge)),
-		"the operator still learns a body came back, and how big")
-}
-
-// @scenario "A forwarded provider rejection names the provider's own reason"
-func TestUpstreamReasonIsBoundedAndNotRepeated(t *testing.T) {
-	t.Run("when the body is longer than the cap", func(t *testing.T) {
-		long := strings.Repeat("x", upstreamReasonLimit*4)
-		reason := upstreamReason([]byte(`{"detail":"` + long + `"}`))
-		assert.Len(t, reason, upstreamReasonLimit,
-			"a provider answering at length must not take the log line over")
-		assert.True(t, strings.HasSuffix(reason, "..."), "a cut reason says it was cut")
-	})
-
-	t.Run("when the cut lands inside a multi-byte character", func(t *testing.T) {
-		long := strings.Repeat("é", upstreamReasonLimit*4)
-		reason := upstreamReason([]byte(`{"detail":"` + long + `"}`))
-		assert.LessOrEqual(t, len(reason), upstreamReasonLimit,
-			"the cap counts bytes, so a half-written character cannot push past it")
-		assert.True(t, utf8.ValidString(reason), "a cut reason stays valid UTF-8")
-	})
-
-	t.Run("when our message already states the reason", func(t *testing.T) {
-		body := []byte(`{"error":{"message":"credit balance too low"}}`)
-		assert.Empty(t, unstatedReason("credit balance too low", body))
-		assert.Equal(t, "credit balance too low", unstatedReason("provider HTTP 402", body))
 	})
 }
 
@@ -318,37 +200,17 @@ func TestWriteErrorLogsHerrCodesWithTheirFault(t *testing.T) {
 	}
 }
 
-// @scenario "A forwarded provider rejection names the provider's own reason"
-//
-// The customer-facing message states what to do; the cause states why, and
-// only one of the two can be both actionable and safe to show a customer.
-// Bifrost splits a failure into a category ("error creating auth token
-// source") and a wrapped cause, the gateway carried only the category, and the
-// category is one string for six credential problems with different
-// fixes — which is what made a production Vertex failure undiagnosable from
-// the logs.
-func TestWriteErrorLogsTheUnderlyingCauseOfAHandledError(t *testing.T) {
-	err := herr.New(context.Background(), domain.ErrProviderCredentialInvalid,
-		herr.M{"message": "The credentials configured for this model provider were not accepted."},
-		errors.New("error creating auth token source: invalid google auth credentials: missing 'type'"))
+// @scenario "A gateway-classified error is logged by its error code"
+func TestWriteErrorStatesWhatAHandledErrorWasBuiltFrom(t *testing.T) {
+	err := herr.New(context.Background(), domain.ErrProviderConnectionFailed,
+		herr.M{"message": "could not reach the provider"},
+		fmt.Errorf("dial %s: %w", promptMarker, syscall.ECONNREFUSED))
 
-	entry := requireSingleFailureLog(t, observedWriteError(t, context.Background(), err))
+	fields := requireSingleFailureLog(t, observedWriteError(t, context.Background(), err)).ContextMap()
 
-	assert.Equal(t, "invalid google auth credentials: missing 'type'",
-		strings.TrimPrefix(entry.ContextMap()["upstream_reason"].(string),
-			"error creating auth token source: "),
-		"the operator reads which of the credential failures this was")
-}
-
-// A cause the customer-facing message already states is not printed twice.
-func TestWriteErrorDoesNotRepeatACauseTheMessageAlreadyStates(t *testing.T) {
-	err := herr.New(context.Background(), domain.ErrProviderConfigInvalid,
-		herr.M{"message": "deployments not set for this provider"},
-		errors.New("deployments not set"))
-
-	entry := requireSingleFailureLog(t, observedWriteError(t, context.Background(), err))
-
-	assert.Nil(t, entry.ContextMap()["upstream_reason"])
+	assert.Contains(t, fields["cause"], "connection refused")
+	assert.NotContains(t, fields["cause"], promptMarker)
+	assert.Contains(t, fields["raised_at"], "faults_test.go:")
 }
 
 // @scenario "An unexpected error is logged with platform fault"

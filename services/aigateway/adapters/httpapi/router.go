@@ -120,7 +120,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(httpmiddleware.RequestID)
-	r.Use(logsafe.Middleware)
 	// Metrics sit outside Recover so a panic is counted as the 500 the
 	// recovery middleware turns it into, not as whatever status had been
 	// written before the stack unwound. Probes and the scrape endpoint
@@ -710,7 +709,6 @@ func readTranscriptionForm(r *http.Request) (*transcriptionForm, error) {
 		}
 		hasFile = form.add(part, data) || hasFile
 	}
-	logsafe.Hold(r.Context(), form.fields())
 	if !hasFile {
 		return nil, herr.New(r.Context(), domain.ErrBadRequest, herr.M{
 			"message": `missing required multipart field: "file"`,
@@ -739,17 +737,7 @@ func (f *transcriptionForm) add(part *multipart.Part, data []byte) (isFile bool)
 	return false
 }
 
-// fields returns the text parts, to check a failure line against.
-func (f *transcriptionForm) fields() map[string][]string {
-	fields := map[string][]string{"model": {f.model}}
-	for name, value := range f.upload.Params {
-		fields[name] = []string{value}
-	}
-	return fields
-}
-
 func malformedTranscriptionForm(ctx context.Context, err error) error {
-	logsafe.HoldUnread(ctx)
 	if bodyReadErrorCode(err) == domain.ErrPayloadTooLarge {
 		return herr.New(ctx, domain.ErrPayloadTooLarge, herr.M{
 			"message": "audio upload exceeds the 25 MB transcription limit",
@@ -922,7 +910,6 @@ func parseImageEditMultipart(w http.ResponseWriter, r *http.Request) error {
 	// to a temp file ParseMultipartForm cleans up on r.Body close.
 	//nolint:gosec // G120: prepareRequestBody already wrapped r.Body in a MaxBytesReader at maxImageEditBodyBytes
 	err := r.ParseMultipartForm(10 << 20)
-	holdForm(r, err)
 	if err == nil {
 		return nil
 	}
@@ -1292,9 +1279,7 @@ func readElevenLabsForm(w http.ResponseWriter, r *http.Request) error {
 	// Memory threshold: parts up to 10 MB stay in memory, larger ones spill to
 	// a temp file ParseMultipartForm cleans up on r.Body close.
 	//nolint:gosec // G120: prepareRequestBody already wrapped r.Body in a MaxBytesReader at maxBytes
-	err := r.ParseMultipartForm(10 << 20)
-	holdForm(r, err)
-	if err != nil {
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		if bodyReadErrorCode(err) == domain.ErrPayloadTooLarge {
 			return herr.New(r.Context(), domain.ErrPayloadTooLarge, herr.M{
 				"message": fmt.Sprintf(
@@ -1838,18 +1823,7 @@ func readFullBody(logger *zap.Logger, w http.ResponseWriter, r *http.Request, ma
 		writeError(logger, w, ctx, herr.New(ctx, bodyReadErrorCode(err), herr.M{"message": err.Error()}))
 		return nil, false
 	}
-	logsafe.Hold(ctx, body)
 	return body, true
-}
-
-// holdForm keeps a form's fields to check a failure line against. A form that
-// did not parse can hold text we never saw.
-func holdForm(r *http.Request, err error) {
-	if err != nil || r.MultipartForm == nil {
-		logsafe.HoldUnread(r.Context())
-		return
-	}
-	logsafe.Hold(r.Context(), r.MultipartForm.Value)
 }
 
 func readAndPeekBodySized(w http.ResponseWriter, r *http.Request, maxBytes int64, peekSize int) ([]byte, io.Reader, func(), bool) {
@@ -1889,12 +1863,6 @@ func readAndPeekBodySized(w http.ResponseWriter, r *http.Request, maxBytes int64
 			return nil, nil, func() {}, false
 		}
 		peeked = append(peeked, rest...)
-		n = len(peeked)
-	}
-	logsafe.Hold(r.Context(), peeked)
-	if n == peekSize {
-		// The rest is read by the pipeline, into a buffer it returns to a pool.
-		logsafe.HoldUnread(r.Context())
 	}
 
 	buf := bodyPool.Get().(*bytes.Buffer)
@@ -2240,8 +2208,6 @@ func writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIter
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
-	// The stream is open, so no failure line can follow and the body can go.
-	logsafe.Release(ctx)
 
 	flusher, _ := w.(http.Flusher)
 
@@ -2307,7 +2273,7 @@ func writeError(logger *zap.Logger, w http.ResponseWriter, ctx context.Context, 
 	var e herr.E
 	if errors.As(err, &e) {
 		answer := domain.Remediate(withFault(e))
-		herr.WriteHTTPRecorded(w, answer, logsafe.From(ctx).Handled(answer))
+		herr.WriteHTTPRecorded(w, answer, logsafe.Handled(answer))
 		return
 	}
 	herr.WriteHTTP(w, domain.Remediate(withFault(herr.New(ctx, domain.ErrInternal, nil))))

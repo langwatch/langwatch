@@ -16,7 +16,6 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
-	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/pkg/otelsetup"
 	gatewaydomain "github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
@@ -75,7 +74,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(httpmiddleware.RequestID)
-	r.Use(logsafe.Middleware)
 	r.Use(httpmiddleware.Recover())
 	r.Use(httpmiddleware.Telemetry())
 	if deps.Version != "" {

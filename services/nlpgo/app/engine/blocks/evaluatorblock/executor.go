@@ -28,7 +28,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/gjson"
 	otelapi "go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 
@@ -147,12 +146,9 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("evaluatorblock: %s returned %d: %s", e.URL, e.StatusCode, e.Body)
 }
 
-// LogRefusal states the answer for a log line, which must not quote the request.
+// LogRefusal states the answer for a log line.
 func (e *HTTPError) LogRefusal() logsafe.Refusal {
-	body := []byte(e.Body)
-	return logsafe.Refusal{
-		Status: e.StatusCode, Message: gjson.GetBytes(body, "message").String(), Body: body,
-	}
+	return logsafe.Refusal{Status: e.StatusCode, Body: []byte(e.Body)}
 }
 
 // Execute runs the evaluator request and parses the response.
@@ -330,9 +326,7 @@ type upstream struct {
 func parseResult(body []byte) (*Result, error) {
 	var u upstream
 	if err := json.Unmarshal(body, &u); err != nil {
-		return nil, logsafe.Quoting(
-			fmt.Errorf("evaluatorblock: parse response: %w (body=%q)", err, truncate(body, 1024)),
-			fmt.Sprintf("evaluatorblock: parse response: %d bytes that are not the expected JSON", len(body)))
+		return nil, fmt.Errorf("evaluatorblock: parse response: %w (body=%q)", err, truncate(body, 1024))
 	}
 	if u.Status == "" {
 		// Some upstream paths return 200 with a result-only payload

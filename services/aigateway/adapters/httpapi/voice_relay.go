@@ -16,7 +16,6 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/pkg/herr"
-	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/voicesession"
 	"github.com/langwatch/langwatch/services/aigateway/app"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -216,7 +215,6 @@ func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 			socket.closeSocket(client, err)
 			return
 		}
-		logsafe.Hold(r.Context(), start)
 		ticket, err := socket.book(bundle, app.RealtimeMintDispatch{
 			Body:    start,
 			Model:   gjson.GetBytes(start, "session.model").String(),

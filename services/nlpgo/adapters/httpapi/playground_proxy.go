@@ -114,7 +114,6 @@ func buildPlaygroundProxyRequest(r *http.Request, catalog litellm.OutputTokensLo
 		return playgroundProxyRequest{}, false, &e
 	}
 
-	logsafe.Hold(ctx, raw)
 	prepared, refused := preparePlaygroundBody(ctx, raw, catalog)
 	if refused != nil {
 		return playgroundProxyRequest{}, false, refused
@@ -415,15 +414,8 @@ func wroteProviderRefusal(ctx context.Context, w http.ResponseWriter, err error)
 	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusBadRequest {
 		return false
 	}
-	content := logsafe.From(ctx)
-	refusal := upstream.LogRefusal()
-	refusal.Model = content.Model()
-	fields := []zap.Field{
-		zap.String("fault", "provider"),
-		zap.Int("status", upstream.StatusCode),
-		zap.String("message", content.Provider(upstream.StatusCode, upstream.Message)),
-	}
-	clog.Get(ctx).Info("provider_refused", append(fields, refusal.LogFields(content)...)...)
+	clog.Get(ctx).Info("provider_refused", append(upstream.LogRefusal().LogFields(),
+		zap.String("fault", "provider"), zap.Int("status", upstream.StatusCode))...)
 	for name, value := range upstream.Headers {
 		w.Header().Set(name, value)
 	}
@@ -535,14 +527,8 @@ func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundPr
 		// Stream errored mid-flight — emit a final event the playground
 		// parser will surface as a banner. We don't set an HTTP status
 		// because headers are already on the wire.
-		// The provider's text can quote the prompt, so the log keeps the status only.
-		fields := []zap.Field{zap.String("fault", "provider")}
-		var upstream *domain.UpstreamError
-		if errors.As(err, &upstream) {
-			fields = append(fields,
-				zap.Int("status", upstream.StatusCode), zap.String("provider", upstream.Provider))
-		}
-		clog.Get(ctx).Warn("playground_stream_failed", fields...)
+		clog.Get(ctx).Warn("playground_stream_failed",
+			zap.String("fault", "provider"), zap.String("cause", logsafe.Cause(err)))
 		errFrame := fmt.Sprintf("event: error\ndata: %s\n\n", jsonEscape(err.Error()))
 		_, _ = w.Write([]byte(errFrame))
 		if flusher != nil {

@@ -5,7 +5,7 @@
 
 import type { LanguageModelV3 } from "@ai-sdk/provider";
 import type { AgentHooks } from "@langwatch/agent-contract";
-import type { Logger } from "@langwatch/observability";
+import { type ErrorFacts, errorFacts, type Logger } from "@langwatch/observability";
 import * as ScenarioRunner from "@langwatch/scenario";
 import {
   type CallLimitTimer,
@@ -594,7 +594,7 @@ async function executeScenarioChildValue({
   if (result.success) {
     logger.info("scenario passed");
   } else {
-    logger.warn({ reasoning: result.reasoning }, "scenario failed");
+    logger.warn({ reasoningLength: result.reasoning?.length ?? 0 }, "scenario failed");
   }
 
   // Flush OTEL traces before exiting
@@ -655,10 +655,7 @@ async function flushScenarioOtelTracesValue(logger: Logger): Promise<void> {
     }
   } catch (error) {
     // Don't fail the scenario if OTEL flush fails
-    logger.warn(
-      { err: error instanceof Error ? error.message : String(error) },
-      "otel flush warning",
-    );
+    logger.warn({ err: failureFactsValue(error) }, "otel flush warning");
   }
 }
 
@@ -697,6 +694,13 @@ function failureLineValue(error: unknown): ScenarioChildExecutionResult {
   return { success: false, error: formatScenarioChildErrorValue(error) };
 }
 
+/** What the log keeps of a run that threw: its text can quote the target, a hook or a model. */
+function failureFactsValue(error: unknown): ErrorFacts {
+  const reason = error instanceof ScenarioRunHooksError ? error.reason : error;
+  if (reason instanceof Error) return errorFacts(reason);
+  return { type: typeof reason, message: "A run threw a value that is no error" };
+}
+
 export class ScenarioChildExecutionService {
   static create(): ScenarioChildExecutionService {
     return new ScenarioChildExecutionService();
@@ -707,8 +711,10 @@ export class ScenarioChildExecutionService {
   static readonly execute = executeScenarioChildValue;
   static readonly flushTraces = flushScenarioOtelTracesValue;
   static readonly failureLine = failureLineValue;
+  static readonly failureFacts = failureFactsValue;
 }
 
 export const executeScenarioChild = ScenarioChildExecutionService.execute;
 export const flushScenarioOtelTraces = ScenarioChildExecutionService.flushTraces;
 export const scenarioChildFailureLine = ScenarioChildExecutionService.failureLine;
+export const scenarioChildFailureFacts = ScenarioChildExecutionService.failureFacts;

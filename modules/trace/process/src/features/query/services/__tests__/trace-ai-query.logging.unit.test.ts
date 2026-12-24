@@ -13,7 +13,7 @@ vi.mock("@langwatch/observability", () => ({
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { TraceAiQueryService } from "../trace-ai-query.service.ts";
 
-const MARKER = "MARKER-private-sentence";
+const MARKER = "zq7marka";
 const INPUT = {
   projectId: "p1",
   authorization: ownProof({ projectId: "p1" }),
@@ -68,14 +68,14 @@ describe("given a model that writes a query that does not parse", () => {
         position: expect.stringMatching(/^line 1 column \d+$/),
         queryLength: `${MARKER} foo)`.length,
       });
-      expect(JSON.stringify(logged.mock.calls)).not.toContain("MARKER");
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(MARKER);
       // The person still reads the query that failed.
       expect(JSON.stringify(outcome)).toContain(MARKER);
     });
   });
 
   it.each([
-    { query: "MARKER:", expected: { problem: "unsupported", queryLength: 7 } },
+    { query: `${MARKER}:`, expected: { problem: "unsupported", queryLength: 9 } },
     { query: "", expected: { problem: "empty", queryLength: 0 } },
   ])("names the problem of $expected.problem", async ({ query, expected }) => {
     await CALLS.generateTraceQueryFromPrompt(serviceAnswering(query));

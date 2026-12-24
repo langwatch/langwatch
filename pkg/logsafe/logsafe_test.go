@@ -2,9 +2,13 @@ package logsafe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"io"
+	"net"
+	"net/url"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,156 +18,113 @@ import (
 	"github.com/langwatch/langwatch/pkg/herr"
 )
 
-const marker = "MARKER-the-private-sentence-of-the-prompt"
-
-func requestWithMarker() []byte {
-	return []byte(`{"model":"gpt-5-mini","temperature":3,"messages":[{"role":"user","content":"` + marker + `"}]}`)
-}
+// marker is short on purpose: no length of private text is safe to log.
+const marker = "zq7marka"
 
 type refusedError struct{ refusal Refusal }
 
 func (e refusedError) Error() string       { return "refused: " + e.refusal.Message }
 func (e refusedError) LogRefusal() Refusal { return e.refusal }
 
-func fieldsOf(r Refusal, c *Content) map[string]any {
+func fieldsOf(r Refusal) map[string]any {
 	encoder := zapcore.NewMapObjectEncoder()
-	for _, field := range r.LogFields(c) {
+	for _, field := range r.LogFields() {
 		field.AddTo(encoder)
 	}
 	return encoder.Fields
 }
 
-// @scenario "A Go service keeps a provider's sentence only when it is about the account and quotes nothing"
-func TestProviderKeepsASentenceAboutTheAccount(t *testing.T) {
-	cases := []struct {
-		name   string
-		status int
-		text   string
-		want   string
-	}{
-		{"a rate limit", 429, "Rate limit reached for gpt-5-mini", "Rate limit reached for gpt-5-mini"},
-		{"no credit", 402, "credit balance too low", "credit balance too low"},
-		{"a rate limit that quotes the prompt", 429, "Too long: " + marker, Withheld},
-		{"a refused request", 400, "Unsupported value", Withheld},
-		{"a refused key", 401, "Incorrect API key provided: sk-abc", Withheld},
-		{"a server error", 500, "boom", Withheld},
-		{"no sentence", 500, "", ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, Of(requestWithMarker()).Provider(tc.status, tc.text))
-		})
-	}
+// @scenario "A Go service names what a provider refused without its words"
+func TestLogFieldsStateTheFactsOfARefusal(t *testing.T) {
+	body := []byte(`{"error":{"message":"Unsupported temperature for ` + marker + `","type":"invalid_request_error",` +
+		`"code":"unsupported_value","param":"` + marker + `"}}`)
+	fields := fieldsOf(Refusal{Status: 400, Provider: "openai", Model: "gpt-5-mini", Body: body})
 
-	t.Run("when the request is not at hand", func(t *testing.T) {
-		assert.Equal(t, Withheld, From(context.Background()).Provider(429, "Rate limit reached"))
-	})
-	t.Run("when only a part of the request is at hand", func(t *testing.T) {
-		ctx := NewContext(context.Background())
-		Hold(ctx, requestWithMarker())
-		HoldUnread(ctx)
-		assert.Equal(t, Withheld, From(ctx).Provider(429, "Rate limit reached"))
-	})
-	t.Run("when the sentence is long", func(t *testing.T) {
-		kept := Of(requestWithMarker()).Provider(429, strings.Repeat("é", 1000))
-		assert.LessOrEqual(t, len(kept), maxProviderText)
-		assert.True(t, strings.HasSuffix(kept, "..."))
-	})
-}
-
-func TestTextIsWithheldWhenItRepeatsAnyValueOfTheRequest(t *testing.T) {
-	type nested struct{ Values []any }
-	sources := map[string]any{
-		"a JSON body":       requestWithMarker(),
-		"a body not JSON":   []byte("plain " + marker),
-		"a form":            map[string][]string{"prompt": {marker}},
-		"a decoded value":   &nested{Values: []any{map[string]any{"q": marker}}},
-		"bytes in a struct": struct{ Raw []byte }{requestWithMarker()},
-	}
-	for name, source := range sources {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, Withheld, Of(source).Text("could not read "+marker))
-			assert.Equal(t, "could not read the port", Of(source).Text("could not read the port"))
-		})
-	}
+	assert.Equal(t, map[string]any{
+		"provider": "openai", "model": "gpt-5-mini",
+		"provider_error_type": "invalid_request_error", "provider_error_code": "unsupported_value",
+		"provider_named_params": []any{"temperature"}, "provider_text_length": int64(len(body)),
+	}, fields)
 }
 
 // @scenario "A Go service names what a provider refused without its words"
-func TestLogFieldsStateTheFactsOfARefusal(t *testing.T) {
-	content := Of(requestWithMarker())
-	fields := fieldsOf(Refusal{
-		Status: 400, Provider: "openai", Model: content.Model(),
-		Body: []byte(`{"error":{"message":"Unsupported temperature for: ` + marker +
-			`","type":"invalid_request_error","code":"unsupported_value"}}`),
-	}, content)
-
-	assert.Equal(t, "openai", fields["provider"])
-	assert.Equal(t, "gpt-5-mini", fields["model"])
-	assert.Equal(t, "invalid_request_error", fields["provider_error_type"])
-	assert.Equal(t, "unsupported_value", fields["provider_error_code"])
-	assert.Equal(t, []any{"temperature"}, fields["provider_named_params"])
-	assert.NotContains(t, fmt.Sprint(fields), "MARKER")
-}
-
-func TestLogFieldsDropASentencePutInPlaceOfACode(t *testing.T) {
-	fields := fieldsOf(Refusal{Status: 400, Type: "bad " + marker, Code: marker + " again"}, Of())
-	assert.Empty(t, fields)
+func TestLogFieldsHoldNoSentenceForAnyStatus(t *testing.T) {
+	for _, status := range []int{400, 401, 402, 403, 404, 429, 500} {
+		fields := fieldsOf(Refusal{
+			Status: status, Message: "Rate limit: " + marker, Type: "bad " + marker, Code: marker + " again",
+		})
+		assert.NotContains(t, fmt.Sprint(fields), marker, "status %d", status)
+		assert.NotContains(t, fields, "provider_error_type", "a sentence in place of a code is dropped")
+	}
 }
 
 func TestLogFieldsNameTheAccountCauseOfARefusal(t *testing.T) {
 	fields := fieldsOf(Refusal{
 		Status: 400, Body: []byte(`{"error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}`),
-	}, Of(requestWithMarker()))
+	})
 	assert.Equal(t, "account_exhausted", fields["provider_error_cause"])
 }
 
-func TestCauseStatesAnErrorWithoutTheRequest(t *testing.T) {
-	content := func() *Content { return Of(requestWithMarker()) }
+// @scenario "A Go service states an error by its types and its length"
+func TestCauseStatesAnErrorWithoutItsText(t *testing.T) {
+	var target struct{ N int }
+	decode := json.Unmarshal([]byte(`{"N":"`+marker+`"}`), &target)
+	require.Error(t, decode)
+	handled := herr.New(context.Background(), "gateway_unavailable", herr.M{"reason": marker},
+		refusedError{Refusal{Status: 503, Message: marker}})
 
-	t.Run("when a refusal is wrapped", func(t *testing.T) {
-		err := fmt.Errorf("dispatch: %w", refusedError{Refusal{Status: 400, Provider: "openai", Code: "bad_value", Message: marker}})
-		assert.Equal(t, "answered 400 openai bad_value: "+Withheld, content().Cause(err))
+	cases := map[string]struct {
+		err  error
+		want string
+	}{
+		"nothing":       {nil, ""},
+		"a plain error": {errors.New(marker), "*errors.errorString, 8 characters"},
+		"a wrapped one": {fmt.Errorf("parse: %w", errors.New(marker)), "*fmt.wrapError > *errors.errorString, 15 characters"},
+		"a refusal": {
+			fmt.Errorf("call: %w", refusedError{Refusal{Status: 400, Provider: "openai", Code: "bad_value", Message: marker}}),
+			"answered 400 openai bad_value",
+		},
+		"a refused connection": {
+			&url.Error{Op: "Post", URL: "https://acme.test/" + marker, Err: &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}},
+			"*url.Error > *net.OpError > syscall.Errno: connection refused, 59 characters",
+		},
+		"a cut answer":  {fmt.Errorf("%s: %w", marker, io.ErrUnexpectedEOF), "*fmt.wrapError > *errors.errorString: unexpected EOF, 24 characters"},
+		"a name lookup": {&net.DNSError{Name: marker, Err: "no such host"}, "*net.DNSError: name lookup failed, 29 characters"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, Cause(tc.err))
+		})
+	}
+
+	t.Run("a value that does not fit its field", func(t *testing.T) {
+		assert.NotContains(t, Cause(decode), marker)
 	})
-	t.Run("when a handled error wraps a refusal", func(t *testing.T) {
-		err := herr.New(context.Background(), "gateway_unavailable", herr.M{"reason": "dispatch"},
-			refusedError{Refusal{Status: 503, Message: marker}})
-		assert.Equal(t, "gateway_unavailable: dispatch: answered 503: "+Withheld, content().Cause(err))
-	})
-	t.Run("when an error repeats the request", func(t *testing.T) {
-		assert.Equal(t, Withheld+" (*fmt.wrapError > *errors.errorString)",
-			content().Cause(fmt.Errorf("parse: %w", errors.New(marker))))
-	})
-	t.Run("when an error quotes an answer", func(t *testing.T) {
-		quoted := Quoting(errors.New("body: "+marker), "body: 41 bytes")
-		assert.Contains(t, quoted.Error(), marker, "the caller still reads the whole error")
-		assert.Equal(t, "body: 41 bytes", content().Cause(quoted))
-	})
-	t.Run("when it repeats nothing", func(t *testing.T) {
-		assert.Equal(t, "connection refused", content().Cause(errors.New("connection refused")))
+	t.Run("a handled error", func(t *testing.T) {
+		assert.Regexp(t, `^gateway_unavailable at logsafe_test\.go:\d+: answered 503$`, Cause(handled))
 	})
 }
 
-func TestHandledLeavesTheErrorItselfUnchanged(t *testing.T) {
-	RegisterOwnWording("own_wording")
-	e := herr.New(context.Background(), "provider_error",
-		herr.M{"message": "said " + marker, "provider": "openai"}, context.Canceled, errors.New(marker))
-	logged := Of(requestWithMarker()).Handled(e)
+func TestHandledKeepsTheFactsAndLeavesTheErrorUnchanged(t *testing.T) {
+	RegisterReasons("own_reason")
+	e := herr.New(context.Background(), "provider_error", herr.M{
+		"message": "said " + marker, "provider": "openai", "status": 503, "hint": marker, "tips": []string{marker},
+	}, context.Canceled, errors.New(marker))
+	logged := Handled(e)
 
-	assert.NotContains(t, logged.Error(), "MARKER")
+	assert.NotContains(t, logged.Error(), marker)
 	assert.Equal(t, "openai", logged.Meta["provider"])
+	assert.Equal(t, 503, logged.Meta["status"])
+	assert.Equal(t, len("said "+marker), logged.Meta["message_length"])
+	assert.Contains(t, logged.Meta["raised_at"], "logsafe_test.go:")
 	require.ErrorIs(t, logged, context.Canceled, "a cancelled request still reads as cancelled")
+
 	assert.Equal(t, "said "+marker, e.Meta["message"])
 	assert.Contains(t, e.Reasons[1].Error(), marker)
-	assert.Contains(t, RaisedAt(e), "logsafe_test.go:")
 
-	own := herr.New(context.Background(), "own_wording", herr.M{"message": marker})
-	assert.Equal(t, marker, Of(requestWithMarker()).Handled(own).Meta["message"])
-}
-
-func TestReleaseDropsTheRequest(t *testing.T) {
-	ctx := NewContext(context.Background())
-	Hold(ctx, requestWithMarker())
-	Release(ctx)
-	assert.Empty(t, From(ctx).sources)
-	assert.Equal(t, Withheld, From(ctx).Text("anything at all"))
+	reason := func(text string) any {
+		return Handled(herr.New(context.Background(), "x", herr.M{"reason": text})).Meta["reason"]
+	}
+	assert.Equal(t, "own_reason", reason("own_reason"))
+	assert.Nil(t, reason(marker), "a word that is not one of our codes is dropped")
 }

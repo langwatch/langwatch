@@ -38,6 +38,7 @@ import { runAgentTestTurn } from "./services/agent-test-turn.service.ts";
 import {
   executeScenarioChild,
   flushScenarioOtelTraces,
+  scenarioChildFailureFacts,
   scenarioChildFailureLine,
   type ScenarioChildRuntime,
 } from "./services/scenario-child-execution.service.ts";
@@ -150,7 +151,8 @@ async function main(): Promise<void> {
 
 main().catch(async (error: unknown) => {
   const line = scenarioChildFailureLine(error);
-  logger.error({ err: line.error }, "scenario execution failed");
+  // The parent reads the whole text on stdout; the log keeps the facts of the failure.
+  logger.error({ err: scenarioChildFailureFacts(error) }, "scenario execution failed");
   await flushScenarioOtelTraces(logger);
   process.stdout.write(`${JSON.stringify(line)}\n`);
   process.exit(1);

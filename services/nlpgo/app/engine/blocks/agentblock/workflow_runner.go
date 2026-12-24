@@ -27,8 +27,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/blocktimeout"
 )
@@ -129,12 +127,9 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("agentblock: %s returned %d: %s", e.URL, e.StatusCode, e.Body)
 }
 
-// LogRefusal states the answer for a log line, which must not quote the request.
+// LogRefusal states the answer for a log line.
 func (e *HTTPError) LogRefusal() logsafe.Refusal {
-	body := []byte(e.Body)
-	return logsafe.Refusal{
-		Status: e.StatusCode, Message: gjson.GetBytes(body, "message").String(), Body: body,
-	}
+	return logsafe.Refusal{Status: e.StatusCode, Body: []byte(e.Body)}
 }
 
 // MissingResultError signals that the upstream returned 200 but the body
@@ -237,15 +232,11 @@ func (r *WorkflowRunner) Execute(ctx context.Context, req WorkflowRunRequest) (*
 
 	var parsed map[string]any
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return nil, logsafe.Quoting(
-			fmt.Errorf("agentblock: parse response: %w (body=%q)", err, truncate(respBody, 1024)),
-			fmt.Sprintf("agentblock: parse response: %d bytes that are not the expected JSON", len(respBody)))
+		return nil, fmt.Errorf("agentblock: parse response: %w (body=%q)", err, truncate(respBody, 1024))
 	}
 	result, ok := parsed["result"]
 	if !ok {
-		return nil, logsafe.Quoting(
-			&MissingResultError{URL: endpoint, Body: truncate(respBody, 1024)},
-			fmt.Sprintf("agentblock: %s returned 200 with no 'result' key, %d bytes", endpoint, len(respBody)))
+		return nil, &MissingResultError{URL: endpoint, Body: truncate(respBody, 1024)}
 	}
 
 	return &WorkflowRunResult{

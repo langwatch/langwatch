@@ -1,8 +1,8 @@
 import pino from "pino";
 
-import { aiSdkErrorsIn } from "../ai-sdk-error.ts";
+import { type ErrorFacts, errorFacts, holdsForeignText } from "../ai-sdk-error.ts";
 import { ERROR_SUMMARY } from "../constants.ts";
-import { NODE_LOG_SERIALIZERS, redactCommandCredentials } from "../logger.ts";
+import { redactCommandCredentials } from "../logger.ts";
 
 /**
  * A failure cut to type, message, code and stack, so a wide error stays under Loki's 128
@@ -43,10 +43,9 @@ function summarizeUnsafe(error: unknown): ErrorSummary {
     return isErrorLike(error) ? summarizeErrorLike(error) : describeOpaqueValue(error);
   }
 
-  const serialized =
-    aiSdkErrorsIn(error).length > 0
-      ? (NODE_LOG_SERIALIZERS.error(error) as pino.SerializedError)
-      : redactCommandCredentials(pino.stdSerializers.err(error));
+  if (holdsForeignText(error)) return summarizeFacts(errorFacts(error));
+
+  const serialized = redactCommandCredentials(pino.stdSerializers.err(error));
   const { message, stack } = serialized;
   // A subclass that only sets `name` would otherwise group as "Error".
   const type =
@@ -59,6 +58,19 @@ function summarizeUnsafe(error: unknown): ErrorSummary {
     message: truncate(message, MAX_SUMMARY_MESSAGE_LENGTH),
     ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
     ...(stack === undefined ? {} : { stack: truncate(stack, MAX_SUMMARY_STACK_LENGTH) }),
+  };
+}
+
+/** An error whose text is not ours: its facts, with the provider's code where it has none. */
+function summarizeFacts(facts: ErrorFacts): ErrorSummary {
+  const code = facts.code ?? facts.providerErrorCode;
+  return {
+    type: facts.type,
+    message: facts.message,
+    ...(typeof code === "string" ? { code } : {}),
+    ...(facts.stack === undefined
+      ? {}
+      : { stack: truncate(facts.stack, MAX_SUMMARY_STACK_LENGTH) }),
   };
 }
 

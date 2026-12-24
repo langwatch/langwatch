@@ -1,27 +1,29 @@
 import type { Context } from "@opentelemetry/api";
 import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace";
 
-import { framesBelow, WITHHELD_MESSAGE } from "../ai-sdk-error.ts";
+import { framesBelow, withheld } from "../ai-sdk-error.ts";
 
 /**
  * Takes the message of an AI SDK exception off a span before it is exported: it can quote the
- * request. The type and the call sites stay. Registered before the exporting processor.
+ * request. An error that wrapped it was recorded beside it, so every message on that span goes;
+ * types and call sites stay. Registered before the exporting processor.
  * @see specs/observability/ai-error-content.feature
  */
 export class AiErrorSpanProcessor implements SpanProcessor {
   onStart(_span: Span, _parentContext: Context): void {}
 
   onEnd(span: ReadableSpan): void {
+    if (!recordedAiError(span)) return;
     for (const { attributes } of span.events) {
-      if (!attributes || !String(attributes["exception.type"]).startsWith("AI_")) continue;
-      const message = attributes["exception.message"];
-      attributes["exception.message"] = WITHHELD_MESSAGE;
+      const message = attributes?.["exception.message"];
+      if (!attributes || typeof message !== "string") continue;
       const stack = attributes["exception.stacktrace"];
+      attributes["exception.message"] = withheld(message);
       if (typeof stack === "string") {
-        attributes["exception.stacktrace"] = framesBelow({ stack, message: String(message) }) ?? "";
+        attributes["exception.stacktrace"] = framesBelow({ stack, message }) ?? "";
       }
-      if (span.status.message === message) span.status.message = WITHHELD_MESSAGE;
     }
+    if (span.status.message) span.status.message = withheld(span.status.message);
   }
 
   forceFlush(): Promise<void> {
@@ -31,4 +33,11 @@ export class AiErrorSpanProcessor implements SpanProcessor {
   shutdown(): Promise<void> {
     return Promise.resolve();
   }
+}
+
+function recordedAiError({ events, status }: ReadableSpan): boolean {
+  return (
+    /AI_\w*Error/.test(status.message ?? "") ||
+    events.some(({ attributes }) => String(attributes?.["exception.type"]).startsWith("AI_"))
+  );
 }

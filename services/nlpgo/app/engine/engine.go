@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -228,10 +229,20 @@ type NodeError struct {
 	Traceback string `json:"traceback,omitempty"`
 	Status    int    `json:"upstream_status,omitempty"`
 
-	// cause is the error the message was built from, and refusal the model the
-	// call named. Both are for the log line only.
-	cause   error
+	// cause and refusal are what the log line states in place of the message,
+	// which can hold what the node was given or what its call answered.
+	cause   string
 	refusal logsafe.Refusal
+}
+
+// failedBy is a node error for an error the author reads in full.
+func failedBy(kind string, err error) *NodeError {
+	ne := &NodeError{Type: kind, Message: err.Error(), cause: logsafe.Cause(err)}
+	var refuser logsafe.Refuser
+	if errors.As(err, &refuser) {
+		ne.refusal = refuser.LogRefusal()
+	}
+	return ne
 }
 
 // Execute runs the workflow.
@@ -319,7 +330,7 @@ func (e *Engine) runLayer(ctx context.Context, req ExecuteRequest, plan *planner
 				ns.Error = derr
 				ns.Error.NodeID = nodeID
 				state.recordError(derr)
-				logNodeFailure(nodeCtx, failedNode{node: node, inputs: inputs, err: derr})
+				logNodeFailure(nodeCtx, node, derr)
 			} else {
 				ns.Status = "success"
 				ns.Outputs = outputs
@@ -489,7 +500,7 @@ func (e *Engine) runIfElse(ctx context.Context, node *dsl.Node, run nodeRun) (ma
 		autoparseInputs(run.inputs, node.Data.Inputs),
 	)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_condition", Message: err.Error()}
+		return nil, failedBy("invalid_condition", err)
 	}
 	return map[string]any{"true": result, "false": !result}, nil
 }
@@ -543,17 +554,33 @@ func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
 			Type:      "code_runner_error",
 			Message:   err.Message,
 			Traceback: err.Traceback,
+			cause:     err.Exit,
 		}
 	default:
-		// The exception can print anything the code computed, so a log line
-		// holds its class and not its text.
 		return &NodeError{
 			Type:      "code_runner_error",
 			Message:   codeBlockMessage(err),
 			Traceback: err.Traceback,
-			cause:     logsafe.Quoting(errors.New(err.Type), logsafe.Withheld+" "+logsafe.Identifier(err.Type)),
+			cause:     exceptionClass(err.Type),
 		}
 	}
+}
+
+// pythonExceptions are the exception classes a log line names. The class is the
+// customer's to choose, so any other one is not logged.
+var pythonExceptions = []string{
+	"ArithmeticError", "AssertionError", "AttributeError", "ConnectionError", "EOFError", "FileNotFoundError",
+	"ImportError", "IndentationError", "IndexError", "JSONDecodeError", "KeyError", "MemoryError",
+	"ModuleNotFoundError", "NameError", "NotImplementedError", "OSError", "OverflowError", "PermissionError",
+	"RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "SystemExit", "TimeoutError", "TypeError",
+	"UnicodeDecodeError", "UnicodeEncodeError", "ValueError", "ZeroDivisionError",
+}
+
+func exceptionClass(name string) string {
+	if slices.Contains(pythonExceptions, name) {
+		return name
+	}
+	return "another exception class"
 }
 
 // codeBlockMessage leads with the Python exception class when the runner named
@@ -582,7 +609,7 @@ func (e *Engine) runIfElsePython(ctx context.Context, node *dsl.Node, run nodeRu
 		Params:          run.params,
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(failedBy("code_runner_error", err))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -614,12 +641,12 @@ func (e *Engine) runEntry(node *dsl.Node, req ExecuteRequest) (map[string]any, *
 	}
 	rows, err := dataset.Materialize(node.Data.Dataset.Inline)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+		return nil, failedBy("invalid_dataset", err)
 	}
 	if node.Data.EntrySelection != nil && node.Data.EntrySelection.IsSet() {
 		row, err := dataset.SelectByEntry(rows, node.Data.EntrySelection, nil)
 		if err != nil {
-			return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+			return nil, failedBy("invalid_dataset", err)
 		}
 		return row, nil
 	}
@@ -648,7 +675,7 @@ func (e *Engine) runCode(ctx context.Context, node *dsl.Node, run nodeRun) (map[
 		Timeout:         nodeTimeout(node.Data.Parameters),
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(failedBy("code_runner_error", err))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -729,7 +756,7 @@ func (e *Engine) runHTTP(ctx context.Context, node *dsl.Node, inputs map[string]
 			}
 			return nil, &NodeError{Type: "jsonpath_no_match", Message: msg}
 		}
-		return nil, &NodeError{Type: "http_error", Message: msg}
+		return nil, &NodeError{Type: "http_error", Message: msg, cause: logsafe.Cause(err)}
 	}
 	out := make(map[string]any, 1)
 	if res.Output != nil {
@@ -836,9 +863,10 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := &NodeError{
-			Type: "llm_error", Message: err.Error(), cause: err,
-			refusal: logsafe.Refusal{Provider: provider, Model: model},
+		ne := failedBy("llm_error", err)
+		ne.refusal.Model = model
+		if ne.refusal.Provider == "" {
+			ne.refusal.Provider = provider
 		}
 		// Thread the upstream HTTP status through for fault attribution
 		// (4xx = caller's key/credits/request, 5xx = provider failure).
@@ -1094,7 +1122,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "evaluator_error", Message: err.Error(), cause: err}
+		return nil, failedBy("evaluator_error", err)
 	}
 
 	// Surface the full result on the node state for the SSE consumer +
@@ -1210,7 +1238,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "agent_workflow_error", Message: err.Error(), cause: err}
+		return nil, failedBy("agent_workflow_error", err)
 	}
 
 	_ = ns
@@ -1296,7 +1324,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "custom_workflow_error", Message: err.Error(), cause: err}
+		return nil, failedBy("custom_workflow_error", err)
 	}
 
 	_ = ns

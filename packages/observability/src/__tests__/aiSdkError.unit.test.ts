@@ -5,13 +5,14 @@ import {
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
 import pino from "pino";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NODE_LOG_SERIALIZERS, serializeUnregisteredErrors } from "../logger.ts";
+import { createLoggerFactory, type Logger } from "../logger.ts";
 import { AiErrorSpanProcessor } from "../node/ai-error-spans.ts";
 import { summarizeError } from "../request/errorSummary.ts";
 
-const MARKER = "zebra-marker-7291 lives at Example Street";
+/** Short on purpose: no length of private text is safe to log. */
+const MARKER = "zq7marka";
 
 /** The shape the AI SDK gives its errors; this package does not depend on the SDK. */
 function aiSdkError(name: string, message: string, fields: Record<string, unknown> = {}): Error {
@@ -23,23 +24,19 @@ function aiSdkError(name: string, message: string, fields: Record<string, unknow
 function apiCallError({
   statusCode = 400,
   message = `Invalid value: '${MARKER}'.`,
-}: { statusCode?: number; message?: string } = {}): Error {
+  param = "temperature",
+}: { statusCode?: number; message?: string; param?: string } = {}): Error {
   return aiSdkError("AI_APICallError", message, {
     url: "https://provider.example.test/v1/chat/completions?key=secret-key",
     requestBodyValues: {
       model: "gpt-6-luna",
-      temperature: 0,
+      [MARKER]: 0,
       messages: [{ role: "user", content: `Judge this: ${MARKER}` }],
     },
     statusCode,
-    responseHeaders: { "x-echo": MARKER },
+    responseHeaders: { "x-echo": MARKER, "x-request-id": "req_1" },
     responseBody: JSON.stringify({
-      error: {
-        message,
-        type: "invalid_request_error",
-        code: "invalid_value",
-        param: "temperature",
-      },
+      error: { message, type: "invalid_request_error", code: "invalid_value", param },
     }),
     isRetryable: false,
   });
@@ -54,42 +51,57 @@ function retried(): Error {
   });
 }
 
-function logged(record: Record<string, unknown>): { line: string; parsed: any } {
-  const lines: string[] = [];
-  const logger = pino(
-    { serializers: NODE_LOG_SERIALIZERS, formatters: { log: serializeUnregisteredErrors } },
-    { write: (line: string) => void lines.push(line) },
-  );
-  logger.error(record, "it failed");
-  return { line: lines[0]!, parsed: JSON.parse(lines[0]!) };
+/** An error rebuilt from another service's answer, as `@langwatch/handled-error` marks it. */
+function relayed(): Error {
+  const error = Object.assign(new Error(`No provider for ${MARKER}`), {
+    code: "missing_provider",
+    httpStatus: 409,
+    fault: "customer",
+    meta: { hint: MARKER },
+    tips: [MARKER],
+  });
+  return Object.defineProperty(error, Symbol.for("langwatch.relayed-error"), { value: true });
 }
 
+/** What the process logger writes for one call. */
+function logged(write: (logger: Logger) => void): { line: string; parsed: any } {
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  try {
+    write(createLoggerFactory({ environment: "test", level: "info" }).createLogger("test"));
+    const line = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+    return { line, parsed: JSON.parse(line) };
+  } finally {
+    stdout.mockRestore();
+  }
+}
+
+const SHAPES: [string, Error][] = [
+  ["plain", apiCallError()],
+  ["retried", retried()],
+  ["a cause", new Error("Could not name the topic", { cause: apiCallError() })],
+  ["two levels down", new Error("a", { cause: new Error("b", { cause: retried() }) })],
+  ["a wrapper that repeats the text", new Error(MARKER, { cause: apiCallError() })],
+  [
+    "a wrapper with the text in a field",
+    Object.assign(new Error("Failed", { cause: apiCallError() }), {
+      detail: MARKER,
+      meta: { said: [MARKER], [MARKER]: 1 },
+    }),
+  ],
+  ["in a list of reasons", Object.assign(new Error("Failed"), { reasons: [apiCallError()] })],
+  ["in an aggregate", new AggregateError([apiCallError(), new Error(MARKER)], "all failed")],
+  ["in a plain field", Object.assign(new Error("Failed"), { meta: { inner: [retried()] } })],
+];
+
 describe("logging an AI SDK error", () => {
-  const plain = apiCallError();
-  const shapes: [string, Error][] = [
-    ["plain", plain],
-    ["retried", retried()],
-    ["a cause", new Error("Could not name the topic", { cause: apiCallError() })],
-    [
-      "a retried cause two levels down",
-      new Error("a", { cause: new Error("b", { cause: retried() }) }),
-    ],
-    ["a wrapper that repeats the message", new Error(`Failed: ${plain.message}`, { cause: plain })],
-    [
-      "a wrapper that repeats a cut of it in a field",
-      Object.assign(new Error("Failed", { cause: plain }), { detail: plain.message.slice(0, 40) }),
-    ],
-    ["in a list of reasons", Object.assign(new Error("Failed"), { reasons: [apiCallError()] })],
-    ["in an aggregate", new AggregateError([apiCallError(), retried()], "all failed")],
-    ["deep in a plain field", Object.assign(new Error("Failed"), { meta: { inner: retried() } })],
-  ];
+  afterEach(() => vi.restoreAllMocks());
 
   /** @scenario "A failed AI call is logged without its request" */
-  it.each(shapes)("keeps the facts and drops the content: %s", (_name, error) => {
+  it.each(SHAPES)("keeps the facts and drops the content: %s", (_name, error) => {
     for (const key of ["error", "err", "requestError", "reason"]) {
-      const { line } = logged({ [key]: error });
+      const { line } = logged((logger) => logger.error({ [key]: error }, "it failed"));
 
-      expect(line).not.toContain("zebra-marker");
+      expect(line).not.toContain(MARKER);
       expect(line).not.toContain("secret-key");
       expect(line).toContain('"statusCode":400');
       expect(line).toContain('"providerErrorCode":"invalid_value"');
@@ -99,15 +111,19 @@ describe("logging an AI SDK error", () => {
 
   /** @scenario "A failed AI call is logged without its request" */
   it("names what diagnoses the refusal", () => {
-    expect(logged({ error: retried() }).parsed.error).toMatchObject({
+    const { parsed } = logged((logger) => logger.error({ error: retried() }, "it failed"));
+
+    expect(parsed.error).toMatchObject({
       type: "AI_RetryError",
       attempts: 2,
       reason: "maxRetriesExceeded",
       lastError: {
         type: "AI_APICallError",
+        message: "[withheld: 26 characters]",
         statusCode: 400,
         providerErrorType: "invalid_request_error",
         param: "temperature",
+        requestId: "req_1",
         urlHost: "provider.example.test",
         isRetryable: false,
         stack: expect.stringMatching(/^\s+at /),
@@ -115,42 +131,89 @@ describe("logging an AI SDK error", () => {
     });
   });
 
-  /** @scenario "A failed AI call is logged without its request" */
-  it("keeps the words of a wrapper that quotes nothing", () => {
-    const error = new Error("Could not name the topic", { cause: apiCallError() });
-
-    expect(logged({ error }).parsed.error.message).toBe("Could not name the topic");
-  });
-
   /** @scenario "An AI error is safe under any field name of a log line" */
-  it("covers a field with no serialiser", () => {
-    const { line, parsed } = logged({ cause: apiCallError(), projectId: "project-1" });
+  it.each([
+    ["a field with no serialiser", { cause: apiCallError() }],
+    ["a list", { failures: [{ id: 1, error: apiCallError() }, new Error(MARKER)] }],
+    ["a nested field", { run: { step: { failure: retried() } } }],
+    ["a nested field under a known name", { error: { step: apiCallError() } }],
+  ])("covers %s, and leaves the fields beside it", (_name, fields) => {
+    const { line, parsed } = logged((logger) =>
+      logger.error({ ...fields, projectId: "project-1" }, "it failed"),
+    );
 
-    expect(line).not.toContain("zebra-marker");
-    expect(parsed).toMatchObject({ projectId: "project-1", cause: { statusCode: 400 } });
+    expect(line).not.toContain(MARKER);
+    expect(line).toContain('"statusCode":400');
+    expect(parsed.projectId).toBe("project-1");
   });
 
-  /** @scenario "A provider's sentence about the account stays readable" */
-  it("keeps a rate limit sentence, unless it quotes the prompt", () => {
-    const message = "Rate limit reached for gpt-6-luna on tokens per min: limit 30000.";
+  /** @scenario "Errors around an AI error are logged without their text" */
+  it.each<[string, (logger: Logger, error: Error) => void]>([
+    ["the error alone", (logger, error) => logger.error(error)],
+    ["fields and no message", (logger, error) => logger.error({ err: error })],
+    ["a formatted message", (logger, error) => logger.error("failed: %s", error)],
+    ["a formatted message after fields", (logger, error) => logger.error({}, "failed: %s", error)],
+  ])("writes no text of it when a call gives %s", (_name, write) => {
+    for (const [, error] of SHAPES) {
+      expect(logged((logger) => write(logger, error)).line).not.toContain(MARKER);
+    }
+  });
 
-    expect(logged({ error: apiCallError({ statusCode: 429, message }) }).parsed.error.message).toBe(
-      message,
+  /** @scenario "Errors around an AI error are logged without their text" */
+  it("leaves an error with no AI error in it as it was", () => {
+    const error = Object.assign(new RangeError("too far"), {
+      at: new Date(0),
+      link: new URL("https://acme.test/"),
+    });
+    const { parsed } = logged((logger) => logger.error({ err: error, other: error }));
+
+    expect(parsed).toMatchObject({
+      msg: "too far",
+      err: { type: "RangeError", message: "too far", at: "1970-01-01T00:00:00.000Z" },
+      other: { at: "1970-01-01T00:00:00.000Z", link: "https://acme.test/" },
+    });
+    expect(parsed.err).toEqual(JSON.parse(JSON.stringify(pino.stdSerializers.err(error))));
+  });
+
+  /** @scenario "Logging an error never throws" */
+  it.each(["err", "error", "other"])("writes the line when a field cannot be read: %s", (key) => {
+    const error = Object.defineProperty(new Error("Failed"), "detail", {
+      enumerable: true,
+      get: () => {
+        throw new Error(MARKER);
+      },
+    });
+
+    const { line, parsed } = logged((logger) => logger.error({ [key]: error }, "it failed"));
+
+    expect(parsed.msg).toBe("it failed");
+    expect(line).not.toContain(MARKER);
+  });
+
+  /** @scenario "A provider's sentence is not logged for any status" */
+  it.each([402, 403, 404, 429])("states a %i by its facts", (statusCode) => {
+    const message = `Rate limit reached for ${MARKER}.`;
+    const { line, parsed } = logged((logger) =>
+      logger.error({ error: apiCallError({ statusCode, message }) }, "it failed"),
     );
-    expect(logged({ error: apiCallError({ statusCode: 429 }) }).line).not.toContain("zebra-marker");
+    const unknown = logged((logger) =>
+      logger.error({ error: apiCallError({ statusCode, param: MARKER }) }, "it failed"),
+    );
+
+    expect(parsed.error).toMatchObject({
+      statusCode,
+      param: "temperature",
+      message: `[withheld: ${message.length} characters]`,
+    });
+    expect(line + unknown.line).not.toContain(MARKER);
   });
 
   /** @scenario "A model answer the SDK could not read is not logged" */
   it("drops the answer a parse error quotes, and the engine's excerpt of it", () => {
-    let cause: unknown;
-    try {
-      JSON.parse(MARKER);
-    } catch (error) {
-      cause = error;
-    }
     const parse = aiSdkError("AI_JSONParseError", `JSON parsing failed: Text: ${MARKER}.`, {
       text: MARKER,
-      cause,
+      value: 7291,
+      cause: new SyntaxError(`Unexpected token in "${MARKER}"`),
     });
     const error = aiSdkError("AI_NoObjectGeneratedError", "No object generated: no match.", {
       text: MARKER,
@@ -158,45 +221,75 @@ describe("logging an AI SDK error", () => {
       cause: parse,
     });
 
-    const { line, parsed } = logged({ error });
+    const { line, parsed } = logged((logger) => logger.error({ error }, "it failed"));
 
-    expect(line).not.toContain("zebra");
+    expect(line).not.toMatch(/zq7marka|7291/);
     expect(parsed.error).toMatchObject({
-      message: "No object generated: no match.",
       finishReason: "length",
       cause: { type: "AI_JSONParseError", cause: { type: "SyntaxError" } },
     });
   });
 
-  /** @scenario "A request that failed on an AI call is summarised without the prompt" */
-  it.each(shapes)("summarises a request's cause without it: %s", (_name, error) => {
-    expect(JSON.stringify(summarizeError(error))).not.toContain("zebra-marker");
+  /** @scenario "An error another service sent us is logged by its code" */
+  it("states a relayed error by its code, its status and its fault", () => {
+    for (const error of [relayed(), new Error("the run failed", { cause: relayed() })]) {
+      const { line } = logged((logger) => logger.error({ error }));
+
+      expect(line).toContain('"code":"missing_provider","fault":"customer","httpStatus":409');
+      expect(line).not.toContain(MARKER);
+    }
   });
+
+  /** @scenario "A request that failed on an AI call is summarised without the prompt" */
+  it.each([...SHAPES, ["relayed", relayed()] as [string, Error]])(
+    "summarises a request's cause without it: %s",
+    (_name, error) => {
+      expect(JSON.stringify(summarizeError(error))).not.toContain(MARKER);
+    },
+  );
 });
 
 describe("a span that recorded an AI SDK error", () => {
-  /** @scenario "A span keeps the type of an AI error and not its message" */
-  it("is exported with the type and the call sites only", () => {
+  function exportedSpan(record: (span: ReturnType<typeof startSpan>) => void) {
     const exporter = new InMemorySpanExporter();
-    const provider = new TracerProvider({
-      spanProcessors: [new AiErrorSpanProcessor(), new SimpleSpanProcessor({ exporter })],
-    });
-    const error = apiCallError();
-    const span = provider.getTracer("test").startSpan("call");
-    span.recordException(error);
-    span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
-    span.recordException(new Error("socket hang up"));
+    const span = startSpan(exporter);
+    record(span);
     span.end();
+    return exporter.getFinishedSpans()[0]!;
+  }
 
-    const [exported] = exporter.getFinishedSpans();
-    expect(JSON.stringify([exported!.events, exported!.status])).not.toContain("zebra-marker");
-    expect(exported!.status.code).toBe(SpanStatusCode.ERROR);
-    expect(exported!.events[0]!.attributes).toMatchObject({
+  function startSpan(exporter: InMemorySpanExporter) {
+    return new TracerProvider({
+      spanProcessors: [new AiErrorSpanProcessor(), new SimpleSpanProcessor({ exporter })],
+    })
+      .getTracer("test")
+      .startSpan("call");
+  }
+
+  /** @scenario "A span keeps the type of an AI error and not its message" */
+  it("is exported with types and call sites only, the wrapper's text included", () => {
+    const span = exportedSpan((open) => {
+      open.recordException(apiCallError());
+      open.recordException(new Error(`Failed on ${MARKER}`));
+      open.setStatus({ code: SpanStatusCode.ERROR, message: `wrapped: ${MARKER}` });
+    });
+
+    expect(JSON.stringify([span.events, span.status])).not.toContain(MARKER);
+    expect(span.status.code).toBe(SpanStatusCode.ERROR);
+    expect(span.events[0]!.attributes).toMatchObject({
       "exception.type": "AI_APICallError",
       "exception.stacktrace": expect.stringMatching(/^\s+at /),
     });
-    expect(exported!.events[1]!.attributes).toMatchObject({
-      "exception.message": "socket hang up",
-    });
+  });
+
+  /** @scenario "A span keeps the type of an AI error and not its message" */
+  it("loses a status that names one, and nothing when no AI error is on it", () => {
+    const named = exportedSpan((open) =>
+      open.setStatus({ code: SpanStatusCode.ERROR, message: `AI_APICallError: ${MARKER}` }),
+    );
+    const ordinary = exportedSpan((open) => open.recordException(new Error("socket hang up")));
+
+    expect(named.status.message).not.toContain(MARKER);
+    expect(ordinary.events[0]!.attributes).toMatchObject({ "exception.message": "socket hang up" });
   });
 });

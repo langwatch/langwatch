@@ -1,18 +1,13 @@
 import { nowInstant, Temporal } from "@langwatch/time";
 import pino, {
   type DestinationStream,
+  type LogFn,
   type LoggerOptions,
   type Logger as PinoLogger,
   type SerializedError,
 } from "pino";
 
-import {
-  aiSdkErrorsIn,
-  isAiSdkError,
-  stackFramesOf,
-  summarizeAiSdkError,
-  withholderFor,
-} from "./ai-sdk-error.ts";
+import { holdsForeignText, withoutForeignText } from "./ai-sdk-error.ts";
 import { DEFAULT_SERVICE_NAME, ERROR_SUMMARY, REQUEST_CAUSE_FIELD } from "./constants.ts";
 import {
   resolveLoggerConfiguration,
@@ -61,60 +56,16 @@ function presentLogContext(): Record<string, string> {
  * `JSON.stringify` throws on) and a nested `Error` (whose message/stack are
  * non-enumerable, so it would otherwise serialise to `{}`).
  */
-function jsonSafe(
-  value: unknown,
-  seen: WeakSet<object>,
-  keepText: (text: string) => string = (text) => text,
-): unknown {
-  if (typeof value === "string") return keepText(value);
+function jsonSafe(value: unknown, seen: WeakSet<object>): unknown {
   if (typeof value === "bigint") return value.toString();
-  if (value instanceof Error) return serializeNestedError(value, seen);
+  if (value instanceof Error) return pino.stdSerializers.err(value);
   if (value === null || typeof value !== "object") return value;
   if (seen.has(value)) return "[Circular]";
   seen.add(value);
-  if (Array.isArray(value)) return value.map((entry) => jsonSafe(entry, seen, keepText));
+  if (Array.isArray(value)) return value.map((entry) => jsonSafe(entry, seen));
   const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) out[key] = jsonSafe(entry, seen, keepText);
+  for (const [key, entry] of Object.entries(value)) out[key] = jsonSafe(entry, seen);
   return out;
-}
-
-function serializeNestedError(error: Error, seen: WeakSet<object>): object | string {
-  if (seen.has(error)) return "[Circular]";
-  seen.add(error);
-  if (isAiSdkError(error)) return summarizeAiSdkError(error);
-  const wrapped = aiSdkErrorsIn(error);
-  return wrapped.length === 0
-    ? pino.stdSerializers.err(error)
-    : serializeAiSdkWrapper({ error, wrapped, seen });
-}
-
-/**
- * An error that wraps an AI SDK error. pino would join the messages and stacks of the whole
- * chain, so each link is written on its own and the wrapper's text is checked for quotes.
- */
-function serializeAiSdkWrapper({
-  error,
-  wrapped,
-  seen,
-}: {
-  error: Error;
-  wrapped: ReturnType<typeof aiSdkErrorsIn>;
-  seen: WeakSet<object>;
-}): object {
-  const keepText = withholderFor(wrapped);
-  const errors = "errors" in error ? { errors: error.errors } : {};
-  const { cause, ...own }: Record<string, unknown> = {
-    cause: error.cause,
-    ...errors,
-    ...Object.fromEntries(Object.entries(error)),
-  };
-  return {
-    type: error.constructor.name,
-    message: keepText(error.message),
-    stack: stackFramesOf(error),
-    ...(jsonSafe(own, seen, keepText) as object),
-    ...(cause === undefined ? {} : { cause: jsonSafe(cause, seen, keepText) }),
-  };
 }
 
 /** A request-log cause already cut to its bounded summary (`ERROR_SUMMARY`). */
@@ -130,11 +81,7 @@ function isErrorSummary(value: unknown): value is object {
  */
 const errorSerializer = (error: unknown): SerializedError | object => {
   if (!(error instanceof Error)) {
-    if (isErrorSummary(error)) return error;
     return pino.stdSerializers.err(error as Error);
-  }
-  if (aiSdkErrorsIn(error).length > 0) {
-    return serializeNestedError(error, new WeakSet()) as object;
   }
 
   const base = pino.stdSerializers.err(error);
@@ -144,6 +91,53 @@ const errorSerializer = (error: unknown): SerializedError | object => {
   >;
   return redactCommandCredentials({ ...base, ...own });
 };
+
+const UNREADABLE_ERROR = { type: "Error", message: "The error could not be read" };
+
+/**
+ * A serialiser that states an error whose text is not ours by its facts, writes any other as
+ * `serialize` does, and never throws into the code that was logging.
+ * @see specs/observability/ai-error-content.feature
+ */
+function factsOr(
+  serialize: (error: unknown) => SerializedError | object,
+): (error: unknown) => SerializedError | object {
+  return (error) => {
+    try {
+      if (isErrorSummary(error)) return error;
+      return holdsForeignText(error) ? (withoutForeignText(error) as object) : serialize(error);
+    } catch {
+      return UNREADABLE_ERROR;
+    }
+  };
+}
+
+/** Covers the fields no serialiser is registered for: lists, nested fields and other names. */
+function serializeUnregisteredFields(record: Record<string, unknown>): Record<string, unknown> {
+  try {
+    let safe = record;
+    for (const [key, value] of Object.entries(record)) {
+      if (key in NODE_LOG_SERIALIZERS || !holdsForeignText(value)) continue;
+      if (safe === record) safe = { ...record };
+      safe[key] = withoutForeignText(value);
+    }
+    return safe;
+  } catch {
+    return { error: UNREADABLE_ERROR };
+  }
+}
+
+/** pino copies an error's message into `msg` when a call has none, and formats `%s` with it. */
+function withoutErrorText(args: Parameters<LogFn>): Parameters<LogFn> {
+  const [first, message, ...rest]: unknown[] = args;
+  if (typeof first !== "object" || first === null) {
+    return args.map((arg) => (holdsForeignText(arg) ? withoutForeignText(arg) : arg)) as never;
+  }
+  const copied = first instanceof Error ? first : (first as { err?: unknown }).err;
+  const text = message === undefined && holdsForeignText(copied) ? "An error was logged" : message;
+  const shown = rest.map((arg) => (holdsForeignText(arg) ? withoutForeignText(arg) : arg));
+  return (text === message && rest.length === 0 ? args : [first, text, ...shown]) as never;
+}
 
 /** Redis commands whose arguments carry a password. */
 const CREDENTIAL_COMMANDS = new Set(["auth", "hello"]);
@@ -203,27 +197,16 @@ export function redactCommandCredentials<T extends object>(serialized: T): T {
   };
 }
 
-/** Serialises an error logged under a key with no serializer of its own. */
-export function serializeUnregisteredErrors(record: Record<string, unknown>) {
-  let safe = record;
-  for (const [key, value] of Object.entries(record)) {
-    if (!(value instanceof Error) || key in NODE_LOG_SERIALIZERS) continue;
-    if (safe === record) safe = { ...record };
-    safe[key] = errorSerializer(value);
-  }
-  return safe;
-}
-
 /**
  * Every key a cause may be logged under (`reason` for unhandled rejections):
  * pino matches serializers by exact property name, and an unregistered key
- * writes an `Error` as its own fields only. `err` replaces pino's default.
+ * serialises an `Error` to `{}` (no message, no stack).
  */
 export const NODE_LOG_SERIALIZERS = {
-  err: errorSerializer,
-  error: errorSerializer,
-  [REQUEST_CAUSE_FIELD]: errorSerializer,
-  reason: errorSerializer,
+  err: factsOr((error) => pino.stdSerializers.err(error as Error)),
+  error: factsOr(errorSerializer),
+  [REQUEST_CAUSE_FIELD]: factsOr(errorSerializer),
+  reason: factsOr(errorSerializer),
 } as const;
 
 export interface CreateLoggerOptions {
@@ -324,7 +307,10 @@ function createBrowserLogger(name: string, level: string): PinoLogger {
     // name, so a cause moved to REQUEST_CAUSE_FIELD and not registered here is
     // emitted as a bare Error - which serialises to `{}`, losing the message
     // and stack that are the whole reason it was logged.
-    serializers: NODE_LOG_SERIALIZERS,
+    serializers: {
+      error: pino.stdSerializers.err,
+      [REQUEST_CAUSE_FIELD]: pino.stdSerializers.err,
+    },
     formatters: {
       bindings: (bindings) => bindings,
       level: (label) => ({ level: label }),
@@ -373,7 +359,12 @@ function createNodeLogger({
       // (dev/docs/best_practices/dev-log-format.md). This is the wire value:
       // a LogQL filter written against the old `WARN`/`ERROR` needs widening.
       level: (label) => ({ level: label }),
-      log: serializeUnregisteredErrors,
+      log: serializeUnregisteredFields,
+    },
+    hooks: {
+      logMethod(args, method) {
+        method.apply(this, withoutErrorText(args));
+      },
     },
     mixin: options?.disableContext ? undefined : () => presentLogContext(),
   };

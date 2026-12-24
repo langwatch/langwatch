@@ -492,6 +492,9 @@ type Error struct {
 	Type      string
 	Message   string
 	Traceback string
+	// Exit says how the interpreter ended, for a RunnerErrorType. Unlike
+	// Message it holds nothing the code printed, so it can be logged.
+	Exit string
 }
 
 // TimeoutType and RunnerErrorType are the only two Error.Type values this
@@ -606,7 +609,7 @@ func runnerEnv(credential map[string]string, runDir, token string) map[string]st
 // Execute runs the request. Wall-clock timeout kills the subprocess.
 func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if e.mode == hideDisabled {
-		return &Result{Error: &Error{Type: RunnerErrorType, Message: disabledMessage(e.exposure)}}, nil
+		return &Result{Error: &Error{Type: RunnerErrorType, Message: disabledMessage(e.exposure), Exit: "disabled"}}, nil
 	}
 	// The operator's ceiling wins. A per-request value only ever shortens the
 	// budget: a workflow author must not be able to escape
@@ -798,14 +801,25 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 			Error: &Error{
 				Type:    RunnerErrorType,
 				Message: withStderrTail(runErr.Error(), stderrText),
+				Exit:    exitOf(runErr),
 			},
 		}, nil
 	}
 	return &Result{
 		DurationMS: elapsed.Milliseconds(),
 		Stderr:     stderrText,
-		Error:      &Error{Type: RunnerErrorType, Message: withStderrTail("empty_result", stderrText)},
+		Error:      &Error{Type: RunnerErrorType, Message: withStderrTail("empty_result", stderrText), Exit: "empty_result"},
 	}, nil
+}
+
+// exitOf is the exit status or the signal of an interpreter that ran, and the
+// Go type of the error of one that did not.
+func exitOf(err error) string {
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		return exited.String()
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // maxRunnerStderr bounds what is kept of the subprocess's stderr: the last

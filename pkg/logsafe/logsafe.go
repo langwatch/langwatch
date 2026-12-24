@@ -1,180 +1,294 @@
-// Package logsafe decides what a log line may keep of a failed request. A
-// provider's refusal, and any error built from one, can quote the prompt it
-// refused, so its facts are logged and its words only when they repeat nothing.
+// Package logsafe states a failure for a log line in fixed fields: codes, types,
+// names, statuses and lengths. The text of an error can hold what a provider, a
+// customer's code or a customer's data said, so no text is ever logged.
 // Spec: specs/observability/ai-error-content.feature.
 package logsafe
 
 import (
 	"context"
-	"net/http"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"path"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
-	"sync"
+	"syscall"
+
+	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
+
+	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/providererr"
 )
 
-// Withheld stands in a log line for a text that can quote the request.
-const Withheld = "[withheld: it can quote the request]"
-
-const (
-	// maxProviderText bounds a provider's sentence on a log line.
-	maxProviderText = 300
-	// maxOwnText bounds every other text, and so the search over a long request.
-	maxOwnText = 2000
-	runLength  = 12
-	runStep    = 6
+var (
+	codeShaped = regexp.MustCompile(`^[\w.-]{1,64}$`)
+	nameShaped = regexp.MustCompile(`^[\w.:/@-]{1,120}$`)
+	word       = regexp.MustCompile(`\w+`)
 )
 
-// accountStatuses are the refusals that speak of the account or the model,
-// never of the content.
-var accountStatuses = []int{
-	http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests,
-}
-
-type holderKey struct{}
-
-// holder keeps what the current request says, for the line its failure writes.
-type holder struct {
-	mu         sync.Mutex
-	sources    []any
-	unreadable bool
-}
-
-// Middleware gives each request a place to hold what it says.
-func Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(NewContext(r.Context())))
-	})
-}
-
-// NewContext returns a context that can hold what a request says.
-func NewContext(ctx context.Context) context.Context {
-	return context.WithValue(ctx, holderKey{}, &holder{})
-}
-
-func holderFrom(ctx context.Context) *holder {
-	h, _ := ctx.Value(holderKey{}).(*holder)
-	return h
-}
-
-// Hold records a request body, or a value decoded from one, by reference. The
-// strings in it are read only when a failure is logged.
-func Hold(ctx context.Context, sources ...any) {
-	if h := holderFrom(ctx); h != nil {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		h.sources = append(h.sources, sources...)
+// Code returns a code or a type as it is, and nothing for a sentence put in
+// its place.
+func Code(text string) string {
+	if codeShaped.MatchString(text) {
+		return text
 	}
+	return ""
 }
 
-// HoldUnread records that the request says something this process did not keep,
-// so a text cannot be checked against it.
-func HoldUnread(ctx context.Context) {
-	if h := holderFrom(ctx); h != nil {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		h.unreadable = true
+// Name is Code for a provider or a model, which can hold a path.
+func Name(text string) string {
+	if nameShaped.MatchString(text) {
+		return text
 	}
+	return ""
 }
 
-// Release drops what is held, once no failure line can follow.
-func Release(ctx context.Context) {
-	if h := holderFrom(ctx); h != nil {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		h.sources, h.unreadable = nil, true
+// knownParams are the request parameters a refusal is logged as naming. The
+// list is fixed, because a provider can name anything the caller sent.
+var knownParams = []string{
+	"audio", "frequency_penalty", "input", "instructions", "logit_bias", "logprobs", "max_completion_tokens",
+	"max_output_tokens", "max_tokens", "messages", "metadata", "modalities", "model", "parallel_tool_calls",
+	"presence_penalty", "previous_response_id", "prompt_cache_key", "prompt_cache_retention", "reasoning",
+	"reasoning_effort", "response_format", "safety_identifier", "seed", "service_tier", "stop", "store",
+	"stream", "stream_options", "temperature", "thinking", "tool_choice", "tools", "top_k", "top_logprobs",
+	"top_p", "truncation", "verbosity", "web_search_options",
+}
+
+// Refusal is an answer other than 2xx, from a provider or a service behind it.
+type Refusal struct {
+	Status   int
+	Provider string
+	Model    string
+	// Type and Code are the answer's own discriminants; an empty one is read
+	// from Body.
+	Type string
+	Code string
+	// Message is the sentence the answer gave, and Body the whole answer. Only
+	// their length and the known parameters they name are logged.
+	Message string
+	Body    []byte
+}
+
+// Refuser is an error that carries a refusal.
+type Refuser interface {
+	error
+	LogRefusal() Refusal
+}
+
+// LogFields returns the facts of a refusal, and none of its words.
+func (r Refusal) LogFields() []zap.Field {
+	r = r.read()
+	fields := make([]zap.Field, 0, 7)
+	for _, fact := range []struct{ name, value string }{
+		{"provider", Name(r.Provider)}, {"model", Name(r.Model)},
+		{"provider_error_type", r.Type}, {"provider_error_code", r.Code},
+		{"provider_error_cause", r.accountCause()},
+	} {
+		if fact.value != "" {
+			fields = append(fields, zap.String(fact.name, fact.value))
+		}
 	}
-}
-
-// Content is what a request says. It is read once per failure and is not safe
-// for concurrent use.
-type Content struct {
-	sources    []any
-	unreadable bool
-	texts      []string
-	collected  bool
-}
-
-// From returns the content held for the current request.
-func From(ctx context.Context) *Content {
-	h := holderFrom(ctx)
-	if h == nil {
-		return &Content{}
+	if names := r.namedParams(); len(names) > 0 {
+		fields = append(fields, zap.Strings("provider_named_params", names))
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return &Content{sources: slices.Clone(h.sources), unreadable: h.unreadable}
+	if length := max(len(r.Message), len(r.Body)); length > 0 {
+		fields = append(fields, zap.Int("provider_text_length", length))
+	}
+	return fields
 }
 
-// Of returns the content of the given values.
-func Of(sources ...any) *Content {
-	return &Content{sources: sources}
+func (r Refusal) read() Refusal {
+	first := func(own string, paths ...string) string {
+		own = Code(own)
+		for _, at := range paths {
+			if value := gjson.GetBytes(r.Body, at); own == "" && !value.IsObject() && !value.IsArray() {
+				own = Code(value.String())
+			}
+		}
+		return own
+	}
+	r.Type = first(r.Type, "error.type", "error.status", "type", "__type")
+	r.Code = first(r.Code, "error.code", "code")
+	return r
 }
 
-// Provider returns a provider's sentence when its status speaks of the account
-// or the model and it repeats nothing of the request. Without the request to
-// compare with, the sentence is withheld.
-func (c *Content) Provider(status int, text string) string {
-	if text == "" {
+// accountCause names the two causes a refusal's words are most often read for.
+func (r Refusal) accountCause() string {
+	switch {
+	case providererr.AccountExhausted(r.Status, r.Body):
+		return "account_exhausted"
+	case providererr.KeyRejected(r.Status, r.Body):
+		return "key_rejected"
+	default:
 		return ""
 	}
-	if !slices.Contains(accountStatuses, status) || len(c.sources) == 0 {
-		return Withheld
+}
+
+func (r Refusal) namedParams() []string {
+	said := r.Message
+	for _, at := range []string{"error.param", "detail", "error.message"} {
+		said += " " + gjson.GetBytes(r.Body, at).String()
 	}
-	return c.checked(cut(text, maxProviderText))
+	var named []string
+	for _, candidate := range word.FindAllString(said, -1) {
+		if slices.Contains(knownParams, candidate) && !slices.Contains(named, candidate) {
+			named = append(named, candidate)
+		}
+	}
+	return named
 }
 
-// Text returns a text this service wrote, unless it repeats the request.
-func (c *Content) Text(text string) string {
-	return c.checked(cut(text, maxOwnText))
+func (r Refusal) facts() string {
+	r = r.read()
+	facts := []string{fmt.Sprintf("answered %d", r.Status)}
+	for _, fact := range []string{Name(r.Provider), r.Type, r.Code, r.accountCause()} {
+		if fact != "" {
+			facts = append(facts, fact)
+		}
+	}
+	return strings.Join(facts, " ")
 }
 
-func (c *Content) checked(text string) string {
-	if c.quotedBy(text) {
-		return Withheld
+// Cause states an error without its text: a refusal's facts, a handled error's
+// code and where it was raised, or the Go types of the error and its length.
+func Cause(err error) string {
+	if err == nil {
+		return ""
+	}
+	var handled herr.E
+	if errors.As(err, &handled) {
+		return handledCause(handled)
+	}
+	var refuser Refuser
+	if errors.As(err, &refuser) {
+		return refuser.LogRefusal().facts()
+	}
+	text := typesOf(err)
+	if failure := systemFailure(err); failure != "" {
+		text += ": " + failure
+	}
+	return fmt.Sprintf("%s, %d characters", text, len(err.Error()))
+}
+
+func handledCause(e herr.E) string {
+	text := string(e.Code)
+	if at := RaisedAt(e); at != "" {
+		text += " at " + at
+	}
+	if len(e.Reasons) > 0 && e.Reasons[0] != nil {
+		text += ": " + Cause(e.Reasons[0])
 	}
 	return text
 }
 
-// quotedBy reports whether a text repeats a run of the content: about 17
-// characters, or a short text whole.
-func (c *Content) quotedBy(text string) bool {
-	if text == "" || IsWithheld(text) {
+// systemFailure names a failure of the network or the process, in the words of
+// the operating system or the standard library.
+func systemFailure(err error) string {
+	for _, known := range []error{
+		context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF, io.EOF, net.ErrClosed,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	var lookup *net.DNSError
+	if errors.As(err, &lookup) {
+		return "name lookup failed"
+	}
+	return ""
+}
+
+func typesOf(err error) string {
+	var types []string
+	for ; err != nil && len(types) < 5; err = errors.Unwrap(err) {
+		types = append(types, reflect.TypeOf(err).String())
+	}
+	return strings.Join(types, " > ")
+}
+
+// RaisedAt returns the file and line that raised a handled error, which tells
+// which of our messages the caller read.
+func RaisedAt(e herr.E) string {
+	if len(e.Stack) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", path.Base(e.Stack[0].File), e.Stack[0].Line)
+}
+
+var ownReasons = map[string]bool{}
+
+// RegisterReasons keeps these values of a handled error's "reason", which are
+// codes this product wrote. Call at init time.
+func RegisterReasons(reasons ...string) {
+	for _, reason := range reasons {
+		ownReasons[reason] = true
+	}
+}
+
+// Handled returns the copy of a handled error a log or a span may record: its
+// code, its numbers, the names below and where it was raised. The error itself
+// still answers the caller.
+func Handled(e herr.E) herr.E {
+	meta, dropped := herr.M{}, 0
+	for name, value := range e.Meta {
+		kind := reflect.ValueOf(value).Kind()
+		isText, text := kind == reflect.String, fmt.Sprint(value)
+		switch {
+		case isText && keptText(name, text):
+			meta[name] = text
+		case isText && (name == "message" || name == "reason"):
+			dropped += len(text)
+		case kind >= reflect.Bool && kind <= reflect.Float64:
+			meta[name] = value
+		}
+	}
+	if dropped > 0 {
+		meta["message_length"] = dropped
+	}
+	if at := RaisedAt(e); at != "" {
+		meta["raised_at"] = at
+	}
+	e.Meta, e.Reasons = meta, loggedReasons(e.Reasons)
+	return e
+}
+
+func loggedReasons(reasons []error) []error {
+	logged := make([]error, 0, len(reasons))
+	for _, reason := range reasons {
+		if reason != nil {
+			logged = append(logged, loggedError{text: Cause(reason), cause: reason})
+		}
+	}
+	return logged
+}
+
+func keptText(name, text string) bool {
+	switch name {
+	case "provider", "model":
+		return Name(text) != ""
+	case "fault", "problem":
+		return Code(text) != ""
+	case "reason":
+		return ownReasons[text]
+	default:
 		return false
 	}
-	if c.unreadable {
-		return true
-	}
-	contents := c.contents()
-	if len(text) < runLength {
-		return slices.Contains(contents, text)
-	}
-	for at := 0; at <= len(text)-runLength; at += runStep {
-		run := text[at : at+runLength]
-		if slices.ContainsFunc(contents, func(content string) bool { return strings.Contains(content, run) }) {
-			return true
-		}
-	}
-	return false
 }
 
-func (c *Content) contents() []string {
-	if !c.collected {
-		c.collected = true
-		for _, source := range c.sources {
-			c.texts = appendTexts(c.texts, source)
-		}
-	}
-	return c.texts
+// loggedError is a reason as a log line states it. It still matches the error
+// it stands for, and does not lead to it.
+type loggedError struct {
+	text  string
+	cause error
 }
 
-// IsWithheld reports whether a text was withheld.
-func IsWithheld(text string) bool { return strings.HasPrefix(text, Withheld) }
-
-func cut(text string, limit int) string {
-	text = strings.TrimSpace(text)
-	if len(text) <= limit {
-		return text
-	}
-	const ellipsis = "..."
-	return strings.ToValidUTF8(text[:limit-len(ellipsis)], "") + ellipsis
-}
+func (e loggedError) Error() string        { return e.text }
+func (e loggedError) Is(target error) bool { return errors.Is(e.cause, target) }

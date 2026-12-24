@@ -63,7 +63,7 @@ const AZURE_CONTENT_FILTER_BODY = JSON.stringify({
   },
 });
 
-const MARKER = "zebra-marker-7291 lives at Example Street";
+const MARKER = "zq7marka";
 
 function quotingRefusal(responseBody?: string): APICallError {
   return new APICallError({
@@ -112,9 +112,9 @@ describe("AiCallFailureService", () => {
       const raised = await wrapped(failure);
 
       expect(lines).toMatchObject([{ message: "AI call failed" }]);
-      expect(written(lines[0]!.fields)).not.toContain("zebra");
-      expect(written({ err: raised })).not.toContain("zebra");
-      expect(written({ err: new Error("outer", { cause: raised }) })).not.toContain("zebra");
+      expect(written(lines[0]!.fields)).not.toContain(MARKER);
+      expect(written({ err: raised })).not.toContain(MARKER);
+      expect(written({ err: new Error("outer", { cause: raised }) })).not.toContain(MARKER);
     });
 
     /** @scenario "A wrapped AI call failure is logged without the provider's sentence" */
@@ -147,7 +147,7 @@ describe("AiCallFailureService", () => {
       expect(lines).toMatchObject([
         { message: "AI call filtered", fields: { filters: ["jailbreak"] } },
       ]);
-      expect(JSON.stringify(lines)).not.toContain("zebra");
+      expect(JSON.stringify(lines)).not.toContain(MARKER);
     });
   });
   describe("when the call is refused because the process cannot execute the model", () => {

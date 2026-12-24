@@ -9,7 +9,10 @@ import { trace } from "@opentelemetry/api";
 import type { TracerProvider } from "@opentelemetry/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { flushScenarioOtelTraces } from "../scenario-child-execution.service.ts";
+import {
+  flushScenarioOtelTraces,
+  scenarioChildFailureFacts,
+} from "../scenario-child-execution.service.ts";
 
 function silentLogger(): Logger {
   return createTestLogger().logger;
@@ -95,5 +98,24 @@ describe("flushScenarioOtelTraces()", () => {
         await expect(flushScenarioOtelTraces(silentLogger())).resolves.toBeUndefined();
       });
     });
+  });
+});
+
+describe("scenarioChildFailureFacts()", () => {
+  /** @scenario "A scenario run that fails logs its error without its text" */
+  it("states every error of the chain by its name and code", () => {
+    const { logger, lines } = createTestLogger();
+    const refused = Object.assign(new Error("zq7marka"), { code: "ECONNRESET" });
+    const failures = [new TypeError("fetch zq7marka failed", { cause: refused }), "zq7marka"];
+
+    for (const failure of failures) {
+      logger.error({ failure: scenarioChildFailureFacts(failure) }, "scenario execution failed");
+    }
+
+    expect(lines[0]).toMatchObject({
+      failure: { type: "TypeError", cause: { type: "Error", code: "ECONNRESET" } },
+    });
+    expect(lines[1]).toMatchObject({ failure: { type: "string" } });
+    expect(JSON.stringify(lines)).not.toContain("zq7marka");
   });
 });
