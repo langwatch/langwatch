@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:324`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:333`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -82,6 +82,14 @@ Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCod
 
 ```typescript
 isUnderReview(input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+```
+
+#### `findHeldSignUps`
+
+Which of these accounts wait on sign-up review now (enforce only). Reads only, so nobody is screened; a failed read is reported and names nobody.
+
+```typescript
+findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
 ```
 
 #### `isOrganizationUnderReview`
@@ -462,6 +470,14 @@ Organizations founded in [fromMs, toMs], each with its founder and the founder's
 
 ```typescript
 findFoundedBetween(input: { fromMs: number; toMs: number; followUntilMs: number; }): Promise<OrganizationFounding[]>;
+```
+
+#### `findSignUpMemberships`
+
+The person's active memberships, oldest organization first: nurturing's accept replay.
+
+```typescript
+findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]>;
 ```
 
 #### `findRepresentatives`
@@ -3215,10 +3231,10 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScr
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                  |
 | ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:443`            |
-| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:444`            |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:445`            |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:446`            |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:446`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:447`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:448`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:449`            |
 | config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |
