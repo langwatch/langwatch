@@ -8063,9 +8063,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

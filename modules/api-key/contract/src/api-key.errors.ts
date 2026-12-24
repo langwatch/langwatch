@@ -140,14 +140,26 @@ export class ApiKeyPermissionDeniedError extends HandledError {
   }
 }
 
-/** A legacy project key (`Project.apiKey`) asked beyond ingestion and its project's scopes. */
+/**
+ * A legacy project key (`Project.apiKey`) asked beyond ingestion and its project's scopes. A closed
+ * personal project enables no scope, so its key is told that instead (ADR-272).
+ */
 export class LegacyProjectKeyIngestionOnlyError extends HandledError {
   declare readonly code: "legacy_project_key_ingestion_only";
 
-  constructor(options: { permission?: string; meta?: Record<string, unknown> } = {}) {
+  constructor(
+    options: {
+      permission?: string;
+      /** Authz's answer that the key's own project is closed, never the project's row. */
+      personalProject?: boolean;
+      meta?: Record<string, unknown>;
+    } = {},
+  ) {
     super(
       "legacy_project_key_ingestion_only",
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key with the permissions this call needs and send it instead.",
+      options.personalProject
+        ? "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. For anything else, create a personal key in Settings > API Keys and use that."
+        : "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key with the permissions this call needs and send it instead.",
       {
         meta: {
           ...(options.permission ? { permission: options.permission } : {}),
