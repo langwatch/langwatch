@@ -11,6 +11,8 @@ import { z } from "zod";
  */
 export interface QueryLimitRefusalOptions {
   readonly hint?: string;
+  /** Replaces the registry's tips, for a statement they cannot help. */
+  readonly tips?: readonly string[];
   readonly meta?: Readonly<Record<string, unknown>>;
   readonly reasons?: readonly Error[];
 }
@@ -18,13 +20,13 @@ export interface QueryLimitRefusalOptions {
 /** The registry's entry for `code`, with the call-site hint leading its tips. */
 function limitRefusal(
   code: "query_memory_exceeded" | "query_scan_limit_exceeded",
-  { hint, meta, reasons }: QueryLimitRefusalOptions,
+  { hint, tips, meta, reasons }: QueryLimitRefusalOptions,
 ) {
   const base = remediation(code);
   return {
     httpStatus: 422,
     ...(meta || hint ? { meta: { ...meta, ...(hint ? { hint } : {}) } } : {}),
-    tips: [...(hint ? [hint] : []), ...(base.tips ?? [])],
+    tips: [...(hint ? [hint] : []), ...(tips ?? base.tips ?? [])],
     ...(base.docsUrl ? { docsUrl: base.docsUrl } : {}),
     reasons,
   };
@@ -34,7 +36,7 @@ export class QueryTimeoutError extends HandledError {
   declare readonly code: "query_timeout";
 
   constructor(durationMs: number, options: QueryLimitRefusalOptions = {}) {
-    const { hint, reasons, meta } = options;
+    const { hint, tips, reasons, meta } = options;
     const base = remediation("query_timeout");
     super("query_timeout", `Query timed out (${(durationMs / 1000).toFixed(1)}s)`, {
       httpStatus: 504,
@@ -46,7 +48,7 @@ export class QueryTimeoutError extends HandledError {
       fault: "platform",
       meta: { durationMs, ...meta, ...(hint ? { hint } : {}) },
       // The call-site hint (when given) leads; registry tips follow.
-      tips: [...(hint ? [hint] : []), ...(base.tips ?? [])],
+      tips: [...(hint ? [hint] : []), ...(tips ?? base.tips ?? [])],
       ...(base.docsUrl ? { docsUrl: base.docsUrl } : {}),
       reasons,
     });

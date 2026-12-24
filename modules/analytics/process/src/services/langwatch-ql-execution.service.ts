@@ -26,7 +26,11 @@ import type {
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { timeWindowReads } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { hydratableProjects, scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
-import { hintsByLikelihood, readReports } from "../rules/langwatch-ql-time-window-hints.rules.ts";
+import {
+  hintsByLikelihood,
+  isNarrowable,
+  readReports,
+} from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import {
   langWatchQLExecutionParameters,
   langWatchQLRowLimitedSql,
@@ -272,7 +276,13 @@ export class LangWatchQLExecutionService {
       gatedColumns: catalogShapes.gatedColumns({ protections, views }),
     });
     const [hint] = hintsByLikelihood(reads);
-    const options = { reasons: error.reasons, meta: { reads }, ...(hint ? { hint } : {}) };
+    const options = {
+      reasons: error.reasons,
+      meta: { reads },
+      ...(hint ? { hint } : {}),
+      // The registry's tips ask for a shorter period or a filter, which would change nothing.
+      ...(isNarrowable(reads) ? {} : { tips: [] }),
+    };
     if (error instanceof QueryMemoryExceededError) return new QueryMemoryExceededError(options);
     if (error instanceof QueryScanLimitExceededError) {
       return new QueryScanLimitExceededError(options);

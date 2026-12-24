@@ -228,6 +228,23 @@ describe("given a LangWatchQL run that finished", () => {
     });
   });
 
+  describe("when it was slow over a view no filter makes cheaper", () => {
+    /** @scenario "A slow read of a view no filter makes cheaper is not told to add a time range" */
+    it("says to read fewer columns, and asks for no time range or filter", () => {
+      const diagnostics = diagnoseRun({
+        sql: "SELECT max(length(ConfigData)) AS longest FROM prompt_versions",
+        statistics: { ...QUICK, elapsedMs: 8_000 },
+      });
+      const note = diagnostics.find(({ code }) => code === "SLOW_QUERY");
+
+      expect(diagnostics.map(({ code }) => code)).not.toContain("UNBOUNDED_TIME_RANGE");
+      expect(note?.meta?.tips).toEqual([
+        "A time range or a filter on prompt_versions does not make this read shorter: " +
+          "read fewer columns, and leave out ConfigData if you can",
+      ]);
+    });
+  });
+
   describe("when it was slow over traces bounded only through a function", () => {
     const diagnostics = diagnoseRun({
       sql:

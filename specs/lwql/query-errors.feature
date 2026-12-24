@@ -224,6 +224,15 @@ Feature: A query error tells the caller how to fix it
       Then its code, status, retryable and duration are as before, and it carries the same meta.reads and leading hint
 
     @unit
+    Scenario: A limit refusal on a view no filter makes cheaper says to read fewer columns
+      Given a refused run that reads prompt_versions, whose rows PostgreSQL holds, with or without a condition on CreatedAt
+      Then the read's window is "no-effect" and the hint proposes no time bound
+      And the hint is "A time range or a filter on prompt_versions does not make this read shorter: read fewer columns, and leave out ConfigData if you can."
+      And with no wide column read it ends "read only the columns you need."
+      And when every read is such a read, the hint is the only tip
+      And an unbounded read of a ClickHouse view in the same statement still leads with its own hint
+
+    @unit
     Scenario: A refusal's reads and hint carry no SQL, literal, project or twin name
       Given a refused run whose statement holds a literal
       Then meta.reads, the tips and the message hold catalog names only: no statement, literal, project id, ClickHouse text or floored twin name

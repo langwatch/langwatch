@@ -138,9 +138,10 @@ const WIDE_SOURCE_COLUMNS: ReadonlySet<string> = new Set([
   "ComputedOutput",
 ]);
 
-/** Whether a view column carries a map or captured text: what a read's cost grows with. */
+/** Whether a view column carries a map, JSON or captured text: what a read's cost grows with. */
 export function isWideColumn(column: LangWatchQLViewColumn): boolean {
   return (
+    column.isWide === true ||
     column.type.includes("Map(") ||
     column.sourceColumns.some((source) => WIDE_SOURCE_COLUMNS.has(source))
   );
@@ -148,10 +149,15 @@ export function isWideColumn(column: LangWatchQLViewColumn): boolean {
 
 /**
  * How far a read's window on the view's time column reaches: no condition on it, a condition
- * the scan cannot use, a bound the scan reads, or a bound applied only after a whole-history
- * dedup or join (analytics ADR-005, ADR-006).
+ * the scan cannot use, a bound the scan reads, a bound applied only after a whole-history dedup
+ * or join, or a view no condition makes cheaper to read (analytics ADR-005, ADR-006, ADR-010).
  */
-export type LangWatchQLTimeWindowReach = "none" | "not-usable" | "reaches-scan" | "after-dedup";
+export type LangWatchQLTimeWindowReach =
+  | "none"
+  | "not-usable"
+  | "reaches-scan"
+  | "after-dedup"
+  | "no-effect";
 
 /** One view read of a statement, and how far its window reaches. */
 export interface TimeWindowRead {
@@ -229,6 +235,8 @@ function windowOf({
   /** Whether the floor rewrite sends this very read to its twin. */
   isFloored: boolean;
 }): LangWatchQLTimeWindowReach {
+  // ClickHouse sends PostgreSQL only the tenant condition inside the view, never the caller's.
+  if (view.postgres !== undefined) return "no-effect";
   if (!isFiltered) return "none";
   if (!isUsable) return "not-usable";
   if (hasHistoryFloor(view) && !isFloored) return "after-dedup";

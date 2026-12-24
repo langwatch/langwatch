@@ -74,6 +74,13 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     And a fix says "Add a range on traces.OccurredAt"
 
   @unit
+  Scenario: A slow read of a view no filter makes cheaper is not told to add a time range
+    Given a slow run over prompt_versions, whose rows PostgreSQL holds, that reads ConfigData
+    Then the answer's diagnostics hold no UNBOUNDED_TIME_RANGE note
+    And the SLOW_QUERY note says to read fewer columns and leave out ConfigData
+    And no fix asks for a time range or a filter
+
+  @unit
   Scenario: A slow read of spans that touches no attribute map is pointed at span_metrics
     Given a slow run over spans that reads no attribute map or captured text
     Then a fix says "Read span_metrics instead of spans once you have checked it covers the period you ask for"

@@ -19,7 +19,8 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
 1. **One window rule.** `timeWindowReads` labels every catalogued view read: `none` (no condition
    on its time column), `not-usable` (a condition the scan cannot use: a function of the column,
    an upper bound only, a bound under `OR` or only in `HAVING`, a SELECT or `WITH` alias of the
-   column's name), `reaches-scan` or `after-dedup`. A bound counts only in the SELECT that reads
+   column's name), `reaches-scan`, `after-dedup`, or `no-effect` on a PostgreSQL-resident view,
+   whose read no condition of the caller's shortens. A bound counts only in the SELECT that reads
    the view and on the read's own column (qualified, `database.view.` included, or bare in a
    one-table block). Four readers use it and nothing else: the required window, the
    `UNBOUNDED_TIME_RANGE` note, limit refusals and the `SLOW_QUERY` note. All four judge

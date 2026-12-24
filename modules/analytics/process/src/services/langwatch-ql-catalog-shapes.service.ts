@@ -71,6 +71,8 @@ export interface LangWatchQLViewColumn {
    * a live run. A result's completeness never counts such a column as missing.
    */
   readonly nullIsValue?: boolean;
+  /** Set when a value can be a whole JSON document, which makes a read of the column heavy. */
+  readonly isWide?: true;
 }
 
 /**

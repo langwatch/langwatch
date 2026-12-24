@@ -106,10 +106,28 @@ export function readReports({
   });
 }
 
+/** What makes a read shorter when no condition does, with no full stop: a hint or a tip ends it. */
+export function noEffectAdvice({
+  view,
+  wideColumns,
+}: Pick<LangWatchQLReadReport, "view" | "wideColumns">): string {
+  const step =
+    wideColumns.length === 0
+      ? "read only the columns you need"
+      : `read fewer columns, and leave out ${wideColumns.join(", ")} if you can`;
+  return `A time range or a filter on ${view} does not make this read shorter: ${step}`;
+}
+
+/** Whether a shorter period or a filter can help a run: not when no read gains from either. */
+export function isNarrowable(reads: readonly LangWatchQLReadReport[]): boolean {
+  return reads.length === 0 || reads.some(({ window }) => window !== "no-effect");
+}
+
 /** The hints for one read, by how far its window reached: one, or none when no cause is known. */
 export function readHints(read: LangWatchQLReadReport): string[] {
   const { view, timeColumn, isMonth, window, wideColumns } = read;
   const column = timeColumn ?? "its time column";
+  if (window === "no-effect") return [`${noEffectAdvice({ view, wideColumns })}.`];
   if (window === "none") {
     return [
       `${view} was read with no lower bound on ${column}, so it read the project's whole ` +
@@ -139,7 +157,7 @@ export function readHints(read: LangWatchQLReadReport): string[] {
   ];
 }
 
-/** Every read's hints, likeliest first: unbounded reads, then a bounded read's wide columns. */
+/** Every read's hints, likeliest first: unbounded reads, then the others in statement order. */
 export function hintsByLikelihood(reports: readonly LangWatchQLReadReport[]): string[] {
   return [
     ...reports.filter(({ window }) => window === "none"),
