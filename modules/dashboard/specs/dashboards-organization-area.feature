@@ -33,7 +33,32 @@ Feature: Organization-wide Dashboards area
     Then I land on my last-used project's address, as /dashboards did before the library existed, and no library page is drawn
     And while my workspace is still loading, I see neither not-found nor the page
     And with no project to forward to, I see the app's not-found page
+    And each holds whatever intent the organization chose at sign-up, or with none chosen
     # Evidence: the address after the forward
+
+  @integration
+  Scenario: A failed first read of the organization's Dashboards offers another try
+    Given nobody has told my browser yet whether "Acme" has Dashboards
+    When I open "/dashboards" or "/dashboards/<id>" and the read fails, its automatic retries spent
+    Then I see "Couldn't load Dashboards" with a "Try again" button at the same address
+    And I am forwarded nowhere and see no not-found page
+    And the message stays while a later read runs
+    When a later read answers that Dashboards is on, whether I asked for it or not
+    Then the page opens
+    # Evidence: haven browser screenshots of the message and of the page after "Try again"
+
+  @integration
+  Scenario: A failed refetch leaves the Dashboards page I have open
+    Given I have "/dashboards" open
+    When the organization's Dashboards read runs again and fails
+    Then the page stays mounted, and the product switcher and the sidebar keep Dashboards
+    # Evidence: the same page element before and after the failed read
+
+  @integration
+  Scenario: A refused read of the organization's Dashboards counts as off
+    When the server refuses me the organization's Dashboards read
+    Then "/dashboards" forwards to my project, and "/dashboards/<id>" is the app's not-found page
+    # Evidence: the address after the forward, and the not-found page
 
   @integration
   Scenario: An Organization board in a project reads its data from a label, not a chip
@@ -158,6 +183,32 @@ Feature: Organization-wide Dashboards area
     And where I may not read the colleague's personal project, no answer names it
     And where overseer access lets me read it, the board still reads "Shop"
     # Evidence: the quoted resolve answer, and a haven browser screenshot of the header
+
+  @integration
+  Scenario: A shared Coding agents board stored in a colleague's personal project reads the project in view
+    Given an Organization board homed in Coding agents, stored in a colleague's personal project, with no source picked in its Data from, and "Shop" in view
+    When I open it
+    Then its widgets read "Shop", and its header reads "Data from Shop"
+    And at "/dashboards/<id>" the top bar offers "Shop"'s project switcher
+    And where I may not read the colleague's personal project, no answer names it or says it is personal
+    And where overseer access lets me read it, the board still reads "Shop"
+    When no project is in view
+    Then it reads the project it opens in
+    # Evidence: the quoted resolve answers, and a haven browser screenshot of the header and top bar
+
+  @integration
+  Scenario: A shared Coding agents board stored in a shared project keeps reading it
+    Given an Organization board homed in Coding agents, stored in "Shop", which I read, with no source picked in its Data from, and "Ops" in view
+    When I open it at "/dashboards/<id>"
+    Then its widgets read "Shop", its header reads "Data from Shop", and the top bar offers no project to switch to
+    # Evidence: a haven browser screenshot of the header and top bar, and the runs' params
+
+  @integration
+  Scenario: Narrowing a shared board stored in my personal project keeps it open
+    Given an Organization board I made, stored in my personal project, open at "/shop/dashboards/<id>"
+    When I set who sees it to Only me or Project, and confirm
+    Then the address moves to "/<my personal project>/dashboards/<id>", its query kept, and the board stays open
+    # Evidence: the address and a haven browser screenshot after the change
 
   @integration
   Scenario: A Project board reads its own project, whatever project is in view
@@ -988,7 +1039,7 @@ Feature: Organization-wide Dashboards area
     And the page I am on is scrolled into view
     # Evidence: screenshots at the top and the bottom of the scroll, light and dark
 
-  # G13: one title rule. An earlier build clipped the title to "Dashboards · Demo projec".
+  # G13: one title rule: the title is "Dashboards" alone, in every product.
   # Next PR: home products (ADR-002, decision 8).
   @integration @unimplemented
   Scenario: Every product's Dashboards section has the same title, never clipped
@@ -1029,7 +1080,7 @@ Feature: Organization-wide Dashboards area
     And on a page with no project the flag is evaluated for the organization
     # Evidence: screenshots and the flag evaluation's target in the network panel
 
-  # Review of PR 9916: a project still reaches Dashboards on its own read of release_dashboards,
+  # A project still reaches Dashboards on its own read of release_dashboards,
   # so its sidebar keeps that project's boards when the organization's read answers off.
   @integration
   Scenario: A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar

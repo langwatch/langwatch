@@ -4,7 +4,8 @@ import { useOrganizationDashboardsFlags } from "./use-organization-dashboards-ar
 
 /**
  * Whether the organization has the Dashboards library: Dashboards on for the organization
- * (ADR-002), undefined while it loads. The one answer every product home reads.
+ * (ADR-002), undefined while it loads. A failed read answers no, so links open the project's own
+ * Dashboards. The one answer every product home reads.
  */
 export function useOrganizationLibrary(): boolean | undefined {
   const area = useOrganizationDashboardsFlags({ enabled: true });

@@ -173,8 +173,7 @@ export class DashboardAccessService {
         id,
         name,
         slug,
-        // Never set on a colleague's, even for a reader with overseer access to it.
-        ...(isPersonal && ownerUserId === viewer.userId ? { isOwnPersonal: true as const } : {}),
+        ...(isPersonal ? personalMark({ ownerUserId, viewer }) : {}),
       }));
   }
 
@@ -224,4 +223,15 @@ export class DashboardAccessService {
     const visible = dashboardStanding({ board, viewer: input.viewer, place }) === "home";
     return visible ? { board, standing: "home" } : undefined;
   }
+}
+
+/** Whose personal project it is: a colleague's never reads as the reader's own, overseer or not. */
+function personalMark({
+  ownerUserId,
+  viewer,
+}: {
+  ownerUserId: string | null | undefined;
+  viewer: DashboardViewer;
+}): Pick<DashboardProject, "isOwnPersonal" | "isOthersPersonal"> {
+  return ownerUserId === viewer.userId ? { isOwnPersonal: true } : { isOthersPersonal: true };
 }

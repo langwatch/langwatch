@@ -127,12 +127,17 @@ home product is a column on `DashboardsV2` (decision 8, amended 2026-11-23).
 6. **Flags (amended 2026-11-25, by the owner).** The area and the Gateway and
    Coding agents sections no longer have flags of their own:
    `release_dashboards_in_every_product` and
-   `release_dashboards_organization_area` are deleted, and the navigation and
-   "All dashboards" always show. `release_dashboards` alone gates the area. On a
-   page with no project it is evaluated for the organization, and the area exists
-   only when at least one of its projects has Dashboards on; otherwise the
-   `/dashboards` addresses answer not-found. Home products are honoured, every
-   product lists its own boards, and no sidebar reads stars.
+   `release_dashboards_organization_area` are deleted. `release_dashboards` alone
+   gates the area: the navigation and "All dashboards" show wherever it is on for
+   the organization, for which a page with no project evaluates it. With it off,
+   `/dashboards` forwards to the member's project and is not-found only with no
+   project to forward to; the addresses under it are not-found. ADR-038 decides
+   where `/` lands; `/dashboards` opens the member's project whichever product
+   they chose. A flag read that is refused counts as off; one that fails any other
+   way, with no answer held, says so at the address and offers another try. Home
+   products are honoured and every product lists its own boards. The Dashboards
+   sidebar lists the member's starred boards
+   ([ADR-003](./003-per-member-placement-on-a-shared-home.md)).
 7. **Release gate.** Hide boards whose owning project has `release_dashboards`
    off. This matches what that project shows today. The gate covers the area,
    not the data: "All projects" (decision 9) still reads a readable project

@@ -1,7 +1,7 @@
 /**
  * Whether the organization's Dashboards area opens: Dashboards on for the organization,
  * decided by the rule the navigation shell uses (ADR-002), so a page or a link to `/dashboards`
- * never disagrees with the shell. Loading until the organization and the flag answer.
+ * never disagrees with the shell. Loading until both answer; shut on a failed read.
  */
 
 import {
@@ -33,6 +33,9 @@ export function useOrganizationLibraryOpen({
     options,
   );
   if (!enabled) return { isOpen: false, isLoading: false };
-  const area = organizationDashboardsArea({ organizationId, dashboards });
+  const area = organizationDashboardsArea({
+    organizationId,
+    dashboards: { data: dashboards.data, hasFailed: dashboards.errorUpdateCount > 0 },
+  });
   return { isOpen: area === "open", isLoading: area === "loading" };
 }

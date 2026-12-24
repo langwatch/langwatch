@@ -21,12 +21,33 @@ import {
   type ScopedBoard,
   type ScopeNames,
 } from "../model/board-scope.ts";
+import { dashboardsPath, withQueryString } from "../model/boards.ts";
 import { offerUndo } from "./widget-undo.ts";
 
 /** A scope a member picked for a board, and the names it is spoken with. */
 export type ScopeRequest = { board: ScopedBoard; names: ScopeNames; to: DashboardScope };
 
 const FAILED = "Couldn't change who sees the dashboard";
+
+/**
+ * A board no longer shared with the organization leaves every other project's list, so one open at
+ * such a project's address goes on at the address of the project that stores it (ADR-003, R12).
+ */
+function openWhereStored({
+  host,
+  dashboardId,
+}: {
+  host: ReturnType<typeof useAnalyticsHost>;
+  dashboardId: string;
+}): void {
+  const projectSlug = host.project()?.slug;
+  const { params, query } = host.addressNow();
+  // No project in the address is an organization's page, which opens the board by its id.
+  if (!projectSlug || params.project === void 0 || params.project === projectSlug) return;
+  if (params.dashboardId !== dashboardId) return;
+  const path = dashboardsPath({ projectSlug, dashboardId });
+  host.navigate(withQueryString({ path, query }), { replace: true });
+}
 
 /** The two calls a change of scope makes; each reports its own failure and answers `undefined`. */
 function useScopeCalls() {
@@ -50,9 +71,13 @@ function useScopeCalls() {
     const written = await reported(() =>
       setScope.mutateAsync({ projectId, dashboardId: board.id, scope: to }),
     );
+    if (written !== void 0 && to !== "ORGANIZATION") {
+      openWhereStored({ host, dashboardId: board.id });
+    }
     await Promise.all([
-      utils.boards.getAll.invalidate({ projectId }),
-      utils.boards.listStarred.invalidate({ projectId }),
+      // Every project's lists: an Organization board can be in, or starred in, any of them.
+      utils.boards.getAll.invalidate(),
+      utils.boards.listStarred.invalidate(),
       utils.boards.listInOrganization.invalidate({ organizationId }),
     ]);
     return written !== void 0;

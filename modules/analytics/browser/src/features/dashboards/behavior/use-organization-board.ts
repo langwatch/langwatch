@@ -1,9 +1,10 @@
 /**
  * The board `/dashboards/<id>` names, by `boards.resolve` (ADR-002, decision 3), and where it
- * runs (D2): an LLM Ops Organization board in the project in view, unless my own personal project
- * stores it; any other where `resolve` opens it. Failures travel raw, for the page to tell apart.
+ * runs (D2): in the project in view where `followsProjectInView` says so, else where `resolve`
+ * opens it. Failures travel raw, for the page to tell apart.
  */
 
+import { followsProjectInView } from "@langwatch/analytics-client";
 import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
@@ -15,15 +16,6 @@ import {
 } from "../model/organization-board.ts";
 
 type HomedBoard = ResolvedBoard & { readonly homeProduct: DashboardHomeProduct };
-
-/**
- * Only an LLM Ops Organization board follows the project in view, and not one stored in my own
- * personal project, which it keeps reading (ADR-003, R12). An Only me board stays in its owner:
- * the server lists it in no other project, so elsewhere it would read as deleted.
- */
-function followsProjectInView({ homeProduct, scope, project }: HomedBoard): boolean {
-  return homeProduct === "llm-ops" && scope === "ORGANIZATION" && !project?.isOwnPersonal;
-}
 
 function placeOf({
   board,

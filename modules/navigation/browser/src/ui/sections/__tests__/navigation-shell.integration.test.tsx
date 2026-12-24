@@ -20,7 +20,12 @@ let resolvedBoards: Record<
   {
     homeProduct: string;
     scope: string;
-    project?: { id: string; slug: string; isOwnPersonal?: true } | null;
+    project?: {
+      id: string;
+      slug: string;
+      isOwnPersonal?: true;
+      isOthersPersonal?: true;
+    } | null;
   }
 > = {};
 
@@ -1483,6 +1488,36 @@ describe("the organization's Dashboards library at /dashboards", () => {
     });
   });
 
+  describe("when the organization's Dashboards read is off, whatever its primary intent", () => {
+    const INTENTS = [null, "AGENT_GOVERNANCE", "LLM_OPS"];
+    const readingsWith = (primaryIntent: string | null): Partial<StubNavigationReadings> => {
+      const organization = { ...orgA, primaryIntent };
+      return { ...libraryReadings, organization, organizations: [organization] };
+    };
+
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it.each(INTENTS)("forwards to the reader's project with the intent %s", async (intent) => {
+      replaceMock.mockReset();
+      releasedTo({ org_1: false });
+      renderShell({ readings: readingsWith(intent) });
+
+      await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/demo"));
+      expect(replaceMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId("not-found")).toBeNull();
+      expect(screen.queryByTestId("page-body")).toBeNull();
+    });
+
+    /** @scenario "With the organization's Dashboards read off, /dashboards forwards to my project as before" */
+    it.each(INTENTS)("answers not-found with no project and the intent %s", (intent) => {
+      replaceMock.mockReset();
+      releasedTo({ org_1: false });
+      renderShell({ readings: { ...readingsWith(intent), project: void 0, team: void 0 } });
+
+      expect(screen.getByTestId("not-found")).toBeInTheDocument();
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when Dashboards is off for the organization", () => {
     /** @scenario "Dashboards off in every project" */
     it("answers not-found from the organization's flag when there is no project to forward to", () => {
@@ -1683,6 +1718,34 @@ describe("a board with the organization's library released", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(replaceMock).not.toHaveBeenCalled();
       expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a shared Coding agents board opens at the organization's address", () => {
+    const open = (project: (typeof resolvedBoards)[string]["project"]) => {
+      releaseLibrary();
+      resolvedBoards = { board_1: { homeProduct: "me", scope: "ORGANIZATION", project } };
+      renderShell({ readings: { ...releasedReadings, pathname: "/dashboards/board_1" } });
+    };
+    const THEIRS = { id: "project_bo", slug: "personal-bo", isOthersPersonal: true } as const;
+
+    /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+    it.each([
+      { reader: "a reader told no owner", project: null },
+      { reader: "an overseer who may read the owner", project: THEIRS },
+    ])("offers the switcher of the project it reads to $reader", ({ project }) => {
+      open(project);
+
+      expect(screen.getByRole("button", { name: "Switch project" })).toHaveTextContent("Demo");
+      expect(replaceMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A shared Coding agents board stored in a shared project keeps reading it" */
+    it("offers no switcher when a shared project stores it, which it keeps reading", () => {
+      open({ id: "project_2", slug: "support-bot" });
+
+      expect(productLabel()).toHaveTextContent("Dashboards");
+      expect(screen.queryByRole("button", { name: "Switch project" })).not.toBeInTheDocument();
     });
   });
 

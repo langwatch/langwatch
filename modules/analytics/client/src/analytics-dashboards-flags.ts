@@ -11,17 +11,19 @@ export const ORGANIZATION_DASHBOARDS_FLAGS_STALE_TIME_MS = 5 * 60_000;
 /** One flag's read for a set of organizations, as `isEnabledForEachOrganization` answers it. */
 export type OrganizationFlagRead = {
   data?: { enabledByOrganizationId?: Record<string, boolean> };
-  isLoading: boolean;
-  isError?: boolean;
+  /** A read has failed, true while a later one runs. */
+  hasFailed?: boolean;
+  /** The failure was the server refusing this reader, which asking again cannot change. */
+  isRefused?: boolean;
 };
 
-/** "closed" with Dashboards off for the organization, "open" with it on. */
-export type OrganizationDashboardsArea = "loading" | "open" | "closed";
+/** "closed" with Dashboards off for the organization, "open" with it on, "failed" unknown. */
+export type OrganizationDashboardsArea = "loading" | "open" | "closed" | "failed";
 
 /**
  * Whether the area opens: "loading" until the organization resolves and the read answers, so a
- * slow organization never reads as shut. A read that failed with no answer held is off, or a
- * refused reader waits forever; a failed refetch keeps the answer it held.
+ * slow organization never reads as shut. An answer held outlasts a failed refetch. With none
+ * held a refusal is off, and any other failure is "failed", for nobody switched Dashboards off.
  */
 export function organizationDashboardsArea({
   organizationId,
@@ -31,8 +33,10 @@ export function organizationDashboardsArea({
   dashboards: OrganizationFlagRead;
 }): OrganizationDashboardsArea {
   if (organizationId === void 0) return "loading";
-  const isPending =
-    dashboards.isError !== true && (dashboards.isLoading || dashboards.data === void 0);
-  if (isPending) return "loading";
-  return dashboards.data?.enabledByOrganizationId?.[organizationId] === true ? "open" : "closed";
+  const { data, hasFailed, isRefused } = dashboards;
+  if (data !== void 0) {
+    return data.enabledByOrganizationId?.[organizationId] === true ? "open" : "closed";
+  }
+  if (isRefused === true) return "closed";
+  return hasFailed === true ? "failed" : "loading";
 }

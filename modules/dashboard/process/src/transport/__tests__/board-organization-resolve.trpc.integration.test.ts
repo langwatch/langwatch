@@ -177,10 +177,12 @@ describe("resolving a board of the organization by id", () => {
 
       expect(resolved).toMatchObject({ project: null, openProject: { id: SHOP } });
       expect(JSON.stringify(resolved)).not.toContain(PERSONAL);
+      expect(JSON.stringify(resolved)).not.toContain("isOthersPersonal");
       expect(inShop.find((row) => row.id === id)?.ownerProject).toBeNull();
     });
 
     /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+    /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
     it("never marks a colleague's project as the reader's own, even one they may read", async () => {
       const { board, resolve } = await organization({
         readable: [SHOP, PERSONAL],
@@ -192,6 +194,19 @@ describe("resolving a board of the organization by id", () => {
 
       expect(project?.id).toBe(PERSONAL);
       expect(project).not.toHaveProperty("isOwnPersonal");
+      expect(project).toHaveProperty("isOthersPersonal", true);
+    });
+
+    /** @scenario "A shared Coding agents board stored in a shared project keeps reading it" */
+    it("marks a project the organization shares as nobody's personal project", async () => {
+      const { board, resolve } = await organization({ readable: [SHOP] });
+      const id = await board({ projectId: SHOP, name: "Shop agents", scope: "ORGANIZATION" });
+
+      const { project } = await resolve(id);
+
+      expect(project?.id).toBe(SHOP);
+      expect(project).not.toHaveProperty("isOwnPersonal");
+      expect(project).not.toHaveProperty("isOthersPersonal");
     });
   });
 

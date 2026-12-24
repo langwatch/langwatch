@@ -220,7 +220,12 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
           homeProduct: BoardHomeProduct;
           scope: string;
           /** The owning project, named only where the reader may read it. */
-          project: { id: string; slug: string; isOwnPersonal?: true | undefined } | null;
+          project: {
+            id: string;
+            slug: string;
+            isOwnPersonal?: true | undefined;
+            isOthersPersonal?: true | undefined;
+          } | null;
         };
       };
     };

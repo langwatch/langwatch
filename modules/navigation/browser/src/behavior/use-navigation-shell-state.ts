@@ -66,6 +66,8 @@ export type NavigationShellState =
   /** The address names a project this reader cannot open: refused, never swapped for theirs. */
   | { status: "project-refused"; projectSlug: string; organizationName: string }
   | { status: "loading" }
+  /** Whether the organization has Dashboards could not be read: said at the address, no forward. */
+  | { status: "dashboards-failed" }
   /** The root resolver for a reader with no organization: no chrome to draw, only the redirect. */
   | { status: "chromeless" }
   | NavigationShellSettledState;
@@ -181,6 +183,7 @@ function organizationAreaState({
   if (organizationLibrary === "elsewhere") {
     return isSwitchedOffProductAt({ pathname, isFlagOff }) ? { status: "not-found" } : null;
   }
+  if (organizationLibrary === "failed") return { status: "dashboards-failed" };
   if (organizationLibrary !== "closed") return null;
   // With the organization's read off the address reads as before: a project it forwards to.
   const isForwarding = projectAddressDestination !== null || host.isLoading();

@@ -23,6 +23,7 @@ import { useNavigationHost } from "../../model/navigation-host.ts";
 import { LANGY_DOCK_TRANSITION, shellContentMaxWidth } from "../../model/shell-layout.ts";
 import { ProductIconRail } from "./icon-rail.tsx";
 import { MobileShell } from "./mobile-shell.tsx";
+import { OrganizationDashboardsFailure } from "./organization-dashboards-failure.tsx";
 import { PrivateProjectGate } from "./private-project-gate.tsx";
 import { detourSurface, ProductSidebar } from "./product-sidebar.tsx";
 import { ShellPageBody } from "./shell-page-body.tsx";
@@ -63,6 +64,7 @@ export function NavigationShell({
   if (reading.status === "ready") lastReady.current = reading;
 
   if (reading.status === "not-found") return <>{host.notFound()}</>;
+  if (reading.status === "dashboards-failed") return <OrganizationDashboardsFailure />;
   if (reading.status === "project-refused") {
     const { organizationName, projectSlug } = reading;
     return <>{host.teamAccessWaiting({ organizationName, projectSlug }) ?? host.notFound()}</>;

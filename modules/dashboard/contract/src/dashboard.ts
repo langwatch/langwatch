@@ -207,6 +207,8 @@ const dashboardProjectSchemaDefinition = z
     slug: z.string(),
     /** Set only on the reader's own personal project, whose shared boards keep reading it. */
     isOwnPersonal: z.literal(true).optional(),
+    /** Set on any other personal project; it is only ever named to a reader who may read it. */
+    isOthersPersonal: z.literal(true).optional(),
   })
   .strict();
 export interface DashboardProjectSchema extends Named<typeof dashboardProjectSchemaDefinition> {}

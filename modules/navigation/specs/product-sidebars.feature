@@ -289,7 +289,8 @@ Feature: Product sidebars
   # 2026-12-10). The scenarios below bind the lent section's own tests.
   @integration
   Scenario: The LLM Ops sidebar has a Dashboards section listing the pinned dashboards
-    Given I can reach Dashboards and I have pinned dashboards to this project
+    Given the organization's Dashboards read is off
+    And I can reach Dashboards and I have pinned dashboards to this project
     When I am in LLM Ops
     Then the sidebar shows a "Dashboards" section under the product's own pages
     And its title has the same style as the "Build" title
@@ -398,7 +399,8 @@ Feature: Product sidebars
 
   @integration
   Scenario: Pinned dashboards in the LLM Ops sidebar stop at 7
-    Given I have pinned more than 7 dashboards to this project
+    Given the organization's Dashboards read is off
+    And I have pinned more than 7 dashboards to this project
     When I am in LLM Ops
     Then the Dashboards section lists the first 7, in my order
     And one more row reads "All pinned (N)", with N the number pinned, and opens Dashboards
@@ -415,7 +417,8 @@ Feature: Product sidebars
 
   @integration
   Scenario: The Dashboards section's plus button makes a dashboard pinned to this project
-    Given I may create dashboards in this project
+    Given the organization's Dashboards read is off
+    And I may create dashboards in this project
     When I press the "+" at the right of the "Dashboards" title
     Then a new dashboard opens in this project with "Add a widget" open
     And nothing is stored until its first edit, which stores it pinned to this project for me
@@ -423,7 +426,8 @@ Feature: Product sidebars
 
   @integration
   Scenario: With nothing pinned, the Dashboards section offers an Add dashboard item
-    Given I may create dashboards and I have pinned none to this project
+    Given the organization's Dashboards read is off
+    And I may create dashboards and I have pinned none to this project
     When I am in LLM Ops
     Then the Dashboards section's first item is a dotted-outline "Add dashboard" item
     And it does what the "+" does

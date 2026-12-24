@@ -11,10 +11,9 @@ const ORGANIZATION_ID = "org-1";
 
 const answered = (isOn: boolean): OrganizationFlagRead => ({
   data: { enabledByOrganizationId: { [ORGANIZATION_ID]: isOn } },
-  isLoading: false,
 });
-const pending: OrganizationFlagRead = { isLoading: true };
-const failed: OrganizationFlagRead = { isLoading: false, isError: true };
+const pending: OrganizationFlagRead = {};
+const failed: OrganizationFlagRead = { hasFailed: true };
 
 describe("organizationDashboardsArea", () => {
   describe("when the organization has not resolved", () => {
@@ -25,9 +24,9 @@ describe("organizationDashboardsArea", () => {
     });
 
     it("answers loading with the flag not asked yet", () => {
-      expect(
-        organizationDashboardsArea({ organizationId: void 0, dashboards: { isLoading: false } }),
-      ).toBe("loading");
+      expect(organizationDashboardsArea({ organizationId: void 0, dashboards: pending })).toBe(
+        "loading",
+      );
     });
   });
 
@@ -57,22 +56,31 @@ describe("organizationDashboardsArea", () => {
       expect(
         organizationDashboardsArea({
           organizationId: ORGANIZATION_ID,
-          dashboards: { data: { enabledByOrganizationId: { "org-2": true } }, isLoading: false },
+          dashboards: { data: { enabledByOrganizationId: { "org-2": true } } },
         }),
       ).toBe("closed");
     });
 
-    it("reads a failed read with no answer held as off, so a refused reader never waits", () => {
+    it("answers failed for a failed read with no answer held", () => {
       expect(
         organizationDashboardsArea({ organizationId: ORGANIZATION_ID, dashboards: failed }),
-      ).toBe("closed");
+      ).toBe("failed");
     });
 
-    it("keeps the answer a failed refetch held", () => {
+    it("reads a refused read with no answer held as off", () => {
       expect(
         organizationDashboardsArea({
           organizationId: ORGANIZATION_ID,
-          dashboards: { ...answered(true), isError: true },
+          dashboards: { ...failed, isRefused: true },
+        }),
+      ).toBe("closed");
+    });
+
+    it("keeps the answer held through a failed refetch", () => {
+      expect(
+        organizationDashboardsArea({
+          organizationId: ORGANIZATION_ID,
+          dashboards: { ...answered(true), ...failed },
         }),
       ).toBe("open");
     });

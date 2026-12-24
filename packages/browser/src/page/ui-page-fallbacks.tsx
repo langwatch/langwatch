@@ -70,8 +70,8 @@ export function UiPageFailure({
   retry,
 }: {
   copy: ResolvedUiFailureCopy;
-  /** A "Try again" for a failure a reload can clear: a transient fault, or a lapsed session. */
-  retry?: { onRetry: () => void; testId: string };
+  /** A "Try again" for a failure another try can clear: a transient fault, or a lapsed session. */
+  retry?: { onRetry: () => void; testId: string; isRetrying?: boolean };
 }) {
   return (
     <Center minHeight="60vh" padding={8}>
@@ -79,7 +79,12 @@ export function UiPageFailure({
         <Heading size="lg">{copy.title}</Heading>
         {copy.description && <Text color="fg.muted">{copy.description}</Text>}
         {retry && (
-          <Button colorPalette="orange" onClick={retry.onRetry} data-testid={retry.testId}>
+          <Button
+            colorPalette="orange"
+            onClick={retry.onRetry}
+            loading={retry.isRetrying ?? false}
+            data-testid={retry.testId}
+          >
             Try again
           </Button>
         )}
