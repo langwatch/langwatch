@@ -100,6 +100,7 @@ function playgroundOver({
   requestsPerMinute = 600,
   modelsOrgLimit = MemoryGatewayModelsOrgLimitRepository.create(),
   organizationId = ORGANIZATION_ID,
+  precheckTimeoutMs,
 }: {
   isSaas?: boolean;
   flags?: Record<string, boolean>;
@@ -109,6 +110,7 @@ function playgroundOver({
   requestsPerMinute?: number;
   modelsOrgLimit?: Pick<MemoryGatewayModelsOrgLimitRepository, "count">;
   organizationId?: string;
+  precheckTimeoutMs?: number;
 } = {}) {
   const answer = vi.fn<Door["answer"]>(async () => PII_ANSWER);
   const doorUsed = door ?? createApiFixture<Door>({ answer });
@@ -129,6 +131,7 @@ function playgroundOver({
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
     budgets: createApiFixture<GatewayApi>({ checkBudget }),
     modelsOrgLimit: { requestsPerMinute, counter: modelsOrgLimit },
+    ...(precheckTimeoutMs === undefined ? {} : { precheckTimeoutMs }),
     logger,
     isSaas,
     now: () => clock[Math.min(tick++, clock.length - 1)] ?? 0,
@@ -388,6 +391,19 @@ describe("LangwatchModelsPlaygroundService.run", () => {
       expect(answer).toHaveBeenCalledTimes(1);
       expect(lines.findLine("warn", "playground budget check failed")).toBeDefined();
     });
+
+    /** @scenario "A budget check that cannot run does not stop the run" */
+    it("lets the run reach the door when the check never answers, once the deadline passes", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        budget: () => new Promise(() => undefined),
+        precheckTimeoutMs: 20,
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground budget check failed")).toBeDefined();
+    });
   });
 
   describe("given the organisation's LangWatch models limit is 2 requests per minute", () => {
@@ -423,6 +439,19 @@ describe("LangwatchModelsPlaygroundService.run", () => {
             throw new Error("redis connection is not ready");
           },
         },
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground request limit could not be counted")).toBeDefined();
+    });
+
+    it("lets the run reach the door when the counter never answers, once the deadline passes", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        requestsPerMinute: 2,
+        modelsOrgLimit: { count: () => new Promise(() => undefined) },
+        precheckTimeoutMs: 20,
       });
 
       await playground.run(PII_RUN);

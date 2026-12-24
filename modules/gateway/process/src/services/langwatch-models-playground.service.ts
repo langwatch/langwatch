@@ -20,6 +20,7 @@ import { ProjectNotFoundError } from "@langwatch/project-contract";
 
 import type { GatewayModelsOrgLimitRepository } from "../repositories/gateway-models-org-limit.repository.ts";
 import { langwatchModelsKeyIdFor } from "../rules/gateway-config-wire.rules.ts";
+import { settleBefore } from "../rules/gateway-deadline.rules.ts";
 import {
   playgroundAnswerOf,
   playgroundDoorCallOf,
@@ -31,6 +32,8 @@ import {
 import type { LangwatchModelsDoorService } from "./langwatch-models-door.service.ts";
 
 const PAID_ONLY_REFUSAL_CODE = "models_playground_not_enabled";
+/** A precheck that has not answered by then lets the run go ahead (ADR-276 decision 8). */
+const PRECHECK_TIMEOUT_MS = 2_000;
 
 type LangwatchModelsPlaygroundCollaborators = Readonly<{
   door: Pick<LangwatchModelsDoorService, "answer">;
@@ -51,6 +54,8 @@ type LangwatchModelsPlaygroundCollaborators = Readonly<{
     requestsPerMinute: number;
     counter: Pick<GatewayModelsOrgLimitRepository, "count">;
   }>;
+  /** How long the request count and the budget check may take; defaults to 2 s. */
+  precheckTimeoutMs?: number;
   logger?: Logger;
   /** The Playground runs on LangWatch cloud only (ADR-276 decision 6). */
   isSaas: boolean;
@@ -124,15 +129,12 @@ export class LangwatchModelsPlaygroundService {
   }): Promise<void> {
     const { requestsPerMinute, counter } = this.collaborators.modelsOrgLimit;
     if (requestsPerMinute <= 0) return;
-    const decision = await counter
-      .count({ organizationId, requests: requestsPerMinute, seconds: 60 })
-      .catch((error: unknown) => {
-        this.#logger.warn(
-          { error, organizationId },
-          "playground request limit could not be counted",
-        );
-        return { allowed: true };
-      });
+    const decision = await this.#withinDeadline(
+      counter.count({ organizationId, requests: requestsPerMinute, seconds: 60 }),
+    ).catch((error: unknown) => {
+      this.#logger.warn({ error, organizationId }, "playground request limit could not be counted");
+      return { allowed: true };
+    });
     if (!decision.allowed) throw modelsOrgLimitRefusalOf({ requestsPerMinute });
   }
 
@@ -148,8 +150,8 @@ export class LangwatchModelsPlaygroundService {
     projectId: string;
     key: { id: string };
   }): Promise<void> {
-    const checked = await this.collaborators.budgets
-      .checkBudget({
+    const checked = await this.#withinDeadline(
+      this.collaborators.budgets.checkBudget({
         organizationId,
         teamId,
         projectId,
@@ -157,13 +159,19 @@ export class LangwatchModelsPlaygroundService {
         principalUserId: null,
         providerKey: null,
         projectedCostUsd: 0,
-      })
-      .catch((error: unknown) => {
-        this.#logger.warn({ error, organizationId, projectId }, "playground budget check failed");
-        return undefined;
-      });
+      }),
+    ).catch((error: unknown) => {
+      this.#logger.warn({ error, organizationId, projectId }, "playground budget check failed");
+      return undefined;
+    });
     const [blocked] = checked ? findKeylessBudgetBlocks(checked) : [];
     if (blocked) throw budgetRefusalOf(blocked);
+  }
+
+  /** Rejects once the precheck deadline passes: a store that never answers cannot stall a run. */
+  #withinDeadline<T>(work: Promise<T>): Promise<T> {
+    const timeoutMs = this.collaborators.precheckTimeoutMs ?? PRECHECK_TIMEOUT_MS;
+    return settleBefore({ work, signal: AbortSignal.timeout(timeoutMs) });
   }
 
   /** Both release flags: the models API, and credits so a run is never free (ADR-276 d3). */
