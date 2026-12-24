@@ -320,18 +320,20 @@ export type LangWatchQLRunContext = Readonly<{
    */
   timeBoundExemption?: Readonly<{ reason: string }>;
   /**
-   * Set only by automation's value alert sweep, never by a transport: the run counts against
-   * the project's own alert sweep window instead of the members' per-minute window, so alerts
-   * and dashboards cannot starve each other (actions.md 6.10).
+   * Set only by a background job, never by a transport: automation's value alert sweep and the
+   * insights run's board check. The run counts against that job's own window for the project, not
+   * the members' per-minute one, so neither can starve the other (actions.md 6.10).
    */
   rateBudget?: LangWatchQLRateBudget;
 }>;
 
 /** The per-project windows a run may count against besides the members' one. */
-export const LWQL_RATE_BUDGETS = ["alert_sweep"] as const;
+export const LWQL_RATE_BUDGETS = ["alert_sweep", "insight_board_check"] as const;
 export type LangWatchQLRateBudget = (typeof LWQL_RATE_BUDGETS)[number];
 /** Statements the value alert sweep may run per project per minute, apart from members'. */
 export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
+/** Statements the insights board check may run per project per minute, apart from members'. */
+export const LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE = 30;
 
 /**
  * The door a run came in by, named by the server and never by the browser: the `caller` of its
@@ -347,6 +349,7 @@ export const LWQL_TELEMETRY_CALLERS = [
   "langy",
   "saved_chart",
   "source_presence",
+  "insight_run",
 ] as const;
 /** One door a run can come in by. */
 export type LangWatchQLTelemetryCaller = (typeof LWQL_TELEMETRY_CALLERS)[number];
@@ -384,6 +387,10 @@ export function isLangWatchQLPassKeyColumn(name: string): name is LangWatchQLPas
 export const LWQL_PASS_AFTER_TRACE_PARAMETER = "instant_eval_after_trace_id";
 export const LWQL_PASS_AFTER_SPAN_PARAMETER = "instant_eval_after_span_id";
 export const LWQL_PASS_SAMPLE_BUCKET_PARAMETER = "instant_eval_buckets";
+export const LWQL_PASS_NEWEST_SINCE_PARAMETER = "lwql_pass_newest_since_ms";
+
+/** The parameter a newest-first pass ends its window at. */
+export const LWQL_PASS_NEWEST_UNTIL_PARAMETER = "lwql_pass_newest_until_ms";
 
 const passRowCountSchema = z.number().int().positive();
 const passKeyColumnsSchema = z.array(langWatchQLPassKeyColumnSchema).readonly();
@@ -404,6 +411,13 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       after: z.object({ traceId: z.string(), spanId: z.string().nullable() }).strict().optional(),
       /** "spread" pages in the row ids' hash order: any prefix is an even, stable sample. */
       order: z.literal("spread").optional(),
+      /**
+       * The newest traces first, one row each, of those since this time (epoch milliseconds) by
+       * the trace's own time. One page: it takes no cursor.
+       */
+      newestSinceMs: z.number().int().nonnegative().optional(),
+      /** With `newestSinceMs`: only the traces before this time. */
+      newestUntilMs: z.number().int().nonnegative().optional(),
     })
     .strict(),
   z

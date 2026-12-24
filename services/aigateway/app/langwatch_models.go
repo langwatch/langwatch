@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/bytedance/sonic"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -42,6 +44,38 @@ func IsLangWatchModelsCall(bundle *domain.Bundle, model string) bool {
 	return bundle.LangWatchModelsOnly || strings.HasPrefix(model, langWatchModelPrefix)
 }
 
+// ForwardsLangWatchModel reports whether an install sends a call naming model,
+// by its full name or by the key's alias for it, to LangWatch with its licence
+// instead of asking its own models door (ADR-271 decision 7).
+func ForwardsLangWatchModel(bundle *domain.Bundle, model string) bool {
+	return forwardsLangWatchResolved(bundle, bundle.Config.ReadName(model))
+}
+
+// forwardsLangWatchResolved is that decision on the resolved model: the key
+// holds the langwatch provider slot Connect's managed models adds, and the
+// model is one LangWatch serves itself.
+func forwardsLangWatchResolved(bundle *domain.Bundle, resolved domain.ResolvedModel) bool {
+	if bundle.LangWatchModelsOnly || bundle.LicenseCredential() {
+		return false
+	}
+	if resolved.ProviderID != domain.ProviderLangWatch || !domain.IsLangWatchOwnModel(resolved.ModelID) {
+		return false
+	}
+	return slices.ContainsFunc(bundle.Credentials, func(c domain.Credential) bool {
+		return c.ProviderID == domain.ProviderLangWatch
+	})
+}
+
+// refuseForwardedLangWatchRetry runs right after the model is resolved, so an
+// alias and the full name get the same refusal on every route that dispatches.
+func refuseForwardedLangWatchRetry(ctx context.Context, call *pipeline.Call) error {
+	resolved := call.Request.Resolved
+	if resolved == nil || !forwardsLangWatchResolved(call.Bundle, *resolved) {
+		return nil
+	}
+	return RefuseLangWatchModelsIdempotencyKey(ctx, IdempotencyKeyFrom(ctx))
+}
+
 // refuseLangWatchModelsKey stops a LangWatch key on a dispatch route. Its
 // LangWatch models are answered only by their own routes, and it reaches no
 // provider model at all.
@@ -72,20 +106,20 @@ func errOperationUnsupported(ctx context.Context, model string) error {
 // (ADR-270); it carries no Idempotency-Key (replay has no stored answer yet, so
 // a retry would run and charge again), and the question routes do not stream.
 func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
+	if err := refuseUnentitledManagedModels(ctx, bundle); err != nil {
+		return err
+	}
 	routeName, asksQuestions := questionRouteNames[call.Operation]
-	if !bundle.LangWatchModelsOnly && !asksQuestions {
+	licenceCompletion := bundle.LicenseCredential() && licenceCompletionOperations[call.Operation]
+	if !bundle.LangWatchModelsOnly && !asksQuestions && !licenceCompletion {
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
 			"message": "a virtual key calls LangWatch models on System One and Decisions only; " +
 				"this route takes a LangWatch API key",
 			"fault": "customer",
 		})
 	}
-	if call.IdempotencyKey != "" {
-		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
-			"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
-				"charged on its own; send the call without it",
-			"fault": "customer",
-		})
+	if err := RefuseLangWatchModelsIdempotencyKey(ctx, call.IdempotencyKey); err != nil {
+		return err
 	}
 	if !asksQuestions {
 		return nil
@@ -114,6 +148,20 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{"message": message, "fault": "customer"})
 	}
 	return nil
+}
+
+// RefuseLangWatchModelsIdempotencyKey stops a LangWatch models call that
+// carries an Idempotency-Key, here or forwarded from an install: replay has no
+// stored answer yet, so a retry would run and be charged again.
+func RefuseLangWatchModelsIdempotencyKey(ctx context.Context, key string) error {
+	if key == "" {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+		"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
+			"charged on its own; send the call without it",
+		"fault": "customer",
+	})
 }
 
 // LangWatchModelsRoute is the route a LangWatch key asked for, and the model
@@ -171,6 +219,26 @@ func RefuseLangWatchModelsRoute(ctx context.Context, bundle *domain.Bundle, rout
 			"/v1/decisions, /v1/pii/detect and /v1/pii/redact",
 		"fault": "customer",
 	})
+}
+
+// licenceCompletionOperations are the completion routes a licence reaches
+// LangWatch models on beside System One and Decisions; PII stays in the
+// install's own cluster (ADR-271 decision 2).
+var licenceCompletionOperations = map[domain.HostedServiceOperation]bool{
+	domain.HostedModelsChat:      true,
+	domain.HostedModelsResponses: true,
+}
+
+// IsLicenceHostedModelCall reports whether a chat or Responses call made with
+// a licence names one of the LangWatch models its config serves, which only an
+// entitled licence's config lists. Any other langwatch/ name keeps forwarding
+// to the platform's shared providers (ADR-271).
+func IsLicenceHostedModelCall(bundle *domain.Bundle, model string) bool {
+	if !bundle.LicenseCredential() {
+		return false
+	}
+	_, ok := bundle.Config.HostedModel(model)
+	return ok
 }
 
 // questionRouteNames names the LangWatch models routes that ask questions

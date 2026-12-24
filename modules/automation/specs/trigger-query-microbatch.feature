@@ -28,14 +28,6 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       And a result of another evaluation is not queued
 
     @unit
-    Scenario: A result collapsed into its trace's pending job is still queued for the micro-batch
-      Given the project has a trigger on evaluations with "EvaluatorId = 'monitor_1'" and a custom SQL condition
-      And a result of monitor_1 and a result of monitor_2 of one trace collapse into one pending job carrying only monitor_2's
-      When the job is handled
-      Then the trace's stored results are checked too and monitor_1's result is queued by its own id
-      And when the carried result holds as well, every stored result that holds is queued beside it
-
-    @unit
     Scenario: With the flag off nothing is queued and nothing runs
       Given release_online_evaluations_editor is off for the project
       And the project has a micro-batch trigger

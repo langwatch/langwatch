@@ -14,20 +14,25 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 )
 
-// newEvaluatorEnvelopeStub answers the LangWatch evaluator API with a full
-// EvaluationResultWithMetadata envelope, including a non-empty `details`
-// reasoning string — the field the regression silently dropped.
-func newEvaluatorEnvelopeStub(t *testing.T) *httptest.Server {
+// processedEnvelope is a full EvaluationResultWithMetadata envelope, including
+// a non-empty `details` reasoning string — the field the regression silently
+// dropped.
+func processedEnvelope() map[string]any {
+	return map[string]any{
+		"status":  "processed",
+		"score":   1,
+		"passed":  true,
+		"label":   "exact",
+		"details": "true == 1",
+	}
+}
+
+// newEvaluatorEnvelopeStub answers the LangWatch evaluator API with envelope.
+func newEvaluatorEnvelopeStub(t *testing.T, envelope map[string]any) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":  "processed",
-			"score":   1,
-			"passed":  true,
-			"label":   "exact",
-			"details": "true == 1",
-		})
+		_ = json.NewEncoder(w).Encode(envelope)
 	}))
 	t.Cleanup(srv.Close)
 	return srv
@@ -38,9 +43,9 @@ func newEvaluatorEnvelopeStub(t *testing.T) *httptest.Server {
 // only the given value-output names — mirroring experiments-v3's
 // workflowBuilder, which declares [passed, score, label] and never lists the
 // metadata envelope.
-func runEvaluatorNodeOutputs(t *testing.T, declaredOutputs []string) map[string]any {
+func runEvaluatorNodeOutputs(t *testing.T, envelope map[string]any, declaredOutputs []string) map[string]any {
 	t.Helper()
-	srv := newEvaluatorEnvelopeStub(t)
+	srv := newEvaluatorEnvelopeStub(t, envelope)
 	eng := New(Options{
 		Evaluator:        evaluatorblock.New(evaluatorblock.Options{}),
 		LangWatchBaseURL: srv.URL,
@@ -91,7 +96,7 @@ func runEvaluatorNodeOutputs(t *testing.T, declaredOutputs []string) map[string]
 //
 // @scenario Reasoning survives when the evaluator node declares only value outputs
 func TestRunEvaluator_EnvelopeSurvivesDeclaredOutputs(t *testing.T) {
-	outputs := runEvaluatorNodeOutputs(t, []string{"passed", "score", "label"})
+	outputs := runEvaluatorNodeOutputs(t, processedEnvelope(), []string{"passed", "score", "label"})
 
 	// The envelope reasoning — the regressed field — must be present.
 	require.Equal(t, "true == 1", outputs["details"],
@@ -112,7 +117,7 @@ func TestRunEvaluator_EnvelopeSurvivesDeclaredOutputs(t *testing.T) {
 //
 // @scenario Undeclared value outputs are filtered while the envelope is kept
 func TestRunEvaluator_FiltersUndeclaredValueOutputsButKeepsEnvelope(t *testing.T) {
-	outputs := runEvaluatorNodeOutputs(t, []string{"passed"})
+	outputs := runEvaluatorNodeOutputs(t, processedEnvelope(), []string{"passed"})
 
 	// Declared value field present.
 	assert.Equal(t, true, outputs["passed"])
@@ -127,4 +132,22 @@ func TestRunEvaluator_FiltersUndeclaredValueOutputsButKeepsEnvelope(t *testing.T
 	require.Equal(t, "true == 1", outputs["details"],
 		"reasoning must survive even when only [passed] is declared")
 	assert.Equal(t, "processed", outputs["status"])
+}
+
+// TestRunEvaluator_ErrorHintNamesTheCause pins what an experiment reads a
+// failure's cause from: the app's hint, forwarded beside the message.
+//
+// @scenario An experiment files an evaluator's failure under the cause its answer names
+func TestRunEvaluator_ErrorHintNamesTheCause(t *testing.T) {
+	failed := map[string]any{
+		"status":  "error",
+		"details": "ValueError: order 401 has no items",
+		"hint":    "The evaluator returned an error.",
+	}
+	outputs := runEvaluatorNodeOutputs(t, failed, []string{"passed"})
+	assert.Equal(t, "ValueError: order 401 has no items", outputs["details"])
+	assert.Equal(t, "The evaluator returned an error.", outputs["hint"])
+
+	delete(failed, "hint")
+	assert.NotContains(t, runEvaluatorNodeOutputs(t, failed, []string{"passed"}), "hint")
 }

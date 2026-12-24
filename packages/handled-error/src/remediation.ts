@@ -471,6 +471,12 @@ const registry = {
       "Narrow the time range or add filters so the query costs less to run",
     ],
   },
+  clickhouse_system_identity_absent: {
+    tips: [
+      "Give this process the ClickHouse system credential, or send the statement from the worker (ADR-272)",
+      "An insert needs CLICKHOUSE_URL or the insert-only CLICKHOUSE_WRITER_URL on this process (ADR-272 Decided 12)",
+    ],
+  },
 
   // ---- api keys ----
   api_key_not_found: {
@@ -493,7 +499,9 @@ const registry = {
     docsPath: "/api-reference/api-keys/create-api-key",
   },
   api_key_permission_denied: {
-    tips: ["Re-create the API key with the required scope, or ask an admin to raise your role"],
+    tips: [
+      "Check that the key has this permission. A person's key also reaches only the projects its owner can open, so re-creating it does not widen that",
+    ],
     docsPath: "/api-reference/api-keys/create-api-key",
   },
   impersonation_cannot_mint_credential: {
@@ -503,9 +511,9 @@ const registry = {
   },
   legacy_project_key_ingestion_only: {
     tips: [
-      "A legacy project key is limited to ingestion and the scopes enabled for its project; create an API key with the permissions this call needs and send it instead",
+      "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
     ],
-    docsPath: "/api-reference/api-keys/create-api-key",
+    docsPath: "/platform/api-keys",
   },
   api_key_permission_not_delegable: {
     tips: [
@@ -624,7 +632,7 @@ const registry = {
   },
   custom_role_in_use: {
     tips: [
-      "Remove or reassign the role's assignments and bindings first; meta carries how many are holding it",
+      "Remove or reassign the role's assignments and bindings first; meta.userCount and meta.bindingCount say how many there are",
     ],
     docsPath: "/platform/rbac",
   },
@@ -1226,6 +1234,14 @@ const registry = {
       "If Auto top-up is on, check it in Plan & billing: it stops at its monthly limit and turns off when the card is declined",
       "Nothing was charged; send the same call again once credits are added",
     ],
+  },
+
+  models_playground_not_enabled: {
+    tips: [
+      "The Playground runs on LangWatch cloud once LangWatch models and prepaid credits are on for the organisation",
+      "Nothing was charged; the LangWatch models API reaches the same models from code",
+    ],
+    docsPath: "/ai-gateway/langwatch-models",
   },
 
   pii_credits_required: {

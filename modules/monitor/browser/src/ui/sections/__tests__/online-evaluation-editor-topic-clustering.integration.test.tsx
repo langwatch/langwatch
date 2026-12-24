@@ -102,8 +102,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -195,7 +200,7 @@ describe("given a new online evaluation", () => {
       );
       expect(screen.queryByTestId("judge-body")).toBeNull();
       expect(screen.queryByText("Model", { selector: "label" })).toBeNull();
-      expect(screen.getByTestId("engine-note")).not.toHaveTextContent("batch level");
+      expect(screen.queryByText("Topic clustering runs only at batch level.")).toBeNull();
     });
 
     /** @scenario "Saving a topic clustering evaluation writes the topic clustering evaluator" */
@@ -225,13 +230,14 @@ describe("given a new online evaluation", () => {
 
   describe("when it runs on each trace", () => {
     /** @scenario "Topic clustering is not offered at trace or conversation level" */
-    it("dims Topic clustering and says it runs only at batch level", () => {
+    it("dims Topic clustering and says on hover it runs only at batch level", async () => {
       renderNew();
 
       expect(screen.getByTestId("engine-topics")).toBeDisabled();
-      expect(screen.getByTestId("engine-note")).toHaveTextContent(
-        "Topic clustering runs only at batch level.",
-      );
+      await user().hover(screen.getByTestId("engine-hint-topics"));
+      expect(
+        await screen.findByText("Topic clustering runs only at batch level."),
+      ).toBeInTheDocument();
     });
   });
 
@@ -273,5 +279,31 @@ describe("given a saved topic clustering evaluation", () => {
     expect(screen.getByTestId("engine-topics")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("topics-body")).toBeInTheDocument();
     expect(screen.queryByTestId("judge-read-only")).toBeNull();
+  });
+
+  /** @scenario "A topic clustering evaluation the move created shows its time and saves it unchanged" */
+  it("shows Daily at 14:37 with an hour to change, and saves 37 14 * * * back", async () => {
+    const schedule = { cron: "37 14 * * *", timezone: "UTC" };
+    store.saved = { ...savedTopicsMonitor(), schedule };
+    renderWithMonitorHost(
+      <EditOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        params: { monitorId: "monitor_1" },
+        grants: GRANTS,
+        editorEnabled: true,
+      }),
+    );
+    await pause();
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+
+    const daily = within(screen.getByTestId("batch-period")).getByText("Daily").closest("label");
+    expect(daily).toHaveAttribute("data-state", "checked");
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent(/^Every day at 14:37/);
+    expect(screen.getByTestId("batch-hour")).toHaveDisplayValue("14:37");
+
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ level: "batch" });
+    expect(wrote("monitors.update")[0]?.schedule).toEqual(schedule);
   });
 });

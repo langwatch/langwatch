@@ -75,6 +75,7 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
 import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
@@ -95,9 +96,11 @@ import { StaffAccessFunctionService } from "../services/staff-access-function.se
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
+import { StaffAccessModelShutdownReadsService } from "../services/staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
 import { StaffAccessOnlineEvaluationConfigReadsService } from "../services/staff-access-online-evaluation-config-reads.service.ts";
+import { StaffAccessOnlineEvaluationMoveReadsService } from "../services/staff-access-online-evaluation-move-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
@@ -163,7 +166,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
     automations: AutomationApi,
     /** Test weekly digests mailed to one member of the approved organization. */
     digest: DigestApi,
-    /** Who created an online evaluator, and whether it paused itself or was turned off. */
+    /**
+     * Who created an online evaluator, whether it paused itself or was turned off, and a dry
+     * run of the move to engines and queries.
+     */
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
@@ -187,6 +193,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     /** The organization copy's allowlist, each read and written through its owner. */
     evaluators: EvaluatorApi,
     prompts: PromptApi,
+    /** Only how many workflows run a model its provider shuts down. */
+    workflows: WorkflowApi,
     datasets: DatasetApi,
     /** The one suspension operation an approved `account:suspend` session runs (ADR-209). */
     accountSuspensions: AccountSuspensionApi,
@@ -337,6 +345,14 @@ export class StaffAccessModule implements StaffAccessApiContract {
           automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,
+          modelShutdowns: StaffAccessModelShutdownReadsService.create({
+            evaluators: dependencies.evaluators,
+            monitors: dependencies.monitors,
+            prompts: dependencies.prompts,
+            workflows: dependencies.workflows,
+            modelProviders: dependencies.modelProviders,
+            projects: dependencies.projects,
+          }),
           billing: dependencies.billing,
           lease,
         }),
@@ -365,6 +381,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
         topics: StaffAccessTopicFunctionReadsService.create({
           projects: dependencies.projects,
           topics: dependencies.topics,
+        }),
+        onlineEvaluationMove: StaffAccessOnlineEvaluationMoveReadsService.create({
+          monitors: dependencies.monitors,
         }),
         onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
           projects: dependencies.projects,

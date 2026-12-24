@@ -594,6 +594,7 @@ function LangyPanel({
         interruptedConversationId,
         pinnedFeedbackMessageId,
         guided,
+        authors: team.transcriptAuthors,
       })}
       cardAnchorIndex={waitingCardsAnchor({
         turnInFlight: view.turnInFlight,

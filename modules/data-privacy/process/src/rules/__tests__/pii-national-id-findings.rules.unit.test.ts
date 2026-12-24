@@ -281,7 +281,70 @@ describe("withNationalIdFindings", () => {
   });
 });
 
+describe("withNationalIdFindings, given an ID written with JSON escapes", () => {
+  it("never answers with a text that still holds it", () => {
+    const text = String.raw`{"content":"id 065217\/9341, Ana"}`;
+    const { findings, anonymized } = withNationalIdFindings({
+      text,
+      entities: ["CZ_SK_BIRTH_NUMBER"],
+      findings: [],
+      anonymized: `${text} `,
+    });
+
+    expect(findings.map(({ entity_type }) => entity_type)).toEqual(["CZ_SK_BIRTH_NUMBER"]);
+    expect(anonymized ?? "").not.toContain("9341");
+  });
+});
+
 describe("maskNationalIdsInText", () => {
+  /** @scenario "A national ID after an escaped line break is masked when the policy is unreadable" */
+  it("masks an ID after an escaped line break and keeps the JSON valid", () => {
+    const sent = JSON.stringify({ content: "BSN\n4197.00.407\nok", cnp: 6250913128785 });
+
+    expect(JSON.parse(maskNationalIdsInText(sent))).toEqual({
+      content: "BSN\n[NL_BSN]\nok",
+      cnp: "[RO_CNP]",
+    });
+  });
+
+  /** @scenario "A national ID that only the text as sent shows is found" */
+  it("masks an ID that a decoded slash joins to another number", () => {
+    const sent = String.raw`{"c":"id\/2827\/69631780Q"}`;
+
+    expect(maskNationalIdsInText(sent)).toBe(String.raw`{"c":"id\/2827\/[ES_NIF]"}`);
+  });
+
+  /** @scenario "A national ID that only the text as sent shows is found" */
+  it("reports an ID that a decoded slash joins to another number", () => {
+    const text = String.raw`{"c":"id\/2827\/69631780Q"}`;
+    const start = text.indexOf("69631780Q");
+
+    const merged = withNationalIdFindings({
+      text,
+      entities: ["es_nif"],
+      findings: [],
+      anonymized: text,
+    });
+
+    expect(merged).toEqual({
+      findings: [{ entity_type: "ES_NIF", score: 1, start, end: start + 9 }],
+      anonymized: String.raw`{"c":"id\/2827\/<ES_NIF>"}`,
+    });
+  });
+
+  /** @scenario "A value the model masks without reporting it is not shown again" */
+  it("withholds the masked text when an escaped ID stands beside such a value", () => {
+    const merged = withNationalIdFindings({
+      text: String.raw`{"content":"id 065217\/9341, Ana"}`,
+      entities: ["cz_sk_birth_number"],
+      findings: [],
+      anonymized: '{"content":"id 065217/9341, <PERSON>"}',
+    });
+
+    expect(merged.findings.map((finding) => finding.entity_type)).toEqual(["CZ_SK_BIRTH_NUMBER"]);
+    expect(merged.anonymized).toBeUndefined();
+  });
+
   it("masks a CPF that stands past the native engine's scan limit", () => {
     const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 

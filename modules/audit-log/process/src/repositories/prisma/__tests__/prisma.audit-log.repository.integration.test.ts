@@ -131,6 +131,7 @@ describe.skipIf(!databaseUrl)("persisted audit entity history", () => {
           id: `${trailProjectId}_o2`,
           projectId: trailProjectId,
           action: "b.update",
+          args: { sourceProjectId: `${trailProjectId}_source` },
           createdAt: new Date(5000),
         },
         {
@@ -150,6 +151,7 @@ describe.skipIf(!databaseUrl)("persisted audit entity history", () => {
     const repository = PrismaAuditLogRepository.create({ prisma: connection.client });
 
     const seen: string[] = [];
+    const audited: (readonly string[])[] = [];
     let after = { afterMs: 0, afterId: "" };
     for (let page = 0; page < 5; page += 1) {
       const entries = await repository.findForOrganization({
@@ -161,6 +163,7 @@ describe.skipIf(!databaseUrl)("persisted audit entity history", () => {
       });
       const ours = entries.filter((entry) => entry.id.startsWith(trailProjectId));
       seen.push(...ours.map((entry) => entry.id));
+      audited.push(...ours.map((entry) => entry.auditedProjectIds));
       const last = entries.at(-1);
       if (!last) break;
       after = { afterMs: last.createdAt.getTime(), afterId: last.id };
@@ -175,5 +178,6 @@ describe.skipIf(!databaseUrl)("persisted audit entity history", () => {
     });
 
     expect(seen).toEqual([`${trailProjectId}_o1`, `${trailProjectId}_o2`, `${trailProjectId}_o3`]);
+    expect(audited).toEqual([[], [trailProjectId, `${trailProjectId}_source`], []]);
   });
 });

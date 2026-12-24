@@ -11,6 +11,7 @@ import {
   Input,
   Skeleton,
   Text,
+  VStack,
 } from "@langwatch/design-system/primitives";
 import { isProviderKey, ProviderIconGlyph } from "@langwatch/design-system/provider-icons";
 import { scrollToListItem, Select } from "@langwatch/design-system/select";
@@ -22,8 +23,11 @@ import {
   type GroupedModelOptions,
   findSelectedOptions,
   isServedOnlyAsBuiltIn,
+  isShutDownModel,
+  modelShutdownNoticeOf,
   modelSelectionFrom,
   type ModelOption,
+  unavailableModelMark,
   unavailableModelReason,
 } from "@langwatch/model-provider-contract";
 import {
@@ -35,6 +39,7 @@ import { useEffect, useState } from "react";
 import { LuSettings2 } from "react-icons/lu";
 
 import { api } from "../../behavior/model-provider-api.ts";
+import { ModelShutdownMark, ModelShutdownSentence } from "./model-shutdown-mark.tsx";
 
 export const useModelSelectionOptions = ({
   options,
@@ -85,6 +90,9 @@ export const useModelSelectionOptions = ({
      *  empty-state callout so the user doesn't see a "No models
      *  configured" flash before the data resolves. */
     isLoading: modelProviders.isLoading,
+    /** False while the providers are unread, or their read failed or has no project to ask for:
+     *  a custom model cannot be told from the provider's own then. */
+    areProvidersRead: modelProviders.data !== undefined,
     /** True when the project has zero models of the requested mode
      *  available. Lets callers that render their own trigger (e.g.
      *  LLMConfigField) swap to the empty-state callout instead of
@@ -95,15 +103,15 @@ export const useModelSelectionOptions = ({
 
 type SelectorSize = "sm" | "md" | "full";
 
-/** Missing provider reads as a refusal; an unknown model only as unresolved. */
+/** A model that cannot run reads as a refusal; an unknown model only as unresolved. */
 function selectedModelColor({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
 }): string | undefined {
-  if (isProviderMissing) return "red.fg";
+  if (isUnavailable) return "red.fg";
   if (isUnknown) return "fg.subtle";
 
   return undefined;
@@ -165,7 +173,7 @@ function highlightAfterSearch({
   return { changed: firstValue !== current, value: firstValue };
 }
 
-function UpdateNeededMark({ size }: { size: SelectorSize }) {
+function UnavailableMark({ mark, size }: { mark: string; size: SelectorSize }) {
   const isSmall = size === "sm";
 
   return (
@@ -177,20 +185,21 @@ function UpdateNeededMark({ size }: { size: SelectorSize }) {
         textTransform="uppercase"
         letterSpacing="wide"
       >
-        Update needed
+        {mark}
       </Text>
     </HStack>
   );
 }
 
 /**
- * Provider gone (deleted, or never configured at any reachable scope): the
- * value is still persisted on the form, but it has to change before the
- * feature can run. Same chip treatment ModelChip renders in the table.
+ * Provider gone (deleted, or never configured at any reachable scope), or the
+ * model shut down: the value is still persisted on the form, but it has to change
+ * before the feature can run. Same chip treatment ModelChip renders in the table.
  */
 function SelectedModelValue({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
+  hasShutdownMark,
   label,
   model,
   providerKey,
@@ -198,8 +207,10 @@ function SelectedModelValue({
   detail,
   nameFont = "mono",
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
+  /** Whether the trigger marks a coming shutdown itself, having no line below to say it. */
+  hasShutdownMark: boolean;
   label: string;
   model: string;
   providerKey: string;
@@ -226,8 +237,8 @@ function SelectedModelValue({
         minWidth="3ch"
         lineClamp={1}
         wordBreak="break-all"
-        color={selectedModelColor({ isProviderMissing, isUnknown })}
-        textDecoration={isProviderMissing ? "line-through" : undefined}
+        color={selectedModelColor({ isUnavailable, isUnknown })}
+        textDecoration={isUnavailable ? "line-through" : undefined}
       >
         {label}
       </Box>
@@ -244,15 +255,16 @@ function SelectedModelValue({
           {detail}
         </Box>
       )}
-      {isProviderMissing && (
+      {isUnavailable && (
         <Tooltip
           content={unavailableModelReason({ model })}
           positioning={{ placement: "top" }}
           showArrow
         >
-          <UpdateNeededMark size={size} />
+          <UnavailableMark mark={unavailableModelMark({ model })} size={size} />
         </Tooltip>
       )}
+      {hasShutdownMark && <ModelShutdownMark model={model} />}
     </HStack>
   );
 }
@@ -268,6 +280,9 @@ function ModelOptionItem({
 }) {
   const isSmall = size === "sm";
   const provider = item.value.split("/")[0] ?? "";
+  const shutdown = item.isCustom
+    ? { isDue: false as const }
+    : modelShutdownNoticeOf({ modelId: item.value });
 
   return (
     <>
@@ -295,6 +310,16 @@ function ModelOptionItem({
           ) : (
             <Box textStyle={isSmall ? "monoSm" : "mono"} paddingY={isSmall ? 0 : "2px"}>
               {item.label}
+              {shutdown.isDue && (
+                <Text
+                  textStyle="caption"
+                  fontFamily="body"
+                  color="orange.fg"
+                  data-testid="model-option-shutdown"
+                >
+                  {shutdown.mark}
+                </Text>
+              )}
             </Box>
           )}
         </HStack>
@@ -430,19 +455,26 @@ export function ModelSelector({
   // Provider gone (deleted, or never configured at any reachable scope): the value is still
   // persisted on the form but has to change before the evaluation can run. A built-in model is
   // LangWatch's own offer, so no provider row has to carry it; a decision model the picker no
-  // longer offers asks for an update even though its provider's group is there.
+  // longer offers, or a model its provider shut down, asks for a change even though the
+  // provider's group is there.
   const providerKey = model.split("/")[0] ?? "";
-  const isProviderMissing =
+  const isUnavailable =
     !!model &&
     !!providerKey &&
     !selectedItem?.isBuiltIn &&
     (isServedOnlyAsBuiltIn(model) ||
+      (isUnknown && isShutDownModel(model)) ||
       !groupedByProvider.some((group) => group.provider === providerKey));
+
+  // A custom model runs on its owner's endpoint, whatever day the provider names.
+  const saysShutdown =
+    !isUnavailable && !selectedItem?.isCustom && modelShutdownNoticeOf({ modelId: model }).isDue;
 
   const selectValueText = (
     <SelectedModelValue
-      isProviderMissing={isProviderMissing}
+      isUnavailable={isUnavailable}
       isUnknown={isUnknown}
+      hasShutdownMark={saysShutdown && size === "sm"}
       label={selectedItem?.label ?? model}
       model={model}
       providerKey={providerKey}
@@ -476,7 +508,7 @@ export function ModelSelector({
     return <NoModelsConfiguredCallout size={size} forFeatureLabel={forFeatureLabel} />;
   }
 
-  return (
+  const select = (
     <Select.Root
       collection={modelCollection}
       value={[model]}
@@ -552,5 +584,14 @@ export function ModelSelector({
         {showConfigureAction && <ConfigureModelsAction size={size} />}
       </Select.Content>
     </Select.Root>
+  );
+
+  if (!saysShutdown || size === "sm") return select;
+
+  return (
+    <VStack align="stretch" gap={1} width={TRIGGER_WIDTHS[size]} minWidth={0}>
+      {select}
+      <ModelShutdownSentence model={model} />
+    </VStack>
   );
 }

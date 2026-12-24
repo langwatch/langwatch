@@ -3,6 +3,7 @@
  * The memory audit log repository reads back what it writes through the same instances, proving the
  * in-memory backend is not a stub.
  */
+import type { AuditLogEntry } from "@langwatch/audit-log-contract";
 import { instantiateRepositories } from "@langwatch/process";
 import { describe, expect, it } from "vitest";
 
@@ -38,6 +39,64 @@ describe("given the memory-backed audit log repositories", () => {
       expect(history[0]?.userId).toBe(USER_ID);
       expect(history[0]?.action).toBe("test.create");
       expect(history[0]?.args).toEqual({ entityId: "entity-1", name: "Test" });
+    });
+
+    /** @scenario "An entity's history can add the rows about it and leave out what failed" */
+    it("adds the rows whose target is the entity and leaves out what failed, when asked", async () => {
+      const { entries } = instantiateRepositories(auditLogRepositories, {
+        tier: "memory",
+        members: {},
+      });
+      const row = { userId: USER_ID, projectId: PROJECT_ID };
+      await entries.create({ ...row, action: "test.create", targetId: "entity-1" });
+      await entries.create({
+        ...row,
+        action: "test.update",
+        args: { entityId: "entity-1" },
+        error: "refused",
+      });
+      const asked = {
+        projectId: PROJECT_ID,
+        actionPrefix: "test.",
+        entityId: "entity-1",
+        argumentNames: ["entityId"],
+        limit: 10,
+      };
+
+      const plain = await entries.findEntityHistory(asked);
+      const narrowed = await entries.findEntityHistory({
+        ...asked,
+        includesTarget: true,
+        succeededOnly: true,
+      });
+
+      expect(plain.map(({ action }) => action)).toEqual(["test.update"]);
+      expect(narrowed.map(({ action }) => action)).toEqual(["test.create"]);
+    });
+
+    /** @scenario "A project's history can leave out what some people did" */
+    it("reads every entity of the project and leaves out the people named", async () => {
+      const { entries } = instantiateRepositories(auditLogRepositories, {
+        tier: "memory",
+        members: {},
+      });
+      const row = { projectId: PROJECT_ID, action: "test.update" };
+      await entries.create({ ...row, userId: USER_ID, args: { entityId: "entity-1" } });
+      await entries.create({ ...row, userId: "user-other", args: { entityId: "entity-2" } });
+      await entries.create({ ...row, args: { entityId: "entity-3" } });
+
+      const history = await entries.findEntityHistory({
+        projectId: PROJECT_ID,
+        actionPrefix: "test.",
+        argumentNames: [],
+        exceptUserIds: [USER_ID],
+        limit: 10,
+      });
+
+      expect(history.map(({ args }) => args)).toEqual(
+        expect.arrayContaining([{ entityId: "entity-2" }, { entityId: "entity-3" }]),
+      );
+      expect(history).toHaveLength(2);
     });
 
     it("sorts history by creation date descending", async () => {
@@ -256,6 +315,49 @@ describe("given the memory-backed audit log repositories", () => {
       expect(new Set(seen).size).toBe(30);
       expect(seen).toHaveLength(30);
       expect(seen).toEqual(seen.toSorted());
+    });
+  });
+
+  describe("when an exported entry names a project in its details alone", () => {
+    /** @scenario "PP45f The security feed of the audit log leaves a private error out" */
+    it("says which projects the entry is about", async () => {
+      const { entries } = instantiateRepositories(auditLogRepositories, {
+        tier: "memory",
+        members: {},
+      });
+      const write = (entry: AuditLogEntry, idempotencyKey: string, occurredAt: number) =>
+        entries.createOnce({ entry, idempotencyKey, occurredAt });
+      const own = { organizationId: "org-details", projectId: "shop" };
+      await write(
+        { ...own, action: "prompts.copy", args: { sourceProjectId: "olive" } },
+        "audit_copy",
+        1_000,
+      );
+      await write(
+        { ...own, action: "gateway.virtual_key.updated", after: { traceProjectId: "olive" } },
+        "audit_key",
+        2_000,
+      );
+      await write(
+        { ...own, action: "prompts.create", args: { text: "olive" } },
+        "audit_own",
+        3_000,
+      );
+
+      const page = await entries.findForOrganization({
+        organizationId: "org-details",
+        projectIds: [],
+        afterMs: 0,
+        afterId: "",
+        limit: 10,
+      });
+
+      expect(page.map((entry) => entry.auditedProjectIds)).toEqual([
+        ["shop", "olive"],
+        ["shop", "olive"],
+        ["shop"],
+      ]);
+      expect(JSON.stringify(page)).not.toContain("sourceProjectId");
     });
   });
 });

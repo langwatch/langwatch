@@ -26,6 +26,14 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
   (`toolChoice: { type: "tool" }`). Tool arguments carry the schema on every OpenAI-compatible
   wire the proxy serves. An answer with no tool call, or arguments the schema rejects, refuses
   as `ai_call_failed`.
+- **Wire, for models that refuse a forced tool** (added 2026-12-23, `judgeVerdictWireOf`). Claude
+  Opus 5.5, Sonnet 5.5, Fable 5.1 and later answer 400 to a forced tool, so they get the same tool
+  with `toolChoice: "auto"` and a last system line that asks for it. Every OpenAI and Azure model
+  whose catalogue entry takes a reasoning effort but not effort `none` gets the schema as
+  `response_format` and answers JSON. GPT-6 Astra, GPT-6.1 Sol and GPT-6.2 Sol answered 400 to a
+  tool on chat completions and 200 to the schema. The same entry covers GPT-5, GPT-5 mini, GPT-5
+  nano and the o3 and o4 mini lines: OpenAI has retired those (404 to either), so they were not
+  measured, and an Azure deployment of one takes the schema too.
 - **Messages.** A user turn is a list of content parts: text, image or audio. Media arrives as
   base64 bytes with a media type; the caller resolves `/api/files` references (through
   `StoredObjectApi`) before the call, so model-provider never reads storage. Assistant turns are
@@ -42,6 +50,12 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
   may name the model, so the catalogue price could be wrong). A cap can tell unknown from free.
 - **Metering.** The handle is the same metered handle every platform call uses, so the call
   reaches the spend ledger with no extra code.
+
+**Amended 2026-12-24.** `generateStructured` (scenario generation, the trace AI query) still asks
+for a JSON response format, except on Anthropic and Bedrock, where the gateway refuses it. There it
+uses an answer tool by the rule above: forced, or only asked for on the Claude models that refuse a
+forced one. A model that refuses the tool, or finishes without calling it, is asked once more for
+JSON in the system turn. `judgeStructured` has no such second attempt.
 
 ## Rationale / Trade-offs
 

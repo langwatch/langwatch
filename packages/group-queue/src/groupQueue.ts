@@ -53,6 +53,7 @@ import {
   GroupQueueConfigurationError,
   GroupQueueError,
   HandBackGroupQueueError,
+  isRedisOutOfMemory,
   QueueStagingClosedError,
   TenantBacklogFullError,
 } from "./errors.ts";
@@ -142,6 +143,9 @@ import {
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+
+const REDIS_OUT_OF_MEMORY_NEXT =
+  "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
 
 /** Mutable state shared across one dispatch's bisection descent. */
 interface BisectionDispatchState {
@@ -244,6 +248,19 @@ export function getBackoffMs(attempt: number, random: () => number = Math.random
     JOB_RETRY_CONFIG.maxBackoffMs,
   );
   return Math.floor(random() * rung);
+}
+
+/**
+ * The longest one job's retries can run: every wait at its full rung, across the overload budget.
+ * For a dedup window that must outlive every re-run of a job; a handler-named delay longer than
+ * its rung (a few seconds, on the first rungs only) is not counted.
+ */
+export function longestRetryChainMs(): number {
+  let total = 0;
+  for (let attempt = 1; attempt < JOB_RETRY_CONFIG.maxOverloadedAttempts; attempt += 1) {
+    total += getBackoffMs(attempt, () => 1);
+  }
+  return total;
 }
 
 /**
@@ -1874,16 +1891,19 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     // Mixed-command groups (ADR-066 pillar 2): a drained sibling can belong to a
     // different job than the dispatched one, so only coalesce siblings whose
-    // `__jobName` matches; restage the rest. Read names via `readJobRoutingMeta`
+    // `__jobType` and `__jobName` match; restage the rest. Read via `readJobRoutingMeta`
     // (null when absent), not the `jobName` local, which defaults to "unknown"
     // and would wrongly match a sibling's null.
     if (drainedSiblings.length > 0) {
-      const dispatchedJobName = readJobRoutingMeta(jobDataJson).jobName;
+      const dispatchedJob = readJobRoutingMeta(jobDataJson);
       const matchingSiblings: DrainedJob[] = [];
       const foreignSiblings: DrainedJob[] = [];
       for (const sibling of drainedSiblings) {
-        const siblingJobName = readJobRoutingMeta(sibling.jobDataJson).jobName;
-        if (siblingJobName === dispatchedJobName) {
+        const siblingJob = readJobRoutingMeta(sibling.jobDataJson);
+        if (
+          siblingJob.jobType === dispatchedJob.jobType &&
+          siblingJob.jobName === dispatchedJob.jobName
+        ) {
           matchingSiblings.push(sibling);
         } else {
           foreignSiblings.push(sibling);
@@ -2201,6 +2221,20 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const error = err instanceof Error ? err : new Error(String(err));
     const decision = this.failureDecision(err);
     const isRetryable = decision.retryable;
+    // Logged before any Redis write below, which a full Redis refuses too.
+    if (isRedisOutOfMemory(error)) {
+      this.logger.error(
+        {
+          queueName: this.queueName,
+          groupId,
+          stagedJobId: job.stagedJobId,
+          attempt,
+          error,
+          next: REDIS_OUT_OF_MEMORY_NEXT,
+        },
+        "Job failed: Redis is out of memory and refuses writes, so queued work stalls",
+      );
+    }
 
     // The batch stores its fold state only once, at the very end, so a
     // failure means nothing was persisted for the drained siblings.

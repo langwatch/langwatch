@@ -180,6 +180,12 @@ jobs:
           LANGWATCH_API_KEY: ${{ secrets.TYPESCRIPT_SDK_LANGWATCH_API_KEY }}
         run: pnpm test
 
+      # No secret: the live langchain files skip themselves here, so a fork runs this too.
+      # LANGWATCH_ENDPOINT has no server behind it, and one file asks npm for versions.
+      # cmd/packagesuites checks a CI job collects every integration file.
+      - name: Run integration tests
+        run: pnpm test:integration
+
   e2e:
     needs: changes
     # `heavy` matters more here than on the sibling `ci` job: this one boots the

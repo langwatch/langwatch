@@ -35,6 +35,40 @@ Feature: Scenario runs keep no key text in their errors
     Then both runs read "[redacted]" in place of the key, each on its own instance
 
   @integration
+  Scenario: The stored-error cleanup passes a tenant whose project is gone
+    Given a leaked scenario run of a tenant whose project no longer exists, so no ClickHouse route reaches it
+    And a leaked scenario run of a tenant that still exists
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the step finishes, counting and naming the unreachable tenant as skipped
+    And the reachable tenant's run reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: A page of the stored-error cleanup reads one week from where the last page stopped
+    Given a project with scenario runs in several weeks, each week far larger than a page
+    When the background step "scenario:redact-stored-evaluator-errors" reads the page after a key in the middle of a week
+    Then ClickHouse reads a small part of that week, and nothing of the other weeks
+    And page after page, every scenario run of every week is read once
+
+  @integration
+  Scenario: The stored-error cleanup redacts a run's newest version in each week it is stored in
+    Given a leaked scenario run stored in two weeks, a newer version in the later one
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the newest version of each week reads "[redacted]" in place of the key
+    And a version whose copy would tie with another week's version is left as it is and counted as kept
+
+  @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked scenario run with every column filled
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
+  Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
+    Given a leaked scenario run whose error text is over a megabyte long
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the run gets a newer version with "[redacted]" in place of the key and the rest of the text unchanged
+
+  @integration
   Scenario: A run erased while the cleanup rewrites it stays erased
     Given a leaked scenario run of a trace
     And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it

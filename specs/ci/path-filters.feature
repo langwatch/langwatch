@@ -215,7 +215,7 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
   @unit
   Scenario: A push in diff mode is diffed with git and every other event runs everything
     When a push arrives at a workflow that asked for push-strategy "diff"
-    Then the change detector diffs the push against its before-commit with git
+    Then the change detector diffs the push with git against its before-commit, or against the push base the workflow names
     And a push without that strategy, a merge queue entry, a schedule or a manual run forces every filter true
 
   @unit

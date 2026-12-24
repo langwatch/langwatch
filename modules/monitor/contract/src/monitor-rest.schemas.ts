@@ -22,6 +22,7 @@ import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorMappingStateSchema,
+  refusePreconditionsNoRunCanApply,
 } from "./monitor.ts";
 
 /** The query fields on a write: each left out keeps what the monitor has (ADR-235). */
@@ -36,7 +37,11 @@ const monitorRestQueryWriteFields = {
   endRule: monitorEndRuleSchema
     .nullable()
     .optional()
-    .describe("When a conversation ends, at level conversation."),
+    .describe(
+      "When a conversation ends, at level conversation. A queried conversation with neither this " +
+        "nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule " +
+        "GET /api/v1/monitors/defaults?level=conversation answers.",
+    ),
   schedule: monitorScheduleSchema
     .nullable()
     .optional()
@@ -112,8 +117,10 @@ export interface MonitorRestMappingsSchema extends Named<
 export const monitorRestMappingsSchema: MonitorRestMappingsSchema =
   monitorRestMappingsSchemaDefinition;
 
-/** Any JSON list, as main accepted and stored. */
-const monitorRestPreconditionsSchemaDefinition = z.array(z.unknown());
+/** A list of conditions a run can apply, refused by element otherwise. */
+const monitorRestPreconditionsSchemaDefinition = z
+  .array(z.unknown())
+  .superRefine(refusePreconditionsNoRunCanApply);
 export interface MonitorRestPreconditionsSchema extends Named<
   typeof monitorRestPreconditionsSchemaDefinition
 > {}
@@ -160,7 +167,7 @@ const monitorRestResponseSchemaDefinition = z.object({
     .nullable()
     .optional()
     .describe(
-      "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+      "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
     ),
   matchPlan: monitorMatchPlanSchema
     .nullable()
@@ -204,7 +211,13 @@ export const monitorRestCreateInputSchema: MonitorRestCreateInputSchema =
 const monitorRestUpdateInputSchemaDefinition = z.object({
   name: z.string().min(1).optional(),
   enabled: z.boolean().optional(),
-  checkType: z.string().optional(),
+  checkType: z
+    .string()
+    .optional()
+    .describe(
+      "The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; " +
+        "GET /api/v1/monitors/defaults?evaluatorId= answers it.",
+    ),
   executionMode: monitorExecutionModeSchema.optional(),
   preconditions: monitorRestPreconditionsSchema.optional(),
   parameters: z.record(z.string(), z.json()).optional(),

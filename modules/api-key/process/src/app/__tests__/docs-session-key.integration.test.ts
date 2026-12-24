@@ -296,6 +296,7 @@ describe("given a docs session key for a project", () => {
     };
     const asKey = (permission: string, scope: AuthzScopeRef = SCOPE) =>
       engine.decideWithCeiling({
+        personalProject: null,
         keyGrants,
         ownerGrants: member.grants,
         permission,
@@ -406,6 +407,7 @@ describe("given a member who chose read-only access", () => {
     expect(permissions.every((permission) => permission.endsWith(":view"))).toBe(true);
     const asKey = (permission: string) =>
       engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: keyGrantsOf({ keyId: verified!.id, permissions }),
         ownerGrants: member.grants,
         permission,

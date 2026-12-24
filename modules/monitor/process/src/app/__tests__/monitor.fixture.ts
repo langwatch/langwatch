@@ -14,6 +14,7 @@ import {
   type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -185,11 +186,14 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
+    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
+    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
     /** Describes a statement; absent, every describe refuses by name. */
     analytics?: AnalyticsApi;
+    modelProviders?: ModelProviderApi;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -199,7 +203,10 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
-    config: { publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test" },
+    config: {
+      publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
+      isSaas: input.isSaas ?? false,
+    },
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -215,6 +222,11 @@ export function createMonitorTestApp(
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
+        resolveEnabledState: async (flagKey) =>
+          recoverySwitch.isEnabled(flagKey).then(
+            (on) => (on ? "on" : "off"),
+            () => "unreadable",
+          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),
@@ -225,6 +237,7 @@ export function createMonitorTestApp(
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
       analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
+      modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

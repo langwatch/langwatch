@@ -12,19 +12,28 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
+import {
+  PrismaRepository,
+  type PrismaRepositoryTransactionClient,
+  skipTenantCheck,
+} from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
-import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
+import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
+  AppendEngineMoveInput,
+  EngineMoveLeftLabel,
+  EngineMoveWrite,
   EvaluatorIdsInput,
   EvaluatorLabelRecord,
   EvaluatorRepository,
@@ -116,6 +125,12 @@ function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
 }
 
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
+type EvaluatorModelRow = { id: string; projectId: string; type: string; config: unknown };
+/** The evaluator delegates, plus the raw read the staff count makes across projects. */
+type PrismaEvaluatorDatabase = Pick<
+  PrismaClient,
+  "evaluator" | "evaluatorVersion" | "evaluatorVersionLabel" | "$transaction" | "$queryRaw"
+>;
 type VersionTransaction = PrismaRepositoryTransactionClient<typeof VERSION_MODELS>;
 
 type VersionRow = {
@@ -196,7 +211,14 @@ export class PrismaEvaluatorRepository
   )
   implements EvaluatorRepository
 {
-  static readonly create = this.factory((prisma) => new PrismaEvaluatorRepository(prisma));
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no `$queryRaw`.
+  static create({ prisma }: { prisma: PrismaEvaluatorDatabase }): PrismaEvaluatorRepository {
+    return new PrismaEvaluatorRepository(prisma);
+  }
+
+  private constructor(private readonly database: PrismaEvaluatorDatabase) {
+    super(database);
+  }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {
     const row = await this.prisma.evaluator.findFirst({
@@ -292,6 +314,47 @@ export class PrismaEvaluatorRepository
         }),
       )
       .toSorted(compareEvaluatorsForList);
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    if (models.length === 0) return [];
+    const rows = await this.database.$queryRaw<EvaluatorModelRow[]>`
+      SELECT * FROM (
+        SELECT "id", "projectId", "type", "config" FROM "Evaluator" WHERE "archivedAt" IS NULL
+        UNION ALL
+        SELECT e."id", e."projectId", v."type", v."config"
+        FROM "EvaluatorVersionLabel" l
+        JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+        JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      ) saved
+      WHERE ARRAY[
+        "config"->'settings'->>'model', "config"->'settings'->>'embeddings_model',
+        "config"->>'model', "config"->>'embeddings_model'
+      ] && ${[...models]}::text[]
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const rows = await this.database.$queryRaw<{ workflowVersionId: string }[]>`
+      SELECT "workflowVersionId" FROM "Evaluator"
+      WHERE "archivedAt" IS NULL AND "workflowVersionId" IS NOT NULL
+      UNION
+      SELECT v."workflowVersionId"
+      FROM "EvaluatorVersionLabel" l
+      JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+      JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      WHERE v."workflowVersionId" IS NOT NULL
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => row.workflowVersionId);
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
@@ -598,6 +661,123 @@ export class PrismaEvaluatorRepository
       }
       return { row: row.count > 0, versions };
     });
+  }
+
+  async appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite> {
+    for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
+      try {
+        return await this.transaction((transaction) =>
+          this.#engineMoveOnce({ transaction, input }),
+        );
+      } catch (error) {
+        if (isVersionRace(error)) continue;
+        throw error;
+      }
+    }
+    throw new Error(
+      `Evaluator ${input.id} lost the version number race ${VERSION_WRITE_ATTEMPTS} times`,
+    );
+  }
+
+  async #engineMoveOnce({
+    transaction,
+    input,
+  }: {
+    transaction: VersionTransaction;
+    input: AppendEngineMoveInput;
+  }): Promise<EngineMoveWrite> {
+    const readAt = toDate(input.readUpdatedAt);
+    const scope = { id: input.id, projectId: input.projectId };
+    const before = await transaction.evaluator.findFirst({ where: { ...scope, archivedAt: null } });
+    if (!before || before.updatedAt.getTime() !== readAt.getTime()) return { kind: "stale" };
+    // updatedAt is written back as read: this takes the row lock and a move is no edit.
+    const locked = await transaction.evaluator.updateMany({
+      where: { ...scope, archivedAt: null, updatedAt: readAt },
+      data: { updatedAt: readAt },
+    });
+    if (locked.count === 0) return { kind: "stale" };
+    const latest = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { version: "desc" },
+      select: { version: true },
+    });
+    // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
+    if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    const current = await transaction.evaluator.findFirst({
+      where: { ...scope, archivedAt: null },
+    });
+    if (!current || readDiffers({ row: mapRow(current), read: input.read })) {
+      return { kind: "stale" };
+    }
+    await transaction.evaluator.updateMany({
+      where: { ...scope, archivedAt: null },
+      data: {
+        config: jsonInput(input.config),
+        engine: engineInput(input.engine),
+        updatedAt: readAt,
+      },
+    });
+    const old = mapRow(before);
+    await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
+    const from = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { version: "desc" },
+      select: { id: true },
+    });
+    const updated = await transaction.evaluator.findFirst({ where: scope });
+    if (!updated) return { kind: "stale" };
+    const version = await this.#appendVersion({
+      transaction,
+      evaluator: updated,
+      author: { authorId: null, authorKind: "system" },
+      commitMessage: input.commitMessage,
+    });
+    const created = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id, version },
+      select: { id: true },
+    });
+    if (!from || !created) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
+    return {
+      kind: "written",
+      version,
+      ...(await this.#moveLabels({ transaction, input, from: from.id, to: created.id })),
+    };
+  }
+
+  /** Moves the labels on `from` onto `to`, and names the ones left on other versions. */
+  async #moveLabels({
+    transaction,
+    input,
+    from,
+    to,
+  }: {
+    transaction: VersionTransaction;
+    input: AppendEngineMoveInput;
+    from: string;
+    to: string;
+  }): Promise<{ labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] }> {
+    // Read back after the write, so a label removed or re-pinned meanwhile is not named as moved.
+    // Only this write can have put a label on `to`, which this transaction created.
+    await transaction.evaluatorVersionLabel.updateMany({
+      where: { projectId: input.projectId, evaluatorId: input.id, versionId: from },
+      data: { versionId: to, updatedById: null },
+    });
+    const labels = await transaction.evaluatorVersionLabel.findMany({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { label: "asc" },
+    });
+    const labelsMoved = labels.filter((label) => label.versionId === to).map(({ label }) => label);
+    const others = labels.filter((label) => label.versionId !== to);
+    const versions = await transaction.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, id: { in: others.map((label) => label.versionId) } },
+      select: { id: true, version: true },
+    });
+    const numbers = new Map(versions.map((version) => [version.id, version.version]));
+    const labelsLeft = others.flatMap((label) => {
+      const version = numbers.get(label.versionId);
+      return version === void 0 ? [] : [{ label: label.label, version }];
+    });
+    return { labelsMoved, labelsLeft };
   }
 
   async backfillFirstVersion(input: {

@@ -37,10 +37,28 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   }'
 ```
 
+## Files, images and audio
+
+Send files the way OpenAI does, as a `file` part on chat completions or an `input_file` part on Responses, or the way Anthropic does, as a `document` block on Messages. The gateway converts them to the parts Mistral reads:
+
+- Documents (PDF, Word, PowerPoint, Excel, text), as data or as a URL, are sent as `document_url`.
+- Images sent as files are sent as `image_url`.
+- Audio (`input_audio`) is sent as base64.
+- A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, such as video, returns a 400 that says what to send instead.
+
+Mistral refuses user names and `reasoning_content` in earlier turns on chat completions, so the gateway leaves both out. Mistral's own `thinking` parts are kept. A named `tool_choice` reaches Mistral as that tool on every endpoint.
+
+## Parameters and reasoning
+
+- `seed` is sent as `random_seed`, Mistral's name for it.
+- `user` and `logit_bias` have no counterpart at Mistral. The gateway drops them and names them in the `X-LangWatch-Params-Dropped` header. With `"drop_tuning_params": false` the call returns a 400 instead.
+- Reasoning models answer with their thinking next to the text. On chat completions `content` is always a string, and the thinking is in `reasoning`.
+
 ## Endpoints
 
 | Endpoint | Served |
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `GET /v1/models` | Yes, from Mistral's EU catalog, or from `<MISTRAL_BASE_URL>/v1/models` when a base URL is set |

@@ -2,7 +2,9 @@ Feature: A monitor whose evaluations mostly fail pauses itself
   Evaluation records that a monitor's error rate was exceeded as its own fact
   (modules/evaluation/specs/monitor-error-rate.feature). Monitor reacts from its own side:
   it disables the monitor, records why and when on the monitor row, and emails the
-  organization's admins once. Evaluation holds no write on the monitor table (ARCHITECTURE.md §9).
+  organization's admins once. In a closed personal project their email leaves the error out, and the
+  owner is emailed as well, with it (personal-project-readers.feature, PP11). Evaluation holds no
+  write on the monitor table (ARCHITECTURE.md §9).
 
   @unit
   Scenario: A monitor is paused when its error rate is exceeded
@@ -19,10 +21,17 @@ Feature: A monitor whose evaluations mostly fail pauses itself
 
   @unit
   Scenario: The organization's admins are emailed once
-    Given an enabled on-message monitor at revision R in a project whose organization has two active admins
+    Given an enabled on-message monitor at revision R in a shared project whose organization has two active admins
     When the same error rate fact is delivered twice
     Then each admin is sent one email naming the monitor, the failure rate, the most common error and a link to the monitor
     And the second delivery sends no email
+
+  @unit
+  Scenario: The email about an evaluation with a query opens a page the project has
+    Given a monitor with a query that paused itself
+    When the admins are emailed
+    Then the link opens its own page where release_online_evaluations_editor is on
+    And it opens the monitor's drawer where it is off
 
   @unit
   Scenario: A failed email leaves the monitor paused
@@ -63,6 +72,21 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And a second pause at the same revision changes nothing
 
   @integration
+  Scenario: The cause of a pause is stored beside its reason
+    Given evaluation reports the most common error with its cause
+    When the monitor pauses itself
+    Then the monitor row stores that cause
+    And enabling the monitor again clears it with the reason
+    And a report from a release that names no cause stores none
+
+  @unit
+  Scenario: The pause notice is chosen by the stored cause, not by its text
+    Given a monitor paused with the cause evaluator_free_evals_used_up
+    Then the notice says the free evals are used up, whatever the reason's text says
+    And a code error whose text mentions a free budget reads as "Paused automatically"
+    And a monitor paused before the cause was stored reads its notice from the reason's text
+
+  @integration
   Scenario: The REST API shows why a monitor paused itself
     Given a monitor that paused itself
     When the monitor is read through the REST API
@@ -80,3 +104,49 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When its results page renders
     Then it shows that the evaluation paused itself, with the reason
     And a button turns the evaluation back on
+
+  @integration
+  Scenario: The monitor list says a monitor paused because its free evals are used up
+    Given a monitor that paused itself because the organization's free Instant Evals are used up
+    When the online evaluations list renders
+    Then its row shows "Paused: free evals used up" instead of "Paused automatically"
+
+  @integration
+  Scenario: The online evaluation page offers to upgrade when the free evals are used up
+    Given a monitor that paused itself because the organization's free Instant Evals are used up
+    When its results page renders
+    Then the notice reads "Paused: your free Instant Evals budget is used up" and says why
+    And an "Upgrade plan" button opens Plan & billing, next to "Turn back on"
+
+  # A paying organization is never told to upgrade (ADR-174 decisions 12 and 19, issue 10942).
+  @unit
+  Scenario: A paying organization's pause at the Instant Evals limit never offers an upgrade
+    Given a monitor that paused itself because its paying organization reached the Instant Evals limit
+    When the online evaluations list and its results page render
+    Then the row names "Paused: Instant Evals limit reached", on its badge or on its "Paused" badge's tooltip
+    And the notice reads "Paused: your organization reached its Instant Evals limit"
+    And it says to pick another model or contact LangWatch, with no "Upgrade plan" button
+
+  @unit
+  Scenario: A pause reads the generic words while the organization's plan is unread
+    Given a monitor that paused itself with the free evals words in its reason
+    And its organization's plan is still loading, or could not be read
+    When its results page renders
+    Then the notice reads "This online evaluation paused itself", with no limit words and no "Upgrade plan" button
+    And the stored error reads "Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.", on the notice, the list and the run errors
+    And the plan is read again, so the right words follow once it answers
+
+  @unit
+  Scenario: A pause stored with the free words reads right for an organization that now pays
+    Given a monitor that paused itself before this change, with the free evals words in its reason
+    And its organization is on a paid plan
+    When the online evaluations list and its results page render
+    Then they show the paying organization's words, and the reason no longer says to upgrade
+    And its runs' stored errors on the page read the paying organization's words too
+
+  @unit
+  Scenario: A free organization's pause keeps its upgrade words
+    Given a monitor that paused itself because its free organization's free Instant Evals are used up
+    When its results page renders
+    Then the notice still reads "Paused: your free Instant Evals budget is used up"
+    And the "Upgrade plan" button still opens Plan & billing
