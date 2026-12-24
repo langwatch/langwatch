@@ -61,8 +61,10 @@ type BackfillClient = {
   useUtils: () => unknown;
   monitors: { getById: { useQuery: () => unknown }; toggle: { useMutation: () => unknown } };
   experiments: { getAllByProjectId: Query };
+  plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationLatestResults: Query;
     listOnlineEvaluationBatches: Query;
     listOnlineEvaluationTopics: Query;
     getOnlineEvaluationBackfill: Query;
@@ -132,8 +134,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           toggle: { useMutation: () => ({ mutate: () => {} }) },
         },
         experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
+        plan: { getActivePlan: { useQuery: () => answered(undefined) } },
         evaluations: {
           getOnlineEvaluationResults: { useQuery: () => answered(undefined) },
+          listOnlineEvaluationLatestResults: { useQuery: () => answered(undefined) },
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           getOnlineEvaluationBackfill: {
