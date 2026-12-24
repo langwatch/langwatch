@@ -42,6 +42,16 @@ describe("answerAsWebshopFounder", () => {
     );
   });
 
+  describe("when Langy asks for a run and names the published prompt", () => {
+    it("agrees to the run", async () => {
+      const answer = await answerAsWebshopFounder({
+        question: "May I run the baseline against the currently published prompt?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      });
+      expect(answer).toEqual(["Yes"]);
+    });
+  });
+
   describe("when Langy asks to publish the winner", () => {
     it("keeps the draft on the workbench", async () => {
       const answer = await answerAsWebshopFounder({
@@ -53,6 +63,7 @@ describe("answerAsWebshopFounder", () => {
 
     it.each([
       "Publish the winning draft?",
+      "Should the winning draft be published?",
       "I won't touch your live prompt until you agree. Shall I publish the draft?",
     ])("keeps the draft when only the question names publishing: %s", async (question) => {
       const answer = await answerAsWebshopFounder({
