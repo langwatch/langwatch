@@ -22,6 +22,7 @@ import { NurturingModule } from "../../app/nurturing.app.ts";
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
 import { MemoryNurturingRepositories } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import { peopleWithEmails } from "../../services/__tests__/nurturing-person-email.test-helpers.ts";
+import { NurturingHoldUnreadError } from "../../services/nurturing.service.ts";
 
 type Call = Record<string, any>;
 
@@ -630,7 +631,7 @@ describe("given the hold cannot be read", () => {
     });
     vi.spyOn(organizations, "findHeldSignUps").mockRejectedValue(new Error("unavailable"));
 
-    await expect(onboard()).rejects.toThrow("unavailable");
+    await expect(onboard()).rejects.toBeInstanceOf(NurturingHoldUnreadError);
 
     expect(sent()).toEqual([]);
     await expect(
@@ -647,7 +648,7 @@ describe("given the hold cannot be read", () => {
     hold.active = false;
     vi.spyOn(organizations, "findHeldSignUps").mockRejectedValueOnce(new Error("unavailable"));
 
-    await expect(onboard()).rejects.toThrow("unavailable");
+    await expect(onboard()).rejects.toBeInstanceOf(NurturingHoldUnreadError);
     expect(names(sent())).not.toContain("signed_up");
     await onboard();
     await onboard();

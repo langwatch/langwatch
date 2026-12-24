@@ -225,7 +225,7 @@ export class NurturingModule implements NurturingApi {
       ? NurturingEmailVerifiedSyncService.create({
           users: dependencies.users,
           progress: repositories.emailVerifiedSync,
-          updatePerson: async (input) => customerIo?.updatePersonOrThrow(input),
+          updatePerson: async (input) => (await customerIo?.updatePersonOrThrow(input)) === true,
           settings: config.emailVerifiedSync,
           clock: { nowMs: () => nowInstant().epochMilliseconds },
           failures: counter({

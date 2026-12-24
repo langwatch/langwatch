@@ -340,7 +340,7 @@ Feature: Nurturing sends the signals its owners record
 
   @unit
   Scenario: A new account nobody holds is identified at once
-    Given no hold is recorded: the screening is late, off, or failed
+    Given no hold is recorded for the account: screening has not run yet, is switched off, or ended in its own error
     When the account is created
     Then the person is identified to Customer.io
 
@@ -356,8 +356,14 @@ Feature: Nurturing sends the signals its owners record
     Given whether a person is held cannot be read
     When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a once-only send, a coding-agent send, a milestone or a self-hosted report
     Then nothing is sent to Customer.io for that call, and it is not retried
-    And one error is logged naming the call, with no email, name or user id
+    And one error is logged naming the call, the person's id, the organization's id when known and the error's class, with no email, name, trait value or error message
     And the delivery does not fail because of it
+
+  @unit
+  Scenario: A one-time send dropped on a failed hold read is sent by a later fact
+    Given whether a person is held cannot be read as a once-only or coding-agent send goes out
+    When a later fact of the same kind is delivered once the read works
+    Then the send is made, since the dropped one was not recorded as sent
 
   @unit
   Scenario: A failed hold read in a shared sweep skips only that person or organization
@@ -365,8 +371,21 @@ Feature: Nurturing sends the signals its owners record
     And whether one of them is held cannot be read
     When the sweep runs
     Then nothing is sent for that one, and the other is still sent
-    And the sweep completes: a failed hold read never stops or fails it
+    And the email verified sync completes, counting that person as skipped
+    And the trace window sweep then fails, so it retries
     And a call Customer.io refuses still fails the trace window sweep, so it retries
+
+  @unit
+  Scenario: A failed hold read while mirroring usage onto members fails the sync
+    Given whether a member is held cannot be read
+    When an organization's usage is mirrored onto its members
+    Then the sync fails, so its job retries
+
+  @unit
+  Scenario: A failed hold read before trace_active_day fails the sync
+    Given whether a member is held cannot be read
+    When a usage sync reaches the organization's trace_active_day events
+    Then none is sent or claimed, and the sync fails so its job retries
 
   @unit
   Scenario: An accepted held sign-up is identified with how long it waited

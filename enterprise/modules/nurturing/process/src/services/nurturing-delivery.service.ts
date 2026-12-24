@@ -70,7 +70,7 @@ import { NurturingOwnCodingDeliveryService } from "./nurturing-own-coding-delive
 import { NurturingPlanSyncService } from "./nurturing-plan-sync.service.ts";
 import { NurturingPostHogDeliveryService } from "./nurturing-posthog-delivery.service.ts";
 import type { NurturingSignupAcceptedService } from "./nurturing-signup-accepted.service.ts";
-import type { NurturingService } from "./nurturing.service.ts";
+import { NurturingHoldUnreadError, type NurturingService } from "./nurturing.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
 
@@ -268,13 +268,13 @@ export class NurturingDeliveryService {
     // A held member is skipped: the Accept reads uses_coding_agent from the coding milestones.
     const open = await this.deps.customerIo.openUserIds({
       userIds: [...members],
-      path: "track uses_coding_agent",
+      path: "identify uses_coding_agent",
     });
     for (const userId of open) {
       const claimKey = `nurturing:uses_coding_agent:${userId}`;
       if (!(await this.deps.claims.claim(claimKey, DELIVERED_WINDOW_SECONDS))) continue;
       // Sent at once, so a later member's claim failing never strands one already claimed.
-      this.sendCustomerIoCalls(fireUsesCodingAgent({ userId }));
+      this.sendOnce({ calls: fireUsesCodingAgent({ userId }), claimKey });
     }
   }
 
@@ -334,7 +334,10 @@ export class NurturingDeliveryService {
     if (!debounce) return false;
     const userId = debounce.onceForUserId;
     const path = `once-only ${signal.kind}`;
-    if (userId && (await this.deps.customerIo?.isHeld({ userId, path }))) return true;
+    const organizationId = "organizationId" in signal ? signal.organizationId : undefined;
+    if (userId && (await this.deps.customerIo?.isHeld({ userId, organizationId, path }))) {
+      return true;
+    }
     return !(await this.deps.claims.claim(debounce.claimKey, debounce.seconds));
   }
 
@@ -343,10 +346,26 @@ export class NurturingDeliveryService {
     this.parts.customerIoSender?.send(calls);
   }
 
+  /** A one-time send dropped by an unread hold gives its claim back, so a later fact sends it. */
+  private sendOnce({ calls, claimKey }: { calls: CioBatchCall[]; claimKey: string }): void {
+    void this.deps.customerIo
+      ?.batchOrThrow(calls)
+      .catch(async (error: unknown) => {
+        if (!(error instanceof NurturingHoldUnreadError)) return reportFailure(error);
+        await NurturingClaimReleaseService.create(this.deps.claims).releasedAll([claimKey]);
+      })
+      .catch(reportFailure);
+  }
+
   private async toCustomerIo(signal: NurturingSignal, deliveredClaim: string): Promise<void> {
     if (!this.deps.customerIo) return;
     const route = customerIoRouteOf(signal);
-    if (route.kind === "direct") return this.sendCustomerIoCalls(route.calls);
+    if (route.kind === "direct") {
+      const debounce = pickCustomerIoDebounce(signal);
+      return debounce?.onceForUserId
+        ? this.sendOnce({ calls: route.calls, claimKey: debounce.claimKey })
+        : this.sendCustomerIoCalls(route.calls);
+    }
     // Each call is claimed on its own; a refused one fails the delivery, so its job retries.
     if (isClaimedSignal(signal)) {
       return this.parts.claimedCalls?.deliver({ signal, deliveredClaim });
@@ -457,7 +476,7 @@ export class NurturingDeliveryService {
   private async sendSignupUnlessHeld(signal: NurturingSignalOf<"signed_up">): Promise<void> {
     const customerIo = this.deps.customerIo;
     if (!customerIo) return;
-    if (await customerIo.isHeldOrThrow(signal)) {
+    if (await customerIo.isHeldOrThrow({ ...signal, path: signal.kind })) {
       return NurturingHeldBackService.create(this.deps.claims).mark({ ...signal });
     }
     // The email has one home: read fresh from the user module at send time, never stored.

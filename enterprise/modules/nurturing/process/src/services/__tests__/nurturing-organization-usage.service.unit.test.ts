@@ -158,7 +158,7 @@ async function serviceOver({
 function holdUnreadFor(userId: string) {
   return async (calls: CioBatchCall[]) => {
     if (!calls.some((call) => call.userId === userId)) return;
-    throw new NurturingHoldUnreadError({ path: "group", cause: new Error("database unavailable") });
+    throw new NurturingHoldUnreadError({ path: "group" });
   };
 }
 
@@ -861,6 +861,23 @@ describe("NurturingOrganizationUsageService", () => {
     });
   });
 
+  describe("when a member's hold cannot be read while mirroring", () => {
+    /** @scenario "A failed hold read while mirroring usage onto members fails the sync" */
+    it("fails the sync, so its job retries", async () => {
+      const { service, sent } = await serviceOver({
+        placed: new Map([["project-1", "org-1"]]),
+        members: await membersOver(new Map([["member-2", ["org-1"]]])),
+        send: holdUnreadFor("member-2"),
+      });
+
+      await expect(service.usageChanged({ projectId: "project-1" })).rejects.toBeInstanceOf(
+        NurturingHoldUnreadError,
+      );
+
+      expect(sent.flat().map(({ type }) => type)).toEqual(["group"]);
+    });
+  });
+
   describe("when an organization's trace window ends", () => {
     const ended = NOW - TRACE_COUNTING_WINDOW_MS;
 
@@ -899,7 +916,7 @@ describe("NurturingOrganizationUsageService", () => {
     });
 
     /** @scenario "A failed hold read in a shared sweep skips only that person or organization" */
-    it("skips an organization whose admin's hold cannot be read and ends the next", async () => {
+    it("ends the next organization, then fails the sweep so it retries", async () => {
       const observed = runObserved();
       const { service, sent } = await serviceOver({
         placed: new Map(),
@@ -917,7 +934,7 @@ describe("NurturingOrganizationUsageService", () => {
 
       await expect(
         service.traceWindowsEnded({ after: NOW - 60 * 60 * 1000, upTo: NOW }),
-      ).resolves.toBeUndefined();
+      ).rejects.toBeInstanceOf(NurturingHoldUnreadError);
 
       expect(sent.flat().map(({ userId }) => userId)).toEqual(["admin-2"]);
       expect(observed.at(INFO)).toEqual([

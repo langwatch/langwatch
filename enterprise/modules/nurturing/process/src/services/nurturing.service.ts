@@ -9,37 +9,54 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
+import { pathOf } from "../rules/nurturing-call-path.rules.ts";
 import { personUserIdsOf, withPersonEmails } from "../rules/nurturing-person-email.rules.ts";
 import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
 import type { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
-/** Exported so tests can watch it; one instance even when the test runner shares modules. */
-export const nurturingHoldLogger = createLogger("langwatch:nurturing:hold");
-const logger = nurturingHoldLogger;
+/** Ids, the send's shape and an error class only: a database error can print its query. */
+type HoldLogger = Readonly<{
+  error(payload: Readonly<Record<string, unknown>>, message: string): void;
+}>;
+
+/** A person a send is about, with their organization where the send names one. */
+type Recipient = Readonly<{ userId: string; organizationId?: string; groupId?: string }>;
 
 /** The sign-up hold could not be read, so the call it gates was not sent. */
 export class NurturingHoldUnreadError extends Error {
   /** The call's shape (type, event, trait keys): never a person's id or value. */
   readonly path: string;
 
-  constructor({ path, cause }: { path: string; cause: unknown }) {
-    super(`the sign-up hold could not be read for ${path}`, { cause });
+  /** No cause is kept: log serialisers print it, and a database error can carry its query. */
+  constructor({ path }: { path: string }) {
+    super(`the sign-up hold could not be read for ${path}`);
     this.name = "NurturingHoldUnreadError";
     this.path = path;
   }
 }
 
-/** Names a set of calls by shape only, so a log line carries no personal data. */
-function pathOf(calls: readonly CioBatchCall[]): string {
-  const names = calls.map((call) =>
-    call.type === "track"
-      ? `track ${call.event}`
-      : `${call.type} ${Object.keys(call.traits ?? {})
-          .toSorted()
-          .join(",")}`.trim(),
-  );
-  return [...new Set(names)].join("; ");
+/** The ids a log line names: one as itself, several as a list, an unknown one left out. */
+function idsOf(recipients: readonly Recipient[]): Record<string, string | string[]> {
+  const listed = (name: string, ids: readonly (string | undefined)[]) => {
+    const [first, ...rest] = [...new Set(ids.filter((id) => id !== undefined))];
+    if (first === undefined) return {};
+    return rest.length === 0 ? { [name]: first } : { [`${name}s`]: [first, ...rest] };
+  };
+  return {
+    ...listed(
+      "userId",
+      recipients.map(({ userId }) => userId),
+    ),
+    ...listed(
+      "organizationId",
+      recipients.map(({ organizationId, groupId }) => organizationId ?? groupId),
+    ),
+  };
+}
+
+function errorNameOf(error: unknown): string {
+  return error instanceof Error ? error.constructor.name : typeof error;
 }
 
 type TrackInput = Readonly<{
@@ -61,12 +78,16 @@ export class NurturingService {
   private readonly holds: Pick<OrganizationApi, "findHeldSignUps"> | undefined;
   private readonly heldMarks: Pick<NurturingHeldBackService, "markPerson"> | undefined;
 
+  private readonly logger: HoldLogger;
+
   private constructor({
     channel,
     users,
     holds,
     heldMarks,
+    logger = createLogger("langwatch:nurturing:hold"),
   }: Parameters<typeof NurturingService.create>[0]) {
+    this.logger = logger;
     this.channel = channel;
     this.users = users;
     this.holds = holds;
@@ -78,6 +99,7 @@ export class NurturingService {
     users,
     holds,
     heldMarks,
+    logger,
   }: {
     channel: CustomerIoChannel;
     users: Pick<UserApi, "getProfiles">;
@@ -85,8 +107,9 @@ export class NurturingService {
     holds?: Pick<OrganizationApi, "findHeldSignUps">;
     /** Remembers who was held, for the Accept that follows. */
     heldMarks?: Pick<NurturingHeldBackService, "markPerson">;
+    logger?: HoldLogger;
   }): NurturingService {
-    return new NurturingService({ channel, users, holds, heldMarks });
+    return new NurturingService({ channel, users, holds, heldMarks, logger });
   }
 
   /** The gate as it stands once `userId` is accepted: everyone else stays held. */
@@ -112,24 +135,21 @@ export class NurturingService {
    * Asked before a one-off send takes its claim, so a held one is not recorded as sent. A failed
    * hold read answers held: nothing is sent or claimed. `path` names the send in that log line.
    */
-  async isHeld({ userId, path }: { userId: string; path: string }): Promise<boolean> {
-    return (await this.openUserIds({ userIds: [userId], path })).length === 0;
+  async isHeld({ userId, organizationId, path }: Recipient & { path: string }): Promise<boolean> {
+    const calls = [{ userId, organizationId }];
+    return (await this.withoutHeldOrNone({ calls, path })).length === 0;
   }
 
   /**
    * As isHeld, but a failed hold read rejects and marks nothing, so the delivery retries. Only for
    * a job that gives its claim back on a throw: signed_up, joins and claimed calls.
    */
-  async isHeldOrThrow({ userId }: { userId: string }): Promise<boolean> {
-    try {
-      return (await this.heldAmong([userId])).has(userId);
-    } catch (error) {
-      logger.error(
-        { error },
-        "the sign-up hold could not be read: nothing is sent for this person and the delivery is retried",
-      );
-      throw error;
-    }
+  async isHeldOrThrow({
+    userId,
+    organizationId,
+    path,
+  }: Recipient & { path: string }): Promise<boolean> {
+    return (await this.withoutHeld({ calls: [{ userId, organizationId }], path })).length === 0;
   }
 
   /** Which of these people are not held; nobody when the hold cannot be read. */
@@ -193,20 +213,22 @@ export class NurturingService {
     traits?: Partial<CioOrgTraits>;
   }): Promise<void> {
     const path = pathOf([{ type: "group", userId, groupId, traits }]);
-    const open = await this.withoutHeldOrNone({ calls: [{ userId }], path });
+    const open = await this.withoutHeldOrNone({ calls: [{ userId, groupId }], path });
     if (open.length > 0) await this.channel.groupUser({ userId, groupId, traits });
   }
 
   /**
-   * The channel's trait update, for a person who is not held. Rejects when Customer.io refuses it;
-   * a failed hold read only skips the person, as the shared sweep calling it must carry on.
+   * The channel's trait update, for a person who is not held: true when it was sent. Rejects when
+   * Customer.io refuses it; a failed hold read only skips, as the shared sweep must carry on.
    */
   async updatePersonOrThrow(
     input: Parameters<CustomerIoChannel["updatePersonOrThrow"]>[0],
-  ): Promise<void> {
-    const path = `update ${Object.keys(input.traits).toSorted().join(",")}`;
+  ): Promise<boolean> {
+    const path = pathOf([{ type: "identify", ...input }]);
     const open = await this.withoutHeldOrNone({ calls: [input], path });
-    if (open.length > 0) await this.channel.updatePersonOrThrow(input);
+    if (open.length === 0) return false;
+    await this.channel.updatePersonOrThrow(input);
+    return true;
   }
 
   async batch(calls: CioBatchCall[]): Promise<void> {
@@ -267,7 +289,7 @@ export class NurturingService {
   }
 
   /** As withoutHeld, but a failed hold read sends nothing and does not reject. */
-  private withoutHeldOrNone<Call extends Readonly<{ userId: string }>>(
+  private withoutHeldOrNone<Call extends Recipient>(
     input: Readonly<{ calls: readonly Call[]; path: string }>,
   ): Promise<Call[]> {
     return this.withoutHeld(input).catch((error: unknown) => {
@@ -280,7 +302,7 @@ export class NurturingService {
    * Fails closed: a lost call beats a held person being emailed. A failed hold read is logged
    * once, by `path`, and rejects with NurturingHoldUnreadError; the caller drops or retries.
    */
-  private async withoutHeld<Call extends Readonly<{ userId: string }>>({
+  private async withoutHeld<Call extends Recipient>({
     calls,
     path,
   }: Readonly<{ calls: readonly Call[]; path: string }>): Promise<Call[]> {
@@ -288,12 +310,12 @@ export class NurturingService {
     let held: Set<string>;
     try {
       held = await this.heldAmong([...new Set(calls.map((call) => call.userId))]);
-    } catch (cause) {
-      logger.error(
-        { path, error: cause },
+    } catch (error) {
+      this.logger.error(
+        { path, ...idsOf(calls), errorName: errorNameOf(error) },
         "the sign-up hold could not be read: nothing is sent for this call",
       );
-      throw new NurturingHoldUnreadError({ path, cause });
+      throw new NurturingHoldUnreadError({ path });
     }
     return calls.filter((call) => !held.has(call.userId));
   }

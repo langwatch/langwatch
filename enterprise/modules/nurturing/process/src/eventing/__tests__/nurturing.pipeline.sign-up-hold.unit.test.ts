@@ -12,18 +12,19 @@ import {
 } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { USER_CREATED_EVENT_TYPE, type UserApi } from "@langwatch/user-contract";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
 import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/memory.nurturing-erased-user.repository.ts";
 import { MemoryNurturingOrganizationMemberRepository } from "../../repositories/memory/memory.nurturing-organization-member.repository.ts";
+import { resetCache } from "../../rules/nurturing-activity-tracking-service.rules.ts";
 import { unplacedMemberFacts } from "../../services/__tests__/nurturing-member-facts.test-helpers.ts";
 import { peopleWithEmails } from "../../services/__tests__/nurturing-person-email.test-helpers.ts";
 import { NurturingClaimedCallsDeliveryService } from "../../services/nurturing-claimed-calls-delivery.service.ts";
 import { NurturingDeliveryService } from "../../services/nurturing-delivery.service.ts";
 import { NurturingHeldBackService } from "../../services/nurturing-held-back.service.ts";
 import { NurturingSignupAcceptedService } from "../../services/nurturing-signup-accepted.service.ts";
-import { NurturingService, nurturingHoldLogger } from "../../services/nurturing.service.ts";
+import { NurturingHoldUnreadError, NurturingService } from "../../services/nurturing.service.ts";
 import { buildNurturingPipeline } from "../nurturing.pipeline.ts";
 
 const holdLog = { errors: [] as { payload: unknown; message: string }[] };
@@ -52,16 +53,18 @@ function nurturing({
   users = jane(),
   findHeldSignUps = async () => [],
   status = () => 200,
+  claimed = new Set<string>(),
 }: {
   users?: UserApi;
-  findHeldSignUps?: () => Promise<string[]>;
+  findHeldSignUps?: (input: { userIds: string[] }) => Promise<string[]>;
   status?: () => number;
+  claimed?: Set<string>;
 } = {}) {
   const fetchFn = vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) =>
       new Response(null, { status: status() }),
   );
-  const seen = new Set<string>();
+  const seen = claimed;
   const claims = {
     claim: async (key: string) => !seen.has(key) && Boolean(seen.add(key)),
     exists: async (key: string) => seen.has(key),
@@ -76,6 +79,7 @@ function nurturing({
     channel,
     holds: { findHeldSignUps },
     heldMarks: NurturingHeldBackService.create(claims),
+    logger: { error: (payload, message) => void holdLog.errors.push({ payload, message }) },
   });
   const delivery = NurturingDeliveryService.create({
     claims,
@@ -222,27 +226,21 @@ async function settle(): Promise<void> {
 describe("given whether a person is held cannot be read", () => {
   beforeEach(() => {
     holdLog.errors.length = 0;
-    vi.spyOn(nurturingHoldLogger, "error").mockImplementation(
-      ((payload: unknown, message: string) =>
-        void holdLog.errors.push({ payload, message })) as typeof nurturingHoldLogger.error,
-    );
+    // app_active is debounced per person across the whole run.
+    resetCache();
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  /** The logged lines name the path and carry no email, name or user id. */
-  async function expectLoggedWithoutPerson(path: string): Promise<void> {
+  /** The line names the path, the person and the error's class: never their email, name or cause. */
+  async function expectLoggedByIdOnly(path: string): Promise<void> {
     await vi.waitFor(() =>
-      expect(holdLog.errors).toEqual(
+      expect(holdLog.errors.map(({ payload }) => payload)).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ payload: expect.objectContaining({ path }) }),
+          expect.objectContaining({ path, userId: "user-1", errorName: "Error" }),
         ]),
       ),
     );
     const logged = JSON.stringify(holdLog.errors);
-    for (const personal of ["user-1", "jane@example.com", "Jane"]) {
+    for (const personal of ["jane@example.com", "Jane", "database unavailable"]) {
       expect(logged).not.toContain(personal);
     }
   }
@@ -254,7 +252,7 @@ describe("given whether a person is held cannot be read", () => {
     await deliverFact(created);
 
     expect(fetchFn).not.toHaveBeenCalled();
-    await expectLoggedWithoutPerson("identify createdAt,email,first_name,name");
+    await expectLoggedByIdOnly("identify createdAt,email,first_name,name");
   });
 
   /** @scenario A failed hold read on a direct send sends nothing and is logged */
@@ -284,7 +282,7 @@ describe("given whether a person is held cannot be read", () => {
 
     expect(fetchFn).not.toHaveBeenCalled();
     expect(holdLog.errors[0]?.message).toContain("the sign-up hold could not be read");
-    expect(JSON.stringify(holdLog.errors)).not.toContain("user-1");
+    await expectLoggedByIdOnly("track app_active");
   });
 
   /** @scenario A failed hold read on a direct send sends nothing and is logged */
@@ -309,6 +307,7 @@ describe("given whether a person is held cannot be read", () => {
         expect.arrayContaining([expect.objectContaining({ path: "identify seat" })]),
       ),
     );
+    await expectLoggedByIdOnly("identify seat");
 
     expect(fetchFn).not.toHaveBeenCalled();
   });
@@ -322,9 +321,12 @@ describe("given whether a person is held cannot be read", () => {
     await customerIo.trackEvent({ userId, event: "app_active" });
     await customerIo.groupUser({ userId, groupId: "org-1" });
     await customerIo.batch([{ type: "group", userId, groupId: "org-1" }]);
-    await customerIo.updatePersonOrThrow({ userId, traits: { email_verified: true } });
+    await expect(
+      customerIo.updatePersonOrThrow({ userId, traits: { email_verified: true } }),
+    ).resolves.toBe(false);
 
     expect(fetchFn).not.toHaveBeenCalled();
+    await expectLoggedByIdOnly("identify email_verified");
     expect(await customerIo.isHeld({ userId, path: "langy_first_message_seen" })).toBe(true);
     expect(await customerIo.openUserIds({ userIds: [userId], path: "uses_coding_agent" })).toEqual(
       [],
@@ -337,9 +339,113 @@ describe("given whether a person is held cannot be read", () => {
 
     await expect(
       customerIo.batchOrThrow([{ type: "identify", userId: "user-1", traits: {} }]),
-    ).rejects.toThrow("the sign-up hold could not be read");
+    ).rejects.toBeInstanceOf(NurturingHoldUnreadError);
 
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario A failed hold read sends nothing and the delivery is retried */
+  it("rejects the retrying hold check with the same error, logged once", async () => {
+    const { customerIo } = nurturing({ findHeldSignUps: unreadable });
+
+    await expect(
+      customerIo.isHeldOrThrow({ userId: "user-1", organizationId: "org-1", path: "signed_up" }),
+    ).rejects.toBeInstanceOf(NurturingHoldUnreadError);
+
+    expect(holdLog.errors.map(({ payload }) => payload)).toEqual([
+      { path: "signed_up", userId: "user-1", organizationId: "org-1", errorName: "Error" },
+    ]);
+  });
+
+  const langySeen = (sourceEventId: string) => ({
+    key: `langy_first_message_seen:${sourceEventId}`,
+    signal: {
+      kind: "langy_first_message_seen" as const,
+      sourceEventId,
+      tenantId: "project-1",
+      occurredAt: 1_000,
+      userId: "user-1",
+      projectId: "project-1",
+    },
+  });
+
+  const codingSession = (sourceEventId: string) => ({
+    key: `coding_agent_first_session:${sourceEventId}`,
+    signal: {
+      kind: "coding_agent_first_session" as const,
+      sourceEventId,
+      tenantId: "project-1",
+      occurredAt: 1_000,
+      userId: "user-2",
+      projectId: "project-1",
+      agentType: "claude_code",
+      agentTypes: ["claude_code"],
+      memberUserIds: ["user-1"],
+    },
+  });
+
+  /** @scenario A failed hold read on a direct send sends nothing and is logged */
+  it("drops a once-only send without claiming it or failing the delivery", async () => {
+    const claimed = new Set<string>();
+    const { delivery, fetchFn } = nurturing({ findHeldSignUps: unreadable, claimed });
+
+    await expect(delivery.deliver(langySeen("e_1"))).resolves.toBeUndefined();
+    await settle();
+
+    expect(fetchFn).not.toHaveBeenCalled();
+    await expectLoggedByIdOnly("once-only langy_first_message_seen");
+    expect([...claimed].filter((key) => key.startsWith("nurturing:once:"))).toEqual([]);
+  });
+
+  /** @scenario A failed hold read on a direct send sends nothing and is logged */
+  it("drops the coding-agent send without claiming it or failing the delivery", async () => {
+    const claimed = new Set<string>();
+    const { delivery, sent } = nurturing({ findHeldSignUps: unreadable, claimed });
+
+    await expect(delivery.deliver(codingSession("e_1"))).resolves.toBeUndefined();
+    await settle();
+
+    expect(sent()).toEqual([]);
+    await expectLoggedByIdOnly("identify uses_coding_agent");
+    expect([...claimed].filter((key) => key.includes("uses_coding_agent"))).toEqual([]);
+  });
+
+  /** A hold read that fails once, on the given read of `userId`. */
+  const failingOnRead = (nth: number, userId: string) => {
+    let reads = 0;
+    return async (input?: { userIds: string[] }): Promise<string[]> => {
+      if (input?.userIds.includes(userId) && ++reads === nth)
+        throw new Error("database unavailable");
+      return [];
+    };
+  };
+
+  /** @scenario A one-time send dropped on a failed hold read is sent by a later fact */
+  it("gives back a once-only claim when the send's own hold read fails", async () => {
+    // The first read is asked before the claim, the second by the send itself.
+    const { delivery, sent } = nurturing({ findHeldSignUps: failingOnRead(2, "user-1") });
+
+    await delivery.deliver(langySeen("e_1"));
+    await settle();
+    expect(sent()).toEqual([]);
+
+    await delivery.deliver(langySeen("e_2"));
+    await settle();
+    expect(JSON.stringify(sent())).toContain("saw_langy_first_message");
+  });
+
+  /** @scenario A one-time send dropped on a failed hold read is sent by a later fact */
+  it("gives back the coding-agent claim when the send's own hold read fails", async () => {
+    // Reads of the member: their first-session traits, the claim's gate, then the send itself.
+    const { delivery, sent } = nurturing({ findHeldSignUps: failingOnRead(3, "user-1") });
+
+    await delivery.deliver(codingSession("e_1"));
+    await settle();
+    expect(JSON.stringify(sent())).not.toContain("uses_coding_agent");
+
+    await delivery.deliver(codingSession("e_2"));
+    await settle();
+    expect(JSON.stringify(sent())).toContain("uses_coding_agent");
   });
 });
 

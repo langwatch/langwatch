@@ -257,7 +257,8 @@ export class NurturingOrganizationUsageService {
    * traits go once as null, on the organization and its members, so a rolling trait cannot say
    * "active" for ever. Later syncs leave them out, and its trace and evaluation rows are dropped.
    * A refused call, an identify's too, throws, so the sweep retries; a retry sends the same nulls
-   * again. An organization whose hold cannot be read is skipped: the sweep goes on.
+   * again. An organization whose hold cannot be read is skipped, the rest are still sent, and the
+   * sweep then throws, so it is retried.
    */
   async traceWindowsEnded({
     after,
@@ -272,6 +273,7 @@ export class NurturingOrganizationUsageService {
     let synced = 0;
     let skippedNoAdmin = 0;
     let skippedHoldUnread = 0;
+    let holdUnread: NurturingHoldUnreadError | undefined;
     // Shared across organizations, so identifyCalls totals the sweep even if it fails midway.
     const mirrored: MirroredCounts = { identifyCalls: 0 };
     try {
@@ -297,6 +299,7 @@ export class NurturingOrganizationUsageService {
           // The gate logged the failed read; one organization's blip must not stop the shared lane.
           if (!(error instanceof NurturingHoldUnreadError)) throw error;
           skippedHoldUnread += 1;
+          holdUnread = error;
           continue;
         }
         synced += 1;
@@ -314,6 +317,7 @@ export class NurturingOrganizationUsageService {
         "nurturing trace windows ended",
       );
     }
+    if (holdUnread) throw holdUnread;
   }
 
   /**
@@ -374,8 +378,8 @@ export class NurturingOrganizationUsageService {
   }
 
   /**
-   * Mirrors the traits onto the members, swallowing a failure: the group call stands, and the next
-   * sync mirrors again, as the other sinks' failures. `counts` is an out-parameter, so a batch that
+   * Mirrors the traits onto the members, swallowing a refusal: the group call stands, and the next
+   * sync mirrors again. An unread hold rejects, so the job retries. `counts` is an out-parameter, so a batch that
    * fails midway still reports the identifies already sent. Answers whether the mirror failed.
    */
   private async tryMirrorOntoMembers({
@@ -393,6 +397,7 @@ export class NurturingOrganizationUsageService {
       await this.mirrorOntoMembers({ userIds, traits, counts });
       return false;
     } catch (error) {
+      if (error instanceof NurturingHoldUnreadError) throw error;
       this.dependencies.logger.warn(
         { error, organizationId },
         "an organization's usage could not be mirrored onto its members",

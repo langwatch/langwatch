@@ -39,7 +39,7 @@ export class NurturingJoinedOrganizationService {
   async deliver(signal: NurturingSignal): Promise<boolean> {
     if (signal.kind !== "invite_accepted" && signal.kind !== "sso_auto_added") return true;
     const { claims, customerIo } = this.dependencies;
-    if (await customerIo.isHeldOrThrow(signal)) {
+    if (await customerIo.isHeldOrThrow({ ...signal, path: "joined_organization" })) {
       await NurturingHeldBackService.create(claims).mark(signal);
       return true;
     }
