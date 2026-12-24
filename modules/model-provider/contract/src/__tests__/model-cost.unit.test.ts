@@ -811,12 +811,16 @@ describe("matchModelCostWithFallbacks", () => {
     });
 
     /** @scenario A project's own cost rule on the last part of an ARN still matches */
-    it("walks a span's model name with thousands of slashes without overflowing the stack", () => {
-      const rule: ModelCostRate = { model: "ACME", regex: "^a1b2$", inputCostPerToken: 0.000001 };
-      const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/";
-      const deep = `${arn}${"x/".repeat(20_000)}a1b2`;
-      expect(findMatchingOwnCostRule(deep, [rule])[0]?.model).toBe("ACME");
-      expect(findMatchingModelCost(`${"x/".repeat(20_000)}a1b2`, [rule])[0]?.model).toBe("ACME");
+    it("walks at most eight parts of a span's model name, however many slashes it holds", () => {
+      const rule: ModelCostRate = { model: "ACME", regex: "^target$", inputCostPerToken: 0.000001 };
+      const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile";
+      expect(findMatchingOwnCostRule(`${arn}/${"x/".repeat(6)}target`, [rule])[0]?.model).toBe(
+        "ACME",
+      );
+      expect(findMatchingOwnCostRule(`${arn}/${"x/".repeat(7)}target`, [rule])).toEqual([]);
+      expect(findMatchingModelCost(`${"x/".repeat(8)}target`, [rule])).toEqual([]);
+      const huge = `${arn}/${"x/".repeat(100_000)}target`;
+      expect(findMatchingOwnCostRule(huge, [...realCosts, rule])).toEqual([]);
     });
 
     /** @scenario A Bedrock ARN that names a model reads that model's catalogue entry */

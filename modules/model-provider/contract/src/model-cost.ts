@@ -231,12 +231,19 @@ const findModelCost = (
   model: string,
   costs: readonly ModelCostRate[],
 ): ModelCostRate | undefined => {
-  // A loop, not a recursion: the name comes from a span, and may hold thousands of slashes.
-  for (let part = model; ; part = part.slice(part.indexOf("/") + 1)) {
-    const matched = costs.find((cost) => buildSafeRegex(cost.regex)?.test(part));
+  // The name comes from a span: a loop with a cap, so thousands of slashes cost no more than eight.
+  let part = model;
+  for (let walked = 1; walked <= MODEL_NAME_PARTS_WALKED; walked++) {
+    const candidate = part;
+    const matched = costs.find((cost) => buildSafeRegex(cost.regex)?.test(candidate));
     if (matched || !part.includes("/")) return matched;
+    part = part.slice(part.indexOf("/") + 1);
   }
+  return undefined;
 };
+
+/** Real model names hold at most four slashes (`bedrock/arn:…:inference-profile/<id>` has two). */
+const MODEL_NAME_PARTS_WALKED = 8;
 
 /** `[bedrock/]arn:<partition>:bedrock:<region>:<account>:<resource type>/<resource id>`. */
 const BEDROCK_ARN = /^(?:bedrock\/)?arn:aws[\w-]*:bedrock:[^:/]*:[^:/]*:([\w-]+)\/(.+)$/i;
