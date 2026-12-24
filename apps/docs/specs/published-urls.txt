@@ -447,6 +447,7 @@
 /api-reference/members/remove-member
 /api-reference/members/update-member
 /api-reference/model-providers
+/api-reference/model-providers/create-organization
 /api-reference/model-providers/list-model-providers
 /api-reference/model-providers/list-organization
 /api-reference/model-providers/overview

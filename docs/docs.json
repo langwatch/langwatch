@@ -1661,7 +1661,8 @@
               "api-reference/model-providers/list-model-providers",
               "api-reference/model-providers/list-organization",
               "api-reference/model-providers/update-model-providers",
-              "api-reference/model-providers/update-organization"
+              "api-reference/model-providers/update-organization",
+              "api-reference/model-providers/create-organization"
             ]
           },
           {

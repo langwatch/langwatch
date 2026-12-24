@@ -7,6 +7,7 @@ import {
   ModelProviderScopeForbiddenError,
   type ModelDefaultApiKeyPrincipal,
   type ModelDefaultScope,
+  type ModelProviderRequester,
 } from "@langwatch/model-provider-contract";
 
 import { ModelProviderAuthorizationService } from "./model-provider-authorization.service.ts";
@@ -28,6 +29,24 @@ export class ModelProviderWriteAuthorizationService {
       this.authorization.canWrite(actorId, scope),
     );
     await this.assertPassesOwnerOnlyRule({ type: "user", id: actorId }, scopes);
+  }
+
+  /** Asks the requesting key at every scope a create names, or its person when there is no key. */
+  async assertRequesterCanWrite({
+    requestedBy: { apiKeyId, userId },
+    organizationId,
+    scopes,
+  }: {
+    requestedBy: ModelProviderRequester;
+    organizationId: string;
+    scopes: ModelDefaultScope[];
+  }): Promise<void> {
+    await this.assertScopes(scopes, "provider", async (scope) => {
+      if (apiKeyId) {
+        return this.authorization.apiKeyCanWrite({ apiKeyId, userId, organizationId }, scope);
+      }
+      return userId ? this.authorization.canWrite(userId, scope) : false;
+    });
   }
 
   async assertCanWriteDefault(actorId: string, scopes: ModelDefaultScope[]): Promise<void> {

@@ -16,6 +16,7 @@ import {
   apiResponseModelProvidersSchema,
   apiResponseOrganizationModelProviderSchema,
   apiResponseOrganizationModelProvidersSchema,
+  createOrganizationModelProviderInputSchema,
   type CustomModelEntry,
   customModelEntrySchema,
   type Model,
@@ -152,6 +153,47 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
       ...(id ? { id } : {}),
       organizationId,
       provider,
+      enabled: data.enabled,
+      customKeys: data.customKeys,
+      customModels: toCanonicalCustomModelList(data.customModels, "chat"),
+      customEmbeddingsModels: toCanonicalCustomModelList(data.customEmbeddingsModels, "embedding"),
+      clearedSecrets: data.clearedSecrets,
+      extraHeaders: data.extraHeaders,
+      defaultModel: deriveQualifiedDefaultModel({ provider, model: data.defaultModel }),
+      requestedBy: caller,
+    });
+
+    return publishedOrganizationProvider({ ...saved, isSystem: false });
+  })
+
+  .post("/organization/:provider", "postApiModelProvidersOrganizationByProvider")
+  .keepsRecords()
+  .sendsToUrl({ when: () => true })
+  .withCredential("api_key")
+  .withParams(modelProviderRestParamsSchema)
+  .withInput(createOrganizationModelProviderInputSchema)
+  .withPermission("organization:manage", { at: "organization" })
+  .withStatus(201)
+  .withOutput(apiResponseOrganizationModelProviderSchema)
+  .withDocs({
+    tags: ["Model Providers"],
+    description:
+      "Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. Applies to the whole organization unless `scopes` names teams or projects in it. Requires organization:manage at the organization, and write access at every scope named.",
+    responses: baseResponses,
+  })
+  .withAudit("management.model-provider.create")
+  .withMiddlewareContext(modelProviderKeyCaller)
+  .handle(async ({ app, input, scope }, caller) => {
+    const { provider, name, scopes, ...data } = input;
+    const organizationId = scope.id;
+
+    logger.info({ organizationId, provider }, "Creating organization model provider");
+
+    const saved = await app.createUnattributed({
+      organizationId,
+      provider,
+      name,
+      scopes,
       enabled: data.enabled,
       customKeys: data.customKeys,
       customModels: toCanonicalCustomModelList(data.customModels, "chat"),
