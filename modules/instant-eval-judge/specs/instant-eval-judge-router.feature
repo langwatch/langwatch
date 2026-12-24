@@ -458,7 +458,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a search slot whose only LLM is disabled, or one that reaches an LLM only as the hosted classifier's fallback
     When a call of yes or no questions asks whether it routes
     Then a disabled LLM never makes it route, and an enabled fallback LLM does
-    And only the call's own bucket counts: a bucket whose selected entry is switched off is unrouted
+    And only the call's own bucket counts: a bucket with no enabled backend, fallback or escalation is unrouted
+    And a switched-off primary still routes to its enabled fallback or escalation, as the router asks them
 
   @unit
   Scenario: Score, category and mixed calls send no route

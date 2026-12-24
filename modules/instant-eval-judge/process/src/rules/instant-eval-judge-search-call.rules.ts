@@ -8,7 +8,6 @@
 import {
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
-  instantEvalJudgeEntryBackends,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -48,7 +47,7 @@ export function instantEvalJudgeSearchCallOf({
   }
   if (!questions.every((question) => question.kind === "boolean")) return UNROUTED;
   const plan = instantEvalJudgeRoutePlanOf({ route: SEARCH_ROUTE, text, questions, table });
-  if (!isPlanReachingAnLlm({ plan, table })) return UNROUTED;
+  if (!isReachingAnLlm({ legs: plan, table })) return UNROUTED;
   const ceilingNanoUsd = instantEvalJudgeSearchCeilingNanoUsd({
     plan,
     table,
@@ -61,44 +60,35 @@ export function instantEvalJudgeSearchCallOf({
 }
 
 /**
- * Whether the call's own plan can be sent and reaches a backend that is not the hosted
- * classifier: its first send (the gate, else the primary) is switched on, and one of its enabled
- * backends, or an enabled fallback of one, is not the hosted classifier.
- */
-function isPlanReachingAnLlm({
-  plan,
-  table,
-}: {
-  plan: InstantEvalJudgeRoutePlan;
-  table: InstantEvalJudgeRouteTable;
-}): boolean {
-  const isOn = (name: string | undefined): name is string =>
-    name !== undefined && table.backends[name]?.enabled === true;
-  if (!isOn(plan.gate?.backend ?? plan.primary)) return false;
-  return [plan.primary, plan.pairWith, plan.escalateTo]
-    .filter(isOn)
-    .some((name) =>
-      [name, ...(plan.fallbacks[name] ?? [])].some(
-        (member) => table.backends[member]?.kind !== "jev",
-      ),
-    );
-}
-
-/**
- * Whether any search slot's entry, the one the router selects for the default mode, has an enabled
- * backend, or an enabled fallback of one, that is not the hosted classifier.
+ * Whether any search slot's entry, the one the router selects for the default mode, can be
+ * answered by a backend that is not the hosted classifier.
  */
 export function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
   return Object.values(table.routes.search).some((slot) => {
     const { entry } = usableEntryOf({ slot, requested: table.defaultMode.search, table });
-    return instantEvalJudgeEntryBackends(entry).some(
-      (name) =>
-        table.backends[name]?.enabled === true &&
-        [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })].some(
-          (member) => table.backends[member]?.kind !== "jev",
-        ),
-    );
+    return isReachingAnLlm({ legs: entry, table });
   });
+}
+
+/**
+ * Whether a leg of the entry, or an enabled fallback of one, is switched on and is not the hosted
+ * classifier. A switched-off leg still passes to its fallbacks, then to the escalation, as the
+ * route run asks them; the gate only picks a branch and never answers.
+ */
+function isReachingAnLlm({
+  legs,
+  table,
+}: {
+  legs: Pick<InstantEvalJudgeRoutePlan, "primary" | "pairWith" | "escalateTo">;
+  table: InstantEvalJudgeRouteTable;
+}): boolean {
+  return [legs.primary, legs.pairWith, legs.escalateTo]
+    .filter((name) => name !== undefined)
+    .flatMap((name) => [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })])
+    .some((name) => {
+      const backend = table.backends[name];
+      return backend?.enabled === true && backend.kind !== "jev";
+    });
 }
 
 /**
@@ -121,15 +111,18 @@ function instantEvalJudgeSearchCeilingNanoUsd({
 }): number {
   const { job } = plan;
   const longest = plan.text.length > plan.fullText.length ? plan.text : plan.fullText;
+  // A switched-off backend sends nothing, so it holds nothing, as the route run reads it.
   const worstCase = (backend: string, asked: readonly InstantEvalQuestion[], on = longest) =>
-    instantEvalJudgeSendWorstCaseNanoUsd({
-      backend,
-      table,
-      pricing,
-      job,
-      text: on,
-      questions: asked,
-    });
+    table.backends[backend]?.enabled === false
+      ? 0
+      : instantEvalJudgeSendWorstCaseNanoUsd({
+          backend,
+          table,
+          pricing,
+          job,
+          text: on,
+          questions: asked,
+        });
   const repeats = plan.gate ? 2 : 1;
   let total = 0;
   if (plan.gate) {
