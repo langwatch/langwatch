@@ -7,6 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
@@ -143,6 +144,7 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
     organization: createApiFixture<OrganizationApi>(),
     notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),
+    entitlement: createApiFixture<EntitlementApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,
       getResolvedForProject: async () => ({ traces: 30, scenarios: 30, experiments: 30 }),

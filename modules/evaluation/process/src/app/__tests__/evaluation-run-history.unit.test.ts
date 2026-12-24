@@ -12,6 +12,7 @@ import { idIndexedClientDouble } from "@langwatch/clickhouse-client/testing";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -109,6 +110,7 @@ describe("given a process that installs the evaluation module over its repositor
             instance: createApiFixture<NotificationService>(),
           }),
           testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+          testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
           testPeer({
             token: DataRetentionApi,
             instance: createApiFixture<DataRetentionApi>({

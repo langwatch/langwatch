@@ -237,6 +237,7 @@ const SKIP_REASON_COPY: Record<TopicClusteringSkipReason, string> = {
   recently_clustered: "Skipped, your topics were rebuilt recently so this run was not needed yet",
   not_enough_traces: "Skipped, not enough new traces to group yet",
   not_configured: "Skipped, no topic clustering model is set up",
+  organization_suspended: "Skipped, the organization was suspended at the time",
 };
 
 /** What each run mode did, in the customer's terms rather than the enum's. */

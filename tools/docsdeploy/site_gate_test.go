@@ -199,8 +199,8 @@ func TestSiteGateIsWiredFromTheDetectorToTheHeavyJobs(t *testing.T) {
 	}
 	wf := readRepoFile(t, ".github/workflows/docs-site.yml")
 	for _, want := range []string{
-		"docs-site: ${{ steps.detect.outputs.docs-site }}",
-		"push-strategy: diff",
+		"docs-site: ${{ steps.published.outputs.behind != 'true' && steps.site.outputs.docs-site || 'false' }}",
+		"push-strategy: ${{ steps.published.outputs.sha != '' && 'diff' || 'force' }}",
 		"  build:\n    needs: changes\n    if: needs.changes.outputs.docs-site == 'true'",
 	} {
 		if !strings.Contains(wf, want) {
