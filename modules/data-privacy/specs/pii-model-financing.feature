@@ -287,6 +287,19 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       And nothing is priced
 
     @unit
+    Scenario: A model call answered after its text failed still counts towards the cap
+      Given a financed organization's text read in parts, and one part the model refuses
+      When another part is answered after the text went to the rule-based check
+      Then that call's cost counts towards the month's cap too
+      And the text did not wait for it
+
+    @unit
+    Scenario: The same PII settings in another order, or listed twice, are no change
+      Given a stored rule that lists a field twice
+      When a save lists each field once, in another order
+      Then the PII settings count as unchanged and no price is asked
+
+    @unit
     Scenario: The cap starts again each month
       Given a financed organization that passed the cap last month
       When a Strict trace is routed on the first of the next month

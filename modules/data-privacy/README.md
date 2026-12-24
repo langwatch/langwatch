@@ -65,8 +65,9 @@ organization.
   ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
   `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`). Once its unpriced calls cost LangWatch over 30 USD in a UTC month
   (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict traces go to Presidio until the 1st, counted as
-  `financing_capped`, and billing posts one notice to the plan-limit Slack channel. No text is
-  stored unredacted because of the cap. LangWatch pays for traces only: `WHILE_LANGWATCH_PAYS` in
+  `financing_capped`, and billing posts one notice to the plan-limit Slack channel. A rule that
+  reads around patterns never asks Presidio: past the cap it masks likely names in those stretches
+  locally, which can miss one (ADR-278 decision 9). LangWatch pays for traces only: `WHILE_LANGWATCH_PAYS` in
   `pii-model-financing.rules.ts` decides what each use does (`specs/pii-model-financing.feature`).
   An acceptance no bill can charge is refused with `pii_financing_not_chargeable`, saves nothing and
   tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.

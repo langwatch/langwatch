@@ -36,8 +36,28 @@ export function shedOutcome(): SplitOutcome {
   return { kind: "failed", reason: "busy", retried: false, shed: "backlog", unsent: true };
 }
 
-/** A failed try of a piece, as its run's outcome reads it. */
-type PieceFailure = Readonly<{ reason: "timeout" | "throttled" | "error"; error: unknown }>;
+/** A try the model did not answer. */
+export type FailedCall = Readonly<{
+  kind: "failed";
+  reason: "timeout" | "throttled" | "error";
+  error: unknown;
+}>;
+
+/** A try that was not sent: the breaker is open, the slot queue is full, or the run is over. */
+export type UnsentCall = Readonly<{ kind: "refused" | "full" | "over" }>;
+
+/** One try of a piece. */
+export type CallOutcome =
+  | Readonly<{ kind: "answered"; answers: PieceAnswer[]; durationMs: number }>
+  | FailedCall
+  | UnsentCall;
+
+/** Whether the worker keeps its turn: after an answer or a failure tried again at once. */
+export function keepsTurn(outcome: CallOutcome): boolean {
+  return (
+    outcome.kind === "answered" || (outcome.kind === "failed" && outcome.reason !== "throttled")
+  );
+}
 
 /** A run's calls so far. */
 type RunCalls = Readonly<{
@@ -62,7 +82,7 @@ export function failedRun({
   stopped,
 }: {
   run: RunCalls;
-  failures: readonly PieceFailure[];
+  failures: readonly FailedCall[];
   stopped?: "busy" | "breaker_open";
 }): SplitOutcome {
   const [first] = failures;

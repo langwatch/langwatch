@@ -262,7 +262,7 @@ class Automaton {
     return found;
   }
 
-  /** The earliest start, not before `from`, of a match that ends at `end`. */
+  /** The earliest start, not before `from`, of a match that ends at `end`; -1 when stopped. */
   startOf({ text, from, end, isStopped }: Search & { end: number }): number {
     let state = this.#state({
       steps: [this.#program.start],
@@ -271,7 +271,7 @@ class Automaton {
     });
     let found = end;
     for (let at = end; at >= from;) {
-      if (isStopped()) break;
+      if (isStopped()) return -1;
       const code = codeBefore(text, at);
       const id = this.#alphabet.idOf(code);
       const move = state.moves[id] ?? this.#move(state, id);
@@ -391,7 +391,7 @@ export class LinearPattern {
 
   /**
    * The first match at `from` or after it, `[start, end)` in UTF-16, as a list of one or none.
-   * Once `shouldStop` says so the search ends early, and what it answers is not a match.
+   * Once `shouldStop` says so the search ends early and answers none.
    */
   findNext({
     text,
@@ -404,6 +404,7 @@ export class LinearPattern {
   }): { start: number; end: number }[] {
     const search = { text, from, isStopped: stopEveryFewSteps(shouldStop) };
     const end = this.#forwards.endOfFirst(search);
-    return end === -1 ? [] : [{ start: this.#backwards.startOf({ ...search, end }), end }];
+    const start = end === -1 ? -1 : this.#backwards.startOf({ ...search, end });
+    return start === -1 ? [] : [{ start, end }];
   }
 }

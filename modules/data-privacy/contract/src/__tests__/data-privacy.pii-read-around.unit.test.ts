@@ -188,6 +188,15 @@ describe("LinearPattern", () => {
     expect(matchesOf({ pattern, text })).toEqual(expected);
   });
 
+  /** @scenario "A stopped search finds nothing" */
+  it("gives no match when it is stopped on the way back to a match's start", () => {
+    const pattern = LinearPattern.compile({ source: "a{600}", ignoreCase: false });
+    const search = { text: "a".repeat(600), from: 0 };
+
+    expect(pattern.findNext(search)).toEqual([{ start: 0, end: 600 }]);
+    expect(pattern.findNext({ ...search, shouldStop: () => true })).toEqual([]);
+  });
+
   /** @scenario "A pattern that backtracks elsewhere takes linear time" */
   it.each([
     ["(?:a|a)*b", "a"],

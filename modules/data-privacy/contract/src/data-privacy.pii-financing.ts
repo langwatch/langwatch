@@ -81,7 +81,7 @@ function piiSettingsKey(pii: PiiSettings): string {
     .filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0))
     .map(([name, value]) => [
       name,
-      Array.isArray(value) ? [...value].toSorted() : withSortedKeys(value),
+      Array.isArray(value) ? [...new Set(value)].toSorted() : withSortedKeys(value),
     ])
     .toSorted(([a], [b]) => String(a).localeCompare(String(b)));
   return JSON.stringify(settings);

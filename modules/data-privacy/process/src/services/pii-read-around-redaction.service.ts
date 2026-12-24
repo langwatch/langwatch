@@ -78,6 +78,12 @@ export class PiiReadAroundRedactionService {
       texts,
       isNameExempt: items.map((item) => item.isNameExempt),
       patterns,
+      onLateAnswer: (callMs) => {
+        if (routing.kind !== "model") return;
+        const { priced } = routing;
+        const call = { projectId, texts: [], callDurationsMs: [callMs], priced };
+        this.deps.spend.countUnusedAnswer({ ...call, organizationId: routing.organizationId });
+      },
     });
     if (routing.kind === "model") {
       await this.#account({ items, projectId, routing, result, recordKey });
@@ -136,9 +142,11 @@ export class PiiReadAroundRedactionService {
     const input = isOneRecord
       ? { texts, recordKey: recordKeys[0] || undefined }
       : { texts, recordKeys };
-    for (const share of spendRecordsOf({ input, callDurationsMs })) {
-      await this.deps.spend.record({ organizationId, projectId, ...share, priced });
-    }
+    await Promise.all(
+      spendRecordsOf({ input, callDurationsMs }).map((share) =>
+        this.deps.spend.record({ organizationId, projectId, ...share, priced }),
+      ),
+    );
   }
 }
 

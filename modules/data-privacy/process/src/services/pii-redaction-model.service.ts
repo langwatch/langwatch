@@ -403,6 +403,9 @@ export class PiiRedactionModelService {
     // The oldest span first, or shed when it cannot finish (ADR-207 v14).
     const { organizationId, projectId } = call;
     const queue = { organizationId, deadlineMs: PII_REDACTION_MODEL_SPAN_DEADLINE_MS, startedAt };
+    const { texts } = input;
+    const countUnused = (callDurationsMs: number[]) =>
+      this.spend.countUnusedAnswer({ organizationId, projectId, texts, callDurationsMs, priced });
     const result = await withDeadline({
       ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
       run: (deadline) =>
@@ -413,16 +416,14 @@ export class PiiRedactionModelService {
           rules: SPLIT_RUN_RULES.redaction,
           queue,
           reuseAnswers: false,
+          onLateAnswer: (callMs) => countUnused([callMs]),
         }),
     });
     const durationMs = elapsedSince(startedAt);
     const line = { ...spanCall, ...splitRetryFieldsOf(result) };
     if (result.kind === "failed") {
       const { reason, error, shed, callDurationsMs } = result;
-      if (callDurationsMs) {
-        const { texts } = input;
-        this.spend.countUnusedAnswer({ organizationId, projectId, texts, callDurationsMs, priced });
-      }
+      if (callDurationsMs) countUnused(callDurationsMs);
       const detail = reason === "error" ? errorDetailOf(error) : shed;
       return fallBack(reason, { line, durationMs, detail, error });
     }

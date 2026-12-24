@@ -36,7 +36,11 @@ export type StretchReading =
     }>
   | Readonly<{ kind: "failed"; unsent?: true; callDurationsMs?: readonly number[] }>;
 
+/** Told how long a call took that was answered after its batch had failed without it. */
+type LateAnswers = Readonly<{ onLateAnswer?: ((durationMs: number) => void) | undefined }>;
+
 type StretchRequest = WindowAnswerScope &
+  LateAnswers &
   Readonly<{ organizationId: string; texts: readonly string[] }>;
 
 /** The model as this service asks it: distinct stretches no kept answer holds. */
@@ -69,6 +73,7 @@ export type ReadAroundResult = Readonly<{
 
 /** `texts` are of one trace: a name found in one is masked in them all. */
 type ReadAroundInput = WindowAnswerScope &
+  LateAnswers &
   Readonly<{
     /** Whose day the calls count for; undefined when the model may not be asked. */
     organizationId: string | undefined;
@@ -112,6 +117,7 @@ export class PiiReadAroundService {
     texts,
     isNameExempt = [],
     patterns,
+    onLateAnswer,
   }: ReadAroundInput): Promise<ReadAroundResult> {
     const matchers = reachingMatchersOf({ patterns, compile: this.deps.compile });
     const around = texts.map((text): TextStretches => {
@@ -122,7 +128,12 @@ export class PiiReadAroundService {
     const sent = around.flatMap((stretches) => stretches.sent.map((stretch) => stretch.text));
     const stretches = [...new Set(sent)].filter((stretch) => stretch.length > 0);
     const scope = { projectId, entities };
-    const { answers, ...reading } = await this.#answersOf({ organizationId, scope, stretches });
+    const { answers, ...reading } = await this.#answersOf({
+      organizationId,
+      scope,
+      stretches,
+      onLateAnswer,
+    });
     const found = texts.map((text, index) => ({
       text,
       findings: findingsOf({ text, around: around[index] ?? NO_STRETCHES, answers }),
@@ -147,7 +158,8 @@ export class PiiReadAroundService {
     organizationId,
     scope,
     stretches,
-  }: {
+    onLateAnswer,
+  }: LateAnswers & {
     organizationId: string | undefined;
     scope: WindowAnswerScope;
     stretches: readonly string[];
@@ -165,7 +177,7 @@ export class PiiReadAroundService {
     if (reservation.kind !== "reserved") {
       return { source: reservation.kind, ...unasked, answers: kept };
     }
-    const reading = await this.#read({ organizationId, ...scope, texts: unheld });
+    const reading = await this.#read({ organizationId, ...scope, texts: unheld, onLateAnswer });
     const sent = { sentCharacters: characters, callDurationsMs: callsOf(reading) };
     // A failed call says nothing of its cost, so it keeps what it reserved.
     if (reading.kind === "read" || reading.unsent) {

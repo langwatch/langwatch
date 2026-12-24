@@ -7,6 +7,8 @@ import { PiiReadAroundRedactionService } from "../pii-read-around-redaction.serv
 import type { ReadAroundResult } from "../pii-read-around.service.ts";
 import type { PiiRoutingRefusal } from "../pii-redaction-model-routing.service.ts";
 
+type Dependencies = Parameters<typeof PiiReadAroundRedactionService.create>[0];
+
 const ORGANIZATION = { organizationId: "org-1", projectId: "project-1" };
 
 /** What is counted for a batch the finder answered as given. */
@@ -47,7 +49,96 @@ async function countedFor(result: Partial<ReadAroundResult>, refusal?: PiiRoutin
   return [...countUnsent.mock.calls, ...countRefused.mock.calls].flat();
 }
 
+/** The service over a finder and a spend a test drives, for an organization LangWatch pays for. */
+function redactionOver({
+  findPersonalData,
+  record = async () => ({ billed: true, mayLand: false }),
+}: Pick<Dependencies["finder"], "findPersonalData"> &
+  Partial<Pick<Dependencies["spend"], "record">>) {
+  const countUnusedAnswer = vi.fn();
+  const service = PiiReadAroundRedactionService.create({
+    finder: { findPersonalData },
+    counts: { count: async () => undefined },
+    model: {
+      countUnsent: vi.fn(),
+      countRefused: vi.fn(),
+      routingOf: async () => ({ kind: "model", ...ORGANIZATION, priced: false }),
+    },
+    spend: { countUnusedAnswer, record },
+  });
+  const clear = () =>
+    service.clear({
+      ...ORGANIZATION,
+      items: ["a", "b"].map((text) => ({ text, isNameExempt: false, recordKey: `record-${text}` })),
+      patterns: [],
+    });
+  return { clear, countUnusedAnswer };
+}
+
 describe("PiiReadAroundRedactionService", () => {
+  /** @scenario "A batch's records are billed at the same time" */
+  it("starts every record's charge at once and waits for them all", async () => {
+    const stored: (() => void)[] = [];
+    const record = vi.fn(
+      () =>
+        new Promise<{ billed: boolean; mayLand: boolean }>((resolve) => {
+          stored.push(() => resolve({ billed: true, mayLand: false }));
+        }),
+    );
+    const { clear } = redactionOver({
+      record,
+      findPersonalData: async () => ({
+        source: "model",
+        sentCharacters: 2,
+        callDurationsMs: [100],
+        billed: [["a"], ["b"]],
+        unanswered: [],
+        findings: [[], []],
+      }),
+    });
+    let isDone = false;
+    const cleared = (async () => {
+      await clear();
+      isDone = true;
+    })();
+
+    await vi.waitFor(() => expect(record).toHaveBeenCalledTimes(2));
+    stored[0]?.();
+    await Promise.resolve();
+    expect(isDone).toBe(false);
+    stored[1]?.();
+    await cleared;
+    expect(isDone).toBe(true);
+  });
+
+  /** @scenario "A model call answered after its text failed still counts towards the cap" */
+  it("counts a call that is answered after its batch failed", async () => {
+    let answerLate: ((durationMs: number) => void) | undefined;
+    const { clear, countUnusedAnswer } = redactionOver({
+      findPersonalData: async ({ onLateAnswer }) => {
+        answerLate = onLateAnswer;
+        return {
+          source: "failed",
+          sentCharacters: 2,
+          callDurationsMs: [],
+          billed: [[], []],
+          unanswered: ["a", "b"],
+          findings: [[], []],
+        };
+      },
+    });
+    await clear();
+    expect(countUnusedAnswer).not.toHaveBeenCalled();
+
+    answerLate?.(250);
+    expect(countUnusedAnswer).toHaveBeenCalledExactlyOnceWith({
+      ...ORGANIZATION,
+      texts: [],
+      callDurationsMs: [250],
+      priced: false,
+    });
+  });
+
   /** @scenario "The stretches masked without the model are counted" */
   it.each([
     ["over_limit", "daily_limit"],

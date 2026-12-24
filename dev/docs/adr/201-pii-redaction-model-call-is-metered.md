@@ -124,7 +124,9 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
    a change to the list during a call never prices that call. A free list that cannot be read
    sends the batch to Presidio as `routing_error`, priced for nobody: a recorded fact fixes its
    request id's price for good, so a guessed zero would stay, and a guessed full price could charge
-   a free org.
+   a free org. An organization admin's acceptance of the price ends the list's effect while the
+   flag stays on: from then its calls are priced, unless staff keep the organization free
+   (`setPiiModelKeptFree`, the data-privacy README's Financing).
 8. **The spend is outside gateway budgets.** The debits process skips `pii_redaction`
    outcomes, so a spent AI budget never turns redaction off.
 9. **A meter of its own, reported only once Stripe holds it.** `langwatch_pii_redaction_usd`,
@@ -170,8 +172,9 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
     to a floor: a 50-character span is 25,000 nano-USD. This is assumed, not yet decided for good;
     a minimum would be a code change in data-privacy and a new rate version.
 14. **The free list has no end date.** Organizations on `release_pii_redaction_model_free` stay
-    free for as long as LangWatch keeps them on it. Ending it is an operator change to the flag,
-    not a deploy; calls recorded while it was on stay at zero (decision 7). Since 2026-12-23 it covers
+    free for as long as LangWatch keeps them on it, or until one of their admins accepts the price
+    (decision 7). Ending it for the others is an operator change to the flag, not a deploy; calls
+    recorded while it was on stay at zero. Since 2026-12-23 it covers
     traces only: evaluators, guardrails and `/v1/pii` need a payer (ADR-213 decision 2).
 15. **Usage is billed only from the moment the price line was added and an organization admin
     accepted the price (revised 2026-11-26).** All charges start from the day the line is added to
@@ -191,7 +194,7 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
 
     **Only an organization whose admin accepted the price is priced.** On Cloud, a Strict batch of
     an organization with the flag reaches the model when the organization is on the free list
-    (unpriced) or an organization admin accepted the price (priced); otherwise it stays on Presidio,
+    and never accepted (unpriced) or an organization admin accepted the price (priced); otherwise it stays on Presidio,
     counted and logged as `not_accepted`, and nothing is recorded: an organization on Strict without
     a recorded acceptance, including one that confirmed the price before this change, keeps
     rule-based detection (Presidio) at no charge until an organization admin accepts again. The

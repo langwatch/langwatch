@@ -95,6 +95,7 @@ export class PiiStretchModelService implements StretchReader {
     projectId,
     entities,
     texts,
+    onLateAnswer,
   }: Parameters<StretchReader["read"]>[0]): Promise<StretchReading> {
     const pieces = texts.map((text, index) => placeablePiecesOf({ texts, text, index }));
     const calls = packCalls(pieces.flat());
@@ -120,6 +121,7 @@ export class PiiStretchModelService implements StretchReader {
         startedAt,
       },
       reuseAnswers: false,
+      onLateAnswer,
     });
     const durationMs = Math.round(performance.now() - startedAt);
     const line: UsageCall = { ...call, ...splitRetryFieldsOf(result) };

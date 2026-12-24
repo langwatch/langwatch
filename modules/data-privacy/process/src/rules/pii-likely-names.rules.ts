@@ -5,6 +5,7 @@
  */
 import { redactionMarkerRanges } from "@langwatch/redaction";
 
+import { coveringIn } from "./covering-ranges.rules.ts";
 import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
 import { findNames, searchedNamesOf, type TextRange } from "./pii-name-rule.rules.ts";
 import { mergedRanges, readableViewOf } from "./pii-read-around.rules.ts";
@@ -42,7 +43,7 @@ export function likelyNamesIn({
   const ordinary = lowerCaseWordsOf(whole.text);
   const names = new Set<string>();
   const found: TextRange[] = [];
-  const markers = redactionMarkerRanges(text);
+  const isMarker = coveringIn(redactionMarkerRanges(text));
   for (const { start: from, end: to } of within) {
     const stretch = readEscapedLetters(view.slice(from, to));
     for (const match of stretch.text.matchAll(CAPITALISED_RUN)) {
@@ -53,7 +54,7 @@ export function likelyNamesIn({
         end: match.index + match[0].length,
       });
       const range = { start: from + place.start, end: from + place.end };
-      if (markers.some(({ start, end }) => start <= range.start && range.end <= end)) continue;
+      if (isMarker(range)) continue;
       found.push(range);
       for (const name of searchedNamesOf(match[0])) names.add(name);
     }

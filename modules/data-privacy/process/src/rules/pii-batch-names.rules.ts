@@ -5,15 +5,11 @@
  */
 import { redactionMarkerRanges } from "@langwatch/redaction";
 
+import { coveringIn } from "./covering-ranges.rules.ts";
 import type { PresidioFinding } from "./pii-analysis.rules.ts";
 import { readLettersAndSpaces } from "./pii-escaped-letters.rules.ts";
 import { lowerCaseWordsOf } from "./pii-likely-names.rules.ts";
-import {
-  findNames,
-  isUncasedName,
-  searchedNamesOf,
-  type TextRange,
-} from "./pii-name-rule.rules.ts";
+import { findNames, isUncasedName, searchedNamesOf } from "./pii-name-rule.rules.ts";
 import { ORDINARY_NAME_WORDS } from "./pii-ordinary-names.rules.ts";
 import { readableViewOf } from "./pii-read-around.rules.ts";
 
@@ -40,11 +36,11 @@ export function withNamesAcrossTexts({
   const views = texts.map(({ text }) => readLettersAndSpaces(readableViewOf(text)));
   const searched = searchedAcrossTexts({ names, views: views.map((view) => view.text) });
   return texts.map(({ text, findings }, index) => {
-    const taken = [...redactionMarkerRanges(text), ...findings.filter(isName)];
+    const isTaken = coveringIn([...redactionMarkerRanges(text), ...findings.filter(isName)]);
     const view = views[index];
     const added = (view ? findNames({ text: view.text, names: searched }) : [])
       .map((match) => view?.sourceOf(match) ?? match)
-      .filter((match) => !taken.some((range) => covers({ range, match })))
+      .filter((match) => !isTaken(match))
       .map(({ start, end }) => ({
         entity_type: NAME_ENTITY,
         start,
@@ -57,10 +53,6 @@ export function withNamesAcrossTexts({
 
 function isName(finding: PresidioFinding): boolean {
   return finding.entity_type === NAME_ENTITY;
-}
-
-function covers({ range, match }: { range: TextRange; match: TextRange }): boolean {
-  return range.start <= match.start && range.end >= match.end;
 }
 
 /** What the names are searched as in the texts. */

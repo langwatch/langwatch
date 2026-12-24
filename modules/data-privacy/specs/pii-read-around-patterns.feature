@@ -101,6 +101,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then the search ends within its time budget
 
   @unit
+  Scenario: A stopped search finds nothing
+    Given a search that runs out of time while it looks for where a match starts
+    When it ends
+    Then it gives no match, never an empty one
+
+  @unit
   Scenario: Text the search did not reach is masked locally
     Given a search that runs out of time, between two matches or inside one
     When personal data is looked for
@@ -166,6 +172,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then the marker stays as it is
 
   @unit
+  Scenario: Thousands of markers and names are checked in one sorted pass
+    Given a text with thousands of markers and thousands of places a name stands
+    When each place is checked against the markers
+    Then the markers are not read again for every place
+
+  @unit
   Scenario: Names masked without the model stay in their own text
     Given a batch the model may not be asked for
     When likely names of one text are masked
@@ -176,6 +188,15 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a name the model found in a batch
     When a later batch of the same trace names the person far from any pattern
     Then the name stays there, since no name is ever stored
+
+  # Billing
+
+  @unit
+  Scenario: A batch's records are billed at the same time
+    Given a batch of two records the model answered
+    When the first record's charge is slow to be stored
+    Then the second record's charge does not wait for it
+    And the batch waits for both
 
   # Kept answers
 

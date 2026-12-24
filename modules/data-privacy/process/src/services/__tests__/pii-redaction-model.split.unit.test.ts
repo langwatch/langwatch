@@ -343,6 +343,24 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(paying.freeCosts).toEqual([]);
   });
 
+  /** @scenario "A model call answered after its text failed still counts towards the cap" */
+  it("counts a call that is answered once its text went to Presidio, unless it is priced", async () => {
+    const turns: FakeTurn[] = ["hold", ...Array<FakeTurn>(12).fill("fail")];
+    const financed = setup({ turns: [...turns], freeListed: true });
+    const paying = setup({ turns: [...turns] });
+    for (const each of [financed, paying]) {
+      each.presidio.answerWith(presidioAnswer(1));
+      expect(await each.clear([filler(20_000)])).toEqual([PRESIDIO_MASK]);
+      expect(each.freeCosts).toEqual([]);
+      each.splitModel.held[0]?.release();
+    }
+
+    await vi.waitFor(() => expect(financed.freeCosts).toEqual([expect.any(Number)]));
+    expect(financed.freeCosts[0]).toBeGreaterThan(0);
+    expect(financed.priced).toEqual([]);
+    expect(paying.freeCosts).toEqual([]);
+  });
+
   /** @scenario "A whole text in a split call keeps the model's own masked text" */
   it("gives a whole JSON text and a whole spared text exactly a single call's masking", async () => {
     const json = '{"note":"line\\nMaria van der Berg","n":NaN}';
