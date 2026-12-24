@@ -20,7 +20,10 @@ const DatabaseVariable = "process.env.LANGWATCH_TEST_DATABASE_URL"
 // LiveAdmitted names the live api suites the package suites job runs too: the job stands up all
 // three stores, and each one named here was seen passing there. Any other live suite keeps its
 // own lane until it is proven and named.
-var LiveAdmitted = []string{"staff-access-lease-live.integration.test.ts"}
+var LiveAdmitted = []string{
+	"staff-access-lease-live.integration.test.ts",
+	"trace-share-link-live.integration.test.ts",
+}
 
 // suffix names the files that may reach a datastore (testing-rules.md, section 4).
 const suffix = ".integration.test.ts"

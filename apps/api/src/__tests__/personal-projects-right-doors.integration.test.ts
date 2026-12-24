@@ -4,13 +4,12 @@
  * @vitest-environment node
  * @see specs/ai-gateway/governance/personal-project-privacy.feature
  */
-import { createSign, generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
-import type { LicenseData } from "@langwatch/enterprise-licensing-contract";
 import { generate } from "@langwatch/ksuid";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { DATASET_ATTACHMENT_PURPOSE } from "@langwatch/stored-object-contract";
@@ -40,6 +39,7 @@ import {
   type Person,
   rememberOverseerFlag,
   seedAcmeAndBirch,
+  signedEnterpriseLicense,
 } from "./personal-projects-doors.fixture.ts";
 
 const database = liveStoresConfigured
@@ -58,33 +58,6 @@ const identifiedSchema = z.object({ id: z.string() });
 vi.setConfig({ testTimeout: 90_000 });
 
 afterAll(() => database?.close());
-
-/** The licence an Enterprise organization holds: signed by a key pair only this suite knows. */
-function signedEnterpriseLicense({ privateKey }: { privateKey: string }): string {
-  const data: LicenseData = {
-    licenseId: `lic-${ns}`,
-    version: 1,
-    organizationName: `Acme ${ns}`,
-    email: "admin@acme.example",
-    issuedAt: "2024-01-01T00:00:00Z",
-    expiresAt: "2099-12-31T23:59:59Z",
-    plan: {
-      type: "ENTERPRISE",
-      name: "Enterprise",
-      maxMembers: 100,
-      maxProjects: 500,
-      maxMessagesPerMonth: 10_000_000,
-      maxWorkflows: 1000,
-      maxPrompts: 1000,
-      maxEvaluators: 1000,
-      maxScenarios: 1000,
-      canPublish: true,
-    },
-  };
-  const signature = createSign("SHA256").update(JSON.stringify(data)).sign(privateKey, "base64");
-
-  return Buffer.from(JSON.stringify({ data, signature }), "utf-8").toString("base64");
-}
 
 describe.skipIf(!liveStoresConfigured)("given Adam, an admin who does not hold the right", () => {
   const keys = generateKeyPairSync("rsa", {
@@ -116,7 +89,7 @@ describe.skipIf(!liveStoresConfigured)("given Adam, an admin who does not hold t
     organizationIds[state] = organizationId;
     await prisma.organization.update({
       where: { id: organizationId },
-      data: { license: signedEnterpriseLicense({ privateKey: keys.privateKey }) },
+      data: { license: signedEnterpriseLicense({ privateKey: keys.privateKey, label: ns }) },
     });
     const now = new Date();
     await prisma.systemMigrationTenantState.create({
@@ -550,7 +523,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
     world = await seedAcmeAndBirch({
       prisma,
       sessions,
-      license: signedEnterpriseLicense({ privateKey: signing.privateKey }),
+      license: signedEnterpriseLicense({ privateKey: signing.privateKey, label: ns }),
     });
     const { olives, mias, shop, beas } = world.projects;
     traces.olives = await sendTrace({ projectId: olives.id, text: HERON });

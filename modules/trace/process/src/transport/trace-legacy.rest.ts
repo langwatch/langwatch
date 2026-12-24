@@ -72,8 +72,14 @@ export interface TraceLegacyReads {
 /** The public-link ledger the share pair writes to. */
 export interface TraceLegacyShare {
   createShare(
-    input: Readonly<{ projectId: string; resourceType: "TRACE"; resourceId: string }>,
-  ): Promise<Readonly<{ id: string }>>;
+    input: Readonly<{
+      projectId: string;
+      resourceType: "TRACE";
+      resourceId: string;
+      /** Who made the link: null for a key that stands for nobody. */
+      userId: string | null;
+    }>,
+  ): Promise<Readonly<{ token: string }>>;
   unshare(
     input: Readonly<{ projectId: string; resourceType: "TRACE"; resourceId: string }>,
   ): Promise<void>;
@@ -247,18 +253,21 @@ async function shareLegacyTrace({
   app,
   input,
   projectId,
+  makerId,
 }: {
   app: LegacyApp;
   input: z.infer<typeof traceLegacyIdParamsSchema>;
   projectId: string;
+  makerId: string | null;
 }): Promise<LegacyAnswer> {
   const share = await app.shares().createShare({
     projectId,
     resourceType: "TRACE",
     resourceId: input.id,
+    userId: makerId,
   });
 
-  return answer({ status: "success", path: `/share/${share.id}` }, 200);
+  return answer({ status: "success", path: `/share/${share.token}` }, 200);
 }
 
 /** `unshareLegacyTrace`: removes the trace's public link, behind the project door. */
@@ -408,7 +417,9 @@ export const traceLegacyRest = defineRestRouter(TraceLegacyApi)
   .keepsRecords()
   .withAudit("share.createShare")
   .withParams(traceLegacyIdParamsSchema)
-  .withPermission("traces:share")
+  .withCredential("project", { key: true })
+  // The link shows the trace, so a key that may not read it may not publish it either.
+  .withPermission(["traces:share", "traces:view"])
   .withResponse("protocol", { produces: PRODUCES_JSON, because: LEGACY_PROTOCOL_REASON })
   .withDocs({
     operationId: "postApiTraceIdShare",
@@ -421,8 +432,10 @@ export const traceLegacyRest = defineRestRouter(TraceLegacyApi)
       },
     },
   })
-  .handle(async ({ app, input, scope, response }) =>
-    response.write(await shareLegacyTrace({ app, input, projectId: scope.id })),
+  .handle(async ({ app, input, scope, key, response }) =>
+    response.write(
+      await shareLegacyTrace({ app, input, projectId: scope.id, makerId: key.ownerUserId }),
+    ),
   )
 
   .post("/api/trace/:id/unshare", "unshareLegacyTrace")

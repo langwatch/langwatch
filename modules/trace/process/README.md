@@ -1401,7 +1401,7 @@ type Response = unknown;
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/trace-legacy.rest.ts:375` |
+| Declared at | `src/transport/trace-legacy.rest.ts:384` |
 | Base URL    | none: each route's path is its address   |
 | Addressing  | literal                                  |
 | Credential  | project                                  |
@@ -1410,7 +1410,7 @@ type Response = unknown;
 
 Returns single trace details based on the ID supplied
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:382`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:391`.
 
 Answers at `/api/trace/:id`.
 
@@ -1424,7 +1424,7 @@ interface Query {
   format?: string;
   llmMode?: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:387
+// Response: inline, src/transport/trace-legacy.rest.ts:396
 type Response = unknown;
 ```
 
@@ -1432,13 +1432,13 @@ type Response = unknown;
 
 Returns a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:407`.
+Permission `traces:share and traces:view`. Credential `project`. Declared at `src/transport/trace-legacy.rest.ts:416`.
 
 Answers at `/api/trace/:id/share`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:412
+// Response: inline, src/transport/trace-legacy.rest.ts:423
 type Response = unknown;
 ```
 
@@ -1446,13 +1446,13 @@ type Response = unknown;
 
 Deletes a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:428`.
+Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:441`.
 
 Answers at `/api/trace/:id/unshare`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:433
+// Response: inline, src/transport/trace-legacy.rest.ts:446
 type Response = unknown;
 ```
 
@@ -1460,20 +1460,20 @@ type Response = unknown;
 
 Search traces
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:452`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:465`.
 
 Answers at `/api/trace/search`.
 
 ```typescript
-// Body: inline, src/transport/trace-legacy.rest.ts:455
+// Body: inline, src/transport/trace-legacy.rest.ts:468
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/trace-legacy.rest.ts:459
+// Response: inline, src/transport/trace-legacy.rest.ts:472
 type Response = unknown;
 ```
 
 #### `GET /api/thread/:threadId` · `getLegacyThread`
 
-Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:481`.
+Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:494`.
 
 Answers at `/api/thread/:threadId`.
 
@@ -1482,7 +1482,7 @@ Answers at `/api/thread/:threadId`.
 interface Params {
   threadId: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:485
+// Response: inline, src/transport/trace-legacy.rest.ts:498
 type Response = unknown;
 ```
 

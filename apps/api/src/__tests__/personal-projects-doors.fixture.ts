@@ -2,10 +2,11 @@
  * Acme and Birch on the live stores: the people, keys, projects and grants of the Background of
  * personal-project-privacy.feature, written as the product stores them.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createSign, randomBytes } from "node:crypto";
 
 import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
+import type { LicenseData } from "@langwatch/enterprise-licensing-contract";
 import { generate } from "@langwatch/ksuid";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 
@@ -38,6 +39,39 @@ export type LiveProject = Awaited<ReturnType<typeof seedProject>>;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ADMINS: readonly Person[] = ["adam", "ada", "bruno"];
+
+/** An Enterprise licence signed by a suite's own key, whose public half its api is booted with. */
+export function signedEnterpriseLicense({
+  privateKey,
+  label,
+}: {
+  privateKey: string;
+  label: string;
+}): string {
+  const data: LicenseData = {
+    licenseId: `lic-${label}`,
+    version: 1,
+    organizationName: `Acme ${label}`,
+    email: "admin@acme.example",
+    issuedAt: "2024-01-01T00:00:00Z",
+    expiresAt: "2099-12-31T23:59:59Z",
+    plan: {
+      type: "ENTERPRISE",
+      name: "Enterprise",
+      maxMembers: 100,
+      maxProjects: 500,
+      maxMessagesPerMonth: 10_000_000,
+      maxWorkflows: 1000,
+      maxPrompts: 1000,
+      maxEvaluators: 1000,
+      maxScenarios: 1000,
+      canPublish: true,
+    },
+  };
+  const signature = createSign("SHA256").update(JSON.stringify(data)).sign(privateKey, "base64");
+
+  return Buffer.from(JSON.stringify({ data, signature }), "utf-8").toString("base64");
+}
 
 /** Everything the doors are asked about; `remove` takes every seeded row away again. */
 export async function seedAcmeAndBirch({
@@ -209,8 +243,10 @@ export async function seedAcmeAndBirch({
     await prisma.auditLog.deleteMany({ where });
     await prisma.traceErasureRequest.deleteMany({ where });
     await prisma.retentionPolicy.deleteMany({ where });
-    await prisma.storedObjectOwner.deleteMany({ where: { tenantId: { in: projectIds } } });
-    await prisma.storedObject.deleteMany({ where: { tenantId: { in: projectIds } } });
+    for (const tenantId of projectIds) {
+      await prisma.storedObjectOwner.deleteMany({ where: { tenantId } });
+      await prisma.storedObject.deleteMany({ where: { tenantId } });
+    }
     await prisma.roleBinding.deleteMany({ where });
     await prisma.apiKey.deleteMany({ where });
     await prisma.customRole.deleteMany({ where });
