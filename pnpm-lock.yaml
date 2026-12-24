@@ -252,47 +252,47 @@ catalogs:
       specifier: ^2.4.0
       version: 2.4.0
     '@opentelemetry/context-async-hooks':
-      specifier: 3.1.1
-      version: 3.1.1
+      specifier: 3.1.2
+      version: 3.1.2
     '@opentelemetry/core':
-      specifier: 3.1.1
-      version: 3.1.1
+      specifier: 3.1.2
+      version: 3.1.2
     '@opentelemetry/exporter-logs-otlp-proto':
-      specifier: 0.301.1
-      version: 0.301.1
+      specifier: 0.302.0
+      version: 0.302.0
     '@opentelemetry/exporter-metrics-otlp-http':
-      specifier: 0.301.1
-      version: 0.301.1
+      specifier: 0.302.0
+      version: 0.302.0
     '@opentelemetry/exporter-trace-otlp-http':
-      specifier: 0.301.1
-      version: 0.301.1
+      specifier: 0.302.0
+      version: 0.302.0
     '@opentelemetry/exporter-trace-otlp-proto':
-      specifier: 0.301.1
-      version: 0.301.1
+      specifier: 0.302.0
+      version: 0.302.0
     '@opentelemetry/instrumentation':
-      specifier: 0.301.2
-      version: 0.301.2
+      specifier: 0.302.0
+      version: 0.302.0
     '@opentelemetry/otlp-exporter-base':
-      specifier: 0.301.1
-      version: 0.301.1
+      specifier: 0.302.0
+      version: 0.302.0
     '@opentelemetry/otlp-transformer':
       specifier: 0.55.0
       version: 0.55.0
     '@opentelemetry/resources':
-      specifier: 3.1.1
-      version: 3.1.1
+      specifier: 3.1.2
+      version: 3.1.2
     '@opentelemetry/sdk-logs':
-      specifier: 3.1.1
-      version: 3.1.1
+      specifier: 3.1.2
+      version: 3.1.2
     '@opentelemetry/sdk-metrics':
-      specifier: 3.1.1
-      version: 3.1.1
+      specifier: 3.1.2
+      version: 3.1.2
     '@opentelemetry/sdk-trace':
-      specifier: 3.1.1
-      version: 3.1.1
+      specifier: 3.1.2
+      version: 3.1.2
     '@opentelemetry/semantic-conventions':
-      specifier: ^1.41.1
-      version: 1.43.0
+      specifier: ^1.45.0
+      version: 1.45.0
     '@paper-design/shaders':
       specifier: ^0.0.76
       version: 0.0.76
@@ -1480,37 +1480,37 @@ importers:
         version: 1.10.0
       '@opentelemetry/context-async-hooks':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-logs-otlp-proto':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-trace-otlp-proto':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/instrumentation':
         specifier: 'catalog:'
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        version: 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/otlp-exporter-base':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-logs':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-metrics':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions':
         specifier: 'catalog:'
-        version: 1.43.0
+        version: 1.45.0
       '@prisma/client':
         specifier: 'catalog:'
         version: 7.10.0(prisma@7.10.0(@types/node@26.2.0)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
@@ -2265,10 +2265,10 @@ importers:
         version: 1.10.0
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions':
         specifier: 'catalog:'
-        version: 1.43.0
+        version: 1.45.0
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
@@ -2688,7 +2688,7 @@ importers:
         version: 1.10.0
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       langwatch:
         specifier: workspace:*
         version: link:../../../sdks/typescript
@@ -8971,7 +8971,7 @@ importers:
         version: 1.10.0
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/js-yaml':
         specifier: 'catalog:'
         version: 4.0.9
@@ -9749,7 +9749,7 @@ importers:
         version: 1.10.0
       '@opentelemetry/semantic-conventions':
         specifier: 'catalog:'
-        version: 1.43.0
+        version: 1.45.0
       '@trpc/server':
         specifier: 'catalog:'
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
@@ -11805,13 +11805,13 @@ importers:
         version: link:../../../packages/vitest-config
       '@opentelemetry/context-async-hooks':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@testcontainers/redis':
         specifier: 'catalog:'
         version: 12.0.4(supports-color@10.2.2)
@@ -12009,7 +12009,7 @@ importers:
         version: 1.10.0
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/otlp-transformer':
         specifier: 'catalog:'
         version: 0.55.0(@opentelemetry/api@1.10.0)
@@ -12987,10 +12987,10 @@ importers:
         version: link:../../../packages/vitest-config
       '@opentelemetry/context-async-hooks':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/web-push':
         specifier: 'catalog:'
         version: 3.6.4
@@ -13372,16 +13372,16 @@ importers:
         version: 1.10.0
       '@opentelemetry/exporter-trace-otlp-proto':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions':
         specifier: 'catalog:'
-        version: 1.43.0
+        version: 1.45.0
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.101.4(react@19.2.8)
@@ -14091,7 +14091,7 @@ importers:
         version: link:../../../packages/vitest-config
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -17394,7 +17394,7 @@ importers:
         version: link:../../../packages/time
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/otlp-transformer':
         specifier: 'catalog:'
         version: 0.55.0(@opentelemetry/api@1.10.0)
@@ -17590,16 +17590,16 @@ importers:
         version: 1.10.0
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/otlp-transformer':
         specifier: 'catalog:'
         version: 0.55.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@trpc/server':
         specifier: 'catalog:'
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
@@ -18589,10 +18589,10 @@ importers:
         version: link:../vitest-config
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -18867,10 +18867,10 @@ importers:
         version: link:../vitest-config
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions':
         specifier: 'catalog:'
-        version: 1.43.0
+        version: 1.45.0
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.1)(vitest@5.0.5)
@@ -19307,13 +19307,13 @@ importers:
         version: link:../vitest-config
       '@opentelemetry/context-async-hooks':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -19528,37 +19528,37 @@ importers:
         version: 1.10.0
       '@opentelemetry/exporter-metrics-otlp-http':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/host-metrics':
-        specifier: ^0.39.0
-        version: 0.39.0(@opentelemetry/api@1.10.0)
+        specifier: ^0.40.0
+        version: 0.40.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/instrumentation':
         specifier: 'catalog:'
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        version: 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/instrumentation-aws-sdk':
-        specifier: ^0.80.0
-        version: 0.80.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        specifier: ^0.81.1
+        version: 0.81.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/instrumentation-ioredis':
-        specifier: ^0.73.0
-        version: 0.73.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        specifier: ^0.74.1
+        version: 0.74.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/instrumentation-openai':
-        specifier: ^0.23.0
-        version: 0.23.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        specifier: ^0.24.1
+        version: 0.24.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/otlp-exporter-base':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/otlp-transformer-telemetry':
         specifier: npm:@opentelemetry/otlp-transformer@0.301.1
         version: '@opentelemetry/otlp-transformer@0.301.1(@opentelemetry/api@1.10.0)'
       '@opentelemetry/resources':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-metrics':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@pyroscope/nodejs':
         specifier: 0.6.2
         version: 0.6.2(express@5.2.1(supports-color@10.2.2))(supports-color@10.2.2)
@@ -19580,10 +19580,10 @@ importers:
     devDependencies:
       '@opentelemetry/context-async-hooks':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -19623,7 +19623,7 @@ importers:
     devDependencies:
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0
@@ -19874,28 +19874,28 @@ importers:
         version: 1.10.0
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-trace-otlp-http':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/instrumentation':
         specifier: 'catalog:'
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        version: 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/instrumentation-document-load':
-        specifier: ^0.70.1
-        version: 0.70.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        specifier: ^0.71.1
+        version: 0.71.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/instrumentation-fetch':
-        specifier: 0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        specifier: 0.302.0
+        version: 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/resources':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions':
         specifier: 'catalog:'
-        version: 1.43.0
+        version: 1.45.0
     devDependencies:
       '@langwatch/vitest-config':
         specifier: workspace:*
@@ -20294,31 +20294,31 @@ importers:
         version: 3.0.79(zod@4.6.7)
       '@opentelemetry/context-async-hooks':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-logs-otlp-proto':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-trace-otlp-grpc':
         specifier: '>=0.301.0 <1.0.0'
         version: 0.301.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-trace-otlp-proto':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/otlp-exporter-base':
         specifier: 'catalog:'
-        version: 0.301.1(@opentelemetry/api@1.10.0)
+        version: 0.302.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-logs':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       liquidjs:
         specifier: '>=10.27.2 <11'
         version: 10.30.0
@@ -20343,16 +20343,16 @@ importers:
         version: 9.39.5
       '@langchain/classic':
         specifier: ^1.0.0
-        version: 1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
+        version: 1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
       '@langchain/core':
         specifier: '>=1.5.4 <2'
-        version: 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+        version: 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       '@langchain/langgraph':
         specifier: ^1.0.0
-        version: 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
+        version: 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
       '@langchain/openai':
         specifier: ^1.0.0
-        version: 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
+        version: 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
       '@langwatch/e2e-stack':
         specifier: workspace:*
         version: link:../../dev/tests/e2e-stack
@@ -20364,10 +20364,10 @@ importers:
         version: 1.10.0
       '@opentelemetry/instrumentation':
         specifier: 'catalog:'
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+        version: 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/sdk-metrics':
         specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/debug':
         specifier: 'catalog:'
         version: 4.1.13
@@ -20421,7 +20421,7 @@ importers:
         version: 3.3.1
       langchain:
         specifier: ^1.0.0
-        version: 1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.4(bufferutil@4.1.0))
+        version: 1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.4(bufferutil@4.1.0))
       msw:
         specifier: ^2.10.4
         version: 2.15.0(@types/node@26.2.0)(typescript@6.0.3)
@@ -22933,6 +22933,10 @@ packages:
   '@openrouter/sdk@0.3.16':
     resolution: {integrity: sha512-WEBlrXdc5R8I7o2temkMV65tIRGkzg9ct4DMNZ/FHS/hiRscLRS5EpcuORnAgjzZAh9X2dSsBpgygM8T7KiNAw==}
 
+  '@opentelemetry/api-config@0.302.0':
+    resolution: {integrity: sha512-IJboc3K8crc3KMNmDA4Q3G1KYsVwWU9qma+RjEORA8o0KQ17DnC6ARilFBEFEY+ur4IG6cFqJ5YgTkDRWgw85Q==}
+    engines: {node: '>=8.0.0'}
+
   '@opentelemetry/api-logs@0.220.0':
     resolution: {integrity: sha512-CmVa4ImJ+ynfrPMNaAXHET6Bhb44SwzmfyVJFq9ni2jgXJR/l7C6gfVFddNmHP+ZOkP9cf4f9DBe68qVLTHc9w==}
     engines: {node: '>=8.0.0'}
@@ -22951,6 +22955,12 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
+  '@opentelemetry/context-async-hooks@3.1.2':
+    resolution: {integrity: sha512-2TDXgwntFgi+A3/7eu7IBhBuxtyFSKiId+piSBGv6+MYxx1qMMYRslf2iwl8CiT0hOHnzo8XU9WeDI4xOxkgeg==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
   '@opentelemetry/core@2.12.2':
     resolution: {integrity: sha512-4co/p65IsiwdAQznSrZ/V3/ABPp7ymix48IHhTX4ay9fPfb6wXjf5kITJ8yWYGEfclTbEkNIrS1RKR3Bk6CxQg==}
     engines: {node: ^18.19.0 || >=20.6.0}
@@ -22959,6 +22969,12 @@ packages:
 
   '@opentelemetry/core@3.1.1':
     resolution: {integrity: sha512-6wc9r0zrTsAVOd/5UrZBsrHhXWNfwisolgWxd8o3Eu1HKIz8cAxQjOdGrrJB406ceFiGV+ckTcLdXzB+y/QVTA==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
+  '@opentelemetry/core@3.1.2':
+    resolution: {integrity: sha512-Vbur9GXZq8dev/3urTac9519yJjQohCOyWBl1F2wF8oLvBmHo13QYL5VmBJUaU2GVyoGzYwv/tupCv/34s79OQ==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
@@ -22981,14 +22997,14 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/exporter-logs-otlp-proto@0.301.1':
-    resolution: {integrity: sha512-CLpZecikaKwkvC5jwKdtpa9N18qPR34hpDWmgVrQEBlX93z8EPSntEKkqtK8cEMXNozbofJ5XfIMn1cm5vsRtw==}
+  '@opentelemetry/exporter-logs-otlp-proto@0.302.0':
+    resolution: {integrity: sha512-gvdGBpr6rIa8JdWHcVihjDlmZ+sUYr1+yaMCo/9mHhTjYr7IonXg9uweytdna3BKDV59nvO6QEETmtK7LANCVg==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/exporter-metrics-otlp-http@0.301.1':
-    resolution: {integrity: sha512-YNJTk7mCm8onQ5lEDoOcR3Tu8ikdFI76dk+QR1hzbAQTVxw6MdrpQ1GZJ/b0nbEFOyFhKF8r+oAzRBCnujpH0g==}
+  '@opentelemetry/exporter-metrics-otlp-http@0.302.0':
+    resolution: {integrity: sha512-S8nvqhgAz01pMvpVEAiRnA71ca6Q+jLEtURBRIJ65QfAHylK1cFatpKxeCUleyaG9aYUkCMNDmyI2vqB5jb9oA==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
@@ -22999,56 +23015,56 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/exporter-trace-otlp-http@0.301.1':
-    resolution: {integrity: sha512-TdcHbbXlN8u5JBqKrc9ixASjIvwc3lSWzI0uuQJ00sTwUbGs+0hprxe0+/bDt6TAGAhPY/lqSI0Phdf5aE/clQ==}
+  '@opentelemetry/exporter-trace-otlp-http@0.302.0':
+    resolution: {integrity: sha512-JIhzcga7ERPg6mi2sV9adK8/QcGitnk8Of7HQMbAnKw4KsDJNOgCtpumSUKKVqbRDsmmGvuKtXVhUh9erdIJWw==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/exporter-trace-otlp-proto@0.301.1':
-    resolution: {integrity: sha512-Ek6428nXwwow1bsC5vUxYdOd0CEMLRBcC3Y8ZIPXO56C1CdPnkh9nnt1L1eubp+2Q0KFsKxg9fszpL+AjTN/oQ==}
+  '@opentelemetry/exporter-trace-otlp-proto@0.302.0':
+    resolution: {integrity: sha512-/FYekXR/DNP1N+JN4xeZWND/fIbtlgRBwCgdYllmfgM4kBB9gJ94T7cLo//hYOEdh4r1cvFqRhthoIIGsPY0cQ==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/host-metrics@0.39.0':
-    resolution: {integrity: sha512-aDYyvqGAbsOqzkQiKl28NPnswNQSfuC6m29duVh2g7IrQLLS5kEDBntlNVma829pBUoawAqT0D0oJQ5K5brPgA==}
-    engines: {node: ^18.19.0 || >=20.6.0}
-    peerDependencies:
-      '@opentelemetry/api': ~1.10.0
-
-  '@opentelemetry/instrumentation-aws-sdk@0.80.0':
-    resolution: {integrity: sha512-QMEennxnvl8WNKFhuZAjw8t1US7JxQIxAHTwQ+9KmOLALq74TcoC4rgvlU4tyTJKvIw2XHvm6mvmxoghXnzPTQ==}
+  '@opentelemetry/host-metrics@0.40.0':
+    resolution: {integrity: sha512-t7WUrapenCMUy01ZDouUEAVaEdfUSNzP6KWKO/CpguFrBffv8tthDiBbwRA+gGuxB8WHajhAajW3tipunOMjzw==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/instrumentation-document-load@0.70.1':
-    resolution: {integrity: sha512-lJpnSfHRu0DaNy4/9bSL3Iuw5c1MyS2G2rbdiMdSaJGlb6GI2491E+1OL6PF/BCn9xCdBKgBqJ4FcWvObl5vXQ==}
+  '@opentelemetry/instrumentation-aws-sdk@0.81.1':
+    resolution: {integrity: sha512-eWqsR6NauliQNaBSn6CIz10uKdFqkHl6szCQeSc061w3pW3JMOCmGwPEHrZwEnGlbQebTlKR+twkoOfjsMoTxg==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/instrumentation-fetch@0.301.2':
-    resolution: {integrity: sha512-UperJ2C8lSGnEos6IoY0g5muYmhGLvDHmkkxMlqtDsiLC+W47eGgb+j5UhUOB25vFspjUiNw6m7hqKXoqjD/Vg==}
+  '@opentelemetry/instrumentation-document-load@0.71.1':
+    resolution: {integrity: sha512-0u6ZOvLbUIEASCju5nh4ovf/44NzvsOkO/p5GmMZ23r/jAygFjB7p973j/7qq2F3kJ62yTm9aBVqopcFyzDQzQ==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/instrumentation-ioredis@0.73.0':
-    resolution: {integrity: sha512-RhnlkrZgffgDktHSbKp/JdTcpMwUhMDVydMvpEzFDorjMEttqPYTljXsstvnvPRhFZvpwylQ3S20P6dHsVRehA==}
+  '@opentelemetry/instrumentation-fetch@0.302.0':
+    resolution: {integrity: sha512-ethLw6J/loEQbfpWfLfCvkr/5wep66Gb9R2JVz1hFfBw1cBr9fXSZsNlC/ZiCtb9Eq6p+tpaLvIix1ek1WcIpg==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/instrumentation-openai@0.23.0':
-    resolution: {integrity: sha512-ILf1+gudpiUotS9uq5qKpSgND14uTPSRX99crS72b4aeX/XHBpn3BYMXxXYRvaQAz4BYAUvhQek6HJCfANm0yQ==}
+  '@opentelemetry/instrumentation-ioredis@0.74.1':
+    resolution: {integrity: sha512-r+3LbqNd7Uf8pT2g5pQC0KDc/oZcmwlV92tTfxY+SsEHITPeMNxFzmIFekypVADrDhwVc7D85Usviki1DfWBhQ==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
-  '@opentelemetry/instrumentation@0.301.2':
-    resolution: {integrity: sha512-14ZUepvK+YiMfhy3Hugh4UuY5THEfVOcsY0+L+DertoVmdh4MTR5H0JvD1IT2jGLKPZiIg+apDCM2CTuGh6UzQ==}
+  '@opentelemetry/instrumentation-openai@0.24.1':
+    resolution: {integrity: sha512-0oSNWZ7NOq61O4UIgZnG2qbSgz6NGWkd+NxWxpY7gVWtrNbh0rNwTO0YrHlzOJhvEDp4Yo8jPAlvtb8tKv3B1Q==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
+  '@opentelemetry/instrumentation@0.302.0':
+    resolution: {integrity: sha512-O0pLYfhVeFakXHMOmaoATv1y6DYAh/mblWbhlJVx4F2rqmBgYJp/cmzi7jaWp3i+2WSLfEJmY4cN0OL9lmSCBw==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
@@ -23061,6 +23077,12 @@ packages:
 
   '@opentelemetry/otlp-exporter-base@0.301.1':
     resolution: {integrity: sha512-FKgY0SJAkMnWunU/BH1s+VQRSQaGbXjAxzZWoc+p8nBd+tH0a+rV3UD1tIn4TA9BqP1BG8TDTUK+4aWqSuDpxw==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
+  '@opentelemetry/otlp-exporter-base@0.302.0':
+    resolution: {integrity: sha512-gZhzzeTkN5wc1yPclYCoRcPkqN9ro9ZBP/2GzfVSX3OR5LqmqurnfGCOPLiaPEPxQc3RkMlBQ8vhgDmhVT9SHA==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
@@ -23089,6 +23111,12 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
+  '@opentelemetry/otlp-transformer@0.302.0':
+    resolution: {integrity: sha512-xla6PaPPlqqAGeHWv7c+J1Rk94fgaXynBTbDLnahzoVknyJO12wZ3Kd31+9qHkhefv+bZxjuwOwUFVFutfUPKw==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
   '@opentelemetry/otlp-transformer@0.55.0':
     resolution: {integrity: sha512-kVqEfxtp6mSN2Dhpy0REo1ghP4PYhC1kMHQJ2qVlO99Pc+aigELjZDfg7/YKmL71gR6wVGIeJfiql/eXL7sQPA==}
     engines: {node: '>=14'}
@@ -23111,6 +23139,12 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
+  '@opentelemetry/resources@3.1.2':
+    resolution: {integrity: sha512-/ac9vd4ociBgZmFSJp/p6E5FR3FAf2/q0wHpybVZnw7o6Xm4HVNh83HUxvq8LzDftqREtMO8bkyl3bou6Hayiw==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
   '@opentelemetry/sdk-logs@0.220.0':
     resolution: {integrity: sha512-WywcTkQtv2iNmt+6y5Kcd4rzvx9bLVsBa2Nwcmg01IUaBTkTow3W4d9KE5vNBpEDtb9tp21WcRBY/lANRrApYA==}
     engines: {node: ^18.19.0 || >=20.6.0}
@@ -23119,6 +23153,12 @@ packages:
 
   '@opentelemetry/sdk-logs@3.1.1':
     resolution: {integrity: sha512-Z2V826tjNXRaCP7EtaJGzNuk16o8rq8OWnYBS60tfCkGyUv3Eugrz3GIj7AiXb5MAyeeOR2PJ9EC8WjeGeAgbg==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
+  '@opentelemetry/sdk-logs@3.1.2':
+    resolution: {integrity: sha512-7v4vYf/zjc/FH42IhkDoc+cEkAGkkH+40TqOwPoA7zmWxYHFTXe4ForjdiI4jHT84SKoeIOhHLOh2HRVMhs2Ug==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
@@ -23135,6 +23175,12 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
+  '@opentelemetry/sdk-metrics@3.1.2':
+    resolution: {integrity: sha512-YtvERiB1MNAU3KXe0f5MEW1ShaVZz4avY8ugM0Tp2BQQ1H1MCMLy4cPmCig48mCsArrsxDxKkASZAw+vTHkGxQ==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
   '@opentelemetry/sdk-trace@2.9.0':
     resolution: {integrity: sha512-sGA19HvtrrSKYsseHphluH6j3p6Xa3fqc7c7y8f/7mYWejc1lyDFcpSdD1kYa50HCLUeEo4zA5bW0pniaPszuw==}
     engines: {node: ^18.19.0 || >=20.6.0}
@@ -23147,12 +23193,22 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
 
+  '@opentelemetry/sdk-trace@3.1.2':
+    resolution: {integrity: sha512-zRZ9ECT3aZnBlVW9cuvnHJzs1Vl6nMT3PeeJLzRapCrOJ/Y/MPkkSV0FYu/P3mXSmtf8MSWTxUiwLPppCiJscg==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+
   '@opentelemetry/semantic-conventions@1.43.0':
     resolution: {integrity: sha512-eSYWTm620tTk45EKSedaUL8MFYI8hW164hIXsgIHyxu3VobUB3fFCu5t0hQby6OoWRPsG1KkKUG2M5UadiLiVg==}
     engines: {node: '>=14'}
 
-  '@opentelemetry/web-common@0.301.2':
-    resolution: {integrity: sha512-d7+mRF5r/wacfpOwOWRoeiGZITx+u8DD4sgsp+Zzqj34+xvT4crlEX+G5+Cm5CXBYLJGJjX6t2tWkKVN+gIeAQ==}
+  '@opentelemetry/semantic-conventions@1.45.0':
+    resolution: {integrity: sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==}
+    engines: {node: '>=14'}
+
+  '@opentelemetry/web-common@0.302.0':
+    resolution: {integrity: sha512-CmPtlOdb5CY5mGnPbaJ1eBtG8jCMzX4P7lC6WnKHIoHGFqEsKX6t6s3cPC+93M4H4uDbeOV3O6VHGHWGlCEpWA==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ~1.10.0
@@ -34497,11 +34553,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@langchain/classic@1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))':
+  '@langchain/classic@1.0.62(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
-      '@langchain/openai': 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
-      '@langchain/textsplitters': 1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/openai': 1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/textsplitters': 1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
       handlebars: 4.7.10
       js-yaml: 5.5.0
       jsonpointer: 5.0.1
@@ -34509,7 +34565,7 @@ snapshots:
       yaml: 2.9.1
       zod: 4.6.7
     optionalDependencies:
-      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
       - '@opentelemetry/api'
@@ -34522,12 +34578,12 @@ snapshots:
       - undici
       - ws
 
-  '@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))':
+  '@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))':
     dependencies:
       '@cfworker/json-schema': 4.1.7
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.7
@@ -34538,13 +34594,13 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))':
+  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
 
-  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       '@langchain/protocol': 0.0.21
       '@types/json-schema': 7.0.15
       p-queue: 9.3.5
@@ -34553,11 +34609,11 @@ snapshots:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
-  '@langchain/langgraph@1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)':
+  '@langchain/langgraph@1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
-      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
+      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
@@ -34565,9 +34621,9 @@ snapshots:
       - react
       - react-dom
 
-  '@langchain/openai@1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))':
+  '@langchain/openai@1.8.5(@aws-sdk/credential-provider-node@3.972.81)(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       js-tiktoken: 1.0.21
       openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.2)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
@@ -34581,9 +34637,9 @@ snapshots:
 
   '@langchain/protocol@0.0.21': {}
 
-  '@langchain/textsplitters@1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))':
+  '@langchain/textsplitters@1.0.2(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))':
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       js-tiktoken: 1.0.21
 
   '@langwatch/scenario@file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.2)(vitest@5.0.5)':
@@ -35162,6 +35218,8 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
+  '@opentelemetry/api-config@0.302.0': {}
+
   '@opentelemetry/api-logs@0.220.0':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -35176,6 +35234,10 @@ snapshots:
     dependencies:
       '@opentelemetry/api': 1.10.0
 
+  '@opentelemetry/context-async-hooks@3.1.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+
   '@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -35185,6 +35247,11 @@ snapshots:
     dependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/semantic-conventions': 1.43.0
+
+  '@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/semantic-conventions': 1.45.0
 
   '@opentelemetry/exporter-logs-otlp-grpc@0.220.0(@opentelemetry/api@1.10.0)':
     dependencies:
@@ -35212,20 +35279,20 @@ snapshots:
       '@opentelemetry/otlp-transformer': 0.220.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-logs': 0.220.0(@opentelemetry/api@1.10.0)
 
-  '@opentelemetry/exporter-logs-otlp-proto@0.301.1(@opentelemetry/api@1.10.0)':
+  '@opentelemetry/exporter-logs-otlp-proto@0.302.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/otlp-exporter-base': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/otlp-transformer': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-logs': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-exporter-base': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-transformer': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-logs': 3.1.2(@opentelemetry/api@1.10.0)
 
-  '@opentelemetry/exporter-metrics-otlp-http@0.301.1(@opentelemetry/api@1.10.0)':
+  '@opentelemetry/exporter-metrics-otlp-http@0.302.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/otlp-exporter-base': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/otlp-transformer': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-metrics': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-exporter-base': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-transformer': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-metrics': 3.1.2(@opentelemetry/api@1.10.0)
 
   '@opentelemetry/exporter-trace-otlp-grpc@0.301.1(@opentelemetry/api@1.10.0)':
     dependencies:
@@ -35235,74 +35302,75 @@ snapshots:
       '@opentelemetry/otlp-transformer': 0.301.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
 
-  '@opentelemetry/exporter-trace-otlp-http@0.301.1(@opentelemetry/api@1.10.0)':
+  '@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/otlp-exporter-base': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/otlp-transformer': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-exporter-base': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-transformer': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 3.1.2(@opentelemetry/api@1.10.0)
 
-  '@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0)':
+  '@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/otlp-exporter-base': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/otlp-transformer': 0.301.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-exporter-base': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-transformer': 0.302.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 3.1.2(@opentelemetry/api@1.10.0)
 
-  '@opentelemetry/host-metrics@0.39.0(@opentelemetry/api@1.10.0)':
+  '@opentelemetry/host-metrics@0.40.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       systeminformation: 5.33.34
 
-  '@opentelemetry/instrumentation-aws-sdk@0.80.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation-aws-sdk@0.81.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation': 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/semantic-conventions': 1.43.0
     transitivePeerDependencies:
       - supports-color
 
-  '@opentelemetry/instrumentation-document-load@0.70.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation-document-load@0.71.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
-      '@opentelemetry/semantic-conventions': 1.43.0
-      '@opentelemetry/web-common': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation': 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+      '@opentelemetry/semantic-conventions': 1.45.0
+      '@opentelemetry/web-common': 0.302.0(@opentelemetry/api@1.10.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@opentelemetry/instrumentation-fetch@0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation-fetch@0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
-      '@opentelemetry/semantic-conventions': 1.43.0
-      '@opentelemetry/web-common': 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation': 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+      '@opentelemetry/semantic-conventions': 1.45.0
+      '@opentelemetry/web-common': 0.302.0(@opentelemetry/api@1.10.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@opentelemetry/instrumentation-ioredis@0.73.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation-ioredis@0.74.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+      '@opentelemetry/instrumentation': 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/redis-common': 0.39.0
       '@opentelemetry/semantic-conventions': 1.43.0
     transitivePeerDependencies:
       - supports-color
 
-  '@opentelemetry/instrumentation-openai@0.23.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation-openai@0.24.1(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/instrumentation': 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
+      '@opentelemetry/instrumentation': 0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/semantic-conventions': 1.43.0
     transitivePeerDependencies:
       - supports-color
 
-  '@opentelemetry/instrumentation@0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
+  '@opentelemetry/instrumentation@0.302.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.10.0
+      '@opentelemetry/api-config': 0.302.0
       import-in-the-middle: 3.3.3
       require-in-the-middle: 8.0.1(supports-color@10.2.2)
     transitivePeerDependencies:
@@ -35319,6 +35387,12 @@ snapshots:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/otlp-transformer': 0.301.1(@opentelemetry/api@1.10.0)
+
+  '@opentelemetry/otlp-exporter-base@0.302.0(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/otlp-transformer': 0.302.0(@opentelemetry/api@1.10.0)
 
   '@opentelemetry/otlp-grpc-exporter-base@0.220.0(@opentelemetry/api@1.10.0)':
     dependencies:
@@ -35355,6 +35429,15 @@ snapshots:
       '@opentelemetry/sdk-metrics': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
 
+  '@opentelemetry/otlp-transformer@0.302.0(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-logs': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-metrics': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 3.1.2(@opentelemetry/api@1.10.0)
+
   '@opentelemetry/otlp-transformer@0.55.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -35380,6 +35463,12 @@ snapshots:
       '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.43.0
 
+  '@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+
   '@opentelemetry/sdk-logs@0.220.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -35395,6 +35484,13 @@ snapshots:
       '@opentelemetry/resources': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.43.0
 
+  '@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+
   '@opentelemetry/sdk-metrics@2.9.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -35406,6 +35502,12 @@ snapshots:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources': 3.1.1(@opentelemetry/api@1.10.0)
+
+  '@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 3.1.2(@opentelemetry/api@1.10.0)
 
   '@opentelemetry/sdk-trace@2.9.0(@opentelemetry/api@1.10.0)':
     dependencies:
@@ -35421,14 +35523,23 @@ snapshots:
       '@opentelemetry/resources': 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.43.0
 
-  '@opentelemetry/semantic-conventions@1.43.0': {}
-
-  '@opentelemetry/web-common@0.301.2(@opentelemetry/api@1.10.0)':
+  '@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/core': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-logs': 3.1.1(@opentelemetry/api@1.10.0)
-      '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+
+  '@opentelemetry/semantic-conventions@1.43.0': {}
+
+  '@opentelemetry/semantic-conventions@1.45.0': {}
+
+  '@opentelemetry/web-common@0.302.0(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-logs': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 3.1.2(@opentelemetry/api@1.10.0)
 
   '@oxc-parser/binding-android-arm-eabi@0.127.0':
     optional: true
@@ -41186,12 +41297,12 @@ snapshots:
 
   kysely@0.28.20: {}
 
-  langchain@1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.4(bufferutil@4.1.0)):
+  langchain@1.6.8(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.23.4(bufferutil@4.1.0)):
     dependencies:
-      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
-      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
-      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/core': 1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
+      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.4(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)))
+      langsmith: 0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0))
       zod: 4.6.7
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -41202,12 +41313,12 @@ snapshots:
       - react-dom
       - ws
 
-  langsmith@0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)):
+  langsmith@0.14.0(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.302.0(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.4(bufferutil@4.1.0)):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-      '@opentelemetry/exporter-trace-otlp-proto': 0.301.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/exporter-trace-otlp-proto': 0.302.0(@opentelemetry/api@1.10.0)
       openai: 7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.4(bufferutil@4.1.0))(zod@4.6.7)
       ws: 8.23.4(bufferutil@4.1.0)
 
