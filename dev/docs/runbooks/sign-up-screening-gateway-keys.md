@@ -38,8 +38,9 @@ the key's Bedrock provider answers. A key serves one of them at a time.
    counter below rises under `allow`, `unsure` or `refuse` for both subjects,
    `sign_ups` and `companies`, with no result that is
    a missing answer (`model_failed`, `model_timed_out`, `model_capped`,
-   `model_unavailable` or `prompt_unavailable`). When no company is created in that hour, create a test
-   one. New pods serving is not enough, and neither is a passing
+   `model_unavailable` or `prompt_unavailable`). When no company is created in that hour, create one
+   from a new free account with an ordinary name: a paid member, or a name the
+   earlier rules decide, never reaches the model. New pods serving is not enough, and neither is a passing
    "Sign-up screening keys" row: it reads the key's model list, which looks the
    same before and after the provider changes.
 
