@@ -562,6 +562,9 @@ describe("redaction of JSON text", () => {
       ["pwd=hunter22\\u000aada@example.com:two\\u000aend", "pwd=[SECRET]\nend"],
       ["pwd=hunter22\\nada@example.com:two\\u0020end", "pwd=[SECRET] end"],
       ["pwd=hunter22\\u000aada@example.com:Zk41vQm9 ok", "pwd=[SECRET] ok"],
+      [String.raw`pwd=hunter22\nada@example.com#020 388 5932 ok`, "pwd=[SECRET] ok"],
+      [String.raw`pwd=hunter22\nada@example.com(+1 415 555 38 ok`, "pwd=[SECRET] ok"],
+      [String.raw`pwd=hunter22\nada@example.com:one1 1200 500`, "pwd=[SECRET] 1200 500"],
       [
         String.raw`password: hunter22\nada@example.com:one1\nAda@example.com:two2`,
         "password: [SECRET]",
@@ -591,8 +594,11 @@ describe("redaction of JSON text", () => {
       ["Done.\nClient 10.0.0.1 200 1234 GET /a", "Done.\nClient [IP_ADDRESS] 200 1234 GET /a"],
       ["Orders\n1001\t4111 1111 1111 1111\t250.00", "Orders\n1001\t[CREDIT_CARD]\t250.00"],
       ["x\nSSN 536-22-1234 2026-12-23 10:11:12", "x\nSSN [US_SSN] 2026-12-23 10:11:12"],
+      ["x\n129-96-4835 4342 0628 2760 8646, 2026", "x\n[US_SSN], 2026"],
       ["x\ncall 020 388 5932\t250 100", "x\ncall [PHONE_NUMBER]\t250 100"],
       ["x\n529.982.247-25 2026 100", "x\n[BR_CPF] 2026 100"],
+      ["Phone\t415-555-7136; 415-555-9887, 12", "Phone\t[PHONE_NUMBER], 12"],
+      ["Phone\n415-555-7136, 020 388 5932, 12", "Phone\n[PHONE_NUMBER], 12"],
     ])("masks the value and nothing beside it: %j", (content, masked) => {
       const strict = {
         pii: { level: "strict", entities: [], exceptPatterns: [] },

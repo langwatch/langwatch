@@ -612,6 +612,8 @@ const CHECKED_VALUES: readonly RegExp[] = [IBAN, GROUPED_CARD];
 const COUNTRY_CODE = /\+\d{1,3}(?:(?:\r\n|[\s.-])?\(?\d{1,4}\)?){0,2}(?:\r\n|[\s.-])?$/;
 const LONGEST_COUNTRY_CODE = 24;
 const PHONE_MARKER = formatPiiMarker("PHONE_NUMBER");
+/** What the phone library reads an extension after, though a second number may follow it. */
+const EXTENSION_START = /[,;#x~]\s{0,2}$/i;
 
 /** An edit to widen: where the last one ended, and which of its edges may cut a value. */
 type CutEdit = TextEdit & { after: number; atStart: boolean; atEnd: boolean };
@@ -686,6 +688,55 @@ function valueAcross(
     }
   }
   return undefined;
+}
+
+/** Where the value that a mask from `from` holds starts, no further back than `first`. */
+function valueStart({
+  view,
+  first,
+  from,
+  isPhone,
+}: {
+  view: string;
+  first: number;
+  from: number;
+  isPhone: boolean;
+}): number {
+  let start = from;
+  while (start > first && isDigitAt(view, start) && isDigitAt(view, start - 1)) start--;
+  const before = view.slice(Math.max(first, start - LONGEST_COUNTRY_CODE), start);
+  if (isPhone) start -= COUNTRY_CODE.exec(before)?.[0].length ?? 0;
+  for (let at = -1; at !== start && start > first;) {
+    at = start;
+    start = Math.max(first, valueAcross(view, start, CHECKED_VALUES)?.start ?? start);
+  }
+  return start;
+}
+
+/** Where the value that a mask from `from` to `to` holds ends. */
+function valueEnd({
+  view,
+  from,
+  to,
+  isPhone,
+}: {
+  view: string;
+  from: number;
+  to: number;
+  isPhone: boolean;
+}): number {
+  let end = to;
+  while (isDigitAt(view, end - 1) && isDigitAt(view, end)) end++;
+  const next = isPhone ? valueAcross(view, end) : undefined;
+  if (next && next.start > from && EXTENSION_START.test(view.slice(from, next.start))) {
+    end = next.end;
+  }
+  // By chance a check digit fits groups of two cards, so what it took can end inside one.
+  for (let at = -1; at !== end;) {
+    at = end;
+    end = valueAcross(view, end, CHECKED_VALUES)?.end ?? end;
+  }
+  return end;
 }
 
 /** A run of backslashes counts as one character, so a long run is read once. */
@@ -777,7 +828,7 @@ export class TextScan {
 
   /**
    * Widens whole personal data matches only over digits that touch them, the country code of a
-   * phone number and the card or IBAN they are part of: a number in the next column is another value.
+   * phone number and the card or IBAN they are part of: the next column holds another value.
    */
   keepValuesWhole(): void {
     this.widen((cut) => this.wholeValue(cut));
@@ -816,9 +867,20 @@ export class TextScan {
       const end = index + labelled.length;
       const start = end - rest!.length - value!.length;
       const written = writtenRange(reading!, { start, end });
-      joined.push({ ...sourceRange(this.asWritten, written), marker });
+      const range = sourceRange(this.asWritten, written);
+      const isCut = !rest!.endsWith("]");
+      joined.push({ ...range, end: isCut ? this.wholeValueEnd(range) : range.end, marker });
     }
     return this.mask(joined);
+  }
+
+  /** Where the grouped value that a mask over `range` would cut at its end stops. */
+  private wholeValueEnd(range: { start: number; end: number }): number {
+    const cut = { ...range, marker: "", after: 0, atStart: false, atEnd: true };
+    return this.wholeIn(cut, ({ view, from, to }) => ({
+      from,
+      to: valueAcross(view, to)?.end ?? to,
+    })).end;
   }
 
   /** The edit with the rest of the numbers it cuts, their edges found in each decoded reading. */
@@ -844,17 +906,11 @@ export class TextScan {
   /** The edit with the digits, country code and IBAN groups that belong to the value it masks. */
   private wholeValue(cut: CutEdit) {
     return this.wholeIn(cut, ({ view, first, from, to }) => {
-      if (cut.atStart) {
-        while (from > first && isDigitAt(view, from) && isDigitAt(view, from - 1)) from--;
-        const before = view.slice(Math.max(first, from - LONGEST_COUNTRY_CODE), from);
-        if (cut.marker === PHONE_MARKER) from -= COUNTRY_CODE.exec(before)?.[0].length ?? 0;
-        from = Math.max(first, valueAcross(view, from, CHECKED_VALUES)?.start ?? from);
-      }
-      if (cut.atEnd) {
-        while (isDigitAt(view, to - 1) && isDigitAt(view, to)) to++;
-        to = valueAcross(view, to, CHECKED_VALUES)?.end ?? to;
-      }
-      return { from, to };
+      const isPhone = cut.marker === PHONE_MARKER;
+      return {
+        from: cut.atStart ? valueStart({ view, first, from, isPhone }) : from,
+        to: cut.atEnd ? valueEnd({ view, from, to, isPhone }) : to,
+      };
     });
   }
 
