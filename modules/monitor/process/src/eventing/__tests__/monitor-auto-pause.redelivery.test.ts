@@ -20,6 +20,7 @@ import {
   createMonitorTestApp,
   createMonitorTestRepositories,
   FakeMonitorEvaluators,
+  FakeRecoverySwitch,
 } from "../../app/__tests__/monitor.fixture.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 
@@ -108,10 +109,19 @@ function autoPauseLane({
   seed = [monitorRow()],
   failSends = false,
   personal,
-}: { seed?: MonitorWithEvaluator[]; failSends?: boolean; personal?: Personal } = {}) {
+  hasEditor = false,
+}: {
+  seed?: MonitorWithEvaluator[];
+  failSends?: boolean;
+  personal?: Personal;
+  hasEditor?: boolean;
+} = {}) {
+  const recoverySwitch = new FakeRecoverySwitch();
+  recoverySwitch.onlineEvaluationsEditor = hasEditor;
   const repository = MemoryMonitorRepository.create({ seed });
   const sent: SendEmailCommand[] = [];
   const app = createMonitorTestApp({
+    recoverySwitch,
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1"]),
     permissions: createApiFixture<AuthzApi>({
@@ -288,6 +298,24 @@ describe("monitor's auto-pause peer lane", () => {
       expect(deduplication.makeId(factEvent())).toBe(
         deduplication.makeId(factEvent({ id: "redelivered" })),
       );
+    });
+  });
+
+  describe("when the monitor has a query", () => {
+    /** @scenario "The email about an evaluation with a query opens a page the project has" */
+    it.each([
+      [true, "/support-agent/online-evaluations/monitor-1"],
+      [
+        false,
+        "/support-agent/online-evaluations?drawer.open=onlineEvaluation&amp;drawer.monitorId=monitor-1",
+      ],
+    ])("links the page the project has with the editor on: %s", async (hasEditor, path) => {
+      const seed = [monitorRow({ query: "SELECT TraceId FROM traces" })];
+      const { definition, sent } = autoPauseLane({ seed, hasEditor });
+
+      await definition.handle(factEvent(), CONTEXT);
+
+      expect(sent[0]?.html).toContain(`https://app.langwatch.test${path}"`);
     });
   });
 

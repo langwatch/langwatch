@@ -1,0 +1,406 @@
+/** @see specs/mcp-server/monitor-tools.feature */
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../langwatch-api.ts", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, makeRequest: vi.fn() };
+});
+
+vi.mock("../config.ts", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, requireApiKey: vi.fn(() => "test-key") };
+});
+
+import { createMcpServer } from "../create-mcp-server.ts";
+import { LangWatchApiError, makeRequest } from "../langwatch-api.ts";
+
+type Body = Record<string, unknown>;
+
+const DEFAULT_END = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 };
+const DEFAULT_QUERY = "SELECT TraceId, CapturedInput AS input FROM traces WHERE Origin = ''";
+const OWN_QUERY =
+  "SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations WHERE TraceCount > 3";
+
+const defaults = (fields: Body = {}, evaluator: Body = {}) => ({
+  level: "trace",
+  isAvailable: true,
+  query: DEFAULT_QUERY,
+  variables: ["input"],
+  endRule: DEFAULT_END,
+  evaluator: {
+    checkType: "langevals/llm_boolean",
+    variables: ["input"],
+    needsAll: true,
+    missingVariables: [],
+    engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+    ...evaluator,
+  },
+  ...fields,
+});
+
+const saved = (fields: Body) => ({
+  id: "monitor_1",
+  name: "Helpful",
+  checkType: "langevals/llm_boolean",
+  enabled: true,
+  executionMode: "ON_MESSAGE",
+  sample: 1,
+  level: "trace",
+  ...fields,
+});
+
+let answers: Record<string, (body: Body) => unknown>;
+let sent: { route: string; path: string; body: Body }[];
+let client: Client;
+
+beforeEach(async () => {
+  sent = [];
+  answers = {
+    "GET /api/v1/monitors/defaults": () => defaults(),
+    "POST /api/v1/monitors/describe-query": () => ({
+      valid: true,
+      matchPlan: { variables: [{ name: "input" }] },
+    }),
+    "POST /api/v1/monitors/estimate": () => ({
+      valid: true,
+      window: { days: 7 },
+      traces: { perDay: 700, isAtLeast: false },
+      matched: { perDay: 200, isAtLeast: true },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerDayUsd: 0.1,
+    }),
+    "POST /api/v1/monitors": (body) =>
+      saved({ ...body, ...(body.level === "conversation" ? { level: "thread" } : {}) }),
+    "GET /api/v1/monitors/monitor_1": () => saved({}),
+    "PATCH /api/v1/monitors/monitor_1": saved,
+    "POST /api/v1/evaluators": (body) => ({ id: "evaluator_1", slug: "e", ...body }),
+  };
+  vi.mocked(makeRequest).mockImplementation(async (method, path, body) => {
+    const route = `${method} ${path.split("?")[0]}`;
+    sent.push({ route, path, body: (body ?? {}) as Body });
+    const answer = answers[route];
+    if (!answer) throw new LangWatchApiError(`no answer for ${route}`, 404, "", {});
+    return answer((body ?? {}) as Body);
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await createMcpServer().connect(serverTransport);
+  client = new Client({ name: "monitor-test", version: "0.0.0" });
+  await client.connect(clientTransport);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const bodyOf = (route: string) => sent.find((request) => request.route === route)?.body;
+const created = () => bodyOf("POST /api/v1/monitors");
+
+const call = async (name: string, args: Body) => {
+  const result = await client.callTool({ name, arguments: args });
+  const text = (result.content as { text?: string }[]).map((part) => part.text ?? "").join("");
+  return { text, isError: result.isError === true };
+};
+
+const create = (args: Body = {}) =>
+  call("platform_create_monitor", { name: "Helpful", evaluatorId: "evaluator_1", ...args });
+
+describe("platform_create_monitor", () => {
+  describe("when no query is given", () => {
+    /** @scenario Agent creates an online evaluation without a query */
+    it("saves the default query and says what it judges", async () => {
+      const { text } = await create();
+
+      expect(created()).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        evaluatorId: "evaluator_1",
+        query: DEFAULT_QUERY,
+      });
+      expect(created()).not.toHaveProperty("endRule");
+      expect(text).toContain("application traffic only");
+      expect(text).toContain("platform_create_trigger");
+      expect(text).toContain("EvaluatorId = 'monitor_1' AND Passed = 0");
+    });
+
+    /** @scenario Agent creates one the default query does not fit */
+    it.each([undefined, "trace", "thread"])("creates as before at level %s", async (level) => {
+      answers["GET /api/v1/monitors/defaults"] = () =>
+        defaults({}, { missingVariables: ["contexts"] });
+
+      const { text, isError } = await create({ level });
+
+      expect(isError).toBe(false);
+      expect(created()).not.toHaveProperty("query");
+      expect(created()).not.toHaveProperty("endRule");
+      expect(text).toContain("every trace");
+      expect(text).toContain("{{contexts}}");
+    });
+
+    /** @scenario Agent creates one the default query does not fit */
+    it("refuses at conversation level, naming the missing name", async () => {
+      answers["GET /api/v1/monitors/defaults"] = () =>
+        defaults({}, { missingVariables: ["topic"] });
+
+      const { text, isError } = await create({ level: "conversation" });
+
+      expect(isError).toBe(true);
+      expect(text).toContain("{{topic}}");
+      expect(text).toContain("platform_check_monitor_query");
+      expect(created()).toBeUndefined();
+    });
+
+    it("creates with the given check type on an older LangWatch", async () => {
+      answers["GET /api/v1/monitors/defaults"] = () => {
+        throw new LangWatchApiError("Not found", 404, "", { code: "monitor_not_found" });
+      };
+
+      expect((await create()).isError).toBe(true);
+      expect((await create({ checkType: "ragas/faithfulness" })).isError).toBe(false);
+      expect(created()).toMatchObject({ checkType: "ragas/faithfulness" });
+    });
+
+    it("gives a guardrail no query", async () => {
+      await create({ executionMode: "AS_GUARDRAIL" });
+
+      expect(created()).not.toHaveProperty("query");
+    });
+
+    /** @scenario The default query cannot be read */
+    it("creates nothing when the defaults fail", async () => {
+      answers["GET /api/v1/monitors/defaults"] = () => {
+        throw new LangWatchApiError("LangWatch API error 500: Internal", 500, "", {});
+      };
+
+      const { text, isError } = await create();
+
+      expect(isError).toBe(true);
+      expect(text).toContain("500");
+      expect(created()).toBeUndefined();
+    });
+  });
+
+  describe("when a conversation query is given", () => {
+    /** @scenario Agent creates one at conversation level with a query */
+    it("saves it with the cap and the default end rule", async () => {
+      const { text } = await create({
+        level: "conversation",
+        query: OWN_QUERY,
+        dailyCapUsd: 2,
+        sample: 0.5,
+      });
+
+      expect(created()).toMatchObject({
+        level: "conversation",
+        query: OWN_QUERY,
+        endRule: DEFAULT_END,
+        dailyCapUsd: 2,
+        sample: 0.5,
+      });
+      expect(text).toContain("- Level: conversation");
+      expect(text).toContain("simulations and tests included");
+      expect(text).toContain(OWN_QUERY);
+    });
+  });
+
+  describe("when the level is batch", () => {
+    /** @scenario Agent creates a batch without a schedule */
+    it("refuses without a schedule and gives an example", async () => {
+      const { text, isError } = await create({ level: "batch" });
+
+      expect(isError).toBe(true);
+      expect(text).toContain('"cron": "0 9 * * 1"');
+      expect(created()).toBeUndefined();
+    });
+
+    it("sends the schedule, in UTC unless it says otherwise", async () => {
+      await create({ level: "batch", schedule: { cron: "0 9 * * 1" } });
+
+      expect(created()).toMatchObject({
+        query: DEFAULT_QUERY,
+        schedule: { cron: "0 9 * * 1", timezone: "UTC" },
+      });
+    });
+  });
+});
+
+describe("platform_update_monitor", () => {
+  /** @scenario Agent changes the query of an online evaluation */
+  it("sends only what changes", async () => {
+    await call("platform_update_monitor", { id: "monitor_1", dailyCapUsd: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toEqual({ dailyCapUsd: null });
+
+    sent = [];
+    const { text } = await call("platform_update_monitor", { id: "monitor_1", query: OWN_QUERY });
+    expect(sent.map((request) => request.body)).toEqual([{ query: OWN_QUERY }]);
+    expect(text).toContain(OWN_QUERY);
+  });
+
+  it("reads the check type of another evaluator, and the end rule of a new level", async () => {
+    await call("platform_update_monitor", {
+      id: "monitor_1",
+      evaluatorId: "evaluator_2",
+      level: "conversation",
+      query: OWN_QUERY,
+    });
+
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({
+      evaluatorId: "evaluator_2",
+      checkType: "langevals/llm_boolean",
+      level: "conversation",
+      query: OWN_QUERY,
+      endRule: DEFAULT_END,
+    });
+  });
+});
+
+describe("platform_update_monitor to another level", () => {
+  const WEEKLY = { cron: "0 9 * * 1", timezone: "UTC" };
+
+  /** @scenario Agent moves an online evaluation to another level */
+  it.each([
+    ["keeps a saved end rule", { endRule: DEFAULT_END }, { level: "conversation" }, {}],
+    ["clears the end rule", { endRule: DEFAULT_END }, { level: "trace" }, { endRule: null }],
+    ["clears the schedule", { schedule: WEEKLY }, { level: "trace" }, { schedule: null }],
+    [
+      "gives a conversation its end rule",
+      { schedule: WEEKLY },
+      { level: "conversation" },
+      { schedule: null, endRule: DEFAULT_END },
+    ],
+    [
+      "sends an explicit null",
+      { endRule: DEFAULT_END },
+      { endRule: null, schedule: null },
+      { endRule: null, schedule: null },
+    ],
+  ])("%s", async (_case, fields, args, changed) => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ query: OWN_QUERY, ...fields });
+
+    const { isError } = await call("platform_update_monitor", { id: "monitor_1", ...args });
+
+    expect(isError).toBe(false);
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ ...args, ...changed });
+  });
+});
+
+describe("platform_check_monitor_query", () => {
+  const check = (args: Body) => call("platform_check_monitor_query", args);
+
+  /** @scenario Agent checks a query before saving it */
+  it("answers the variables, the counts and the cost, and saves nothing", async () => {
+    const { text, isError } = await check({
+      level: "conversation",
+      query: OWN_QUERY,
+      evaluatorId: "evaluator_1",
+      sample: 0.5,
+    });
+
+    expect(isError).toBe(false);
+    expect(text).toContain("The query can be saved.");
+    expect(text).toContain("{{input}}");
+    expect(text).toContain("at least 200 a day (conversations)");
+    expect(text).toContain("about 100 a day");
+    expect(text).toContain("about 0.10 USD a day");
+    expect(bodyOf("POST /api/v1/monitors/estimate")).toEqual({
+      level: "conversation",
+      query: OWN_QUERY,
+      sample: 0.5,
+      engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+    });
+    expect(created()).toBeUndefined();
+  });
+
+  /** @scenario Agent checks a query before saving it */
+  it("counts over the window what matches less than once a day, and says a cost is unknown", async () => {
+    answers["POST /api/v1/monitors/estimate"] = () => ({
+      valid: true,
+      window: { days: 7 },
+      traces: { perDay: 50, isAtLeast: false },
+      matched: { perDay: 3 / 7, isAtLeast: false },
+      calls: { perDay: 0, isAtLeast: false },
+      costPerDayUsd: null,
+    });
+
+    const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
+
+    expect(text).toContain("- Matched: about 3 in 7 days (traces)");
+    expect(text).toContain("- Traces in the project: about 50 a day");
+    expect(text).toContain("- Judged: none in 7 days");
+    expect(text).toContain("- Cost: unknown");
+  });
+
+  it("checks the default query when none is given", async () => {
+    const { text } = await check({ level: "batch" });
+
+    expect(bodyOf("POST /api/v1/monitors/describe-query")).toMatchObject({
+      level: "batch",
+      query: DEFAULT_QUERY,
+      schedule: { timezone: "UTC" },
+    });
+    expect(text).toContain(DEFAULT_QUERY);
+  });
+
+  /** @scenario Agent checks a query that cannot be saved */
+  it("names each issue and where it is, without counting", async () => {
+    answers["POST /api/v1/monitors/describe-query"] = () => ({
+      valid: false,
+      issues: [
+        {
+          field: "query",
+          code: "syntax",
+          message: "Unknown column Foo",
+          at: { line: 1, column: 8 },
+        },
+      ],
+    });
+
+    const { text, isError } = await check({ query: "SELECT Foo FROM traces" });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("- query: Unknown column Foo (line 1, column 8)");
+    expect(bodyOf("POST /api/v1/monitors/estimate")).toBeUndefined();
+  });
+
+  /** @scenario Agent checks a query the evaluator cannot read */
+  it("names what the evaluator reads and the query does not select", async () => {
+    answers["GET /api/v1/monitors/defaults"] = () =>
+      defaults({}, { variables: ["input", "topic"] });
+
+    const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
+
+    expect(text).toContain("the evaluator reads {{topic}}, which it does not select");
+  });
+});
+
+describe("platform_create_evaluator", () => {
+  /** @scenario Agent creates an evaluator with the answers that fail */
+  it("sends failOn", async () => {
+    await call("platform_create_evaluator", {
+      name: "Rude",
+      config: { evaluatorType: "langevals/llm_category" },
+      failOn: ["rude"],
+    });
+
+    expect(bodyOf("POST /api/v1/evaluators")).toMatchObject({ failOn: ["rude"] });
+  });
+});
+
+/** OpenAI models shut down by 14 January 2027. */
+const SHUT_DOWN_MODEL =
+  /\b(?:gpt-5(?:-mini|-nano)?|o3|gpt-4o(?:-mini)?|gpt-4\.1(?:-mini|-nano)?)(?![\w.-])/;
+
+describe("the tools' examples", () => {
+  /** @scenario The tools' examples name models that still answer */
+  it("name no model its provider shut down", async () => {
+    const { tools } = await client.listTools();
+
+    const outdated = tools
+      .filter((tool) => SHUT_DOWN_MODEL.test(JSON.stringify(tool)))
+      .map((tool) => tool.name);
+
+    expect(tools.length).toBeGreaterThan(0);
+    expect(outdated).toEqual([]);
+  });
+});

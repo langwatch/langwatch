@@ -151,6 +151,8 @@ const STORES_NOTHING = [
   "POST analytics-legacy.postApiAnalytics",
   "POST analytics.postApiAnalyticsTimeseries",
   "POST export-traces.downloadTraceExport",
+  "POST monitors.postApiMonitorsDescribeQuery",
+  "POST monitors.postApiMonitorsEstimate",
   "POST scenario-run-export.downloadScenarioRunExport",
   "POST trace-legacy.searchLegacyTraces",
   "POST traces.searchTraces",

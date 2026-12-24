@@ -1,7 +1,7 @@
 /**
- * The twins provisioned beside a LangWatchQL view: floored (analytics ADR-005), cut by trace
- * (ADR-006, amendment 2026-11-24) and unjoined (ADR-012). @see specs/lwql/dedup-floor.feature
- * @see specs/lwql/dedup-trace-ids.feature @see modules/analytics/specs/lwql-unused-join.feature
+ * The twins provisioned beside a LangWatchQL view: floored (analytics ADR-005), cut by trace and
+ * by period (ADR-006), and unjoined (ADR-012).
+ * @see specs/lwql (dedup-floor, dedup-trace-ids, dedup-window), and lwql-unused-join.feature
  */
 
 import {
@@ -13,6 +13,12 @@ import {
   hasTraceIdsTwin,
   LWQL_TRACE_IDS_PARAMETER,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import {
+  hasWindowedTwin,
+  LWQL_WINDOW_FROM_PARAMETER,
+  LWQL_WINDOW_PARAMETER_TYPE,
+  LWQL_WINDOW_TO_PARAMETER,
+} from "../../../rules/lwql-dedup-window.rules.ts";
 import { deriveUnjoinedView } from "../../../rules/lwql-unused-join.rules.ts";
 import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import { type LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
@@ -117,5 +123,35 @@ export class LangWatchQLViewTwinStatementsService {
   unjoinedViewStatements({ view, ...input }: TwinInput): string[] {
     const unjoined = deriveUnjoinedView(view);
     return unjoined ? [viewStatements.viewStatement({ ...input, view: unjoined })] : [];
+  }
+
+  /**
+   * `CREATE OR REPLACE VIEW` for a view's windowed twin: a parameterised view a pass reads in
+   * place of the view between two dates. None for a view whose time a caller's filter reaches.
+   */
+  windowedViewStatements({
+    names,
+    sourceDatabase,
+    view,
+    dedup,
+    traceRemovalsGranted,
+    filledTables,
+  }: TwinInput): string[] {
+    if (!hasWindowedTwin(view)) return [];
+    const window = {
+      from: `{${LWQL_WINDOW_FROM_PARAMETER}:${LWQL_WINDOW_PARAMETER_TYPE}}`,
+      to: `{${LWQL_WINDOW_TO_PARAMETER}:${LWQL_WINDOW_PARAMETER_TYPE}}`,
+    };
+    return [
+      viewStatements.viewStatement({
+        names,
+        sourceDatabase,
+        view,
+        dedup,
+        window,
+        ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+        ...(filledTables === undefined ? {} : { filledTables }),
+      }),
+    ];
   }
 }

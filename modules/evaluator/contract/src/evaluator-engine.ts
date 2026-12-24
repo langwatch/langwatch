@@ -122,6 +122,16 @@ const queryEngineSchemaDefinition = z.object({
   failOnMatch: z.boolean().default(true),
 });
 
+/** A deterministic evaluator's settings as a REST write sends them: a misspelt key is refused. */
+const queryEvaluatorSettingsSchemaDefinition = queryEngineSchemaDefinition
+  .omit({ kind: true })
+  .strict();
+export interface QueryEvaluatorSettingsSchema extends Named<
+  typeof queryEvaluatorSettingsSchemaDefinition
+> {}
+export const queryEvaluatorSettingsSchema: QueryEvaluatorSettingsSchema =
+  queryEvaluatorSettingsSchemaDefinition;
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({
