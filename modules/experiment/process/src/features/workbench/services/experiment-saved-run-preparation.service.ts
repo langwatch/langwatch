@@ -14,6 +14,7 @@ import {
   type ExecutionScope,
   type SavedRunRequest,
   type SeedTargetOutputs,
+  targetsInScope,
   type runInputsBodySchema,
 } from "@langwatch/experiment-contract";
 import { createLogger } from "@langwatch/observability";
@@ -45,6 +46,33 @@ export interface SavedRunPreparation {
   seedTargetOutputs?: SeedTargetOutputs;
   /** How many times every dataset row runs; absent runs each once. */
   repeat?: number;
+}
+
+/** Refuses a column or row the workbench lacks, so a wrong name never starts an empty run. */
+function refuseUnknownScope({
+  scope,
+  targetIds,
+  rowCount,
+}: {
+  scope: ExecutionScope;
+  targetIds: string[];
+  rowCount: number;
+}): void {
+  const columns = targetsInScope(scope).filter((id) => !targetIds.includes(id));
+  if (columns.length > 0) {
+    throw new ExperimentEvaluationInputError({
+      status: 400,
+      reason: `This workbench has no column ${columns.join(", ")}. Its columns are: ${targetIds.join(", ") || "none"}`,
+    });
+  }
+  const rowIndices = "rowIndices" in scope ? (scope.rowIndices ?? []) : [];
+  const rows = rowIndices.filter((rowIndex) => rowIndex >= rowCount);
+  if (rows.length > 0) {
+    throw new ExperimentEvaluationInputError({
+      status: 400,
+      reason: `The dataset has no row ${rows.join(", ")}. It has ${rowCount} rows, counted from 0`,
+    });
+  }
 }
 
 /** A dataset_version needs a saved dataset to read: the body's dataset_id or a saved active one. */
@@ -120,6 +148,13 @@ export class ExperimentSavedRunPreparationService {
     const bodyScope: ExecutionScope = runInputs.row_indices
       ? { type: "rows", rowIndices: runInputs.row_indices }
       : { type: "full" };
+    if (input.scope) {
+      refuseUnknownScope({
+        scope: input.scope,
+        targetIds: prepared.state.targets.map(({ id }) => id),
+        rowCount: prepared.datasetRows.length,
+      });
+    }
     const scope = input.scope ?? bodyScope;
     const data: LoadedExecutionData = {
       datasetRows: prepared.datasetRows,

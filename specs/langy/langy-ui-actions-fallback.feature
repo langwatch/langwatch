@@ -87,6 +87,13 @@ Feature: Langy UI actions fall back to the backend and the page catches up
     Then the first column runs only for the row with no saved output
     And the comparison judges both rows
 
+  @regression @integration
+  Scenario: A run started with no browser refuses a column or row that is not there
+    Given no page answered a workbench.run dispatch naming a column or row the workbench lacks
+    When the backend starts the run
+    Then the run is refused, naming what is missing
+    And no run is started
+
   @integration
   Scenario: A run started with no browser fills the cells the workbench shows
     Given no page answered a workbench.run dispatch

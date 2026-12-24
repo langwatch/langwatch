@@ -13,6 +13,7 @@ import {
   COMPARISON_EVALUATOR_TYPE,
   type EvaluationV3Event,
   type EvaluatorConfig,
+  type ExecutionScope,
   ExperimentRunLoopUnavailableError,
   ExperimentRunNotFoundError,
   type PersistedEvaluationsV3State,
@@ -388,6 +389,32 @@ describe.skipIf(!connection)("given a saved workbench with one row and one promp
         ]);
       },
     );
+  });
+
+  /** @scenario "A run started with no browser refuses a column or row that is not there" */
+  it.each<[ExecutionScope, RegExp]>([
+    [{ type: "target", targetId: "target_gone" }, /no column target_gone/],
+    [{ type: "rows", rowIndices: [0, 7] }, /no row 7/],
+  ])("refuses %o and dispatches nothing", async (scope, reason) => {
+    await withPair({ answer: answersEveryNode }, async (pair) => {
+      const created = await pair.api.createEvaluationsV3(
+        { projectId: ids.project, state: { ...savedState, name: "Unknown scope run" } },
+        { kind: "user", id: person.id },
+      );
+
+      await expect(
+        pair.api.startSavedRun({
+          projectId: ids.project,
+          projectSlug: "installation",
+          slug: created.slug,
+          body: "",
+          scope,
+          acceptsEvents: false,
+          credential: { kind: "apiKey", userId: person.id },
+        }),
+      ).rejects.toMatchObject({ httpStatus: 400, message: expect.stringMatching(reason) });
+      expect(pair.engine.dispatched).toEqual([]);
+    });
   });
 
   /** @scenario "A run started with no browser reads or runs the column a comparison needs" */
