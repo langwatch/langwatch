@@ -380,6 +380,20 @@ describe("createMonitorCommand()", () => {
   });
 });
 
+/** What a check prints for a person, over an estimate changed by `fields`. */
+const printedCheckOf = async (
+  fields: Record<string, unknown>,
+  { level = "trace" }: { level?: string } = {},
+): Promise<string> => {
+  platform({ "POST /api/v1/monitors/estimate": () => ({ body: { ...COUNTED, ...fields } }) });
+  const printed: string[] = [];
+  vi.mocked(console.log).mockImplementation((line) => void printed.push(String(line)));
+
+  const result = await checkMonitorQueryCommand({ level, evaluatorId: "evaluator_1" });
+  if (result) result.table();
+  return printed.join("\n");
+};
+
 describe("checkMonitorQueryCommand()", () => {
   /** @scenario Check a query before saving it */
   it("answers the names, what the evaluator misses and the counts, and creates nothing", async () => {
@@ -404,6 +418,7 @@ describe("checkMonitorQueryCommand()", () => {
         window: COUNTED.window,
         traces: COUNTED.traces,
         matched: COUNTED.matched,
+        matchedUnit: "trace",
         calls: COUNTED.calls,
         costPerCallUsd: 0.001,
         costPerDayUsd: 0.1,
@@ -421,24 +436,49 @@ describe("checkMonitorQueryCommand()", () => {
 
   /** @scenario Check a query that matches less than once a day */
   it("prints the count over the window, and says a cost is unknown", async () => {
-    platform({
-      "POST /api/v1/monitors/estimate": () => ({
-        body: { ...COUNTED, matched: { perDay: 3 / 7, isAtLeast: false }, costPerDayUsd: null },
-      }),
+    const text = await printedCheckOf({
+      matched: { perDay: 3 / 7, isAtLeast: false },
+      costPerDayUsd: null,
     });
-    const printed: string[] = [];
-    const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(`${line}`));
 
-    const result = await checkMonitorQueryCommand({
-      query: DEFAULT_QUERIES.trace,
-      evaluatorId: "evaluator_1",
+    expect(text).toMatch(/Traces matched:\S* about 3 in 7 days, counted over the last 7 days/);
+    expect(text).toMatch(/Model calls:\S* about 100 a day/);
+    expect(text).toMatch(/Cost:\S*\s+unknown$/m);
+  });
+
+  /** @scenario Check a query on a project counted over one day */
+  it("names the one day the matches are counted over", async () => {
+    const text = await printedCheckOf({
+      window: { ...COUNTED.window, days: 1 },
+      matched: { perDay: 0, isAtLeast: false },
     });
-    if (result) result.table();
-    log.mockRestore();
 
-    const text = printed.join("\n");
-    expect(text).toContain("about 3 in 7 days");
-    expect(text).toContain("unknown, as the evaluator's model has no price");
+    expect(text).toMatch(/Traces matched:\S* none in the last day, counted over the last day/);
+  });
+
+  /** @scenario Check a query on a quiet project */
+  it("counts the project's traces over the last day, not the matches' window", async () => {
+    const text = await printedCheckOf({ traces: { perDay: 0, isAtLeast: false } });
+
+    expect(text).toMatch(/Traces in the project:\S* none in the last day/);
+  });
+
+  /** @scenario Check a query that costs less than a cent a day */
+  it("never prints a small cost as 0.00", async () => {
+    const small = await printedCheckOf({ costPerDayUsd: 0.004 });
+    const free = await printedCheckOf({ costPerDayUsd: 0 });
+
+    expect(small).toMatch(/Cost:\S*\s+under 0\.01 USD a day/);
+    expect(free).toMatch(/Cost:\S*\s+about 0\.00 USD a day/);
+  });
+
+  /** @scenario Check a batch over conversations */
+  it("names the unit the platform counted, or the level's from an older one", async () => {
+    const batch = await printedCheckOf({ matchedUnit: "conversation" }, { level: "batch" });
+    const older = await printedCheckOf({}, { level: "conversation" });
+
+    expect(batch).toContain("Conversations matched:");
+    expect(older).toContain("Conversations matched:");
   });
 
   it("answers no calls or cost without an evaluator to price", async () => {
@@ -564,6 +604,50 @@ describe("updateMonitorCommand()", () => {
     expect(api.patched()).toEqual({
       schedule: { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 },
       endRule: { onEndedAttribute: false, alsoEndsWhen: "Model = 'x'", quietMinutes: 5 },
+    });
+  });
+
+  /** @scenario A new query on a conversation that never ends gets the default end rule */
+  it.each([
+    ["conversation", {}, { endRule: DEFAULT_END }],
+    ["thread", { endRule: null, threadIdleTimeout: null }, { endRule: DEFAULT_END }],
+    ["thread", { threadIdleTimeout: 600 }, {}],
+    ["conversation", { endRule: { ...DEFAULT_END, quietMinutes: 5 } }, {}],
+    ["trace", {}, {}],
+  ])("sends a new query to a saved %s with %j", async (level, fields, added) => {
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor({ level, ...fields }) }),
+    });
+
+    await updateMonitorCommand("monitor_1", { query: OWN_QUERY });
+
+    expect(api.patched()).toEqual({ query: OWN_QUERY, ...added });
+  });
+
+  /** @scenario Update to an evaluator whose check type cannot be read is refused */
+  it("refuses another evaluator without a check type, and takes --check-type", async () => {
+    const routes: Routes = {
+      "GET /api/v1/monitors/defaults": () => ({
+        status: 403,
+        body: { code: "permission_denied" },
+      }),
+    };
+    const refused = platform(routes);
+    const error = await failureOf(() =>
+      updateMonitorCommand("monitor_1", { evaluatorId: "evaluator_2" }),
+    );
+    const named = platform(routes);
+    await updateMonitorCommand("monitor_1", {
+      evaluatorId: "evaluator_2",
+      checkType: "ragas/faithfulness",
+    });
+
+    expect(error.code).toBe("validation_error");
+    expect(error.meta?.fields).toEqual(["checkType"]);
+    expect(refused.patched()).toBeUndefined();
+    expect(named.patched()).toEqual({
+      evaluatorId: "evaluator_2",
+      checkType: "ragas/faithfulness",
     });
   });
 

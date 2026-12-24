@@ -112,6 +112,12 @@ Feature: Evaluator CLI Commands
     Then only that answer counts as a fail
     And "--fail-on none" clears them
 
+  @unit
+  Scenario: An empty list of failing answers is refused
+    When I run "langwatch evaluator create" or "langwatch evaluator update" with --fail-on and no answer in it
+    Then the command fails with validation_error naming the flag
+    And no request is sent
+
   Scenario: Update an evaluator name
     Given my project has an evaluator with slug "my-evaluator"
     When I run "langwatch evaluator update my-evaluator --name 'Renamed Evaluator'"

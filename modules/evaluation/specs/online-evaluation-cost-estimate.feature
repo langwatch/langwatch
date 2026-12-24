@@ -118,6 +118,7 @@ Feature: Cost strip for a draft online evaluation
       Then the count reads the conversations view, so a condition on its columns such as TraceCount holds
       And the LastTraceAt window bound the editor writes is left out of the count, never an error
       And the turns and the size of a call are read from the traces of the matched conversations
+      And the answer says which of the two it counted
       And a batch over traces still counts traces
 
     @unit

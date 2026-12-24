@@ -962,7 +962,7 @@ describe("OnlineEvaluationEstimateService", () => {
   /** @scenario "A batch over conversations counts conversations, not traces" */
   it("counts a batch over conversations on the conversations view, one over traces on traces", async () => {
     const overConversations = analyticsOf();
-    await serviceOf({
+    const conversations = await serviceOf({
       analytics: overConversations,
       plan: planOf([condition("TraceCount >= 2")]),
     }).service.estimate(
@@ -975,11 +975,13 @@ describe("OnlineEvaluationEstimateService", () => {
     expect(counted).not.toContain("FROM traces");
 
     const overTraces = analyticsOf();
-    await serviceOf({ analytics: overTraces }).service.estimate(
+    const traces = await serviceOf({ analytics: overTraces }).service.estimate(
       inputOf({ level: "batch", query: "SELECT TraceId FROM traces" }),
       BY,
     );
     expect(overTraces.counts()[1]).not.toContain("GROUP BY");
+    expect(conversations).toMatchObject({ valid: true, matchedUnit: "conversation" });
+    expect(traces).toMatchObject({ valid: true, matchedUnit: "trace" });
   });
 
   /** @scenario "A batch over conversations counts conversations, not traces" */

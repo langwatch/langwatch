@@ -57392,6 +57392,14 @@
                           ],
                           "additionalProperties": false
                         },
+                        "matchedUnit": {
+                          "type": "string",
+                          "enum": [
+                            "trace",
+                            "conversation"
+                          ],
+                          "description": "What matched counts: traces, or conversations."
+                        },
                         "calls": {
                           "type": "object",
                           "properties": {
@@ -57489,6 +57497,7 @@
                         "window",
                         "traces",
                         "matched",
+                        "matchedUnit",
                         "calls",
                         "costPerCallUsd",
                         "costPerDayUsd",
@@ -58578,6 +58587,7 @@
                   },
                   "failOn": {
                     "description": "The answers of an LLM judge that count as a fail: \"true\" or \"false\" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set.",
+                    "minItems": 1,
                     "maxItems": 50,
                     "type": "array",
                     "items": {
@@ -60050,6 +60060,7 @@
                     "description": "The answers of an LLM judge that count as a fail: \"true\" or \"false\" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them.",
                     "anyOf": [
                       {
+                        "minItems": 1,
                         "maxItems": 50,
                         "type": "array",
                         "items": {
@@ -118871,7 +118882,7 @@
                     ]
                   },
                   "endRule": {
-                    "description": "When a conversation ends, at level conversation.",
+                    "description": "When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults answers.",
                     "anyOf": [
                       {
                         "type": "object",
@@ -121034,6 +121045,7 @@
                     "type": "boolean"
                   },
                   "checkType": {
+                    "description": "The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; GET /api/v1/monitors/defaults?evaluatorId= answers it.",
                     "type": "string"
                   },
                   "executionMode": {
@@ -121150,7 +121162,7 @@
                     ]
                   },
                   "endRule": {
-                    "description": "When a conversation ends, at level conversation.",
+                    "description": "When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults answers.",
                     "anyOf": [
                       {
                         "type": "object",
