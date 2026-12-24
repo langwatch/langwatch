@@ -83,7 +83,13 @@ export function useDeviceCodeLookup({
     let cancelled = false;
     void (async () => {
       const result = await host.lookupDeviceCode(userCode);
-      if (!cancelled) setLookup(lookupStateFrom({ result, userCode }));
+      if (cancelled) return;
+      // The CLI's exchange deletes the code, so "unknown" after "found" means it was used.
+      setLookup((previous) =>
+        result.outcome === "unknown" && previous.kind === "ready" && previous.userCode === userCode
+          ? previous
+          : lookupStateFrom({ result, userCode }),
+      );
     })();
     return () => {
       cancelled = true;
