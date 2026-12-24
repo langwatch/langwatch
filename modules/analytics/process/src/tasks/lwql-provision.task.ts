@@ -12,7 +12,7 @@ import {
   resolveStagedClickHouseEndpoints,
 } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
-import { MANAGED_SERVER_ANSWER_SETTINGS, privateRouteNameOf } from "@langwatch/process-stores";
+import { MANAGED_SERVER_QUERY_SETTINGS, privateRouteNameOf } from "@langwatch/process-stores";
 import { PROJECT_ID_PAGE_LIMIT, type ProjectApi } from "@langwatch/project-contract";
 import { Task } from "@langwatch/task";
 
@@ -1304,7 +1304,7 @@ async function readerTermsOn({
   return {
     limits: { ...limits, maxThreads: Math.min(limits.maxThreads, cap) },
     hiddenSystemTables: LWQL_MANAGED_HIDDEN_SYSTEM_TABLES,
-    answerSettings: MANAGED_SERVER_ANSWER_SETTINGS,
+    serverSettings: MANAGED_SERVER_QUERY_SETTINGS,
   };
 }
 

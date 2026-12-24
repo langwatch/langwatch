@@ -1,5 +1,5 @@
 /**
- * A managed service may quote 64-bit integers in its JSON answers, so the app says otherwise.
+ * A managed service takes no profile of ours, so the app names its query settings per statement.
  * Spec: specs/private-dataplane/clickhouse-managed-server.feature
  */
 import { describe, expect, it } from "vitest";
@@ -33,6 +33,13 @@ describe("given one managed private server, one self-run one and the shared serv
       expect(settingsFor("org_1")).toMatchObject({ output_format_json_quote_64bit_integers: 0 });
       expect(settingsFor("org_2")).not.toHaveProperty("output_format_json_quote_64bit_integers");
       expect(settingsFor("shared")).not.toHaveProperty("output_format_json_quote_64bit_integers");
+    });
+
+    /** @scenario "A managed server counts equal inserts as the shared server does" */
+    it("asks only the managed server for the query defaults the shared server pins", () => {
+      expect(settingsFor("org_1")).toMatchObject({ compatibility: "25.10" });
+      expect(settingsFor("org_2")).not.toHaveProperty("compatibility");
+      expect(settingsFor("shared")).not.toHaveProperty("compatibility");
     });
   });
 });

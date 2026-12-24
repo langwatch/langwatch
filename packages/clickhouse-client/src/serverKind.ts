@@ -20,10 +20,13 @@ export type ClickHouseServerKind = "managed" | "self-run";
 export const MANAGED_SERVER_CLUSTER = "default";
 
 /**
- * Settings a managed service may change from ClickHouse's own defaults and the app reads answers
- * by: with 64-bit integers quoted, a count comes back as text instead of a number.
+ * What a self-run server's profile holds and a managed service takes only per statement. The
+ * defaults of 25.10, as the ClickHouse image pins them: from 26.2 a replicated table drops an insert
+ * equal to an earlier one, so a rollup loses every count but the first. And 64-bit integers
+ * unquoted, or a count comes back as text.
  */
-export const MANAGED_SERVER_ANSWER_SETTINGS = {
+export const MANAGED_SERVER_QUERY_SETTINGS = {
+  compatibility: "25.10",
   output_format_json_quote_64bit_integers: 0,
 } as const;
 

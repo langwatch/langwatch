@@ -32,8 +32,8 @@ export interface LwqlReaderTerms {
   readonly limits?: LangWatchQLResourceLimits;
   /** System tables the server shows every user, which the reader is given no row of. */
   readonly hiddenSystemTables?: readonly string[];
-  /** Profile settings that make the server's answers read as a self-run server's do. */
-  readonly answerSettings?: Readonly<Record<string, number>>;
+  /** Profile settings that make the server answer as a self-run server does. */
+  readonly serverSettings?: Readonly<Record<string, number | string>>;
 }
 
 export class LangWatchQLReaderModelService {
@@ -51,7 +51,7 @@ export class LangWatchQLReaderModelService {
     terms: {
       limits = DEFAULT_LWQL_RESOURCE_LIMITS,
       hiddenSystemTables = [],
-      answerSettings = {},
+      serverSettings = {},
     } = {},
   }: {
     names: LangWatchQLNames;
@@ -78,8 +78,9 @@ export class LangWatchQLReaderModelService {
       table,
       predicate: "0",
     }));
-    const answers = Object.entries(answerSettings).map(
-      ([name, value]) => ({ name, value, constraint: "const" }) as const,
+    const answers = Object.entries(serverSettings).map(
+      ([name, value]) =>
+        ({ name, value, quoted: typeof value === "string", constraint: "const" }) as const,
     );
     return {
       ...model,

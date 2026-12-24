@@ -207,7 +207,7 @@ export {
 
 export {
   MANAGED_SERVER_CLUSTER,
-  MANAGED_SERVER_ANSWER_SETTINGS,
+  MANAGED_SERVER_QUERY_SETTINGS,
   parseServerKinds,
   SERVER_KIND_ENV_PREFIX,
   ServerKindUnreadableError,

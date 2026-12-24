@@ -54,7 +54,7 @@ export { clickhouseRoutesOf } from "./clickhouse-routes.ts";
 export { privateRouteNameOf } from "@langwatch/clickhouse-client";
 /** Which organizations' own ClickHouse servers are managed, for a module that addresses them. */
 export {
-  MANAGED_SERVER_ANSWER_SETTINGS,
+  MANAGED_SERVER_QUERY_SETTINGS,
   parseServerKinds,
   serverKindOf,
 } from "@langwatch/clickhouse-client";

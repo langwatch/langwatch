@@ -19,7 +19,7 @@ import {
   DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
   DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
-  MANAGED_SERVER_ANSWER_SETTINGS,
+  MANAGED_SERVER_QUERY_SETTINGS,
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
   QUERY_LIMIT_QUERY,
@@ -112,7 +112,7 @@ export function vendorClickHouseClientOptions({
     clickhouse_settings: {
       ...vendorClickHouseSettings(config.settings),
       ...(isManagedServer({ config, instance: input.instance })
-        ? MANAGED_SERVER_ANSWER_SETTINGS
+        ? MANAGED_SERVER_QUERY_SETTINGS
         : {}),
     },
     log: { LoggerClass: vendorLoggerClassFor(logSink) },

@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
+import { MANAGED_SERVER_QUERY_SETTINGS } from "@langwatch/process-stores";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LWQL_PROJECT_KEYS_VIEW } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
@@ -260,6 +261,50 @@ describe("given a managed organisation's server holding two tenants' rows", () =
             `WHERE name = 'output_format_json_quote_64bit_integers' AND changed`,
         ),
       ).toEqual([{ rows: 7, setting: "0" }]);
+    });
+
+    /** @scenario "A managed server counts equal inserts as the shared server does" */
+    it("reads under the query defaults the shared server pins", async () => {
+      expect(
+        await selectRows<{ value: string }>(
+          reader,
+          "SELECT value FROM system.settings WHERE name IN ('compatibility', 'deduplicate_insert') ORDER BY name",
+        ),
+      ).toEqual([{ value: "25.10" }, { value: "backward_compatible_choice" }]);
+    });
+  });
+
+  describe("when equal inserts reach a table that keeps a deduplication window", () => {
+    /** @scenario "A managed server counts equal inserts as the shared server does" */
+    it("counts each one under the app's settings, and only the first without them", async () => {
+      const table = `${database}.managed_equal_inserts`;
+      await harness.applyAsAdmin([
+        `CREATE TABLE ${table} (k String, n SimpleAggregateFunction(sum, UInt64)) ` +
+          "ENGINE = AggregatingMergeTree ORDER BY k SETTINGS non_replicated_deduplication_window = 100",
+      ]);
+      const insertTwice = async (k: string, settings: Record<string, string | number>) => {
+        for (const n of [1, 1]) {
+          await harness.admin.insert({
+            table,
+            values: [{ k, n }],
+            format: "JSONEachRow",
+            clickhouse_settings: { async_insert: 1, async_insert_deduplicate: 0, ...settings },
+          });
+        }
+      };
+
+      await insertTwice("app", MANAGED_SERVER_QUERY_SETTINGS);
+      await insertTwice("server default", { deduplicate_insert: "enable" });
+
+      const rows = await selectRows<{ k: string; total: number }>(
+        harness.admin,
+        `SELECT k, toUInt32(sum(n)) AS total FROM ${table} GROUP BY k ORDER BY k`,
+      );
+      await harness.applyAsAdmin([`DROP TABLE ${table} SYNC`]);
+      expect(rows).toEqual([
+        { k: "app", total: 2 },
+        { k: "server default", total: 1 },
+      ]);
     });
   });
 

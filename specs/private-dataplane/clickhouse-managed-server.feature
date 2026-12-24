@@ -117,6 +117,16 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then the client of "org_1" asks for 64-bit integers unquoted
     And the clients of "org_2" and of the shared server name no such setting
 
+  # From 26.2 a replicated table drops an insert equal to an earlier one, asynchronous ones too.
+  # Our own image pins the defaults of 25.10 in its profile; a managed service takes none of ours.
+  @unit @integration
+  Scenario: A managed server counts equal inserts as the shared server does
+    Given the server of "org_1" is managed and newer than 26.2
+    When two traces add the same values to one bucket of a rollup
+    Then the rollup counts both
+    And the LangWatchQL reader reads under the same query defaults
+    And the clients of a self-run server and of the shared server name no such setting
+
   @integration
   Scenario: A LangWatchQL count on a managed server is a number
     Given a managed server whose own profile quotes 64-bit integers
