@@ -47,7 +47,7 @@ export const uploadCommand = async (
 
   const STRATEGY_LABEL: Record<"append" | "replace" | "error", string> = {
     append: "Uploading",
-    replace: "Replacing records and uploading",
+    replace: "Uploading (replacing the old records)",
     error: "Uploading (error if exists)",
   };
   const strategyLabel = STRATEGY_LABEL[ifExists];

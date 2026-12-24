@@ -44,7 +44,10 @@ import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
-import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
+import {
+  type PiiRedactionSpendOutbox,
+  PiiRedactionSpendService,
+} from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
@@ -209,6 +212,7 @@ function analysisOver({
         seen.priced.push(fact);
       },
       recordFreeCall: ({ costNanoUsd }) => seen.freeCosts.push(costNanoUsd),
+      outbox: createApiFixture<PiiRedactionSpendOutbox>(),
     }),
     metrics: {
       modelFellBack: (reason, scope) => {

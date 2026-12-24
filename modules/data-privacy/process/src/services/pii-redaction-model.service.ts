@@ -256,11 +256,13 @@ export class PiiRedactionModelService {
         spareNamesAndPlaces: input.spareNamesAndPlaces,
         fields: input.fields,
       });
-    const record = async (callDurationsMs: number[]) => {
-      for (const share of spendRecordsOf({ input, callDurationsMs })) {
-        await this.spend.record({ organizationId, projectId, ...share, priced });
-      }
-    };
+    // Side by side: with both stores stalled, a call of many records waits one record's bound.
+    const record = (callDurationsMs: number[]) =>
+      Promise.all(
+        spendRecordsOf({ input, callDurationsMs }).map((share) =>
+          this.spend.record({ organizationId, projectId, ...share, priced }),
+        ),
+      );
     if (plan.pieces.length === 0) {
       // Every line held, or nothing worth sending: priced as the batch, with no call to cost.
       const cleared = clearOf([]);

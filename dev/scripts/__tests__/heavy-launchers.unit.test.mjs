@@ -59,8 +59,12 @@ function recorder(dir, name) {
   return { path, log };
 }
 
-function launch(launcher, { shim = true, rushRunnable = true, env = {} } = {}) {
+function launch(launcher, { shim = true, rushRunnable = true, env = {}, reuse } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "heavy-launchers-"));
+  if (reuse) {
+    mkdirSync(join(dir, "dev", "nx"), { recursive: true });
+    writeFileSync(join(dir, "dev", "nx", "test-results.mjs"), reuse);
+  }
   mkdirSync(join(dir, "gate", "bin"), { recursive: true });
   if (shim) writeFileSync(join(dir, "gate", "bin", launcher.program), "#!/bin/sh\n");
   const rush = recorder(dir, "rush");
@@ -107,6 +111,26 @@ describe("heavy launchers and rush's gate", () => {
         assert.deepEqual(haven.slice(0, 3), ["machine", "slot", "run"]);
       }
     }
+  });
+
+  /** @scenario "The same command after a pass is not run again" */
+  it("vitest: an earlier pass is printed and exits 0, asking neither queue", () => {
+    const { result, rush, haven } = launch(launchers[1], {
+      reuse: `export const planReuse = ({ args }) => ({ passed: args.join(" ") });
+export const reusedMessage = ({ passed }) => "earlier pass of " + passed;`,
+    });
+    assert.deepEqual([result.status, result.stdout], [0, "earlier pass of run probe"]);
+    assert.deepEqual([rush, haven], [undefined, undefined]);
+  });
+
+  /** @scenario "A lookup that fails runs the tests" */
+  it("vitest: a lookup that throws says why and queues the run", () => {
+    const { result, haven } = launch(launchers[1], {
+      shim: false,
+      reuse: `export const planReuse = () => { throw new Error("no git here"); };`,
+    });
+    assert.match(result.stderr, /no git here/);
+    assert.deepEqual(haven.slice(0, 3), ["machine", "slot", "run"]);
   });
 
   /** @scenario "A run rush already admitted takes no haven slot" */

@@ -222,15 +222,20 @@ function validateCommandPayload<EventType extends Event, Payload extends TenantS
   });
 }
 
-/** A caller's per-send options, whose dedup id it computes over the payload it passed in. */
+/**
+ * A caller's per-send options, whose dedup id it computes over the payload it passed in. A send
+ * marked as owed work keeps its mark, so the backlog bound never refuses it.
+ */
 function sendOptionsOverRaw<Payload>(
   options: QueueSendOptions<Record<string, unknown>> | undefined,
   rawOf: (payload: Payload) => Record<string, unknown>,
 ): QueueSendOptions<Payload> | undefined {
-  const deduplication = options?.deduplication;
-  if (!deduplication) return options ? { delay: options.delay } : undefined;
+  if (!options) return undefined;
+  const { delay, exemptFromBacklogBound, deduplication } = options;
+  if (!deduplication) return { delay, exemptFromBacklogBound };
   return {
-    delay: options.delay,
+    delay,
+    exemptFromBacklogBound,
     deduplication: { ...deduplication, makeId: (payload) => deduplication.makeId(rawOf(payload)) },
   };
 }

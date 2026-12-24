@@ -62,6 +62,13 @@ Feature: MCP online evaluation tools
     Then it is refused, nothing changes and the answer names evaluations:view
 
   @unit
+  Scenario: Agent changes the query while the endpoint redirects to another origin
+    Given LANGWATCH_ENDPOINT redirects to another origin, which answers 403 without the API key
+    When the agent calls platform_update_monitor with a query
+    Then it is refused, nothing changes and the answer says to set LANGWATCH_ENDPOINT to the final URL
+    And it does not name evaluations:view
+
+  @unit
   Scenario: Agent moves to an evaluator whose check type cannot be read
     Given the platform does not answer what an evaluator reads
     When the agent calls platform_update_monitor with an evaluatorId

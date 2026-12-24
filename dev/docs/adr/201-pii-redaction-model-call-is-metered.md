@@ -47,9 +47,13 @@ amends three parts of this record. For organisations with `release_strict_credit
 the meter reports the billable total minus the part prepaid credits paid, never below what it sent;
 and routing reads billing's payer as well as the flag and the level. For every organisation, flag
 on or off, decision 5: a priced fact is written up to three times, each write abandoned after
-500 ms, with waits of 100 and 200 ms between, before it is logged and the batch returned: recording
-never blocks beyond about 1.8 s. The free list (decisions 7 and 14) still comes first and never
-draws credits.
+500 ms, with waits of 100 and 200 ms between (about 1.8 s at most). The free list
+(decisions 7 and 14) still comes first and never draws credits.
+
+**Revised 2026-12-23:** a priced fact none of those writes recorded is then kept in a Postgres
+outbox, given 5 s to take it, and a worker sends it again for about 6 hours (ADR-250 decision 10).
+It is logged and lost only when the outbox does not take it either. Recording still never fails a
+batch, and holds one model call for about 7 s at most, however many spans the call carries.
 
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
@@ -105,7 +109,8 @@ draws credits.
    phone number could be confirmed by hashing guesses. A deployment that names the model and has
    no pepper refuses to boot; one that names no model prices no call and needs none.
 5. **Recording never blocks redaction.** A fact that cannot be dispatched is logged at error
-   with its amounts and the redacted batch is returned. Under-billing a call is preferred to
+   with its amounts and the redacted batch is returned (revised 2026-12-14 and 2026-12-23: a priced
+   one is retried and kept in an outbox first, within a bound). Under-billing a call is preferred to
    failing a customer's ingestion.
 6. **Our cost is an estimate from the call's duration.** Lambda's arm64 rate for 7 GB times the
    measured duration, plus the per-request fee. It ignores the warmer and HTTP deployments

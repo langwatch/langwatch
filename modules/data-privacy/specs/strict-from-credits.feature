@@ -131,8 +131,17 @@ Feature: Strict PII checks are routed by who pays for them
       And every spend write stalls without answering
       When the call is recorded
       Then each write is abandoned after 500 ms and retried under the same request id
-      And after three writes the call is logged as not billed and the redaction is returned
+      And after three writes the fact is kept in the outbox, which is given five seconds to answer
+      And when the outbox does not answer either, the call is logged as not billed and the redaction is returned
       And the call is reported as one whose fact may still land, so its price is not answered as zero
+
+    @unit @regression
+    Scenario: A call holding many spans waits for their spend writes together
+      Given one model call that answered 64 spans, each priced as its own fact
+      And neither the queue nor the outbox answers a spend write
+      When the call's spend is recorded
+      Then each span's fact is written three times, beside the other spans' facts
+      And the redaction is returned within the bound of one fact, about 7 s, not once per span
 
     @unit
     Scenario: A free call's spend write keeps today's handling

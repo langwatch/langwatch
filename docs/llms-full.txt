@@ -14398,7 +14398,7 @@ The gateway calls `https://api.doubleword.ai` as an OpenAI-compatible endpoint.
 
 ## Model names
 
-Write `doubleword/<model>`. Doubleword model ids keep the vendor slash and casing Doubleword uses, for example `doubleword/deepseek-ai/DeepSeek-V4.1-Flash` or `doubleword/Qwen/Qwen3-Embedding-8B`. Only the first segment names the provider, and the rest is sent to Doubleword as is.
+Write `doubleword/<model>`. Doubleword model ids keep the vendor slash and casing Doubleword uses, for example `doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017` or `doubleword/Qwen/Qwen3-Embedding-8B`. Only the first segment names the provider, and the rest is sent to Doubleword as is.
 
 Always keep the `doubleword/` prefix. Without it the gateway infers the provider from the model name, which may not pick Doubleword.
 
@@ -14409,7 +14409,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash",
+    "model": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14745,6 +14745,23 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
+
+## Files, images and audio
+
+Send files the way OpenAI does, as a `file` part on chat completions or an `input_file` part on Responses, or the way Anthropic does, as a `document` block on Messages. The gateway converts them to the parts Mistral reads:
+
+- Documents (PDF, Word, PowerPoint, Excel, text), as data or as a URL, are sent as `document_url`.
+- Images sent as files are sent as `image_url`.
+- Audio (`input_audio`) is sent as base64.
+- A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, such as video, returns a 400 that says what to send instead.
+
+Mistral refuses user names and `reasoning_content` in earlier turns on chat completions, so the gateway leaves both out. Mistral's own `thinking` parts are kept. A named `tool_choice` reaches Mistral as that tool on every endpoint.
+
+## Parameters and reasoning
+
+- `seed` is sent as `random_seed`, Mistral's name for it.
+- `user` and `logit_bias` have no counterpart at Mistral. The gateway drops them and names them in the `X-LangWatch-Params-Dropped` header. With `"drop_tuning_params": false` the call returns a 400 instead.
+- Reasoning models answer with their thinking next to the text. On chat completions `content` is always a string, and the thinking is in `reasoning`.
 
 ## Endpoints
 
@@ -26248,6 +26265,15 @@ openapi: "DELETE /api/v1/organization/members/{userId}"
 ---
 title: "Update member"
 openapi: "PATCH /api/v1/organization/members/{userId}"
+---
+
+---
+
+# FILE: ./api-reference/model-providers/create-organization.mdx
+
+---
+title: "Add a model provider to the organization"
+openapi: "POST /api/v1/model-providers/organization/{provider}"
 ---
 
 ---
@@ -38312,7 +38338,7 @@ import langwatch
 result = langwatch.dataset.upload("my-dataset", file_path="data.csv")
 print(f"Created {result.recordsCreated} records")
 
-# Replace all records (delete existing, then upload)
+# Replace all records (upload, then remove the old ones)
 result = langwatch.dataset.upload("my-dataset", file_path="data.csv", if_exists="replace")
 
 # Error if dataset already exists (create-only)
@@ -38324,7 +38350,7 @@ The `if_exists` parameter controls how conflicts are handled:
 | Value | Behavior |
 |-------|----------|
 | `"append"` (default) | Append rows to the existing dataset, or create it if it doesn't exist |
-| `"replace"` | Delete all existing records first, then upload. Creates the dataset if it doesn't exist |
+| `"replace"` | Upload the file, then remove the records that were there before. A refused file leaves them untouched (Python SDK after 2.3.0). Creates the dataset if it doesn't exist |
 | `"error"` | Raise an error if the dataset already exists. Creates it otherwise |
 
 
@@ -38340,7 +38366,7 @@ const file = new File([csvContent], "data.csv", { type: "text/csv" });
 const result = await langwatch.datasets.upload("my-dataset", file);
 console.log(`Created ${result.recordsCreated} records`);
 
-// Replace all records (delete existing, then upload)
+// Replace all records (upload, then remove the old ones)
 await langwatch.datasets.upload("my-dataset", file, { ifExists: "replace" });
 
 // Error if dataset already exists (create-only)
@@ -38352,7 +38378,7 @@ The `ifExists` parameter controls how conflicts are handled:
 | Value                | Behavior                                                                                |
 | -------------------- | --------------------------------------------------------------------------------------- |
 | `"append"` (default) | Append rows to the existing dataset, or create it if it doesn't exist                   |
-| `"replace"`          | Delete all existing records first, then upload. Creates the dataset if it doesn't exist |
+| `"replace"`          | Upload the file, then remove the records that were there before. A refused file leaves them untouched (TypeScript SDK after 3.3.0). Creates the dataset if it doesn't exist |
 | `"error"`            | Throw an error if the dataset already exists. Creates it otherwise                      |
 
 
@@ -38473,7 +38499,7 @@ langwatch dataset records delete user-feedback RECORD_ID
 
 A service API key also needs `LANGWATCH_PROJECT_ID`, so the CLI knows which project to use. A project API key from the project settings page already carries the project.
 
-`--if-exists` takes `append` (default), `replace` or `error`. `records add` reads a JSON array from `--json`, `--file` or `--stdin`. Every command accepts `--format json` for machine-readable output.
+`--if-exists` takes `append` (default), `replace` or `error`. `replace` uploads the file first and removes the old records only after it was accepted, so a refused file leaves the dataset as it was (CLI after 3.3.0). `records add` reads a JSON array from `--json`, `--file` or `--stdin`. Every command accepts `--format json` for machine-readable output.
 
 ## MCP Tools (AI Coding Agents)
 
@@ -50149,6 +50175,17 @@ langwatch model-provider set bedrock \
 ```
 
 Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
+
+To add a second configuration of a provider, use `create`. It never changes an existing row, and it prints the new row's id:
+
+```bash
+langwatch model-provider create azure \
+  --name "Azure OpenAI EU" \
+  --scope organization \
+  --custom-keys-from-env AZURE_OPENAI_API_KEY,AZURE_OPENAI_ENDPOINT
+```
+
+`create` needs `organization:manage`. With `--scope team` or `--scope project`, add `--scope-id <id>` to limit the row to that team or project.
 
 ### LangWatch models
 
@@ -75104,9 +75141,11 @@ Extra header values work the same way, except that removing one means deleting i
 
 ## Set credentials from the CLI or API
 
-An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. `langwatch model-provider create` adds a further configuration of a provider you already have, such as a second Azure OpenAI resource, and leaves the existing one alone. Both commands read credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
 Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
+
+`POST /api/model-providers/organization/:provider` always adds a row, needs `organization:manage` too, and answers `201` with the new row's `id`. `scopes` lists everywhere it applies: the organization, teams or projects. Leave it out for the whole organization. The key must be allowed to write every scope it names. Edit an enabled team or project row later in the settings page, which does not list disabled rows.
 
 Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
 

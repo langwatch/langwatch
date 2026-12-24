@@ -1,9 +1,11 @@
 /**
- * Prices one answered PII redaction model call and records it as a priced fact (ADR-201).
+ * Prices one answered PII redaction model call and records it as a priced fact (ADR-201); one the
+ * queue does not take is kept in the outbox until the worker records it (ADR-250 decision 10).
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import type { PiiRedactionUse } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS } from "@langwatch/gateway-contract";
 import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -19,8 +21,16 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 /** A priced fact is written up to three times, with these waits between (ADR-250 decision 10). */
 const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
 
-/** How long one write may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
+/**
+ * How long one write may take before it is abandoned. A call waits at most 3 × this + 300 ms on
+ * the queue, then up to the hand-off's 5 s on the outbox when the queue took nothing.
+ */
 const WRITE_DEADLINE_MS = 500;
+
+/** Where a priced fact waits when the queue did not take it: one row per request id. */
+export interface PiiRedactionSpendOutbox {
+  keep(input: { fact: PiiRedactionSpendPricedEventData }): Promise<void>;
+}
 
 /** The spend pipeline is not registered yet, so nothing was sent. */
 export class PiiRedactionSpendNotConnectedError extends Error {
@@ -41,14 +51,11 @@ class SpendWriteDeadlineError extends Error {
   override readonly name = "SpendWriteDeadlineError";
 }
 
-/** The write, or a refusal once the deadline passes; the timer never outlives the write. */
-async function withinDeadline(write: Promise<void>): Promise<void> {
+/** The write, or a refusal once `ms` pass; the timer never outlives the write. */
+async function withinDeadline({ write, ms }: { write: Promise<void>; ms: number }): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new SpendWriteDeadlineError(`no answer within ${WRITE_DEADLINE_MS} ms`)),
-      WRITE_DEADLINE_MS,
-    );
+    timer = setTimeout(() => reject(new SpendWriteDeadlineError(`no answer within ${ms} ms`)), ms);
   });
   try {
     await Promise.race([write, deadline]);
@@ -57,8 +64,26 @@ async function withinDeadline(write: Promise<void>): Promise<void> {
   }
 }
 
-/** Whether a call's fact was written, and whether an unanswered write can still land. */
+/** Whether a call's fact was written or kept, and whether an unanswered write can still land. */
 type PiiRedactionSpendOutcome = Readonly<{ billed: boolean; mayLand: boolean }>;
+
+function errorNameOf(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
+}
+
+/** A store's own words for its failure; a priced fact carries no text, so none can be in them. */
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function loggedFieldsOf({
+  organizationId,
+  projectId,
+  requestId,
+  priceNanoUsd,
+}: PiiRedactionSpendPricedEventData) {
+  return { organizationId, projectId, requestId, priceNanoUsd };
+}
 
 type SpendLogger = {
   error(fields: Record<string, unknown>, message: string): void;
@@ -103,6 +128,7 @@ type PiiRedactionSpendDeps = Readonly<{
   recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
   /** Told what each unpriced call cost, for LangWatch's monthly cap; absent, none is counted. */
   recordFreeCall?: FreeCallRecorder | undefined;
+  outbox: PiiRedactionSpendOutbox;
   log: SpendLogger;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -114,6 +140,8 @@ export class PiiRedactionSpendService {
     requestIdKey: Uint8Array | undefined;
     recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
     recordFreeCall?: FreeCallRecorder | undefined;
+    /** Keeps a priced fact the queue did not take; the worker records it later. */
+    outbox: PiiRedactionSpendOutbox;
     log?: SpendLogger;
     now?: () => number;
     /** The wait before a retried write; a test passes one that resolves at once. */
@@ -130,9 +158,9 @@ export class PiiRedactionSpendService {
   private constructor(private readonly deps: PiiRedactionSpendDeps) {}
 
   /**
-   * Never throws: a call that cannot be billed is logged with its amounts, not failed.
-   * Says whether its fact was written. `mayLand` is true when a failed write may have reached the
-   * queue and can still land as the one fact, so a caller reports zero only when nothing can.
+   * Never throws: a call that cannot be billed is logged with its fact, not failed. `billed` once
+   * its fact is written or kept for the worker; `mayLand` when neither answered but one may still
+   * land as the one fact, so a caller reports zero only when nothing can.
    */
   async record(call: PiiRedactionAnsweredCall): Promise<PiiRedactionSpendOutcome> {
     const key = this.deps.requestIdKey;
@@ -174,27 +202,77 @@ export class PiiRedactionSpendService {
       await this.#write({ fact, attempts });
       return { billed: true, mayLand: false };
     } catch (error) {
-      const fields = {
-        organizationId: fact.organizationId,
-        projectId: fact.projectId,
-        requestId: fact.requestId,
-        priceNanoUsd: fact.priceNanoUsd,
-      };
-      // A free call bills nothing, so a shutdown refusal loses no charge. A priced one can be
-      // lost for good (a worker job that outlives the drain is not retried), so it stays an error.
-      if (isQueueStagingClosed(error) && fact.priceNanoUsd === 0) {
-        this.deps.log.warn(
-          fields,
-          "Free PII redaction call not recorded: shutdown closed queue staging",
-        );
-        return { billed: false, mayLand: false };
-      }
-      this.deps.log.error(
-        { ...fields, errorName: error instanceof Error ? error.name : typeof error },
-        "PII redaction model call not billed: its priced fact could not be recorded",
-      );
+      if (fact.priceNanoUsd > 0) return this.#keep({ fact, error, mayLand: attempts.mayLand });
+      this.#logFreeCallNotRecorded({ fact, error });
       return { billed: false, mayLand: attempts.mayLand };
     }
+  }
+
+  /** The worker's side: one write of a kept fact; a throw is retried by the outbox. */
+  async recordKept({ fact }: { fact: PiiRedactionSpendPricedEventData }): Promise<void> {
+    await withinDeadline({ write: this.deps.recordSpendPriced(fact), ms: WRITE_DEADLINE_MS });
+  }
+
+  /** Keeps a fact the queue did not take; only one the outbox refuses too is logged and lost. */
+  async #keep({
+    fact,
+    error,
+    mayLand,
+  }: {
+    fact: PiiRedactionSpendPricedEventData;
+    error: unknown;
+    mayLand: boolean;
+  }): Promise<PiiRedactionSpendOutcome> {
+    const fields = {
+      ...loggedFieldsOf(fact),
+      errorName: errorNameOf(error),
+      errorMessage: errorMessageOf(error),
+    };
+    try {
+      await withinDeadline({
+        write: this.deps.outbox.keep({ fact }),
+        ms: PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS,
+      });
+      this.deps.log.warn(fields, "PII redaction priced fact kept in the outbox for the worker");
+      return { billed: true, mayLand: false };
+    } catch (outboxError) {
+      this.deps.log.error(
+        {
+          ...fields,
+          outboxErrorName: errorNameOf(outboxError),
+          outboxErrorMessage: errorMessageOf(outboxError),
+          fact,
+        },
+        "PII redaction model call not billed: its priced fact could not be recorded",
+      );
+      return {
+        billed: false,
+        // A rejection can follow a committed row, so only a write that was never sent is a refusal.
+        mayLand: mayLand || !(outboxError instanceof PiiRedactionSpendNotConnectedError),
+      };
+    }
+  }
+
+  /** A free call bills nothing, so a shutdown refusal loses no charge and is only a warning. */
+  #logFreeCallNotRecorded({
+    fact,
+    error,
+  }: {
+    fact: PiiRedactionSpendPricedEventData;
+    error: unknown;
+  }): void {
+    const fields = loggedFieldsOf(fact);
+    if (isQueueStagingClosed(error)) {
+      this.deps.log.warn(
+        fields,
+        "Free PII redaction call not recorded: shutdown closed queue staging",
+      );
+      return;
+    }
+    this.deps.log.error(
+      { ...fields, errorName: errorNameOf(error) },
+      "PII redaction model call not billed: its priced fact could not be recorded",
+    );
   }
 
   /**
@@ -229,7 +307,7 @@ export class PiiRedactionSpendService {
   }): Promise<void> {
     const attempt = async (): Promise<void> => {
       try {
-        await withinDeadline(this.deps.recordSpendPriced(fact));
+        await withinDeadline({ write: this.deps.recordSpendPriced(fact), ms: WRITE_DEADLINE_MS });
       } catch (error) {
         if (!neverSent(error)) attempts.mayLand = true;
         throw error;
