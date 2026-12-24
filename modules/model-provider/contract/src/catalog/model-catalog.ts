@@ -184,8 +184,16 @@ const CATALOG_VENDOR_ALIASES: Record<string, readonly string[]> = {
   voyage: ["voyageai"],
 };
 
-function catalogVendorIds(provider: string): readonly string[] {
+export function catalogVendorIds(provider: string): readonly string[] {
   return [provider, ...(CATALOG_VENDOR_ALIASES[provider] ?? [])];
+}
+
+/** The provider id a catalogue vendor id belongs to: `mistralai` models sit on a `mistral` row. */
+export function providerIdForCatalogVendor(vendor: string): string {
+  for (const [provider, aliases] of Object.entries(CATALOG_VENDOR_ALIASES)) {
+    if (aliases.includes(vendor)) return provider;
+  }
+  return vendor;
 }
 
 export function getProviderModelOptions(
