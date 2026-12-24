@@ -1,9 +1,11 @@
 import { moduleApi } from "@langwatch/module";
 
+import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
 import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
 import type {
   MonitorBatchSchedule,
   MonitorDescribeQueryInput,
+  MonitorLevelInput,
   MonitorQueryDescription,
   MonitorStoredQuerySetting,
 } from "./monitor-query.ts";
@@ -70,6 +72,13 @@ export interface MonitorApi {
   findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
   /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
+  /** The query and end rule a new online evaluation starts with, and whether it can carry them. */
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    /** Also answers what this evaluator reads; throws `EvaluatorNotFoundError` when none has it. */
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults>;
   /**
    * Turns evaluator templates on, an evaluator and an online evaluation each, after checking
    * every one can be made (ADR-265).

@@ -296,6 +296,7 @@
               "cli": [
                 "monitor list",
                 "monitor get",
+                "monitor check-query",
                 "monitor create",
                 "monitor update",
                 "monitor delete"
@@ -303,7 +304,8 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
-                "monitor create": "langwatch monitor create \"toxicity guard\" --check-type ragas/toxicity",
+                "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
+                "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
                 "monitor delete": "langwatch monitor delete <id>"
               },
@@ -315,6 +317,7 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
+                "platform_check_monitor_query",
                 "platform_create_monitor",
                 "platform_update_monitor",
                 "platform_delete_monitor"
