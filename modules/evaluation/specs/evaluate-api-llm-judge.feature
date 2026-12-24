@@ -49,9 +49,17 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   @unit
   Scenario: A judge call with nothing to judge is skipped as before
     Given a project with release_online_evaluations_editor on
-    When a judge is called with empty data, as an evaluation and as a guardrail
+    When a judge is called with no input, output or context, as an evaluation and as a guardrail
+    And one such call sends a policy field its prompt names
     Then the response body equals the one with the flag off
-    And the guardrail passes
+    And the guardrail passes and no model is called
+
+  @unit
+  Scenario: A judge model the project did not enable is refused as before
+    Given a judge whose model is outside the enabled and custom models of its provider
+    When it is called over the evaluate API with the flag off, then on
+    Then the two response bodies are equal and their hint says the model is not enabled
+    And no judge call is made
 
   @unit
   Scenario: A guardrail whose judge fails lets the request through as before
@@ -67,6 +75,32 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Given a judge whose prompt names {{policy}}
     When it is called over the evaluate API with a policy field beside the output
     Then the judge reads the prompt with the policy filled in
+
+  @unit
+  Scenario: A field the caller did not send stays unfilled in the judge's prompt
+    Given a judge whose prompt names {{conversation}}, {{expected_output}} and {{policy}}
+    When it is called over the evaluate API with only an input and an output
+    Then the judge reads those three names as they are written, as langevals sends them
+
+  @unit
+  Scenario: A caller's variable over the token budget skips the judge
+    Given a guardrail whose prompt names {{policy}}, sent larger than the evaluator's max tokens
+    When it is called with the flag off, then on
+    Then langevals judges the output with the name left in the prompt
+    And the judge in the app skips the call and the guardrail passes
+
+  @unit
+  Scenario: A dataset evaluation fills the judge's prompt as the evaluate API does
+    Given a judge whose prompt names {{policy}}
+    When the entry sent to the dataset evaluation door carries a policy field
+    Then the run is handed the policy beside the canonical fields, from the one place both doors read
+
+  @unit
+  Scenario: A re-score reads the trace's system instructions as an online run does
+    Given a trace whose agent span carries its system instructions
+    When a member re-scores it with an LLM judge while the flag is on
+    Then the judge in the app reads the same request an online run sends, those instructions included
+    And langevals is never called
 
   @unit
   Scenario: A judge keeps the temperature and reasoning effort its evaluator names

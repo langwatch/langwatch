@@ -41,6 +41,7 @@ import {
   sentFieldsOf,
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
+  hasJudgeContent,
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
@@ -148,7 +149,7 @@ function judgeCallFailure({
 }
 
 type EvaluationLlmJudgeDeps = Readonly<{
-  models: Pick<ModelProviderApi, "judgeStructured">;
+  models: Pick<ModelProviderApi, "judgeStructured" | "assertEvaluatorModelEnabled">;
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
@@ -241,6 +242,10 @@ export class EvaluationLlmJudgeService {
     if (engine?.kind !== "llm_judge") return ELSEWHERE;
     if (!monitor && sendsImage(data.data)) return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
+    if (!monitor) {
+      const refused = await this.callRefusalOf({ projectId, settings, data: data.data });
+      if (refused) return { kind: "judged", result: refused };
+    }
     const stable = judgeStableContextOf({
       variables,
       stableVariables: monitor?.promptCache?.stableVariables,
@@ -267,6 +272,31 @@ export class EvaluationLlmJudgeService {
       onlineEvaluation,
     });
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
+  }
+
+  /**
+   * What langevals answers a call before asking a model: the thrown refusal of a model the project
+   * did not enable, or a skip when input, output and contexts are empty, whatever else was sent.
+   */
+  private async callRefusalOf({
+    projectId,
+    settings,
+    data,
+  }: {
+    projectId: string;
+    settings: Record<string, unknown> | undefined;
+    data: Record<string, unknown>;
+  }): Promise<CausedEvaluationResult | undefined> {
+    const model = settings?.model;
+    if (typeof model === "string" && model) {
+      await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
+    }
+    if (hasJudgeContent(data)) return undefined;
+    return {
+      status: "skipped",
+      details: "No content to evaluate",
+      reason: "evaluator_missing_field",
+    };
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */

@@ -14,7 +14,13 @@ import {
   pickModelMetadata,
   pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
-import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
+import {
+  APICallError,
+  type LanguageModelUsage,
+  type ModelMessage,
+  RetryError,
+  type SystemModelMessage,
+} from "ai";
 
 import type { ExecutionDialect } from "./execution-handle.rules.ts";
 import { runsOnOpenAiChat } from "./judge-verdict-wire.rules.ts";
@@ -296,6 +302,16 @@ export function judgeTemperatureOptionOf({
   if (supported.length > 0 && !accepts) return {};
   if (temperature !== undefined) return { temperature };
   return deterministic && accepts ? { temperature: 0 } : {};
+}
+
+/**
+ * Whether the provider refused the call because the model takes only its default temperature, 1.
+ * The catalogue cannot tell for a model it does not know, so the refusal itself is read.
+ */
+export function isTemperatureRefused(error: unknown): boolean {
+  const refusal = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(refusal) || refusal.statusCode !== 400) return false;
+  return /temperature/i.test(refusal.message) && /only the default \(1\)/i.test(refusal.message);
 }
 
 type SchemaIssue = { path: PropertyKey[]; message: string };

@@ -6,10 +6,14 @@
  */
 import { createRestRuntime } from "@langwatch/api/rest";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { type EvaluationApi, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { AiCallFailedError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  AiCallFailedError,
+  EvaluatorConfigError,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -69,10 +73,13 @@ function projectWith({
     details: "langevals",
     cost: null,
   },
+  modelCheck = async () => {},
 }: {
   flag: () => Promise<boolean>;
   verdict?: (input: JudgeCall) => Promise<unknown>;
   langevals?: SingleEvaluationResult;
+  /** The one check of the project's models both paths ask before a call. */
+  modelCheck?: () => Promise<void>;
 }) {
   const judged: JudgeCall[] = [];
   const judgeStructured: JudgeStructured = async (input) => {
@@ -98,7 +105,12 @@ function projectWith({
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused },
     spanDigest: { format: unused, formatThread: unused },
-    modelEnvResolver: { resolveForEvaluator: vi.fn().mockResolvedValue({ env: {}, headers: {} }) },
+    modelEnvResolver: {
+      resolveForEvaluator: async () => {
+        await modelCheck();
+        return { env: {}, headers: {} };
+      },
+    },
     langevalsClient: { evaluate },
     evaluators,
     workflowExecutor: { run: unused },
@@ -114,7 +126,10 @@ function projectWith({
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
-      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
+      models: createApiFixture<ModelProviderApi>({
+        judgeStructured,
+        assertEvaluatorModelEnabled: modelCheck,
+      }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: flag }),
       projects,
       evaluators,
@@ -225,6 +240,35 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(JSON.stringify(judged[0]?.messages)).toContain("breaks Refunds take 5 days");
     });
 
+    /** @scenario "A field the caller did not send stays unfilled in the judge's prompt" */
+    it("leaves the name of an unsent field in the prompt, a conversation included", async () => {
+      const { call, judged } = projectWith({ flag: ON });
+      const prompt = "Compare {{conversation}} with {{expected_output}} and {{policy}}";
+
+      await call(BOOLEAN.type, { data, settings: { model: MODEL, prompt } });
+
+      expect(JSON.stringify(judged[0]?.messages)).toContain(prompt);
+    });
+
+    /** @scenario "A caller's variable over the token budget skips the judge" */
+    it("skips a call whose variable leaves no room, which langevals judged without it", async () => {
+      const settings = { model: MODEL, prompt: "Check {{policy}}", max_tokens: 1_000 };
+      const request = {
+        data: { ...data, policy: "Refunds take 5 days. ".repeat(1_000) },
+        settings,
+        as_guardrail: true,
+      };
+      const off = projectWith({ flag: OFF });
+      const on = projectWith({ flag: ON });
+
+      await off.call(BOOLEAN.type, request);
+      const { body } = await on.call(BOOLEAN.type, request);
+
+      expect(off.evaluate).toHaveBeenCalledTimes(1);
+      expect(on.judged).toEqual([]);
+      expect(body).toEqual({ status: "skipped", details: expect.any(String), passed: true });
+    });
+
     /** @scenario "A judge keeps the temperature and reasoning effort its evaluator names" */
     it("hands both to the judge call, and neither when the evaluator names none", async () => {
       const { call, judged } = projectWith({ flag: ON });
@@ -331,19 +375,50 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       }
     });
 
+    /** @scenario "A judge model the project did not enable is refused as before" */
+    it("refuses a model outside the project's list before any judge call", async () => {
+      const modelCheck = async () => {
+        throw new EvaluatorConfigError("Model gpt-6-luna is not in the models list for openai", {
+          meta: { reason: "model_not_enabled" },
+        });
+      };
+      for (const as_guardrail of [false, true]) {
+        const request = { data, settings: BOOLEAN.settings, as_guardrail };
+        const before = await projectWith({ flag: OFF, modelCheck }).call(BOOLEAN.type, request);
+        const on = projectWith({ flag: ON, modelCheck });
+        const after = await on.call(BOOLEAN.type, request);
+
+        expect(before.body).toMatchObject({
+          hint: evaluatorFailureHintOf("evaluator_model_disabled"),
+        });
+        expect(after).toStrictEqual(before);
+        expect(on.judged).toEqual([]);
+        expect(on.evaluate).not.toHaveBeenCalled();
+      }
+    });
+
     /** @scenario "A judge call with nothing to judge is skipped as before" */
-    it("skips a call with no content", async () => {
+    it("skips a call with no content, even when its prompt names another field sent", async () => {
       const langevals: SingleEvaluationResult = {
         status: "skipped",
         details: "No content to evaluate",
       };
-      for (const as_guardrail of [false, true]) {
-        const request = { data: {}, settings: BOOLEAN.settings, as_guardrail };
-        const before = await projectWith({ flag: OFF, langevals }).call(BOOLEAN.type, request);
-        const after = await projectWith({ flag: ON, langevals }).call(BOOLEAN.type, request);
+      const named = { model: MODEL, prompt: "Return false when {{policy}} is unclear" };
+      const calls = [
+        { data: {}, settings: BOOLEAN.settings },
+        { data: { input: "", contexts: [], policy: "Refunds take 5 days" }, settings: named },
+      ];
+      for (const sent of calls) {
+        for (const as_guardrail of [false, true]) {
+          const request = { ...sent, as_guardrail };
+          const before = await projectWith({ flag: OFF, langevals }).call(BOOLEAN.type, request);
+          const on = projectWith({ flag: ON, langevals });
+          const after = await on.call(BOOLEAN.type, request);
 
-        expect(before.body).toMatchObject({ status: "skipped" });
-        expect(after).toStrictEqual(before);
+          expect(before.body).toMatchObject({ status: "skipped" });
+          expect(after).toStrictEqual(before);
+          expect(on.judged).toEqual([]);
+        }
       }
     });
   });

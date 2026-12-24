@@ -548,6 +548,75 @@ describe("ModelProviderJudgeStructuredService", () => {
     });
   });
 
+  describe("when the provider refuses the evaluator's temperature", () => {
+    const DEFAULT_ONLY =
+      "Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported.";
+    const verdict = { reasoning: "Polite.", verdict: true };
+    /** A deployment that answers only when `accepts` the temperature sent. */
+    const refusing = ({
+      message,
+      accepts,
+    }: {
+      message: string;
+      accepts: (t?: number) => boolean;
+    }) =>
+      new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          if (!accepts(options.temperature)) {
+            throw new APICallError({
+              message,
+              url: "https://nlp.example.test",
+              requestBodyValues: { messages: "the trace's text" },
+              statusCode: 400,
+            });
+          }
+          return {
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_1",
+                toolName: "submit_verdict",
+                input: JSON.stringify(verdict),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+    const sentTo = (provider: MockLanguageModelV3) =>
+      provider.doGenerateCalls.map(({ temperature }) => temperature);
+
+    /** @scenario "A judge whose model takes only its default temperature is asked again at 1" */
+    it("asks once more with temperature 1, and logs no request", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge, lines } = harness({ model: "azure/our-judge", provider });
+
+      const answer = await judge({ ...request, temperature: 0.2 });
+
+      expect(answer.object).toEqual(verdict);
+      expect(sentTo(provider)).toEqual([0.2, 1]);
+      expect(JSON.stringify(lines)).toContain("azure/our-judge");
+      expect(JSON.stringify(lines)).not.toContain("the trace's text");
+    });
+
+    /** @scenario "A judge whose model takes only its default temperature is asked again at 1" */
+    it.each([
+      ["another refusal", "temperature must be between 0 and 2", 3],
+      ["a refusal at temperature 1", DEFAULT_ONLY, 1],
+    ])("does not ask again after %s", async (_case, message, temperature) => {
+      const provider = refusing({ message, accepts: () => false });
+      const { judge } = harness({ model: "azure/our-judge", provider });
+
+      await expect(judge({ ...request, temperature })).rejects.toMatchObject({
+        code: "ai_call_failed",
+      });
+
+      expect(sentTo(provider)).toEqual([temperature]);
+    });
+  });
+
   describe("when a caller asks for a deterministic verdict", () => {
     /** @scenario "A deterministic judge call runs at temperature 0 on a model that accepts one" */
     it("runs at temperature 0 on a model the catalogue lists with temperature", async () => {

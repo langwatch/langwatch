@@ -227,6 +227,12 @@ function contentOf(data: Record<string, unknown>): LlmJudgeContent {
   return { input: textOf(data.input), output: textOf(data.output), contexts };
 }
 
+/** Whether a run has an input, an output or a context to judge. */
+export function hasJudgeContent(data: Record<string, unknown>): boolean {
+  const { input, output, contexts } = contentOf(data);
+  return input !== "" || output !== "" || contexts.length > 0;
+}
+
 /** The sections of the content the prompt does not name, in langevals' order. */
 function sectionsOf({
   content: { input, output, contexts },
@@ -329,9 +335,7 @@ function systemOf({
 }): string {
   if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`;
   if (resultType === "category") return `${settings.prompt}${TOOL_CALL_SUFFIX}`;
-  if (resultType === "score")
-    return `${settings.prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
-  return instructions;
+  return `${settings.prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
 }
 
 const STABLE_CONTEXT_HEADING =

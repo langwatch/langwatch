@@ -4,8 +4,9 @@
 
 **Status:** Accepted
 
-> One line: while a project has `release_online_evaluations_editor` on, an online evaluation whose
-> resolved evaluator version is the `llm_judge` engine is judged in the evaluation module through
+> One line: while a project has `release_online_evaluations_editor` on, an `llm_judge` engine is
+> judged in the evaluation module, whether an online evaluation, a guardrail, an evaluate API or SDK
+> call, a scenario, an experiment or a re-score runs it, through
 > `ModelProviderApi.judgeStructured`, with one judge for pass/fail, score and category results, and
 > `failOn` on the engine names the answers that fail a run.
 
@@ -32,7 +33,10 @@
    one answer. Its result keeps the fields langevals answers with. A call whose input, output or
    a context is one image stays on langevals, whose judge reads images. The saved `temperature`
    is sent wherever the model takes one, and `reasoning_effort` where an OpenAI model always
-   reasons; the other generation parameters are not sent.
+   reasons; the other generation parameters are not sent. A model the catalogue does not know that
+   refuses the saved temperature is asked once more with temperature 1. A run with no monitor is
+   refused when the project did not enable its model, and skipped when input, output and contexts
+   are all empty, both as langevals does.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
    run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),

@@ -582,8 +582,6 @@ async function handleEvaluatorCall({
 
   if (missing) return missing;
 
-  data = withPromptVariables({ data, sent: params.data });
-
   return runAndReport({
     app,
     projectId,
@@ -596,20 +594,6 @@ async function handleEvaluatorCall({
     isGuardrail,
     wait,
   });
-}
-
-/** The run's data with the other fields the call sent, for a judge prompt that names them. */
-function withPromptVariables({
-  data,
-  sent,
-}: {
-  data: EvaluationDispatchData;
-  sent: Record<string, unknown>;
-}): EvaluationDispatchData {
-  if (data.type !== "default") return data;
-  const others = Object.entries(sent).filter(([name]) => !Object.hasOwn(data.data, name));
-
-  return others.length === 0 ? data : { ...data, placeholders: Object.fromEntries(others) };
 }
 
 /**

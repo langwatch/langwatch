@@ -110,6 +110,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And any other refusal is not asked again
 
   @unit
+  Scenario: A judge whose model takes only its default temperature is asked again at 1
+    Given an evaluator with a saved temperature and a model the catalogue does not know
+    When the provider refuses the temperature because the model takes only the default one
+    Then the call is sent once more with temperature 1 and its verdict is the answer
+    And any other refusal, or a refusal at temperature 1, is not asked again
+    And the log names the model and nothing of the request
+
+  @unit
   Scenario: An answer that is cut short or filtered is not asked for again
     Given a judge model that answers part of a verdict and stops at its output limit, or is stopped by the provider's content filter
     When the evaluation module asks for a verdict, by tool or by JSON
