@@ -310,6 +310,21 @@ export const findMatchingModelCost = (
   return match ? [match] : [];
 };
 
+/**
+ * A project's own cost rule for a model: as {@link findMatchingModelCost}, and for an ARN a rule
+ * on the part after any `/` matches too, as the rules have always been read. The catalogue never
+ * gets that fallback: it would guess an opaque ARN's model (bedrock-model-cost-matching.feature).
+ */
+export const findMatchingOwnCostRule = (
+  model: string,
+  rules: readonly ModelCostRate[],
+): ModelCostRate[] => {
+  const matched = findMatchingModelCost(model, rules);
+  if (matched.length > 0 || normalizeBedrockArn(model) === model) return matched;
+  const onAPart = findModelCost(model, rules);
+  return onAPart ? [onAPart] : [];
+};
+
 /** An ARN is priced by a rule written for the full ARN, else as the model it names: no guess. */
 function findModelCostOfAnyId({
   model,
@@ -595,7 +610,7 @@ export function customRateAttributesOf({
   model: string;
   rates: readonly ModelCostRate[];
 }): Record<string, number> {
-  const [matched] = findMatchingModelCost(model, rates);
+  const [matched] = findMatchingOwnCostRule(model, rates);
   if (!matched) return {};
 
   return {
