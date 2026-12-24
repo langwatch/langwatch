@@ -394,6 +394,34 @@ describe("evaluationRun foldProjection", () => {
       expect(state.completedAt).toBe(1_000);
     });
 
+    /** @scenario "An evaluation reported again keeps its latest result" */
+    it.each([{ secondAcceptedAt: 1_000 }, { secondAcceptedAt: 1_005 }])(
+      "keeps the latest of two reports of one evaluation, the second accepted at $secondAcceptedAt",
+      async ({ secondAcceptedAt }) => {
+        const idempotencyKey = "tenant-1:eval-1:reported";
+        const failed = createReportedEvent({
+          id: "evt-a",
+          createdAt: 1_000,
+          idempotencyKey,
+          data: { passed: false, score: 0 },
+        });
+        const passed = createReportedEvent({
+          id: "evt-b",
+          createdAt: secondAcceptedAt,
+          idempotencyKey,
+          data: { passed: true, score: 1 },
+        });
+
+        const state = await new FoldProjectionExecutor().executeBatch(
+          EvaluationRunFoldProjection.create({ store: createStubStore() }),
+          [failed, passed],
+          { aggregateId: "eval-1", tenantId: createTenantId("tenant-1") },
+        );
+
+        expect(state).toMatchObject({ passed: true, score: 1 });
+      },
+    );
+
     it("uses event id as the canonical tiebreaker when accepted timestamps match", async () => {
       const projection = new EvaluationRunFoldProjection({
         store: {
