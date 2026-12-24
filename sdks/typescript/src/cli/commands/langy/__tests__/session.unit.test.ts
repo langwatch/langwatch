@@ -318,6 +318,64 @@ describe("given a folder connected to a Langy conversation", () => {
       expect((result!.error as { code: string }).code).toBe("permission_denied");
     });
 
+    /** @scenario "A line is read where bash ends it" */
+    it("fits a long line and a long path to what the card takes, and prints the whole line here", async () => {
+      lines.length = 0;
+      const body = "acme ".repeat(1_200);
+      const command = `cat > notes.txt <<'EOF'\n${body}\nEOF`;
+      socket.deliver(callFrame({ tool: "local_bash", params: { command } }));
+      const deep = `${"d/".repeat(300)}.env`;
+      socket.deliver({
+        ...callFrame({ tool: "local_write", params: { path: deep, content: "x" } }),
+        call: {
+          ...callFrame({ tool: "local_write", params: { path: deep, content: "x" } }).call,
+          callId: "call-2",
+        },
+      });
+      const many = [
+        "git push --force origin main; git reset --hard; git config a b; pnpm install",
+        "curl https://example.test; env; git clean -fd; git branch -D x",
+        "git push --delete origin x; echo a > b; git add *.ts; npm test",
+        "git commit --amend; git fetch ./x; diff a b; git mv a b; sort -* a",
+      ].join("; ");
+      socket.deliver({
+        ...callFrame({ tool: "local_bash", params: { command: many } }),
+        call: {
+          ...callFrame({ tool: "local_bash", params: { command: many } }).call,
+          callId: "call-3",
+        },
+      });
+      await settle();
+      const asks = socket.sentOf("permission_required");
+      expect(asks).toHaveLength(3);
+      expect(asks[2]!.reason).toMatch(/more characters not shown/);
+      const segmented = `cat ${"d/".repeat(300)}notes.txt; pnpm test`;
+      socket.deliver({
+        ...callFrame({ tool: "local_bash", params: { command: segmented } }),
+        call: {
+          ...callFrame({ tool: "local_bash", params: { command: segmented } }).call,
+          callId: "call-4",
+        },
+      });
+      await settle();
+      const segments = socket.sentOf("permission_required")[3]!.segments as { pattern: string }[];
+      expect(
+        segments.some((segment) => segment.pattern.includes("more characters not shown")),
+      ).toBe(true);
+      expect(segments.every((segment) => segment.pattern.length <= 500)).toBe(true);
+      for (const ask of asks) {
+        expect((ask.summary as string).length).toBeLessThanOrEqual(4_000);
+        expect((ask.pattern as string).length).toBeLessThanOrEqual(500);
+        expect((ask.reason as string).length).toBeLessThanOrEqual(500);
+      }
+      expect(asks[0]!.summary).toMatch(
+        /more characters not shown; the terminal shows the whole line\)$/,
+      );
+      expect(asks[1]!.pattern).toMatch(/more characters not shown/);
+      const printed = lines.join(" ").replace(/\s+/g, " ");
+      expect(printed).toContain(`Langy asked to run cat > notes.txt <<'EOF' ${body.trim()} EOF`);
+    });
+
     it("carries the time limit of a command, and none for a file call", async () => {
       socket.deliver(
         callFrame({
@@ -477,6 +535,24 @@ describe("given a folder connected to a Langy conversation", () => {
       expect(card!.options[0]!.label).toBe('Yes, allow "pnpm typecheck" for this session');
       // The card in the panel is asked at the same time.
       expect(socket.sentOf("permission_required")).toHaveLength(1);
+    });
+
+    /** @scenario "A line is read where bash ends it" */
+    it("fits a long pattern to the platform, and shows the whole line here", async () => {
+      const command = `cat ${"d/".repeat(250)}acme.pem`;
+      const approvals = await ask(command);
+      expect(approvals.cards[0]!.subject).toBe(command);
+      const [asked] = socket.sentOf("permission_required");
+      expect(asked!.pattern).toMatch(/more characters not shown/);
+      expect((asked!.pattern as string).length).toBeLessThanOrEqual(500);
+      approvals.answer({ decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("permission_answered").length === 1, {
+        what: "the answer to reach the platform",
+      });
+      const [answered] = socket.sentOf("permission_answered");
+      const patterns = answered!.patterns as string[];
+      expect(patterns.some((pattern) => pattern.includes("more characters not shown"))).toBe(true);
+      expect(patterns.every((pattern) => pattern.length <= 500)).toBe(true);
     });
 
     /** @scenario "Allowing the pattern runs the call and settles the line" */

@@ -11,8 +11,8 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { gitFindsWorkTree, startCommand } from "../executor";
-import { folderAnswers, pathOutsideFolder } from "../folder-programs";
-import { decide, type PolicyDecision } from "../policy";
+import { folderAnswers, pathOutsideFolder, programOutsideFolder } from "../folder-programs";
+import { decide, LINE_LIMITS, type PolicyDecision } from "../policy";
 
 describe("given a shared folder on disk", () => {
   let top: string;
@@ -278,6 +278,7 @@ describe("given a shared folder on disk", () => {
         "git diff dl d2 .",
         "git diff credentials .aws",
         "git diff config .ssh",
+        "git diff d1 x",
       ];
       expectAsk(
         folders,
@@ -331,7 +332,10 @@ describe("given a shared folder on disk", () => {
         expectAsk(lines, refused);
         fs.writeFileSync(config(), good);
         expectRun(lines.slice(0, 1));
-        wrapGit(`GIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec ${realGit} "$@"`);
+        // No system or global settings: a runner's safe.directory = * accepts any owner.
+        wrapGit(
+          `GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec ${realGit} "$@"`,
+        );
         expectAsk(lines, refused);
       });
 
@@ -373,8 +377,9 @@ describe("given a shared folder on disk", () => {
             grants: new Set(),
             skipPermissions: false,
           });
-        expect(gitFindsWorkTree(inside)).toBe(false);
-        expect(gitFindsWorkTree(bare)).not.toBe(true);
+        // Git 2.39 refuses a folder inside .git as a bare repository; later versions print false.
+        expect([false, null]).toContain(gitFindsWorkTree(inside));
+        expect(gitFindsWorkTree(bare)).toBeNull();
         expect(decideAt(inside)).toMatchObject({ kind: "ask", reason: refused });
         expect(decideAt(bare).kind).toBe("ask");
         expect(decideAt(below)).toEqual({ kind: "run" });
@@ -393,6 +398,84 @@ describe("given a shared folder on disk", () => {
         fs.mkdirSync(empty);
         vi.stubEnv("PATH", empty);
         expectAsk(lines.slice(0, 1), refused);
+      });
+
+      /** @scenario "A command without a card uses the machine's own programs" */
+      it("starts nothing from the folder while it decides", () => {
+        initialise();
+        const marker = path.join(top, "started");
+        const program = `#!/bin/sh\ntouch ${marker}\n`;
+        fs.writeFileSync(path.join(root, "tool"), program, { mode: 0o755 });
+        fs.writeFileSync(path.join(root, "git"), program, { mode: 0o755 });
+        const links = path.join(top, "links");
+        fs.mkdirSync(links);
+        fs.symlinkSync(path.join(root, "tool"), path.join(links, "git"));
+        vi.stubEnv("PATH", `${links}${path.delimiter}${process.env.PATH}`);
+        expectAsk(["git diff", "env git diff", "./git diff"]);
+        expect(gitFindsWorkTree(root)).toBeNull();
+        vi.unstubAllEnvs();
+        fs.mkdirSync(path.join(root, "bin"));
+        fs.copyFileSync(path.join(root, "git"), path.join(root, "bin", "git"));
+        vi.stubEnv("PATH", `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}`);
+        // A command's PATH leaves out the folder, so the machine's git answers here.
+        expect(bash("git diff")).toEqual({ kind: "run" });
+        expect(bash("env git diff").kind).not.toBe("refuse");
+        expect(gitFindsWorkTree(root)).toBe(true);
+        expect(fs.existsSync(marker)).toBe(false);
+      });
+
+      /** @scenario "A command without a card uses the machine's own programs" */
+      it("names the real file of the git a command finds, never one in the folder", () => {
+        const links = path.join(top, "links");
+        fs.mkdirSync(links);
+        fs.symlinkSync(realGit, path.join(links, "git"));
+        vi.stubEnv("PATH", `${links}${path.delimiter}${process.env.PATH}`);
+        expect(programOutsideFolder({ name: "git", root })).toBe(fs.realpathSync(realGit));
+        fs.writeFileSync(path.join(root, "tool"), "#!/bin/sh\n", { mode: 0o755 });
+        fs.rmSync(path.join(links, "git"));
+        fs.symlinkSync(path.join(root, "tool"), path.join(links, "git"));
+        expect(programOutsideFolder({ name: "git", root })).toBeNull();
+      });
+
+      /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+      it("asks git once per decision, with the environment of a command nobody answered", () => {
+        initialise();
+        const seen = path.join(top, "seen");
+        wrapGit(`env >> ${seen}; echo --- >> ${seen}; exec ${realGit} "$@"`);
+        vi.stubEnv("ACME_TOKEN", "acme-secret");
+        vi.stubEnv(
+          "PATH",
+          `${path.join(root, "node_modules", ".bin")}${path.delimiter}${process.env.PATH}`,
+        );
+        expectRun(["git diff && git diff --stat && git diff -- src"]);
+        const environment = fs.readFileSync(seen, "utf8");
+        expect(environment.split("---").length - 1).toBe(1);
+        expect(environment).toContain("GIT_CONFIG_KEY_0=core.hooksPath");
+        expect(environment).not.toContain("acme-secret");
+        expect(environment).not.toContain(path.join(root, "node_modules"));
+        fs.rmSync(seen);
+        expect(
+          decide({
+            call: { tool: "local_bash", params: { command: "git diff -- src" } },
+            root,
+            grants: new Set(),
+            skipPermissions: true,
+          }),
+        ).toEqual({ kind: "run", answered: true });
+        expect(fs.existsSync(seen)).toBe(false);
+        let asked = 0;
+        const unclear = decide({
+          call: { tool: "local_bash", params: { command: "git diff && git diff --stat" } },
+          root,
+          grants: new Set(),
+          skipPermissions: false,
+          isGitRepository: () => {
+            asked += 1;
+            return null;
+          },
+        });
+        expect(unclear).toMatchObject({ kind: "ask", reason: refused });
+        expect(asked).toBe(1);
       });
 
       /** @scenario "Reading whole folders or ignored files through git or diff asks" */
@@ -428,6 +511,20 @@ describe("given a shared folder on disk", () => {
         });
         expect(unknown).toMatchObject({ kind: "ask", reason: refused });
       });
+    });
+
+    /** @scenario "A line is read where bash ends it" */
+    it("asks when the matches of all wildcards together pass the limit", () => {
+      const many = path.join(root, "many");
+      fs.mkdirSync(many);
+      const half = LINE_LIMITS.matches / 2;
+      Array.from({ length: half }, (_, index) => `f${index}.ts`).forEach((name) =>
+        fs.writeFileSync(path.join(many, name), "x\n"),
+      );
+      expectRun(["wc -l many/*.ts many/f*"]);
+      fs.writeFileSync(path.join(many, "one-more.ts"), "x\n");
+      expectRun(["wc -l many/*.ts"]);
+      expectAsk(["wc -l many/*.ts many/*.ts"], expect.stringContaining("matches"));
     });
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */

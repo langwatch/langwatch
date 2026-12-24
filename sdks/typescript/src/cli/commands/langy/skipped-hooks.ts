@@ -10,7 +10,7 @@ import * as path from "node:path";
 
 import type { BashOutput } from "../../../agent/local-control-protocol";
 import { commandEnvironment } from "./executor";
-import { pathOutsideFolder } from "./folder-programs";
+import { pathOutsideFolder, programOutsideFolder } from "./folder-programs";
 import {
   envCommandStart,
   gitOptionsFor,
@@ -266,9 +266,12 @@ function hooksFolder({
 }): { directory: string; inWorkingTree: boolean } | null {
   const environment = commandEnvironment();
   environment.PATH = pathOutsideFolder({ value: environment.PATH, root });
+  // The real file of the git a command finds, never a program of the folder.
+  const git = programOutsideFolder({ name: "git", root });
+  if (git === null) return null;
   try {
     const [hooksPath = "", gitDir = ""] = execFileSync(
-      "git",
+      git,
       ["rev-parse", "--git-path", "hooks", "--git-dir"],
       {
         cwd: folder,

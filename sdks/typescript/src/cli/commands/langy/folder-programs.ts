@@ -33,8 +33,16 @@ const realpathOf = (target: string): string => {
   }
 };
 
-function isInFolder({ entry, root }: { entry: string; root: string }): boolean {
-  const folder = realpathOf(root);
+function isInFolder({
+  entry,
+  root,
+  folder = realpathOf(root),
+}: {
+  entry: string;
+  root: string;
+  /** The folder's real path, when the caller already has it. */
+  folder?: string;
+}): boolean {
   const resolved = realpathOf(path.resolve(root, entry));
   return resolved === folder || resolved.startsWith(`${folder}${path.sep}`);
 }
@@ -70,10 +78,12 @@ function segmentMatcher({ segment, bytes }: { segment: string; bytes: boolean })
 
 const asBytes = (value: string): string => Buffer.from(value, "utf8").toString("latin1");
 
-/** True when a name matches a segment with a `?` read as one character or as one byte. */
-const segmentMatches = ({ segment, name }: { segment: string; name: string }): boolean =>
-  segmentMatcher({ segment, bytes: false }).test(name) ||
-  segmentMatcher({ segment: asBytes(segment), bytes: true }).test(asBytes(name));
+/** Whether a name matches a segment with a `?` read as one character or as one byte. */
+function segmentMatches(segment: string): (name: string) => boolean {
+  const characters = segmentMatcher({ segment, bytes: false });
+  const bytes = segmentMatcher({ segment: asBytes(segment), bytes: true });
+  return (name) => name === segment || characters.test(name) || bytes.test(asBytes(name));
+}
 
 /** More stars than this in one segment ask: the match takes longer with each star. */
 const MAX_STARS = 3;
@@ -104,23 +114,26 @@ function followSegment({
   found,
   segment,
   root,
+  folder,
 }: {
   found: string[];
   segment: string;
   root: string;
+  folder: string;
 }): string[] | null {
   const isWildcard = /[*?[]/.test(segment);
   if (!isWildcard) return found.map((directory) => path.join(directory, segment));
   const stars = segment.replace(/\[.*\]/, "*").split("*").length - 1;
   if (stars > MAX_STARS) return null;
+  const matches = segmentMatches(segment);
   const next = found.flatMap((directory) =>
     namesFor({ directory, segment })
-      .filter((name) => name === segment || segmentMatches({ segment, name }))
+      .filter(matches)
       .map((name) => path.join(directory, name)),
   );
   // A name Node could not read as text is one it cannot open to check.
   const unclear = next.length > MAX_MATCHES || next.some((entry) => entry.includes("\uFFFD"));
-  if (unclear || next.some((entry) => !isInFolder({ entry, root }))) return null;
+  if (unclear || next.some((entry) => !isInFolder({ entry, root, folder }))) return null;
   return next;
 }
 
@@ -129,13 +142,14 @@ function followWildcard({ pattern, root }: { pattern: string; root: string }): F
   const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
   let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
   if (segments.includes("..")) return { leaves: true, found };
+  const folder = realpathOf(root);
   for (const segment of segments) {
-    const next = followSegment({ found, segment, root });
+    const next = followSegment({ found, segment, root, folder });
     if (next === null) return { leaves: true, found };
     found = next;
   }
   found = found.filter((entry) => fs.existsSync(entry));
-  return { leaves: found.some((entry) => !isInFolder({ entry, root })), found };
+  return { leaves: found.some((entry) => !isInFolder({ entry, root, folder })), found };
 }
 
 const isProgram = (file: string): boolean => {
@@ -147,23 +161,52 @@ const isProgram = (file: string): boolean => {
   }
 };
 
-/** True when the program the PATH a command gets finds by this name is a file in the folder. */
-function programFoundInFolder({ name, root }: { name: string; root: string }): boolean {
-  const value = pathOutsideFolder({ value: process.env.PATH, root });
-  const found = pathEntries(value)
+/** The program the PATH a command gets finds by this name, or undefined. */
+const programOnPath = ({ name, root }: { name: string; root: string }): string | undefined =>
+  pathEntries(pathOutsideFolder({ value: process.env.PATH, root }))
     .map((entry) => path.resolve(root, entry, name))
     .find(isProgram);
+
+/** True when the program the PATH a command gets finds by this name is a file in the folder. */
+function programFoundInFolder({ name, root }: { name: string; root: string }): boolean {
+  const found = programOnPath({ name, root });
   return found !== undefined && isInFolder({ entry: found, root });
 }
 
-/** The folder as it is on disk now. */
-export const folderAnswers = (root: string): FolderAnswers => ({
-  providesProgram: (name) =>
-    pathEntries(process.env.PATH)
-      .filter((entry) => isInFolder({ entry, root }))
-      .some((entry) => fs.existsSync(path.resolve(root, entry, name))),
-  runsFromFolder: (name) => programFoundInFolder({ name, root }),
-  wildcardLeaves: (pattern) => followWildcard({ pattern, root }).leaves,
-  wildcardMatches: (pattern) =>
-    followWildcard({ pattern, root }).found.map((entry) => path.relative(root, entry)),
-});
+/**
+ * The real path of the program a command of this name runs, with every link
+ * read; null when there is none or it is in the folder, so the folder never
+ * chooses what the CLI starts.
+ */
+export function programOutsideFolder({
+  name,
+  root,
+}: {
+  name: string;
+  root: string;
+}): string | null {
+  const found = programOnPath({ name, root });
+  if (found === undefined || isInFolder({ entry: found, root })) return null;
+  return realpathOf(found);
+}
+
+/** The folder as it is on disk now; each wildcard is followed once for the answers. */
+export function folderAnswers(root: string): FolderAnswers {
+  const followed = new Map<string, FollowedWildcard>();
+  const follow = (pattern: string): FollowedWildcard => {
+    const known = followed.get(pattern);
+    if (known !== undefined) return known;
+    const result = followWildcard({ pattern, root });
+    followed.set(pattern, result);
+    return result;
+  };
+  return {
+    providesProgram: (name) =>
+      pathEntries(process.env.PATH)
+        .filter((entry) => isInFolder({ entry, root }))
+        .some((entry) => fs.existsSync(path.resolve(root, entry, name))),
+    runsFromFolder: (name) => programFoundInFolder({ name, root }),
+    wildcardLeaves: (pattern) => follow(pattern).leaves,
+    wildcardMatches: (pattern) => follow(pattern).found.map((entry) => path.relative(root, entry)),
+  };
+}

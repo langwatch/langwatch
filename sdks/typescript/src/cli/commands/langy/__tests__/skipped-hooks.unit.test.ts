@@ -32,6 +32,19 @@ describe("given a repository with hooks installed", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  /** @scenario "A command without a card uses the machine's own programs" */
+  it("never starts a git of the folder to read the hooks", () => {
+    hook({ file: path.join(root, ".git", "hooks", "pre-commit") });
+    const links = fs.mkdtempSync(path.join(os.tmpdir(), "langy-links-"));
+    const marker = path.join(links, "started");
+    fs.writeFileSync(path.join(root, "tool"), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    fs.symlinkSync(path.join(root, "tool"), path.join(links, "git"));
+    vi.stubEnv("PATH", `${links}${path.delimiter}${process.env.PATH}`);
+    skippedHooksNotice({ command: "git commit -m tracing", root });
+    expect(fs.existsSync(marker)).toBe(false);
+    fs.rmSync(links, { recursive: true, force: true });
+  });
+
   /** @scenario "A command that runs without a card says which repository hooks it left out" */
   it("names only the hooks a commit would have run", () => {
     hook({ file: path.join(root, ".git", "hooks", "pre-commit") });

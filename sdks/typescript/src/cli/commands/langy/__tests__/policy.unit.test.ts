@@ -1881,11 +1881,12 @@ describe("when a command is read against the plain grammar", () => {
   });
 
   /** @scenario "A line is read where bash ends it" */
-  it("asks at once for a line past the limits, in every mode, after the refusals", () => {
+  it("asks at once for a line past the limits, after the refusals, and runs it in skip mode", () => {
     const { characters, parts, wildcards } = LINE_LIMITS;
     const over = `echo ${"a".repeat(characters - 4)}`;
     expect(over).toHaveLength(characters + 1);
-    for (const options of [{}, { grants: ["echo *"] }, { skipPermissions: true }]) {
+    expect(bash(over, { skipPermissions: true })).toEqual({ kind: "run", answered: true });
+    for (const options of [{}, { grants: ["echo *"] }]) {
       expect(bash(over, options)).toMatchObject({
         kind: "ask",
         summary: over,
@@ -1897,8 +1898,12 @@ describe("when a command is read against the plain grammar", () => {
     expect(bash(Array.from({ length: parts }, () => "ls").join(";"))).toEqual({ kind: "run" });
     expect(bash(`ls ${"a* ".repeat(wildcards + 1)}`).kind).toBe("ask");
     expect(bash(`ls ${"a* ".repeat(wildcards)}`)).toEqual({ kind: "run" });
+    expect(bash(`ls ${"'a*' ".repeat(wildcards + 1)}`).kind).toBe("ask");
     for (const head of ["sudo ls", "cat /etc/passwd"]) {
-      expect(bash(`${head}; echo ${"a".repeat(20_000)}`).kind, head).toBe("refuse");
+      for (const skipPermissions of [false, true]) {
+        const line = `${head}; echo ${"a".repeat(20_000)}`;
+        expect(bash(line, { skipPermissions }).kind, head).toBe("refuse");
+      }
     }
     const fill = (unit: string) => unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
     const started = Date.now();

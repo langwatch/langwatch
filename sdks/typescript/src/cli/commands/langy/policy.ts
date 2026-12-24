@@ -30,8 +30,6 @@ export type PolicyDecision =
       reason: string;
       /** Set for a command: every segment of the chain, in the order it runs. */
       segments?: CommandSegment[];
-      /** Asks even when permission checks are skipped. */
-      always?: true;
     }
   | { kind: "refuse"; code: LocalCallErrorCode; message: string };
 
@@ -2893,7 +2891,10 @@ function repositoryAnswer({
   isGitRepository: (folder: string) => boolean | null;
 }): () => boolean {
   let answer: boolean | null | undefined;
-  return () => (answer ??= isGitRepository(rootReal)) === true;
+  return () => {
+    if (answer === undefined) answer = isGitRepository(rootReal);
+    return answer === true;
+  };
 }
 
 /** The decision for a file tool: the boundary, the secret-file rule, then the git directory. */
@@ -3122,6 +3123,8 @@ function folderEffectOf({
     const words = commandWords(part);
     const [name = "", ...args] = words;
     if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
+    // Before git is asked anything: a git the folder provides must not start while deciding.
+    if (runsAFolderProgram({ part, name, args, folder })) return "runs_program";
     const comparison = comparisonEffect({
       words,
       isDirectory,
@@ -3131,7 +3134,6 @@ function folderEffectOf({
       runsElsewhere,
     });
     if (comparison !== null) return comparison;
-    if (runsAFolderProgram({ part, name, args, folder })) return "runs_program";
     // A git operand that is a wildcard is followed like a path a read names.
     const gitEffect = effectOfWildcards({ wildcards: gitWildcardsOf(words), folder });
     if (gitEffect !== null) return gitEffect;
@@ -3261,37 +3263,58 @@ function gitPathCheck({
 /**
  * The most a line may hold for the rules to read it: reading takes time the
  * session spends doing nothing else, and it grows with the parts and the
- * wildcards. A bigger line asks at once, in every mode and under any grant.
+ * wildcards. A bigger line asks at once, under any grant; skip mode runs it.
  */
-export const LINE_LIMITS = { characters: 4_000, parts: 50, wildcards: 50 } as const;
+export const LINE_LIMITS = {
+  characters: 4_000,
+  parts: 50,
+  wildcards: 50,
+  /** All matches of the line's wildcards together, measured in ADR-129. */
+  matches: 5_000,
+} as const;
 
 /** The card for a line past `LINE_LIMITS`, null for one within them. */
 function tooLongToRead({
   command,
   parts,
+  folder,
 }: {
   command: string;
   parts: CommandPart[];
+  folder: FolderAnswers;
 }): PolicyDecision | null {
-  const wildcards = parts.reduce(
-    (count, part) => count + part.tokens.filter((token) => isWildcard(token)).length,
-    0,
-  );
+  const wildcards = parts.flatMap((part) => part.tokens.filter((token) => isWildcard(token)));
   const within =
     command.length <= LINE_LIMITS.characters &&
     parts.length <= LINE_LIMITS.parts &&
-    wildcards <= LINE_LIMITS.wildcards;
+    wildcards.length <= LINE_LIMITS.wildcards &&
+    matchesWithin({ wildcards, folder });
   if (within) return null;
-  const { characters, parts: most, wildcards: wild } = LINE_LIMITS;
+  const { characters, parts: most, wildcards: wild, matches } = LINE_LIMITS;
   return {
     kind: "ask",
     summary: command,
     pattern: "* *",
     patterns: ["* *"],
-    reason: `This line is longer than the rules read before it runs (over ${characters} characters, ${most} parts or ${wild} wildcards), so it is not run without an answer.`,
+    reason: `This line is longer than the rules read before it runs (over ${characters} characters, ${most} parts, ${wild} wildcards or ${matches} matches), so it is not run without an answer.`,
     segments: [],
-    always: true,
   };
+}
+
+/** True while the wildcards' matches together stay within the limit; stops once past it. */
+function matchesWithin({
+  wildcards,
+  folder,
+}: {
+  wildcards: string[];
+  folder: FolderAnswers;
+}): boolean {
+  let count = 0;
+  for (const wildcard of wildcards) {
+    count += folder.wildcardMatches(wildcard).length;
+    if (count > LINE_LIMITS.matches) return false;
+  }
+  return true;
 }
 
 /** The decision for a command: the refusals first, then the read-only set. */
@@ -3355,7 +3378,7 @@ function decideBash({
   // Refusals hold in every mode, so they are decided before anything else.
   const refusal = refusalOf({ parts: parsed.parts, root, realpath, homedir });
   if (refusal !== null) return refusal;
-  const tooLong = tooLongToRead({ command, parts: parsed.parts });
+  const tooLong = tooLongToRead({ command, parts: parsed.parts, folder });
   if (tooLong !== null) return tooLong;
 
   if (parsed.parts.length === 0) {
@@ -3875,16 +3898,14 @@ export function decide({
           realpath,
           isDirectory,
           isFile,
-          isGitRepository,
+          // Skip mode runs whatever git answers, so git is not started for it.
+          isGitRepository: skipPermissions ? () => null : isGitRepository,
           isGitDirectory,
           folder,
           homedir,
         })
       : decideFileTool({ call, root, realpath, isGitDirectory, homedir });
 
-  if (decision.kind === "refuse" || (decision.kind === "ask" && decision.always === true)) {
-    return decision;
-  }
-  if (skipPermissions) return { kind: "run", answered: true };
+  if (skipPermissions && decision.kind !== "refuse") return { kind: "run", answered: true };
   return decision;
 }

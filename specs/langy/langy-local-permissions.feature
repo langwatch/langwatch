@@ -118,7 +118,8 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And the reason says it uses shell syntax outside the plain forms that run without asking
       And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, an output copy such as 2>&1, brackets or letters outside ASCII inside a path, and printf with a leading dash still run
       And 2>&1 is read as one redirect, so a session grant never covers a word after it
-      And after the refusals, a line over 4,000 characters, 50 parts or 50 wildcards asks at once, in every mode and under any grant, and its card shows the whole line
+      And after the refusals, a line over 4,000 characters, 50 parts, 50 wildcards or 5,000 matches of its wildcards asks at once under any grant, and skip mode runs it
+      And a card frame cuts text longer than the platform takes and says how many characters are not shown, while the terminal prints the whole line
 
     # Git runs without a card by subcommand and by option: each subcommand names
     # the options it runs with, so an option git adds later asks until it is named.

@@ -183,9 +183,13 @@ the folder.
   brace list, `$'...'`, a tilde that names a user, a `#`, a lone `&`, a
   subshell, `<<<`, an unquoted delimiter. Skip mode still runs it. The rest of
   the rules read the words of a command that fits. After the refusals, a line
-  past `LINE_LIMITS` (4,000 characters, 50 parts or 50 wildcards) asks at once,
-  in every mode and under any grant, since reading it would hold up the
-  session; its card shows the whole line.
+  past `LINE_LIMITS` (4,000 characters, 50 parts, 50 wildcards, quoted ones
+  included, or 5,000 matches of all wildcards together) asks at once under any
+  grant, since reading it would hold up the session; skip mode runs it. The
+  match limit is measured: in a folder of 5,000 files the slowest line within
+  it was decided in under half a second, and two whole-folder wildcards in one
+  git command took 0.9 s. A card frame cuts any text longer than the platform
+  takes and says how many characters it leaves out; the terminal prints all.
 - **A wildcard runs only where it cannot stand for an option.** For git and for
   a read-only command with an option that writes or runs a program (`sort`,
   `uniq`, `diff`, `file`, `tree`, `date`), any word that starts with a wildcard
@@ -281,9 +285,10 @@ the folder.
   on exactly two written paths that are plain files, its operands read with
   `readGitOptions`; a folder, a wildcard, one word or three ask. Git itself
   answers whether the folder is in a work tree (`git rev-parse
---is-inside-work-tree`, run with the environment an unasked command gets):
-  anything but `true` means git diff compares plain files, so it asks whatever
-  its words. A step that changes the folder, `git -C` and git variables set on
+--is-inside-work-tree`, run with the environment an unasked command gets, by
+  the real path of the git that environment finds, once per decision, never in
+  skip mode and never when that git is a program of the folder): anything but
+  `true` means git diff compares plain files, so it asks whatever its words. A step that changes the folder, `git -C` and git variables set on
   the line ask too, since git then runs elsewhere than the answer. In a work
   tree, `git diff` asks when its first two operands are existing paths and one
   is a folder, or for a wildcard the shell expands in any word after the
@@ -295,8 +300,9 @@ the folder.
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in
   `skipped-hooks.ts`, from githooks(5)) and the repository has that hook
   installed, read as the developer's own git reads `core.hooksPath` (a husky
-  stub counts only when the team wrote that hook), one sentence names those
-  hooks. Each rule says which forms run which hooks: options are read with their
+  stub counts only when the team wrote that hook, and git is run by the real
+  path of the one a command finds, never one of the folder), one sentence names
+  those hooks. Each rule says which forms run which hooks: options are read with their
   values and `--`, so `-m --dry-run` is a message; `--no-verify`, `--ff-only`
   and `commit --dry-run` leave out what they never run; `--continue`, `--amend`,
   `restore --staged` and `worktree add` add theirs; forms that only list run

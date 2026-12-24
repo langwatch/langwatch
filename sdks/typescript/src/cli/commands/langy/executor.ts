@@ -16,7 +16,7 @@ import {
   type BashOutput,
 } from "../../../agent/local-control-protocol";
 import { LocalCallFailure } from "./errors";
-import { pathOutsideFolder } from "./folder-programs";
+import { pathOutsideFolder, programOutsideFolder } from "./folder-programs";
 
 /** How long a killed process group has to end before it is killed outright. */
 const KILL_GRACE_MS = 2_000;
@@ -165,11 +165,15 @@ const GIT_ANSWER_TIMEOUT_MS = 2_000;
 
 /**
  * Whether git, run as an unasked command would run it, finds a work tree in
- * `folder`: only the word `true` counts. Null when git fails or is too slow.
+ * `folder`: only the word `true` counts. Null when git fails, is too slow or is
+ * a program of the folder.
  */
 export function gitFindsWorkTree(folder: string): boolean | null {
+  // The real file, read once: a link the folder changes later cannot choose what starts.
+  const git = programOutsideFolder({ name: "git", root: folder });
+  if (git === null) return null;
   try {
-    const answer = execFileSync("git", ["rev-parse", "--is-inside-work-tree"], {
+    const answer = execFileSync(git, ["rev-parse", "--is-inside-work-tree"], {
       cwd: folder,
       env: environmentFor({ answered: false, root: folder }),
       encoding: "utf8",
