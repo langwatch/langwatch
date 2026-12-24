@@ -1223,7 +1223,7 @@ export class AuthModule implements AuthApiContract {
     return this.#sessions.endBrowserSessionsForIdentifier(input);
   }
 
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void> {
+  revokeAllBrowserSessions(input: { userId: string; exceptSessionId?: string }): Promise<void> {
     return this.#sessions.revokeAllBrowserSessions(input);
   }
 
