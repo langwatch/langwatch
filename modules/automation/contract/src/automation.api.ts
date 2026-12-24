@@ -22,7 +22,7 @@ import type {
   AutomationApiCreateInput,
   AutomationApiFireHistoryInput,
   AutomationApiListSlackChannelsInput,
-  AutomationApiPreviewEmailInput,
+  AutomationApiPreviewMatchedEmailInput,
   AutomationApiTestFireInput,
   AutomationEmailPreview,
   AutomationApiToggleTriggerInput,
@@ -249,7 +249,9 @@ export interface AutomationApi {
     author: AutomationTestFireAuthor,
   ): Promise<TestFireResult>;
   /** Renders the email an authoring draft would send, without delivering it. */
-  previewTriggerEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview>;
+  previewTriggerEmail(
+    input: AutomationApiPreviewMatchedEmailInput,
+  ): Promise<AutomationEmailPreview>;
   findUnsubscribeView(input: {
     token: string;
   }): Promise<{ projectName: string; triggerName: string | null; email: string } | null>;

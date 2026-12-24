@@ -21,8 +21,8 @@ describe("trigger match preview", () => {
 
     const grouped = messageMatchesOf({ traces, cadence: "hourly_digest" });
 
-    expect(grouped.map((match) => match.input.length)).toEqual([100, 100, 100, 100, 100]);
-    expect(messageMatchesOf({ traces, cadence: "immediate" })[0]?.input).toHaveLength(500);
+    expect(grouped.map((match) => match.input.length)).toEqual([400, 400, 400, 400, 400]);
+    expect(messageMatchesOf({ traces, cadence: "immediate" })[0]?.input).toHaveLength(900);
   });
 });
 
@@ -40,5 +40,29 @@ describe("a Slack payload as text", () => {
 
     expect(text).toBe("*Refunds*\n\nHi\nCost\n\none · two\n\n<https://acme.com|Open>");
     expect(slackPayloadText({ text: "plain" })).toBe("plain");
+  });
+
+  it("reads the text nested in a rich text block", () => {
+    const list = (...items: string[]) => ({
+      type: "rich_text_list",
+      elements: items.map((text) => ({
+        type: "rich_text_section",
+        elements: [{ type: "text", text }],
+      })),
+    });
+    const section = {
+      type: "rich_text_section",
+      elements: [
+        { type: "text", text: "Hello " },
+        { type: "link", url: "https://acme.com", text: "Acme" },
+      ],
+    };
+
+    expect(slackPayloadText({ blocks: [{ type: "rich_text", elements: [section] }] })).toBe(
+      "Hello <https://acme.com|Acme>",
+    );
+    expect(slackPayloadText({ blocks: [{ type: "rich_text", elements: [list("a", "b")] }] })).toBe(
+      "a\nb",
+    );
   });
 });

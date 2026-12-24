@@ -22,8 +22,8 @@ export type MessageMatch = Readonly<{ traceId: string; input: string; output: st
 
 /** Characters a listed trace shows of each text. */
 export const LISTED_TEXT_MAX = 200;
-/** Characters one side of the preview message may hold in all: an email preview is a GET. */
-const MESSAGE_TEXT_BUDGET = 500;
+/** Characters one side of the preview message may hold in all, whatever its matches. */
+const MESSAGE_TEXT_BUDGET = 2_000;
 /** What stands in the message preview for text the reader may not see. */
 export const HIDDEN_TEXT = "[hidden from you]";
 

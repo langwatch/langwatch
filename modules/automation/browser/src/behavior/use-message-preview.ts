@@ -5,7 +5,7 @@ import {
   renderTriggerSlack,
   renderWebhookBody,
   resolveSlackTemplateType,
-  type AutomationApiPreviewEmailInput,
+  type AutomationApiPreviewMatchedEmailInput,
   type TriggerTemplateDraft,
   type ValueAlertRule,
 } from "@langwatch/automation-contract";
@@ -24,6 +24,7 @@ import type { MessageMatch } from "../model/trigger-match-preview.ts";
 import { api } from "./automation-api.ts";
 
 const RENDER_DELAY_MS = 300;
+const FAILED_TITLE = "Couldn't draw this message.";
 
 /** The message as rendered for its channel. */
 export type RenderedMessage =
@@ -93,12 +94,24 @@ function contextOf({ draft, place }: { draft: MessageDraft; place: RenderPlace }
   });
 }
 
-/** Slack and webhook messages render in the browser, with the code the worker sends them with. */
+type RenderEmail = (
+  input: AutomationApiPreviewMatchedEmailInput,
+) => Promise<{ subject: string; html: string }>;
+
+/**
+ * Slack and webhook messages render in the browser, with the code the worker sends them with; an
+ * email is drawn by the server that sends it.
+ */
 async function renderMessage(input: {
   draft: MessageDraft;
   place: RenderPlace;
+  renderEmail: RenderEmail;
 }): Promise<RenderedMessage | undefined> {
   const { delivery, templates, rule } = input.draft;
+  if (delivery.action === "SEND_EMAIL") {
+    const { subject, html } = await input.renderEmail(emailInputOf(input.draft));
+    return { channel: "email", subject, html };
+  }
   const context = contextOf(input);
   const defaults = defaultsForSourceKind(rule ? "graphAlert" : "trace");
   if (delivery.action === "SEND_SLACK_MESSAGE") {
@@ -126,7 +139,7 @@ async function renderMessage(input: {
   return { channel: "webhook", method, url: delivery.url, body, contentType };
 }
 
-/** The Slack or webhook message of the draft; the latest render wins. */
+/** The draft's message; the latest render wins. */
 function useRenderedMessage({
   draft,
   isRendered,
@@ -139,6 +152,9 @@ function useRenderedMessage({
   const project = host.project();
   const name = project?.name ?? "";
   const slug = project?.slug ?? "";
+  // The plain client, as an email holds trace text the browser's read cache should not keep.
+  const { client } = api.useUtils();
+  const [attempt, setAttempt] = useState(0);
   const [drawn, setDrawn] = useState<{ source: string; state: MessagePreviewState }>();
   const source = sourceKeyOf(draft);
   useEffect(() => {
@@ -147,18 +163,29 @@ function useRenderedMessage({
     const settle = (next: MessagePreviewState) => {
       if (isCurrent) setDrawn({ source: sourceKeyOf(draft), state: next });
     };
-    renderMessage({ draft, place: { baseHost, project: { name, slug } } })
+    const retry = () => {
+      setDrawn(undefined);
+      setAttempt((count) => count + 1);
+    };
+    renderMessage({
+      draft,
+      place: { baseHost, project: { name, slug } },
+      renderEmail: (input) => client.automation.previewMatchedEmail.mutate(input),
+    })
       .then((message) => settle(message ? { kind: "ready", message } : { kind: "none" }))
-      .catch(() => settle({ kind: "failed", words: "Couldn't draw this message." }));
+      .catch((error: unknown) => {
+        const words = host.describeFailure({ error, fallbackTitle: FAILED_TITLE });
+        settle({ kind: "failed", words, retry });
+      });
     return () => {
       isCurrent = false;
     };
-  }, [draft, isRendered, baseHost, name, slug]);
+  }, [draft, isRendered, baseHost, name, slug, client, host, attempt]);
   return drawn?.source === source ? drawn.state : { kind: "loading" };
 }
 
 function emailInputOf({ projectId, name, templates, matches, rule }: MessageDraft) {
-  const input: AutomationApiPreviewEmailInput = {
+  const input: AutomationApiPreviewMatchedEmailInput = {
     projectId,
     trigger: { name: name || UNNAMED_AUTOMATION, alertType: null },
     draft: templates ?? {},
@@ -169,10 +196,7 @@ function emailInputOf({ projectId, name, templates, matches, rule }: MessageDraf
   return input;
 }
 
-/**
- * The message the draft would send: an email drawn by the server that sends it, a Slack message
- * or a webhook request drawn here. A dataset has none.
- */
+/** The message the draft would send, drawn for its channel. A dataset has none. */
 export function useMessagePreview({
   draft,
   isEnabled,
@@ -180,29 +204,11 @@ export function useMessagePreview({
   draft: MessageDraft;
   isEnabled: boolean;
 }): MessagePreviewState {
-  const host = useAutomationHost();
   const settled = useSettled(draft);
-  const { action } = settled.delivery;
-  const isEmail = action === "SEND_EMAIL";
-  const email = api.automation.previewTriggerEmail.useQuery(emailInputOf(settled), {
-    enabled: isEnabled && isEmail,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  const isDrawnHere = action === "SEND_SLACK_MESSAGE" || action === "SEND_WEBHOOK";
-  const drawn = useRenderedMessage({ draft: settled, isRendered: isEnabled && isDrawnHere });
+  const isMessage = settled.delivery.action !== "ADD_TO_DATASET";
+  const drawn = useRenderedMessage({ draft: settled, isRendered: isEnabled && isMessage });
 
   if (!isEnabled || draft.delivery.action === "ADD_TO_DATASET") return { kind: "none" };
   if (sourceKeyOf(settled) !== sourceKeyOf(draft)) return { kind: "loading" };
-  if (!isEmail) return drawn;
-  if (email.error) {
-    const failure = { error: email.error, fallbackTitle: "Couldn't draw this email." };
-    return {
-      kind: "failed",
-      words: host.describeFailure(failure),
-      retry: () => void email.refetch(),
-    };
-  }
-  if (!email.data) return { kind: "loading" };
-  return { kind: "ready", message: { channel: "email", ...email.data } };
+  return drawn;
 }

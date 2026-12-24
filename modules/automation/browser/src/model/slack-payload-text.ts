@@ -11,18 +11,23 @@ function textOf(value: unknown): string {
   return isRecord(value) && typeof value.text === "string" ? value.text : "";
 }
 
-/** A context's texts, or an action row's button labels, linked where the button has a URL. */
+/** A context's text, a button's label or a rich text run, linked where it has a URL. */
 function elementText(element: unknown): string {
   if (!isRecord(element)) return "";
+  if (Array.isArray(element.elements)) {
+    return element.elements.map(elementText).join(element.type === "rich_text_list" ? "\n" : "");
+  }
+  const url = typeof element.url === "string" ? element.url : "";
   const text = textOf(element.text);
-  return typeof element.url === "string" && text ? `<${element.url}|${text}>` : text;
+  return url ? `<${url}|${text || url}>` : text;
 }
 
 function blockText(block: Record<string, unknown>): string {
   if (block.type === "header") return `*${textOf(block.text)}*`;
   const fields = Array.isArray(block.fields) ? block.fields.map(textOf) : [];
   const elements = Array.isArray(block.elements) ? block.elements.map(elementText) : [];
-  return [textOf(block.text), ...fields, elements.filter(Boolean).join(" · ")]
+  const joint = block.type === "rich_text" ? "\n" : " · ";
+  return [textOf(block.text), ...fields, elements.filter(Boolean).join(joint)]
     .filter(Boolean)
     .join("\n");
 }

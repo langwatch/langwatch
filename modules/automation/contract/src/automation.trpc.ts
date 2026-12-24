@@ -17,6 +17,7 @@ import {
   automationApiFireHistoryTrpcInputSchema,
   automationApiListSlackChannelsInputSchema,
   automationApiPreviewEmailInputSchema,
+  automationApiPreviewMatchedEmailInputSchema,
   automationApiProjectScopeSchema,
   automationApiRecentActivityInputSchema,
   automationApiRecentFiresInputSchema,
@@ -141,6 +142,11 @@ export const automationTrpc = defineTrpcContract("automation")
   /** The email an authoring draft would send, rendered on the server. */
   .query("previewTriggerEmail")
   .withInput(automationApiPreviewEmailInputSchema)
+  .withOutput(automationEmailPreviewSchema)
+
+  /** The same email built from real matches: a mutation, so no trace text stands in a URL. */
+  .mutation("previewMatchedEmail")
+  .withInput(automationApiPreviewMatchedEmailInputSchema)
   .withOutput(automationEmailPreviewSchema)
 
   .mutation("upsert")

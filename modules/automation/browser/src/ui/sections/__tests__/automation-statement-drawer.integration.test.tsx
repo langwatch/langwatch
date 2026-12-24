@@ -45,6 +45,17 @@ function describeOf(query: string) {
 
 vi.mock("../../../behavior/automation-api.ts", () => {
   const idle = { data: undefined, isFetching: false, isError: false, refetch: vi.fn() };
+  const utils = {
+    automation: {
+      getTriggers: { invalidate: vi.fn() },
+      getTriggerById: { invalidate: vi.fn() },
+    },
+    client: {
+      automation: {
+        previewMatchedEmail: { mutate: async () => ({ subject: "Email", html: "<p>Email</p>" }) },
+      },
+    },
+  };
   const api = {
     automation: {
       getTriggerById: {
@@ -59,7 +70,6 @@ vi.mock("../../../behavior/automation-api.ts", () => {
         useQuery: (_input: unknown, options: { enabled: boolean }) =>
           options.enabled ? { ...idle, error: reads.previewError } : idle,
       },
-      previewTriggerEmail: { useQuery: () => idle },
       upsert: { useMutation: () => ({ mutate: reads.upsert, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
     },
@@ -72,12 +82,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
             : idle,
       },
     },
-    useUtils: () => ({
-      automation: {
-        getTriggers: { invalidate: vi.fn() },
-        getTriggerById: { invalidate: vi.fn() },
-      },
-    }),
+    useUtils: () => utils,
   };
   const slackApi = {
     slackIntegration: {

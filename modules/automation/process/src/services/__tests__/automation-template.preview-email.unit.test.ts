@@ -1,6 +1,7 @@
 import {
   AlertType,
   automationApiPreviewEmailInputSchema,
+  automationApiPreviewMatchedEmailInputSchema,
   buildExampleGraphAlertTemplateContext,
   defaultsForSourceKind,
   EXAMPLE_MATCH,
@@ -47,7 +48,7 @@ describe("AutomationTemplateService.previewEmail", () => {
   describe("when the draft carries the matches it would send", () => {
     /** @scenario "An email preview is built from the matches it is given" */
     it("renders those matches and none of the example data", async () => {
-      const { matches, trigger, draft } = automationApiPreviewEmailInputSchema.parse({
+      const { matches, trigger, draft } = automationApiPreviewMatchedEmailInputSchema.parse({
         projectId: "project-1",
         trigger: { name: "Refund requests", alertType: null },
         draft: {},

@@ -16,7 +16,7 @@ import {
   type UpdateTriggerCommand,
   type AutomationApiCreateInput,
   type AutomationApiListSlackChannelsInput,
-  type AutomationApiPreviewEmailInput,
+  type AutomationApiPreviewMatchedEmailInput,
   type AutomationApiTestFireInput,
   type AutomationEmailPreview,
   type AutomationApiToggleTriggerInput,
@@ -451,7 +451,9 @@ export class AutomationAuthoringService {
   }
 
   /** Renders and delivers one test notification to the author themselves. */
-  async previewEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview> {
+  async previewEmail(
+    input: AutomationApiPreviewMatchedEmailInput,
+  ): Promise<AutomationEmailPreview> {
     const project = await this.collaborators.rules.getProjectIdentity(input.projectId);
 
     return this.collaborators.automation.previewEmail({ ...input, project });

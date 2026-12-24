@@ -131,6 +131,12 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then the email carries the input and output of both and none of the example data
 
     @unit
+    Scenario: No trace text stands in the address of an email preview
+      Given an email preview built from real matches
+      When the editor asks the server to draw it
+      Then the matches travel in the request's body, never in its URL
+
+    @unit
     Scenario: A value alert's test message is the alert, not an example trace
       Given a value statement with a threshold
       When the member sends a test

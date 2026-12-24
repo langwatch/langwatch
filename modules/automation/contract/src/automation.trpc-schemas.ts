@@ -329,29 +329,13 @@ export const automationApiTestFireInputSchema: AutomationApiTestFireInputSchema 
   automationApiTestFireInputSchemaDefinition;
 export type AutomationApiTestFireInput = z.infer<typeof automationApiTestFireInputSchema>;
 
-/** Characters of one previewed text: the preview travels in a query string. */
-const PREVIEW_EMAIL_TEXT_MAX = 500;
-
-/** The email the drawer previews, with no delivery: the matches given, or the example data. */
-const automationApiPreviewEmailInputSchemaDefinition = z.object({
-  ...automationApiTestFireInputSchema.pick({
-    projectId: true,
-    trigger: true,
-    draft: true,
-    graphAlert: true,
-    report: true,
-  }).shape,
-  matches: z
-    .array(
-      z.object({
-        traceId: z.string().max(200),
-        input: z.string().max(PREVIEW_EMAIL_TEXT_MAX),
-        output: z.string().max(PREVIEW_EMAIL_TEXT_MAX),
-      }),
-    )
-    .min(1)
-    .max(TRIGGER_MATCH_PREVIEW_LIMIT)
-    .optional(),
+/** The email the drawer previews with example data, with no delivery. */
+const automationApiPreviewEmailInputSchemaDefinition = automationApiTestFireInputSchema.pick({
+  projectId: true,
+  trigger: true,
+  draft: true,
+  graphAlert: true,
+  report: true,
 });
 export interface AutomationApiPreviewEmailInputSchema extends Named<
   typeof automationApiPreviewEmailInputSchemaDefinition
@@ -359,6 +343,33 @@ export interface AutomationApiPreviewEmailInputSchema extends Named<
 export const automationApiPreviewEmailInputSchema: AutomationApiPreviewEmailInputSchema =
   automationApiPreviewEmailInputSchemaDefinition;
 export type AutomationApiPreviewEmailInput = z.infer<typeof automationApiPreviewEmailInputSchema>;
+
+/** Characters of one text of a match an email preview is built from. */
+const PREVIEW_MATCH_TEXT_MAX = 2_000;
+
+/** The email built from the matches given, or from the example data without them. */
+const automationApiPreviewMatchedEmailInputSchemaDefinition = z.object({
+  ...automationApiPreviewEmailInputSchemaDefinition.shape,
+  matches: z
+    .array(
+      z.object({
+        traceId: z.string().max(500),
+        input: z.string().max(PREVIEW_MATCH_TEXT_MAX),
+        output: z.string().max(PREVIEW_MATCH_TEXT_MAX),
+      }),
+    )
+    .min(1)
+    .max(TRIGGER_MATCH_PREVIEW_LIMIT)
+    .optional(),
+});
+export interface AutomationApiPreviewMatchedEmailInputSchema extends Named<
+  typeof automationApiPreviewMatchedEmailInputSchemaDefinition
+> {}
+export const automationApiPreviewMatchedEmailInputSchema: AutomationApiPreviewMatchedEmailInputSchema =
+  automationApiPreviewMatchedEmailInputSchemaDefinition;
+export type AutomationApiPreviewMatchedEmailInput = z.infer<
+  typeof automationApiPreviewMatchedEmailInputSchema
+>;
 
 const automationEmailPreviewSchemaDefinition = z.object({
   subject: z.string(),

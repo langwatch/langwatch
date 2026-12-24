@@ -84,7 +84,7 @@ function renderPreview(
     calls.push(call);
     if (call.path === "automation.previewQueryMatches") return matches;
     if (call.path === "traces.list") return { totalHits: traces.length, items: traces };
-    if (call.path === "automation.previewTriggerEmail") {
+    if (call.path === "automation.previewMatchedEmail") {
       return {
         subject: "Email subject",
         html: "<p>Email</p>",
@@ -170,10 +170,10 @@ describe("StatementMatchPreview", () => {
       expect(row).toHaveTextContent("Input: hidden from you, visible to Admins");
       expect(row).toHaveTextContent("Output: hidden from you, visible to Admins");
       expect(message()).toHaveTextContent(
-        "The message that is sent includes the input and output hidden from you here.",
+        "The message that is sent can include the input and output hidden from you here.",
       );
       await waitFor(() =>
-        expect(inputOf("automation.previewTriggerEmail")).toMatchObject({
+        expect(inputOf("automation.previewMatchedEmail")).toMatchObject({
           matches: [{ traceId: "t1", input: "[hidden from you]", output: "[hidden from you]" }],
         }),
       );
@@ -200,7 +200,7 @@ describe("StatementMatchPreview", () => {
         await screen.findByText("You need permission to see traces to preview what this matches."),
       ).toBeVisible();
       await waitFor(() => expect(screen.getByTitle("Email preview")).toBeInTheDocument());
-      expect(calls.map((call) => call.path)).toEqual(["automation.previewTriggerEmail"]);
+      expect(calls.map((call) => call.path)).toEqual(["automation.previewMatchedEmail"]);
     });
   });
 
@@ -242,7 +242,7 @@ describe("StatementMatchPreview", () => {
     it("draws the email from the first trace, or from all of them grouped", async () => {
       const first = renderPreview(twoTraces);
       expect(await screen.findByText("Email subject")).toBeVisible();
-      expect(first.inputOf("automation.previewTriggerEmail")).toMatchObject({
+      expect(first.inputOf("automation.previewMatchedEmail")).toMatchObject({
         trigger: { name: "Refunds" },
         matches: [{ traceId: "t1", input: "Question t1", output: "Answer t1" }],
       });
@@ -250,7 +250,7 @@ describe("StatementMatchPreview", () => {
 
       const grouped = renderPreview(twoTraces, { cadence: "15min_digest" });
       await screen.findByText("Email subject");
-      expect(grouped.inputOf("automation.previewTriggerEmail")).toMatchObject({
+      expect(grouped.inputOf("automation.previewMatchedEmail")).toMatchObject({
         matches: [{ traceId: "t1" }, { traceId: "t2" }],
       });
     });

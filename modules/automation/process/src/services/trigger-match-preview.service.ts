@@ -44,7 +44,18 @@ export class TriggerMatchPreviewService {
     query: string;
     userId: string;
   }): Promise<TriggerMatchPreview> {
-    const { projectId, userId } = input;
+    const deadlineMs = this.deps.deadlineMs ?? PREVIEW_DEADLINE_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    return beforeDeadline({ read: this.readMatches({ ...input, signal }), signal, deadlineMs });
+  }
+
+  private async readMatches(input: {
+    projectId: string;
+    query: string;
+    userId: string;
+    signal: AbortSignal;
+  }): Promise<TriggerMatchPreview> {
+    const { projectId, userId, signal } = input;
     const query = input.query.trim();
     const description = await this.deps.queries.describe({ projectId, query });
     if (!description.valid) return { status: "unavailable", reason: "invalid" };
@@ -53,13 +64,8 @@ export class TriggerMatchPreviewService {
     const to = this.deps.now();
     const window = { from: to - PREVIEW_WINDOW_MS, to };
     const sql = statementAsRun({ sql: query, plan: description.plan });
-    const deadlineMs = this.deps.deadlineMs ?? PREVIEW_DEADLINE_MS;
-    const signal = AbortSignal.timeout(deadlineMs);
-    const traceIds = await beforeDeadline({
-      read: this.findMatchedTraceIds({ projectId, userId, sql, fromMs: window.from, signal }),
-      signal,
-      deadlineMs,
-    });
+    const fromMs = window.from;
+    const traceIds = await this.findMatchedTraceIds({ projectId, userId, sql, fromMs, signal });
     return {
       status: "ready",
       window,

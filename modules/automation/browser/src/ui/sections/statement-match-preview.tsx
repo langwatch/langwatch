@@ -117,7 +117,7 @@ function MessagePreview({
       <MessageState state={state} />
       {isHiding && (
         <Text textStyle="xs" color="fg.warning">
-          The message that is sent includes the input and output hidden from you here.
+          The message that is sent can include the input and output hidden from you here.
         </Text>
       )}
     </VStack>

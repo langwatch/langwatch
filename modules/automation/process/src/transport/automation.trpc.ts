@@ -152,6 +152,10 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .withPermission("triggers:update")
     .handle(({ app, input }) => app.previewTriggerEmail(input))
 
+    .procedure("previewMatchedEmail")
+    .withPermission("triggers:update")
+    .handle(({ app, input }) => app.previewTriggerEmail(input))
+
     .procedure("upsert")
     .sendsToUrl({ when: setsWebhookDelivery })
     .withPermission("triggers:update")

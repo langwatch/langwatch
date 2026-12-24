@@ -17,7 +17,7 @@ import {
   type AutomationApi,
   type AutomationApiCreateInput,
   type AutomationApiListSlackChannelsInput,
-  type AutomationApiPreviewEmailInput,
+  type AutomationApiPreviewMatchedEmailInput,
   type AutomationApiTestFireInput,
   type AutomationEmailPreview,
   type AutomationApiToggleTriggerInput,
@@ -1630,7 +1630,9 @@ export class AutomationModule implements AutomationApi {
   }
 
   /** The email an authoring draft would send, rendered without delivery. */
-  previewTriggerEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview> {
+  previewTriggerEmail(
+    input: AutomationApiPreviewMatchedEmailInput,
+  ): Promise<AutomationEmailPreview> {
     return this.#authoring.previewEmail(input);
   }
 
