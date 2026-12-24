@@ -11,14 +11,23 @@ import type {
   PiiPieceAnswerRepository,
 } from "../repositories/pii-piece-answer.repository.ts";
 import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
+import { type LineAnswer, unitedLineAnswers } from "../rules/pii-line-answers.rules.ts";
 import {
   PII_PIECE_ANSWER_TTL_MS,
   type PieceAnswerBody,
+  type StoredPieceAnswer,
+  storedLineAnswerOf,
   type PieceAnswerScope,
   pieceAnswerKeyOf,
   pieceAnswerOfStored,
   storedPieceAnswerOf,
 } from "../rules/pii-piece-answers.rules.ts";
+import type { SplitOutcome } from "../rules/pii-redaction-split-outcome.rules.ts";
+import {
+  type PieceAnswer,
+  pieceTextOf,
+  type SplitCall,
+} from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-piece-answers");
@@ -71,20 +80,37 @@ export class PiiPieceAnswersService {
   }
 
   /** Each text's earlier answer in `scope`, in order; undefined where there is none to reuse. */
-  async recall({
+  async recall(input: {
+    scope: PieceAnswerScope;
+    texts: readonly string[];
+  }): Promise<(RecalledPieceAnswer | undefined)[]> {
+    const recalled = await this.recallKept(input);
+    return recalled === "unavailable" ? input.texts.map(() => undefined) : recalled;
+  }
+
+  /** Whether answers are kept at all: without the key pepper nothing is read or written. */
+  get keeps(): boolean {
+    return this.key !== undefined;
+  }
+
+  /**
+   * As `recall`, but `unavailable` when nothing can be kept or the answers could not be read.
+   */
+  async recallKept({
     scope,
     texts,
   }: {
     scope: PieceAnswerScope;
     texts: readonly string[];
-  }): Promise<(RecalledPieceAnswer | undefined)[]> {
+  }): Promise<(RecalledPieceAnswer | undefined)[] | "unavailable"> {
     const key = this.key;
-    if (!key || texts.length === 0) return texts.map(() => undefined);
+    if (!key) return "unavailable";
+    if (texts.length === 0) return [];
     const keys = texts.map((text) => pieceAnswerKeyOf({ key, model: this.model, scope, text }));
     const found = await this.#read([...new Set(keys)]);
     if (!found) {
       this.metrics.pieceAnswers("unavailable", texts.length);
-      return texts.map(() => undefined);
+      return "unavailable";
     }
     const values = new Map(found.map((entry) => [entry.key, entry.value]));
     const answers = texts.map((text, index): RecalledPieceAnswer | undefined => {
@@ -109,25 +135,109 @@ export class PiiPieceAnswersService {
     scope: PieceAnswerScope;
     answered: readonly Readonly<{ text: string; answer: PieceAnswerBody }>[];
   }): Promise<void> {
+    await this.#keep({
+      scope,
+      stored: answered.map(({ text, answer }) => ({
+        text,
+        stored: storedPieceAnswerOf({ text, answer }),
+      })),
+      ttlMs: PII_PIECE_ANSWER_TTL_MS,
+    });
+  }
+
+  /**
+   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16), united
+   * in one step with those already kept for it: a clean answer, or another process's answer
+   * landing at the same moment, never drops a kept name.
+   */
+  async rememberLines({
+    scope,
+    lines,
+    ttlMs,
+  }: {
+    scope: PieceAnswerScope;
+    lines: readonly LineAnswer[];
+    ttlMs: number;
+  }): Promise<void> {
+    await this.#keep({
+      scope,
+      stored: unitedLineAnswers(lines).map(({ text, findings }) => ({
+        text,
+        stored: storedLineAnswerOf({ text, findings }),
+      })),
+      ttlMs,
+    });
+  }
+
+  async #keep({
+    scope,
+    stored,
+    ttlMs,
+  }: {
+    scope: PieceAnswerScope;
+    stored: readonly Readonly<{ text: string; stored: StoredPieceAnswer }>[];
+    ttlMs: number;
+  }): Promise<void> {
     const key = this.key;
-    if (!key || answered.length === 0) return;
+    if (!key || stored.length === 0) return;
     const entries: KeptPieceAnswer[] = [];
-    for (const { text, answer } of answered) {
-      const stored = storedPieceAnswerOf({ text, answer });
-      if (stored.kind === "unkept") continue;
+    for (const { text, stored: value } of stored) {
+      if (value.kind === "unkept") continue;
       const entryKey = pieceAnswerKeyOf({ key, model: this.model, scope, text });
-      entries.push({ key: entryKey, value: stored.value });
+      entries.push({ key: entryKey, value: value.value });
     }
-    this.metrics.pieceAnswers("unkept", answered.length - entries.length);
+    this.metrics.pieceAnswers("unkept", stored.length - entries.length);
     if (entries.length === 0) return;
     try {
-      const written = await this.repository.setValues({ entries, ttlMs: PII_PIECE_ANSWER_TTL_MS });
+      const written = await this.repository.mergeValues({ entries, ttlMs });
       this.metrics.pieceAnswers("kept", written);
       this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {
       this.metrics.pieceAnswers("unavailable", entries.length);
       this.#warn({ error, message: "PII piece answers could not be kept" });
     }
+  }
+
+  /**
+   * A split run less its calls whose every piece has an earlier answer: those are not sent, and
+   * the others' answers are kept once all are in.
+   */
+  async runAfterEarlierAnswers({
+    scope,
+    texts,
+    calls,
+    isReadable,
+    runCalls,
+  }: {
+    scope: PieceAnswerScope;
+    texts: readonly string[];
+    calls: readonly SplitCall[];
+    isReadable: (answer: PieceAnswer) => boolean;
+    runCalls: (calls: readonly SplitCall[]) => Promise<SplitOutcome>;
+  }): Promise<SplitOutcome> {
+    const pieces = calls.flatMap((call) => call.pieces);
+    const textOf = (piece: SplitCall["pieces"][number]) => pieceTextOf({ texts, piece });
+    const recalled = await this.recall({ scope, texts: pieces.map(textOf) });
+    const earlier = new Map<SplitCall["pieces"][number], PieceAnswer>(
+      pieces.flatMap((piece, index) => {
+        const answer = recalled[index];
+        const held: PieceAnswer | undefined = answer && { piece, ...answer };
+        return held && isReadable(held) ? [[piece, held] as const] : [];
+      }),
+    );
+    const sent = calls.filter((call) => !call.pieces.every((piece) => earlier.has(piece)));
+    const heldAnswers = calls
+      .filter((call) => !sent.includes(call))
+      .flatMap((call) => call.pieces.flatMap((piece) => earlier.get(piece) ?? []));
+    const outcome: SplitOutcome =
+      sent.length === 0
+        ? { kind: "answered", answers: [], callDurationsMs: [], retried: false }
+        : await runCalls(sent);
+    if (outcome.kind === "failed") return outcome;
+    const answered = outcome.answers.map((answer) => ({ text: textOf(answer.piece), answer }));
+    void this.remember({ scope, answered });
+    const held = calls.length - sent.length || undefined;
+    return { ...outcome, answers: [...heldAnswers, ...outcome.answers], held };
   }
 
   /** The entries for `keys`, or undefined when Redis failed or took longer than the wait. */

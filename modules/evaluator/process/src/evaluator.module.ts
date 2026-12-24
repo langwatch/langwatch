@@ -8,6 +8,7 @@ import { evaluatorLifecycleEventing } from "./eventing/evaluator-lifecycle.pipel
 import { evaluatorWorkflowArchiveCascadeEventing } from "./eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import { evaluatorRepositories } from "./repositories/evaluator-repositories.registry.ts";
 import { EvaluatorVersionService } from "./services/evaluator-version.service.ts";
+import { EvaluatorWorkflowVersionService } from "./services/evaluator-workflow-version.service.ts";
 import { createEvaluatorRest } from "./transport/evaluator.rest.ts";
 import { evaluatorTrpcTransport } from "./transport/evaluator.trpc.ts";
 
@@ -22,7 +23,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
   .withEventing(evaluatorLifecycleEventing)
   .withEventing(evaluatorWorkflowArchiveCascadeEventing)
-  .withMigrations(({ dependencies, repositories }) => [
+  .withMigrations(({ app, dependencies, repositories }) => [
     defineMigrationStep({
       id: "evaluator:backfill-versions",
       kind: "data",
@@ -44,5 +45,53 @@ export const evaluatorProcessModule: PublishedProcessModule<
           onPage: (report) => checkpoint.save({ report }),
         });
       },
+    }),
+    // Its id stays registered; workflow evaluators follow the latest version (ADR-269).
+    defineMigrationStep({
+      id: "evaluator:pin-workflow-versions",
+      kind: "data",
+      mode: "background",
+      description:
+        "Retired: workflow evaluators follow the latest published workflow version, so nothing is pinned.",
+      after: ["evaluator:backfill-versions"],
+      run: async () => ({ retired: true }),
+    }),
+    defineMigrationStep({
+      id: "evaluator:unpin-automatic-workflow-versions",
+      kind: "data",
+      mode: "background",
+      description:
+        "Lets workflow evaluators follow the latest published workflow version again, keeping the ones someone pinned in the editor.",
+      // An old image still pins at create; the pass runs once none serves.
+      needsOldWritersGone: true,
+      after: ["evaluator:backfill-versions", "evaluator:pin-workflow-versions"],
+      run: async ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.afterId;
+        return EvaluatorWorkflowVersionService.create({
+          repository: repositories.evaluators,
+          workflows: dependencies.workflows,
+        }).unpinAutomatic({
+          dryRun,
+          signal,
+          afterId: typeof resumed === "string" ? resumed : null,
+          onPage: (report) => checkpoint.save({ report }),
+        });
+      },
+    }),
+    // Cloud holds a project until its editor flag is on; self-hosted moves every project.
+    defineMigrationStep({
+      id: "evaluator:move-to-engines",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Evaluators move to LangWatch engines",
+      description:
+        "Moves LLM judges and PII detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it.",
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: false,
+      // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveOrganizationToEngines(args),
     }),
   ]);

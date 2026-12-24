@@ -16,6 +16,8 @@ import {
   type LedgerGrantIdentity,
   type LedgerBraidRow,
   type LedgerRoleDefinition,
+  type LedgerStoredGrant,
+  type LedgerStoredRole,
 } from "../authz-ledger-read.repository.ts";
 import type { AuthzReadRepository } from "../authz-read.repository.ts";
 import {
@@ -275,6 +277,47 @@ export class PrismaAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
       select: { id: true },
     });
     return rows.map((row) => row.id);
+  }
+
+  async findStoredGrant({
+    grantId,
+    organizationId,
+  }: {
+    grantId: string;
+    organizationId: string;
+  }): Promise<LedgerStoredGrant | null> {
+    return this.prisma.grant.findFirst({
+      where: { id: grantId, organizationId },
+      select: { principalType: true, principalId: true, roleKey: true, scopeType: true },
+    });
+  }
+
+  async findStoredRoles({
+    roleIds,
+    organizationId,
+  }: {
+    roleIds: readonly string[];
+    organizationId: string;
+  }): Promise<LedgerStoredRole[]> {
+    if (roleIds.length === 0) return [];
+    return this.prisma.role.findMany({
+      where: { id: { in: [...roleIds] }, organizationId },
+      select: { id: true, name: true, permissions: true },
+    });
+  }
+
+  async findApiKeyName({
+    apiKeyId,
+    organizationId,
+  }: {
+    apiKeyId: string;
+    organizationId: string;
+  }): Promise<string | null> {
+    const row = await this.prisma.apiKey.findFirst({
+      where: { id: apiKeyId, organizationId },
+      select: { name: true },
+    });
+    return row?.name ?? null;
   }
 
   async findLiveRole({

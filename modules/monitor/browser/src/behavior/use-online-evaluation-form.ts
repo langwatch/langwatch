@@ -1,0 +1,906 @@
+/**
+ * The editor's form beyond What to evaluate: name, How to judge, sample, daily cap, version and
+ * Save. A new evaluation saves its evaluator, then the online evaluation; an edit appends an
+ * evaluator version only when How to judge changed, as the query is not versioned with it.
+ * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ */
+import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
+import { useEffect, useRef, useState } from "react";
+
+import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
+import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
+import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
+import {
+  endRuleOf,
+  hasEndRuleIssues,
+  type EndRuleIssues,
+} from "../model/online-evaluation-end-rule.ts";
+import {
+  endRuleRefusalOf,
+  hasIssues,
+  queryRefusalOf,
+  readDailyCap,
+  type FormIssues,
+} from "../model/online-evaluation-form-issues.ts";
+import {
+  DEFAULT_JUDGE,
+  isSameJudge,
+  judgeIssuesOf,
+  judgeWriteOf,
+  withLevelPrompt,
+  withPromptOverLevel,
+  type JudgeBase,
+  type JudgeDraft,
+  type JudgeWrite,
+} from "../model/online-evaluation-judge.ts";
+import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inputs.ts";
+import {
+  keptConditionsIssueOf,
+  keptConditionsOf,
+  sentConditionsOf,
+  type KeptCondition,
+  type KeptConditions,
+} from "../model/online-evaluation-preconditions.ts";
+import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
+import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
+import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
+import { monitorApi } from "./monitor-api.ts";
+import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
+import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
+import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
+
+/** Where Save stands. */
+export type SaveState =
+  | Readonly<{ status: "idle" }>
+  /** Save was pressed while the query was still being checked; it saves once the check passes. */
+  | Readonly<{ status: "waiting"; version: SaveVersionInput | undefined }>
+  | Readonly<{ status: "saving" }>
+  | Readonly<{ status: "failed" }>;
+
+/** Reports a failed call; `title` is shown whatever the error says. */
+type SaveFailed = (error: unknown, fallbackTitle: string, title?: string) => void;
+
+export type SaveVersionInput = Readonly<{
+  /** Kept on the evaluator version this save appends. */
+  message: string;
+  /** Moves the label this evaluation uses to the new version. */
+  moveLabel: boolean;
+}>;
+
+export type OnlineEvaluationForm = Readonly<{
+  name: string;
+  setName: (name: string) => void;
+  judge: JudgeDraft;
+  setJudge: (judge: JudgeDraft) => void;
+  variables: readonly string[];
+  /** What the saved evaluation reads while its query selects no variable (ADR-274). */
+  ownInputs: OwnInputs | undefined;
+  /** The share of matches judged, 0 to 1. */
+  sample: number;
+  setSample: (sample: number) => void;
+  dailyCap: string;
+  setDailyCap: (text: string) => void;
+  /** The deploy label the evaluation follows; undefined follows the latest version. */
+  label: string | undefined;
+  setLabel: (label: string | undefined) => void;
+  /** The conditions an edit kept from its earlier setup; a new evaluation has none. */
+  conditions: KeptConditions;
+  /** Replaces the kept conditions; an empty list removes the Only when block. */
+  setConditions: (conditions: readonly KeptCondition[]) => void;
+  issues: FormIssues;
+  /** Whether the form itself can save; a refused query alone does not block a retry. */
+  canSave: boolean;
+  /** Whether Save was pressed, so issues show from then on. */
+  hasAttempted: boolean;
+  /** Whether How to judge differs from the saved evaluator; always true for a new evaluation. */
+  isJudgeChanged: boolean;
+  save: (version?: SaveVersionInput) => Promise<boolean>;
+  saveState: SaveState;
+  /** Whether a save is writing, or waiting on the query check to write. */
+  isSaving: boolean;
+  write: JudgeWrite;
+}>;
+
+/** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
+function isQueryWrong(what: WhatToEvaluate): boolean {
+  return !what.isConfirmed && ["invalid", "failed", "empty"].includes(what.check.status);
+}
+
+/** A statement still being checked is no issue: Save waits for the check instead. */
+function queryIssueOf(what: WhatToEvaluate): string | undefined {
+  if (hasSpanSlot(what.statement)) return "Pick the span this evaluation reads before saving.";
+  return isQueryWrong(what) ? "Fix the query in What to evaluate before saving." : undefined;
+}
+
+function issuesOf({
+  name,
+  what,
+  judge,
+  isJudgeReadOnly,
+  variables,
+  dailyCap,
+  sample,
+  savedSample,
+  queryRefusal,
+  piiUnavailableReason,
+  conditions,
+}: {
+  conditions: KeptConditions;
+  name: string;
+  what: WhatToEvaluate;
+  judge: JudgeDraft;
+  isJudgeReadOnly: boolean;
+  variables: readonly string[];
+  dailyCap: string;
+  sample: number;
+  /** The sample the evaluation was saved with; kept as is, it never blocks a save. */
+  savedSample: number | undefined;
+  /** What the server refused in this very statement on the last save. */
+  queryRefusal: string | undefined;
+  /** Why the PII model cannot run for this project, when it cannot. */
+  piiUnavailableReason?: string | undefined;
+}): FormIssues {
+  const cap = readDailyCap(dailyCap);
+  const endRule = what.savedLevel === "conversation" ? what.endRuleIssues : {};
+  return {
+    name: name.trim().length === 0 ? "Name this evaluation." : undefined,
+    query: queryRefusal ?? queryIssueOf(what),
+    endRule: hasEndRuleIssues(endRule) ? endRule : undefined,
+    judge: isJudgeReadOnly
+      ? []
+      : judgeIssuesOf({
+          judge,
+          variables,
+          deterministicIssues: what.deterministicIssues,
+          piiUnavailableReason,
+          isBatch: what.isBatch,
+          expressions: Object.fromEntries(
+            what.parts.variables.map((variable) => [variable.name, variable.expression]),
+          ),
+        }),
+    // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
+    dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
+    // A batch judges every item it matched; its cap bounds what it spends (ADR-261).
+    sample:
+      what.isBatch || (sample > 0 && sample <= 1) || sample === savedSample
+        ? undefined
+        : "Sample between 1% and 100% of matches.",
+    conditions: keptConditionsIssueOf(conditions),
+  };
+}
+
+/** A deterministic result column the query stopped selecting follows it to one it selects. */
+function judgeOverQuery({
+  judge: held,
+  variables,
+  level,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  /** A new evaluation's untouched prompt follows the level; an edit's stays as saved. */
+  level: EditorLevel | undefined;
+}): JudgeDraft {
+  const judge = level === undefined ? held : withLevelPrompt({ judge: held, level });
+  if (judge.engine !== "query") return judge;
+  const query = withQueryColumnFor(judge.query, variables);
+  return query === judge.query ? judge : { ...judge, query };
+}
+
+/** The judge over the query, keeping the column it moved to so the old one back does not revert. */
+function useJudgeOverQuery({
+  heldJudge,
+  setJudge,
+  variables,
+  level,
+  isNew,
+}: {
+  heldJudge: JudgeDraft;
+  setJudge: (judge: JudgeDraft) => void;
+  variables: readonly string[];
+  level: EditorLevel;
+  isNew: boolean;
+}): JudgeDraft {
+  const [judgedLevel, setJudgedLevel] = useState(level);
+  if (judgedLevel !== level) setJudgedLevel(level);
+  const moved = withPromptOverLevel({ judge: heldJudge, from: judgedLevel, to: level });
+  const judge = judgeOverQuery({ judge: moved, variables, level: isNew ? level : undefined });
+  if (judge !== heldJudge) setJudge(judge);
+  return judge;
+}
+
+/**
+ * Save pressed while the query is still being checked waits: it writes once the check accepts the
+ * query and the form has no issue over it, and settles false otherwise, so the issue shows then.
+ */
+function useSaveAfterQueryCheck({
+  what,
+  hasFormIssues,
+  saveState,
+  setSaveState,
+  commit,
+}: {
+  what: WhatToEvaluate;
+  /** Worked out in the same render as `what`, so the confirmed query's variables are read. */
+  hasFormIssues: boolean;
+  saveState: SaveState;
+  setSaveState: (state: SaveState) => void;
+  commit: (version: SaveVersionInput | undefined) => Promise<boolean>;
+}): (version: SaveVersionInput | undefined) => Promise<boolean> {
+  const settleWaiting = useRef<((ok: boolean) => void) | undefined>(undefined);
+
+  useEffect(() => {
+    if (saveState.status !== "waiting") return;
+    const settle = settleWaiting.current;
+    if (what.isConfirmed && !hasFormIssues) {
+      settleWaiting.current = undefined;
+      void commit(saveState.version).then((ok) => settle?.(ok));
+    } else if (what.isConfirmed || isQueryWrong(what)) {
+      settleWaiting.current = undefined;
+      setSaveState({ status: "idle" });
+      settle?.(false);
+    }
+  }, [saveState, what, hasFormIssues, commit, setSaveState]);
+
+  return (version) => {
+    setSaveState({ status: "waiting", version });
+    return new Promise((resolve) => {
+      settleWaiting.current = resolve;
+    });
+  };
+}
+
+/** Whether Save writes nothing: the form has an issue, or a ticked follow-up action does. */
+function isSaveBlocked({
+  formIssues,
+  isFollowUpBlocked,
+}: {
+  formIssues: FormIssues;
+  isFollowUpBlocked: boolean | undefined;
+}): boolean {
+  return hasIssues(formIssues) || isFollowUpBlocked === true;
+}
+
+export function useOnlineEvaluationForm({
+  projectId,
+  what,
+  origin,
+  assignedLabels = [],
+  start,
+  onSaved,
+  onFailed,
+  isFollowUpBlocked,
+}: {
+  projectId: string;
+  what: WhatToEvaluate;
+  origin?: EditOrigin | undefined;
+  /** The saved evaluator's labels that point at a version. */
+  assignedLabels?: readonly string[];
+  /** The template a new evaluation starts from; its save records the template (ADR-265). */
+  start?: TemplateStart | undefined;
+  /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
+  isFollowUpBlocked?: boolean;
+  /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
+  onSaved: (saved: {
+    monitorId: string;
+    isNew: boolean;
+    version: number | null;
+  }) => void | Promise<void>;
+  onFailed: SaveFailed;
+}): OnlineEvaluationForm {
+  const monitor = origin?.monitor;
+  const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
+  const [heldJudge, setJudge] = useState<JudgeDraft>(
+    origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
+  );
+  const [sample, setSample] = useState(monitor?.sample ?? 1);
+  const [dailyCap, setDailyCap] = useState(initialDailyCapOf({ monitor, start }));
+  const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
+  const [conditions, setKeptConditions] = useState<KeptConditions>(() => keptConditionsOf(origin));
+  const [hasAttempted, setHasAttempted] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
+  // evaluator, so pressing Save again does not write a second one.
+  const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
+  // An edit whose version was appended and whose save then failed does not append a second one.
+  const [appended, setAppended] = useState<AppendedVersion | undefined>(undefined);
+  const savedEvaluatorId = savedEvaluator?.id;
+
+  const api = useSaveApi();
+
+  const ownInputs = ownInputsOf({
+    origin,
+    judge: heldJudge,
+    hasQueryVariables: what.parts.variables.length > 0,
+    level: what.level,
+    isBatch: what.isBatch,
+    codeInputs: origin ? codeInputsOf(origin.base) : [],
+  });
+  const variables = [
+    ...new Set([
+      ...(ownInputs?.variables ?? what.parts.variables.map((variable) => variable.name)),
+      ...upstreamVariablesOf(what.runsAfter),
+    ]),
+  ];
+  const judge = useJudgeOverQuery({
+    heldJudge,
+    setJudge,
+    variables,
+    level: what.level,
+    isNew: origin === undefined,
+  });
+  const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
+  const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
+  const savedWrite = origin
+    ? judgeWriteOf({
+        judge: origin.judge,
+        variables: codeInputsOf(origin.base),
+        base: origin.base,
+        evaluatorId: origin.evaluatorId,
+      })
+    : undefined;
+  const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
+  const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
+  const endRule = sentEndRuleOf(what);
+  const refusal = useQueryRefusal({
+    statement: what.statement,
+    endRuleKey: JSON.stringify(endRule),
+    onFailed,
+  });
+  const piiUnavailable = usePiiModelUnavailability({
+    projectId,
+    enabled: judge.engine === "pii",
+  });
+  const formIssues = issuesOf({
+    piiUnavailableReason: piiUnavailable?.reason,
+    name,
+    what,
+    judge,
+    isJudgeReadOnly,
+    variables,
+    dailyCap,
+    sample,
+    savedSample: monitor?.sample,
+    queryRefusal: undefined,
+    conditions,
+  });
+  // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
+  const issues = withRefusal({ formIssues, refusal });
+
+  const writer: SaveWriter = {
+    projectId,
+    write,
+    savedWrite,
+    isJudgeChanged,
+    fields: {
+      projectId,
+      name: name.trim(),
+      settings: settingsOf({ monitor, isJudgeChanged }),
+      executionMode: "ON_MESSAGE",
+      ...levelFieldsOf({ what, sample }),
+      endRule,
+      dailyCapUsd: judge.engine === "query" ? null : dailyCapUsdOf(dailyCap),
+      evaluatorLabel: label ?? null,
+    },
+    label,
+    conditions,
+    template: start?.ref,
+    api,
+    onSaved,
+    onFailed: refusal.onFailed,
+  };
+
+  const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
+    refusal.clear();
+    setSaveState({ status: "saving" });
+    const ok = origin
+      ? await saveEdit({
+          writer,
+          saved: origin,
+          version,
+          appended,
+          onAppended: setAppended,
+          assignedLabels,
+        })
+      : await saveNew({
+          writer,
+          savedEvaluator,
+          onEvaluatorSaved: setSavedEvaluator,
+        });
+    setSaveState(ok ? { status: "idle" } : { status: "failed" });
+    return ok;
+  };
+
+  const isBusy = saveState.status === "saving" || saveState.status === "waiting";
+  const isBlocked = isSaveBlocked({ formIssues, isFollowUpBlocked });
+  const waitForCheck = useSaveAfterQueryCheck({
+    what,
+    hasFormIssues: isBlocked,
+    saveState,
+    setSaveState,
+    commit,
+  });
+
+  const save = (version?: SaveVersionInput): Promise<boolean> => {
+    setHasAttempted(true);
+    if (isBlocked || isBusy) return Promise.resolve(false);
+    if (!what.isConfirmed) return waitForCheck(version);
+    return commit(version);
+  };
+
+  return {
+    name,
+    setName,
+    judge,
+    setJudge,
+    variables,
+    ownInputs,
+    sample,
+    setSample,
+    dailyCap,
+    setDailyCap,
+    label,
+    setLabel,
+    conditions,
+    setConditions: (next) => setKeptConditions({ kind: "list", conditions: next }),
+    issues,
+    canSave: !isBlocked,
+    isSaving: isBusy,
+    hasAttempted,
+    isJudgeChanged,
+    save,
+    saveState,
+    write,
+  };
+}
+
+/**
+ * Holds a save the server refused for its query (a loop, ADR-254) until the statement is edited or
+ * saved again; any other failure goes to the host.
+ */
+function useQueryRefusal({
+  statement,
+  endRuleKey,
+  onFailed,
+}: {
+  statement: string;
+  /** The end rule as sent, so editing it forgets a refusal of it too. */
+  endRuleKey: string;
+  onFailed: SaveFailed;
+}): {
+  message: string | undefined;
+  endRule: EndRuleIssues | undefined;
+  clear: () => void;
+  onFailed: SaveFailed;
+} {
+  const key = `${statement}\n${endRuleKey}`;
+  const [refused, setRefused] = useState<
+    { key: string; message?: string; endRule?: EndRuleIssues } | undefined
+  >(undefined);
+  // An edit forgets the refusal, so restoring the statement does not bring it back.
+  if (refused !== undefined && refused.key !== key) setRefused(undefined);
+  const isCurrent = refused?.key === key;
+  return {
+    message: isCurrent ? refused.message : undefined,
+    endRule: isCurrent ? refused.endRule : undefined,
+    clear: () => setRefused(undefined),
+    onFailed: (error, fallbackTitle, title) => {
+      const message = queryRefusalOf(error);
+      const endRule = endRuleRefusalOf(error);
+      if (message === undefined && endRule === undefined) onFailed(error, fallbackTitle, title);
+      else setRefused({ key, message, endRule });
+    },
+  };
+}
+
+/**
+ * The level, statement, schedule and sample a save sends. A batch judges every item it matched
+ * (ADR-261), and null clears a schedule a batch-level version stored.
+ */
+function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
+  return {
+    sample: what.isBatch ? 1 : sample,
+    level: what.savedLevel,
+    query: what.sentStatement.trim(),
+    schedule: what.isBatch ? what.schedule : null,
+  };
+}
+
+/** The end rule a save sends: a conversation's, or null to clear one at another level. */
+function sentEndRuleOf(what: WhatToEvaluate) {
+  return what.savedLevel === "conversation" ? endRuleOf(what.endRule) : null;
+}
+
+/** The form's issues with what the server refused on the last save shown over them. */
+function withRefusal({
+  formIssues,
+  refusal,
+}: {
+  formIssues: FormIssues;
+  refusal: Readonly<{ message: string | undefined; endRule: EndRuleIssues | undefined }>;
+}): FormIssues {
+  return {
+    ...formIssues,
+    query: refusal.message ?? formIssues.query,
+    endRule: refusal.endRule ?? formIssues.endRule,
+  };
+}
+
+/** The procedures a save calls, read once per render like any hook. */
+function useSaveApi() {
+  return {
+    utils: monitorApi.useUtils(),
+    createEvaluator: monitorApi.evaluators.create.useMutation(),
+    updateEvaluator: monitorApi.evaluators.update.useMutation(),
+    assignLabel: monitorApi.evaluators.assignLabel.useMutation(),
+    createMonitor: monitorApi.monitors.create.useMutation(),
+    updateMonitor: monitorApi.monitors.update.useMutation(),
+  };
+}
+
+/** What a save needs from the form and the API, so it runs outside the hook. */
+type SaveWriter = Readonly<{
+  projectId: string;
+  write: JudgeWrite;
+  savedWrite: JudgeWrite | undefined;
+  isJudgeChanged: boolean;
+  /** The online evaluation's fields, the same for a new one and an edit. */
+  fields: Readonly<{
+    projectId: string;
+    name: string;
+    settings: StoredSettings;
+    sample: number;
+    executionMode: "ON_MESSAGE";
+    level: MonitorQueryLevel;
+    query: string;
+    /** Sent at every level: null clears one a conversation-level version stored. */
+    endRule: ReturnType<typeof endRuleOf> | null;
+    /** Sent at every level: null clears one a batch-level version stored. */
+    schedule: BatchSchedule | null;
+    dailyCapUsd: number | null;
+    evaluatorLabel: string | null;
+  }>;
+  label: string | undefined;
+  /** What an edit writes back as its preconditions; a new evaluation writes none. */
+  conditions: KeptConditions;
+  /** The template a new evaluation's evaluator records. */
+  template: TemplateStart["ref"] | undefined;
+  api: ReturnType<typeof useSaveApi>;
+  /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
+  onSaved: (saved: {
+    monitorId: string;
+    isNew: boolean;
+    version: number | null;
+  }) => void | Promise<void>;
+  onFailed: SaveFailed;
+}>;
+
+/** The settings object an online evaluation stores. */
+type StoredSettings = Extract<NonNullable<SavedMonitor["parameters"]>, Record<string, unknown>>;
+
+/**
+ * The failing answers and decision asks an update writes. An update keeps what it leaves out, so
+ * a judge without them sends null to clear the ones an earlier write stored; code has neither.
+ */
+function judgeAnswersOf(write: JudgeWrite): {
+  failOn?: string[] | null;
+  decisionAsks?: JudgeWrite["decisionAsks"];
+} {
+  if (write.type === "code") return {};
+  return { failOn: write.failOn, decisionAsks: write.decisionAsks };
+}
+
+/** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
+type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
+
+/** A version an edit appended, kept until the whole edit is saved. */
+type AppendedVersion = Readonly<{ write: JudgeWrite; version: number | null }>;
+
+type SaveEditInput = Readonly<{
+  writer: SaveWriter;
+  saved: EditOrigin;
+  version: SaveVersionInput | undefined;
+  appended: AppendedVersion | undefined;
+  onAppended: (appended: AppendedVersion | undefined) => void;
+  /** The evaluator's labels that point at a version. */
+  assignedLabels: readonly string[];
+}>;
+
+/**
+ * The online evaluation's stored settings, written back while How to judge is unchanged; a new
+ * judge carries its own, so settings matching the old one would be refused as never used.
+ */
+function settingsOf({
+  monitor,
+  isJudgeChanged,
+}: {
+  monitor: SavedMonitor | undefined;
+  isJudgeChanged: boolean;
+}): StoredSettings {
+  const stored = monitor?.parameters;
+  if (isJudgeChanged || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
+  return stored;
+}
+
+/** A template starts with the 1 USD daily cap Turn on gives it; an edit keeps its own. */
+function initialDailyCapOf({
+  monitor,
+  start,
+}: {
+  monitor: SavedMonitor | undefined;
+  start: TemplateStart | undefined;
+}): string {
+  if (monitor) return monitor.dailyCapUsd ? String(monitor.dailyCapUsd) : "";
+  return start ? String(TEMPLATE_DAILY_CAP_USD) : "";
+}
+
+function dailyCapUsdOf(text: string): number | null {
+  const cap = readDailyCap(text);
+  return cap.kind === "amount" ? cap.usd : null;
+}
+
+function checkTypeOf({ write, evaluatorId }: { write: JudgeWrite; evaluatorId: string }): string {
+  return write.type === "code" ? `code/${evaluatorId}` : write.evaluatorType;
+}
+
+/**
+ * Writes the evaluator of a new evaluation once. A retry reuses it, first writing the judge into
+ * it when How to judge changed since.
+ */
+async function createEvaluatorOnce({
+  writer,
+  savedEvaluator,
+}: {
+  writer: SaveWriter;
+  savedEvaluator: WrittenEvaluator | undefined;
+}): Promise<WrittenEvaluator | undefined> {
+  const { write } = writer;
+  if (savedEvaluator) {
+    if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
+    try {
+      await writer.api.updateEvaluator.mutateAsync({
+        id: savedEvaluator.id,
+        projectId: writer.projectId,
+        name: writer.fields.name,
+        type: write.type,
+        config: write.config,
+        ...judgeAnswersOf(write),
+      });
+      return { id: savedEvaluator.id, write };
+    } catch (error) {
+      writer.onFailed(error, "Couldn't save the evaluator");
+      return undefined;
+    }
+  }
+  try {
+    const created = await writer.api.createEvaluator.mutateAsync({
+      projectId: writer.projectId,
+      name: writer.fields.name,
+      type: write.type,
+      config: write.config,
+      ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
+      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...(writer.template ? { template: writer.template } : {}),
+    });
+    return { id: created.id, write };
+  } catch (error) {
+    writer.onFailed(error, "Couldn't save the evaluator");
+    return undefined;
+  }
+}
+
+async function saveNew({
+  writer,
+  savedEvaluator,
+  onEvaluatorSaved,
+}: {
+  writer: SaveWriter;
+  savedEvaluator: WrittenEvaluator | undefined;
+  onEvaluatorSaved: (evaluator: WrittenEvaluator) => void;
+}): Promise<boolean> {
+  const evaluator = await createEvaluatorOnce({ writer, savedEvaluator });
+  if (!evaluator) return false;
+  onEvaluatorSaved(evaluator);
+  const { id } = evaluator;
+  let monitorId: string;
+  try {
+    const created = await writer.api.createMonitor.mutateAsync({
+      ...writer.fields,
+      checkType: checkTypeOf({ write: writer.write, evaluatorId: id }),
+      preconditions: [],
+      evaluatorId: id,
+    });
+    await refreshOnlineEvaluationList({
+      list: writer.api.utils.monitors.getAllForProject,
+      projectId: writer.projectId,
+    });
+    monitorId = created.id;
+  } catch (error) {
+    writer.onFailed(error, "Couldn't save the online evaluation");
+    return false;
+  }
+  await writer.onSaved({ monitorId, isNew: true, version: null });
+  return true;
+}
+
+/** Writes one evaluator version; its number, null when the backend names none, or "failed". */
+async function writeVersion({
+  writer,
+  saved,
+  message,
+  failedTitle,
+}: {
+  writer: SaveWriter;
+  saved: EditOrigin;
+  message: string | undefined;
+  failedTitle: string | undefined;
+}): Promise<number | null | "failed"> {
+  const { write } = writer;
+  try {
+    // The evaluator keeps its own name: it may be a library evaluator other runs share.
+    // failOn and the asks go with every version: the write lands on the latest evaluator,
+    // which can differ from the version a label shows here.
+    const updated = await writer.api.updateEvaluator.mutateAsync({
+      id: saved.evaluatorId,
+      projectId: writer.projectId,
+      type: write.type,
+      config: write.config,
+      ...(message ? { commitMessage: message } : {}),
+      ...judgeAnswersOf(write),
+    });
+    void writer.api.utils.evaluators.listVersions.invalidate({
+      projectId: writer.projectId,
+      evaluatorId: saved.evaluatorId,
+    });
+    return updated.version ?? null;
+  } catch (error) {
+    writer.onFailed(error, "Couldn't save the evaluator", failedTitle);
+    return "failed";
+  }
+}
+
+/**
+ * Appends the evaluator version an edit of How to judge makes; null when nothing was written. A
+ * version a failed save already appended is not appended again.
+ */
+async function appendVersion({
+  writer,
+  saved,
+  version,
+  appended,
+  onAppended,
+  failedTitle,
+}: SaveEditInput & {
+  /** Shown whatever the error says, when the evaluation is already saved without this judge. */
+  failedTitle: string | undefined;
+}): Promise<{ ok: boolean; version: number | null }> {
+  const { write, savedWrite } = writer;
+  // Read before isJudgeChanged: once the evaluator refetches, the appended judge is the saved one.
+  if (appended && isSameJudge(write, appended.write)) return { ok: true, ...appended };
+  if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
+  const message = version?.message.trim();
+  const newVersion = await writeVersion({ writer, saved, message, failedTitle });
+  if (newVersion === "failed") return { ok: false, version: null };
+  onAppended({ write, version: newVersion });
+  return { ok: true, version: newVersion };
+}
+
+async function moveLabel({
+  writer,
+  label,
+  evaluatorId,
+  version,
+  isJudgeLive,
+}: {
+  writer: SaveWriter;
+  label: string;
+  evaluatorId: string;
+  version: number;
+  /** The label points at no version, so the evaluation already runs the one just written. */
+  isJudgeLive: boolean;
+}): Promise<boolean> {
+  try {
+    await writer.api.assignLabel.mutateAsync({
+      projectId: writer.projectId,
+      evaluatorId,
+      label,
+      version,
+    });
+    return true;
+  } catch (error) {
+    const title = `Couldn't move ${label} to v${version}`;
+    const effect = isJudgeLive ? "" : ", so the new judge is not in use";
+    writer.onFailed(error, title, `${title}${effect}. Save again to finish.`);
+    return false;
+  }
+}
+
+/** Writes the online evaluation an edit changes; false when it failed. */
+async function updateSavedMonitor({
+  writer,
+  saved,
+}: Pick<SaveEditInput, "writer" | "saved">): Promise<boolean> {
+  // An unchanged judge keeps the check type it was saved with, whatever the form would name.
+  const checkType = writer.isJudgeChanged
+    ? checkTypeOf({ write: writer.write, evaluatorId: saved.evaluatorId })
+    : saved.monitor.checkType;
+  try {
+    await writer.api.updateMonitor.mutateAsync({
+      ...writer.fields,
+      checkType,
+      id: saved.monitor.id,
+      preconditions: sentConditionsOf(writer.conditions),
+      mappings: saved.monitor.mappings ?? null,
+      evaluatorId: saved.evaluatorId,
+    });
+    return true;
+  } catch (error) {
+    writer.onFailed(error, "Couldn't save the online evaluation");
+    return false;
+  }
+}
+
+/**
+ * The new judge goes live last, so a save that stops half way never runs it over the old query.
+ * Appending is what puts it live for an evaluation on the latest version; for one on a label,
+ * moving the label is. Each call can be sent again, so Save retries from where it stopped.
+ */
+async function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: number | null }> {
+  const { writer, saved, version, assignedLabels } = input;
+  const savedLabel = saved.monitor.evaluatorLabel;
+  // A label that points at no version runs the latest, so appending puts the judge live there too.
+  const appendsFirst = !!savedLabel && assignedLabels.includes(savedLabel);
+  const stopped = { ok: false, version: null };
+  if (!appendsFirst && !(await updateSavedMonitor(input))) return stopped;
+  const failedTitle = appendsFirst
+    ? undefined
+    : "The evaluation was saved, but the judge was not saved. Save again to finish.";
+  const written = await appendVersion({ ...input, failedTitle });
+  if (!written.ok) return stopped;
+  if (appendsFirst && !(await updateSavedMonitor(input))) return stopped;
+  const { label } = writer;
+  if (!version?.moveLabel || !label || written.version === null) return written;
+  const { evaluatorId } = saved;
+  const moved = await moveLabel({
+    writer,
+    label,
+    evaluatorId,
+    version: written.version,
+    // The evaluation was updated above, so it follows the label picked, not the saved one.
+    isJudgeLive: !assignedLabels.includes(label),
+  });
+  return { ok: moved, version: written.version };
+}
+
+async function saveEdit(input: SaveEditInput): Promise<boolean> {
+  const { writer, saved } = input;
+  const { ok, version } = await writeEdit(input);
+  const { projectId } = writer;
+  const { utils } = writer.api;
+  void utils.monitors.getById.invalidate({ projectId, id: saved.monitor.id });
+  // Read after the last write: a save that stopped half way may have changed the row too.
+  const listed = refreshOnlineEvaluationList({ list: utils.monitors.getAllForProject, projectId });
+  if (!ok) return false;
+  await listed;
+  input.onAppended(undefined);
+  await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version });
+  return true;
+}
+
+/** A pass/fail judge failing on `false` is what every judge reads with none stored. */
+function isDefaultFailOn(write: JudgeWrite): boolean {
+  return write.evaluatorType === "langevals/llm_boolean" && sameJson(write.failOn, ["false"]);
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/** The inputs a saved code evaluator declares, so an unchanged edit compares equal. */
+function codeInputsOf(base: JudgeBase): string[] {
+  const inputs = base.config.inputs;
+  if (!Array.isArray(inputs)) return [];
+  return inputs.flatMap((input: unknown) => {
+    const identifier = (input as { identifier?: unknown } | null)?.identifier;
+    return typeof identifier === "string" ? [identifier] : [];
+  });
+}

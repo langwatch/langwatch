@@ -580,3 +580,13 @@ export class GatewayOrganizationNotFoundError extends HandledError {
     this.name = "GatewayOrganizationNotFoundError";
   }
 }
+
+/** The LangWatch Models read of an organization the Models product is not released to. */
+export class GatewayLangWatchModelsNotFoundError extends HandledError {
+  declare readonly code: "not_found";
+
+  constructor() {
+    super("not_found", "not found", { httpStatus: 404, fault: "customer" });
+    this.name = "GatewayLangWatchModelsNotFoundError";
+  }
+}

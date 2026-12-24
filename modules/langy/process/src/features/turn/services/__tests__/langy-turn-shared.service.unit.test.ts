@@ -56,6 +56,25 @@ describe("buildWorkerProbeArgs", () => {
       );
       expect(JSON.stringify(probe)).not.toContain("vk-stored");
     });
+
+    it("carries the role of the key the turn runs on, so another role's worker misses", () => {
+      const probe = LANGY_TURN_SHARED.buildWorkerProbeArgs({
+        projectId: "project-1",
+        actorUserId: "user-1",
+        conversationId: "conversation-1",
+        model: "m",
+        credentials: {
+          llmVirtualKey: "vk-stored",
+          gatewayBaseUrl: "https://gateway.example.test",
+          langwatchEndpoint: "https://app.example.test",
+          organizationId: "org-1",
+          langwatchKeyRole: "read_only",
+        },
+        disabledSkillIds: [],
+      });
+
+      expect(probe.langwatchKeyRole).toBe("read_only");
+    });
   });
 });
 
@@ -77,6 +96,17 @@ describe("heldKeyName", () => {
     expect(LANGY_TURN_SHARED.heldKeyName({ ...run, idempotencyKey: "run-2" })).not.toBe(
       LANGY_TURN_SHARED.heldKeyName(run),
     );
+  });
+
+  /** @scenario "A held session key serves one starter" */
+  it("names a run apart for the app and for each API key that starts it", () => {
+    const names = [
+      LANGY_TURN_SHARED.heldKeyName(run),
+      LANGY_TURN_SHARED.heldKeyName({ ...run, startedByApiKeyId: "key-1" }),
+      LANGY_TURN_SHARED.heldKeyName({ ...run, startedByApiKeyId: "key-2" }),
+    ];
+
+    expect(new Set(names).size).toBe(3);
   });
 
   it("keeps a user and run that concatenate alike apart", () => {

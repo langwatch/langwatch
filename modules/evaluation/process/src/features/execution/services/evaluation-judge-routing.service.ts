@@ -5,7 +5,10 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 import type { FeatureFlagApi, FeatureFlagKey } from "@langwatch/feature-flag-contract";
-import { INSTANT_EVALS_HOSTED_DISABLED_FLAG } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVALS_HOSTED_DISABLED_FLAG,
+  INSTANT_EVALS_ROUTED_FLAG,
+} from "@langwatch/instant-eval-judge-contract";
 
 import type { EvaluationJudgeRouting } from "./evaluation-judging.service.ts";
 
@@ -21,6 +24,12 @@ export class EvaluationJudgeRoutingService implements EvaluationJudgeRouting {
     organizationId: string | undefined;
   }): Promise<boolean> =>
     this.isOrganizationFlagged({ flagKey: "release_instant_evals_judge_router", ...input });
+
+  readonly isInstantRouted = (input: {
+    projectId: string;
+    organizationId: string | undefined;
+  }): Promise<boolean> =>
+    this.isOrganizationFlagged({ flagKey: INSTANT_EVALS_ROUTED_FLAG, ...input });
 
   readonly isHostedOff = (input: {
     projectId: string;

@@ -66,6 +66,12 @@ const fallbackMissingModelMessage = `this request names no model. Supply one the
 // but reads a different form part, and naming the wrong one sends the caller
 // to fix a field the endpoint does not read.
 var missingModelSurfaceMessages = map[string]string{
+	// The Gemini Decisions route shares its request type with the OpenAI one
+	// but sits under /v1beta, whose other routes read the model from the URL
+	// path; this one reads it from the body, so it says so.
+	domain.GeminiDecisionsSurface().Name: `POST /v1beta/decisions requires a top-level "model" field in the JSON ` +
+		`request body, not in the URL path. Set it to a string naming the model or the virtual key's alias for it, ` +
+		`for example {"model": "gemini-decision-2", ...}`,
 	domain.ElevenLabsTranscriptionSurface().Name: `POST /v1/speech-to-text sends a multipart/form-data body ` +
 		`and takes the model from a "` + domain.ElevenLabsModelField + `" form field, not from JSON. Add one ` +
 		`naming the model or the virtual key's alias for it, for example "scribe_v1", alongside the audio`,

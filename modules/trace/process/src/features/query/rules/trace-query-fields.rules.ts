@@ -31,6 +31,16 @@ export const evaluatorScoreRead: RangeRead = (t) =>
     ? UNSUPPORTED
     : t.evaluations.flatMap((e) => (e.score == null ? [] : [e.score]));
 
+export const evaluatorRunAtRead: RangeRead = (t) =>
+  t.evaluations == null
+    ? UNSUPPORTED
+    : t.evaluations.flatMap((e) => (e.scheduledAt == null ? [] : [e.scheduledAt]));
+
+/** `evaluatorRunAt` over `evaluation_runs`: the run's time column as epoch milliseconds. */
+export function evaluatorRunAtExpression(timeColumn: string): string {
+  return `toUnixTimestamp64Milli(${timeColumn})`;
+}
+
 export const evaluatorLabelRead: CategoricalRead = (t) =>
   t.evaluations == null
     ? UNSUPPORTED
@@ -90,6 +100,7 @@ export type KnownField =
   | "evaluatorVerdict"
   | "evaluatorScore"
   | "evaluatorLabel"
+  | "evaluatorRunAt"
   | "spanType"
   | "spanName"
   | "spanStatus"

@@ -34,6 +34,8 @@ const baseInput: PersonaResolverInput = {
   hasGovernanceUi: true,
   firstProjectSlug: null,
   planHome: null,
+  hasCodingAgentSeat: false,
+  waitingRoom: null,
 };
 
 describe("resolvePersonaHome", () => {
@@ -41,6 +43,7 @@ describe("resolvePersonaHome", () => {
     it("returns /coding-agents when user has personal VK and no project membership", () => {
       const result = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         setupState: { ...baseInput.setupState, hasPersonalVKs: true },
         firstProjectSlug: null,
       });
@@ -54,6 +57,7 @@ describe("resolvePersonaHome", () => {
     it("returns /coding-agents when user has both personal VK and project membership", () => {
       const result = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         setupState: { ...baseInput.setupState, hasPersonalVKs: true },
         firstProjectSlug: "team-prod",
       });
@@ -209,16 +213,35 @@ describe("resolvePersonaHome", () => {
   });
 
   describe("when the organization has a primary intent (ADR-038)", () => {
-    /** @scenario "Agent-governance organization lands on the personal usage page" */
-    it("lands an AGENT_GOVERNANCE org on /coding-agents", () => {
+    /** @scenario "Agent-governance organization lands a Developer seat on the personal usage page" */
+    it("lands a Developer seat in an AGENT_GOVERNANCE org on /coding-agents", () => {
       const result = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         organizationIntent: "AGENT_GOVERNANCE",
         firstProjectSlug: "team-prod",
       });
       expect(result.destination).toBe("/coding-agents");
       expect(result.intentPinned).toBe(true);
       expect(result.isOverride).toBe(false);
+    });
+
+    /** @scenario "Agent-governance organization lands its other members on governance or their project" */
+    it("lands other AGENT_GOVERNANCE members on /governance or their project", () => {
+      const admin = resolvePersonaHome({
+        ...baseInput,
+        organizationIntent: "AGENT_GOVERNANCE",
+        hasOrganizationManagePermission: true,
+        firstProjectSlug: "team-prod",
+      });
+      const member = resolvePersonaHome({
+        ...baseInput,
+        organizationIntent: "AGENT_GOVERNANCE",
+        setupState: { ...baseInput.setupState, hasPersonalVKs: true },
+        firstProjectSlug: "team-prod",
+      });
+      expect(admin.destination).toBe("/governance");
+      expect(member.destination).toBe("/team-prod");
     });
 
     /** @scenario "LLMOps organization lands on the project home" */
@@ -312,6 +335,7 @@ describe("resolvePersonaHome", () => {
     it("routes each organization by its own intent value", () => {
       const governanceOrg = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         organizationIntent: "AGENT_GOVERNANCE",
         firstProjectSlug: "team-prod",
       });
@@ -330,10 +354,12 @@ describe("resolvePersonaHome", () => {
     it("resolves every legacy persona exactly as before the intent column existed", () => {
       const personalOnly = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         setupState: { ...baseInput.setupState, hasPersonalVKs: true },
       });
       const mixed = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         setupState: { ...baseInput.setupState, hasPersonalVKs: true },
         firstProjectSlug: "team-prod",
       });
@@ -372,9 +398,10 @@ describe("resolvePersonaHome", () => {
   });
 
   describe("given persona is project_only with no project slug", () => {
-    it("returns /coding-agents when persona is project_only but firstProjectSlug is null", () => {
+    it("returns /coding-agents for a Developer seat with no project", () => {
       const result = resolvePersonaHome({
         ...baseInput,
+        hasCodingAgentSeat: true,
         firstProjectSlug: null,
       });
       expect(result.persona).toBe("project_only");
@@ -406,6 +433,7 @@ describe("resolvePersonaHomeSafe", () => {
     const result = resolvePersonaHomeSafe({
       firstProjectSlug: null,
       hasGovernanceUi: true,
+      hasCodingAgentSeat: true,
     });
     expect(result.destination).toBe("/coding-agents");
   });
@@ -465,7 +493,9 @@ describe("given a Billing-only member (planHome set, ADR-205)", () => {
   });
 
   it("changes nothing for a reader with no planHome", () => {
-    expect(resolvePersonaHome(baseInput).destination).toBe("/coding-agents");
+    expect(resolvePersonaHome({ ...baseInput, hasCodingAgentSeat: true }).destination).toBe(
+      "/coding-agents",
+    );
     expect(resolvePersonaHome({ ...baseInput, hasGovernanceUi: false }).destination).toBe(
       "/onboarding/welcome",
     );

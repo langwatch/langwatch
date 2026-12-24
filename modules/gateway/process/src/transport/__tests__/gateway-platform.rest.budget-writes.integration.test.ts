@@ -42,6 +42,7 @@ import {
 const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "project_1";
 const KEY_ID = "vk_demo";
+const MANAGED_KEY_ID = `lwm_${PROJECT_ID}`;
 const USER_ID = "user_1";
 const GROUP_ID = "group_1";
 const PROVIDER_ID = "mp_1";
@@ -130,7 +131,7 @@ async function mountedBudgets() {
           user: { id: userId, name: "Ada", email: "ada@acme.test" },
           teams: [],
         }),
-        listGroupsForMember: async () => [],
+        listGroupIdsForMember: async () => [],
         getGroup: async ({ organizationId, groupId }) => {
           const group = store.groups.find(
             (candidate) => candidate.id === groupId && candidate.organizationId === organizationId,
@@ -159,6 +160,7 @@ async function mountedBudgets() {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories,
     config: {
@@ -262,6 +264,35 @@ describe("the platform family's budget routes", () => {
       ]);
       expect(keyOnly.body.data?.map((row) => row.scope_type)).toEqual(["virtual_key"]);
       expect(orgAndTeam.body.data).toEqual([]);
+    });
+  });
+
+  describe("given the project's managed model key a LangWatch API key resolves to", () => {
+    /** @scenario A budget on a LangWatch API key's managed model key cannot be set */
+    it("refuses a budget scoped to it as an unknown key and stores nothing", async () => {
+      const { call, repositories } = await mountedBudgets();
+      await repositories.virtualKeys.create({
+        ...memoryVirtualKeySeed({
+          id: MANAGED_KEY_ID,
+          name: "LangWatch models",
+          organizationId: ORGANIZATION_ID,
+        }),
+        scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
+        purpose: "LANGWATCH_MODELS",
+      });
+
+      const refused = await call("POST", "/budgets", {
+        name: "models cap",
+        scope: { kind: "virtual_key", virtual_key_id: MANAGED_KEY_ID },
+        window: "month",
+        limit_usd: "1",
+        on_breach: "block",
+      });
+      const listed = await call("GET", "/budgets");
+
+      expect(refused.status).toBe(404);
+      expect(refused.body.error?.code ?? refused.body.code).toBe("virtual_key_not_found");
+      expect(listed.body.data).toEqual([]);
     });
   });
 

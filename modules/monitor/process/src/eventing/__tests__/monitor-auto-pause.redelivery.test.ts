@@ -9,7 +9,7 @@ import {
  * @see modules/monitor/specs/monitor-auto-pause.feature
  */
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import type { MonitorUpdateInput, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { NotificationService, SendEmailCommand } from "@langwatch/notification-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   createMonitorTestApp,
   createMonitorTestRepositories,
+  FakeMonitorEvaluators,
 } from "../../app/__tests__/monitor.fixture.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 
@@ -82,7 +83,10 @@ function profile(input: {
   };
 }
 
-function factEvent({ id = "event-1" }: { id?: string } = {}): Event {
+function factEvent({
+  id = "event-1",
+  topError = FACT.topError,
+}: { id?: string; topError?: string | null } = {}): Event {
   return {
     id,
     aggregateId: `monitor:${FACT.monitorId}:${FACT.monitorRevision}`,
@@ -92,31 +96,44 @@ function factEvent({ id = "event-1" }: { id?: string } = {}): Event {
     occurredAt: FACT.occurredAt,
     type: EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
     version: "2026-09-30",
-    data: FACT,
+    data: { ...FACT, topError },
   };
 }
+
+/** Olive's personal project, or one with no owner on record; overseer access changes no answer. */
+type Personal = { ownerUserId: string | null };
 
 function autoPauseLane({
   seed = [monitorRow()],
   failSends = false,
-}: { seed?: MonitorWithEvaluator[]; failSends?: boolean } = {}) {
+  personal,
+}: { seed?: MonitorWithEvaluator[]; failSends?: boolean; personal?: Personal } = {}) {
   const repository = MemoryMonitorRepository.create({ seed });
   const sent: SendEmailCommand[] = [];
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
+    evaluators: new FakeMonitorEvaluators(["evaluator-1"]),
     permissions: createApiFixture<AuthzApi>({
       findActiveOrganizationAdministrators: async () => ["admin-1", "admin-2", "admin-3"],
+      findClosedPersonalProjects: async ({ asker, projectIds }) => {
+        const isOwner = asker.type === "user" && asker.id === personal?.ownerUserId;
+        return new Set(personal && !isOwner ? projectIds : []);
+      },
     }),
     projects: createApiFixture<ProjectApi>({
       findSummaryById: async () => ({ name: "Support agent", slug: "support-agent" }),
       findOrganizationId: async () => "organization-1",
+      findPersonalWorkspaceOwner: async () =>
+        personal ? { ownerUserId: personal.ownerUserId } : null,
     }),
     users: createApiFixture<UserApi>({
-      getProfiles: async () => [
-        profile({ id: "admin-1", email: "ada@acme.example" }),
-        profile({ id: "admin-2", email: "grace@acme.example" }),
-        profile({ id: "admin-3", email: "gone@acme.example", deactivated: true }),
-      ],
+      getProfiles: async ({ userIds }) =>
+        [
+          profile({ id: "admin-1", email: "ada@acme.example" }),
+          profile({ id: "admin-2", email: "grace@acme.example" }),
+          profile({ id: "admin-3", email: "gone@acme.example", deactivated: true }),
+          profile({ id: "olive", email: "olive@acme.example" }),
+        ].filter(({ id }) => userIds.includes(id)),
     }),
     notifications: createApiFixture<NotificationService>({
       sendEmail: async (input) => {
@@ -171,6 +188,51 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.enabled).toBe(true);
       expect(monitor?.autoPausedReason ?? null).toBeNull();
       expect(sent).toEqual([]);
+    });
+  });
+
+  describe("when the monitor is in a personal project", () => {
+    const QUOTE = "the heron lands at noon";
+    const emailed = async (personal: Personal) => {
+      const { definition, sent } = autoPauseLane({ personal });
+      await definition.handle(factEvent({ topError: `Cannot parse: ${QUOTE}` }), CONTEXT);
+      return new Map(sent.map(({ to, html }) => [String(to), html]));
+    };
+
+    /** @scenario "PP11 The email about a paused monitor quotes its error to the owner alone" */
+    /** @scenario "PP11b With overseer access on, the email still quotes the error to the owner alone" */
+    it("leaves the error out for admins, and sends the owner all of it", async () => {
+      const emails = await emailed({ ownerUserId: "olive" });
+
+      expect([...emails.keys()].toSorted()).toEqual([
+        "ada@acme.example",
+        "grace@acme.example",
+        "olive@acme.example",
+      ]);
+      for (const admin of ["ada@acme.example", "grace@acme.example"]) {
+        expect(emails.get(admin)).toContain("Answer relevancy");
+        expect(emails.get(admin)).toContain("Support agent");
+        expect(emails.get(admin)).toContain("only its owner is sent the error");
+        expect(emails.get(admin)).not.toContain(QUOTE);
+      }
+      expect(emails.get("olive@acme.example")).toContain(QUOTE);
+    });
+
+    /** @scenario "PP11 The email about a paused monitor quotes its error to the owner alone" */
+    it("sends an owner who is an admin one email, with the error", async () => {
+      const emails = await emailed({ ownerUserId: "admin-1" });
+
+      expect([...emails.keys()]).toEqual(["ada@acme.example", "grace@acme.example"]);
+      expect(emails.get("ada@acme.example")).toContain(QUOTE);
+      expect(emails.get("grace@acme.example")).not.toContain(QUOTE);
+    });
+
+    /** @scenario "PP11 The email about a paused monitor quotes its error to the owner alone" */
+    it("quotes the error to nobody where no owner is on record", async () => {
+      const emails = await emailed({ ownerUserId: null });
+
+      expect([...emails.keys()]).toEqual(["ada@acme.example", "grace@acme.example"]);
+      for (const html of emails.values()) expect(html).not.toContain(QUOTE);
     });
   });
 
@@ -229,4 +291,94 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.autoPausedReason ?? null).toBeNull();
     });
   });
+
+  describe("when the user saves the settings of a monitor that paused itself", () => {
+    /** @scenario "Saving the settings of a paused monitor turns it back on" */
+    it("enables it again and clears the pause reason", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      await definition.handle(factEvent(), CONTEXT);
+
+      await app.update(editorSave());
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(true);
+      expect(monitor?.autoPausedAt ?? null).toBeNull();
+      expect(monitor?.autoPausedReason ?? null).toBeNull();
+    });
+  });
+
+  describe("when the user saves the settings of a monitor they turned off", () => {
+    /** @scenario "Saving the settings of a monitor turned off by hand keeps it off" */
+    it("keeps it disabled", async () => {
+      const { app, repository } = autoPauseLane({ seed: [monitorRow({ enabled: false })] });
+
+      await app.update(editorSave());
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+    });
+  });
+
+  describe("when an API client renames a monitor that paused itself", () => {
+    /** @scenario "A partial update of a paused monitor keeps it paused" */
+    it("keeps it disabled with its pause reason", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      await definition.handle(factEvent(), CONTEXT);
+
+      await app.patch({ id: "monitor-1", projectId: "project-1", changes: { name: "Renamed" } });
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+      expect(monitor?.autoPausedReason).toEqual(expect.any(String));
+    });
+
+    /** @scenario "A partial update of a paused monitor keeps it paused" */
+    it("leaves a resume that landed first switched on", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      await definition.handle(factEvent(), CONTEXT);
+      const rename = app.patch({
+        id: "monitor-1",
+        projectId: "project-1",
+        changes: { name: "Renamed" },
+      });
+
+      await app.toggle({ id: "monitor-1", projectId: "project-1", enabled: true });
+      await rename;
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(true);
+    });
+  });
+
+  describe("when the user turns off a monitor that paused itself, then saves its settings", () => {
+    /** @scenario "Saving the settings of a monitor turned off by hand keeps it off" */
+    it("keeps it disabled, since turning it off replaced the pause", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      await definition.handle(factEvent(), CONTEXT);
+
+      await app.toggle({ id: "monitor-1", projectId: "project-1", enabled: false });
+      await app.update(editorSave());
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+      expect(monitor?.autoPausedAt ?? null).toBeNull();
+    });
+  });
 });
+
+/** What the online evaluation editor sends on save: every setting, and no enabled flag. */
+function editorSave(): MonitorUpdateInput {
+  const row = monitorRow();
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    name: row.name,
+    checkType: row.checkType,
+    preconditions: [],
+    parameters: {},
+    mappings: row.mappings,
+    sample: row.sample,
+    executionMode: "ON_MESSAGE",
+    evaluatorId: "evaluator-1",
+  };
+}

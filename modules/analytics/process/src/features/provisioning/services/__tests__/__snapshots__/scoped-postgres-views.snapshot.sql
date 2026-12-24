@@ -1329,6 +1329,8 @@ SELECT
   "m"."config" AS "Config",
   "m"."workflowId" AS "WorkflowId",
   "m"."copiedFromEvaluatorId" AS "CopiedFromEvaluatorId",
+  "m"."templateId" AS "TemplateId",
+  "m"."templateVersion" AS "TemplateVersion",
   "m"."archivedAt" AS "ArchivedAt",
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById",
@@ -1349,6 +1351,8 @@ SELECT
   "m"."config" AS "Config",
   "m"."workflowId" AS "WorkflowId",
   "m"."copiedFromEvaluatorId" AS "CopiedFromEvaluatorId",
+  "m"."templateId" AS "TemplateId",
+  "m"."templateVersion" AS "TemplateVersion",
   "m"."archivedAt" AS "ArchivedAt",
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById",
@@ -2378,6 +2382,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2402,6 +2407,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2435,6 +2441,8 @@ SELECT
   "m"."lastError" AS "LastError",
   "m"."lastModel" AS "LastModel",
   "m"."origin" AS "Origin",
+  "m"."scopeType" AS "ScopeType",
+  "m"."visibility" AS "Visibility",
   "m"."pendingHandoffTurnId" AS "PendingHandoffTurnId",
   "m"."archivedAt" AS "ArchivedAt",
   "m"."ciFollowUpsInARow" AS "CiFollowUpsInARow",
@@ -2445,7 +2453,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true)
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team')
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2468,6 +2476,8 @@ SELECT
   "m"."lastError" AS "LastError",
   "m"."lastModel" AS "LastModel",
   "m"."origin" AS "Origin",
+  "m"."scopeType" AS "ScopeType",
+  "m"."visibility" AS "Visibility",
   "m"."pendingHandoffTurnId" AS "PendingHandoffTurnId",
   "m"."archivedAt" AS "ArchivedAt",
   "m"."ciFollowUpsInARow" AS "CiFollowUpsInARow",
@@ -2478,7 +2488,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true)
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team')
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_conversation_projections" TO "lwql_scoped_reader";
@@ -2519,6 +2529,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2550,6 +2561,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2584,6 +2596,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2608,6 +2621,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2642,6 +2656,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
@@ -2666,6 +2681,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
 AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
@@ -2888,7 +2904,7 @@ SELECT
   "m"."slug" AS "Slug",
   "m"."executionMode" AS "ExecutionMode",
   "m"."enabled" AS "Enabled",
-  "m"."preconditions" AS "Preconditions",
+  CASE WHEN "m"."preconditions" @> '[{"field": "traces.error", "rule": "is", "value": "query_only"}]'::jsonb THEN jsonb_path_query_array("m"."preconditions", '$[*] ? (!(@.field == "traces.error" && @.rule == "is" && @.value == "query_only"))') ELSE "m"."preconditions" END AS "Preconditions",
   "m"."parameters" AS "Parameters",
   "m"."mappings" AS "Mappings",
   "m"."sample" AS "Sample",
@@ -2917,7 +2933,7 @@ SELECT
   "m"."slug" AS "Slug",
   "m"."executionMode" AS "ExecutionMode",
   "m"."enabled" AS "Enabled",
-  "m"."preconditions" AS "Preconditions",
+  CASE WHEN "m"."preconditions" @> '[{"field": "traces.error", "rule": "is", "value": "query_only"}]'::jsonb THEN jsonb_path_query_array("m"."preconditions", '$[*] ? (!(@.field == "traces.error" && @.rule == "is" && @.value == "query_only"))') ELSE "m"."preconditions" END AS "Preconditions",
   "m"."parameters" AS "Parameters",
   "m"."mappings" AS "Mappings",
   "m"."sample" AS "Sample",

@@ -166,6 +166,48 @@ describe.skipIf(!DB_URL)("PrismaOrganizationMembershipRepository role version", 
     });
   });
 
+  describe("when a person held for a Lite Member seat is enabled", () => {
+    /** @scenario "An admin who enables a person held for a Lite Member seat gives them the organization-wide Viewer grant" */
+    it("enables them as a Lite Member carrying the grant intent, never as a full member", async () => {
+      const { id: heldId } = await prisma.user.create({
+        data: { name: "Lee", email: `lee-${testNamespace}@example.com` },
+      });
+      userIds.push(heldId);
+      await prisma.organizationUser.create({
+        data: {
+          userId: heldId,
+          organizationId,
+          role: OrganizationUserRole.EXTERNAL,
+          disabledAt: new Date(),
+          seatPendingSince: new Date(),
+          seatPendingLite: true,
+        },
+      });
+      const admit = (heldFor?: "lite") =>
+        repository.admitWaitingMember({
+          organizationId,
+          userId: heldId,
+          pendingAdmissionId: "admission-lee",
+          seat: { kind: "unchanged" },
+          ...(heldFor ? { heldFor } : {}),
+        });
+
+      expect(await admit()).toBe(false);
+      expect(await admit("lite")).toBe(true);
+
+      const row = await prisma.organizationUser.findUniqueOrThrow({
+        where: { userId_organizationId: { userId: heldId, organizationId } },
+      });
+      expect(row).toMatchObject({
+        role: OrganizationUserRole.EXTERNAL,
+        disabledAt: null,
+        seatPendingSince: null,
+        seatPendingLite: false,
+        pendingSsoGrantId: "admission-lee",
+      });
+    });
+  });
+
   describe("when a paid change's own role write committed and it is applied again", () => {
     /** @scenario "A paid change whose role write landed but whose settling failed ends as applied" */
     it("refuses with the change's own id as the applied one, writing nothing", async () => {

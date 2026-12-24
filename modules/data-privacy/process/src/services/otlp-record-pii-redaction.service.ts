@@ -14,7 +14,15 @@ import {
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {
+  type PiiModelScope,
+  piiModelScopeOf,
+  scopedTextOf,
+  UNSCOPED_PII_MODEL,
+} from "../rules/pii-model-scope.rules.ts";
+import { maskNationalIdsInText } from "../rules/pii-national-id-findings.rules.ts";
+import {
   budgetedTextOf,
+  analysisItemOf,
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
@@ -34,7 +42,8 @@ type RedactionBatch = {
   /** One per sent item: stores the item's clearing, or its value with the marker if cut. */
   writes: ((cleared: string | null) => void)[];
   tryPush: (entry: {
-    key: string;
+    /** The attribute name the field rule reads; null for free text such as a log body. */
+    name: string | null;
     value: string;
     isNameExempt: boolean;
     write: (redacted: string) => void;
@@ -152,6 +161,11 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.nationalIdFloor) {
+        log.body = maskNationalIdsInText(log.body);
+        maskRecordNationalIds(log.attributes);
+        maskRecordNationalIds(log.resourceAttributes);
+      }
       await this.lambdaRedactLog(log, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -168,6 +182,7 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        scope: piiModelScopeOf(native.policy.pii),
       });
     }
   }
@@ -187,6 +202,7 @@ export class OtlpRecordPiiRedactionService {
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
       levelUnresolved?: true | undefined;
+      scope?: PiiModelScope;
     },
   ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
@@ -202,13 +218,13 @@ export class OtlpRecordPiiRedactionService {
     }
     const { options } = redaction;
 
-    const batch = this.createRedactionBatch();
+    const batch = this.createRedactionBatch(lambda?.scope ?? UNSCOPED_PII_MODEL);
     // The body is free text, not an attribute value, so no hold-out applies:
     // an identifier written in a sentence sits next to content that may well
     // hold personal data.
     if (log.body) {
       batch.tryPush({
-        key: "body",
+        name: null,
         value: log.body,
         isNameExempt: false,
         write: (redacted) => {
@@ -241,6 +257,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.nationalIdFloor) {
+        maskRecordNationalIds(metric.attributes);
+        maskRecordNationalIds(metric.resourceAttributes);
+      }
       await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -249,20 +269,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    if (this.policy.nativePassActive(native.policy)) {
-      const compiled = this.policy.compileNativePatterns(native.policy);
-      this.redactRecordNative({
-        record: metric.attributes,
-        policy: native.policy,
-        compiled,
-        attributeNames: metric.attributeNames,
-      });
-      this.redactRecordNative({
-        record: metric.resourceAttributes,
-        policy: native.policy,
-        compiled,
-      });
-    }
+    this.applyNativeMetricPass(metric, native.policy);
 
     const lambda = this.policy.deriveLambdaAfterNative(native.policy);
     if (lambda) {
@@ -271,8 +278,28 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        scope: piiModelScopeOf(native.policy.pii),
       });
     }
+  }
+
+  private applyNativeMetricPass(
+    metric: {
+      attributes: Record<string, string>;
+      resourceAttributes: Record<string, string>;
+      attributeNames?: Record<string, string>;
+    },
+    policy: ResolvedDataPrivacy,
+  ): void {
+    if (!this.policy.nativePassActive(policy)) return;
+    const compiled = this.policy.compileNativePatterns(policy);
+    this.redactRecordNative({
+      record: metric.attributes,
+      policy,
+      compiled,
+      attributeNames: metric.attributeNames,
+    });
+    this.redactRecordNative({ record: metric.resourceAttributes, policy, compiled });
   }
 
   private async lambdaRedactMetricAttributes(
@@ -290,6 +317,7 @@ export class OtlpRecordPiiRedactionService {
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
       levelUnresolved?: true | undefined;
+      scope?: PiiModelScope;
     },
   ): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
@@ -305,15 +333,15 @@ export class OtlpRecordPiiRedactionService {
     }
     const { options } = redaction;
 
-    const batch = this.createRedactionBatch();
+    const batch = this.createRedactionBatch(lambda?.scope ?? UNSCOPED_PII_MODEL);
     this.collectRecordEntries(batch, metric.attributes, metric.attributeNames);
     this.collectRecordEntries(batch, metric.resourceAttributes);
 
     await this.applyRedactionBatch(batch, options, metric.recordKey);
   }
 
-  /** A record's batch: each value budgeted in order, so the record sends at most its limit. */
-  private createRedactionBatch(): RedactionBatch {
+  /** A record's batch: each value's parts budgeted in order, so it sends at most its limit. */
+  private createRedactionBatch(scope: PiiModelScope): RedactionBatch {
     const items: PiiAnalysisItem[] = [];
     const writes: ((cleared: string | null) => void)[] = [];
     const budget = this.deps.piiRedactionMaxAttributeLength;
@@ -322,19 +350,32 @@ export class OtlpRecordPiiRedactionService {
     return {
       items,
       writes,
-      tryPush({ value, isNameExempt, write }) {
-        const budgeted = budgetedTextOf({ text: value, used: used.characters, budget });
-        used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
-        const store = (cleared: string | null) => {
-          const stored = storedTextOf({ budgeted, cleared });
+      tryPush({ name, value, isNameExempt, write }) {
+        const scoped = scopedTextOf({ key: name, value, scope });
+        const exempt = scoped.whole && isNameExempt;
+        const parts = scoped.pieces.map((text, index) => {
+          const budgeted = budgetedTextOf({ text, used: used.characters, budget });
+          used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
+          const field = scoped.fields[index];
+          const item = analysisItemOf({ budgeted, isNameExempt: exempt, field });
+          return { budgeted, item, stored: storedTextOf({ budgeted, cleared: null }) };
+        });
+        const store = () => {
+          const stored = scoped.rebuild(parts.map((part) => part.stored));
           if (stored !== value) write(stored);
         };
-        if (budgeted.sent.length === 0) {
-          store(null);
-          return;
+        let pending = 0;
+        for (const part of parts) {
+          if (part.budgeted.sent.length === 0) continue;
+          pending++;
+          items.push(part.item);
+          writes.push((cleared) => {
+            part.stored = storedTextOf({ budgeted: part.budgeted, cleared });
+            pending--;
+            if (pending === 0) store();
+          });
         }
-        items.push({ text: budgeted.sent, isNameExempt });
-        writes.push(store);
+        if (pending === 0) store();
       },
     };
   }
@@ -355,7 +396,7 @@ export class OtlpRecordPiiRedactionService {
       const name = attributeNames?.[key] ?? key;
       if (isHeldOutIdentifierAttribute({ key: name, value })) continue;
       batch.tryPush({
-        key,
+        name,
         value,
         isNameExempt: reservesModelOrToolName({ key: name, value }),
         write: (redacted) => {
@@ -386,5 +427,13 @@ export class OtlpRecordPiiRedactionService {
     batch.writes.forEach((write, index) => {
       write(results[index] ?? null);
     });
+  }
+}
+
+/** Masks check-digit-valid national IDs in every value of a flattened attribute record. */
+function maskRecordNationalIds(record: Record<string, string>): void {
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if (value) record[key] = maskNationalIdsInText(value);
   }
 }

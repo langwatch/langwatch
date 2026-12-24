@@ -12,7 +12,7 @@ export type AutomationTriggerSentRetention = {
   lastWakeAt: number | null;
   /** When it wakes next (epoch ms); null when no wake is scheduled. */
   nextWakeAt: number | null;
-  /** The prune runs still kept in the outbox (a week), by delivery state. */
+  /** Prune runs in the outbox by state; the platform sweep drops delivered ones after 24 hours. */
   prunes: {
     dispatched: number;
     pending: number;
@@ -20,7 +20,7 @@ export type AutomationTriggerSentRetention = {
     retrying: number;
     dead: number;
   };
-  /** The newest finished prune run's scheduled time (epoch ms); null when none is kept. */
+  /** The newest delivered run still kept (epoch ms); null once the 24 hour sweep took it. */
   lastFinishedPruneAt: number | null;
   /** Every TriggerSent row across every project. */
   rows: number;

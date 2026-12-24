@@ -108,6 +108,7 @@ export function langyColumnState({
   onHistoryErrorAction,
   restoringMessageCount,
   pendingPrompt,
+  hasQueuedFirstMessage,
   tourCard,
   tourRunning,
   onPutOffModelPrompt,
@@ -121,6 +122,8 @@ export function langyColumnState({
   onHistoryErrorAction: () => void;
   restoringMessageCount: number | null;
   pendingPrompt: string | null;
+  /** A new chat's first message waits for the team answer: its Queued bubble owns the column. */
+  hasQueuedFirstMessage: boolean;
   /** Set while a guided tour runs or its kickoff waits to send; only shown in an empty column. */
   tourCard: LangyColumnState["tourCard"];
   tourRunning: boolean;
@@ -163,7 +166,7 @@ export function langyColumnState({
     },
     restoring: flags.isRestoring ? { messageCount: restoringMessageCount } : null,
     tourCard: flags.isEmpty ? tourCard : null,
-    empty: flags.isEmpty && !pendingPrompt && !tourCard ? empty : null,
+    empty: flags.isEmpty && !pendingPrompt && !hasQueuedFirstMessage && !tourCard ? empty : null,
   };
 }
 
@@ -189,6 +192,7 @@ export function langyMessageContext({
   interruptedConversationId,
   pinnedFeedbackMessageId,
   guided,
+  authors,
 }: {
   live: boolean;
   isBusy: boolean;
@@ -208,6 +212,8 @@ export function langyMessageContext({
   pinnedFeedbackMessageId: string | null;
   /** What the transcript says about a guided onboarding path; all quiet in an ordinary chat. */
   guided: { conversation: boolean; inProgress: boolean; pullRequest: GuidedPullRequest | null };
+  /** Who the transcript names in a team conversation; null in a private one. */
+  authors: LangyMessageContext["authors"];
 }): LangyMessageContext {
   const settled = !isBusy && !turnActive && !failure.turnError && !failure.recovery.isRecovering;
   return {
@@ -231,6 +237,7 @@ export function langyMessageContext({
     // A question answered back to its wait writes no selection into the transcript.
     questionWaits,
     liveCodeAccessCallId: reads.liveCodeAccessCallId,
+    authors,
     ...(live ? { onChoiceSelect, onVerifyDerivedCard, onAskCodeAccessAgain } : {}),
   };
 }

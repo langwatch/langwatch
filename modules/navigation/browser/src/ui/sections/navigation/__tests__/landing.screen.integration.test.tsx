@@ -32,6 +32,7 @@ vi.mock("../../../../behavior/use-reachable-products.ts", () => ({
 
 vi.mock("../../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     governance: {
       resolveHome: { useQuery: () => mockResolveHome },
     },
@@ -100,8 +101,8 @@ describe("the root landing", () => {
       });
     });
 
-    /** @scenario "AC3l Opening Dashboards from the Analytics entry makes Dashboards the remembered product" */
-    it("lands on Dashboards after the Analytics entry took the member there", async () => {
+    /** @scenario "AC3l Opening Dashboards from the sidebar makes Dashboards the remembered product" */
+    it("lands on Dashboards after the sidebar took the member there", async () => {
       renderHook(() => useNavigationTracking(), {
         wrapper: ({ children }) => (
           <WithStubNavigationHost

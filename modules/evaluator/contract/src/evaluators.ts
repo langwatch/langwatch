@@ -60,6 +60,45 @@ export const findEvaluatorDefinitions = (evaluatorType: string): EvaluatorDefini
  */
 export const PII_DETECTION_EVALUATOR = "presidio/pii_detection";
 
+const isSwitchMap = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A saved PII check's entity switches read for today: a kind it does not name takes the catalogue
+ * default (on for every national ID), and a check saved before the br_cpf switch existed holds
+ * in_aadhaar off as that time's default, not a choice, so it reads as on.
+ * @see modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+export function piiEntitySwitchesOf(saved: unknown): Record<string, boolean> {
+  const catalogue = AVAILABLE_EVALUATORS[PII_DETECTION_EVALUATOR]?.settings?.entities?.default;
+  const given = isSwitchMap(saved) ? saved : {};
+  const switches: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(isSwitchMap(catalogue) ? catalogue : {})) {
+    switches[key] = value === true;
+  }
+  for (const [key, value] of Object.entries(given)) {
+    if (typeof value === "boolean") switches[key] = value;
+  }
+  if (!("br_cpf" in given) && given.in_aadhaar === false) switches.in_aadhaar = true;
+  return switches;
+}
+
+/**
+ * A saved check's settings as an editor opens them: a PII check's entity switches read by
+ * {@link piiEntitySwitchesOf}, so the editor shows and saves the switches its checks run with.
+ */
+export function savedSettingsForEditing({
+  evaluatorType,
+  settings,
+}: {
+  evaluatorType: string | undefined;
+  settings: Record<string, unknown> | null | undefined;
+}): Record<string, unknown> {
+  const saved = settings ?? {};
+  if (evaluatorType !== PII_DETECTION_EVALUATOR) return saved;
+  return { ...saved, entities: piiEntitySwitchesOf(saved.entities) };
+}
+
 /**
  * The prompt-driven LLM judges: they answer a free-form question about the
  * content, so by default they read the whole trace or thread, tool calls and

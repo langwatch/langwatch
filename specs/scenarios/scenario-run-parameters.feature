@@ -728,8 +728,8 @@ Feature: Scenario run parameters
     And the run target carries no override
     And the scenario runs with "world" set to "a"
 
-  # Decision 2026-12-10, drop scenario fixtures: a connector's stored fixture types are kept on its
-  # config but never read, so no schema fills, checks or orders an object value.
+  # Decision 2026-12-10, drop scenario fixtures (ADR-230): a connector row stored with fixture types
+  # loads without them, so no schema fills, checks or orders an object value.
   Rule: A connector's stored fixture types are not read
 
     @unit

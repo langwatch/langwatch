@@ -291,6 +291,23 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
   )
 
   /** A security policy of the organization's, so an administrator's to read and to change. */
+  .procedure("getDirectorySeat")
+  .withPermission("organization:manage")
+  .handle(async ({ app, input }) => {
+    const { directorySeat } = await app.getSettings({ organizationId: input.organizationId });
+    return { organizationId: input.organizationId, directorySeat };
+  })
+
+  .procedure("saveDirectorySeat")
+  .withPermission("organization:manage")
+  .handle(async ({ app, input, actor }) => {
+    await app.updateSettings(
+      { organizationId: input.organizationId, directorySeat: input.directorySeat },
+      { id: actor.id },
+    );
+    return { success: true as const };
+  })
+
   .procedure("getDocsPlaygroundPolicy")
   .withPermission("organization:manage")
   .handle(({ app, input }) => app.getDocsPlaygroundPolicy({ organizationId: input.organizationId }))
@@ -312,7 +329,20 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
   .withMiddlewareContext(organizationSessionPersonContext)
   .withPermission(AUDIT_LOG_VIEW)
   .handle(({ app, input, actor }, person) =>
-    app.readAuditLogs(input, callerOf(actor, person)).then(auditLogPageOnWire),
+    app
+      .readAuditLogs(input, {
+        ...callerOf(actor, person),
+        impersonatorId: actor.impersonatorId ?? null,
+      })
+      .then(auditLogPageOnWire),
+  )
+
+  // On every plan, and not `auditLog:view`: it shows an owner the looks into their own project.
+  .procedure("getPersonalProjectLooks")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission("organization:view")
+  .handle(({ app, input, actor }, person) =>
+    app.getPersonalProjectLooks(input, callerOf(actor, person)),
   )
   .build();
 

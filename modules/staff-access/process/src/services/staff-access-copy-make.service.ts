@@ -12,7 +12,9 @@ import {
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import {
+  MonitorQueryInvalidError,
   monitorCreateInputSchema,
+  type MonitorCreateInput,
   type MonitorApi,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
@@ -34,7 +36,7 @@ type MakeDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "createInOrganization">;
   evaluators: Pick<EvaluatorApi, "create" | "getById">;
-  monitors: Pick<MonitorApi, "create">;
+  monitors: Pick<MonitorApi, "create" | "findUnreadableQuerySettings">;
   prompts: Pick<PromptApi, "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "copyDataset">;
 }>;
@@ -184,7 +186,12 @@ export class StaffAccessCopyMakeService {
     if (monitor.evaluatorId && !evaluatorId) return { skipped: "evaluator_not_copied" };
     const checkType = await this.copiedCheck({ monitor, evaluatorId, projectId, placed });
     if (checkType === null) return { skipped: "evaluator_not_copied" };
-    const created = await this.deps.monitors.create(
+    const unreadable = await this.deps.monitors.findUnreadableQuerySettings({
+      id: monitor.id,
+      projectId: monitor.projectId,
+    });
+    if (unreadable.length > 0) return { skipped: "monitor_query_not_copied" };
+    const created = await this.createMonitor(
       monitorCreateInputSchema.parse({
         projectId,
         name: monitor.name,
@@ -196,11 +203,25 @@ export class StaffAccessCopyMakeService {
         enabled: false,
         executionMode: monitor.executionMode,
         ...(evaluatorId ? { evaluatorId } : {}),
-        level: monitor.level === "thread" ? "thread" : "trace",
+        level: monitor.level,
         threadIdleTimeout: monitor.threadIdleTimeout,
+        ...queryFieldsOf(monitor),
       }),
     );
+    if ("skipped" in created) return created;
     return { targetId: created.id, targetProjectId: projectId };
+  }
+
+  /** A monitor whose online evaluation query the target cannot hold is skipped, not widened. */
+  private async createMonitor(
+    input: MonitorCreateInput,
+  ): Promise<{ id: string } | { skipped: string }> {
+    try {
+      return await this.deps.monitors.create(input);
+    } catch (error) {
+      if (!(error instanceof MonitorQueryInvalidError)) throw error;
+      return { skipped: "monitor_query_not_copied" };
+    }
   }
 
   /** The check the copy runs: its evaluator copy's engine as it stands in the target, else the
@@ -303,4 +324,14 @@ export class StaffAccessCopyMakeService {
     if (teams.teamId) return { teamId: teams.teamId };
     return { newTeamName: target.name };
   }
+}
+
+/** The online evaluation query fields a monitor holds, each only where it is set. */
+function queryFieldsOf(monitor: MonitorWithEvaluator) {
+  return {
+    ...(monitor.query ? { query: monitor.query } : {}),
+    ...(monitor.endRule ? { endRule: monitor.endRule } : {}),
+    ...(monitor.schedule ? { schedule: monitor.schedule } : {}),
+    ...(monitor.dailyCapUsd ? { dailyCapUsd: monitor.dailyCapUsd } : {}),
+  };
 }

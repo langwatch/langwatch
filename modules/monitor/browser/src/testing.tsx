@@ -34,7 +34,9 @@ export class FakeMonitorHost extends MonitorHostApi {
       grants?: ReadonlySet<string>;
       copyTargets?: readonly MonitorCopyTarget[];
       query?: Readonly<Record<string, string | undefined>>;
+      params?: Readonly<Record<string, string | undefined>>;
       timeZone?: string;
+      editorEnabled?: boolean;
     } = {},
   ) {
     super();
@@ -60,11 +62,15 @@ export class FakeMonitorHost extends MonitorHostApi {
   }
 
   route(): MonitorRouteReading {
-    return { params: {}, query: this.options.query ?? {} };
+    return { params: this.options.params ?? {}, query: this.options.query ?? {} };
   }
 
   navigate(to: string): void {
     this.navigations.push(to);
+  }
+
+  isEditorEnabled(): boolean | undefined {
+    return this.options.editorEnabled ?? false;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {

@@ -295,6 +295,9 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // How the package-suites weights are measured from main's job logs
   // (specs/ci/package-suites-weights.feature).
   "tools/suiteweights",
+  // The package suite runner: discovery, the shard split and the pool
+  // (specs/ci/package-suite-integration-lane.feature, specs/ci/nightly-suite.feature).
+  "tools/packagesuites",
   // The gateway-matrix seed: which providers it seeds from which credentials,
   // and that Bedrock stays keyless (specs/ci/gateway-matrix-seed.feature).
   "tools/matrixseed",
@@ -545,6 +548,9 @@ const LEGACY_INERT: string[] = [
   "specs/langy/langy-shutdown-handoff.feature",
   "specs/langy/langy-workbench-sidebar.feature",
   "specs/langy/langy-worker-isolation.feature",
+  // Team Langy (ADR-232, ADR-233, insight ADR-006): team-feed.feature ships ahead of the code,
+  // every scenario @unimplemented. Remove the entry with its first binding.
+  "specs/langy/team-feed.feature",
   "specs/licensing/dual-pricing-model.feature",
   "specs/licensing/enforcement-hono-api.feature",
   "specs/licensing/license-lifecycle-e2e.feature",
@@ -571,7 +577,6 @@ const LEGACY_INERT: string[] = [
   "specs/monitors/workflow-evaluator-checktype.feature",
   "specs/monitors/workflow-evaluator-mappings.feature",
   "specs/nlp-go/dataset-block.feature",
-  "specs/nlp-go/proxy.feature",
   "specs/nlp-go/python-removal.feature",
   "specs/nlp-go/remove-execute-evaluation.feature",
   "specs/nlp-go/tracing-parity.feature",
@@ -741,7 +746,6 @@ const LEGACY_PARTIAL: string[] = [
   "specs/ai-gateway/custom-provider-base-url.feature",
   "specs/ai-gateway/gateway-service.feature",
   "specs/ai-gateway/governance/admin-routing-policies.feature",
-  "specs/ai-gateway/governance/admin-trace-access.feature",
   // Reason: W-11 tagged and bound the webhook_endpoint destination scenarios
   // and retired its LEGACY_INERT entry. The fifteen untagged scenarios
   // describe the existing rule surface and were not audited by that lane.

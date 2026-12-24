@@ -14,7 +14,7 @@ import {
   type PrismaConnection,
 } from "@langwatch/prisma-client";
 import { createTestLogger } from "@langwatch/test-harness";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { countTurnOutcomes } from "../../rules/langy-turn-facts.rules.ts";
 import type { LangyConversationRepository } from "../langy-conversation-projection.repository.ts";
@@ -29,7 +29,14 @@ const SINCE = Date.parse("2026-11-01T00:00:00Z");
 const UNTIL = Date.parse("2026-11-03T00:00:00Z");
 const MODEL = "openai/gpt-5.4-mini";
 
-type SeedConversation = { projectId: string; conversationId: string; userId: string };
+type SeedConversation = {
+  projectId: string;
+  conversationId: string;
+  userId: string;
+  origin?: "interactive" | "run";
+  createdAt?: number;
+  archivedAt?: number;
+};
 type SeedTurn = {
   projectId: string;
   conversationId: string;
@@ -75,7 +82,7 @@ function memoryBackend(): Backend {
       for (const each of conversations) {
         store.conversations.set(`${each.projectId}:${each.conversationId}`, {
           projectId: each.projectId,
-          projection: stored(conversationState(each)),
+          projection: { ...stored(conversationState(each)), createdAt: each.createdAt ?? DAY_ONE },
         });
       }
       for (const each of turns) {
@@ -102,7 +109,13 @@ function stored<State>(state: State) {
   };
 }
 
-function conversationState({ conversationId, userId }: SeedConversation) {
+function conversationState({
+  conversationId,
+  userId,
+  origin = "interactive",
+  createdAt = DAY_ONE,
+  archivedAt,
+}: SeedConversation) {
   return {
     ConversationId: conversationId,
     UserId: userId,
@@ -117,13 +130,15 @@ function conversationState({ conversationId, userId }: SeedConversation) {
     CurrentTurnId: null,
     LastError: null,
     LastModel: MODEL,
-    Origin: "interactive" as const,
+    Origin: origin,
+    ScopeType: null,
+    Visibility: "private",
     PendingHandoffToken: null,
     PendingHandoffTurnId: null,
     RunToken: null,
-    ArchivedAt: null,
+    ArchivedAt: archivedAt ?? null,
     CiFollowUpsInARow: 0,
-    CreatedAt: DAY_ONE,
+    CreatedAt: createdAt,
     UpdatedAt: DAY_ONE,
     LastEventOccurredAt: DAY_ONE,
   };
@@ -174,7 +189,9 @@ function postgresBackend(url: string): Backend {
           TitleSource: "derived" as const,
           Status: "idle",
           LastModel: MODEL,
-          CreatedAt: DAY_ONE,
+          Origin: each.origin ?? "interactive",
+          ArchivedAt: each.archivedAt ?? null,
+          CreatedAt: each.createdAt ?? DAY_ONE,
           UpdatedAt: DAY_ONE,
           OccurredAt: DAY_ONE,
           AcceptedAt: DAY_ONE,
@@ -366,3 +383,48 @@ describe.each(backends)("given Langy turns in the $name tier", ({ seeded }) => {
     });
   });
 });
+
+describe.each(backends)(
+  "given run and interactive conversations in the $name tier",
+  ({ seeded }) => {
+    const run = randomUUID();
+    const projectId = `proj-runs-${run}`;
+    const row = (name: string, rest: Partial<SeedConversation> = {}): SeedConversation => ({
+      projectId,
+      conversationId: `${name}-${run}`,
+      userId: `ada-${run}`,
+      origin: "run",
+      ...rest,
+    });
+    let repository: LangyConversationRepository;
+
+    beforeAll(async () => {
+      repository = await seeded({
+        conversations: [
+          row("at-since", { createdAt: DAY_ONE }),
+          row("newest", { createdAt: DAY_TWO }),
+          row("archived", { createdAt: DAY_ONE + 1000, archivedAt: DAY_TWO }),
+          row("too-old", { createdAt: DAY_ONE - 1 }),
+          row("typed", { createdAt: DAY_TWO, origin: "interactive" }),
+          row("elsewhere", { createdAt: DAY_TWO, projectId: `proj-runs-other-${run}` }),
+        ],
+        turns: [],
+      });
+    });
+
+    describe("when the run conversations since an instant are read", () => {
+      /** @scenario "Run conversations since an instant include the archived ones" */
+      it("answers this project's runs newest first, archived ones included", async () => {
+        await expect(
+          repository.findRunConversationIds({ projectId, sinceMs: DAY_ONE, limit: 10 }),
+        ).resolves.toEqual([`newest-${run}`, `archived-${run}`, `at-since-${run}`]);
+      });
+
+      it("keeps the newest ones when there are more than the limit", async () => {
+        await expect(
+          repository.findRunConversationIds({ projectId, sinceMs: DAY_ONE, limit: 1 }),
+        ).resolves.toEqual([`newest-${run}`]);
+      });
+    });
+  },
+);

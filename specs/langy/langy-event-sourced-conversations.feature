@@ -176,6 +176,8 @@ Feature: Langy conversations are an event-sourced projection
     And each item exposes title, message count, and last activity
     And no archived conversation is included
 
+  # ADR-232 decision 12 (Decided) removes shared chats once a second product owner confirms it;
+  # the replacement is under @pending-signoff in team-conversation.feature.
   @integration
   Scenario: A shared conversation is visible to other project members
     Given another member shared a conversation in "demo"
@@ -226,6 +228,8 @@ Feature: Langy conversations are an event-sourced projection
   # Rename and share (metadata) — beyond the prescribed vocabulary (see ADR-046)
   # ============================================================================
 
+  # ADR-232 decision 12 (Decided) removes shared chats once a second product owner confirms it;
+  # the replacement is under @pending-signoff in team-conversation.feature.
   @unit
   Scenario: Renaming or sharing updates metadata via one event
     Given a conversation I own

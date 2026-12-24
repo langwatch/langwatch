@@ -1,4 +1,8 @@
-import { isChatProvider, isDispatchableProvider } from "@langwatch/model-provider-contract";
+import {
+  isChatProvider,
+  isDispatchableProvider,
+  isShutDownModel,
+} from "@langwatch/model-provider-contract";
 import type { Instant } from "@langwatch/time";
 
 import { SCOPE_BREADTH, scopeBreadthRank } from "./scope-breadth.ts";
@@ -12,8 +16,8 @@ import { SCOPE_BREADTH, scopeBreadthRank } from "./scope-breadth.ts";
 const MODEL_PROVIDER_DEFAULT_MODELS: Readonly<Record<string, string>> = {
   openai: "gpt-5.2",
   openai_codex: "gpt-5.6-terra",
-  anthropic: "claude-sonnet-4-5",
-  gemini: "gemini-2.5-flash",
+  anthropic: "claude-sonnet-5-5",
+  gemini: "gemini-3.8-flash",
   azure: "gpt-5",
   deepseek: "deepseek-r1",
   xai: "grok-4",
@@ -172,7 +176,9 @@ function toEligibleProvider({
   provider: OrgModelProvider;
   definedAt: ModelProviderScopeEntry;
 }): EligibleModelProvider {
-  const chatModels = provider.models ?? [];
+  const chatModels = (provider.models ?? []).filter(
+    (model) => !isShutDownModel(`${provider.provider}/${model}`),
+  );
   const customCount = provider.customModels?.length ?? 0;
   const label = provider.name ?? provider.provider;
   return {

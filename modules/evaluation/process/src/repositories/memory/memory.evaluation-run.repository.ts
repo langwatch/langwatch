@@ -4,17 +4,23 @@ import {
   type EvaluationOutcome,
   type EvaluationOutcomeCursor,
   type EvaluationRunData,
+  OFFLOADED_INPUTS_MARKER_KEY,
   type TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
+import { nowEpochMs } from "@langwatch/time";
 
-import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
-import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
+import {
+  DEFAULT_SCHEDULED_AT_SLACK_MS,
+  DEFAULT_TRACE_LOOKBACK_DAYS,
+} from "../../rules/evaluation-run-lookup.rules.ts";
 import {
   EvaluationRunRepository,
   type EvaluationInputsRead,
   type EvaluationRunFloorLookup,
   type OffloadedInputObject,
 } from "../evaluation.repository.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** `evaluation_runs` over a map: each run's newest version wins, as the dedup read does. */
 export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
@@ -88,11 +94,18 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
   async findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
-    return projectIdsReadBy(input.authorization)
-      .flatMap((projectId) => this.#tenantRuns(projectId))
-      .filter((run) => run.traceId === input.traceId)
-      .toSorted((left, right) => right.updatedAt - left.updatedAt);
+    const days = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
+    const from = nowEpochMs() - days * DAY_MS;
+    return (
+      projectIdsReadBy(input.authorization)
+        .flatMap((projectId) => this.#tenantRuns(projectId))
+        .filter((run) => run.traceId === input.traceId)
+        // ClickHouse writes a run with no ScheduledAt at its write time.
+        .filter((run) => (run.scheduledAt ?? run.updatedAt) >= from)
+        .toSorted((left, right) => right.updatedAt - left.updatedAt)
+    );
   }
 
   async findTraceEvaluations(input: {

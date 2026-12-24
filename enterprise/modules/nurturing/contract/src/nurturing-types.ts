@@ -71,6 +71,11 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   utm_campaign: string;
   how_heard: string;
   createdAt: number;
+  /**
+   * Whether the person confirmed their address, from user's own row; sent only by the email
+   * verified sync, update-only. Missing when unknown (an unconfirmed Microsoft-only sign-in).
+   */
+  email_verified?: boolean;
   integration_method: string;
   /**
    * ADR-038 org intent ("agent_governance" | "llm_ops") for
@@ -230,6 +235,8 @@ export type CioEventName =
   | "usage_page_viewed"
   | "scenario_runs_threshold_reached"
   | "scenario_run_grace_ended"
+  /** An online evaluation reached its daily cap; told to every member of its organization. */
+  | "online_evaluation_capped"
   | "joined_via_invite"
   | "joined_via_sso"
   /** Sent beside the two above, for invite and SSO alike; `join_method` tells them apart. */

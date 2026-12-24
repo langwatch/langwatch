@@ -31,7 +31,7 @@ import {
  */
 export type ExperimentDatabase = Pick<
   PrismaClient,
-  "experiment" | "experimentVersion" | "$transaction"
+  "experiment" | "experimentVersion" | "$transaction" | "$executeRaw"
 >;
 
 const mapExperiment = (row: unknown): Experiment =>
@@ -172,6 +172,16 @@ export class PrismaExperimentRepository extends ExperimentRepository {
     }
 
     throw new ExperimentNotFoundError(input.slugOrId);
+  }
+
+  async touch(input: { projectId: string; id: string }): Promise<void> {
+    await this.database.$executeRaw`
+      UPDATE "Experiment"
+         SET "updatedAt" = (now() AT TIME ZONE 'UTC')
+       WHERE "id" = ${input.id}
+         AND "projectId" = ${input.projectId}
+         AND "archivedAt" IS NULL
+    `;
   }
 
   async findRowState(input: { projectId: string; id: string }): Promise<ExperimentRowState | null> {

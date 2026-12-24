@@ -101,6 +101,12 @@ export class TestModelProviderService implements ModelProviderApi {
   generateStructured(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }
+  embedTexts(): Promise<never> {
+    throw new Error("Not used by these tests.");
+  }
+  judgeStructured(): Promise<never> {
+    throw new Error("Not used by Trace tests.");
+  }
   generateText(): Promise<never> {
     throw new Error("Not used by trace tests.");
   }
@@ -226,10 +232,6 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   startCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Trace tests.");
-  }
-
-  pollCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }
 

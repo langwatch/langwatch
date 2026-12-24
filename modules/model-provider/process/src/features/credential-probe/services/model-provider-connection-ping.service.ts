@@ -26,6 +26,8 @@ import {
   UNPINGABLE_CREDENTIALS,
   classifyPingRefusal,
   findPingModels,
+  isRetiredModelReply,
+  PING_MODEL_ATTEMPTS,
 } from "../../../rules/provider-ping.rules.ts";
 import type { ModelProviderExecutionService } from "../../../services/model-provider-execution.service.ts";
 import type { PrivateModelEndpointService } from "../../private-endpoint/services/private-model-endpoint.service.ts";
@@ -82,13 +84,18 @@ export class ModelProviderConnectionPingService {
       return credential;
     }
     const definition = findModelProviderDefinition(row.provider);
-    const [model] = findPingModels(row);
-    if (!projectId || !model || definition?.type !== "llm") return credential;
+    const models = findPingModels(row).slice(0, PING_MODEL_ATTEMPTS);
+    if (!projectId || models.length === 0 || definition?.type !== "llm") return credential;
 
-    const reply =
-      row.provider === CODEX_PROVIDER_KEY
-        ? await this.sendThroughGateway({ model, projectId })
-        : await this.send({ row, model, projectId, privateEndpoints });
+    let reply: ModelProviderPingReply = { outcome: "generated" };
+    for (const model of models) {
+      reply =
+        row.provider === CODEX_PROVIDER_KEY
+          ? await this.sendThroughGateway({ model, projectId })
+          : await this.send({ row, model, projectId, privateEndpoints });
+      if (reply.outcome === "generated") return { outcome: "verified", valid: true };
+      if (!isRetiredModelReply(reply)) break;
+    }
     if (reply.outcome === "generated") return { outcome: "verified", valid: true };
     return this.refusalOf({
       provider: row.provider,

@@ -1,5 +1,5 @@
 /** Every `seatRequest.*` procedure: listing, approving and declining seat requests, a member
- *  asking for a full seat, and the signed-in person's own held memberships. */
+ *  asking for a full seat or for a team, and the signed-in person's own held memberships. */
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
@@ -15,6 +15,7 @@ import {
   seatRequestResolvedSchema,
   seatRequestScopeSchema,
 } from "./seat-request.ts";
+import { teamAccessContactsSchema, teamAccessRequestOutcomeSchema } from "./team-access.ts";
 
 export const seatRequestTrpc = defineTrpcContract("seatRequest")
   .query("listOpen")
@@ -48,4 +49,18 @@ export const seatRequestTrpc = defineTrpcContract("seatRequest")
   .query("myHeldMemberships")
   .withInput(z.object({}))
   .withOutput(heldMembershipsSchema)
+
+  .query("teamAccessContacts")
+  .withInput(organizationApiScopeSchema)
+  .withOutput(teamAccessContactsSchema)
+
+  .mutation("requestTeamAccess")
+  .withInput(
+    z.object({
+      ...organizationApiScopeSchema.shape,
+      /** The project link the member could not open; absent on the waiting page. */
+      projectSlug: z.string().min(1).max(200).optional(),
+    }),
+  )
+  .withOutput(teamAccessRequestOutcomeSchema)
   .build();

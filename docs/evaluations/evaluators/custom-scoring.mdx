@@ -99,7 +99,7 @@ async function myLLMStep(userInput: string): Promise<string> {
 Send evaluation results directly via the collector API:
 
 ```bash
-curl -X POST "https://app.langwatch.ai/api/v1/collector" \
+curl -X POST "https://app.langwatch.ai/api/collector" \
      -H "X-Auth-Token: $LANGWATCH_API_KEY" \
      -H "Content-Type: application/json" \
      -d @- <<EOF
@@ -153,7 +153,7 @@ logger_provider.add_log_record_processor(
 tracer = tracer_provider.get_tracer("my-app")
 logger = logger_provider.get_logger("my-evaluator")
 
-with tracer.start_as_current_span("chat gpt-5-mini") as span:
+with tracer.start_as_current_span("chat gpt-6-luna") as span:
     evaluated = trace.set_span_in_context(span)
 
 # Later, when the evaluator has finished
@@ -191,7 +191,7 @@ tracer_provider.add_span_processor(
 )
 tracer = tracer_provider.get_tracer("my-app")
 
-with tracer.start_as_current_span("chat gpt-5-mini") as span:
+with tracer.start_as_current_span("chat gpt-6-luna") as span:
     span.add_event(
         "gen_ai.evaluation.result",
         attributes={

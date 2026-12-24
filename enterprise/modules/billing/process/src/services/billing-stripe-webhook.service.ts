@@ -24,6 +24,7 @@ import {
   BillingSubscriptionLifecycleService,
   type LicenseClearer,
 } from "./billing-subscription-lifecycle.service.ts";
+import type { CreditPurchaseWebhookService } from "./credit-purchase-webhook.service.ts";
 import type { DuplicateSubscriptionAlerts } from "./duplicate-subscription-alert.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
 import type { PaymentRecoveryService, RecoveryInvoice } from "./payment-recovery.service.ts";
@@ -41,8 +42,8 @@ type ItemCalculator = Pick<SubscriptionItemCalculatorService, "calculateQuantity
 /** Stripe webhooks can arrive before subscription state is fully consistent. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
 // TECH-DEBT: This fixed delay should become a retry loop with backoff.
-const waitForStripeConsistency = () =>
-  new Promise((resolve) => setTimeout(resolve, STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS));
+const waitForStripeConsistency = (delayMs: number) =>
+  new Promise((resolve) => setTimeout(resolve, delayMs));
 
 type WebhookService = {
   /**
@@ -122,6 +123,10 @@ type WebhookServiceOptions = {
   duplicates?: DuplicateSubscriptionAlerts;
   /** Raises the seat line a paid seat invoice bought; absent, only the paid fact is announced. */
   seatPurchases?: Pick<SeatPurchaseService, "settle">;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
+  /** Records paid credits checkouts and their disputes and refunds; absent, none are. */
+  credits?: Pick<CreditPurchaseWebhookService, "route">;
 };
 
 export class EEWebhookService implements WebhookService {
@@ -136,6 +141,8 @@ export class EEWebhookService implements WebhookService {
   private readonly lifecycle: BillingSubscriptionLifecycleService;
   private readonly checkout: BillingCheckoutCompletionService;
   private readonly seatInvoices: BillingSeatInvoicePaidService;
+  private readonly stripeConsistencyDelayMs: number;
+  private readonly credits?: Pick<CreditPurchaseWebhookService, "route">;
 
   private constructor({
     subscriptionRepository,
@@ -154,7 +161,11 @@ export class EEWebhookService implements WebhookService {
     overPlan,
     duplicates,
     seatPurchases,
+    stripeConsistencyDelayMs = STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS,
+    credits,
   }: WebhookServiceOptions) {
+    this.credits = credits;
+    this.stripeConsistencyDelayMs = stripeConsistencyDelayMs;
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
     this.itemCalculator = itemCalculator;
@@ -182,6 +193,7 @@ export class EEWebhookService implements WebhookService {
       ...(announcer ? { announcer } : {}),
       ...(billingRoles ? { billingRoles } : {}),
       ...(duplicates ? { duplicates } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
     this.lifecycle = BillingSubscriptionLifecycleService.create({
       subscriptionRepository,
@@ -192,6 +204,7 @@ export class EEWebhookService implements WebhookService {
       host,
       ...(announcer ? { announcer } : {}),
       ...(overPlan ? { overPlan } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
   }
 
@@ -201,6 +214,9 @@ export class EEWebhookService implements WebhookService {
 
   async handleEvent(event: Stripe.Event): Promise<HandleEventResult> {
     try {
+      const credits = await this.credits?.route(event);
+      if (credits?.outcome === "handled") return credits.result;
+
       if (event.type === "checkout.session.completed") {
         const purchase = await this.license.routePurchase(event);
         if (purchase.outcome === "handled") return purchase.result;
@@ -420,7 +436,7 @@ export class EEWebhookService implements WebhookService {
   }
 
   async handleInvoicePaymentFailed({ subscriptionId }: { subscriptionId: string }): Promise<void> {
-    await waitForStripeConsistency();
+    await waitForStripeConsistency(this.stripeConsistencyDelayMs);
 
     const currentSubscription = await this.subscriptionRepository.findByStripeId(subscriptionId);
 

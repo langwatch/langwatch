@@ -16,6 +16,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createAutomationTestRuntime,
   createTestSlackConnections,
+  fixedQueryFlag,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import { AutomationGraphService } from "../../features/graph-alert/services/trigger-graph.service.ts";
 import { ReportScheduleService } from "../../features/report/services/report-schedule.service.ts";
@@ -160,6 +162,9 @@ class Triggers extends TriggerRepository {
   isSendClaimed() {
     return Promise.resolve(false);
   }
+  findByMonitorId(): Promise<Trigger[]> {
+    return Promise.resolve([]);
+  }
   findSlackTriggers(): Promise<Trigger[]> {
     return Promise.resolve([]);
   }
@@ -175,8 +180,17 @@ class Triggers extends TriggerRepository {
   unwrapJsonText(): Promise<TriggerJsonTextOutcome> {
     return Promise.resolve("changed");
   }
+  findQueryMigrationPage(): Promise<Trigger[]> {
+    return Promise.resolve([]);
+  }
+  recordQueryMigration(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
   findClaimedTraceIds() {
     return Promise.resolve(new Set<string>());
+  }
+  findLapsedSends() {
+    return Promise.resolve(new Map<string, number>());
   }
   eraseSendsOfTraces() {
     return Promise.resolve(0);
@@ -264,6 +278,7 @@ const makeService = (
     clock: frozenAt("2026-01-01T00:00:00Z"),
     triggers,
     instances: InMemoryProcessStore.createForTesting(),
+    holds: NOTHING_HELD,
   }),
   suppressions = new Suppressions(),
 ): AutomationService =>
@@ -283,6 +298,7 @@ const makeService = (
       slackConnections: createTestSlackConnections(),
       dispatchErrors: runtime.dispatchErrors,
       runaway: runtime.runaway,
+      queryFlag: fixedQueryFlag(false),
       latestEvaluations: { record: async () => undefined },
       clock,
       baseHost: runtime.baseHost,
@@ -333,6 +349,7 @@ const makeService = (
       templates,
       persistCaps,
       slackConnections: createTestSlackConnections(),
+      holds: NOTHING_HELD,
     });
   })();
 
@@ -509,6 +526,7 @@ describe("AutomationService email suppression", () => {
         clock: frozenAt("2026-01-01T00:00:00Z"),
         triggers: new Triggers(),
         instances: InMemoryProcessStore.createForTesting(),
+        holds: NOTHING_HELD,
       }),
       repo,
     );

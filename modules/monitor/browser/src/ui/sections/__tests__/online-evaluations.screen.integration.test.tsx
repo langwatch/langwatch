@@ -5,11 +5,18 @@
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import {
+  OnlineEvaluationReplicateNoteToken,
+  type OnlineEvaluationReplicateNoteProps,
+} from "@langwatch/monitor-client";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { monitorWeb } from "../../../monitor.web.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
@@ -43,13 +50,24 @@ const calls = vi.hoisted(() => ({
   copy: vi.fn(),
 }));
 
+/** The cache writes the list's actions make, and nothing more. */
+type ListUtils = {
+  monitors: {
+    getAllForProject: { setData: () => void };
+    getById: { setData: () => void };
+  };
+};
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
-    useMutation: (options?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => ({
+    useMutation: (options?: {
+      onSuccess?: (result: unknown, input: unknown) => void;
+      onError?: (error: unknown) => void;
+    }) => ({
       isPending: false,
       mutate: (input: unknown, perCall?: { onSettled?: () => void }) => {
         spy(input);
-        options?.onSuccess?.();
+        options?.onSuccess?.(undefined, input);
         perCall?.onSettled?.();
       },
       mutateAsync: async (input: unknown) => spy(input),
@@ -58,6 +76,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
   return {
     monitorApi: {
+      useUtils: () =>
+        createApiFixture<ListUtils>(
+          {
+            monitors: createApiFixture<ListUtils["monitors"]>(
+              { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
+              "utils.monitors",
+            ),
+          },
+          "utils",
+        ),
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -73,6 +101,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
+        listOnlineEvaluationSummaries: {
+          useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
+        },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown) => {
             calls.performanceQuery(input);
@@ -282,6 +313,53 @@ describe("given a reader replicating an online evaluation", () => {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     });
   });
+
+  describe("when a peer lends the prompt a note", () => {
+    /** @scenario "The replicate prompt shows the follow-up note once another project is picked" */
+    it("shows the lent note only once another project is picked", async () => {
+      declarations.current = uiDeclarations([
+        {
+          name: "automation",
+          installation: {
+            capabilities: {},
+            lends: [
+              {
+                token: OnlineEvaluationReplicateNoteToken,
+                load: async () => ({
+                  default: ({ monitorId }: OnlineEvaluationReplicateNoteProps) => (
+                    <p data-testid="lent-note">note for {monitorId}</p>
+                  ),
+                }),
+              },
+            ],
+          },
+        },
+      ]);
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({
+          copyTargets: [
+            { id: "proj-1", name: "Acme / Web App", canCreate: true },
+            { id: "proj-9", name: "Acme / Batch", canCreate: true },
+          ],
+        }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Replicate to another project"));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByText("Select project"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Web App" }));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Batch" }));
+
+      expect(await screen.findByTestId("lent-note")).toHaveTextContent("note for mon_1");
+    });
+  });
 });
 
 describe("given the performance read failed", () => {
@@ -385,6 +463,97 @@ describe("given a reader who may not manage evaluations", () => {
 
       expect(screen.queryByRole("button", { name: /New online evaluation/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Set up guardrail/ })).toBeNull();
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor on", () => {
+  describe("when a reader who may manage evaluations opens the page", () => {
+    /** @scenario "The online evaluations page opens the new editor" */
+    it("opens the templates from New online evaluation, with no button to the old drawer", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
+      expect(screen.queryByRole("button", { name: /More evaluation types/ })).toBeNull();
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/templates"]);
+      expect(host.overlays).toEqual([]);
+    });
+  });
+
+  describe("when an evaluation is edited", () => {
+    const codeEvaluator = { id: "evaluator_1", type: "code", config: { code: "x = 1" } };
+    const editable = {
+      query: "SELECT TraceId FROM traces",
+      level: "trace",
+      evaluatorId: "evaluator_1",
+      evaluator: codeEvaluator,
+      preconditions: [],
+    };
+
+    async function edit() {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const rendered = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Edit"));
+      return rendered.host;
+    }
+
+    /** @scenario "With the editor on, an evaluation the editor writes in full opens in the editor" */
+    it("opens a trace-level evaluation with a code judge in the editor", async () => {
+      state.monitors = [monitor(editable)];
+      const host = await edit();
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
+      expect(host.overlays).toEqual([]);
+    });
+
+    /** @scenario "With the editor on, an evaluation the editor cannot write opens in the drawer" */
+    it.each([
+      ["a conversation-level one set up before queries", { level: "thread", query: null }],
+      ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
+      [
+        "one with a specialised model",
+        {
+          evaluator: {
+            ...codeEvaluator,
+            type: "evaluator",
+            config: { evaluatorType: "azure/content_safety" },
+          },
+        },
+      ],
+      ["one set up before queries", { query: null }],
+    ])("opens %s in the drawer", async (_, overrides) => {
+      state.monitors = [monitor({ ...editable, ...overrides })];
+      const host = await edit();
+
+      expect(host.overlays).toEqual([
+        { drawer: "onlineEvaluation", params: { monitorId: "mon_1" } },
+      ]);
+      expect(host.navigations).toEqual([]);
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor off", () => {
+  describe("when the page is opened", () => {
+    /** @scenario "Without the flag the page offers only the drawer" */
+    it("offers no editor on the page, and the editor's screen needs the flag to exist", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+
+      const editor = monitorWeb.installation.screens["pages/[project]/online-evaluations/new"];
+      expect(editor?.flags).toEqual([FrontendFlags.release_online_evaluations_editor]);
     });
   });
 });

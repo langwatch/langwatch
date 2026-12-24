@@ -536,6 +536,31 @@ describe.skipIf(!databaseUrl)("PrismaProcessStore", () => {
       });
     });
 
+    describe("when a delivery waits on queue capacity", () => {
+      /** @scenario "A command refused over its tenant's backlog bound is kept in the outbox until it stages" */
+      it("hands back the attempt the lease charged and keeps the row pending", async () => {
+        const identity = identityOf();
+        await store.commit(commit({ now: base }));
+        const leased = (
+          await store.leaseDueMessages({ now: base, limit: 1, leaseDurationMs: 100 })
+        )[0]!;
+
+        const waited = await store.markFailed({
+          identity,
+          leaseToken: leased.leaseToken,
+          now: base + 10,
+          nextAttemptAt: base + 30_000,
+          dead: false,
+          refundAttempt: true,
+        });
+
+        expect(waited).toEqual({ applied: true });
+        expect(await store.findMessagesByRef({ ref: ref() })).toEqual([
+          expect.objectContaining({ status: "pending", attempts: 0, leaseToken: null }),
+        ]);
+      });
+    });
+
     describe("when two acknowledgements of one lease land at the same moment", () => {
       /** @scenario "Two acknowledgements of one lease: the second is refused" */
       it("applies the dispatch and refuses the failure, which waited on the row", async () => {

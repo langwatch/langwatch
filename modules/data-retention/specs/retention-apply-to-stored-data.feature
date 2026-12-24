@@ -56,3 +56,20 @@ Feature: A saved retention period reaches the data already stored
     When an admin saves a shorter period
     Then the prompt says the stored data could not be counted
     And it still offers "Apply now" and "Not now"
+
+  # A rewrite can run for hours on a large project. Its command waits for it instead of failing:
+  # a raise that never applies would let the old, shorter period delete the rows early.
+  @unit
+  Scenario: A rewrite still running makes the command wait instead of failing
+    Given a rewrite of the project's stored traces is still running
+    When the command to raise or apply the project's traces runs
+    Then it waits half a minute to a minute for the rewrite, as a wait the queue does not count as an attempt
+    And it records no applied fact until the rewrite has finished
+
+  @integration
+  Scenario: A raise waits for a running rewrite while the project's other categories apply
+    Given a rewrite of a project's stored spans that is still running
+    When the project's traces, scenario runs and experiment runs are raised on the worker's queue
+    Then the scenario runs and experiment runs are raised while the traces raise waits
+    And the traces raise waits on its first attempt and its group is never blocked
+    And once the rewrite finishes, the traces raise applies once

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -38,7 +38,10 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    the caller's deadline, also while a full model keeps throttling the check), a refusal, an answer without a list of findings or a full
    slot queue all answer `failed`. Evaluation turns it into an error result
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
-   billed for a failed check.
+   billed for a failed check. The evaluate API's guardrail mode has no policy of its own and
+   answers `passed: true` for an evaluator that errors; for PII detection it answers
+   `passed: false` (v4), as does a plan refusal there. A PII monitor the project disabled still
+   answers `skipped` with `passed: true`: that is the project's choice, not a failure. A self-hosted install with no model or no licence used to pass every PII guardrail.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a
@@ -119,8 +122,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     carries the whole conversation and its tools on every turn, so most pieces of a check were checked
     the turn before. After every answered call, data-privacy keeps each piece's answer in the app's Redis
     for 1 hour, and a later call whose every piece has a kept answer is not sent. This covers a check's
-    pieces, a short check's one call, and a redaction span's split calls. A redaction batch of one call
-    is not covered: the in-process repeats of ADR-207 decision 14 already hold its long texts.
+    pieces and a short check's one call. Redaction keeps its answers per line instead, in the same key
+    space for a day (ADR-207 decision 16, v13), and no longer reuses pieces.
     - **The same answer.** The key covers everything the answer depends on: the project, the level, the
       entities in force (sorted), the threshold, the deployment's model endpoint, a version, and the
       piece's text. A kept answer is used only where it rebuilds exactly into what the call returned:
@@ -134,7 +137,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     - **Never a failure.** A read waits at most 250 ms; a failed or slow read or a failed write only
       means the model is called. `pii_model_piece_answers{outcome}` counts hits, misses, kept and
       unkept answers and reads or writes that did not happen, and a usage line names `heldCalls`. While the Redis
-      connection is not ready, or 1,000 of these commands are in flight in the process, nothing is
+      connection is not ready, or 20,000 of these commands (one a line since ADR-207 v13) are in flight in the process, nothing is
       read or written, so an outage never fills the shared client's offline queue. A check whose
       deadline passes while its earlier answers are read fails as `timeout`, unbilled.
     - **Billing does not change.** An answered check or span is priced by its characters, held pieces

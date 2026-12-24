@@ -53,6 +53,9 @@ export function toExplorerRunInput(input: ExplorerInstantEvalRunInput): InstantE
       ],
     },
     ...(input.limit === undefined ? {} : { limit: input.limit }),
+    ...(input.confirmedMaxPriceUsd === undefined
+      ? {}
+      : { confirmedMaxPriceUsd: input.confirmedMaxPriceUsd }),
   };
 }
 

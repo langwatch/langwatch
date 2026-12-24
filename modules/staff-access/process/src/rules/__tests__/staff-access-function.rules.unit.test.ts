@@ -34,16 +34,18 @@ describe("functionFitsScopes", () => {
 
   /** @scenario "A write function is reached only by an org:support approval" */
   it("lets only org:support reach a write function", () => {
-    expect(functionFitsScopes({ name: "digest.send_test", scopes: ["org:support"] })).toBe(true);
-    for (const scopes of [
-      ["org:metadata"],
-      ["org:content"],
-      ["ops:read"],
-      ["ops:lease"],
-    ] as const) {
-      expect(functionFitsScopes({ name: "digest.send_test", scopes: [...scopes] }), scopes[0]).toBe(
-        false,
-      );
+    for (const name of ["digest.send_test", "privacy.set_pii_model_scope"] as const) {
+      expect(functionFitsScopes({ name, scopes: ["org:support"] }), name).toBe(true);
+      for (const scopes of [
+        ["org:metadata"],
+        ["org:content"],
+        ["ops:read"],
+        ["ops:lease"],
+      ] as const) {
+        expect(functionFitsScopes({ name, scopes: [...scopes] }), `${name} ${scopes[0]}`).toBe(
+          false,
+        );
+      }
     }
   });
 });

@@ -2376,8 +2376,10 @@ over 30 minutes it spends attempts; still undeclared once spent, it exhausts on 
 with a reason naming the type; a job with no type is still refused (`packages/eventing/specs/undeclared-event-drain.feature`).
 
 **A spent trace job dead-letters instead of blocking its group** (Alex, 2026-09-30): order within
-a trace is not load-bearing, so trace registrations set `onExhausted: "dead-letter"`; every other
-registration blocks. A queued job no registration or alias routes is dead-lettered once its
+a trace is not load-bearing, so trace registrations set `onExhausted: "dead-letter"`; a subscriber
+in any module grouped per trace whose handler is order-free may set it too, with one line saying
+why (Sergio, 2026-12-15); every other registration blocks.
+A queued job no registration or alias routes is dead-lettered once its
 attempts run out (Alex, 2026-10-10). A worker with no handler for a job hands it back without
 using an attempt or counting a group failure; handed back for over 30 minutes it spends attempts
 and surfaces at error (Alex, 2026-10-12, G1-F1). The group queue owns and writes the dead-letter layout; ops lists, redrives

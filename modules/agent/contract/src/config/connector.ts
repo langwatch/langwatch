@@ -7,18 +7,8 @@ import type { Named } from "@langwatch/module";
 import { SECRET_NAME_PATTERN } from "@langwatch/secret-contract";
 import { z } from "zod";
 
-import { MAX_CALL_TIMEOUT_MS } from "../connected-agent.constants.ts";
+import { MAX_CALL_TIMEOUT_MS, utf8ByteLength } from "../connected-agent.constants.ts";
 import { baseAgentConfigSchema } from "./code.ts";
-
-/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0;
-    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
-  }
-  return bytes;
-}
 
 /** The languages the code runner offers for a block; JavaScript and TypeScript wait on ADR-183. */
 export const CONNECTOR_BLOCK_LANGUAGES = ["python"] as const;
@@ -52,6 +42,10 @@ export interface ConnectorBlockSchema extends Named<typeof connectorBlockSchemaD
 export const connectorBlockSchema: ConnectorBlockSchema = connectorBlockSchemaDefinition;
 export type ConnectorBlock = z.infer<typeof connectorBlockSchema>;
 
+/**
+ * Not strict: a row stored with the removed `fixturesDatasetId` or `fixtureTypes` still loads, and
+ * the keys drop on its next save (ADR-230).
+ */
 const connectorAgentConfigSchemaDefinition = z.object({
   ...baseAgentConfigSchema.shape,
   /** Runs each turn: sends the scenario's message to the customer's API, returns the reply. */
@@ -75,15 +69,6 @@ const connectorAgentConfigSchemaDefinition = z.object({
       `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
     )
     .default([]),
-  fixturesDatasetId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
-  fixtureTypes: z
-    .array(z.unknown())
-    .optional()
-    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
   /** The call block's budget per turn, in milliseconds. */
   timeoutMs: z
     .number()

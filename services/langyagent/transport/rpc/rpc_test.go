@@ -124,6 +124,46 @@ func TestProbe_SignatureCarriesTheVirtualKeyHash(t *testing.T) {
 	}
 }
 
+// The probe carries the role of the key the turn would run on, so a team or
+// read-only turn's probe misses a worker booted with a person's key.
+func TestProbe_SignatureCarriesTheKeyRole(t *testing.T) {
+	for _, role := range []string{"person", "read_only", "team"} {
+		t.Run(role, func(t *testing.T) {
+			pool := &stubPool{liveWorker: true}
+			router := newTestRouter(pool)
+			rec := post(t, router, "/worker/probe", `{"conversationId":"c1","projectId":"project-1","actorUserId":"user-a","model":"m","langwatchKeyRole":"`+role+`"}`)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			want := domain.SignatureOf("project-1", "user-a", "m", nil,
+				app.SignatureKeys([]app.Capability{github.New("", "", "")}), nil, "").
+				WithLangwatchKeyRole(role)
+			if pool.lastSig != want {
+				t.Fatalf("probe signature = %+v, want the one a %s turn acquires: %+v", pool.lastSig, role, want)
+			}
+		})
+	}
+}
+
+// The probe carries the API key that started the turn, so it misses a worker booted
+// for another starter.
+//
+// @scenario "A running worker serves only turns with the same starter"
+func TestProbe_SignatureCarriesTheStartingAPIKey(t *testing.T) {
+	pool := &stubPool{liveWorker: true}
+	router := newTestRouter(pool)
+	rec := post(t, router, "/worker/probe", `{"conversationId":"c1","projectId":"project-1","actorUserId":"user-a","model":"m","startedByApiKeyId":"key-a"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	want := domain.SignatureOf("project-1", "user-a", "m", nil,
+		app.SignatureKeys([]app.Capability{github.New("", "", "")}), nil, "").
+		WithStartedByAPIKeyID("key-a")
+	if pool.lastSig != want {
+		t.Fatalf("probe signature = %+v, want the one the turn acquires: %+v", pool.lastSig, want)
+	}
+}
+
 // A cancel is the token-burn half of the user's Stop (ADR-078): fire-and-forget,
 // 204 with no body, handed straight to the pool for the named conversation+turn.
 //
@@ -195,5 +235,24 @@ func TestProbe_InvalidConversationIDReturns422(t *testing.T) {
 	}
 	if got := errorType(t, rec.Body.String()); got != string(domain.ErrInvalidConversationID) {
 		t.Errorf("error type = %q, want %q", got, domain.ErrInvalidConversationID)
+	}
+}
+
+func TestTurnState_ReportsAHeldTurn(t *testing.T) {
+	router := newTestRouter(&stubPool{heldTurn: "turn-1"})
+	for turnID, want := range map[string]string{"turn-1": "held", "turn-2": "unknown"} {
+		rec := post(t, router, "/worker/turn-state", `{"conversationId":"c1","turnId":"`+turnID+`","projectId":"project-1"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var resp struct {
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("turn-state response not JSON: %v (%q)", err, rec.Body.String())
+		}
+		if resp.State != want {
+			t.Errorf("%s: state = %q, want %q", turnID, resp.State, want)
+		}
 	}
 }

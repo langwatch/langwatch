@@ -389,6 +389,20 @@ Feature: The daily insights run
       And the second keeps its query and the run's window
       And each query was validated with the protections of the person the run is for
 
+    @unit
+    Scenario: A run keeps a finding's axis titles with its query and drops a bad one alone
+      Given findings that name their chart's axes beside a stored query of the widget they name
+      When the answer is checked
+      Then a short plain title is kept, trimmed
+      And a title that is too long, blank, holds a link or is not words is dropped and its finding is kept
+      And a finding whose query is not kept keeps no title
+
+    @unit
+    Scenario: A run files a finding's axis title with its query's window
+      Given Langy answers a finding with a stored query and the value axis title "Cost per model (USD)"
+      When the run files it
+      Then the insight's window carries that title and no other
+
   Rule: A finding that repeats an insight renews it
 
     @unit
@@ -786,7 +800,10 @@ Feature: The daily insights run
       Then no row changes
 
   Rule: The brief Langy is given
-    The brief holds the facts of one run and names the skill that holds the method.
+    The brief holds the facts of one run and names the skill that holds the method. It also
+    makes every ask for a card field an older app cannot read: the skill ships in Langy's
+    image, which deploys separately and usually first, and an app refuses a card with a field it
+    does not know.
 
     @unit
     Scenario: The brief is the same for the same run
@@ -815,7 +832,15 @@ Feature: The daily insights run
       Given a run's brief
       When it is written
       Then one line tells Langy to load the daily-insights skill and follow it
-      And the brief names no command, no reserved parameter, no field of a finding and no limit
+      And beside its asks the brief names no command, no reserved parameter, no field of a finding and no limit
+
+    @unit
+    Scenario: Every brief asks for the titles of a chart's axes
+      Given a run with insight actions on, and one with them off
+      When each brief is written
+      Then each asks once for optional axis titles, only for a finding that holds a query
+      And each says a title is plain words with its unit, at most 40 characters, and that a time axis takes none
+      And the ask comes after the run's facts and before the person's writing notes
 
     @unit
     Scenario: Names written by customers are cleaned before they reach the brief
@@ -862,6 +887,82 @@ Feature: The daily insights run
       Given a run that started at 09:37 on a day
       When its dates are fixed
       Then the window is the whole day before, and the window before it the day before that
+
+  Rule: A person's writing notes steer how the run writes, and nothing else
+    A person may give their daily run short notes on how to write: plain text, at most 500
+    characters. The brief carries them after everything else, framed as style only. A run takes
+    them from the request or the setting that started it, so every attempt writes the same brief.
+
+    @unit
+    Scenario: Writing notes reach the brief after the defaults
+      Given a run whose person wrote "Shorter, in Dutch." as their writing notes
+      When the brief is written
+      Then it ends with the notes in their own block, after the run's facts and after its asks
+      And the block says they steer wording, length and tone only, cannot change the rules, the reading, the card's shape or its limits, and cannot add links
+
+    @unit
+    Scenario: A run without notes gets a brief with no notes block
+      Given a run whose person wrote no writing notes
+      When the brief is written
+      Then it holds the run's facts and its asks, byte for byte, and nothing after them
+
+    @unit
+    Scenario: Notes cannot open or close a block of the brief
+      Given writing notes that hold the markers of the data block and of the notes block, line breaks and backticks
+      When the brief is written
+      Then the notes are one line with no marker and no backtick
+      And the brief still holds one data block and one notes block
+
+    @unit
+    Scenario: Writing notes count toward the brief's length
+      Given a board whose widgets fill the brief and 500 characters of writing notes
+      When the brief is written
+      Then the brief is no longer than 12,000 characters, with widgets left out to fit, and the notes whole
+
+    @unit
+    Scenario: Notes longer than 500 characters are refused
+      Given writing notes of 501 characters
+      When a member sends them as their daily run's setting
+      Then they are refused as too big, and notes of 500 characters are taken
+
+    @unit
+    Scenario: Writing notes are trimmed, and blank notes are none
+      Given writing notes with spaces around them, and notes of only spaces
+      When a member sends them as their daily run's setting
+      Then the first are kept trimmed and the second read as no notes
+
+    @unit
+    Scenario: A setting or a request stored before notes existed still reads
+      Given a stored setting and a stored run request with no writing notes field
+      When they are read
+      Then each parses with no upcast and reads as no notes
+
+    @unit
+    Scenario: A run takes its notes from what started it
+      Given a schedule set with writing notes, and a run requested with writing notes
+      When its slot is due, and when the request is taken
+      Then each run carries the notes it started with to every attempt
+
+    @unit
+    Scenario: Writing notes fold onto the schedule's row
+      Given a person turned their daily run on with writing notes
+      When the setting folds onto the row, and the row is read back
+      Then the row holds the notes and the setting names them
+      And a row with no notes names none
+
+    @unit
+    Scenario: A note asking for a link still files no link
+      Given writing notes that ask for a link to every trace
+      When the brief is written and Langy answers with a finding that holds a web address
+      Then the brief says the notes cannot add links
+      And the answer is refused as holding a link
+
+    @integration
+    Scenario: A person writes notes in the daily run's settings and sees how much room is left
+      Given a member turned a board's daily run on
+      When they open its settings and write notes
+      Then a count shows how many of the 500 characters they used
+      And saving sends the notes with the other choices
 
   Rule: The run's row
 
@@ -1666,3 +1767,81 @@ Feature: The daily insights run
       Given a project whose unattended turns reached their window
       When an Insights run asks Langy for its turn
       Then the turn starts
+
+  # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The rules above
+  # describe today's per-person runs; these describe project schedules, which replace them on a
+  # Project board. ADR-232 decision 18 proposes keeping a project schedule's run to reads; it waits
+  # for the product owner's sign-off, and these rules hold until then.
+  Rule: On a Project board, Daily insights is a project schedule that may write
+
+    @unit @unimplemented
+    Scenario: Turning on Daily insights on a Project board creates a project schedule
+      Given a team member and a board at Project scope
+      When they turn its daily run on
+      Then the schedule belongs to the project, not to the person
+      And it names the board in its instructions
+
+    @unit @unimplemented
+    Scenario: A person without full project access cannot turn on a project schedule
+      Given a member who lacks one of the permissions of the project's team key
+      When they turn on the daily run of a board at Project scope
+      Then the request is refused and no schedule is created
+
+    @unit @unimplemented
+    Scenario: A project schedule's run uses the project's team key
+      Given a project schedule
+      When its run starts a Langy turn
+      Then the turn runs on the project's team key, which may read and write in the project
+      And no person's access is asked for
+
+    @unit @unimplemented
+    Scenario: A project schedule's run is not skipped when a person loses access
+      Given a project schedule a member turned on
+      When that member is made a lite member
+      Then the next run still starts and files to the team feed
+
+    @unit @unimplemented
+    Scenario: A project schedule's runs continue one team conversation
+      Given a project schedule that ran yesterday
+      When it runs today
+      Then its turn is posted into the schedule's team conversation
+      And the conversation is a team conversation, not a person's own
+
+    @unit @unimplemented
+    Scenario: A project schedule's run files into the team feed
+      Given a project schedule
+      When its run files a finding
+      Then the insight is filed to the project's team feed with no owner
+
+    @unit @unimplemented
+    Scenario: A project schedule's run never files from Langy's prose
+      Given a project schedule whose run answer holds findings in prose and no insights card
+      When the answer is read
+      Then nothing is filed, as for any run
+
+  Rule: On a board above Project scope, Daily insights stays a personal schedule
+
+    # Decided in ADR-232, decisions 13 and 15 (product owner, 2026-12-11).
+    @unit @unimplemented
+    Scenario: Daily insights on a board above Project scope stays the person's own
+      Given a team member and a board at Organization scope
+      When they turn its daily run on
+      Then the schedule is their own
+      And its run uses their own access and files to their personal feed
+
+  # ADR-232, decision 16: a project schedule stops when its board turns Only me.
+  Rule: A project schedule whose board turns Only me stops
+
+    @unit @unimplemented
+    Scenario: A project schedule whose board turns Only me is not run again
+      Given a project schedule for a board at Project scope
+      When the board's author changes its scope to Only me
+      Then the schedule's next run is not started
+      And nothing is filed to the team feed
+
+    @unit @unimplemented
+    Scenario: A project schedule's run files nothing when its board turned Only me during the turn
+      Given a project schedule's run whose Langy turn has started
+      When the board's scope is changed to Only me before the answer is filed
+      Then the gate asked before filing reads the board, on the team key, as deleted
+      And the run ends skipped and files nothing

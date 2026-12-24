@@ -22,8 +22,10 @@ import {
   type GroupedModelOptions,
   findSelectedOptions,
   isServedOnlyAsBuiltIn,
+  isShutDownModel,
   modelSelectionFrom,
   type ModelOption,
+  unavailableModelMark,
   unavailableModelReason,
 } from "@langwatch/model-provider-contract";
 import {
@@ -95,15 +97,15 @@ export const useModelSelectionOptions = ({
 
 type SelectorSize = "sm" | "md" | "full";
 
-/** Missing provider reads as a refusal; an unknown model only as unresolved. */
+/** A model that cannot run reads as a refusal; an unknown model only as unresolved. */
 function selectedModelColor({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
 }): string | undefined {
-  if (isProviderMissing) return "red.fg";
+  if (isUnavailable) return "red.fg";
   if (isUnknown) return "fg.subtle";
 
   return undefined;
@@ -165,7 +167,7 @@ function highlightAfterSearch({
   return { changed: firstValue !== current, value: firstValue };
 }
 
-function UpdateNeededMark({ size }: { size: SelectorSize }) {
+function UnavailableMark({ mark, size }: { mark: string; size: SelectorSize }) {
   const isSmall = size === "sm";
 
   return (
@@ -177,33 +179,38 @@ function UpdateNeededMark({ size }: { size: SelectorSize }) {
         textTransform="uppercase"
         letterSpacing="wide"
       >
-        Update needed
+        {mark}
       </Text>
     </HStack>
   );
 }
 
 /**
- * Provider gone (deleted, or never configured at any reachable scope): the
- * value is still persisted on the form, but it has to change before the
- * feature can run. Same chip treatment ModelChip renders in the table.
+ * Provider gone (deleted, or never configured at any reachable scope), or the
+ * model shut down: the value is still persisted on the form, but it has to change
+ * before the feature can run. Same chip treatment ModelChip renders in the table.
  */
 function SelectedModelValue({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
   label,
   model,
   providerKey,
   size,
+  detail,
+  nameFont = "mono",
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
   label: string;
   model: string;
   providerKey: string;
   size: SelectorSize;
+  detail?: string | undefined;
+  nameFont?: "mono" | "body" | undefined;
 }) {
   const isSmall = size === "sm";
+  const nameStyle = { mono: isSmall ? "monoSm" : "mono", body: isSmall ? "xs" : "sm" }[nameFont];
 
   return (
     <HStack overflow="hidden" gap={2} align="center">
@@ -214,21 +221,38 @@ function SelectedModelValue({
         />
       )}
       <Box
-        textStyle={isSmall ? "monoSm" : "mono"}
+        data-testid="model-selector-name"
+        data-name-font={nameFont}
+        textStyle={nameStyle}
+        flexShrink={1}
+        minWidth="3ch"
         lineClamp={1}
         wordBreak="break-all"
-        color={selectedModelColor({ isProviderMissing, isUnknown })}
-        textDecoration={isProviderMissing ? "line-through" : undefined}
+        color={selectedModelColor({ isUnavailable, isUnknown })}
+        textDecoration={isUnavailable ? "line-through" : undefined}
       >
         {label}
       </Box>
-      {isProviderMissing && (
+      {detail && (
+        <Box
+          as="span"
+          data-testid="model-selector-detail"
+          textStyle="xs"
+          color="fg.subtle"
+          minWidth={0}
+          flexShrink={4}
+          truncate
+        >
+          {detail}
+        </Box>
+      )}
+      {isUnavailable && (
         <Tooltip
           content={unavailableModelReason({ model })}
           positioning={{ placement: "top" }}
           showArrow
         >
-          <UpdateNeededMark size={size} />
+          <UnavailableMark mark={unavailableModelMark({ model })} size={size} />
         </Tooltip>
       )}
     </HStack>
@@ -353,6 +377,8 @@ export function ModelSelector({
   open,
   onOpenChange,
   builtInModels,
+  detail,
+  nameFont,
 }: {
   model: string;
   options: string[];
@@ -371,6 +397,10 @@ export function ModelSelector({
   onOpenChange?: (open: boolean) => void;
   /** Models LangWatch serves itself, listed first even with no provider configured. */
   builtInModels?: readonly BuiltInModel[];
+  /** Quiet text after the chosen model's name, such as what it costs on this surface. */
+  detail?: string;
+  /** The chosen model's name in the body font rather than the code font. */
+  nameFont?: "mono" | "body";
 }) {
   const { groupedByProvider, isEmpty, isLoading, modelOption } = useModelSelectionOptions({
     options,
@@ -402,23 +432,27 @@ export function ModelSelector({
   // Provider gone (deleted, or never configured at any reachable scope): the value is still
   // persisted on the form but has to change before the evaluation can run. A built-in model is
   // LangWatch's own offer, so no provider row has to carry it; a decision model the picker no
-  // longer offers asks for an update even though its provider's group is there.
+  // longer offers, or a model its provider shut down, asks for a change even though the
+  // provider's group is there.
   const providerKey = model.split("/")[0] ?? "";
-  const isProviderMissing =
+  const isUnavailable =
     !!model &&
     !!providerKey &&
     !selectedItem?.isBuiltIn &&
     (isServedOnlyAsBuiltIn(model) ||
+      (isUnknown && isShutDownModel(model)) ||
       !groupedByProvider.some((group) => group.provider === providerKey));
 
   const selectValueText = (
     <SelectedModelValue
-      isProviderMissing={isProviderMissing}
+      isUnavailable={isUnavailable}
       isUnknown={isUnknown}
       label={selectedItem?.label ?? model}
       model={model}
       providerKey={providerKey}
       size={size}
+      detail={detail}
+      nameFont={nameFont}
     />
   );
 

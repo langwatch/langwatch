@@ -8,7 +8,11 @@ import { describe, expect, it } from "vitest";
 
 import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
-import { createTestSlackDestinations } from "../../__tests__/testing.ts";
+import {
+  createTestSlackDestinations,
+  monitorGateOver,
+  NOTHING_HELD,
+} from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
@@ -68,6 +72,8 @@ function dashboard() {
     invalidate: async () => undefined,
   });
   const service = AutomationAuthoringService.create({
+    holds: NOTHING_HELD,
+    monitorGate: monitorGateOver([]),
     automation,
     rules: AutomationRulesService.create({
       automation,

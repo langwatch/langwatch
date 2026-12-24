@@ -9,9 +9,13 @@ import {
   type DataPrivacyPiiRedactionLevel,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
+  type DataPrivacyScopeFacts,
+  type PiiModelScope,
+  type PiiModelScopeWrite,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
+import { ProjectNotFoundError } from "@langwatch/project-contract";
 import { overBroadSecretPatternProbe } from "@langwatch/redaction";
 import { type Instant, nowInstant } from "@langwatch/time";
 import safe from "safe-regex2";
@@ -26,6 +30,11 @@ import {
   restrictedCategoriesDisagreeOnKeys,
 } from "../rules/audience-api-keys.rules.ts";
 import {
+  piiModelScopeOf,
+  piiModelScopeTargetOf,
+  withPiiModelScope,
+} from "../rules/pii-model-scope-target.rules.ts";
+import {
   publicPiiRedactionLevel,
   withPiiRedactionLevel,
 } from "../rules/pii-redaction-level.rules.ts";
@@ -39,6 +48,11 @@ type ScopeLineage = Pick<AuthzApi, "checkScopeLineage">;
 type ScopeFacts = Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
 /** The organization a department belongs to, as main read it (dataPrivacyPolicy.authz.ts:50). */
 type DepartmentOwners = Pick<DataPrivacyDirectoryReader, "findScopeOrganizationId">;
+
+/** An admin's save met a stored rule that no longer names a key it kept; it is checked again. */
+class StaleKeptApiKeysSignal extends Error {}
+
+const MAX_KEY_WRITE_ATTEMPTS = 3;
 
 export class DataPrivacyService {
   private readonly repository: DataPrivacyPolicyRepository;
@@ -137,16 +151,57 @@ export class DataPrivacyService {
   }): Promise<DataPrivacyPolicy> {
     const config = this.validated(input.config);
     const organizationId = await this.resolveOrganizationId(input);
-    await this.assertNamedKeysAreTheOrganizations({ ...input, organizationId, config });
-    const row = await this.repository.upsertForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
-      config,
-    });
+    const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
+    const named = namedApiKeyIds(config);
+    const row =
+      named.length === 0
+        ? await this.repository.upsertForScope({ ...target, config })
+        : await this.writeNamingKeys({
+            ...target,
+            config,
+            named,
+            mayNameNewKeys: input.mayNameNewKeys,
+          });
     this.cache.clear();
 
     return row;
+  }
+
+  /**
+   * ADR-208: the stored rule's keys are read again inside the atomic write, so a key an admin
+   * removed meanwhile is never written back as kept. A caller who may add keys is checked again
+   * against api-key; anyone else is refused, as for any new key.
+   */
+  private async writeNamingKeys(input: {
+    organizationId: string;
+    scope: DataPrivacyScope;
+    personalOnly: boolean;
+    config: DataPrivacyConfig;
+    named: readonly string[];
+    mayNameNewKeys: boolean;
+  }): Promise<DataPrivacyPolicy> {
+    for (let attempt = 0; attempt < MAX_KEY_WRITE_ATTEMPTS; attempt++) {
+      const addable = await this.addableApiKeyIds(input);
+      try {
+        return await this.repository.mergeConfigForScope({
+          organizationId: input.organizationId,
+          scope: input.scope,
+          personalOnly: input.personalOnly,
+          merge: (stored) => {
+            const kept = namedApiKeyIds(stored);
+            const added = input.named.filter((id) => !kept.includes(id));
+            if (added.every((id) => addable.includes(id))) return input.config;
+            if (!input.mayNameNewKeys) throw new ApiKeyAddForbiddenError();
+            throw new StaleKeptApiKeysSignal();
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof StaleKeptApiKeysSignal)) throw error;
+      }
+    }
+    throw new InvalidDataPrivacyConfigError(
+      "The rule's API keys kept changing while it was saved. Read it again and save.",
+    );
   }
 
   async getPiiRedactionLevel(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
@@ -168,6 +223,65 @@ export class DataPrivacyService {
       merge: (config) => this.validated(withPiiRedactionLevel({ config, level: input.level })),
     });
     this.cache.clear();
+  }
+
+  /**
+   * Essential in the project's own rule where the level resolves to off; any other level stays.
+   * The level is read past the cache, and the write rechecks the stored rule inside its merge.
+   */
+  async turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
+    this.cache.clear();
+    const level = await this.getPiiRedactionLevel(input);
+    if (level !== "DISABLED") return level;
+    const { organizationId } = await this.scopes.getScopeFacts(input);
+    const written = await this.repository.mergeConfigForScope({
+      organizationId,
+      scope: { scopeType: "PROJECT", scopeId: input.projectId },
+      personalOnly: false,
+      merge: (config) =>
+        config?.pii && config.pii.level !== "disabled"
+          ? config
+          : this.validated(withPiiRedactionLevel({ config, level: "ESSENTIAL" })),
+    });
+    this.cache.clear();
+    return publicPiiRedactionLevel(written.config.pii?.level ?? "essential");
+  }
+
+  /** @throws {ProjectNotFoundError} for a project of another organization, as for none */
+  async getPiiModelScope(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<PiiModelScope> {
+    const facts = await this.projectFactsIn(input);
+    const rules = await this.resolution.listOrganizationRules({
+      organizationId: facts.organizationId,
+    });
+    return piiModelScopeOf({ facts, rules });
+  }
+
+  /**
+   * Writes the scope into the one rule named, inside its read so a level changed meanwhile is
+   * seen; a rule with no Strict or Custom level is refused, never created.
+   */
+  async setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope> {
+    const facts = await this.projectFactsIn(input);
+    await this.repository.mergeConfigForScope({
+      organizationId: facts.organizationId,
+      scope: piiModelScopeTargetOf({ facts, ...input }),
+      personalOnly: input.personalOnly,
+      merge: (config) => this.validated(withPiiModelScope({ ...input, config })),
+    });
+    this.cache.clear();
+    return this.getPiiModelScope(input);
+  }
+
+  private async projectFactsIn(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<DataPrivacyScopeFacts> {
+    const facts = await this.scopes.getScopeFacts({ projectId: input.projectId });
+    if (facts.organizationId !== input.organizationId) throw new ProjectNotFoundError();
+    return facts;
   }
 
   async removeForScope(input: {
@@ -216,16 +330,18 @@ export class DataPrivacyService {
     return input.organizationId;
   }
 
-  /** ADR-208: an audience names only a live key a customer of this organization made. */
-  private async assertNamedKeysAreTheOrganizations(input: {
+  /**
+   * ADR-208: an audience names only a live key a customer of this organization made. Answers
+   * the named keys this save may add beyond the stored rule's, each checked against api-key.
+   */
+  private async addableApiKeyIds(input: {
     organizationId: string;
     scope: DataPrivacyScope;
     personalOnly: boolean;
-    config: DataPrivacyConfig;
+    named: readonly string[];
     mayNameNewKeys: boolean;
-  }): Promise<void> {
-    const named = namedApiKeyIds(input.config);
-    if (named.length === 0) return;
+  }): Promise<readonly string[]> {
+    const { named } = input;
     const rows = await this.repository.findForProjectChain({
       organizationId: input.organizationId,
       scopes: [
@@ -240,7 +356,7 @@ export class DataPrivacyService {
     const stored = rows.find((row) => row.personalOnly === input.personalOnly);
     const kept = stored ? namedApiKeyIds(stored.config) : [];
     // A save that adds no key needs nothing from api-key, so an api-key outage never blocks it.
-    if (named.every((id) => kept.includes(id))) return;
+    if (named.every((id) => kept.includes(id))) return [];
     if (!input.mayNameNewKeys) {
       // A permission, not a bad rule: the caller may keep the rule's keys but add none.
       throw new ApiKeyAddForbiddenError();
@@ -251,6 +367,7 @@ export class DataPrivacyService {
         "The restricted content audience names an API key this organization cannot give it.",
       );
     }
+    return named.filter((id) => !kept.includes(id));
   }
 
   private validated(config: DataPrivacyConfig): DataPrivacyConfig {

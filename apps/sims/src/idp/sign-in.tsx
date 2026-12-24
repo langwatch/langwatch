@@ -112,7 +112,9 @@ export const SignIn = ({ tenantId, query }: { tenantId: number; query: string })
                         <ListItem
                           key={user.href}
                           title={user.name}
-                          description={user.email}
+                          description={
+                            user.note === undefined ? user.email : `${user.email} · ${user.note}`
+                          }
                           href={user.href}
                         />
                       ))}
@@ -121,7 +123,9 @@ export const SignIn = ({ tenantId, query }: { tenantId: number; query: string })
                 </Panel>
                 {data?.cancelHref !== undefined && (
                   <div>
-                    <Button href={data.cancelHref}>Cancel</Button>
+                    <Button href={data.cancelHref}>
+                      {data.provider === "claude" ? "Decline" : "Cancel"}
+                    </Button>
                   </div>
                 )}
                 <Text tone="muted" size="sm">

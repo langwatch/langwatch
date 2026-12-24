@@ -46,6 +46,13 @@ Feature: The Release check finds an application's releases where the application
     And Langy's model is not the change it compares around
 
   @integration
+  Scenario: The Release check's constant bound on its checks changes none of their rows
+    Given application traces on "v14" and then "v14.1" inside the period
+    And checks at each trace's time, and checks on the same traces before the period start and more than 7 days before it
+    When the Release check's checks query runs with its bound on the period start minus 7 days, and in its form without it
+    Then both return the same rows, with checks counted on both sides of the change
+
+  @integration
   Scenario: A version only Langy's traces carry is not a release of the application
     Given Langy traces that name a version the application never sent
     When the changes query runs under the application list
@@ -58,3 +65,12 @@ Feature: The Release check finds an application's releases where the application
     When the changes query runs under the application list
     Then it lists no release
     And it still lists a model that production began to use in the period
+
+  @integration
+  Scenario: A saved prompt version is named by the handle the customer wrote, without its storage prefix
+    Given prompt versions saved in the period on a project prompt and an organization prompt
+    And storage keeps each handle behind its project's or organization's id and a "/"
+    And one handle the customer wrote holds a "/" of its own, and one was stored with no prefix
+    When the changes query and the prompt version names query run
+    Then each names the prompt by the handle as the customer wrote it, "/" included
+    And neither shows a project or organization id

@@ -1,4 +1,4 @@
-# Workspace packages whose test suite `.github/scripts/run-package-suites.ts`
+# Workspace packages whose test suite `cmd/packagesuites`
 # does NOT run. One package per line, `<name>  # reason`, and the reason is
 # mandatory — the script rejects a bare name.
 #

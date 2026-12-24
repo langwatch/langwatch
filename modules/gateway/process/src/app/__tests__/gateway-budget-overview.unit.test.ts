@@ -37,7 +37,7 @@ const USER_ID = "user_1";
 const isMember = vi.fn();
 const getPersonalWorkspace = vi.fn();
 const isEnabled = vi.fn();
-const listGroupsForMember = vi.fn();
+const listGroupIdsForMember = vi.fn();
 
 function organizationsStub(overrides: Partial<OrganizationApi>): OrganizationApi {
   return overrides as OrganizationApi;
@@ -64,7 +64,7 @@ async function gatewayAppStub() {
       evaluators: peer("evaluators"),
       evaluations: peer("evaluations"),
       monitors: peer("monitors"),
-      organizations: organizationsStub({ isMember, getPersonalWorkspace, listGroupsForMember }),
+      organizations: organizationsStub({ isMember, getPersonalWorkspace, listGroupIdsForMember }),
       featureFlags: featureFlagsStub({ isEnabled }),
       modelProviders: peer("modelProviders"),
       traces: peer("traces"),
@@ -73,6 +73,7 @@ async function gatewayAppStub() {
       licensing: peer("licensing"),
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
+      billing: peer("billing"),
     },
     repositories,
     config: {
@@ -102,7 +103,7 @@ describe("GatewayModule.budgetOverviewForUser", () => {
     vi.clearAllMocks();
     getPersonalWorkspace.mockRejectedValue(new TeamNotFoundError());
     isEnabled.mockResolvedValue(true);
-    listGroupsForMember.mockResolvedValue([]);
+    listGroupIdsForMember.mockResolvedValue([]);
   });
 
   describe("given a caller who is not a member of the organization", () => {

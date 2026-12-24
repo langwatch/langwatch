@@ -5,6 +5,7 @@
 import {
   ALL_PERMISSIONS,
   type AuthzPermission,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
   permissionSatisfiedBy,
 } from "@langwatch/authorization";
 
@@ -153,12 +154,14 @@ const ADMIN_ADDITIONS: readonly AuthzPermission[] = [
 
 /**
  * Lite member (legacy EXTERNAL org role): viewer-ish, minus every gateway
- * grant, plus annotation create/update — leadership and support users can
+ * grant, plus cost reads and annotation create/update — leadership and support users can
  * comment but not configure. Mirrors EXTERNAL_MEMBER_PERMISSIONS.
  */
 const LITE_MEMBER: readonly AuthzPermission[] = [
   "project:view",
   "analytics:view",
+  // A Lite seat reads dashboards, and most of them chart cost.
+  "cost:view",
   "traces:view",
   "annotations:view",
   "annotations:create",
@@ -312,6 +315,11 @@ export function roleKeyForTeamRole(role: "ADMIN" | "MEMBER" | "VIEWER" | "CUSTOM
   }
 }
 
+/** Admin on the organization confers everything but the right given by name alone (ADR-272). */
+const ORGANIZATION_ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter(
+  (permission) => permission !== PERSONAL_PROJECTS_VIEW_PERMISSION,
+);
+
 /** What a binding confers, read the way the engine's matcher reads it. */
 export function permissionsConferred({
   role,
@@ -339,7 +347,9 @@ function listedPermissions({
 }): readonly string[] {
   if (role === "CUSTOM") return customPermissions;
   if (scopeType === "ORGANIZATION") {
-    return role === "ADMIN" ? ALL_PERMISSIONS : [...builtinRolePermissions("org-member")];
+    return role === "ADMIN"
+      ? ORGANIZATION_ADMIN_PERMISSIONS
+      : [...builtinRolePermissions("org-member")];
   }
 
   return [...builtinRolePermissions(roleKeyForTeamRole(role))];
