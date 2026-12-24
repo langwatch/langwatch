@@ -104,7 +104,7 @@ export function instantEvalJudgeRouteTableWithout({
 }
 
 /** Every backend a route can call; the turn decision's is called outside every slot. */
-function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
+export function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
   return new Set([
     ...reachableBackendsOf(table),
     ...instantEvalJudgeScenarioDecisionBackendsOf(table),

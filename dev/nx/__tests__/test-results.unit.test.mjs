@@ -287,7 +287,8 @@ void describe("test results", () => {
 
   void it("records from the exit of the process it is loaded into, not from its children", () => {
     put("packages/lib/src/index.ts", "export const lib = 4;\n");
-    const { run } = plan();
+    // A file's change time has fractions of a millisecond: from the next one on, the edit is older.
+    const { run } = plan({ now: Date.now() + 1 });
     const recorder = join(workspaceRoot, "dev/nx/test-results-record.mjs");
     const script = `process.stdout.write(${JSON.stringify(PASSED)}); console.error(process.env.${RUN_VARIABLE} ?? "gone")`;
     const { status, stderr } = spawnSync(process.execPath, ["--import", recorder, "-e", script], {
