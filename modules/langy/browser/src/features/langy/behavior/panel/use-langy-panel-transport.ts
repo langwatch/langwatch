@@ -266,6 +266,18 @@ function isReplacedFirstSend({
   return firstSendId !== null && isFirstSendLeft(store) && !isLeftFirstSend({ store, firstSendId });
 }
 
+/** Where a send's failure shows. Nothing of a replaced first send is on screen. */
+function failureDestination({
+  store,
+  firstSendId,
+}: {
+  store: LangyStoreState;
+  firstSendId: number | null;
+}): "open chat" | "left first send" | "nowhere" {
+  if (isReplacedFirstSend({ store, firstSendId })) return "nowhere";
+  return isLeftFirstSend({ store, firstSendId }) ? "left first send" : "open chat";
+}
+
 /**
  * Where a send's ids are taken. "elsewhere" is another scope, or a chat a page's own chat has
  * replaced: its turn runs there, without this panel (ADR-232, decision 10). A "replaced first
@@ -486,11 +498,9 @@ export function useLangyPanelTransport({
         },
         onSendFailed: ({ firstSendId }) => {
           const store = useLangyStore.getState();
-          // Nothing of a replaced first send is on screen, so its failure shows nowhere here.
-          if (isReplacedFirstSend({ store, firstSendId })) return true;
-          if (!isLeftFirstSend({ store, firstSendId })) return false;
-          handBackLeftFirstSend({ lastSentTextRef });
-          return true;
+          const destination = failureDestination({ store, firstSendId });
+          if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
+          return destination !== "open chat";
         },
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
         onNavigate: (entry) =>
