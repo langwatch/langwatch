@@ -31,10 +31,14 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
-import { createTenantId, type EventingCommands } from "@langwatch/eventing";
+import { createTenantId, type EventingCommands, type ProcessStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
-import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
+import type {
+  OtlpInstrumentationScope,
+  OtlpResource,
+  OtlpSpan,
+} from "@langwatch/otlp/trace-request";
 import type { FeatureSetup } from "@langwatch/process";
 import {
   apiKeyPepper,
@@ -47,6 +51,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type { DataPrivacyChannels } from "../channels/data-privacy.channels.ts";
 import { googleApplicationCredentials } from "../channels/google-dlp.channel.ts";
+import { OutboxPiiRedactionSpend } from "../eventing/pii-redaction-spend.intent.ts";
 import {
   buildPiiRedactionSpendPipeline,
   type PiiRedactionSpendPipeline,
@@ -79,6 +84,12 @@ import {
   PiiRedactionSpendNotConnectedError,
 } from "../services/pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
+
+/** The spend pipeline's halves: bound when eventing registers it, before any redaction. */
+type SpendBinding = {
+  commands: EventingCommands<PiiRedactionSpendPipeline> | undefined;
+  outbox: OutboxPiiRedactionSpend | undefined;
+};
 
 /** A project's place in the organization chain, plus the name it renders under. */
 export type DataPrivacyProjectLineage = Readonly<{
@@ -185,7 +196,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
   #googleCredentials: GoogleCredentialsUse;
-  readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
+  readonly #spend: PiiRedactionSpendService;
+  readonly #spendBinding: SpendBinding;
   readonly #outcomes: PiiRedactionOutcomeTallyService;
 
   private constructor(services: {
@@ -199,7 +211,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     gatewayCalls: PiiGatewayCallService;
     piiModel: PiiRedactionModelService;
     googleCredentials: GoogleCredentialsUse;
-    spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
+    spend: PiiRedactionSpendService;
+    spendBinding: SpendBinding;
     outcomes: PiiRedactionOutcomeTallyService;
   }) {
     this.#privacy = services.privacy;
@@ -212,7 +225,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#gatewayCalls = services.gatewayCalls;
     this.#piiModel = services.piiModel;
     this.#googleCredentials = services.googleCredentials;
-    this.#spendCommands = services.spendCommands;
+    this.#spend = services.spend;
+    this.#spendBinding = services.spendBinding;
     this.#outcomes = services.outcomes;
   }
 
@@ -241,20 +255,28 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const projectScopes = DataPrivacyProjectScopeService.create({
       repository: repositories.projectScopes,
     });
-    // Bound by the eventing connect, which runs after construction and before any redaction.
-    const spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined } = {
-      current: void 0,
-    };
+    const spendBinding: SpendBinding = { commands: void 0, outbox: void 0 };
     const requestIdKey = await getRequestIdKey({ secrets, config });
     const spend = PiiRedactionSpendService.create({
       requestIdKey: requestIdKey.kind === "keyed" ? requestIdKey.key : void 0,
       recordSpendPriced: async (fact) => {
-        if (!spendCommands.current) {
+        if (!spendBinding.commands) {
           throw new PiiRedactionSpendNotConnectedError(
             "the PII redaction spend pipeline is not connected",
           );
         }
-        await spendCommands.current.recordSpendPriced.send(fact);
+        // A charge already owed, one group per organization: the backlog bound never refuses it.
+        await spendBinding.commands.recordSpendPriced.send(fact, { exemptFromBacklogBound: true });
+      },
+      outbox: {
+        keep: async (input) => {
+          if (!spendBinding.outbox) {
+            throw new PiiRedactionSpendNotConnectedError(
+              "the PII redaction spend outbox is not connected",
+            );
+          }
+          await spendBinding.outbox.keep(input);
+        },
       },
     });
     // Its calls, durations and outcomes carry its own method and evaluator labels, so
@@ -358,18 +380,33 @@ export class DataPrivacyModule implements DataPrivacyApi {
       }),
       piiModel,
       googleCredentials,
-      spendCommands,
+      spend,
+      spendBinding,
       outcomes,
     });
   }
 
   spendPipeline(): PiiRedactionSpendPipeline {
-    return buildPiiRedactionSpendPipeline();
+    return buildPiiRedactionSpendPipeline({
+      spend: this.#spend,
+      pruneRecorded: async () => {
+        await this.#spendBinding.outbox?.pruneRecorded();
+      },
+    });
   }
 
   /** Binds the spend pipeline's own senders; every priced model call goes through them. */
   connectSpendCommands(commands: EventingCommands<PiiRedactionSpendPipeline>): void {
-    this.#spendCommands.current = commands;
+    this.#spendBinding.commands = commands;
+  }
+
+  /** Binds the outbox that keeps a priced fact the queue did not take (ADR-250 decision 10). */
+  connectSpendOutbox({
+    processStore,
+  }: {
+    processStore: Pick<ProcessStore, "appendIntents" | "deleteDispatchedBefore">;
+  }): void {
+    this.#spendBinding.outbox = OutboxPiiRedactionSpend.create(processStore);
   }
 
   intoGoogleApplicationCredentials<Out>(build: (credential: string | undefined) => Out): Out {
@@ -551,7 +588,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#privacy.turnOnPiiRedaction(input);
   }
 
-  dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {
+  dropSpanContent(input: {
+    span: OtlpSpan;
+    instrumentationScope: OtlpInstrumentationScope | null;
+    projectId: string;
+  }): Promise<SpanContentDropResult> {
     return this.#spanContentDrop.dropSpanContent(input);
   }
 }

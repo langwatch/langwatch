@@ -180,3 +180,6 @@ export async function bootIsolatedLiveWorker({
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
 /** A worker on a database of its own, which a suite may also read and write by hand. */
 export type IsolatedLiveWorker = LiveWorker & Readonly<{ databaseUrl: string }>;
+
+/** Room for {@link bootIsolatedLiveWorker} to migrate an empty Postgres and ClickHouse. */
+export const ISOLATED_BOOT_TIMEOUT_MS = 600_000;

@@ -363,6 +363,17 @@ describe("the consumer pipeline composed over the installed peers", () => {
         expect(asked?.span.spanId).toBe("span-1");
         expect(attributes.map((attribute) => attribute.key)).not.toContain("langwatch.input");
       });
+
+      it("hands the privacy peer the scope the span arrived under", async () => {
+        const { pipeline, dropSpanContent } = compose();
+        const instrumentationScope = { name: "strands.telemetry.tracer" };
+
+        await foldSpanThroughRecordCommand(pipeline, { ...recordSpanData(), instrumentationScope });
+
+        expect(dropSpanContent).toHaveBeenCalledWith(
+          expect.objectContaining({ instrumentationScope }),
+        );
+      });
     });
   });
 

@@ -37,6 +37,7 @@ import {
   type ModelProviderTestConnectionRequest,
   type ModelProviderRequester,
   type ModelProviderWriteRequest,
+  type ModelProviderCreateRequest,
   type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostListInput,
@@ -769,6 +770,10 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
+    return this.#evaluatorModelEnv.assertEnabled(input);
+  }
+
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     return this.#structuredGeneration.generate(input);
   }
@@ -882,6 +887,13 @@ export class ModelProviderModule implements ModelProviderApi {
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
   ): Promise<ModelProviderSave> {
     const saved = await this.#modelProviders.upsertByProviderKey(input);
+    this.#refreshServedModels(saved);
+    return saved;
+  }
+
+  /** A key's new row, asked of the key at every scope it names; no stored row is written over. */
+  async createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    const saved = await this.#modelProviders.createForKey(input);
     this.#refreshServedModels(saved);
     return saved;
   }

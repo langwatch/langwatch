@@ -46,6 +46,8 @@ export const commandHandoffPayloadSchema = z.object({
   refusedAt: z.number(),
   delayMs: z.number().optional(),
   deduplication: refusedDeduplicationSchema.optional(),
+  /** The send was owed whatever its tenant's backlog, and its re-send is too. */
+  exemptFromBacklogBound: z.boolean().optional(),
 });
 export type CommandHandoffPayload = z.infer<typeof commandHandoffPayloadSchema>;
 
@@ -80,6 +82,7 @@ function refusedSendOf({
     payload: json,
     refusedAt: now,
     ...(delayMs === undefined ? {} : { delayMs }),
+    ...(options?.exemptFromBacklogBound ? { exemptFromBacklogBound: true } : {}),
     ...(dedup
       ? {
           deduplication: {
@@ -232,6 +235,7 @@ export async function resendRefusedCommand({
       : Math.max(0, refused.refusedAt + refused.delayMs - now);
   await sender.send(refused.payload, {
     ...(delay === undefined ? {} : { delay }),
+    ...(refused.exemptFromBacklogBound ? { exemptFromBacklogBound: true } : {}),
     ...(dedup
       ? {
           deduplication: {

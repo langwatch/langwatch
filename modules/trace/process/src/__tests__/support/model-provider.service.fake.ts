@@ -91,6 +91,9 @@ export class TestModelProviderService implements ModelProviderApi {
   }> {
     return Promise.resolve({ parameters: {}, headers: {} });
   }
+  assertEvaluatorModelEnabled(): Promise<void> {
+    return Promise.resolve();
+  }
   prepareEvaluatorModelEnv(): Promise<{
     env: Record<string, string>;
     headers: Record<string, string>;
@@ -224,6 +227,10 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   upsertUnattributed(): Promise<never> {
+    throw new Error("Not used by Trace tests.");
+  }
+
+  createUnattributed(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }
 

@@ -29,6 +29,29 @@ describe("childLineLog", () => {
     expect(lines.at(-1)).toBe("next line");
   });
 
+  /** @scenario "A scenario run that fails logs its error without its text" */
+  it("logs the child's answer by its length, however long it is", () => {
+    const logged: unknown[][] = [];
+    const stream = childLineLog({
+      level: "info",
+      log: (...entry) => logged.push(entry),
+      isResult: (line) => line.startsWith('{"success"'),
+    });
+    const answer = JSON.stringify({ success: false, error: "zq7marka" });
+    const long = JSON.stringify({ success: false, error: `zq7marka ${"x".repeat(70_000)}` });
+
+    stream.write(`before\n${answer}\n`);
+    stream.write(long.slice(0, 66_000));
+    stream.write(`${long.slice(66_000)}\nafter\n`);
+    stream.flush();
+
+    expect(logged).toEqual([
+      ["info", "before"],
+      ["info", "Child process wrote its result", { length: answer.length }],
+      ["info", "after"],
+    ]);
+  });
+
   /** @scenario "A key the scenario child prints is logged redacted, even when split across output chunks" */
   it("cuts an over-long unbroken line in linear time", () => {
     const lines: string[] = [];

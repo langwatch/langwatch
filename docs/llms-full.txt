@@ -13082,7 +13082,13 @@ On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these ca
 
 On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
 
-Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance. A run refused before the model runs is not charged. A run that stops partway may be charged for the work done. Check the cost in the answer; if none appears, check Usage before you run it again.
+Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance.
+
+Your budgets apply as they do to an API call: a spent blocking budget on the project, its team or your organization refuses the run with the budget named. If the budget check itself cannot run, the run goes ahead, as an API call does.
+
+Runs also count against your organization's LangWatch models [request limit](/ai-gateway/rate-limits), in their own one-minute window shared by every LangWatch server rather than the gateway's per-server count, so a run over it is refused until the minute passes. If the request count itself cannot run, the run goes ahead.
+
+A run refused before the model runs is not charged. A run that stops partway may be charged for the work done. Check the cost in the answer; if none appears, check Usage before you run it again.
 
 ## When a call fails
 
@@ -14394,7 +14400,7 @@ The gateway calls `https://api.doubleword.ai` as an OpenAI-compatible endpoint.
 
 ## Model names
 
-Write `doubleword/<model>`. Doubleword model ids keep the vendor slash and casing Doubleword uses, for example `doubleword/deepseek-ai/DeepSeek-V4.1-Flash` or `doubleword/Qwen/Qwen3-Embedding-8B`. Only the first segment names the provider, and the rest is sent to Doubleword as is.
+Write `doubleword/<model>`. Doubleword model ids keep the vendor slash and casing Doubleword uses, for example `doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017` or `doubleword/Qwen/Qwen3-Embedding-8B`. Only the first segment names the provider, and the rest is sent to Doubleword as is.
 
 Always keep the `doubleword/` prefix. Without it the gateway infers the provider from the model name, which may not pick Doubleword.
 
@@ -14405,7 +14411,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash",
+    "model": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14741,6 +14747,23 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
+
+## Files, images and audio
+
+Send files the way OpenAI does, as a `file` part on chat completions or an `input_file` part on Responses, or the way Anthropic does, as a `document` block on Messages. The gateway converts them to the parts Mistral reads:
+
+- Documents (PDF, Word, PowerPoint, Excel, text), as data or as a URL, are sent as `document_url`.
+- Images sent as files are sent as `image_url`.
+- Audio (`input_audio`) is sent as base64.
+- A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, such as video, returns a 400 that says what to send instead.
+
+Mistral refuses user names and `reasoning_content` in earlier turns on chat completions, so the gateway leaves both out. Mistral's own `thinking` parts are kept. A named `tool_choice` reaches Mistral as that tool on every endpoint.
+
+## Parameters and reasoning
+
+- `seed` is sent as `random_seed`, Mistral's name for it.
+- `user` and `logit_bias` have no counterpart at Mistral. The gateway drops them and names them in the `X-LangWatch-Params-Dropped` header. With `"drop_tuning_params": false` the call returns a 400 instead.
+- Reasoning models answer with their thinking next to the text. On chat completions `content` is always a string, and the thinking is in `reasoning`.
 
 ## Endpoints
 
@@ -16330,7 +16353,7 @@ Time spans are a plain count of seconds on a `_SECONDS` or `_S` variable: `300`,
 | `SERVER_DRAIN_DELAY_SECONDS`               | `3`                 | Wait between flipping `/readyz` to 503 and closing the listener. Must be zero or positive. The chart sets it from `shutdown.preDrainWaitSeconds`                                                                                                                                                                                                                                |
 | `SERVER_GRACEFUL_SECONDS`                  | `900`               | Budget for in-flight requests after the listener closes. Starts after the drain delay, so size the pod grace period above the sum of the two. Must be zero or positive. The chart sets it from `shutdown.timeoutSeconds`. Below 45 the gateway logs `graceful_shutdown_shorter_than_heartbeat_interval`; below 840 it logs `graceful_shutdown_shorter_than_max_stream_duration` |
 | `NON_STREAMING_HEARTBEAT_INTERVAL_SECONDS` | `45`                | How often a non-streaming response writes a keep-alive byte while the provider call is still running, so an edge proxy does not close an idle connection. A negative value disables the heartbeat                                                                                                                                                                               |
-| `LW_GATEWAY_MODELS_ORG_RPM` | `600` | Requests per minute each organization may send to LangWatch models (System One, Decisions, PII), counted on each gateway replica, so with N replicas an organization can send up to N times it. A token bucket: a burst of up to the limit, refilled at the limit divided by 60 each second. A call over it answers `429 rate_limited`. `0` turns the limit off |
+| `LW_GATEWAY_MODELS_ORG_RPM` | `600` | Requests per minute each organization may send to LangWatch models (System One, Decisions, PII), counted on each gateway replica, so with N replicas an organization can send up to N times it. A token bucket: a burst of up to the limit, refilled at the limit divided by 60 each second. A call over it answers `429 rate_limited`. `0` turns the limit off. On LangWatch Cloud the app also reads it for Models Playground runs; a self-hosted install has no Playground |
 | `ENVIRONMENT`                              | `local`             | Environment label stamped on logs and returned as `version` by the probes. Any value other than `local` requires `BLOCK_LOCAL_HTTP_CALLS=true` and `REQUIRE_HTTPS_CUSTOM_ENDPOINTS=true`, or the gateway refuses to start                                                                                                                                                       |
 
 ## Provider endpoint security
@@ -26244,6 +26267,15 @@ openapi: "DELETE /api/v1/organization/members/{userId}"
 ---
 title: "Update member"
 openapi: "PATCH /api/v1/organization/members/{userId}"
+---
+
+---
+
+# FILE: ./api-reference/model-providers/create-organization.mdx
+
+---
+title: "Add a model provider to the organization"
+openapi: "POST /api/v1/model-providers/organization/{provider}"
 ---
 
 ---
@@ -38308,7 +38340,7 @@ import langwatch
 result = langwatch.dataset.upload("my-dataset", file_path="data.csv")
 print(f"Created {result.recordsCreated} records")
 
-# Replace all records (delete existing, then upload)
+# Replace all records (upload, then remove the old ones)
 result = langwatch.dataset.upload("my-dataset", file_path="data.csv", if_exists="replace")
 
 # Error if dataset already exists (create-only)
@@ -38320,7 +38352,7 @@ The `if_exists` parameter controls how conflicts are handled:
 | Value | Behavior |
 |-------|----------|
 | `"append"` (default) | Append rows to the existing dataset, or create it if it doesn't exist |
-| `"replace"` | Delete all existing records first, then upload. Creates the dataset if it doesn't exist |
+| `"replace"` | Upload the file, then remove the records that were there before. A refused file leaves them untouched (Python SDK after 2.3.0). Creates the dataset if it doesn't exist |
 | `"error"` | Raise an error if the dataset already exists. Creates it otherwise |
 
 
@@ -38336,7 +38368,7 @@ const file = new File([csvContent], "data.csv", { type: "text/csv" });
 const result = await langwatch.datasets.upload("my-dataset", file);
 console.log(`Created ${result.recordsCreated} records`);
 
-// Replace all records (delete existing, then upload)
+// Replace all records (upload, then remove the old ones)
 await langwatch.datasets.upload("my-dataset", file, { ifExists: "replace" });
 
 // Error if dataset already exists (create-only)
@@ -38348,7 +38380,7 @@ The `ifExists` parameter controls how conflicts are handled:
 | Value                | Behavior                                                                                |
 | -------------------- | --------------------------------------------------------------------------------------- |
 | `"append"` (default) | Append rows to the existing dataset, or create it if it doesn't exist                   |
-| `"replace"`          | Delete all existing records first, then upload. Creates the dataset if it doesn't exist |
+| `"replace"`          | Upload the file, then remove the records that were there before. A refused file leaves them untouched (TypeScript SDK after 3.3.0). Creates the dataset if it doesn't exist |
 | `"error"`            | Throw an error if the dataset already exists. Creates it otherwise                      |
 
 
@@ -38469,7 +38501,7 @@ langwatch dataset records delete user-feedback RECORD_ID
 
 A service API key also needs `LANGWATCH_PROJECT_ID`, so the CLI knows which project to use. A project API key from the project settings page already carries the project.
 
-`--if-exists` takes `append` (default), `replace` or `error`. `records add` reads a JSON array from `--json`, `--file` or `--stdin`. Every command accepts `--format json` for machine-readable output.
+`--if-exists` takes `append` (default), `replace` or `error`. `replace` uploads the file first and removes the old records only after it was accepted, so a refused file leaves the dataset as it was (CLI after 3.3.0). `records add` reads a JSON array from `--json`, `--file` or `--stdin`. Every command accepts `--format json` for machine-readable output.
 
 ## MCP Tools (AI Coding Agents)
 
@@ -38914,7 +38946,12 @@ The evaluators are grouped in the same five categories the platform shows:
 
 ### Language Detection
 
-`lingua/language_detection` is off by default on `npx @langwatch/server`, as its language models take about 95MB. Set `LANGWATCH_ENABLE_LINGUA=true` and restart to turn it on. Until then the evaluator picker marks it unavailable, and an evaluation or evaluate API call returns `status: "error"` with that instruction.
+`lingua/language_detection` checks that the output is in the same language as the input, or in a language you name. It calls no model provider and has no cost.
+
+- **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
+- **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
+- **Long texts:** only the first 100 KB of each text is read.
+- **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
 
 ### PII Detection
 
@@ -44331,13 +44368,42 @@ Back in the **New Online Evaluation** drawer, the evaluator is selected.
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Evaluation Level** | **Trace Level** scores each trace on its own as it arrives. **Thread Level** scores all traces of a thread together. See [Evaluate whole threads](#evaluate-whole-threads).                                                                                                                                                                     |
 | **Name**             | The name shown in the list, on the trace and in analytics.                                                                                                                                                                                                                                                                                      |
-| **Preconditions**    | Optional. Click **Add Precondition** to run the monitor only on traces that match. Each rule reads a field from the trace, its metadata, its spans, its topics, earlier evaluations, events or annotations, and applies **contains**, **does not contain**, **matches regex** or **is**. With no precondition, the monitor runs on every trace. |
+| **Preconditions**    | Optional. Click **Add Precondition** to run the monitor only on traces that match. Each rule reads one of the [precondition fields](#precondition-fields) and applies **contains**, **does not contain**, **matches regex** or **is**. With no precondition, the monitor runs on every trace. |
 | **Sampling**         | Optional. The share of matching traces to score, from `0.01` (1%) to `1.0` (100%). Lower it on expensive evaluators.                                                                                                                                                                                                                            |
 
 Click **Create Online Evaluation**. The monitor is active as soon as it is created.
 
 </Step>
 </Steps>
+
+## Precondition fields
+
+A precondition reads one of these fields. The API refuses any other field, on create and on update, naming the precondition and the field.
+
+| Field                      | API name                    | What it reads                                                         |
+| -------------------------- | --------------------------- | --------------------------------------------------------------------- |
+| **Input**                  | `input`                     | The trace input                                                       |
+| **Output**                 | `output`                    | The trace output                                                      |
+| **Origin**                 | `traces.origin`             | Where the trace came from, such as `application`                     |
+| **Contains Error**         | `traces.error`              | Whether the trace has an error                                        |
+| **User ID**                | `metadata.user_id`          | The `user_id` metadata                                                |
+| **Thread ID**              | `metadata.thread_id`        | The `thread_id` metadata                                              |
+| **Customer ID**            | `metadata.customer_id`      | The `customer_id` metadata                                            |
+| **Label**                  | `metadata.labels`           | The trace labels                                                      |
+| **Prompt ID**              | `metadata.prompt_ids`       | The prompts the trace used                                            |
+| **Metadata**               | `metadata.value`            | One metadata value; `key` names the metadata key                      |
+| **Span Type**              | `spans.type`                | The types of the trace's spans                                        |
+| **Model**                  | `spans.model`               | The models the trace's spans called                                   |
+| **Topic**                  | `topics.topics`             | The trace topic                                                       |
+| **Subtopic**               | `topics.subtopics`          | The trace subtopic                                                    |
+| **Event**                  | `events.event_type`         | The types of the trace's events                                       |
+| **Metric**                 | `events.metrics.key`        | A metric of an event; `key` names the event type                      |
+| **Event Detail**           | `events.event_details.key`  | A detail of an event; `key` names the event type                      |
+| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so a monitor reads it as not annotated |
+
+A precondition cannot read earlier evaluations or the trace name.
+
+A monitor saved before these fields were checked keeps running: a **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the monitor, with the reason shown on each skipped trace. Edit the monitor's preconditions to change either.
 
 ## Traces that arrive late
 
@@ -50145,6 +50211,17 @@ langwatch model-provider set bedrock \
 ```
 
 Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
+
+To add a second configuration of a provider, use `create`. It never changes an existing row, and it prints the new row's id:
+
+```bash
+langwatch model-provider create azure \
+  --name "Azure OpenAI EU" \
+  --scope organization \
+  --custom-keys-from-env AZURE_OPENAI_API_KEY,AZURE_OPENAI_ENDPOINT
+```
+
+`create` needs `organization:manage`. With `--scope team` or `--scope project`, add `--scope-id <id>` to limit the row to that team or project.
 
 ### LangWatch models
 
@@ -74638,6 +74715,8 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
+Dropping **Tool calls** removes tool steps and tool messages in common formats. Some formats can still keep tool values.
+
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
@@ -75097,9 +75176,11 @@ Extra header values work the same way, except that removing one means deleting i
 
 ## Set credentials from the CLI or API
 
-An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. `langwatch model-provider create` adds a further configuration of a provider you already have, such as a second Azure OpenAI resource, and leaves the existing one alone. Both commands read credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
 Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
+
+`POST /api/model-providers/organization/:provider` always adds a row, needs `organization:manage` too, and answers `201` with the new row's `id`. `scopes` lists everywhere it applies: the organization, teams or projects. Leave it out for the whole organization. The key must be allowed to write every scope it names. Edit an enabled team or project row later in the settings page, which does not list disabled rows.
 
 Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
 
@@ -82866,6 +82947,35 @@ Each project gets a fair share of the workers, so one busy project can't slow do
 
 To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs`: the number of traces one project can have in progress at once (default `50`). At the default, one project on its own processes about 60 spans per second. Setting it to `0` turns the limit off and lets one project take every worker.
 
+### Background work and a busy PostgreSQL
+
+Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
+
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
+
+When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
+
+Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+
+Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
+
+The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
+
+Two settings in `workers.extraEnvs` control this:
+
+| Setting                             | Default   | What it does                                                                                           |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
+
+Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
+
+- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
+- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
+- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
+
+To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+
 ## Scaling Guidelines
 
 ### What to scale first
@@ -82877,6 +82987,7 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 | Trace ingestion is slow, each worker near one core | LangWatch Workers | Increase `workers.replicaCount` (about 350 spans per second each) |
 | One project falls behind while others keep up       | LangWatch Workers  | Raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs` (default `50`) |
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
+| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |

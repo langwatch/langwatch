@@ -492,16 +492,15 @@ describe("given an HTTP agent target pointed at a stub returning 422 (for diagno
       expect(hasStatus).toBe(true);
     });
 
-    it("includes a sample of the response body in the log line", async () => {
+    it("states the response body by its length in the log line", async () => {
       const adapter = createNativeHttpAgentAdapter({
         config: makeConfig(stub.url),
         logger: loggerArg(logger),
       });
       await adapter.call(baseInput).catch(() => undefined);
-      const serialized = JSON.stringify(collectEntries(logger));
-      // The warn log includes the response body preview.
-      expect(serialized).toMatch(/responseBodyPreview|body/i);
-      expect(serialized).toContain("bad payload");
+      const entries = collectEntries(logger);
+      expect(entries.some((e) => typeof e.responseBodyLength === "number")).toBe(true);
+      expect(JSON.stringify(entries)).not.toContain("bad payload");
     });
   });
 });
