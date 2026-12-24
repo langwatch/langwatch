@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Flat operations a door or a peer calls once the dashboard app is composed.
 
-Peers call these through the token, declared at `../contract/src/dashboard.api.ts:58`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/dashboard.api.ts:71`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -125,7 +125,7 @@ getBoard(input: { projectId: string; dashboardId: string; viewer?: DashboardView
 A Dashboards board at `scope` (else Project) in `homeProduct` (else LLM Ops), in one write; `createdById` is its author. A member's own My dashboard starts starred at Only me (AC160b, AC170). Refuses `dashboards_not_enabled` (AC189), `dashboard_home_needs_org_scope` (ADR-002).
 
 ```typescript
-createBoard(input: { projectId: string; name: string; createdById?: string; scope?: DashboardScope; homeProduct?: DashboardHomeProduct; /** Stars it for `createdById` as it is made (ADR-003, decision 6). */ starred?: boolean; /** Checked as `setBoardDataFrom` checks it, for `createdById`, before the board is made. */ dataFrom?: DashboardDataFrom; }): Promise<Board>;
+createBoard(input: CreateBoardInput): Promise<Board>;
 ```
 
 #### `updateBoard`
@@ -1310,32 +1310,7 @@ interface Input {
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.createAtScope
-// Input: inline, ../contract/src/board.trpc.ts:102
-interface Input {
-  projectId: string;
-  name: string;
-  scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
-  dataFrom?:
-    | {
-        kind: "all";
-      }
-    | {
-        kind: "project";
-        projectId: string;
-      }
-    | {
-        kind: "coding-agents";
-        userId: string;
-      }
-    | {
-        kind: "gateway";
-      }
-    | {
-        kind: "governance";
-      };
-  homeProduct?: "llm-ops" | "me" | "gateway" | "governance";
-  starred?: boolean;
-}
+// Input: z.object({ ...projectScopeSchema.shape, name: z.string(), scope: dashboardScopeSchema, da… (inline, ../contract/src/board.trpc.ts:102)
 type Output = z.infer<typeof boardTrpcRowSchema>; // ../contract/src/dashboard.responses.ts:68
 
 // boards.update
