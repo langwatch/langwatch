@@ -118,6 +118,22 @@ function normalForm(text: string): string {
     .replace(/[\s"'\\]/g, "");
 }
 
+/** Files a hidden side's whole text under how it is to be matched. */
+function addHiddenSide({
+  side,
+  hidden,
+}: {
+  side: TraceOutgoingContent["input"];
+  hidden: HiddenText;
+}): void {
+  const trimmed = side?.trim();
+  if (!side || !trimmed) return;
+  if (!LETTER_OR_DIGIT.test(trimmed)) return;
+  const form = normalForm(trimmed);
+  if (form.length < MIN_CONTAINED_REDACTION_LENGTH) hidden.words.add(trimmed);
+  else (hidden.strings.has(side) ? hidden.unquoted : hidden.asStored).push(form);
+}
+
 /** What the app redacts from the side it shows, and the hidden side's own text. */
 function hiddenSideText({
   content: { input, output },
@@ -142,14 +158,7 @@ function hiddenSideText({
     protections.canSeeCapturedInput === true ? "" : input,
     protections.canSeeCapturedOutput === true ? "" : output,
   ];
-  for (const side of sides) {
-    const trimmed = side?.trim();
-    if (!side || !trimmed) continue;
-    if (!LETTER_OR_DIGIT.test(trimmed)) continue;
-    const form = normalForm(trimmed);
-    if (form.length < MIN_CONTAINED_REDACTION_LENGTH) hidden.words.add(trimmed);
-    else (strings.has(side) ? hidden.unquoted : hidden.asStored).push(form);
-  }
+  for (const side of sides) addHiddenSide({ side, hidden });
   for (const word of hidden.words) strings.add(word);
 
   return hidden;
