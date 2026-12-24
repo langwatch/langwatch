@@ -160,6 +160,98 @@ the working tree, `branch -D`, `stash drop` and `stash clear`, `filter-branch`,
 session grant for one of them names that form, so allowing a force push does not
 allow every push.
 
+## Amendment (2026-12-24): what runs without a card is read from the words, by option
+
+The 2026-09-13 amendment let a git subcommand run with any option, and read a
+command's words as the shell would leave them. Both are narrowed here, so a
+command that runs without a card cannot start another program or write outside
+the folder.
+
+- **Only a plain command runs without a card.** The whole text must fit a small
+  grammar (`plain-command.ts`) that bash cannot read in another way, checked in
+  one pass: words of ordinary characters; a single-quoted string with no `$`,
+  backtick or quote in it (a backslash is kept, for `printf '%s\n'`); a
+  double-quoted string with no backslash, `$`, backtick or nested quote; the
+  separators `&&`, `||`, `;`, `|` and a newline; the redirects `>`, `>>`, `<`,
+  `2>`, `2>>`, `2>&1`, `>&2`; a backslash before a newline only after a blank;
+  `@{n}` after a ref; and a here-document only with a plain quoted delimiter
+  such as `'EOF'`. Anything else asks, under a session grant too: a variable, a
+  brace list, `$'...'`, a tilde that names a user, a `#`, a lone `&`, a
+  subshell, `<<<`, an unquoted delimiter. Skip mode still runs it. The rest of
+  the rules read the words of a command that fits.
+- **A wildcard runs only where it cannot stand for an option.** `*.ts` and
+  `./*.ts` run; a word that is only a wildcard, starts with `-` or is an empty
+  string joined to one asks for git and for a read-only command with an option
+  that writes or runs a program (`sort`, `uniq`, `diff`, `file`, `tree`,
+  `date`). `wc -l *.ts` and `du -sh *.log` run, as neither has such an option.
+- **Options are an exact allow list.** `GIT_SUBCOMMAND_OPTIONS` names, per git
+  subcommand, the options that run without a card, and `READ_ONLY_COMMAND_RULES`
+  does the same for `ls`, `cat`, `head`, `wc`, `sort`, `du` and the other
+  read-only commands; any other option asks, and so does a shortened long
+  option. Git is read the way git reads it: an option takes a value only as
+  that subcommand documents, a value that starts with `-` asks, and `git stash`
+  is read per verb. Options before the subcommand come from a short list
+  (`--no-pager`, `--no-optional-locks`, the pathspec switches); `-c`,
+  `--exec-path` and `--config-env` ask. The grant for a line with unnamed
+  options names the subcommand and the exact set of them, so a grant for one
+  never covers a line that adds another. An allowlist that grows by one line per
+  option was chosen over a list of bad options, which would have to grow with
+  every git release.
+- **`git config` runs only when it reads.** Git reads its options only up to
+  the first operand, so a word after the key is a value whatever it looks like.
+  A set, an add, an unset or an edit asks as a change to the repository;
+  `--get`, `--get-all`, `--get-regexp`, `--list`, a bare key and the `get` and
+  `list` verbs run.
+- **A repository on this machine asks.** A fetch, pull, push or ls-remote whose
+  repository is a folder (written as a path, `file:`, or a bare word that names a
+  directory in the folder), and a `git remote add` or `set-url` with such a url,
+  ask: git runs its own programs there under that folder's settings.
+- **`printf -v` asks, and `env` keeps the git settings.** `env NAME=value` runs
+  only for the variables that change how output reads (the language, the time
+  zone, colour, the terminal). `env -i`, `--ignore-environment`, `env -` and an
+  `env` that unsets a `GIT_` name, in any spelling, ask: they would drop the git
+  settings below. `git commit -F` reads a message file in the folder; one
+  outside it is refused like any other path.
+- **A write under `.git` asks**, in any letter case and through a link that
+  resolves there, and so does a write inside a bare repository kept in the
+  folder, and any git command that names such a path (`git mv f .git/x`): git
+  keeps the settings and hooks it runs in those directories. `.gitattributes`
+  keeps running without a card. It names drivers (`diff=`, `filter=`, `merge=`)
+  whose commands live only in git config, so on its own it cannot start
+  anything the developer's config does not already define.
+- **A command that ran without a card runs git with `core.hooksPath=/dev/null`,
+  `safe.bareRepository=explicit`, `protocol.ext.allow=never` and
+  `protocol.file.allow=never`,** set through `GIT_CONFIG_COUNT` in its
+  environment, in the background too. The last one keeps a repository in a
+  folder of this machine behind the card even when a remote's name points
+  there; a developer's own remote of that kind fails without a card rather than
+  asking, which is rare enough to accept. A hook is a program the folder holds,
+  and a file edit runs without a card, so a commit with no card must not run one
+  (husky keeps its hooks in the working tree). Judging hooks when the command is
+  decided would miss one a checkout earlier in the same chain brings in, so they
+  are turned off where the command starts, as `tools/thuishaven/app/pr.go` does
+  for `worktree add`. A command the developer answered runs the way their own
+  git does, every time: one allowed once, one a session grant covers, and one
+  skip mode runs. `safe.bareRepository` needs git 2.38 or later and
+  `GIT_CONFIG_COUNT` git 2.31; older git ignores them.
+- **A command that ran without a card says which hooks it left out.** When a
+  git subcommand in it can start a hook (`GIT_HOOK_RULES` in
+  `skipped-hooks.ts`, from githooks(5)) and the repository has that hook
+  installed, read as the developer's own git reads `core.hooksPath` (a husky
+  stub counts only when the team wrote that hook), one sentence names those
+  hooks. Each rule says which forms run which hooks: options are read with their
+  values and `--`, so `-m --dry-run` is a message; `--no-verify`, `--ff-only`
+  and `commit --dry-run` leave out what they never run; `--continue`, `--amend`,
+  `restore --staged` and `worktree add` add theirs; forms that only list run
+  none. Hooks are read before and after the command, so one a checkout in the
+  chain brings in is named, and when a checkout earlier in the chain may have
+  brought hooks into the working tree the sentence says so. A command that reads
+  git settings is told they are Langy's, not the repository's. The terminal
+  prints it, and it is the last line of the stderr Langy reads, and of the
+  message when the command stops early, so a team's lint or scan hook is never
+  skipped without a word. Langy can then ask the developer to run the command,
+  or run it again through the card.
+
 ## References
 
 - Related ADRs: ADR-060 (model-emitted blocks and the choices card), ADR-078 (user turn controls), ADR-098 (`agent tunnel`), ADR-128 (connected agents)

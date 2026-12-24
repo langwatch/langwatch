@@ -42,7 +42,7 @@ class PatchApiMonitorsByIdBody:
             bounds. Needs release_online_evaluations_editor on the project.
         end_rule (None | PatchApiMonitorsByIdBodyEndRuleType0 | Unset): When a conversation ends, at level conversation.
             A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such
-            as the endRule GET /api/v1/monitors/defaults answers.
+            as the endRule GET /api/v1/monitors/defaults?level=conversation answers.
         schedule (None | PatchApiMonitorsByIdBodyScheduleType0 | Unset): When a batch runs and over how many days, at
             level batch.
         daily_cap_usd (float | None | Unset): The most the online evaluation spends in a UTC day; null for no cap.

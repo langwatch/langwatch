@@ -84,6 +84,7 @@ import {
   ProjectReservedSlugService,
   type ReservedSlugReport,
 } from "../services/project-reserved-slug.service.ts";
+import { ProjectScheduledWorkService } from "../services/project-scheduled-work.service.ts";
 import { ProjectService as ProjectApplicationService } from "../services/project.service.ts";
 import type { ProjectManagementApi } from "../transport/project.rest.ts";
 import type { ProjectBrowserApi, ProjectPermissionScope } from "../transport/project.trpc.ts";
@@ -146,6 +147,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   readonly #historyListing: ProjectHistoryListingService;
   readonly #reservedSlugs: ProjectReservedSlugService;
   readonly #legacyKeyHashes: ProjectLegacyKeyHashService;
+  readonly #scheduledWork: ProjectScheduledWorkService;
   readonly #authorization: AuthzApi;
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -168,6 +170,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     historyListing,
     reservedSlugs,
     legacyKeyHashes,
+    scheduledWork,
     authorization,
     dataPrivacy,
     organizations,
@@ -182,6 +185,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     historyListing: ProjectHistoryListingService;
     reservedSlugs: ProjectReservedSlugService;
     legacyKeyHashes: ProjectLegacyKeyHashService;
+    scheduledWork: ProjectScheduledWorkService;
     authorization: AuthzApi;
     dataPrivacy: DataPrivacyApi;
     organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -196,6 +200,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     this.#historyListing = historyListing;
     this.#reservedSlugs = reservedSlugs;
     this.#legacyKeyHashes = legacyKeyHashes;
+    this.#scheduledWork = scheduledWork;
     this.#authorization = authorization;
     this.#dataPrivacy = dataPrivacy;
     this.#organizations = organizations;
@@ -247,6 +252,10 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
       }),
       reservedSlugs: ProjectReservedSlugService.create({ projects: repositories.projects }),
       legacyKeyHashes: ProjectLegacyKeyHashService.create({ projects: repositories.projects }),
+      scheduledWork: ProjectScheduledWorkService.create({
+        projects: repositories.projects,
+        authorization: dependencies.authorization,
+      }),
       authorization: dependencies.authorization,
       dataPrivacy: dependencies.dataPrivacy,
       organizations: dependencies.organizations,
@@ -472,6 +481,10 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
 
   findOrganizationId(projectId: string): Promise<string | undefined> {
     return this.#projectService.findOrganizationId(projectId);
+  }
+
+  mayRunScheduledWork(input: { projectId: string }): Promise<boolean> {
+    return this.#scheduledWork.mayRun(input);
   }
 
   findOrganizationIds(input: {

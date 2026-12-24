@@ -83,18 +83,24 @@ function issuesOf(
   return evaluator?.engine.kind === "query" ? (description.deterministicIssues ?? []) : [];
 }
 
+/** The engines that call no model: the platform counts their runs as calls all the same. */
+const MODEL_FREE_ENGINES = ["code", "query"];
+
 function estimateLines(
   estimate: MonitorEstimate,
-  { isConversation, isPriced }: { isConversation: boolean; isPriced: boolean },
+  evaluator: MonitorQueryDefaults["evaluator"],
 ): string[] {
   if (!estimate.valid) return ["- It could not be counted:", ...estimate.issues.map(issueLine)];
   const { matched, matchedUnit, traces, window, calls, costPerDayUsd } = estimate;
-  const unit = matchedUnit ?? (isConversation ? "conversation" : "trace");
+  // An older LangWatch does not say what it counted.
+  const unit = matchedUnit ? ` (${matchedUnit}s)` : "";
+  const callsModel = evaluator !== null && !MODEL_FREE_ENGINES.includes(evaluator.engine.kind);
   const over = window.days === 1 ? "the last day" : `the last ${window.days} days`;
   return [
-    `- Matched: ${rate(matched, window.days)} (${unit}s), counted over ${over}`,
+    `- Matched: ${rate(matched, window.days)}${unit}, counted over ${over}`,
     `- Traces in the project: ${rate(traces, TRAFFIC_DAYS)}`,
-    ...(isPriced ? [`- Model calls: ${rate(calls, window.days)}`, costLine(costPerDayUsd)] : []),
+    ...(callsModel ? [`- Model calls: ${rate(calls, window.days)}`] : []),
+    ...(evaluator ? [costLine(costPerDayUsd)] : []),
   ];
 }
 
@@ -119,9 +125,8 @@ export async function handleCheckMonitorQuery(
 
   const selected = description.matchPlan.variables.map((variable) => variable.name);
   const missing = evaluator ? missingFor(evaluator, selected) : [];
-  const isConversation = isConversationLevel(draft.level);
   const estimate = await estimateMonitor({
-    level: isConversation ? "conversation" : draft.level,
+    level: isConversationLevel(draft.level) ? "conversation" : draft.level,
     query,
     ...(sample !== undefined && sample < 1 ? { sample } : {}),
     engine: evaluator?.engine ?? { kind: "query" },
@@ -132,10 +137,7 @@ export async function handleCheckMonitorQuery(
         ? `The query parses, but the evaluator reads ${variableNames(missing)}, which it does not select. Select each AS that name.`
         : "The query can be saved.",
       `- Variables: ${variableNames(selected) || "none"}`,
-      ...estimateLines(estimate, {
-        isConversation,
-        isPriced: evaluator !== null,
-      }),
+      ...estimateLines(estimate, evaluator),
       "```sql",
       query,
       "```",
