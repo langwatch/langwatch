@@ -40,6 +40,14 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     And no token count reaches the caller
 
   @unit
+  Scenario: A judge call that names no model runs on the catalogue's model
+    Given a project with release_online_evaluations_editor on
+    When a judge is called with settings that name no model, as a dataset evaluation does
+    Then it is asked on the model its evaluator lists by default, not the project's default one
+    And it is refused when the project did not enable that model
+    And a call that names a model runs on that model
+
+  @unit
   Scenario: A judge call with nothing to judge is skipped as before
     Given a project with release_online_evaluations_editor on
     When a judge is called with no input, output or context, as an evaluation and as a guardrail
@@ -76,18 +84,18 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the judge reads those three names as they are written, as langevals sends them
 
   @unit
-  Scenario: A caller's variables over the token budget are left out and the output is judged
+  Scenario: A caller's variable over the token budget is cut and the output is judged
     Given a judge whose prompt names {{policy}}, sent larger than the evaluator's max tokens
     When it is called with an output, as a guardrail and as an evaluation
-    Then the judge reads the output whole and the name as it is written in the prompt
+    Then the judge reads the output whole and the policy cut keeping its opening and its ending
     And the verdict is the judge's, never a skip that lets the output through
-    And the result details name the variable that was left out
+    And the result details name the variable that was cut
 
   @unit
-  Scenario: Variables only too large together leave out the largest and keep the rest
+  Scenario: Variables only too large together cut the largest and keep the rest
     Given a judge whose prompt names three variables, each within the max tokens on its own
     When the three and the output are over the max tokens together
-    Then the smallest variables that fit are filled in and the others are left out
+    Then the smallest variables that fit are filled in whole and the largest is cut keeping both ends
     And the output is not cut to make room for them
 
   @unit

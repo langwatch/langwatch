@@ -33,7 +33,9 @@
    one answer. Its result keeps the fields langevals answers with. The saved `temperature`
    is sent wherever the model takes one, and `reasoning_effort` where an OpenAI model always
    reasons; the other generation parameters are not sent. A model the catalogue does not know that
-   refuses the saved temperature is asked once more with temperature 1. A run with no monitor is
+   refuses the saved temperature is asked once more with temperature 1, and at 1 from then on for
+   that project and model, for as long as the process runs. A run with no monitor and no model
+   named uses the evaluator catalogue's default model, as langevals does. A run with no monitor is
    refused when the project did not enable its model, and skipped when input, output and contexts
    are all empty, both as langevals does.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
@@ -43,10 +45,12 @@
    fitted to it the way `fit_judge_content` does it (fields cut keeping both ends, contexts kept
    whole from both ends with a marker as `fit_contexts` does, a note in `details`, a skip when the
    prompt leaves no room). Another variable the prompt names never causes that skip and never takes
-   the content's room: the content keeps what it needs, or half the room when it needs more. With
-   an output to judge, the variables over the rest are left out, largest first, and their names stay
-   in the prompt, as langevals does. With no output such a variable is cut keeping both ends, since
-   it may hold the judged text. `details` names the variables left out or cut. The system turn is
+   the content's room: the content keeps what it needs, or half the room when it needs more. A
+   variable over the rest is cut keeping both ends, the smallest ones kept whole first; its name
+   stays in the prompt only when no useful part of it (64 tokens in each place it is named) fits.
+   langevals leaves such a variable out. With no output any variable may hold the judged text, so
+   the room is shared evenly. A name and the text that fills it are never both counted. `details`
+   names the variables left out or cut. The system turn is
    the evaluator's own prompt (with the category list, or the score range, or the pass/fail
    polarity framing ported from langevals); the user turn
    holds the mapped input, output and contexts read exactly as the langevals request reads them,

@@ -221,10 +221,16 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
     it.each([
       ["an input as a data URI", { input: dataUriOf(CAT) }],
       ["an output at an address", { output: "https://acme.test/cat.png?size=2" }],
+      ["an address with parameters", { output: "https://acme.test/cat.png;size=2" }],
+      ["an address with a ; in a folder", { output: "https://acme.test/a;b/cat.png" }],
       ["an output as markdown", { output: "![a cat](https://acme.test/cat.png?size=2)" }],
       ["a context", { contexts: JSON.stringify([dataUriOf(CAT)]) }],
     ])("sends %s as an image the text names", async (_name, data) => {
-      const links = { "https://acme.test/cat.png?size=2": CAT };
+      const links = {
+        "https://acme.test/cat.png?size=2": CAT,
+        "https://acme.test/cat.png;size=2": CAT,
+        "https://acme.test/a;b/cat.png": CAT,
+      };
       const { judge, calls, evaluate } = project({ links });
 
       const result = await judge({ data });

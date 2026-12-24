@@ -53,6 +53,7 @@ import {
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
   hasJudgeContent,
+  getLlmJudgeCatalogueModel,
   llmJudgeFieldNamesOf,
   type LlmJudgeRequest,
   llmJudgeRequestOf,
@@ -273,7 +274,7 @@ export class EvaluationLlmJudgeService {
     projectId,
     evaluatorType,
     data,
-    settings,
+    settings: savedSettings,
     monitor,
     droppedCategories,
     signal,
@@ -309,11 +310,16 @@ export class EvaluationLlmJudgeService {
   }): Promise<LlmJudgeHere> {
     const reading = monitor
       ? ({ kind: "engine", engine: monitor.engine } as const)
-      : callEngineReadingOf({ evaluatorType, settings });
+      : callEngineReadingOf({ evaluatorType, settings: savedSettings });
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
     if (engine?.kind !== "llm_judge") return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
+    // A call that names no model runs, and is checked, on the catalogue's, as in langevals.
+    const settings =
+      monitor || savedSettings?.model
+        ? savedSettings
+        : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
     if (!monitor) {
       const refused = await this.callRefusalOf({ projectId, settings, data: data.data });
       if (refused) return { kind: "judged", result: refused };

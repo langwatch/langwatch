@@ -240,7 +240,11 @@ type JudgeStructuredDependencies = {
   aiCallFailures: AiCallFailureService;
   costRules: JudgeCostRules;
   logger: Logger;
+  /** How many temperature refusals are remembered; unset, the last 1000. */
+  temperatureRefusalLimit?: number;
 };
+
+const TEMPERATURE_REFUSAL_LIMIT = 1_000;
 
 export class ModelProviderJudgeStructuredService {
   static create(
@@ -256,12 +260,17 @@ export class ModelProviderJudgeStructuredService {
   private readonly aiCallFailures: AiCallFailureService;
   private readonly costRules: JudgeCostRules;
   private readonly logger: Logger;
+  private readonly temperatureRefusalLimit: number;
+  /** The project and model pairs that refused a temperature, oldest first. */
+  private readonly temperatureRefusals = new Set<string>();
 
   private constructor(dependencies: JudgeStructuredDependencies) {
     this.execution = dependencies.execution;
     this.aiCallFailures = dependencies.aiCallFailures;
     this.costRules = dependencies.costRules;
     this.logger = dependencies.logger;
+    this.temperatureRefusalLimit =
+      dependencies.temperatureRefusalLimit ?? TEMPERATURE_REFUSAL_LIMIT;
   }
 
   async judge<Schema extends z.ZodType>(
@@ -302,7 +311,13 @@ export class ModelProviderJudgeStructuredService {
           deterministic: input.deterministic,
         }),
       };
-      const answer = await this.verdictOf({ call, schema: input.schema, wire, model });
+      const answer = await this.verdictOf({
+        call,
+        schema: input.schema,
+        wire,
+        model,
+        projectId: input.projectId,
+      });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
@@ -342,24 +357,38 @@ export class ModelProviderJudgeStructuredService {
     return { object, model, usage, costUsd };
   }
 
-  /** The verdict, asked once more at temperature 1 when the model takes no other. */
+  /** Two projects may give one name to different deployments, so each remembers its own. */
+  private rememberTemperatureRefusal(key: string): void {
+    this.temperatureRefusals.add(key);
+    if (this.temperatureRefusals.size <= this.temperatureRefusalLimit) return;
+    const [oldest] = this.temperatureRefusals;
+    if (oldest !== undefined) this.temperatureRefusals.delete(oldest);
+  }
+
+  /** The verdict, asked at temperature 1 once the model is known to take no other. */
   private async verdictOf(input: {
     call: JudgeCall;
     schema: z.ZodType;
     wire: JudgeVerdictWire;
     model: string;
+    projectId: string;
   }): Promise<JudgeAnswer> {
     const answerTo = (call: JudgeCall) =>
       input.wire === "json_schema"
         ? verdictByJson({ call, schema: input.schema })
         : this.verdictByToolElseJson({ ...input, call });
     const { temperature } = input.call;
+    const refusalKey = `${input.projectId}:${input.model}`;
+    if (temperature !== undefined && this.temperatureRefusals.has(refusalKey)) {
+      return answerTo({ ...input.call, temperature: 1 });
+    }
     try {
       return await answerTo(input.call);
     } catch (error) {
       if (temperature === undefined || temperature === 1 || !isTemperatureRefused(error)) {
         throw error;
       }
+      this.rememberTemperatureRefusal(refusalKey);
       // The error itself carries the request, so the trace's text, and stays out of the log.
       this.logger.info(
         { model: input.model },

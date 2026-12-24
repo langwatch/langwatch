@@ -17,6 +17,7 @@ Feature: An LLM judge reads the images and audio it is asked about
     When a judge is called with an input, output or context that is one image and nothing else
     Then the judge in the app reads that image as an image part, with a label the text names
     And langevals is never called
+    And an image address that ends in parameters after a ";" is still an image
     And a text that only mentions an image address stays text
 
   @unit

@@ -118,6 +118,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And the log names the model and nothing of the request
 
   @unit
+  Scenario: A model that refused a temperature is asked at 1 from then on
+    Given a model that refused a project's saved temperature once
+    When the project judges with that model again
+    Then the call is sent once, with temperature 1
+    And another project's calls to a model of the same name still send their own temperature first
+    And only the last 1000 refusals are remembered
+
+  @unit
   Scenario: An answer that is cut short or filtered is not asked for again
     Given a judge model that answers part of a verdict and stops at its output limit, or is stopped by the provider's content filter
     When the evaluation module asks for a verdict, by tool or by JSON

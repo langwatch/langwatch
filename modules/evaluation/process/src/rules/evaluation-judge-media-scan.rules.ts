@@ -165,7 +165,8 @@ function fileOfWholeText(value: string): FileReading {
   const read = sourceOf(address);
   if (read.kind === "none") return { kind: "text" };
   if (read.source.type === "url") {
-    const { pathname } = new URL(read.source.url);
+    // The last segment's `;` parameters are no part of the file's name.
+    const pathname = new URL(read.source.url).pathname.replace(/;[^/]*$/, "");
     const { source } = read;
     if (IMAGE_PATH.test(pathname)) return { kind: "file", file: { kind: "image", source } };
     if (AUDIO_PATH.test(pathname)) return { kind: "file", file: { kind: "audio", source } };

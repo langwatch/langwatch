@@ -7,7 +7,11 @@
 import { createRestRuntime } from "@langwatch/api/rest";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { type EvaluationApi, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  type EvaluatorApi,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   AiCallFailedError,
@@ -80,7 +84,7 @@ function projectWith({
   verdict?: (input: JudgeCall) => Promise<unknown>;
   langevals?: SingleEvaluationResult;
   /** The one check of the project's models both paths ask before a call. */
-  modelCheck?: () => Promise<void>;
+  modelCheck?: (input?: { model: string }) => Promise<void>;
 }) {
   const judged: JudgeCall[] = [];
   const judgeStructured: JudgeStructured = async (input) => {
@@ -257,10 +261,10 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(JSON.stringify(judged[0]?.messages)).toContain(prompt);
     });
 
-    /** @scenario "A caller's variables over the token budget are left out and the output is judged" */
-    it("judges the output without the variable, as a guardrail and as an evaluation", async () => {
+    /** @scenario "A caller's variable over the token budget is cut and the output is judged" */
+    it("judges the whole output by the variable's two ends, as a guardrail and as an evaluation", async () => {
       const settings = { model: MODEL, prompt: "Check {{policy}}", max_tokens: 1_000 };
-      const policy = "Refunds take 5 days. ".repeat(1_000);
+      const policy = `FIRST ${"Refunds take 5 days. ".repeat(1_000)}LAST`;
       for (const door of BOTH_DOORS) {
         const on = projectWith({ flag: ON });
 
@@ -275,24 +279,24 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
 
         const sent = JSON.stringify(on.judged[0]?.messages);
         expect(sent).toContain(`# Output\\n${data.output}`);
-        expect(sent).toContain("Check {{policy}}");
-        expect(sent).not.toContain("Refunds take 5 days");
+        expect(sent).toContain("Check FIRST Refunds take 5 days.");
+        expect(sent).toContain("Refunds take 5 days. LAST");
         expect(body).toMatchObject({
           status: "processed",
           passed: false,
-          details: `${REASONING}\n\nVariables left out of the evaluator prompt to fit the maximum of 1000 tokens: policy.`,
+          details: `${REASONING}\n\nVariables cut in the middle to fit the maximum of 1000 tokens: policy.`,
         });
       }
     });
 
-    /** @scenario "Variables only too large together leave out the largest and keep the rest" */
+    /** @scenario "Variables only too large together cut the largest and keep the rest" */
     it("keeps the smallest variables and the whole output", async () => {
       const prompt = "Check {{tone}}, {{policy}} and {{plan}}";
       // Each fits the 1000 tokens alone; the three with the output do not.
       const variables = {
         tone: "Be kind. ".repeat(20),
         policy: "Refund. ".repeat(180),
-        plan: "Premium. ".repeat(190),
+        plan: `PLAN OPENING ${"Premium. ".repeat(190)}PLAN ENDING`,
       };
       const output = `OPENING ${"Your order ships soon. ".repeat(60)}ENDING`;
       for (const door of BOTH_DOORS) {
@@ -309,11 +313,14 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
 
         const sent = JSON.stringify(on.judged[0]?.messages);
         expect(sent).toContain(output);
-        expect(sent).toContain(`Check ${variables.tone}, ${variables.policy} and {{plan}}`);
+        expect(sent).toContain(`Check ${variables.tone}, ${variables.policy} and PLAN OPENING`);
+        expect(sent).toContain("PLAN ENDING");
         expect(body).toMatchObject({
           status: "processed",
           passed: false,
-          details: expect.stringContaining("maximum of 1000 tokens: plan."),
+          details: expect.stringContaining(
+            "Variables cut in the middle to fit the maximum of 1000 tokens: plan.",
+          ),
         });
       }
     });
@@ -473,6 +480,41 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
         expect(on.judged).toEqual([]);
         expect(on.evaluate).not.toHaveBeenCalled();
       }
+    });
+
+    /** @scenario "A judge call that names no model runs on the catalogue's model" */
+    it("asks the catalogue's model, and only when the project enabled it", async () => {
+      const checked: (string | undefined)[] = [];
+      const on = projectWith({
+        flag: ON,
+        modelCheck: async (input) => void checked.push(input?.model),
+      });
+      const refused = projectWith({
+        flag: ON,
+        modelCheck: async () => {
+          throw new EvaluatorConfigError("Model gpt-6-luna is not in the models list for openai", {
+            meta: { reason: "model_not_enabled" },
+          });
+        },
+      });
+
+      // The dataset evaluation door hands over no settings when no monitor names them.
+      const run = {
+        projectId: "project-1",
+        evaluatorType: BOOLEAN.type,
+        data: { type: "default" as const, data },
+      };
+
+      await on.runner.runEvaluation({ ...run, settings: {} });
+      await on.runner.runEvaluation({ ...run, settings: { model: "openai/gpt-6" } });
+
+      const catalogue = AVAILABLE_EVALUATORS["langevals/llm_boolean"].settings.model.default;
+      expect(on.judged.map(({ model }) => model)).toEqual([catalogue, "openai/gpt-6"]);
+      expect(checked).toEqual([catalogue, "openai/gpt-6"]);
+      await expect(refused.runner.runEvaluation({ ...run, settings: {} })).rejects.toMatchObject({
+        meta: { reason: "model_not_enabled" },
+      });
+      expect(refused.judged).toEqual([]);
     });
 
     /** @scenario "A judge call with nothing to judge is skipped as before" */

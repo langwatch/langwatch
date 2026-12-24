@@ -105,6 +105,13 @@ function defaultOf({
   return settings?.[key]?.default;
 }
 
+/** The model the evaluator catalogue lists for a judge, as langevals runs an unset one. */
+export function getLlmJudgeCatalogueModel(resultType: EvaluatorJudgeResultType): string {
+  const model = defaultOf({ resultType, key: "model" });
+  if (typeof model !== "string") throw new Error(`The ${resultType} judge lists no default model`);
+  return model;
+}
+
 function categoriesOf(value: unknown): LlmJudgeCategory[] {
   if (!Array.isArray(value)) return [];
   const names = new Set(judgeCategoryNamesOf({ categories: value }));

@@ -80,10 +80,12 @@ function harness({
   model = MULTIMODAL_MODEL,
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
   listCosts = async () => [],
+  temperatureRefusalLimit,
 }: {
   model?: string;
   provider?: MockLanguageModelV3;
   listCosts?: ModelProviderApi["listCosts"];
+  temperatureRefusalLimit?: number;
 } = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
@@ -105,6 +107,7 @@ function harness({
     aiCallFailures: AiCallFailureService.create(),
     costRules: createApiFixture<ModelProviderApi>({ listCosts }),
     logger,
+    ...(temperatureRefusalLimit === undefined ? {} : { temperatureRefusalLimit }),
   });
   return { judge: service.judge.bind(service), provider, resolveWithModel, lines };
 }
@@ -604,6 +607,36 @@ describe("ModelProviderJudgeStructuredService", () => {
       expect(sentTo(provider)).toEqual([0.2, 1]);
       expect(JSON.stringify(lines)).toContain("azure/our-judge");
       expect(JSON.stringify(lines)).not.toContain("the trace's text");
+    });
+
+    /** @scenario "A model that refused a temperature is asked at 1 from then on" */
+    it("starts at temperature 1 for that project and model only", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge } = harness({ provider });
+      const asked = { ...request, model: "azure/our-judge", temperature: 0.2 };
+
+      await judge(asked);
+      await judge(asked);
+      await judge({ ...asked, projectId: "project_2" });
+      await judge({ ...asked, model: "azure/our-other-judge" });
+
+      expect(sentTo(provider)).toEqual([0.2, 1, 1, 0.2, 1, 0.2, 1]);
+    });
+
+    /** @scenario "A model that refused a temperature is asked at 1 from then on" */
+    it("forgets the oldest refusal past the limit", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge } = harness({ provider, temperatureRefusalLimit: 2 });
+      const asked = { ...request, temperature: 0.2 };
+      for (const model of ["azure/first", "azure/second", "azure/third"]) {
+        await judge({ ...asked, model });
+      }
+      const before = provider.doGenerateCalls.length;
+
+      await judge({ ...asked, model: "azure/third" });
+      await judge({ ...asked, model: "azure/first" });
+
+      expect(sentTo(provider).slice(before)).toEqual([1, 0.2, 1]);
     });
 
     /** @scenario "A judge whose model takes only its default temperature is asked again at 1" */
