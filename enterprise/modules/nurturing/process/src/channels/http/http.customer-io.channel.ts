@@ -158,9 +158,9 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
   }
 
   /**
-   * Pipelines calls ask for strict mode: without it Customer.io answers 200 for a key it does not
-   * accept and drops the call (langwatch/langwatch#10940). Strict mode answers 401 for that key
-   * and 400 for an invalid call; a strict batch is taken or refused whole.
+   * Strict mode: without it Customer.io answers 200 for a refused key and drops the call
+   * (langwatch/langwatch#10940). Assumed, not checked against real Customer.io: strict answers
+   * 401 or 403 for that key, 400 for an invalid call, and takes or refuses a batch whole.
    */
   private postOrThrow(path: CustomerIoPath, body: unknown): Promise<void> {
     return this.sendOrThrow({
@@ -236,7 +236,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
 }
 
 function failureMessage(path: CustomerIoPath, status: number): string {
-  return status === 401
-    ? `[CIO] <<< ${path} FAILED: Customer.io refused the API key (HTTP 401)`
+  return status === 401 || status === 403
+    ? `[CIO] <<< ${path} FAILED: Customer.io refused the API key (HTTP ${status})`
     : `[CIO] <<< ${path} FAILED: HTTP ${status}`;
 }

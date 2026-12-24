@@ -46,14 +46,14 @@ describe("the Customer.io person update", () => {
 });
 
 /**
- * Customer.io's Pipelines API as documented: without `X-Strict-Mode: 1` it answers 200 for a
- * key it does not accept and drops the call; with the header it answers 401.
+ * A stand-in for Customer.io's Pipelines API: without `X-Strict-Mode: 1` it answers 200.
+ * Assumed, not checked against real Customer.io: a strict call with a refused key answers 401 or 403.
  */
-function customerIoRefusingTheKey(): ReturnType<typeof vi.fn<typeof fetch>> {
+function customerIoRefusingTheKey(status = 401): ReturnType<typeof vi.fn<typeof fetch>> {
   return vi.fn<typeof fetch>(async (_url, init) => {
     const strict = new Headers(init?.headers).get("X-Strict-Mode") === "1";
     return strict
-      ? new Response(JSON.stringify({ errors: [{ reason: "unauthorized" }] }), { status: 401 })
+      ? new Response(JSON.stringify({ errors: [{ reason: "unauthorized" }] }), { status })
       : new Response(JSON.stringify({ success: true }), { status: 200 });
   });
 }
@@ -93,6 +93,22 @@ describe("a Customer.io key that Customer.io does not accept", () => {
     );
   });
 
+  it.each([401, 403])("logs an HTTP %i answer as a refused API key", async (status) => {
+    const logError = vi.fn();
+    const channel = HttpCustomerIoChannel.create({
+      config: { customerIoApiKey: "sk_not_accepted" },
+      fetchFn: customerIoRefusingTheKey(status),
+      logger: { error: logError },
+    });
+
+    await expect(channel.batchOrThrow([])).rejects.toMatchObject({ status });
+
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ status }),
+      expect.stringContaining(`refused the API key (HTTP ${status})`),
+    );
+  });
+
   it("resolves a fire-and-forget identify, but still logs and reports the refusal", async () => {
     const logError = vi.fn();
     const capture = vi.fn();
@@ -127,7 +143,7 @@ describe("a Customer.io key that Customer.io does not accept", () => {
     await channel.updatePersonOrThrow({ userId: "u1", traits: { email_verified: true } });
 
     const strictByUrl = fetchFn.mock.calls.map(([url, init]) => [
-      String(url).replace(/^https:\/\/[^/]+/, ""),
+      new Request(url).url.replace(/^https:\/\/[^/]+/, ""),
       new Headers(init?.headers).get("X-Strict-Mode"),
     ]);
     expect(strictByUrl).toEqual([
