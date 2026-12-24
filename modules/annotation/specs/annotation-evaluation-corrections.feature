@@ -4,7 +4,7 @@ Feature: A person corrects an evaluation result with an annotation
   So that the trace shows who disagreed, what the answer should have been and why
 
   An annotation anchored to an evaluation result names it by its evaluation id, and may carry a
-  correction: a verdict, a label or a score (ADR-281).
+  correction: a verdict, a label or a score (ADR-283).
 
   @unit
   Scenario: A comment can name an evaluation result

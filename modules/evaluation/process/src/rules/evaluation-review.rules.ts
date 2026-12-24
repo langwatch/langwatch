@@ -1,6 +1,6 @@
 /**
  * How a person's review reads a result: which part of its answer they correct, whether the judge
- * can learn from it, and how a batch counts (ADR-281).
+ * can learn from it, and how a batch counts (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
 import type { AnnotationCorrection } from "@langwatch/annotation-contract";
@@ -21,7 +21,6 @@ import {
   type Evaluator,
   type EvaluatorJudgeEngine,
 } from "@langwatch/evaluator-contract";
-import { ValidationError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 /** The judge an online evaluation runs, or that its evaluator is no judge. */
@@ -42,28 +41,32 @@ export function reviewedJudgeOf(evaluator: Evaluator | null | undefined): Review
   return { kind: "judge", engine: read.engine, labels };
 }
 
-/** The part of the answer a correction names: the judge's result type, else what it answered. */
-export function answerKindOf({
+/** The parts of the answer a correction can name, the judge's own result type first. */
+export function answerKindsOf({
   answer,
   judge,
 }: {
   answer: ReviewedAnswer;
   judge: ReviewedJudge;
-}): ReviewAnswerKind | null {
+}): ReviewAnswerKind[] {
   const given: Record<ReviewAnswerKind, boolean> = {
     pass_fail: answer.passed !== null,
     category: answer.label !== null,
     score: answer.score !== null,
   };
-  if (judge.kind === "judge" && given[judge.engine.resultType]) return judge.engine.resultType;
-  return (["pass_fail", "category", "score"] as const).find((kind) => given[kind]) ?? null;
+  const own = judge.kind === "judge" ? judge.engine.resultType : null;
+  return (["pass_fail", "category", "score"] as const)
+    .filter((kind) => given[kind])
+    .toSorted((left, right) => Number(right === own) - Number(left === own));
 }
 
-function refusedCorrection(message: string): ValidationError {
-  return new ValidationError(message, { meta: { fieldErrors: { correction: [message] } } });
-}
+export type CorrectionReading =
+  | Readonly<{ kind: "kept"; correction: AnnotationCorrection }>
+  | Readonly<{ kind: "refused"; message: string }>;
 
-/** The correction as kept: the one field the result's kind names, never the answer it gave. */
+const refusedCorrection = (message: string): CorrectionReading => ({ kind: "refused", message });
+
+/** The correction as kept, the one field the result's kind names, or why it corrects nothing. */
 export function correctionOfResult({
   correction,
   kind,
@@ -74,17 +77,18 @@ export function correctionOfResult({
   kind: ReviewAnswerKind;
   labels: readonly string[];
   answer: ReviewedAnswer;
-}): AnnotationCorrection {
+}): CorrectionReading {
   const field = ({ pass_fail: "passed", category: "label", score: "score" } as const)[kind];
   const corrected = correction[field];
-  if (corrected === undefined) throw refusedCorrection(`This result is corrected by its ${field}.`);
+  if (corrected === undefined)
+    return refusedCorrection(`This result is corrected by its ${field}.`);
   if (corrected === answer[field]) {
-    throw refusedCorrection(`The result already answered ${String(corrected)}.`);
+    return refusedCorrection(`The result already answered ${String(corrected)}.`);
   }
   if (kind === "category" && labels.length > 0 && !labels.includes(String(corrected))) {
-    throw refusedCorrection(`The judge cannot answer "${String(corrected)}".`);
+    return refusedCorrection(`The judge cannot answer "${String(corrected)}".`);
   }
-  return { [field]: corrected };
+  return { kind: "kept", correction: { [field]: corrected } };
 }
 
 /** Whether the judge has room for the correction's example; one it already holds is replaced. */
@@ -103,7 +107,9 @@ export function exampleRoomOf({
 }
 
 /** What was judged as an example keeps it: each variable with text, as text. */
-export function exampleVariablesOf(inputs: Readonly<Record<string, unknown>>) {
+export function exampleVariablesOf(
+  inputs: Readonly<Record<string, unknown>>,
+): Record<string, string> {
   const texts = Object.entries(inputs).flatMap(([name, value]): [string, string][] => {
     if (value === null || value === undefined) return [];
     const text = typeof value === "string" ? value : JSON.stringify(value);

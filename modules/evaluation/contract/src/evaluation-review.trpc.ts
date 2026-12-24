@@ -1,5 +1,5 @@
 /**
- * Every `evaluationReviews.*` procedure, declared once: name, kind, request and answer (ADR-281).
+ * Every `evaluationReviews.*` procedure, declared once: name, kind, request and answer (ADR-283).
  * Spec: modules/evaluation/specs/online-evaluation-review.feature.
  */
 import { defineTrpcContract } from "@langwatch/module";

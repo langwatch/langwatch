@@ -38,7 +38,7 @@ export const OnlineEvaluationDeleteNoteToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
 
-/** The form a person corrects one evaluation result with, lent to the trace drawer (ADR-281). */
+/** The form a person corrects one evaluation result with, lent to the trace drawer (ADR-283). */
 export type EvaluationCorrectionFormProps = {
   projectId: string;
   evaluationId: string;

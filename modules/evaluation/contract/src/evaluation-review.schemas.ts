@@ -1,7 +1,7 @@
 /**
  * What a person reads and says when they review what an online evaluation answered: corrections,
  * the examples a judge learns from and review batches.
- * @see dev/docs/adr/281-judge-corrections-and-review-batches.md
+ * @see dev/docs/adr/283-judge-corrections-and-review-batches.md
  */
 import { annotationCorrectionSchema } from "@langwatch/annotation-contract";
 import { judgeExampleSchema } from "@langwatch/evaluator-contract";

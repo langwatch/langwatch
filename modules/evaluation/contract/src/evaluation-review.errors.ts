@@ -1,4 +1,4 @@
-/** Why a person's review of an evaluation result was refused (ADR-281). */
+/** Why a person's review of an evaluation result was refused (ADR-283). */
 import { HandledError } from "@langwatch/handled-error";
 
 export class EvaluationNotCorrectableError extends HandledError {

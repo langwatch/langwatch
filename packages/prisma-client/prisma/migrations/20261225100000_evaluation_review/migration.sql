@@ -1,5 +1,5 @@
 -- IRREVERSIBLE: this migration only adds a nullable column to annotations and creates the review
--- batch table of online evaluations (ADR-281). Dropping either is an operator step confirmed in Ops.
+-- batch table of online evaluations (ADR-283). Dropping either is an operator step confirmed in Ops.
 ALTER TABLE "Annotation" ADD COLUMN IF NOT EXISTS "correction" JSONB;
 
 CREATE TABLE IF NOT EXISTS "EvaluationReviewBatch" (

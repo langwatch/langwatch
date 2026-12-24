@@ -3,7 +3,7 @@ Feature: Disagreeing with an evaluation result in the trace drawer
   I want to say an evaluation got it wrong, where I see its answer
   So that the correction is kept and the judge can learn from it
 
-  Behind release_online_evaluations_editor; a correction is an annotation (ADR-281).
+  Behind release_online_evaluations_editor; a correction is an annotation (ADR-283).
 
   @integration
   Scenario: A person disagrees with a result

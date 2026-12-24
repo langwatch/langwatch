@@ -1,4 +1,4 @@
-/** The Review tab's data: its batches and examples, and what a person does with them (ADR-281). */
+/** The Review tab's data: its batches and examples, and what a person does with them (ADR-283). */
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
 

@@ -4,7 +4,7 @@ Feature: People review what an online evaluation answered
   So that we know how often it agrees with us and it learns from where it does not
 
   Behind release_online_evaluations_editor. A correction is an annotation on the result; an
-  example is a copy of it on the judge; a review batch samples up to 40 results (ADR-281).
+  example is a copy of it on the judge; a review batch samples up to 40 results (ADR-283).
 
   # --- What the judge reads ---
 

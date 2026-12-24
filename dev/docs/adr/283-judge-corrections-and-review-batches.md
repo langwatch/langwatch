@@ -1,4 +1,4 @@
-# ADR-281: Corrections are annotations, examples live on the judge engine, reviews come in batches
+# ADR-283: Corrections are annotations, examples live on the judge engine, reviews come in batches
 
 **Date:** 2026-12-24
 

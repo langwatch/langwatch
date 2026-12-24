@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 /**
  * @vitest-environment node
  * The review batch store's contract, run against the memory twin always and the Postgres one
- * when `LANGWATCH_TEST_DATABASE_URL` names a test database. ADR-281.
+ * when `LANGWATCH_TEST_DATABASE_URL` names a test database. ADR-283.
  */
 import { createLogger } from "@langwatch/observability";
 import {

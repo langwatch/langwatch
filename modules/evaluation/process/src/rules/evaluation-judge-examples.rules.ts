@@ -1,6 +1,6 @@
 /**
  * What a judge reads of the results people corrected before it judges the next one: the newest
- * examples that fit in a quarter of its room, each with the answer it should have had (ADR-281).
+ * examples that fit in a quarter of its room, each with the answer it should have had (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
 import {
@@ -31,38 +31,37 @@ function sectionsOf({ variables }: JudgeExample): string {
 }
 
 /**
- * The answer the judge itself should have given. A judge that fails on "true" is taught to answer
- * true where the reviewer said the result should have failed.
+ * The answer the judge itself should have given, or none it could give. A judge that fails on
+ * "true" is taught to answer true where the reviewer said the result should have failed.
  */
-function answerOf({
+function answersOf({
   engine,
   example: { expected, note },
 }: {
   engine: EvaluatorJudgeEngine;
   example: JudgeExample;
-}): LlmJudgeVerdict | undefined {
+}): LlmJudgeVerdict[] {
   const reasoning = note || NO_NOTE;
   if (expected.passed !== undefined && engine.resultType === "pass_fail") {
     const failsOnTrue = engine.failOn?.includes("true") ?? false;
-    return { reasoning, result: failsOnTrue ? !expected.passed : expected.passed };
+    return [{ reasoning, result: failsOnTrue ? !expected.passed : expected.passed }];
   }
   if (expected.score !== undefined && engine.resultType === "score") {
-    return { reasoning, score: expected.score };
+    return [{ reasoning, score: expected.score }];
   }
   if (expected.label !== undefined && engine.resultType === "category") {
-    return { reasoning, label: expected.label };
+    return [{ reasoning, label: expected.label }];
   }
-  return undefined;
+  return [];
 }
 
 type Taught = { text: string; answer: LlmJudgeVerdict };
 
 /** The examples the judge can answer, oldest first, each as its text and its answer. */
 function taughtOf(engine: EvaluatorJudgeEngine): Taught[] {
-  return judgeExamplesOf(engine).flatMap((example) => {
-    const answer = answerOf({ engine, example });
-    return answer ? [{ text: sectionsOf(example), answer }] : [];
-  });
+  return judgeExamplesOf(engine).flatMap((example) =>
+    answersOf({ engine, example }).map((answer) => ({ text: sectionsOf(example), answer })),
+  );
 }
 
 /** The newest that fit a quarter of `room`, oldest first; an older one never outlives a newer. */
@@ -109,6 +108,17 @@ export function llmJudgeExampleTurnsOf({
 const DECISION_EXAMPLES_HEADING =
   "Earlier results a reviewer corrected, each with the answer it should have had:";
 
+function saidOf({
+  answer,
+  askedScoreOf,
+}: {
+  answer: LlmJudgeVerdict;
+  askedScoreOf: (score: number) => number;
+}): string {
+  if ("result" in answer) return String(answer.result);
+  return "label" in answer ? answer.label : String(askedScoreOf(answer.score));
+}
+
 /** The examples a decision model reads after its instructions; empty when it has none. */
 export function decisionExamplesTextOf({
   engine,
@@ -122,13 +132,7 @@ export function decisionExamplesTextOf({
   askedScoreOf: (score: number) => number;
 }): string {
   const items = taughtOf(engine).map(({ text, answer }) => {
-    const said =
-      "result" in answer
-        ? String(answer.result)
-        : "label" in answer
-          ? answer.label
-          : String(askedScoreOf(answer.score));
-    const block = `${text}\n\n# Answer\n${said}\n\n# Why\n${answer.reasoning}`;
+    const block = `${text}\n\n# Answer\n${saidOf({ answer, askedScoreOf })}\n\n# Why\n${answer.reasoning}`;
     return { block, size: new TextEncoder().encode(block).length };
   });
   const kept = newestWithin({ items, room: roomBytes });

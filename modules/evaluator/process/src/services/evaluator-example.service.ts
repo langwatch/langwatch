@@ -1,6 +1,6 @@
 /**
  * The corrected results a judge learns from, kept on its engine: adding or removing one appends
- * an evaluator version (ADR-281).
+ * an evaluator version (ADR-283).
  * @see modules/evaluator/specs/evaluator-judge-examples.feature
  */
 import {
@@ -53,7 +53,10 @@ export class EvaluatorExampleService {
   }
 
   /** Adds the example, or replaces the one made from the same correction; newest last. */
-  add({ example, ...target }: ExampleTarget & { example: JudgeExample }) {
+  add({
+    example,
+    ...target
+  }: ExampleTarget & { example: JudgeExample }): Promise<JudgeExamplesHeld> {
     return this.change({
       target,
       commitMessage: "Added 1 example from a review",
@@ -75,7 +78,10 @@ export class EvaluatorExampleService {
     });
   }
 
-  remove({ annotationId, ...target }: ExampleTarget & { annotationId: string }) {
+  remove({
+    annotationId,
+    ...target
+  }: ExampleTarget & { annotationId: string }): Promise<JudgeExamplesHeld> {
     return this.change({
       target,
       commitMessage: "Removed 1 example",

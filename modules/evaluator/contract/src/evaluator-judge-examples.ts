@@ -2,7 +2,7 @@ import type { Named } from "@langwatch/module";
 /**
  * The results people corrected that a judge learns from: each is kept on the judge's engine as a
  * copy of what was judged and the answer it should have given.
- * @see dev/docs/adr/281-judge-corrections-and-review-batches.md
+ * @see dev/docs/adr/283-judge-corrections-and-review-batches.md
  */
 import { z } from "zod";
 

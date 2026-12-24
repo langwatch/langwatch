@@ -27,7 +27,7 @@ export type ReviewBatchRecord = Readonly<{
 export type NewReviewBatch = Omit<ReviewBatchRecord, "id" | "reviews" | "closedAtMs">;
 
 /**
- * The review batches of online evaluations, one open per evaluation at most (ADR-281).
+ * The review batches of online evaluations, one open per evaluation at most (ADR-283).
  * Spec: modules/evaluation/specs/online-evaluation-review.feature
  */
 export interface EvaluationReviewBatchRepository {

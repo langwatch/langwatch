@@ -51,7 +51,7 @@ async function judgeHolding({
   examples = [],
   config = boolean(),
   editorFlag = true,
-}: { examples?: JudgeExample[]; config?: object; editorFlag?: boolean } = {}) {
+}: { examples?: JudgeExample[]; config?: Record<string, unknown>; editorFlag?: boolean } = {}) {
   const { app } = createEvaluatorTestApp({ editorFlag });
   await app.create({
     id: evaluatorId,
@@ -68,7 +68,7 @@ async function judgeHolding({
 const add = (app: App, added: JudgeExample) =>
   app.addJudgeExample({ projectId, evaluatorId, example: added, caller: ada });
 
-const saveConfig = (app: App, config: object) =>
+const saveConfig = (app: App, config: Record<string, unknown>) =>
   app.update({ id: evaluatorId, projectId, data: { config }, caller: ada });
 
 async function heldBy(app: App, target = { projectId, evaluatorId }) {

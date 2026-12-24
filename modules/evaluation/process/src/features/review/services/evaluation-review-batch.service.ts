@@ -1,6 +1,6 @@
 /**
  * The Review tab of an online evaluation: batches of recent results people agree with or correct,
- * and the number that says how often the judge agrees with them (ADR-281).
+ * and the number that says how often the judge agrees with them (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
 import {

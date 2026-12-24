@@ -1,6 +1,6 @@
 /**
  * An online evaluation's Review tab: people agree or disagree with a sample of its results, and
- * the page shows how often the judge agreed with them (ADR-281).
+ * the page shows how often the judge agreed with them (ADR-283).
  * Spec: modules/monitor/specs/online-evaluation-review-screens.feature
  */
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";

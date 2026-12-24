@@ -205,7 +205,7 @@ export interface EvaluatorApi {
   }): Promise<EvaluatorWorkflowRun>;
   /**
    * Keeps a corrected result on the judge as an example it reads before judging, as a new version
-   * (ADR-281); the same correction replaces its own. Refused for no judge, or past the limit.
+   * (ADR-283); the same correction replaces its own. Refused for no judge, or past the limit.
    */
   addJudgeExample(
     input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller },

@@ -45,7 +45,7 @@ export type CreateUnattributedAnnotationInput = z.output<typeof createUnattribut
 
 // Existing REST callers receive the complete stored row, including extra projection fields.
 // Published as the `Annotation` component the generated clients name their type after.
-// A correction passes through undocumented, so the generated clients keep their type (ADR-281).
+// A correction passes through undocumented, so the generated clients keep their type (ADR-283).
 const { correction: _correction, ...annotationRestShape } = annotationSchema.shape;
 const annotationRestRecordSchema = z.looseObject(annotationRestShape).meta({ id: "Annotation" });
 

@@ -235,7 +235,7 @@ Answers at `/api/annotations`, `/api/v1/annotations`; also, undocumented, `/api/
 interface Query {
   anchor?: "trace" | "all";
 }
-type Response = z.infer<typeof annotationRestListResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:63
+type Response = z.infer<typeof annotationRestListResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:65
 ```
 
 #### `GET /:id` · `getAnnotation`
@@ -251,7 +251,7 @@ Answers at `/api/annotations/:id`, `/api/v1/annotations/:id`; also, undocumented
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof annotationRestResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:55
+type Response = z.infer<typeof annotationRestResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:57
 ```
 
 #### `PATCH /:id` · `updateAnnotation`
@@ -270,7 +270,7 @@ interface Body {
   isThumbsUp: boolean;
   email?: string | null;
 }
-type Response = z.infer<typeof annotationRestResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:55
+type Response = z.infer<typeof annotationRestResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:57
 ```
 
 #### `DELETE /:id` · `deleteAnnotation`
@@ -283,7 +283,7 @@ Answers at `/api/annotations/:id`, `/api/v1/annotations/:id`; also, undocumented
 
 ```typescript
 type Params = z.infer<typeof annotationRestParamsSchema>; // ../contract/src/annotation-rest.schemas.ts:12
-// Response: annotationRestDeletedSchema, ../contract/src/annotation-rest.schemas.ts:74
+// Response: annotationRestDeletedSchema, ../contract/src/annotation-rest.schemas.ts:76
 interface Response {
   status: string;
   message: string;
@@ -301,7 +301,7 @@ Answers at `/api/annotations/trace/:id`, `/api/v1/annotations/trace/:id`; also, 
 ```typescript
 type Params = z.infer<typeof annotationRestParamsSchema>; // ../contract/src/annotation-rest.schemas.ts:12
 type Query = z.infer<typeof annotationRestQuerySchema>; // ../contract/src/annotation-rest.schemas.ts:21
-type Response = z.infer<typeof annotationRestListResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:63
+type Response = z.infer<typeof annotationRestListResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:65
 ```
 
 #### `POST /trace/:id` · `createTraceAnnotation`
@@ -315,7 +315,7 @@ Answers at `/api/annotations/trace/:id`, `/api/v1/annotations/trace/:id`; also, 
 ```typescript
 type Params = z.infer<typeof annotationRestParamsSchema>; // ../contract/src/annotation-rest.schemas.ts:12
 type Body = z.infer<typeof annotationRestWriteSchema>; // ../contract/src/annotation-rest.schemas.ts:32
-type Response = z.infer<typeof annotationRestResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:55
+type Response = z.infer<typeof annotationRestResponseSchema>; // ../contract/src/annotation-rest.schemas.ts:57
 ```
 
 ## tRPC transport
@@ -339,14 +339,14 @@ type Input = z.infer<typeof annotationScoreUpsertInputSchema>; // ../contract/sr
 type Output = z.infer<typeof annotationScoreSchema>; // ../contract/src/annotation-score.schemas.ts:57
 
 // annotationScore.getAll
-// Input: annotationApiProjectScopeSchema, ../contract/src/annotation-trpc.schemas.ts:102
+// Input: annotationApiProjectScopeSchema, ../contract/src/annotation-trpc.schemas.ts:109
 interface Input {
   projectId: string;
 }
 // Output: annotationScoreSchema.array() (inline, ../contract/src/annotation-score.trpc.ts:65)
 
 // annotationScore.getAllActive
-type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:102
+type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:109
 // Output: annotationScoreSchema.array() (inline, ../contract/src/annotation-score.trpc.ts:70)
 
 // annotationScore.getById
@@ -399,15 +399,15 @@ Contract `../contract/src/annotation.trpc.ts:60`, router `src/transport/annotati
 
 ```typescript
 // annotation.create
-type Input = z.infer<typeof annotationApiCreateInputSchema>; // ../contract/src/annotation-trpc.schemas.ts:43
-type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:51
+type Input = z.infer<typeof annotationApiCreateInputSchema>; // ../contract/src/annotation-trpc.schemas.ts:49
+type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:57
 
 // annotation.updateByTraceId
-type Input = z.infer<typeof annotationApiUpdateInputSchema>; // ../contract/src/annotation-trpc.schemas.ts:59
-type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:51
+type Input = z.infer<typeof annotationApiUpdateInputSchema>; // ../contract/src/annotation-trpc.schemas.ts:66
+type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:57
 
 // annotation.getByTraceId
-// Input: annotationApiByTraceIdInputSchema, ../contract/src/annotation-trpc.schemas.ts:71
+// Input: annotationApiByTraceIdInputSchema, ../contract/src/annotation-trpc.schemas.ts:78
 interface Input {
   traceId: string;
   projectId: string;
@@ -416,7 +416,7 @@ interface Input {
 // Output: annotationWithUserSummarySchema.array() (inline, ../contract/src/annotation.trpc.ts:72)
 
 // annotation.getByTraceIds
-// Input: annotationApiByTraceIdsInputSchema, ../contract/src/annotation-trpc.schemas.ts:83
+// Input: annotationApiByTraceIdsInputSchema, ../contract/src/annotation-trpc.schemas.ts:90
 interface Input {
   traceIds: string[];
   projectId: string;
@@ -425,19 +425,19 @@ interface Input {
 // Output: annotationWithUserSummarySchema.array() (inline, ../contract/src/annotation.trpc.ts:77)
 
 // annotation.getById
-// Input: annotationApiAnnotationScopeSchema, ../contract/src/annotation-trpc.schemas.ts:94
+// Input: annotationApiAnnotationScopeSchema, ../contract/src/annotation-trpc.schemas.ts:101
 interface Input {
   annotationId: string;
   projectId: string;
 }
-type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:51
+type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:57
 
 // annotation.deleteById
-type Input = z.infer<typeof annotationApiAnnotationScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:94
-type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:51
+type Input = z.infer<typeof annotationApiAnnotationScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:101
+type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:57
 
 // annotation.getAll
-// Input: annotationApiListAllInputSchema, ../contract/src/annotation-trpc.schemas.ts:125
+// Input: annotationApiListAllInputSchema, ../contract/src/annotation-trpc.schemas.ts:132
 interface Input {
   projectId: string;
   startDate?: unknown;
@@ -446,7 +446,7 @@ interface Input {
 // Output: annotationWithFullUserSchema.array() (inline, ../contract/src/annotation.trpc.ts:90)
 
 // annotation.createOrUpdateQueue
-// Input: annotationApiQueueConfigurationInputSchema, ../contract/src/annotation-trpc.schemas.ts:140
+// Input: annotationApiQueueConfigurationInputSchema, ../contract/src/annotation-trpc.schemas.ts:147
 interface Input {
   projectId: string;
   name: string;
@@ -467,7 +467,7 @@ interface Output {
 }
 
 // annotation.getQueues
-// Input: annotationApiQueueListInputSchema, ../contract/src/annotation-trpc.schemas.ts:112
+// Input: annotationApiQueueListInputSchema, ../contract/src/annotation-trpc.schemas.ts:119
 interface Input {
   projectId: string;
   reachableOnly?: boolean;
@@ -480,22 +480,22 @@ type Output = {
 }[];
 
 // annotation.getQueueItems
-type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:102
+type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:109
 // Output: annotationQueueItemWithTraceSchema.array() (inline, ../contract/src/annotation.trpc.ts:102)
 
 // annotation.getPendingItemsCount
-type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:102
+type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:109
 // Output: annotationCountSchema, ../contract/src/annotation.trpc.ts:47
 interface Output {
   count: number;
 }
 
 // annotation.getAssignedItemsCount
-type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:102
+type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:109
 type Output = z.infer<typeof annotationCountSchema>; // ../contract/src/annotation.trpc.ts:47
 
 // annotation.getQueueItemsCounts
-type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:102
+type Input = z.infer<typeof annotationApiProjectScopeSchema>; // ../contract/src/annotation-trpc.schemas.ts:109
 // Output: inline, ../contract/src/annotation.trpc.ts:114
 type Output = {
   id: string;
@@ -505,7 +505,7 @@ type Output = {
 }[];
 
 // annotation.createQueueItem
-// Input: annotationApiCreateQueueItemInputSchema, ../contract/src/annotation-trpc.schemas.ts:154
+// Input: annotationApiCreateQueueItemInputSchema, ../contract/src/annotation-trpc.schemas.ts:161
 interface Input {
   traceIds: string[];
   projectId: string;
@@ -518,7 +518,7 @@ interface Output {
 }
 
 // annotation.deleteQueueItems
-// Input: annotationApiDeleteQueueItemsInputSchema, ../contract/src/annotation-trpc.schemas.ts:167
+// Input: annotationApiDeleteQueueItemsInputSchema, ../contract/src/annotation-trpc.schemas.ts:174
 interface Input {
   projectId: string;
   queueItemIds: string[];
@@ -529,7 +529,7 @@ interface Output {
 }
 
 // annotation.markQueueItemDone
-// Input: annotationApiMarkQueueItemDoneInputSchema, ../contract/src/annotation-trpc.schemas.ts:180
+// Input: annotationApiMarkQueueItemDoneInputSchema, ../contract/src/annotation-trpc.schemas.ts:187
 interface Input {
   queueItemId: string;
   projectId: string;
@@ -549,7 +549,7 @@ interface Output {
 }
 
 // annotation.getQueueBySlugOrId
-// Input: annotationApiQueueBySlugOrIdInputSchema, ../contract/src/annotation-trpc.schemas.ts:194
+// Input: annotationApiQueueBySlugOrIdInputSchema, ../contract/src/annotation-trpc.schemas.ts:201
 interface Input {
   projectId: string;
   slug?: string;
@@ -558,7 +558,7 @@ interface Input {
 type Output = z.infer<typeof annotationQueueDetailSchema>; // ../contract/src/annotation-response.schemas.ts:62
 
 // annotation.getOptimizedAnnotationQueues
-// Input: annotationApiOptimizedQueuesInputSchema, ../contract/src/annotation-trpc.schemas.ts:215
+// Input: annotationApiOptimizedQueuesInputSchema, ../contract/src/annotation-trpc.schemas.ts:222
 interface Input {
   projectId: string;
   selectedAnnotations: "pending" | "completed" | "all";
@@ -574,7 +574,7 @@ interface Input {
 type Output = z.infer<typeof annotationOptimizedQueuesSchema>; // ../contract/src/annotation-review.schemas.ts:61
 
 // annotation.getQueueWalkStep
-// Input: annotationApiQueueWalkStepInputSchema, ../contract/src/annotation-trpc.schemas.ts:229
+// Input: annotationApiQueueWalkStepInputSchema, ../contract/src/annotation-trpc.schemas.ts:236
 interface Input {
   projectId: string;
   queueItemId?: string;

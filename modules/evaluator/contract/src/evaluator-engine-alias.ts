@@ -212,7 +212,7 @@ function sameEngine(a: EvaluatorEngine, b: EvaluatorEngine): boolean {
 
 /**
  * The engine read when a stored one differs from the derived one: a stored judge whose result
- * the legacy fields still name keeps the failing answers (ADR-238) and examples (ADR-281) it can
+ * the legacy fields still name keeps the failing answers (ADR-238) and examples (ADR-283) it can
  * still give, which no legacy field holds, under the kind they derive; the rest is stale.
  */
 function engineReadOver({

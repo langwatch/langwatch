@@ -1,9 +1,13 @@
 /**
  * What a person says about one evaluation result: a correction, kept as an annotation on it, and
- * the example a judge learns from it (ADR-281).
+ * the example a judge learns from it (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
+import {
+  type Annotation,
+  type AnnotationApi,
+  readAnnotationScoreOptions,
+} from "@langwatch/annotation-contract";
 import {
   EvaluationExampleTextUnreadableError,
   EvaluationNotCorrectableError,
@@ -24,6 +28,7 @@ import {
   type EvaluatorApi,
   type JudgeExamplesHeld,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import {
   type MonitorApi,
   MonitorNotFoundError,
@@ -32,7 +37,7 @@ import {
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 
 import {
-  answerKindOf,
+  answerKindsOf,
   correctionOfResult,
   exampleRoomOf,
   exampleVariablesOf,
@@ -97,19 +102,25 @@ export class EvaluationCorrectionService {
     const kind = correctableKindOf({ run, judge });
     if (kind === null || run.traceId === null)
       throw new EvaluationNotCorrectableError(evaluationId);
-    const correction = correctionOfResult({
+    const read = correctionOfResult({
       correction: input.correction,
       kind,
       labels: judge.kind === "judge" ? judge.labels : [],
       answer: answerOf(run),
     });
+    if (read.kind === "refused") {
+      throw new ValidationError(read.message, {
+        meta: { fieldErrors: { correction: [read.message] } },
+      });
+    }
+    const { correction } = read;
     const own = await this.ownCorrection({ projectId, run, by });
     const saved = { projectId, traceId: run.traceId, actorId: by.id, comment: note, correction };
     const { id: annotationId } = own
       ? await this.deps.annotations.updateReview({
           ...saved,
           id: own.id,
-          scoreOptions: own.scoreOptions ?? {},
+          scoreOptions: readAnnotationScoreOptions(own.scoreOptions),
         })
       : await this.deps.annotations.createReview({
           ...saved,
@@ -128,7 +139,7 @@ export class EvaluationCorrectionService {
     return { annotationId };
   }
 
-  /** Refused for a caller who may not read the trace's content: an example copies what was judged. */
+  /** Refused for a caller who may not read the trace's content: an example copies it. */
   async addExample(
     { projectId, annotationId }: AddReviewExampleInput,
     by: By,
@@ -266,5 +277,5 @@ function answerOf({ passed, score, label }: EvaluationRunData) {
 /** What a correction names, or none when the result judged no trace. */
 function correctableKindOf({ run, judge }: Pick<ReviewedRun, "run" | "judge">) {
   if (run.status !== "processed" || run.traceId === null) return null;
-  return answerKindOf({ answer: answerOf(run), judge });
+  return answerKindsOf({ answer: answerOf(run), judge })[0] ?? null;
 }

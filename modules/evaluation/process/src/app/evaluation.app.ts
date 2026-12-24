@@ -400,7 +400,7 @@ export class EvaluationModule implements EvaluationApiContract {
     notifications: NotificationService,
     /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-213). */
     privacy: DataPrivacyApi,
-    /** Where a person's correction of a result is kept (ADR-281). */
+    /** Where a person's correction of a result is kept (ADR-283). */
     annotations: AnnotationApi,
     /** The names of the people who reviewed a batch. */
     users: UserApi,
@@ -1116,7 +1116,7 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#onlineResults.listSummaries(input, by);
-  /** The review door's two halves (ADR-281); no peer calls them, so neither is on the contract. */
+  /** The review door's two halves (ADR-283); no peer calls them, so neither is on the contract. */
   reviewBatches = (): EvaluationReviewBatchService => this.#reviewBatches;
   corrections = (): EvaluationCorrectionService => this.#corrections;
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>

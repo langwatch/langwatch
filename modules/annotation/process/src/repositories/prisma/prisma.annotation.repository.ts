@@ -2,7 +2,7 @@ import {
   AnnotationNotFoundError,
   annotationSchema,
   projectionAnnotationSchema,
-  readableAnnotationCorrection,
+  storedAnnotationCorrectionSchema,
   type Annotation,
   type AnnotationByIdInput,
   type CreateAnnotationInput,
@@ -58,7 +58,7 @@ function parseRow(row: AnnotationRow): Annotation {
   return annotationSchema.parse({
     ...row,
     scoreOptions: row.scoreOptions ?? {},
-    correction: readableAnnotationCorrection(row.correction),
+    correction: storedAnnotationCorrectionSchema.parse(row.correction),
   });
 }
 

@@ -1,25 +1,43 @@
 /**
- * The server half of `evaluationReviews.*`: a permission and a handler per procedure (ADR-281).
+ * The server half of `evaluationReviews.*`: a permission and a handler per procedure (ADR-283).
  * A correction is an annotation, so it asks for `annotations:create`; a change to the judge or to
  * a batch asks for `evaluations:update`.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
-import { evaluationReviewTrpc } from "@langwatch/evaluation-contract";
+import {
+  type AddReviewExampleInput,
+  type AgreeWithResultInput,
+  type CorrectedResult,
+  type CorrectResultInput,
+  type EvaluationReviews,
+  type EvaluationReviewsInput,
+  evaluationReviewTrpc,
+  type RemoveReviewExampleInput,
+  type ReviewBatchInput,
+  type ReviewCounts,
+  type ReviewExamplesHeld,
+  type ReviewResult,
+  type ReviewResultInput,
+  type StartedReviewBatch,
+} from "@langwatch/evaluation-contract";
 import { moduleApi } from "@langwatch/module";
 
-import type { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
-import type { EvaluationReviewBatchService } from "../features/review/services/evaluation-review-batch.service.ts";
+type By = Readonly<{ id: string }>;
 
 /** What the review door reaches: corrections of results, and batches of them. */
 export interface EvaluationReviewBrowserApi {
-  corrections(): Pick<
-    EvaluationCorrectionService,
-    "getResult" | "correct" | "addExample" | "removeExample"
-  >;
-  reviewBatches(): Pick<
-    EvaluationReviewBatchService,
-    "getReviews" | "startBatch" | "agree" | "finishBatch"
-  >;
+  corrections(): {
+    getResult(input: ReviewResultInput, by: By): Promise<ReviewResult>;
+    correct(input: CorrectResultInput, by: By): Promise<CorrectedResult>;
+    addExample(input: AddReviewExampleInput, by: By): Promise<ReviewExamplesHeld>;
+    removeExample(input: RemoveReviewExampleInput, by: By): Promise<ReviewExamplesHeld>;
+  };
+  reviewBatches(): {
+    getReviews(input: EvaluationReviewsInput, by: By): Promise<EvaluationReviews>;
+    startBatch(input: EvaluationReviewsInput, by: By): Promise<StartedReviewBatch>;
+    agree(input: AgreeWithResultInput, by: By): Promise<ReviewCounts>;
+    finishBatch(input: ReviewBatchInput): Promise<ReviewCounts>;
+  };
 }
 
 export const EvaluationReviewBrowserApi = moduleApi<EvaluationReviewBrowserApi>()("evaluation");

@@ -392,7 +392,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.atLabelOrLatest(input);
   }
 
-  /** Keeps a corrected result on the judge as an example, as a new version (ADR-281). */
+  /** Keeps a corrected result on the judge as an example, as a new version (ADR-283). */
   addJudgeExample(input: {
     projectId: string;
     evaluatorId: string;

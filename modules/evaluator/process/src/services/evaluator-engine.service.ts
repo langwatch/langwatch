@@ -53,7 +53,7 @@ function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
 /**
  * The engine a save records while the project has release_online_evaluations_editor on. An
  * unknown legacy type clears it; a flag off or unreadable records none and readers derive it. A
- * judge keeps its failing answers and its examples across saves (ADR-234, ADR-238, ADR-281).
+ * judge keeps its failing answers and its examples across saves (ADR-234, ADR-238, ADR-283).
  */
 export class EvaluatorEngineService {
   readonly #deps: Dependencies;
@@ -114,7 +114,7 @@ export class EvaluatorEngineService {
   /**
    * The engine a copy of `source` records, on a copy, a push or a sync (ADR-240): the source's own,
    * failing answers, questions and reasons included. A project that records no engine keeps it
-   * Examples quote the source project's traces, so the copy keeps its own instead (ADR-281).
+   * Examples quote the source project's traces, so the copy keeps its own instead (ADR-283).
    */
   async forCopy(input: {
     projectId: string;

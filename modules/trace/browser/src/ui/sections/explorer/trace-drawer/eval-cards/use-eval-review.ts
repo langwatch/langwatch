@@ -14,7 +14,7 @@ import { type EvalEntry, isNoVerdict } from "./utils.ts";
 type CorrectionLine = { id: string; words: string; note: string };
 
 /**
- * What people said about one result, and whether the reader may disagree with it (ADR-281).
+ * What people said about one result, and whether the reader may disagree with it (ADR-283).
  * Spec: modules/trace/specs/trace-evaluation-correction.feature
  */
 export function useEvalReview({ eval_ }: { eval_: EvalEntry }) {

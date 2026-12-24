@@ -1,4 +1,4 @@
-/** Reads one evaluation result as a person corrects it, and keeps the correction (ADR-281). */
+/** Reads one evaluation result as a person corrects it, and keeps the correction (ADR-283). */
 import type { AnnotationCorrection } from "@langwatch/annotation-contract";
 
 import { savedWordsOf } from "../model/evaluation-correction.ts";

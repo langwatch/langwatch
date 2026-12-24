@@ -94,7 +94,7 @@ export function buildInstantEvalJudgeRequest({
   inputs: InstantEvalJudgeInputs;
   /** Asked in the same request after the verdict question (ADR-240). */
   extraQuestions?: readonly InstantEvalQuestion[];
-  /** The judge whose corrected results the verdict question carries (ADR-281). */
+  /** The judge whose corrected results the verdict question carries (ADR-283). */
   examplesOf?: EvaluatorJudgeEngine | undefined;
   limits?: InstantEvalClassifierLimits;
 }): InstantEvalJudgeRequest {

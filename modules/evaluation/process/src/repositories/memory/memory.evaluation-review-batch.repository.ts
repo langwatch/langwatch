@@ -22,11 +22,17 @@ export class MemoryEvaluationReviewBatchRepository implements EvaluationReviewBa
     return true;
   }
 
-  async findById({ projectId, id }: { projectId: string; id: string }) {
+  async findById({
+    projectId,
+    id,
+  }: {
+    projectId: string;
+    id: string;
+  }): Promise<ReviewBatchRecord[]> {
     return this.rowsOf({ projectId }).filter((row) => row.id === id);
   }
 
-  async findOpen(input: { projectId: string; monitorId: string }) {
+  async findOpen(input: { projectId: string; monitorId: string }): Promise<ReviewBatchRecord[]> {
     return this.openOf(input);
   }
 
@@ -38,7 +44,7 @@ export class MemoryEvaluationReviewBatchRepository implements EvaluationReviewBa
     projectId: string;
     monitorId: string;
     limit: number;
-  }) {
+  }): Promise<ReviewBatchRecord[]> {
     return this.rowsOf({ projectId })
       .filter((row) => row.monitorId === monitorId && row.closedAtMs !== null)
       .toSorted((left, right) => (right.closedAtMs ?? 0) - (left.closedAtMs ?? 0))
@@ -63,7 +69,15 @@ export class MemoryEvaluationReviewBatchRepository implements EvaluationReviewBa
     this.#rows.set(id, { ...row, reviews: { ...row.reviews, [evaluationId]: review } });
   }
 
-  async close({ projectId, id, nowMs }: { projectId: string; id: string; nowMs: number }) {
+  async close({
+    projectId,
+    id,
+    nowMs,
+  }: {
+    projectId: string;
+    id: string;
+    nowMs: number;
+  }): Promise<void> {
     const row = this.rowsOf({ projectId }).find((candidate) => candidate.id === id);
     if (row && row.closedAtMs === null) this.#rows.set(id, { ...row, closedAtMs: nowMs });
   }

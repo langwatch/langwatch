@@ -1,6 +1,6 @@
 /**
  * The cards of an online evaluation's Review tab: the agreement number, the open batch's results,
- * the judge's examples and the earlier batches (ADR-281).
+ * the judge's examples and the earlier batches (ADR-283).
  * Spec: modules/monitor/specs/online-evaluation-review-screens.feature
  */
 import { Card } from "@langwatch/design-system/card";

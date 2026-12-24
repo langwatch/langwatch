@@ -449,6 +449,30 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+type ResultsWindow = Pick<ReturnType<typeof useOnlineEvaluationResults>, "window" | "pickWindow">;
+
+/** The window of the Results tab; a window that a link opened is named beside the choices. */
+function ResultsWindowControl({ window, pickWindow }: ResultsWindow) {
+  return (
+    <>
+      {window === null && (
+        <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
+          The window from the link
+        </Text>
+      )}
+      <SegmentedControl
+        size="sm"
+        value={window ?? ""}
+        aria-label="Window"
+        items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
+        onValueChange={({ value }) => {
+          if (value && isResultWindowValue(value)) pickWindow(value);
+        }}
+      />
+    </>
+  );
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -576,22 +600,7 @@ export default function OnlineEvaluationDetailsScreen() {
           <HStack gap={3} flexWrap="wrap">
             {!clustering && <DetailsTabs tab={tab} onPick={setPicked} />}
             <Spacer />
-            {tab === "results" && window === null && (
-              <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
-                The window from the link
-              </Text>
-            )}
-            {tab === "results" && (
-              <SegmentedControl
-                size="sm"
-                value={window ?? ""}
-                aria-label="Window"
-                items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
-                onValueChange={({ value }) => {
-                  if (value && isResultWindowValue(value)) pickWindow(value);
-                }}
-              />
-            )}
+            {tab === "results" && <ResultsWindowControl window={window} pickWindow={pickWindow} />}
           </HStack>
           {tab === "review" && data && (
             <OnlineEvaluationReview projectId={projectId} monitorId={monitorId} />

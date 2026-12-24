@@ -57,18 +57,12 @@ export function EvaluationCorrectionForm({
         onSave={form.save}
       />
       {form.correctError && (
-        <HandledErrorAlert
-          error={form.correctError}
-          fallbackTitle="Couldn't save the correction"
-        />
+        <HandledErrorAlert error={form.correctError} fallbackTitle="Couldn't save the correction" />
       )}
       {form.exampleError && (
         <VStack align="stretch" gap={1}>
           <Text textStyle="xs">Your correction is saved, but the judge did not get it.</Text>
-          <HandledErrorAlert
-            error={form.exampleError}
-            fallbackTitle="Couldn't add the example"
-          />
+          <HandledErrorAlert error={form.exampleError} fallbackTitle="Couldn't add the example" />
         </VStack>
       )}
     </VStack>
@@ -118,11 +112,7 @@ function CorrectionFields({
         onChange={(event) => setNote(event.target.value)}
       />
       {canTeach && (
-        <ExampleChoice
-          example={result.example}
-          checked={wantsExample}
-          onChange={setWantsExample}
-        />
+        <ExampleChoice example={result.example} checked={wantsExample} onChange={setWantsExample} />
       )}
       <HStack gap={2}>
         <Button

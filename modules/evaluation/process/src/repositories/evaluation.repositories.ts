@@ -31,7 +31,7 @@ export interface EvaluationRepositories {
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
   /** Each batch-level evaluation's windows (ADR-261). */
   readonly batchWindows: EvaluationBatchWindowRepository;
-  /** The batches of results people reviewed, by online evaluation (ADR-281). */
+  /** The batches of results people reviewed, by online evaluation (ADR-283). */
   readonly reviewBatches: EvaluationReviewBatchRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */
   readonly conversationMarks: EvaluationConversationMarkRepository;

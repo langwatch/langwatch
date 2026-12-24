@@ -4,7 +4,7 @@ Feature: A judge learns from the results people corrected
   So that its next answers follow what our reviewers decided
 
   Examples live on the judge engine beside its failing answers, so each version keeps the ones it
-  was judged with (ADR-281). A judge holds at most 8.
+  was judged with (ADR-283). A judge holds at most 8.
 
   Background:
     Given a project with release_online_evaluations_editor on

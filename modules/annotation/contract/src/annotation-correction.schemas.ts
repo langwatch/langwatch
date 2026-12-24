@@ -4,7 +4,7 @@ import { z } from "zod";
 /**
  * What an evaluation result should have been, in the words of a person who disagrees with it:
  * a verdict, a label or a score, kept on an annotation anchored to that result.
- * @see dev/docs/adr/281-judge-corrections-and-review-batches.md
+ * @see dev/docs/adr/283-judge-corrections-and-review-batches.md
  */
 const annotationCorrectionSchemaDefinition = z
   .object({
@@ -49,7 +49,12 @@ export function refineAnnotationCorrection(
   });
 }
 
+const storedAnnotationCorrectionSchemaDefinition = annotationCorrectionSchemaDefinition
+  .nullable()
+  .catch(null);
+export interface StoredAnnotationCorrectionSchema extends Named<
+  typeof storedAnnotationCorrectionSchemaDefinition
+> {}
 /** A stored correction; one this release cannot read is none, so the annotation still answers. */
-export function readableAnnotationCorrection(stored: unknown): AnnotationCorrection | null {
-  return annotationCorrectionSchema.safeParse(stored).data ?? null;
-}
+export const storedAnnotationCorrectionSchema: StoredAnnotationCorrectionSchema =
+  storedAnnotationCorrectionSchemaDefinition;
