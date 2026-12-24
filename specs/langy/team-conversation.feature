@@ -546,7 +546,7 @@ Feature: Team and private Langy conversations
     @unit
     Scenario: A team conversation's key names the conversation its cards show in
       When a team member sends messages in two team conversations of one project
-      Then each conversation has its own key, kept from one turn to the next
+      Then each conversation has its own key, reused by later turns while at least an hour of it is left
       And a card its key asks for shows in that conversation, on the turn running now
 
     @unit

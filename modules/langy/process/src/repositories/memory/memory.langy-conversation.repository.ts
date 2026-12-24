@@ -343,6 +343,14 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
     };
   }
 
+  async findCurrentTurnId(params: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<string | null> {
+    const state = this.find(params.projectId, params.conversationId)?.state;
+    return state && state.ArchivedAt === null ? state.CurrentTurnId : null;
+  }
+
   async hasAdmittedTurn(params: {
     projectId: string;
     conversationId: string;

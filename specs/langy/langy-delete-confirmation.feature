@@ -156,6 +156,19 @@ Feature: Removing something with Langy needs a confirmation click
     And the card is shown on the turn that is running in that conversation
     And once a person clicks Yes, the same delete runs
 
+  @regression @unit
+  Scenario: A team conversation's card shows on the turn running now
+    Given a team conversation whose key was replaced while Langy's worker kept the older one
+    When Langy deletes the evaluator in a later turn
+    Then the card is shown on that later turn, not on the one the older key was made for
+
+  @regression @unit
+  Scenario: A team conversation's key that lost its conversation is refused
+    Given a team conversation's key with no record of its conversation
+    When Langy deletes the evaluator
+    Then the request is refused with langy_confirmation_required
+    And nothing is deleted
+
   @unit
   Scenario: A waiting card is not shown twice
     Given a card is waiting for the evaluator

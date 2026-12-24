@@ -90,7 +90,10 @@ export function deleteConfirmationFixture({
     waits,
     localKeys: LangyLocalControlRequestMemoryRepository.create({ now }),
     conversations: {
-      findByIdVisible: async () => ({ isOwn: true, currentTurnId: turn.current }),
+      findCurrentTurnId: async (asked) =>
+        asked.projectId === projectId && asked.conversationId === conversationId
+          ? turn.current
+          : null,
     },
   });
 
@@ -162,7 +165,7 @@ export function deleteConfirmationFixture({
   const project = { id: projectId, slug: "p", teamId: "team_1" } as never;
   const credential = (
     apiKeyId: string,
-    langy: boolean,
+    langy: "session" | "team" | null,
     userId: string | null = USER_ID,
   ): RestResolvedProjectCredential => ({
     type: "apiKey",
@@ -171,16 +174,18 @@ export function deleteConfirmationFixture({
     organizationId: "org_1",
     ingestSourceType: null,
     ingestionTemplateId: null,
-    ...(langy ? { isLangySessionKey: true } : {}),
+    ...(langy === "session" ? { isLangySessionKey: true } : {}),
+    ...(langy === "team" ? { isLangyTeamKey: true } : {}),
     project,
   });
   const keys: Record<string, RestResolvedProjectCredential> = {
-    turn1: credential(`key_turn1_${projectId}`, true),
-    turn2: credential(`key_turn2_${projectId}`, true),
-    unbound: credential(`key_unbound_${projectId}`, true),
-    personal: credential(`key_personal_${projectId}`, false),
-    team: credential(`key_team_${projectId}`, false, null),
-    service: credential(`key_service_${projectId}`, false, null),
+    turn1: credential(`key_turn1_${projectId}`, "session"),
+    turn2: credential(`key_turn2_${projectId}`, "session"),
+    unbound: credential(`key_unbound_${projectId}`, "session"),
+    personal: credential(`key_personal_${projectId}`, null),
+    team: credential(`key_team_${projectId}`, "team", null),
+    teamUnbound: credential(`key_team_unbound_${projectId}`, "team", null),
+    service: credential(`key_service_${projectId}`, null, null),
   };
   const door: RestIdentity = {
     authenticate: ({ request }) => {

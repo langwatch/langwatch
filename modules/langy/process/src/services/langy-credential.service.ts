@@ -1,6 +1,6 @@
 import {
+  LANGY_TEAM_API_KEY_NAME,
   RUN_KEY_MAX_REMAINING_MS,
-  WORKFLOW_RUN_API_KEY_NAME,
   type ApiKeyApi,
 } from "@langwatch/api-key-contract";
 import {
@@ -206,11 +206,11 @@ export class LangyCredentialService {
 
     try {
       const { token, apiKeyId } = await this.deps.teamKeys.createHeld({
-        holdKey: `langy-team:${projectId}:${conversation.id}`,
+        holdKey: `langy-team-conversation:${projectId}:${conversation.id}`,
         minRemainingMs: RUN_KEY_MAX_REMAINING_MS,
         key: {
           isSystemManaged: true,
-          name: WORKFLOW_RUN_API_KEY_NAME,
+          name: LANGY_TEAM_API_KEY_NAME,
           description:
             "Short-lived key for one Langy team conversation. Reads and writes in this project " +
             "only and expires by itself.",
@@ -223,7 +223,7 @@ export class LangyCredentialService {
           expiresAt: toDate(nowInstant().add({ milliseconds: TEAM_KEY_LIFETIME_MS })),
         },
       });
-      // The key is not handed out unbound: the delete gate reads the binding to know it.
+      // The key is not handed out unbound: the delete gate shows its card in that conversation.
       await this.deps.teamKeyBindings.saveKeyBinding({
         apiKeyId,
         binding: { projectId, conversationId: conversation.id, turnId: conversation.turnId },

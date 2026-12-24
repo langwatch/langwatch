@@ -86,12 +86,15 @@ const KEYS: Record<string, RestResolvedProjectCredential> = {
     ingestionTemplateId: null,
     project: PROJECT,
   },
-  team: ownerlessKey("team-key"),
+  team: ownerlessKey("team-key", { isLangyTeamKey: true }),
   service: ownerlessKey("service-key"),
 };
 
 /** A key no person owns: a team conversation's, or a project's own. */
-function ownerlessKey(apiKeyId: string): RestResolvedProjectCredential {
+function ownerlessKey(
+  apiKeyId: string,
+  marks: { isLangyTeamKey?: true } = {},
+): RestResolvedProjectCredential {
   return {
     type: "apiKey",
     apiKeyId,
@@ -99,6 +102,7 @@ function ownerlessKey(apiKeyId: string): RestResolvedProjectCredential {
     organizationId: "org-1",
     ingestSourceType: null,
     ingestionTemplateId: null,
+    ...marks,
     project: PROJECT,
   };
 }
@@ -121,6 +125,14 @@ const KEY_DOOR_KEYS: Record<string, RestKeyDoorPrincipal | null> = {
     organizationId: "org-1",
     resolvedProject: { id: "project-1", teamId: "team-1" },
     isLangySessionKey: true,
+  },
+  team: {
+    kind: "apiKey",
+    apiKeyId: "team-key",
+    userId: null,
+    organizationId: "org-1",
+    resolvedProject: { id: "project-1", teamId: "team-1" },
+    isLangyTeamKey: true,
   },
   personal: {
     kind: "apiKey",
@@ -269,7 +281,6 @@ const app: RecordsApi = {
 /** A gate holding a click for exactly the ids in `confirmed`; it reads every name it is shown. */
 function gateFor(confirmed: readonly string[]): RestConfirmationGate {
   return {
-    coversOwnerlessKey: async (apiKeyId) => apiKeyId === "team-key",
     confirm: async (request) => {
       const names = await Promise.all(request.targets.map((target) => target.name()));
       asked.push({ request, names });
@@ -412,6 +423,17 @@ describe("a route marked as removing something", () => {
   });
 
   describe("when no module bound a gate", () => {
+    it("refuses a team conversation's key too, and a project's own key still runs", async () => {
+      const remove = (token: string) =>
+        call({ gate: undefined, token, method: "DELETE", path: "/x" });
+
+      await expect(remove("team")).resolves.toMatchObject({
+        status: 409,
+        body: { code: "langy_confirmation_required" },
+      });
+      await expect(remove("service")).resolves.toMatchObject({ status: 200 });
+    });
+
     it("refuses a Langy key rather than run unconfirmed", async () => {
       const answer = await call({ gate: undefined, token: "langy", method: "DELETE", path: "/x" });
 
@@ -509,6 +531,19 @@ describe("a route marked as removing something", () => {
       expect(asked.map(({ request }) => [request.apiKeyId, request.projectId])).toEqual([
         ["langy-key", "project-1"],
       ]);
+    });
+
+    /** @scenario "A Langy key needs the click on every door that lets a key in" */
+    it("asks for a team conversation's key too", async () => {
+      const answer = await call({
+        gate: gateFor([]),
+        token: "team",
+        method: "POST",
+        path: "/vk-1/revoke",
+      });
+
+      expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+      expect(ran).toEqual([]);
     });
 
     it("lets a person's own key through without asking", async () => {
@@ -674,7 +709,6 @@ describe("when a marked route declares a context that refuses", () => {
   function clickStore(granted: readonly string[]) {
     const held = new Set(granted);
     const gate: RestConfirmationGate = {
-      coversOwnerlessKey: async () => false,
       confirm: async ({ targets, resource, action }) => {
         if (!targets.every((target) => held.has(target.id))) {
           throw new ConfirmationRequiredError({ message: "Click first.", resource, action });
@@ -733,7 +767,6 @@ describe("when the route fails after the click was spent", () => {
   it("keeps the route's own answer when giving the click back fails too", async () => {
     failWith = new Error("database went away");
     const gate: RestConfirmationGate = {
-      coversOwnerlessKey: async () => false,
       confirm: async () => ({
         refund: async () => {
           throw new Error("redis went away");

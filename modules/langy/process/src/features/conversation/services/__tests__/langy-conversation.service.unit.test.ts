@@ -41,6 +41,7 @@ function makeRepo(
     findActiveOwnedIds: vi.fn(async () => []),
     getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     hasAdmittedTurn: vi.fn(async () => false),
+    findCurrentTurnId: vi.fn(async () => null),
     turnExists: vi.fn(async () => false),
     findTurnOutcomeRows: vi
       .fn()

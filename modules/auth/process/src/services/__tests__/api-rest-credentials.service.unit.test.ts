@@ -268,6 +268,19 @@ describe("the key door", () => {
               },
             },
           ],
+          [
+            "sk-lw-org-langy-team",
+            {
+              ok: true,
+              resolved: {
+                type: "apiKey-org",
+                apiKeyId: "key-langy-team",
+                userId: null,
+                organizationId: "org-2",
+                isLangyTeamKey: true,
+              },
+            },
+          ],
         ]),
       ),
     );
@@ -286,6 +299,14 @@ describe("the key door", () => {
       });
 
       expect(credential.principal).toMatchObject({ isLangySessionKey: true });
+    });
+
+    it("carries the mark of a team conversation's key", async () => {
+      const credential = await orgDoor.identifyKey({
+        request: request({ authorization: "Bearer sk-lw-org-langy-team" }),
+      });
+
+      expect(credential.principal).toMatchObject({ isLangyTeamKey: true });
     });
   });
 

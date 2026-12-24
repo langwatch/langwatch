@@ -5,7 +5,11 @@
  * @see modules/langy/specs/langy-virtual-key.feature
  * @see specs/langy/team-conversation.feature
  */
-import { RUN_KEY_MAX_REMAINING_MS, type CreateHeldApiKeyInput } from "@langwatch/api-key-contract";
+import {
+  isLangyTeamApiKey,
+  RUN_KEY_MAX_REMAINING_MS,
+  type CreateHeldApiKeyInput,
+} from "@langwatch/api-key-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   LANGY_TEAM_KEY_PERMISSIONS,
@@ -142,6 +146,7 @@ describe("LangyCredentialService", () => {
         bindings: [{ role: "CUSTOM", scopeType: "PROJECT", scopeId: "project_1" }],
         permissions: [...LANGY_TEAM_KEY_PERMISSIONS],
       });
+      expect(keyOf(token)).toSatisfy(isLangyTeamApiKey);
       expect(createHeld).toHaveBeenCalledWith(
         expect.objectContaining({ minRemainingMs: RUN_KEY_MAX_REMAINING_MS }),
       );

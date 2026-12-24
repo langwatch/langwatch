@@ -195,6 +195,25 @@ describe("the confirmation gate", () => {
   describe("given a team conversation, whose key no person owns", () => {
     beforeEach(async () => {
       await langy.bindKey("team", "turn_team");
+      langy.turn.current = "turn_team";
+    });
+
+    /** @scenario "A team conversation's card shows on the turn running now" */
+    it("shows the card on a later turn, whose worker still runs on the older key", async () => {
+      langy.turn.current = "turn_later";
+
+      await langy.deleteEvaluator("ev_toxicity", "team");
+
+      expect(langy.started).toMatchObject([{ turnId: "turn_later" }]);
+    });
+
+    /** @scenario "A team conversation's key that lost its conversation is refused" */
+    it("refuses a team key whose conversation is not known, and deletes nothing", async () => {
+      const answer = await langy.deleteEvaluator("ev_toxicity", "teamUnbound");
+
+      expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+      expect(langy.archived).toEqual([]);
+      expect(langy.started).toEqual([]);
     });
 
     /** @scenario "Langy asks for the click in a team conversation too" */
