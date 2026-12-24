@@ -71,7 +71,7 @@ const rowsInScope = ({
 };
 
 /** The targets a scope names, or none when the scope names no column. */
-const targetsInScope = (scope: ExecutionScope): string[] => {
+export const targetsInScope = (scope: ExecutionScope): string[] => {
   switch (scope.type) {
     case "target":
     case "cell":
@@ -83,9 +83,9 @@ const targetsInScope = (scope: ExecutionScope): string[] => {
   }
 };
 
-// The variant columns a comparison needs before it can judge. Column-style
-// comparisons need their variants; chip evaluators need all variants for full
-// output.
+// The other columns a comparison needs before it can judge: naming a comparison
+// column needs all its variants, and naming one variant needs the rest of every
+// comparison it is in, whether a chip or a column carries that comparison.
 export const comparisonDependencies = ({
   targets,
   evaluators,
@@ -96,11 +96,12 @@ export const comparisonDependencies = ({
   targetId: string;
 }): string[] => {
   const target = targets.find((candidate) => candidate.id === targetId);
+  const judgesTarget = (carrier: Pick<EvaluatorConfig, "comparison" | "pairwise">) =>
+    toComparisonConfig(carrier)?.variants?.includes(targetId) ?? false;
   const carriers = [
     ...(target?.type === "evaluator" ? [target] : []),
-    ...evaluators.filter((evaluator) =>
-      toComparisonConfig(evaluator)?.variants?.includes(targetId),
-    ),
+    ...targets.filter((candidate) => candidate.type === "evaluator" && judgesTarget(candidate)),
+    ...evaluators.filter(judgesTarget),
   ];
 
   const dependencies = new Set(

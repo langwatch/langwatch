@@ -389,6 +389,59 @@ describe.skipIf(!connection)("given a saved workbench with one row and one promp
       },
     );
   });
+
+  /** @scenario "A run started with no browser reads or runs the column a comparison needs" */
+  it("reuses the other column's saved output and runs only the row without one", async () => {
+    await withPair({ answer: answersEveryNode }, async (pair) => {
+      const created = await pair.api.createEvaluationsV3(
+        {
+          projectId: ids.project,
+          state: {
+            ...savedState,
+            name: "Compared installation run",
+            datasets: [
+              {
+                id: "dataset_1",
+                name: "Inline",
+                type: "inline",
+                columns,
+                inline: { columns, records: { question: ["first", "second"] } },
+              },
+            ],
+            targets: [promptTarget("target_a"), promptTarget("target_b")],
+            evaluators: [judge(["target_a", "target_b"])],
+            results: {
+              targetOutputs: { target_a: ["the saved answer"] },
+              targetMetadata: {},
+              evaluatorResults: {},
+              errors: {},
+            },
+          },
+        },
+        { kind: "user", id: person.id },
+      );
+
+      const answer = await pair.api.startSavedRun({
+        projectId: ids.project,
+        projectSlug: "installation",
+        slug: created.slug,
+        body: "",
+        scope: { type: "target-rows", targetIds: ["target_b"] },
+        acceptsEvents: false,
+        credential: { kind: "apiKey", userId: person.id },
+      });
+      if (answer.kind !== "started") throw new Error("the saved run did not answer started");
+
+      expect(await settledStatus(pair, answer.runId)).toMatchObject({ status: "completed" });
+      const { dispatched } = pair.engine;
+      const reruns = dispatched.filter(({ nodeId }) => nodeId === "target_a");
+      expect(reruns).toHaveLength(1);
+      expect(asks(reruns[0]!, "second")).toBe(true);
+      const judged = dispatched.filter(({ nodeId }) => nodeId.endsWith("judge"));
+      expect(judged).toHaveLength(2);
+      expect(judged.filter((dispatch) => asks(dispatch, "the saved answer"))).toHaveLength(1);
+    });
+  });
 });
 
 describe.skipIf(!connection)("given a committed workflow", () => {

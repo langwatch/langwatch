@@ -13,6 +13,7 @@ import {
   type EvaluationsV3State,
   type ExecutionScope,
   type SavedRunRequest,
+  type SeedTargetOutputs,
   type runInputsBodySchema,
 } from "@langwatch/experiment-contract";
 import { createLogger } from "@langwatch/observability";
@@ -40,6 +41,8 @@ export interface SavedRunPreparation {
   runInputs: z.infer<typeof runInputsBodySchema>;
   boardRowIndices?: (number | null)[];
   carriedOverCells: CarriedOverCell[];
+  /** The board's outputs a comparison in the run reads instead of running their columns again. */
+  seedTargetOutputs?: SeedTargetOutputs;
   /** How many times every dataset row runs; absent runs each once. */
   repeat?: number;
 }
@@ -148,14 +151,14 @@ export class ExperimentSavedRunPreparationService {
       scope,
       runInputs,
       ...(boardRowIndices ? { boardRowIndices } : {}),
-      // The board's cells belong to the saved dataset's rows; other rows carry none of them.
-      carriedOverCells: runsSavedDataset(runInputs)
-        ? savedState.planSavedRunCarryOver({
+      // The board's cells belong to the saved dataset's rows; a run of other rows reads none.
+      ...(runsSavedDataset(runInputs)
+        ? savedState.planSavedRunReuse({
             prepared,
             scope,
             ...(boardRowIndices ? { boardRowIndices } : {}),
           })
-        : [],
+        : { carriedOverCells: [] }),
     };
   }
 

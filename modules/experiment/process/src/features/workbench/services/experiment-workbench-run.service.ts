@@ -92,7 +92,11 @@ export class ExperimentWorkbenchRunService {
     });
     const savedRun = (options: { persistResults: boolean; runUrl?: string }): PipelineRunStart => {
       const plan = ExperimentRunPlanService.create().buildPlan({
-        request: { state: saved.state, scope: saved.scope },
+        request: {
+          state: saved.state,
+          scope: saved.scope,
+          ...(saved.seedTargetOutputs ? { seedTargetOutputs: saved.seedTargetOutputs } : {}),
+        },
         data: saved.data,
         concurrency,
         ...(saved.repeat ? { repeat: saved.repeat } : {}),

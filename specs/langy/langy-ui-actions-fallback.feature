@@ -79,6 +79,14 @@ Feature: Langy UI actions fall back to the backend and the page catches up
     Then only those two cells run
     And the answer counts two cells, not the whole workbench
 
+  @regression @integration
+  Scenario: A run started with no browser reads or runs the column a comparison needs
+    Given a comparison judges two columns, and the first has a saved output for one of two rows
+    And no page answered a workbench.run dispatch naming only the second column
+    When the backend starts the run
+    Then the first column runs only for the row with no saved output
+    And the comparison judges both rows
+
   @integration
   Scenario: A run started with no browser fills the cells the workbench shows
     Given no page answered a workbench.run dispatch
