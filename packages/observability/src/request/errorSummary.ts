@@ -1,6 +1,6 @@
 import pino from "pino";
 
-import { type ErrorFacts, errorFacts, holdsForeignText } from "../ai-sdk-error.ts";
+import { type ErrorFacts, errorFacts, holdsForeignText, isErrorValue } from "../ai-sdk-error.ts";
 import { ERROR_SUMMARY } from "../constants.ts";
 import { redactCommandCredentials } from "../logger.ts";
 
@@ -39,11 +39,11 @@ function summarizeUnsafe(error: unknown): ErrorSummary {
     return { type: "string", message: truncate(error, MAX_SUMMARY_MESSAGE_LENGTH) };
   }
 
+  if (isErrorValue(error) && holdsForeignText(error)) return summarizeFacts(errorFacts(error));
+
   if (!(error instanceof Error)) {
     return isErrorLike(error) ? summarizeErrorLike(error) : describeOpaqueValue(error);
   }
-
-  if (holdsForeignText(error)) return summarizeFacts(errorFacts(error));
 
   const serialized = redactCommandCredentials(pino.stdSerializers.err(error));
   const { message, stack } = serialized;
@@ -67,7 +67,7 @@ function summarizeFacts(facts: ErrorFacts): ErrorSummary {
   return {
     type: facts.type,
     message: facts.message,
-    ...(typeof code === "string" ? { code } : {}),
+    ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
     ...(facts.stack === undefined
       ? {}
       : { stack: truncate(facts.stack, MAX_SUMMARY_STACK_LENGTH) }),

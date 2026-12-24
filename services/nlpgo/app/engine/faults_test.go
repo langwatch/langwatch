@@ -141,6 +141,9 @@ func TestFailedNodeLineKeepsTheFactsOfEveryKind(t *testing.T) {
 	exited := &codeblock.Error{
 		Type: codeblock.RunnerErrorType, Message: "exit status 1: " + promptMarker, Exit: "exit status 1",
 	}
+	failed := func(kind string, err error) *NodeError {
+		return causedBy(err, &NodeError{Type: kind, Message: err.Error()})
+	}
 	cases := map[string]struct {
 		err   *NodeError
 		cause string
@@ -153,20 +156,20 @@ func TestFailedNodeLineKeepsTheFactsOfEveryKind(t *testing.T) {
 		},
 		"a code block that exits with no result": {nodeErrorFromCodeBlock(exited), "exit status 1"},
 		"a dataset cell that does not fit its type": {
-			failedBy("invalid_dataset", badCell), fmt.Sprintf("%d characters", len(badCell.Error())),
+			failed("invalid_dataset", badCell), fmt.Sprintf("%d characters", len(badCell.Error())),
 		},
 		"an evaluator's answer": {
-			failedBy("evaluator_error", &evaluatorblock.HTTPError{
+			failed("evaluator_error", &evaluatorblock.HTTPError{
 				StatusCode: 422, URL: "http://app/evaluate", Body: `{"error":"bad_input","message":"` + promptMarker + `"}`,
 			}),
 			"answered 422",
 		},
 		"a workflow's answer that is not JSON": {
-			failedBy("agent_workflow_error", fmt.Errorf("agentblock: parse response: %w (body=%q)", io.ErrUnexpectedEOF, promptMarker)),
+			failed("agent_workflow_error", fmt.Errorf("agentblock: parse response: %w (body=%q)", io.ErrUnexpectedEOF, promptMarker)),
 			"unexpected EOF",
 		},
 		"a connection": {
-			failedBy("evaluator_error", fmt.Errorf("dial %s: %w", promptMarker, syscall.ECONNREFUSED)), "connection refused",
+			failed("evaluator_error", fmt.Errorf("dial %s: %w", promptMarker, syscall.ECONNREFUSED)), "connection refused",
 		},
 		"a message of its own": {&NodeError{Type: "http_error", Message: "no answer from https://acme.test/?q=" + promptMarker}, ""},
 	}

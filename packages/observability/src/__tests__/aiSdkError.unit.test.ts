@@ -63,6 +63,46 @@ function relayed(): Error {
   return Object.defineProperty(error, Symbol.for("langwatch.relayed-error"), { value: true });
 }
 
+function handled(fields: { code: string; httpStatus: number } & Record<string, unknown>): Error {
+  const error = Object.assign(new Error(`Could not read ${MARKER}`), {
+    isHandled: true,
+    ...fields,
+  });
+  return Object.assign(error, { meta: { lastQuery: MARKER, model: "gpt-6-luna", maxRows: 10 } });
+}
+
+function thrownBy(run: () => unknown): Error {
+  try {
+    run();
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("nothing was thrown");
+}
+
+/** The shape zod gives a refusal; this package does not depend on zod. */
+const SCHEMA_REFUSAL = {
+  name: "ZodError",
+  message: `Unrecognized key: "${MARKER}"`,
+  issues: [
+    { code: "invalid_value", values: ["trace", "span"], path: ["kind"], message: MARKER },
+    { code: "unrecognized_keys", keys: [MARKER], path: [], message: `Unrecognized: ${MARKER}` },
+  ],
+};
+
+/** Errors of parsers and schemas, each quoting the input it refused. */
+const PARSER_ERRORS: [string, unknown][] = [
+  ["JSON", thrownBy(() => JSON.parse(`{"${MARKER}" 1}`))],
+  ["a short JSON", thrownBy(() => JSON.parse(MARKER))],
+  ["a schema", Object.assign(new Error(SCHEMA_REFUSAL.message), SCHEMA_REFUSAL)],
+  ["a schema that throws no Error", SCHEMA_REFUSAL],
+  ["a query language", Object.assign(new Error(MARKER), { name: "ParseError", position: 4 })],
+  ["ClickHouse", Object.assign(new Error(MARKER), { code: "62", type: "SYNTAX_ERROR" })],
+  ["a refused input", handled({ code: "lwql_unparseable", httpStatus: 400, fault: "customer" })],
+  ["a refused field", handled({ code: "validation_error", httpStatus: 422, fault: "customer" })],
+  ["a model's query", handled({ code: "ai_query", httpStatus: 502, fault: "provider" })],
+];
+
 /** What the process logger writes for one call. */
 function logged(write: (logger: Logger) => void): { line: string; parsed: any } {
   const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -90,7 +130,10 @@ const SHAPES: [string, Error][] = [
   ],
   ["in a list of reasons", Object.assign(new Error("Failed"), { reasons: [apiCallError()] })],
   ["in an aggregate", new AggregateError([apiCallError(), new Error(MARKER)], "all failed")],
-  ["in a plain field", Object.assign(new Error("Failed"), { meta: { inner: [retried()] } })],
+  [
+    "in a plain field, beside an empty one",
+    Object.assign(new Error(MARKER), { meta: { none: undefined, inner: [retried()] } }),
+  ],
 ];
 
 describe("logging an AI SDK error", () => {
@@ -175,6 +218,80 @@ describe("logging an AI SDK error", () => {
     expect(parsed.err).toEqual(JSON.parse(JSON.stringify(pino.stdSerializers.err(error))));
   });
 
+  /** @scenario "An error that quotes the input it could not read is logged without it" */
+  it.each(PARSER_ERRORS)("drops the input a parser quotes: %s", (_name, error) => {
+    const wrapper = new Error("Could not read the answer", { cause: error });
+    for (const shape of [error, wrapper]) {
+      for (const key of ["error", "err", "reason", "failure"]) {
+        expect(logged((logger) => logger.warn({ [key]: shape }, "refused")).line).not.toContain(
+          MARKER,
+        );
+      }
+      expect(logged((logger) => logger.warn(shape)).line).not.toContain(MARKER);
+      expect(logged((logger) => logger.warn("refused: %s", shape)).line).not.toContain(MARKER);
+      expect(JSON.stringify(summarizeError(shape))).not.toContain(MARKER);
+    }
+  });
+
+  /** @scenario "An error that quotes the input it could not read is logged without it" */
+  it("keeps where the input broke and which rule refused it", () => {
+    const [json, , schema, , query, clickhouse, , , model] = PARSER_ERRORS.map(
+      ([, error]) => logged((logger) => logger.warn({ error }, "refused")).parsed.error,
+    );
+
+    expect(json).toMatchObject({ type: "SyntaxError", position: 12 });
+    expect(schema).toMatchObject({
+      type: "ZodError",
+      issueCount: 2,
+      issues: [
+        { path: "kind", code: "invalid_value", options: ["trace", "span"] },
+        { path: "<root>", code: "unrecognized_keys" },
+      ],
+    });
+    expect(query).toMatchObject({ type: "ParseError", position: 4 });
+    expect(clickhouse).toMatchObject({ code: "62", clickhouseType: "SYNTAX_ERROR" });
+    expect(model).toMatchObject({
+      code: "ai_query",
+      httpStatus: 502,
+      meta: { model: "gpt-6-luna", maxRows: 10 },
+    });
+    expect(model.meta).not.toHaveProperty("lastQuery");
+  });
+
+  /** @scenario "An error that quotes the input it could not read is logged without it" */
+  it("keeps the sentence of a refusal that is not about an input", () => {
+    const error = Object.assign(new Error("Free limit of 50000 events reached"), {
+      isHandled: true,
+      code: "plan_limit",
+      httpStatus: 402,
+      fault: "customer",
+    });
+
+    expect(logged((logger) => logger.warn({ error }, "refused")).parsed.error.message).toBe(
+      "Free limit of 50000 events reached",
+    );
+  });
+
+  /** @scenario "Logging an error never throws" */
+  it("keeps the fields beside one that cannot be read, whatever the call", () => {
+    const unreadable = Object.defineProperty(new Error(MARKER), "detail", {
+      enumerable: true,
+      get: () => {
+        throw new Error(MARKER);
+      },
+    });
+    const rows = Array.from({ length: 200_000 }, (_, index) => index);
+
+    const { line, parsed } = logged((logger) =>
+      logger.error({ projectId: "project-1", rows, other: unreadable }, "it failed"),
+    );
+    const formatted = logged((logger) => logger.error("failed: %s", unreadable));
+
+    expect(parsed).toMatchObject({ projectId: "project-1", other: { type: "Error" } });
+    expect(parsed.rows).toHaveLength(200_000);
+    expect(line + formatted.line).not.toContain(MARKER);
+  });
+
   /** @scenario "Logging an error never throws" */
   it.each(["err", "error", "other"])("writes the line when a field cannot be read: %s", (key) => {
     const error = Object.defineProperty(new Error("Failed"), "detail", {
@@ -238,6 +355,13 @@ describe("logging an AI SDK error", () => {
       expect(line).toContain('"code":"missing_provider","fault":"customer","httpStatus":409');
       expect(line).not.toContain(MARKER);
     }
+  });
+
+  /** @scenario "A request that failed on an AI call is summarised without the prompt" */
+  it("keeps a numeric code in the summary", () => {
+    const error = Object.assign(new Error("Failed", { cause: apiCallError() }), { code: 6 });
+
+    expect(summarizeError(error)).toMatchObject({ code: 6 });
   });
 
   /** @scenario "A request that failed on an AI call is summarised without the prompt" */

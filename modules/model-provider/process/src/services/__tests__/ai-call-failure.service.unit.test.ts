@@ -138,6 +138,8 @@ describe("AiCallFailureService", () => {
             content_filter_result: {
               jailbreak: { detected: true, filtered: true },
               hate: { filtered: false, severity: "safe" },
+              [`said ${MARKER}`]: { filtered: true },
+              custom_blocklists: [MARKER],
             },
           },
         },

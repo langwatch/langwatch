@@ -235,9 +235,9 @@ type NodeError struct {
 	refusal logsafe.Refusal
 }
 
-// failedBy is a node error for an error the author reads in full.
-func failedBy(kind string, err error) *NodeError {
-	ne := &NodeError{Type: kind, Message: err.Error(), cause: logsafe.Cause(err)}
+// causedBy adds to a node error what its log line states of the error behind it.
+func causedBy(err error, ne *NodeError) *NodeError {
+	ne.cause = logsafe.Cause(err)
 	var refuser logsafe.Refuser
 	if errors.As(err, &refuser) {
 		ne.refusal = refuser.LogRefusal()
@@ -500,7 +500,7 @@ func (e *Engine) runIfElse(ctx context.Context, node *dsl.Node, run nodeRun) (ma
 		autoparseInputs(run.inputs, node.Data.Inputs),
 	)
 	if err != nil {
-		return nil, failedBy("invalid_condition", err)
+		return nil, causedBy(err, &NodeError{Type: "invalid_condition", Message: err.Error()})
 	}
 	return map[string]any{"true": result, "false": !result}, nil
 }
@@ -609,7 +609,7 @@ func (e *Engine) runIfElsePython(ctx context.Context, node *dsl.Node, run nodeRu
 		Params:          run.params,
 	})
 	if err != nil {
-		return nil, run.storeError(failedBy("code_runner_error", err))
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -641,12 +641,12 @@ func (e *Engine) runEntry(node *dsl.Node, req ExecuteRequest) (map[string]any, *
 	}
 	rows, err := dataset.Materialize(node.Data.Dataset.Inline)
 	if err != nil {
-		return nil, failedBy("invalid_dataset", err)
+		return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 	}
 	if node.Data.EntrySelection != nil && node.Data.EntrySelection.IsSet() {
 		row, err := dataset.SelectByEntry(rows, node.Data.EntrySelection, nil)
 		if err != nil {
-			return nil, failedBy("invalid_dataset", err)
+			return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 		}
 		return row, nil
 	}
@@ -675,7 +675,7 @@ func (e *Engine) runCode(ctx context.Context, node *dsl.Node, run nodeRun) (map[
 		Timeout:         nodeTimeout(node.Data.Parameters),
 	})
 	if err != nil {
-		return nil, run.storeError(failedBy("code_runner_error", err))
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -863,7 +863,7 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := failedBy("llm_error", err)
+		ne := causedBy(err, &NodeError{Type: "llm_error", Message: err.Error()})
 		ne.refusal.Model = model
 		if ne.refusal.Provider == "" {
 			ne.refusal.Provider = provider
@@ -1122,7 +1122,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, failedBy("evaluator_error", err)
+		return nil, causedBy(err, &NodeError{Type: "evaluator_error", Message: err.Error()})
 	}
 
 	// Surface the full result on the node state for the SSE consumer +
@@ -1238,7 +1238,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, failedBy("agent_workflow_error", err)
+		return nil, causedBy(err, &NodeError{Type: "agent_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1324,7 +1324,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, failedBy("custom_workflow_error", err)
+		return nil, causedBy(err, &NodeError{Type: "custom_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns

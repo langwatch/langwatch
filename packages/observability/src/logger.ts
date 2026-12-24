@@ -7,7 +7,13 @@ import pino, {
   type SerializedError,
 } from "pino";
 
-import { holdsForeignText, withoutForeignText } from "./ai-sdk-error.ts";
+import {
+  holdsForeignText,
+  isErrorValue,
+  readableFieldsOf,
+  UNREADABLE_ERROR,
+  withoutForeignText,
+} from "./ai-sdk-error.ts";
 import { DEFAULT_SERVICE_NAME, ERROR_SUMMARY, REQUEST_CAUSE_FIELD } from "./constants.ts";
 import {
   resolveLoggerConfiguration,
@@ -92,8 +98,6 @@ const errorSerializer = (error: unknown): SerializedError | object => {
   return redactCommandCredentials({ ...base, ...own });
 };
 
-const UNREADABLE_ERROR = { type: "Error", message: "The error could not be read" };
-
 /**
  * A serialiser that states an error whose text is not ours by its facts, writes any other as
  * `serialize` does, and never throws into the code that was logging.
@@ -114,29 +118,29 @@ function factsOr(
 
 /** Covers the fields no serialiser is registered for: lists, nested fields and other names. */
 function serializeUnregisteredFields(record: Record<string, unknown>): Record<string, unknown> {
-  try {
-    let safe = record;
-    for (const [key, value] of Object.entries(record)) {
-      if (key in NODE_LOG_SERIALIZERS || !holdsForeignText(value)) continue;
-      if (safe === record) safe = { ...record };
-      safe[key] = withoutForeignText(value);
-    }
-    return safe;
-  } catch {
-    return { error: UNREADABLE_ERROR };
+  const fields = readableFieldsOf(record);
+  let isChanged = false;
+  for (const [key, value] of Object.entries(fields)) {
+    if (key in NODE_LOG_SERIALIZERS || !holdsForeignText(value)) continue;
+    fields[key] = withoutForeignText(value);
+    isChanged = true;
   }
+  return isChanged ? fields : record;
 }
 
 /** pino copies an error's message into `msg` when a call has none, and formats `%s` with it. */
 function withoutErrorText(args: Parameters<LogFn>): Parameters<LogFn> {
-  const [first, message, ...rest]: unknown[] = args;
-  if (typeof first !== "object" || first === null) {
+  const [given, message, ...rest]: unknown[] = args;
+  if (typeof given !== "object" || given === null) {
     return args.map((arg) => (holdsForeignText(arg) ? withoutForeignText(arg) : arg)) as never;
   }
-  const copied = first instanceof Error ? first : (first as { err?: unknown }).err;
+  // pino wraps an `Error` as `err`; a schema's refusal that is not one is wrapped here.
+  const first = given instanceof Error || !isErrorValue(given) ? given : { err: given };
+  const copied = first instanceof Error ? first : readableFieldsOf(first).err;
   const text = message === undefined && holdsForeignText(copied) ? "An error was logged" : message;
   const shown = rest.map((arg) => (holdsForeignText(arg) ? withoutForeignText(arg) : arg));
-  return (text === message && rest.length === 0 ? args : [first, text, ...shown]) as never;
+  const isUnchanged = first === given && text === message && rest.length === 0;
+  return (isUnchanged ? args : [first, text, ...shown]) as never;
 }
 
 /** Redis commands whose arguments carry a password. */

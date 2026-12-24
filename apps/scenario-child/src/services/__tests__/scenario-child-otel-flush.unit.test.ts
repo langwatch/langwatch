@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   flushScenarioOtelTraces,
+  logScenarioOutcome,
   scenarioChildFailureFacts,
 } from "../scenario-child-execution.service.ts";
 
@@ -98,6 +99,18 @@ describe("flushScenarioOtelTraces()", () => {
         await expect(flushScenarioOtelTraces(silentLogger())).resolves.toBeUndefined();
       });
     });
+  });
+});
+
+describe("logScenarioOutcome()", () => {
+  /** @scenario "A scenario run that fails logs its error without its text" */
+  it("logs a failed verdict by the length of the judge's reasoning", () => {
+    const { logger, lines } = createTestLogger();
+
+    logScenarioOutcome({ logger, result: { success: false, reasoning: "zq7marka said no" } });
+
+    expect(lines[0]).toMatchObject({ reasoningLength: 16 });
+    expect(JSON.stringify(lines)).not.toContain("zq7marka");
   });
 });
 

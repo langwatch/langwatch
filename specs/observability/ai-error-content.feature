@@ -8,7 +8,13 @@ Feature: A failed AI call leaves its facts in the log, never its content
   and type, a parameter name from a list we keep, the host, the model, whether a retry could help,
   the number of attempts, the call sites and the length of the text that was dropped. No sentence
   of a provider, of a customer's code or of a customer's data is logged, for any status. A log
-  line does not compare the text with the request, because a short value would pass.
+  line does not compare the text with the request, because a short value would pass. A code, a type
+  and an id are trusted when they are one word of at most 64 characters: a custom endpoint that
+  puts a value of the request there is logged with it.
+
+  The same rule holds for an error that could not read its input, because its text quotes it:
+  JSON, a schema, a query language, ClickHouse's own parser, a request refused with 400 or 422,
+  and an answer of a provider we could not use. What stays is the position, the path and the rule.
 
   The Go services follow the same rule through pkg/logsafe. An error of our own is logged by its
   code and the file and line that raised it, which name the message the caller read. What the
@@ -44,10 +50,18 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And an error with no AI SDK error in it is logged as before
 
   @unit
+  Scenario: An error that quotes the input it could not read is logged without it
+    Given an error of a parser, a schema or a refused request that quotes the marker
+    When it is logged, plain or inside another error, or summarised for the request log
+    Then the line holds its type, its code and where the input broke
+    And the marker is nowhere in the line
+    And a refusal that is not about an input keeps its sentence
+
+  @unit
   Scenario: Logging an error never throws
     Given an error whose fields cannot be read
     When the error is logged
-    Then the line is written and the caller goes on
+    Then the line is written with the fields beside it and the caller goes on
 
   @unit
   Scenario: A model answer the SDK could not read is not logged
@@ -92,6 +106,7 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Given a provider that refuses a playground call and quotes the marker
     When the stream fails
     Then nothing is printed to the console
+    And the marker is nowhere in the log line, also when the failure is a plain object
 
   @unit
   Scenario: A Go service states an error by its types and its length
@@ -151,6 +166,7 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then the log line holds the error's name, code and status
     And the marker is nowhere in the line
     And the result the platform reads is unchanged
+    And the line the child answers with is logged by its length
 
   @unit
   Scenario: A failed node's log line never holds what the node was given
@@ -170,6 +186,6 @@ Feature: A failed AI call leaves its facts in the log, never its content
   @unit
   Scenario: A query a model wrote is logged by its size and where it broke
     Given a model that turns a sentence into a trace query that does not parse
-    When the query is asked for again
+    When the query is asked for again, and when every attempt failed
     Then the line holds the kind of problem, its position and the length of the query
-    And neither the query nor the sentence is in the line
+    And neither the query nor the sentence is in the line, also where the search falls back

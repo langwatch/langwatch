@@ -1,9 +1,18 @@
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type * as Observability from "@langwatch/observability";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof Observability>();
+  const factory = actual.createLoggerFactory({ environment: "test", level: "info" });
+  return { ...actual, createLogger: (name: string) => factory.createLogger(name) };
+});
+
 import { ModelProviderPlaygroundService } from "../model-provider-playground.service.ts";
+
+const MARKER = "zq7marka";
 
 const request = {
   projectId: "project-1",
@@ -64,11 +73,22 @@ describe("ModelProviderPlaygroundService", () => {
     });
 
     /** @scenario "A playground stream that fails prints no request to the console" */
-    it("prints nothing to the console", async () => {
-      const marker = "zq7marka";
-      vi.stubGlobal("fetch", async () =>
-        Response.json({ error: { message: `Invalid value: ${marker}` } }, { status: 400 }),
-      );
+    it.each([
+      [
+        "a refusal",
+        () => Response.json({ error: { message: `Invalid value: ${MARKER}` } }, { status: 400 }),
+      ],
+      [
+        "an error event of the stream",
+        () =>
+          new Response(
+            `data: ${JSON.stringify({ type: "error", sequence_number: 0, error: { type: "server_error", code: "failed", message: MARKER, param: null } })}\n\n`,
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+      ],
+    ])("prints nothing of it: %s", async (_name, answer) => {
+      vi.stubGlobal("fetch", async () => answer());
+      const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
       const printed = vi.spyOn(console, "error").mockImplementation(() => undefined);
       const playground = ModelProviderPlaygroundService.create({
         modelProviders: createApiFixture<ModelProviderApi>({
@@ -91,11 +111,14 @@ describe("ModelProviderPlaygroundService", () => {
 
       const result = await playground.execute({
         ...request,
-        messages: [{ role: "user", content: marker }] as never,
+        messages: [{ role: "user", content: MARKER }] as never,
       });
       for await (const _chunk of result.body) void _chunk;
 
+      const lines = written.mock.calls.map(([chunk]) => String(chunk)).join("");
       expect(printed).not.toHaveBeenCalled();
+      expect(lines).toContain("Playground stream failed");
+      expect(lines).not.toContain(MARKER);
     });
   });
 

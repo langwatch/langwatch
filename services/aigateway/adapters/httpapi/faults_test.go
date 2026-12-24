@@ -144,8 +144,9 @@ func TestWriteErrorNeverLogsThePrompt(t *testing.T) {
 
 			fields := requireSingleFailureLog(t, failures).ContextMap()
 			assert.NotContains(t, fmt.Sprint(fields), promptMarker)
-			require.Len(t, requestLogs.FilterMessage("request_completed").All(), 1)
-			assert.NotContains(t, fmt.Sprint(requestLogs.All()[0].ContextMap()), promptMarker)
+			completed := requestLogs.FilterMessage("request_completed").All()
+			require.Len(t, completed, 1)
+			assert.NotContains(t, fmt.Sprint(completed[0].ContextMap()), promptMarker)
 			require.Len(t, spans.Ended(), 1)
 			assert.NotContains(t, fmt.Sprint(spans.Ended()[0].Events()), promptMarker)
 

@@ -107,9 +107,14 @@ export class ModelProviderPlaygroundService {
         messages: input.messages as ModelMessage[],
         maxRetries: chosen.provider.customKeys ? 1 : 3,
         // The SDK's default prints the whole error, request included, to the console.
+        // An error event of a stream is the provider's own object: only its type is logged.
         onError: ({ error }) =>
           logger.warn(
-            { projectId: input.projectId, model: input.model, error },
+            {
+              projectId: input.projectId,
+              model: input.model,
+              error: error instanceof Error ? error : { type: typeof error },
+            },
             "Playground stream failed",
           ),
       });

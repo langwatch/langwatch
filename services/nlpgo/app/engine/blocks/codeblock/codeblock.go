@@ -493,8 +493,9 @@ type Error struct {
 	Message   string
 	Traceback string
 	// Exit says how the interpreter ended, for a RunnerErrorType. Unlike
-	// Message it holds nothing the code printed, so it can be logged.
-	Exit string
+	// Message it holds nothing the code printed, so it can be logged. It is
+	// never read from the result file, which the code can write.
+	Exit string `json:"-"`
 }
 
 // TimeoutType and RunnerErrorType are the only two Error.Type values this

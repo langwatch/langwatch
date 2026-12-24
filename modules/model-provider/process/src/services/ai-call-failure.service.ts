@@ -58,13 +58,18 @@ function readFailureMessage(error: unknown): string {
 const filterVerdictsSchema = z.object({
   error: z.object({
     innererror: z.object({
-      content_filter_result: z.record(
-        z.string(),
-        z.object({ filtered: z.boolean().optional(), detected: z.boolean().optional() }),
-      ),
+      content_filter_result: z.record(z.string(), z.unknown()),
     }),
   }),
 });
+
+const firedFilterSchema = z.union([
+  z.object({ filtered: z.literal(true) }),
+  z.object({ detected: z.literal(true) }),
+]);
+
+/** A filter's name as providers write one; anything else in its place is not logged. */
+const FILTER_NAME = /^\w{1,64}$/;
 
 /** The names of the filters that fired, never the body: it is the provider's free text. */
 function firedFiltersOf(body: string): string[] {
@@ -77,7 +82,7 @@ function firedFiltersOf(body: string): string[] {
   const verdicts = filterVerdictsSchema.safeParse(answer);
   if (!verdicts.success) return [];
   return Object.entries(verdicts.data.error.innererror.content_filter_result)
-    .filter(([, verdict]) => verdict.filtered || verdict.detected)
+    .filter(([name, verdict]) => FILTER_NAME.test(name) && firedFilterSchema.validate(verdict))
     .map(([name]) => name);
 }
 

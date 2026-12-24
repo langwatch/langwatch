@@ -591,11 +591,7 @@ async function executeScenarioChildValue({
   const { value: result, hooks } = ran;
 
   // A failed test is still a successful execution — results are reported via SDK.
-  if (result.success) {
-    logger.info("scenario passed");
-  } else {
-    logger.warn({ reasoningLength: result.reasoning?.length ?? 0 }, "scenario failed");
-  }
+  logOutcomeValue({ logger, result });
 
   // Flush OTEL traces before exiting
   // The scenario SDK doesn't expose the observability handle, so we access
@@ -694,6 +690,18 @@ function failureLineValue(error: unknown): ScenarioChildExecutionResult {
   return { success: false, error: formatScenarioChildErrorValue(error) };
 }
 
+/** The verdict of a run; the judge's reasoning quotes the conversation, so only its length. */
+function logOutcomeValue({
+  logger,
+  result,
+}: {
+  logger: Logger;
+  result: { success: boolean; reasoning?: string | undefined };
+}): void {
+  if (result.success) logger.info("scenario passed");
+  else logger.warn({ reasoningLength: result.reasoning?.length ?? 0 }, "scenario failed");
+}
+
 /** What the log keeps of a run that threw: its text can quote the target, a hook or a model. */
 function failureFactsValue(error: unknown): ErrorFacts {
   const reason = error instanceof ScenarioRunHooksError ? error.reason : error;
@@ -710,11 +718,13 @@ export class ScenarioChildExecutionService {
 
   static readonly execute = executeScenarioChildValue;
   static readonly flushTraces = flushScenarioOtelTracesValue;
+  static readonly logOutcome = logOutcomeValue;
   static readonly failureLine = failureLineValue;
   static readonly failureFacts = failureFactsValue;
 }
 
 export const executeScenarioChild = ScenarioChildExecutionService.execute;
 export const flushScenarioOtelTraces = ScenarioChildExecutionService.flushTraces;
+export const logScenarioOutcome = ScenarioChildExecutionService.logOutcome;
 export const scenarioChildFailureLine = ScenarioChildExecutionService.failureLine;
 export const scenarioChildFailureFacts = ScenarioChildExecutionService.failureFacts;
