@@ -119,6 +119,7 @@ type Result struct {
 	Score    *float64        // nil when not produced
 	Passed   *bool           // nil when not produced
 	Details  string          // free-text explanation; non-empty on skipped/error
+	Hint     string          // the app's plain sentence for a failure; it names the cause
 	Label    string          // optional category label
 	Cost     *Money          // nil when not produced
 	Inputs   map[string]any  // echo of Data, useful for trace surfacing
@@ -309,6 +310,7 @@ type upstream struct {
 	Score   *float64       `json:"score,omitempty"`
 	Passed  *bool          `json:"passed,omitempty"`
 	Details string         `json:"details,omitempty"`
+	Hint    string         `json:"hint,omitempty"`
 	Label   string         `json:"label,omitempty"`
 	Cost    *Money         `json:"cost,omitempty"`
 	Error   string         `json:"error,omitempty"` // some legacy paths use error instead of details
@@ -341,6 +343,7 @@ func parseResult(body []byte) (*Result, error) {
 		Score:   u.Score,
 		Passed:  u.Passed,
 		Details: details,
+		Hint:    u.Hint,
 		Label:   u.Label,
 		Cost:    u.Cost,
 	}, nil

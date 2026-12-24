@@ -83,6 +83,11 @@ const insightRunSettledEventDataSchemaDefinition = z.object({
   outcome: insightRunOutcomeSchema,
   reason: insightRunReasonSchema.nullable(),
   filedCount: z.number().int().nonnegative(),
+  /**
+   * True when what the run filed could not be read: `filedCount` is then only what is sure. Absent
+   * on an event stored before it, and on every run whose count is known.
+   */
+  isFiledCountUnknown: z.boolean().optional(),
   renewedCount: z.number().int().nonnegative().default(0),
   conversationId: z.string().min(1).nullable(),
   /**

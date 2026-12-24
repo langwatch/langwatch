@@ -788,7 +788,7 @@ describe("NurturingDeliveryService", () => {
       expect(sent).toEqual(expect.arrayContaining(["/v1/identify", "/v1/batch"]));
       expect(reported.length).toBeGreaterThan(0);
 
-      // The failed track keeps its hourly limit: a second session sends nothing more.
+      // The failed track keeps its daily limit: a second session sends nothing more.
       const sentBefore = sent.length;
       await delivery.deliver({
         key: "session_started:event-27",
@@ -818,6 +818,55 @@ describe("NurturingDeliveryService", () => {
         },
         ...trackRequests({ userId: "user-app-active", event: "app_active" }),
       ]);
+    });
+  });
+
+  describe("when a member's renewed session is delivered", () => {
+    const renewed = { kind: "session_renewed", ...source } as const;
+
+    /** @scenario "A member's renewed session pushes last_active_at to Customer.io" */
+    it("sends Customer.io last_active_at and the app_active event", async () => {
+      const { cio, delivery } = deliveryOverBothSinks();
+
+      await delivery.deliver({
+        key: "session_renewed:event-70",
+        signal: { ...renewed, sourceEventId: "event-70", userId: "user-renewed" },
+      });
+      await settle();
+
+      expect(cio.sent).toEqual([
+        {
+          path: "/v1/identify",
+          body: expect.objectContaining({
+            userId: "user-renewed",
+            traits: { last_active_at: expect.any(Number), email: "user-renewed@example.com" },
+          }),
+        },
+        ...trackRequests({ userId: "user-renewed", event: "app_active" }),
+      ]);
+    });
+
+    /** @scenario "last_active_at is sent at most once a day per person" */
+    it("sends one last_active_at for a session signed in on and renewed the same day", async () => {
+      const { cio, delivery } = deliveryOverBothSinks();
+      const person = { ...source, userId: "user-same-day" };
+
+      await delivery.deliver({
+        key: "session_started:event-71",
+        signal: {
+          kind: "session_started",
+          ...person,
+          sourceEventId: "event-71",
+          hasOrganization: true,
+        },
+      });
+      await delivery.deliver({
+        key: "session_renewed:event-72",
+        signal: { ...renewed, ...person, sourceEventId: "event-72" },
+      });
+      await settle();
+
+      expect(cio.sent.filter(({ path }) => path === "/v1/identify")).toHaveLength(1);
     });
   });
 

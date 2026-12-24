@@ -65,6 +65,10 @@ export class EvaluatorWorkflowVersionService {
     return new EvaluatorWorkflowVersionService(deps);
   }
 
+  findPinnedWorkflowVersionIds(): Promise<string[]> {
+    return this.#deps.repository.findPinnedWorkflowVersionIds();
+  }
+
   /**
    * The pin an update writes: it keeps the stored one while the evaluator stays a workflow
    * evaluator on the same workflow, and clears it on any move, so it follows the new workflow.

@@ -7,6 +7,7 @@
  */
 import { generate } from "@langwatch/ksuid";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -172,6 +173,38 @@ describe("given the memory micro-batch queue", () => {
   });
 
   contractCases({ repository: () => repository, projectId: () => "project-1" });
+});
+
+describe("given a Redis whose project listing fails after the slot is written", () => {
+  /** @scenario "A project listing that fails is reported, not answered as queued" */
+  it("throws rather than answer queued, so the caller's retry lists the project", async () => {
+    type Pipeline = ReturnType<RedisConnection["pipeline"]>;
+    const chain: Pipeline = createApiFixture<Pipeline>({
+      zadd: () => chain,
+      pexpire: () => chain,
+      exec: async () => [
+        [new Error("ZADD refused"), null],
+        [null, 1],
+      ],
+    });
+    const repository = RedisEvaluationMicrobatchQueueRepository.create({
+      redis: createApiFixture<RedisConnection>({
+        eval: async () => "queued",
+        pipeline: () => chain,
+      }),
+    });
+
+    await expect(
+      repository.enqueue({
+        projectId: "project-1",
+        monitorId: "monitor-1",
+        slot: "t1",
+        entry: entryOf({ projectId: "project-1", traceId: "t1" }),
+        now: 1,
+        maxQueued: 10,
+      }),
+    ).rejects.toThrow("ZADD refused");
+  });
 });
 
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;

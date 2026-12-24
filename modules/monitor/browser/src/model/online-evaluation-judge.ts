@@ -16,11 +16,13 @@ import {
   judgeAnswersOf,
   judgeFailOnCheckOf,
   PII_DETECTION_EVALUATOR,
+  promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
   readEvaluatorEngine,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { DEFAULT_LLM_JUDGE_MODEL } from "@langwatch/monitor-contract";
 
 import {
   DEFAULT_QUERY_JUDGE,
@@ -148,9 +150,6 @@ export type JudgeDraft = Readonly<{
   }>;
 }>;
 
-/** The LLM judge's model until the member picks one: the catalogue default. */
-export const DEFAULT_LLM_MODEL = "openai/gpt-6-luna";
-
 export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail:
     "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
@@ -259,7 +258,7 @@ export const DEFAULT_CONVERSATION_CODE = starterCodeOf({
 
 export const DEFAULT_JUDGE: JudgeDraft = {
   engine: null,
-  llmModel: DEFAULT_LLM_MODEL,
+  llmModel: DEFAULT_LLM_JUDGE_MODEL,
   decisionModel: "",
   resultType: "pass_fail",
   prompt: DEFAULT_PROMPTS.pass_fail,
@@ -300,14 +299,6 @@ export function answersOf(judge: JudgeDraft): string[] {
     resultType: judge.resultType,
     settings: { categories: judge.categories },
   });
-}
-
-/** The `{{name}}` references in a prompt, each once, in order; dotted names stay whole. */
-export function promptVariablesOf(prompt: string): string[] {
-  const names = [...prompt.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)].flatMap((match) =>
-    match[1] ? [match[1]] : [],
-  );
-  return [...new Set(names)];
 }
 
 /** The level's default prompts the prompt is one of, or nothing for a prompt someone wrote. */
@@ -591,7 +582,7 @@ function judgeSettingsOf(
   settings: Record<string, unknown>,
   resultType: EvaluatorJudgeResultType,
 ): JudgeSettings | undefined {
-  const model = settings.model ?? DEFAULT_LLM_MODEL;
+  const model = settings.model ?? DEFAULT_LLM_JUDGE_MODEL;
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
   const categories = categoriesOf(settings.categories);
   const scoreMin = numberOr(settings.min, 0);
@@ -676,7 +667,7 @@ export function judgeOfEvaluator(evaluator: {
     judge: {
       ...DEFAULT_JUDGE,
       engine: isDecision ? "decision" : "llm_judge",
-      llmModel: isDecision ? DEFAULT_LLM_MODEL : model,
+      llmModel: isDecision ? DEFAULT_LLM_JUDGE_MODEL : model,
       decisionModel: isDecision ? model : "",
       resultType,
       prompt,
@@ -947,7 +938,7 @@ export function estimateEngineOf(judge: JudgeDraft):
         kind: "decision",
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
-        questions: Math.min(5, 1 + judge.questions.length + reasons),
+        questions: Math.min(6, 1 + judge.questions.length + reasons),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
 }

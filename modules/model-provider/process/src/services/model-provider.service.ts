@@ -41,6 +41,7 @@ import {
   type TranslateInput,
   type TranslateOutput,
   type ModelProviderCustomKeys,
+  type ModelDefaultModelCount,
   type ModelProviderUsageCount,
   type BuiltInModel,
   type DecisionModelResolution,
@@ -280,6 +281,10 @@ export class ModelProviderService {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.options.repository.countUsage(input);
+  }
+
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    return this.options.defaults.countByModel(input);
   }
 
   estimateCost(input: ModelCostEstimateInput): number {

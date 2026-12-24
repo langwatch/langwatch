@@ -1,4 +1,5 @@
 import { convertTo } from "@langwatch/dataset-contract";
+import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
 /**
  * The TypeScript LLM judge (ADR-238): one judge for pass/fail, score and category results. Turns
  * the evaluator's settings and the mapped trace data into one forced tool call, and reads the
@@ -120,11 +121,6 @@ export function llmJudgeSettingsOf({
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g;
 const CONTENT_KEYS = ["input", "output", "contexts"] as const;
 type ContentKey = (typeof CONTENT_KEYS)[number];
-
-/** The variables a prompt names, each once. */
-export function promptVariablesOf(prompt: string): string[] {
-  return [...new Set([...prompt.matchAll(PLACEHOLDER)].flatMap(([, name]) => name ?? []))];
-}
 
 /** The content fields the prompt names: their text goes into the task instead of a section. */
 function namedContentOf(prompt: string): Set<ContentKey> {
@@ -306,7 +302,7 @@ export type LlmJudgeRequest =
       /** The stable block as sent, which a cache marker covers; empty when there is none. */
       stableText: string;
     }
-  | { kind: "skip"; details: string };
+  | { kind: "skip"; details: string; reason?: EvaluatorFailureCause };
 
 /** The system turn: the instructions, or a category judge's prompt alone (the task lists them). */
 function systemOf({
@@ -404,6 +400,7 @@ export function llmJudgeRequestOf({
       details: dropped
         ? `The maximum of ${budget} tokens leaves no room for the stable content`
         : "No content to evaluate",
+      reason: dropped ? "evaluator_input_too_large" : "evaluator_missing_field",
     };
   }
   const named = namedContentOf(settings.prompt);

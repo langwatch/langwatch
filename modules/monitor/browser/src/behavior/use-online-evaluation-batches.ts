@@ -16,7 +16,7 @@ export function useOnlineEvaluationBatches({
     { projectId, monitorId, limit: 50 },
     {
       enabled,
-      // Windows and tallies record no events, so no read hint names them: read on the clock.
+      // Windows record no events, so no read hint names them: read on the clock.
       refetchInterval: (query) => batchesRefreshMsOf(query.state.data?.batches),
     },
   );

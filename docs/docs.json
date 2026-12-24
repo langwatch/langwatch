@@ -232,7 +232,8 @@
                 "group": "Online Evaluation",
                 "pages": [
                   "evaluations/online-evaluation/overview",
-                  "evaluations/online-evaluation/setup-monitors"
+                  "evaluations/online-evaluation/setup-monitors",
+                  "evaluations/online-evaluation/cli-and-mcp"
                 ]
               },
               {
@@ -1354,8 +1355,11 @@
             "pages": [
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
+              "api-reference/monitors/get-the-default-query",
               "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
+              "api-reference/monitors/check-a-query",
+              "api-reference/monitors/count-what-a-query-matches",
               "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
               "api-reference/monitors/update-monitors",

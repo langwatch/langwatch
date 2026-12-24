@@ -137,6 +137,7 @@ import { OnlineEvaluationResultsService } from "../features/results/services/onl
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
+import { resultReasonFieldOf } from "../rules/evaluation-failure-cause.rules.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
@@ -578,7 +579,6 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     const batchResults = EvaluationBatchResultsService.create({
       windows: repositories.batchWindows,
-      tallies: repositories.batchTallies,
       results: repositories.onlineResults,
       monitors: dependencies.monitors,
       editorFlag,
@@ -816,7 +816,6 @@ export class EvaluationModule implements EvaluationApiContract {
           flag: microbatchFlag,
         }),
         budgets,
-        batches: batchResults,
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
         runs: EvaluationRunProjectionService.create({
@@ -1173,6 +1172,7 @@ export class EvaluationModule implements EvaluationApiContract {
         ...verdictOf(result),
         details: "details" in result ? result.details : undefined,
         error: result.status === "error" ? result.details : undefined,
+        ...(result.status === "processed" ? {} : resultReasonFieldOf(result)),
         occurredAt: nowInstant().epochMilliseconds,
       });
     } catch (error) {

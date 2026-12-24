@@ -589,12 +589,12 @@ export class UpgradeRunnerService {
    * upgraded with an image older than the ledger is planned from where it is now.
    * Spec: packages/upgrade/specs/ledger-seed.feature.
    */
-  private async seedOrReinfer(): Promise<void> {
+  private async seedOrReinfer({ signal }: { signal: AbortSignal }): Promise<void> {
     const { postgres, clickhouse } = this.options;
     const seeder = UpgradeLedgerSeedService.create({ postgres, clickhouse });
     const seed = await this.succeededSeed();
-    if (seed) await seeder.reinfer({ seedRunId: seed.id });
-    else await seeder.seed();
+    if (seed) await seeder.reinfer({ seedRunId: seed.id, signal });
+    else await seeder.seed({ signal });
   }
 
   /** `fresh`: this runner found no Prisma history, so what the ledger holds it applied itself. */
@@ -618,7 +618,13 @@ export class UpgradeRunnerService {
     signal: AbortSignal;
     fresh: boolean;
   }): Promise<UpgradeOutcome> {
-    await this.seedOrReinfer();
+    try {
+      await this.seedOrReinfer({ signal });
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      const message = "the run stopped while reading the upgrade history; nothing was applied";
+      return upgradeOutcome({ code: "lease_lost", message });
+    }
     const before = { steps: await this.ledger.findSteps(), runs: await this.ledger.findRuns() };
     const { installed, plan } = this.planFrom({ ...before, fresh });
     this.permit = permitOf({ plan, ...before });
