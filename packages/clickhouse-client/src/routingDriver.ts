@@ -244,9 +244,8 @@ function unlessAborted<Answer>({
 
 /**
  * Lowers a statement's `max_threads` to what its organisation's own server allows, read from that
- * server once and only for a statement naming it. The shared server's statements go unread and
- * unchanged. A failed read leaves its statement as it is, and the next statement reads again. A
- * cancelled statement stops waiting; the read goes on for the others.
+ * server once and only for a statement naming it. The shared server's statements go unread. After a
+ * failed read a statement goes as it is and the next one reads again. A cancelled stops waiting.
  */
 function threadCapped<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,

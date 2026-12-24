@@ -363,6 +363,63 @@ function raiseToManagedLimit({
   };
 }
 
+/** Raises a managed organisation's bound to this process's share of its server's limit. */
+function raiseToShare({
+  instance,
+  bound,
+  limit,
+  configured,
+  fleet,
+}: {
+  instance: string;
+  bound: ClickHouseStatementAdmission;
+  limit: number | undefined;
+  configured: number;
+  fleet: ClickHouseConfig["poolSizing"];
+}): void {
+  const maxConcurrent = managedStatementShare({ configured, limit, fleet });
+  bound.raiseTo(maxConcurrent);
+  createLogger("langwatch:clickhouse:statement-limit").info(
+    { instance, serverLimit: limit, maxConcurrent },
+    "ClickHouse statement concurrency set from a managed server's limit",
+  );
+}
+
+/** What makes the shared endpoint ready; one organisation's own route never makes it unready. */
+function sharedAnswerOf({ connection }: { connection: { shared(): ClickHouseClient } }) {
+  return async () => {
+    const result = await connection.shared().ping();
+    if (!result.success) throw result.error;
+  };
+}
+
+/** The private routes as the connection takes them. */
+function privateRouteFamilyOf({ config }: { config: ClickHouseConfig }) {
+  return {
+    privateRoutes: (config.privateRoutes ?? []).map((route) => ({
+      organizationId: route.organizationId,
+      url: route.url,
+      // A credential-free operator label. The organization's own id is the
+      // only name this process knows that is safe to print.
+      cluster: route.organizationId,
+    })),
+    malformedPrivateRoutes: config.malformedRoutes ?? [],
+    retiredPrivateRoutes: config.retiredRoutes ?? [],
+  };
+}
+
+/** The variable that names each private route, well formed or not. */
+function privateRouteVariablesOf({ config }: { config: ClickHouseConfig }) {
+  return [
+    ...(config.privateRoutes ?? []).flatMap(({ organizationId, label, variable }) =>
+      variable === undefined
+        ? []
+        : [{ organizationId, label: label ?? "", variable, state: "present" as const }],
+    ),
+    ...(config.malformedRoutes ?? []).map((route) => ({ ...route, state: "malformed" as const })),
+  ];
+}
+
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
@@ -381,15 +438,7 @@ export function buildClickHouse(options: {
       : undefined;
   const configuration = ClickHouseConfigService.create().resolve({
     ...(sharedUrl ? { shared: { url: sharedUrl, cluster: "shared" } } : {}),
-    privateRoutes: (config.privateRoutes ?? []).map((route) => ({
-      organizationId: route.organizationId,
-      url: route.url,
-      // A credential-free operator label. The organization's own id is the
-      // only name this process knows that is safe to print.
-      cluster: route.organizationId,
-    })),
-    malformedPrivateRoutes: config.malformedRoutes ?? [],
-    retiredPrivateRoutes: config.retiredRoutes ?? [],
+    ...privateRouteFamilyOf({ config }),
     ...(config.poolSizing === undefined ? {} : { poolSizing: config.poolSizing }),
   });
 
@@ -462,18 +511,14 @@ export function buildClickHouse(options: {
             .query({ query: QUERY_LIMIT_QUERY, format: "JSONEachRow" });
           return queryLimitOf(await answer.json());
         },
-        raise: (limit) => {
-          const maxConcurrent = managedStatementShare({
-            configured: configuredStatements,
+        raise: (limit) =>
+          raiseToShare({
+            instance: target,
+            bound,
             limit,
+            configured: configuredStatements,
             fleet: config.poolSizing,
-          });
-          bound.raiseTo(maxConcurrent);
-          createLogger("langwatch:clickhouse:statement-limit").info(
-            { instance: target, serverLimit: limit, maxConcurrent },
-            "ClickHouse statement concurrency set from the managed server's limit",
-          );
-        },
+          }),
       }),
     );
     return bound;
@@ -502,17 +547,7 @@ export function buildClickHouse(options: {
     privateRoutes: new Map(
       (config.privateRoutes ?? []).map((route) => [route.organizationId, route.url]),
     ),
-    privateRouteVariables: [
-      ...(config.privateRoutes ?? []).flatMap(({ organizationId, label, variable }) =>
-        variable === undefined
-          ? []
-          : [{ organizationId, label: label ?? "", variable, state: "present" as const }],
-      ),
-      ...(config.malformedRoutes ?? []).map((route) => ({
-        ...route,
-        state: "malformed" as const,
-      })),
-    ],
+    privateRouteVariables: privateRouteVariablesOf({ config }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
@@ -526,14 +561,6 @@ export function buildClickHouse(options: {
       for (const instance of boundInstances) telemetry.unregisterLimiter(instance);
       return ClickHouseShutdownService.create().shutdown(connection);
     },
-    // The shared endpoint only: one organisation's private route never makes the process unready.
-    ...(configuration.shared === undefined
-      ? {}
-      : {
-          answer: async () => {
-            const result = await connection.shared().ping();
-            if (!result.success) throw result.error;
-          },
-        }),
+    ...(configuration.shared === undefined ? {} : { answer: sharedAnswerOf({ connection }) }),
   };
 }

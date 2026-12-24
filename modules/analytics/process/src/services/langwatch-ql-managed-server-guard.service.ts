@@ -134,7 +134,7 @@ export class LangWatchQLManagedServerGuardService {
     return { seen, replicas, missing: Math.max(0, replicas - seen) };
   }
 
-  /** The replicas to prove on; refused where `system.replicas` counts more than a cluster reaches. */
+  /** The replicas to prove on; refused where `system.replicas` counts more than the cluster. */
   async #replicasOf(statements: ManagedServerStatements): Promise<ReplicaSet> {
     const query = (sql: string) => statements.queryRows(sql);
     const { cluster, hosts } = await this.#topology.widestOwnCluster(query);

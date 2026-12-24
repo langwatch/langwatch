@@ -20,13 +20,13 @@ export type ClickHouseServerKind = "managed" | "self-run";
 export const MANAGED_SERVER_CLUSTER = "default";
 
 /**
- * What a self-run server's profile holds and a managed service takes only per statement. The
- * defaults of 25.10, as the ClickHouse image pins them: from 26.2 a replicated table drops an insert
- * equal to an earlier one, so a rollup loses every count but the first. And 64-bit integers
- * unquoted, or a count comes back as text.
+ * What our ClickHouse image pins in its profile and a managed service takes only per statement: it
+ * drops an insert equal to an earlier one, reads every partition for FINAL, and quotes counts. Not
+ * `compatibility`: 26.3 lets it undo an explicit setting that equals the server's own default.
  */
 export const MANAGED_SERVER_QUERY_SETTINGS = {
-  compatibility: "25.10",
+  deduplicate_insert: "backward_compatible_choice",
+  defer_partition_pruning_after_final: 0,
   output_format_json_quote_64bit_integers: 0,
 } as const;
 

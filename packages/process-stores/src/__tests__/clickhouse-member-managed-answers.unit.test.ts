@@ -35,11 +35,19 @@ describe("given one managed private server, one self-run one and the shared serv
       expect(settingsFor("shared")).not.toHaveProperty("output_format_json_quote_64bit_integers");
     });
 
-    /** @scenario "A managed server counts equal inserts as the shared server does" */
+    /**
+     * @scenario "A managed server counts equal inserts as the shared server does"
+     * @scenario "A read of one week on a managed server skips the other weeks"
+     */
     it("asks only the managed server for the query defaults the shared server pins", () => {
-      expect(settingsFor("org_1")).toMatchObject({ compatibility: "25.10" });
-      expect(settingsFor("org_2")).not.toHaveProperty("compatibility");
-      expect(settingsFor("shared")).not.toHaveProperty("compatibility");
+      const pins = {
+        deduplicate_insert: "backward_compatible_choice",
+        defer_partition_pruning_after_final: 0,
+      };
+
+      expect(settingsFor("org_1")).toMatchObject(pins);
+      expect(settingsFor("org_2")).not.toMatchObject(pins);
+      expect(settingsFor("shared")).not.toMatchObject(pins);
     });
   });
 });

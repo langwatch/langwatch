@@ -263,14 +263,14 @@ describe("given a managed organisation's server holding two tenants' rows", () =
       ).toEqual([{ rows: 7, setting: "0" }]);
     });
 
-    /** @scenario "A managed server counts equal inserts as the shared server does" */
-    it("reads under the query defaults the shared server pins", async () => {
+    /** @scenario "A read of one week on a managed server skips the other weeks" */
+    it("reads under the partition pruning the shared server pins", async () => {
       expect(
         await selectRows<{ value: string }>(
           reader,
-          "SELECT value FROM system.settings WHERE name IN ('compatibility', 'deduplicate_insert') ORDER BY name",
+          "SELECT value FROM system.settings WHERE name = 'defer_partition_pruning_after_final'",
         ),
-      ).toEqual([{ value: "25.10" }, { value: "backward_compatible_choice" }]);
+      ).toEqual([{ value: "0" }]);
     });
   });
 
@@ -305,6 +305,32 @@ describe("given a managed organisation's server holding two tenants' rows", () =
         { k: "app", total: 2 },
         { k: "server default", total: 1 },
       ]);
+    });
+  });
+
+  describe("when a FINAL read names one week of a table with many", () => {
+    /** @scenario "A read of one week on a managed server skips the other weeks" */
+    it("reads one partition under the app's settings, and all of them without", async () => {
+      const table = `${database}.managed_week_reads`;
+      await harness.applyAsAdmin([
+        `CREATE TABLE ${table} (k String, at DateTime, v UInt32) ENGINE = ReplacingMergeTree(v) ` +
+          "PARTITION BY toMonday(at) ORDER BY k",
+        `INSERT INTO ${table} SELECT toString(number), toDateTime('2026-06-01 12:00:00') + toIntervalWeek(number), 1 FROM numbers(8)`,
+      ]);
+      const partitionsRead = async (settings: Record<string, string | number>) => {
+        const result = await harness.admin.query({
+          query: `EXPLAIN ESTIMATE SELECT count() FROM ${table} FINAL WHERE at < '2026-06-03 00:00:00'`,
+          format: "JSONEachRow",
+          clickhouse_settings: { output_format_json_quote_64bit_integers: 0, ...settings },
+        });
+        return (await result.json<{ parts: number }>())[0]?.parts;
+      };
+
+      const asTheApp = await partitionsRead(MANAGED_SERVER_QUERY_SETTINGS);
+      const asTheServer = await partitionsRead({ defer_partition_pruning_after_final: 1 });
+      await harness.applyAsAdmin([`DROP TABLE ${table} SYNC`]);
+
+      expect({ asTheApp, asTheServer }).toEqual({ asTheApp: 1, asTheServer: 8 });
     });
   });
 
