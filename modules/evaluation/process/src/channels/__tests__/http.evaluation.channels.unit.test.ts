@@ -31,13 +31,18 @@ function liveChannels({ environment }: { environment: Readonly<Record<string, st
 
 afterEach(() => vi.unstubAllGlobals());
 
+const SECRET_CASES: readonly {
+  environment: Readonly<Record<string, string>>;
+  sent: string | null;
+}[] = [
+  { environment: { LANGWATCH_NLP_INTERNAL_SECRET: "synthetic" }, sent: "synthetic" },
+  { environment: {}, sent: null },
+];
+
 describe("given an NLP service is configured", () => {
   describe("when evaluation builds its live channels from its declared secrets", () => {
     /** @scenario "Evaluation reaches the NLP service with the secrets it declares" */
-    it.each<{ environment: Readonly<Record<string, string>>; sent: string | null }>([
-      { environment: { LANGWATCH_NLP_INTERNAL_SECRET: "synthetic" }, sent: "synthetic" },
-      { environment: {}, sent: null },
-    ])("sends the internal secret as $sent", async ({ environment, sent }) => {
+    it.each(SECRET_CASES)("sends the internal secret as $sent", async ({ environment, sent }) => {
       const requests: Headers[] = [];
       vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
         requests.push(new Headers(init?.headers));

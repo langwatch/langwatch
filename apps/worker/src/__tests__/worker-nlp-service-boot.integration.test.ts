@@ -11,6 +11,11 @@ import { bootLiveWorker, liveStoresConfigured, type LiveWorker } from "./worker-
 /** Its own Redis database keeps this worker's keys and jobs from every other test process. */
 const REDIS_DB_INDEX = "11";
 
+const SECRET_CASES: readonly { secret: string; environment: Readonly<Record<string, string>> }[] = [
+  { secret: "set", environment: { LANGWATCH_NLP_INTERNAL_SECRET: "synthetic-nlp-secret" } },
+  { secret: "not set", environment: {} },
+];
+
 describe.skipIf(!liveStoresConfigured)("given an NLP service is configured", () => {
   let worker: LiveWorker | undefined;
 
@@ -21,10 +26,7 @@ describe.skipIf(!liveStoresConfigured)("given an NLP service is configured", () 
 
   describe("when the worker boots over live stores", () => {
     /** @scenario "The worker starts with an NLP service, with and without the internal secret" */
-    it.each<{ secret: string; environment: Readonly<Record<string, string>> }>([
-      { secret: "set", environment: { LANGWATCH_NLP_INTERNAL_SECRET: "synthetic-nlp-secret" } },
-      { secret: "not set", environment: {} },
-    ])("starts with the internal secret $secret", async ({ environment }) => {
+    it.each(SECRET_CASES)("starts with the internal secret $secret", async ({ environment }) => {
       worker = await bootLiveWorker({
         environment: {
           REDIS_DB_INDEX,
