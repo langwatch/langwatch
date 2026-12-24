@@ -9,8 +9,6 @@ export const SEND_HOUR_UTC = 8;
 /** The weeks before the sent one that the scenario baseline averages over. */
 export const BASELINE_WEEKS = 4;
 
-/** Upper bounds of the latency histogram's buckets; one overflow bucket follows. */
-export const LATENCY_BUCKETS_MS = [100, 250, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000];
 export const MAX_MODELS = 20;
 export const MAX_EVALUATORS = 20;
 export const MAX_SESSIONS = 200;
@@ -72,7 +70,7 @@ export function sendableWeek(now: number): string {
 /**
  * The week a plan at `now` may send: last week once this week's send opened at Monday 08:00
  * UTC, and closed before then. The sendable week before 08:00 is the week before last, so planning
- * it would mail a second, older week to anyone armed in those hours.
+ * it would mail a second, older week to anyone released in those hours.
  */
 export function plannableWeek(now: number): PlannableWeek {
   return now >= sendOpensAt(isoWeekOf(now))
@@ -99,6 +97,12 @@ export function nextMonthLabel(now: number): string {
   return dayLabel(utcDayOf(now).with({ day: 1 }).add({ months: 1 }));
 }
 
+/** Whole UTC days from `now`'s day to the first of next month: 8 on Nov 23. */
+export function daysUntilNextMonth(now: number): number {
+  const today = utcDayOf(now);
+  return today.until(today.with({ day: 1 }).add({ months: 1 }), { largestUnit: "days" }).days;
+}
+
 const outcomeCountsSchema = z.object({
   runs: z.number(),
   passed: z.number(),
@@ -110,23 +114,37 @@ export const projectWeekStateSchema = z.object({
   projectId: z.string(),
   organizationId: z.string(),
   isoWeek: z.string(),
-  traces: z.number(),
-  errors: z.number(),
-  tokens: z.number(),
-  costUsd: z.number(),
-  latency: z.array(z.number()),
-  models: z.record(z.string(), z.number()),
   evaluators: z.record(z.string(), outcomeCountsSchema),
   scenarios: outcomeCountsSchema,
 });
+/** What the project's folds hold: outcomes only, since trace numbers are read from analytics. */
 export type ProjectWeekState = z.infer<typeof projectWeekStateSchema>;
+
+/** What analytics says a project's traces did in one week; never stored. */
+export type TraceWeek = Readonly<{
+  traces: number;
+  errors: number;
+  tokens: number;
+  costUsd: number;
+  /** Median and 95th-percentile trace duration. */
+  p50Ms: number;
+  p95Ms: number;
+  /** Traces per model, the most used first. */
+  models: Readonly<Record<string, number>>;
+}>;
+
+/** A project's week as an email reads it: its outcome folds and its trace numbers. */
+export type ProjectWeek = ProjectWeekState & TraceWeek;
 
 export const userWeekStateSchema = z.object({
   userId: z.string(),
   organizationId: z.string(),
   isoWeek: z.string(),
   sessions: z.array(z.string()),
-  /** Sessions seen after the capped set filled; counted, not kept. */
+  /**
+   * Above 0 once a session arrived after the capped set filled: a flag, not a count. Kept a
+   * number so rows that held the old per-fact count still read as past the cap.
+   */
   sessionOverflow: z.number(),
   series: z.record(
     z.string(),
@@ -150,12 +168,6 @@ export function emptyProjectWeek(): ProjectWeekState {
     projectId: "",
     organizationId: "",
     isoWeek: "",
-    traces: 0,
-    errors: 0,
-    tokens: 0,
-    costUsd: 0,
-    latency: LATENCY_BUCKETS_MS.map(() => 0).concat(0),
-    models: {},
     evaluators: {},
     scenarios: noOutcomes(),
   };
@@ -207,30 +219,6 @@ export function addOutcome({
   };
 }
 
-export function latencyBucketOf(durationMs: number): number {
-  const index = LATENCY_BUCKETS_MS.findIndex((bound) => durationMs <= bound);
-  return index === -1 ? LATENCY_BUCKETS_MS.length : index;
-}
-
-/** A percentile read off the histogram: the upper bound of the bucket it lands in. */
-export function latencyPercentile({
-  latency,
-  percentile,
-}: {
-  latency: readonly number[];
-  percentile: number;
-}): number {
-  const total = latency.reduce((sum, count) => sum + count, 0);
-  if (total === 0) return 0;
-  const target = Math.ceil((percentile / 100) * total);
-  let seen = 0;
-  for (const [index, count] of latency.entries()) {
-    seen += count;
-    if (seen >= target) return LATENCY_BUCKETS_MS[index] ?? LATENCY_BUCKETS_MS.at(-1) ?? 0;
-  }
-  return LATENCY_BUCKETS_MS.at(-1) ?? 0;
-}
-
 /** A person's week, summed from the agents' converged metric series. */
 export function userWeekTotals(state: UserWeekState): {
   sessions: number;
@@ -240,21 +228,24 @@ export function userWeekTotals(state: UserWeekState): {
   linesChanged: number;
   commits: number;
   pullRequests: number;
+  /** Sessions arrived past the cap, so the session count is a floor. */
+  sessionsAtLeast: boolean;
   /** Series were dropped past the cap, so each metric total is a floor. */
-  atLeast: boolean;
+  totalsAtLeast: boolean;
 } {
   const sum = (metric: string) =>
     Object.values(state.series)
       .filter((series) => series.metric === metric)
       .reduce((total, series) => total + series.value, 0);
   return {
-    sessions: state.sessions.length + state.sessionOverflow,
+    sessions: state.sessions.length,
+    sessionsAtLeast: state.sessionOverflow > 0,
     tokens: Math.round(sum("token_usage")),
     costUsd: sum("cost_usage"),
     activeSeconds: sum("active_time"),
     linesChanged: Math.round(sum("lines_of_code")),
     commits: Math.round(sum("commit")),
     pullRequests: Math.round(sum("pull_request")),
-    atLeast: state.seriesOverflow > 0,
+    totalsAtLeast: state.seriesOverflow > 0,
   };
 }

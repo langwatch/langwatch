@@ -26,9 +26,14 @@ import {
   VERIFIED_ATTRIBUTE_PREFIX,
 } from "@langwatch/authorization";
 import {
+  KEEP_ARCHIVED_TRACES_OUTPUT_ATTRIBUTE_KEYS,
+  KEEP_ARCHIVED_TRACES_OUTPUT_NAMES,
   TENANT_SCOPE_BUCKET_WIDTH_MS,
+  TENANT_SCOPE_HIDES_REMOVED_TRACES,
   TENANT_SCOPE_TIME_COLUMNS,
   type TenantScopeTimeColumn,
+  withoutDeletedTraces,
+  withoutRemovedTraces,
 } from "@langwatch/clickhouse-markers";
 import { nowInstant } from "@langwatch/time";
 
@@ -37,6 +42,7 @@ import type { IdBoundOptions } from "./idBound.ts";
 import { refuseOverBudget } from "./statementBudget.ts";
 import {
   ID_BOUND_PARAM_PREFIX,
+  type KeepArchivedOutputReason,
   type LooseMarkerPlacement,
   StatementScopeError,
   TENANT_SCOPE_PARAM_PREFIX,
@@ -85,8 +91,10 @@ const SET_MARKER = /\{\{tenantSet\}\}/g;
 const CONDITIONS_MARKER =
   /\{\{tenantScopeWithConditions:([A-Za-z_][A-Za-z0-9_]*)(?::(traceId|sinceMs)=([A-Za-z_][A-Za-z0-9_]*))?\}\}/g;
 const LATEST_VERSION_MARKER = /\{\{tenantScopeForLatestVersion:([A-Za-z_][A-Za-z0-9_]*)\}\}/g;
+/** The fence without the removed-trace anti-join, for cost and token sums alone (ADR-217 §4). */
+const KEEP_ARCHIVED_MARKER = /\{\{tenantScopeKeepingArchivedTraces:([A-Za-z_][A-Za-z0-9_]*)\}\}/g;
 /** A fence marker that windows its select: the latest-version election must sit in its WHERE. */
-const WINDOWED_MARKER = /\{\{tenantScope(?:WithConditions)?:[^}]*\}\}/g;
+const WINDOWED_MARKER = /\{\{tenantScope(?:WithConditions|KeepingArchivedTraces)?:[^}]*\}\}/g;
 /** The one shape a latest-version marker may follow; its select names keys and versions only. */
 const ELECTION_HEAD =
   /\(\s*TenantId\s*,\s*TraceId\s*,\s*SpanId\s*,\s*UpdatedAt\s*\)\s+IN\s*\(\s*SELECT\s+TenantId\s*,\s*TraceId\s*,\s*SpanId\s*,\s*max\(\s*UpdatedAt\s*\)\s+FROM\s+stored_spans\s+WHERE\s+$/i;
@@ -424,6 +432,32 @@ function predicateOf({
   return { sql, params, verifies };
 }
 
+/**
+ * The traces of the fence's tenants whose latest removal is not a restore, left out (ADR-217 §4).
+ * Every marker on a trace-bearing column is AND-ed with it; `ifNull` keeps an evaluation that
+ * belongs to no trace. The removals read may bind every braid owner: it reads ids, never spans.
+ */
+export function hiddenTracesExpression(fence: TenantFence): {
+  sql: string;
+  params: Record<string, unknown>;
+} {
+  return {
+    sql: withoutRemovedTraces(`TenantId IN (${slot("removals", "Array(String)")})`),
+    params: { [fenceParam("removals")]: tenantsOf(fence) },
+  };
+}
+
+/** The keep-archived marker's anti-join: traces deleted forever alone, over the same tenants. */
+function deletedTracesExpression(fence: TenantFence): {
+  sql: string;
+  params: Record<string, unknown>;
+} {
+  return {
+    sql: withoutDeletedTraces(`TenantId IN (${slot("removals", "Array(String)")})`),
+    params: { [fenceParam("removals")]: tenantsOf(fence) },
+  };
+}
+
 /** The set-only form: every tenant in the fence, no window. */
 function setExpression(fence: TenantFence): {
   sql: string;
@@ -749,7 +783,8 @@ function refuseTenantInText({
     .replace(MARKER, " ")
     .replace(SET_MARKER, " ")
     .replace(CONDITIONS_MARKER, " ")
-    .replace(LATEST_VERSION_MARKER, " ");
+    .replace(LATEST_VERSION_MARKER, " ")
+    .replace(KEEP_ARCHIVED_MARKER, " ");
   if (HAND_WRITTEN_TENANT_PREDICATE.test(bare)) {
     throw new StatementScopeError({ kind: "hand-written-tenant-predicate" });
   }
@@ -771,6 +806,7 @@ export function expandStatement({
   refuseTenantInText({ text: query, queryParams });
   refuseUnconditionedMarkers({ text: query, fence });
   refuseLooseTenantMarkers({ text: query, fragment: false });
+  refuseKeepArchivedOutput({ text: query });
   const expanded = replaceMarkers({ text: query, queryParams, fence });
   if (expanded.windowed === 0) {
     throw new StatementScopeError({ kind: "missing-marker" });
@@ -807,10 +843,8 @@ function refuseUnconditionedMarkers({ text, fence }: { text: string; fence: Tena
   if (fence.braids !== undefined && /\bSETTINGS\b/i.test(text)) {
     throw new StatementScopeError({ kind: "settings-under-braids" });
   }
-  if (
-    fence.braids !== undefined &&
-    (text.search(MARKER) !== -1 || text.search(SET_MARKER) !== -1)
-  ) {
+  const plain = [MARKER, SET_MARKER, KEEP_ARCHIVED_MARKER].some((form) => text.search(form) !== -1);
+  if (fence.braids !== undefined && plain) {
     throw new StatementScopeError({ kind: "plain-marker-under-braids" });
   }
   for (const election of text.matchAll(LATEST_VERSION_MARKER)) {
@@ -1303,7 +1337,8 @@ function fenceReadNamesOf(): ReadonlySet<string> {
     fenceExpression({ fence, column }).sql,
     ...bounds.map((held) => conditionsExpression({ fence, column, held }).sql),
   ]);
-  const tokens = tokensOf([...rendered, setExpression(fence).sql].join(" "));
+  const hidden = hiddenTracesExpression(fence).sql;
+  const tokens = tokensOf([...rendered, hidden, setExpression(fence).sql].join(" "));
   if (tokens === undefined) throw new Error("the fence renders text its own reader cannot read");
   const read = tokens.filter(
     (token, index) =>
@@ -1395,19 +1430,21 @@ function fencedArmOf({ shape, marker }: { shape: Shape; marker: number }): strin
   return `${index}:${arms.findIndex((units) => units.includes(unit))}`;
 }
 
-/** Names the statement's own WITH gives a subquery, `name AS (SELECT …)`, before its SELECT. */
-function cteNamesOf(shape: Shape): ReadonlySet<string> {
+/** Each subquery the statement's own WITH names, `name AS (SELECT …)`, before its SELECT. */
+function cteBodiesOf(shape: Shape): ReadonlyMap<string, Group> {
   const units = unitsOf({ shape, from: 0, to: shape.tokens.length });
   const select = units.findIndex((at) => wordOf(shape.tokens[at]) === "SELECT");
-  const names = new Set<string>();
+  const bodies = new Map<string, Group>();
   for (const [index, at] of units.slice(0, Math.max(select, 0)).entries()) {
     const name = identifierOf(shape.tokens[at]);
     const body = shape.groups.find((group) => group.open === units[index + 2]);
     const as = wordOf(shape.tokens[units[index + 1] ?? -1]) === "AS";
-    if (name !== undefined && as && body?.kind === "select") names.add(name);
+    if (name !== undefined && as && body?.kind === "select") bodies.set(name, body);
   }
-  return names;
+  return bodies;
 }
+
+const cteNamesOf = (shape: Shape): ReadonlySet<string> => new Set(cteBodiesOf(shape).keys());
 
 /** What a FROM or JOIN reads: a subquery or the statement's CTE, fenced on its own, or a table. */
 function sourceOf({
@@ -1570,6 +1607,216 @@ function refuseUnfencedReads({ text }: { text: string }): void {
   }
 }
 
+const keepArchived = (reason: KeepArchivedOutputReason, name: string) =>
+  new StatementScopeError({ kind: "keep-archived-output", reason, name });
+
+/** What a keep-archived read's outer select may call beside sums: scalar functions over one row. */
+const KEEP_ARCHIVED_OUTPUT_CALLS: ReadonlySet<string> = new Set(
+  (
+    "coalesce if multiIf toString arrayJoin empty isNull ifNull round toFloat64" +
+    " toStartOfMinute toStartOfHour toStartOfDay toStartOfWeek toStartOfMonth toStartOfInterval" +
+    " toTimeZone toDate toDateTime"
+  )
+    .split(" ")
+    .map((name) => name.toLowerCase()),
+);
+/** Words of a select list that are its grammar, never a name it outputs. */
+const KEEP_ARCHIVED_OUTPUT_KEYWORDS: ReadonlySet<string> = new Set(
+  (
+    "AS DISTINCT ALL CASE WHEN THEN ELSE END AND OR NOT IS NULL IN LIKE BETWEEN TRUE FALSE" +
+    " INTERVAL SECOND MINUTE HOUR DAY WEEK MONTH QUARTER YEAR"
+  ).split(" "),
+);
+/** What a listed name may be made of beside other listed names: a chart's source columns. */
+const KEEP_ARCHIVED_SOURCE_NAMES: ReadonlySet<string> = new Set([
+  "OccurredAt",
+  "Models",
+  "SpanModelKey",
+  "SpanCount",
+  "TraceSpanCount",
+  "Events.Name",
+  "Events.Attributes",
+  "BucketSpanCount",
+  // The parameters of the thumbs up and down chart's lambdas.
+  "a",
+  "n",
+]);
+/** The analytics builders' packed rows, tuples a dimension is taken out of; not read inside. */
+const KEEP_ARCHIVED_PACKED_ROWS: ReadonlySet<string> = new Set(["__latest", "bucket"]);
+/** Span and event keys a chart groups by, read inside a dimension's own expression. */
+const KEEP_ARCHIVED_SOURCE_KEYS: ReadonlySet<string> = new Set([
+  ...KEEP_ARCHIVED_TRACES_OUTPUT_ATTRIBUTE_KEYS,
+  "langwatch.span.type",
+  "gen_ai.request.model",
+  "gen_ai.response.model",
+  "event.metrics.vote",
+]);
+/** Words that open a select-list item at its own level. */
+const ITEM_OPENERS: ReadonlySet<string> = new Set(["SELECT", "DISTINCT", "ALL", "WITH", "BY"]);
+
+/**
+ * ADR-217 §4: a statement carrying the keep-archived marker outputs cost and token sums alone. Each
+ * arm of its outer select calls a sum, and only listed calls and names; no alias anywhere gives a
+ * trace id or a content column a listed name. Allow-listed: text it cannot follow refuses.
+ */
+function refuseKeepArchivedOutput({ text }: { text: string }): void {
+  if (text.search(KEEP_ARCHIVED_MARKER) === -1) return;
+  const shape = shapeOf(text);
+  const root = shape?.groups[ROOT];
+  if (shape === undefined || root === undefined) throw keepArchived("unreadable", "");
+  refuseUnlistedOutput({ shape, group: root, ctes: cteBodiesOf(shape) });
+  refuseRenamedTraceDetails(shape);
+}
+
+/** Holds each arm of a select, a UNION's every one, to sums beside listed calls and names. */
+function refuseUnlistedOutput({
+  shape,
+  group,
+  ctes,
+}: {
+  shape: Shape;
+  group: Group;
+  ctes: ReadonlyMap<string, Group>;
+}): void {
+  for (const arm of armsOf({ shape, group })) {
+    const list = selectListOf({ shape, arm });
+    let sums = 0;
+    let at = list.from;
+    while (at < list.to) {
+      const sumEnd = sumEndOf({ shape, at, ctes });
+      if (sumEnd === undefined) refuseUnlistedToken({ tokens: shape.tokens, at });
+      else sums += 1;
+      at = (sumEnd ?? at) + 1;
+    }
+    if (sums === 0) throw keepArchived("no-sum", "");
+  }
+}
+
+/** The tokens of an arm's select list: after its SELECT, up to its FROM or the arm's end. */
+function selectListOf({ shape, arm }: { shape: Shape; arm: readonly number[] }): {
+  from: number;
+  to: number;
+} {
+  const select = arm.find((at) => wordOf(shape.tokens[at]) === "SELECT");
+  const last = arm.at(-1);
+  if (select === undefined || last === undefined) throw keepArchived("unreadable", "");
+  const from = arm.find((at) => at > select && wordOf(shape.tokens[at]) === "FROM");
+  return { from: select + 1, to: from ?? (shape.closeOf[last] ?? last) + 1 };
+}
+
+/**
+ * Where the sum starting at `at` ends, if one does: `sum(…)`, one number whatever it adds up, or
+ * `(SELECT name FROM cte)` over a CTE of the statement whose own output passes the same check.
+ */
+function sumEndOf({
+  shape,
+  at,
+  ctes,
+}: {
+  shape: Shape;
+  at: number;
+  ctes: ReadonlyMap<string, Group>;
+}): number | undefined {
+  const { tokens, closeOf } = shape;
+  const called = tokens[at + 1]?.text === "(" ? wordOf(tokens[at]) : undefined;
+  if (called === "SUM" || called === "SUMIF") return closeOf[at + 1];
+  if (tokens[at]?.text !== "(" || closeOf[at] !== at + 5) return undefined;
+  if (wordOf(tokens[at + 1]) !== "SELECT" || wordOf(tokens[at + 3]) !== "FROM") return undefined;
+  const body = ctes.get(identifierOf(tokens[at + 4]) ?? "");
+  if (body === undefined) return undefined;
+  // Read with no CTEs of its own, so a name that repeats cannot loop.
+  refuseUnlistedOutput({ shape, group: body, ctes: new Map() });
+  return closeOf[at];
+}
+
+/** Throws unless the token at `at` of a select list is a listed call or name, or its grammar. */
+function refuseUnlistedToken({ tokens, at }: { tokens: readonly MarkerToken[]; at: number }): void {
+  const token = tokens[at];
+  if (token?.text === "*") throw keepArchived("unlisted-name", "*");
+  const name = identifierOf(token);
+  if (name === undefined) return;
+  if (tokens[at + 1]?.text === "(") {
+    if (KEEP_ARCHIVED_OUTPUT_CALLS.has(name.toLowerCase())) return;
+    throw keepArchived("unlisted-call", name);
+  }
+  // A table's alias qualifying a name (not a tuple's `t.1`), or an alias the item takes.
+  const qualifies = tokens[at + 1]?.text === "." && identifierOf(tokens[at + 2]) !== undefined;
+  if (qualifies || wordOf(tokens[at - 1]) === "AS") return;
+  if (KEEP_ARCHIVED_OUTPUT_KEYWORDS.has(wordOf(token) ?? "")) return;
+  if (KEEP_ARCHIVED_TRACES_OUTPUT_NAMES.has(name) || isListedAttribute({ tokens, at })) return;
+  throw keepArchived("unlisted-name", name);
+}
+
+/** Whether `at` opens `Attributes['<key>']` with a key a chart groups by. */
+function isListedAttribute({
+  tokens,
+  at,
+}: {
+  tokens: readonly MarkerToken[];
+  at: number;
+}): boolean {
+  const [map, open, key, close] = tokens.slice(at, at + 4);
+  if (map?.text !== "Attributes" || open?.text !== "[" || close?.text !== "]") return false;
+  return (
+    key?.text.startsWith("'") === true &&
+    KEEP_ARCHIVED_TRACES_OUTPUT_ATTRIBUTE_KEYS.has(key.text.slice(1, -1))
+  );
+}
+
+/**
+ * Holds each alias that gives a listed name, anywhere, to listed names and keys, so a trace id or
+ * content cannot reach the output as `TraceId AS group_key` or `SpanAttributes['…'] AS group_key`,
+ * nor through a second alias: the names a dimension is made of are held to the same list.
+ */
+function refuseRenamedTraceDetails(shape: Shape): void {
+  for (const [index, token] of shape.tokens.entries()) {
+    const name = identifierOf(token);
+    if (name === undefined || !isDimensionName(name)) continue;
+    const before = shape.tokens[index - 1];
+    const explicit = wordOf(before) === "AS";
+    if (!explicit && !isImplicitAlias(before)) continue;
+    const item = itemBefore({ shape, at: explicit ? index - 1 : index });
+    const unlisted = item.find((at) => !isDimensionSource({ shape, at }));
+    if (unlisted !== undefined) throw keepArchived("renamed-column", name);
+  }
+}
+
+const isDimensionName = (name: string): boolean =>
+  KEEP_ARCHIVED_TRACES_OUTPUT_NAMES.has(name) || KEEP_ARCHIVED_SOURCE_NAMES.has(name);
+
+/** Whether a token of a dimension's expression is a call, its grammar, or a listed name or key. */
+function isDimensionSource({ shape, at }: { shape: Shape; at: number }): boolean {
+  const { tokens, groups, groupOf } = shape;
+  const token = tokens[at];
+  const group = groups[groupOf[at] ?? ROOT];
+  // `map['key']`: the key decides, so one a parameter binds is refused.
+  const reads = group?.kind === "index" ? tokens[group.open - 1] : undefined;
+  const isKey = token?.kind === "operand" && /^['{]/.test(token.text);
+  if (isKey && (reads?.kind === "close" || identifierOf(reads) !== undefined)) {
+    return KEEP_ARCHIVED_SOURCE_KEYS.has(token.text.slice(1, -1));
+  }
+  const name = identifierOf(token);
+  if (name === undefined || tokens[at + 1]?.text === "(") return true;
+  const qualifies = tokens[at + 1]?.text === "." && identifierOf(tokens[at + 2]) !== undefined;
+  if (qualifies || KEEP_ARCHIVED_OUTPUT_KEYWORDS.has(wordOf(token) ?? "")) return true;
+  if (isDimensionName(name) || KEEP_ARCHIVED_PACKED_ROWS.has(name)) return true;
+  return tokens[at + 1]?.text === "[";
+}
+
+/** The tokens of the item ending before `at`, back to its level's comma or opening word. */
+function itemBefore({ shape, at }: { shape: Shape; at: number }): number[] {
+  const level = shape.groupOf[at] ?? ROOT;
+  const open = shape.groups[level]?.open ?? -1;
+  const item: number[] = [];
+  for (let back = at - 1; back > open; back -= 1) {
+    const token = shape.tokens[back];
+    const atLevel = shape.groupOf[back] === level;
+    if (atLevel && (token?.text === "," || ITEM_OPENERS.has(wordOf(token) ?? ""))) break;
+    item.push(back);
+  }
+  return item;
+}
+
 /**
  * Expand a WHERE fragment's markers on its own, for the one legacy statement that embeds the
  * compiled trace filter; a repository reads through `as()` instead. Every check but the
@@ -1587,6 +1834,8 @@ export function expandFragment({
   refuseTenantInText({ text: fragment, queryParams });
   refuseUnconditionedMarkers({ text: fragment, fence });
   refuseLooseTenantMarkers({ text: fragment, fragment: true });
+  // A fragment has no select list, so nothing shows its output is sums alone.
+  if (fragment.search(KEEP_ARCHIVED_MARKER) !== -1) throw keepArchived("unreadable", "");
   const expanded = replaceMarkers({ text: fragment, queryParams, fence });
   refuseUnfencedReads({ text: fragment });
   refuseUnappliedBraids({ fence, expanded });
@@ -1614,7 +1863,7 @@ function replaceMarkers({
   let sets = 0;
   let elections = 0;
   const windowedBy =
-    (render: typeof conditionsExpression, counts: () => void) =>
+    (render: typeof conditionsExpression, counts: () => void, hides = hiddenTracesExpression) =>
     (_match: string, column: string, ...groups: unknown[]) => {
       if (!isTimeColumn(column)) {
         throw new StatementScopeError({ kind: "unknown-time-column", column });
@@ -1631,7 +1880,10 @@ function replaceMarkers({
       counts();
       const expression = render({ fence, column, held });
       merged = { ...merged, ...expression.params };
-      return expression.sql;
+      if (!TENANT_SCOPE_HIDES_REMOVED_TRACES[column]) return expression.sql;
+      const hidden = hides(fence);
+      merged = { ...merged, ...hidden.params };
+      return `(${expression.sql} AND ${hidden.sql})`;
     };
   const replaced = text
     .replace(
@@ -1652,6 +1904,16 @@ function replaceMarkers({
       windowedBy(fenceExpression, () => {
         elections += 1;
       }),
+    )
+    .replace(
+      KEEP_ARCHIVED_MARKER,
+      windowedBy(
+        fenceExpression,
+        () => {
+          windowed += 1;
+        },
+        deletedTracesExpression,
+      ),
     )
     .replace(SET_MARKER, () => {
       sets += 1;

@@ -25,6 +25,7 @@ export type UiDeploymentSlices = Readonly<{
   signUpMode?: "open" | "invite_only";
   hasCloudOps: boolean;
   gatewayBaseUrl?: string;
+  turnstileSiteKey?: string;
 }>;
 
 export function deriveUiDeployment({
@@ -42,6 +43,7 @@ export function deriveUiDeployment({
   signUpMode,
   hasCloudOps,
   gatewayBaseUrl,
+  turnstileSiteKey,
 }: UiDeploymentSlices): UiDeployment {
   return {
     isDevelopment: process.mode === "development",
@@ -59,6 +61,7 @@ export function deriveUiDeployment({
     ...(signUpMode ? { signUpMode } : {}),
     hasCloudOps,
     ...(gatewayBaseUrl ? { gatewayBaseUrl } : {}),
+    ...(turnstileSiteKey ? { turnstileSiteKey } : {}),
   };
 }
 

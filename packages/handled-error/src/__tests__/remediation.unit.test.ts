@@ -48,6 +48,36 @@ describe("error remediation registry", () => {
     });
   });
 
+  describe("when LangWatchQL cannot answer for a workspace", () => {
+    describe("when the cause can clear on retry, such as a key map still filling in", () => {
+      /** @scenario "An analytics SQL refusal a retry can clear says to try again shortly" */
+      it("says to try again shortly", () => {
+        const tips = remediation("lwql_unavailable", { retryable: true }).tips ?? [];
+
+        expect(tips.some((tip) => tip.includes("try again shortly"))).toBe(true);
+        expect(tips.some((tip) => tip.includes("key map may still be filling in"))).toBe(true);
+      });
+    });
+
+    describe("when the cause lasts, such as LangWatchQL not set up or a key map conflict", () => {
+      /** @scenario "An analytics SQL refusal that lasts gives the setup step and no retry" */
+      it("sends the reader to an administrator and never mentions a retry", () => {
+        const tips = remediation("lwql_unavailable").tips ?? [];
+
+        expect(tips.some((tip) => tip.includes("administrator"))).toBe(true);
+        expect(tips.some((tip) => /try again|retry/i.test(tip))).toBe(false);
+      });
+    });
+  });
+
+  describe("when a code registers no separate tips for a retryable cause", () => {
+    it("gives the same tips whether or not the error is retryable", () => {
+      expect(remediation("clickhouse_unavailable", { retryable: true })).toEqual(
+        remediation("clickhouse_unavailable"),
+      );
+    });
+  });
+
   it("has no duplicate codes", () => {
     expect(new Set(REMEDIATION_CODES).size).toBe(REMEDIATION_CODES.length);
   });

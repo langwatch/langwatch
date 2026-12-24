@@ -25,6 +25,7 @@ export function isStaleEvaluationEvent(input: {
 const evaluationMatchFieldsSchema = z.object({
   status: z.string().optional(),
   traceId: z.string().min(1).optional(),
+  origin: z.string().nullish(),
 });
 
 type EvaluationMatchEvent = {
@@ -35,7 +36,10 @@ type EvaluationMatchEvent = {
   data: unknown;
 };
 
-/** Where an evaluation event settles: on its trace, or (unsettled, stale, traceless) on itself. */
+/**
+ * Where an evaluation event settles: on its trace, or (unsettled, stale, traceless, or a
+ * backfill result written for history) on itself, so it never waits behind a trace's results.
+ */
 type EvaluationMatchScope = { kind: "trace"; traceId: string } | { kind: "evaluation" };
 
 function evaluationMatchScopeOf(input: {
@@ -48,6 +52,7 @@ function evaluationMatchScopeOf(input: {
   if (!parsed.success || !isTerminalEvaluationStatus(parsed.data.status)) {
     return { kind: "evaluation" };
   }
+  if (parsed.data.origin === "backfill") return { kind: "evaluation" };
   const { traceId } = parsed.data;
   return traceId === undefined ? { kind: "evaluation" } : { kind: "trace", traceId };
 }
@@ -65,9 +70,9 @@ export function evaluationMatchGroupKey(input: {
 }
 
 /**
- * One pending match job per trace: settled evaluations of one trace share an id, so K of them
- * collapse to one. A non-terminal, stale or traceless event keys by its evaluation, so it can
- * never squash (and so hide) a fresh settled one.
+ * One pending match job per evaluation: only a newer result of the same evaluation replaces it,
+ * so a trigger reads every result. A settled result keeps its trace in the id, so a non-terminal
+ * or stale event of the same evaluation cannot squash it.
  */
 export function evaluationMatchDedupeId(input: {
   lane: string;
@@ -78,6 +83,6 @@ export function evaluationMatchDedupeId(input: {
   const scope = evaluationMatchScopeOf({ event, now });
   const prefix = `subscriber:${lane}:${event.tenantId}`;
   return scope.kind === "trace"
-    ? `${prefix}:trace:${scope.traceId}`
+    ? `${prefix}:trace:${scope.traceId}:${event.aggregateId}`
     : `${prefix}:${event.aggregateId}`;
 }

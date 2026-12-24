@@ -22,8 +22,13 @@ import { traceProcessingEventing } from "./eventing/trace-processing.pipeline.ts
 import { traceProjectMilestonesEventing } from "./eventing/trace-project-milestones.pipeline.ts";
 import { traceCollectorEvaluationsEventing } from "./features/ingestion/eventing/trace-collector-evaluations.pipeline.ts";
 import { traceIngestSourceBillingEventing } from "./features/ingestion/eventing/trace-ingest-source-billing.pipeline.ts";
+import {
+  traceErasureEventing,
+  traceRemovalEventing,
+} from "./features/removal/eventing/trace-removal.pipeline.ts";
 import { TRACE_ID_INDEXES } from "./repositories/clickhouse/clickhouse.trace-id-indexes.database.ts";
 import { traceRepositories } from "./repositories/trace-repositories.registry.ts";
+import { APP_VERSION_REPLAY_STEP_ID } from "./rules/app-version.rules.ts";
 import {
   MANAGED_PROMPT_VERSION_REPLAY_STEP_ID,
   MANAGED_VERSION_REPLAY_HOURS,
@@ -54,6 +59,7 @@ import { spansTrpcTransport } from "./transport/spans.trpc.ts";
 import { traceEditOverlayTrpcTransport } from "./transport/trace-edit-overlay.trpc.ts";
 import { traceExportRest } from "./transport/trace-export.rest.ts";
 import { traceLegacyRest } from "./transport/trace-legacy.rest.ts";
+import { traceRemovalTrpcTransport } from "./transport/trace-removal.trpc.ts";
 import { tracesRest } from "./transport/traces.rest.ts";
 import { tracesTrpcTransport } from "./transport/traces.trpc.ts";
 import { trackedEventLegacyPathRest, trackedEventRest } from "./transport/tracked-event.rest.ts";
@@ -97,6 +103,7 @@ export const traceProcessModule: PublishedProcessModule<"trace", TraceApi, Trace
       spansTrpcTransport,
       exportProgressTrpcTransport,
       traceEditOverlayTrpcTransport,
+      traceRemovalTrpcTransport,
       traceExportRest,
       traceLegacyRest,
       tracesRest,
@@ -134,6 +141,8 @@ export const traceProcessModule: PublishedProcessModule<"trace", TraceApi, Trace
     .withEventing(traceProjectMilestonesEventing)
     .withEventing(traceCollectorEvaluationsEventing)
     .withEventing(traceIngestSourceBillingEventing)
+    .withEventing(traceRemovalEventing)
+    .withEventing(traceErasureEventing)
     .withMigrations(({ app, repositories, replayer }) => {
       // Refold the window the stock widgets read, once no older writer is left to write rows
       // without the fold's columns (analytics ADR-006); one step per lane.
@@ -177,7 +186,26 @@ export const traceProcessModule: PublishedProcessModule<"trace", TraceApi, Trace
         after: [recordEvaluationOutcomes, replayTraceAnalytics],
         replayer,
       });
+      const managedPromptVersion = managedPromptVersionReplayStep({
+        replayer,
+        after: [replayTraceAnalytics, replayEvaluationAnalytics],
+      });
       return [
+        // An old image stores trace media without a link, so wait until none serves.
+        defineMigrationStep({
+          id: "trace:link-unowned-trace-media",
+          kind: "tenant",
+          mode: "background",
+          tenants: "project",
+          needsOldWritersGone: true,
+          title: "Owner links for trace media stored before them",
+          description:
+            "Links audio and images stored from traces before owner links existed to their trace, so they are deleted with it.",
+          requiresOperatorConfirmation: false,
+          runsAutomaticallyOnSelfHosted: true,
+          enrolledAutomatically: true,
+          migrateTenant: (args) => app.linkUnownedTraceMedia(args),
+        }),
         defineMigrationStep({
           id: "trace:track-updated-at-index-materialisation",
           kind: "data",
@@ -241,9 +269,16 @@ export const traceProcessModule: PublishedProcessModule<"trace", TraceApi, Trace
         }),
         recordEvaluationOutcomes,
         replayEvaluationAnalytics,
-        managedPromptVersionReplayStep({
+        managedPromptVersion,
+        defineProjectionReplayStep({
+          id: APP_VERSION_REPLAY_STEP_ID,
+          description:
+            "Refolds the last 62 days of trace analytics rows so they carry the application version each trace ran on.",
+          lane: TRACE_ANALYTICS_PROJECTION_NAME,
+          since: nowInstant().subtract({ hours: WIDGET_COLUMNS_REPLAY_HOURS }).toString(),
+          needsOldWritersGone: true,
+          after: [replayTraceAnalytics, replayEvaluationAnalytics, managedPromptVersion],
           replayer,
-          after: [replayTraceAnalytics, replayEvaluationAnalytics],
         }),
       ];
     })

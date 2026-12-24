@@ -42,9 +42,10 @@ export async function failSpinnerFromResponse({
     message,
   });
 
+  // An unnamed failure keeps its status, so a body-less 403 reads as `forbidden`.
   failSpinner({
     spinner,
-    error: handled ?? new Error(message),
+    error: handled ?? Object.assign(new Error(message), { status: response.status }),
     action,
     format,
   });

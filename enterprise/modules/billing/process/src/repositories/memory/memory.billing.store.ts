@@ -10,6 +10,11 @@ import type {
   ConnectedInvoiceRecord,
   ConnectedSeatChangeRecord,
 } from "../connected-billing.repository.ts";
+import type {
+  AutoTopUpAgreementRecord,
+  AutoTopUpAttemptRecord,
+} from "../credit-auto-top-up.repository.ts";
+import type { CreditPurchaseDispute, CreditPurchaseRecord } from "../credit-purchase.repository.ts";
 import type { BillingSubscriptionRecord } from "../subscription.repository.ts";
 
 /** An organization as every billing row in the memory tier sees it. */
@@ -24,6 +29,8 @@ export type MemoryBillingOrganization = {
   teamIds: string[];
   signupData: Record<string, unknown>;
   sentPlanLimitAlert?: Instant | null;
+  /** When an admin accepted the PII Redaction Model's price; absent reads as never. */
+  piiRedactionModelAcceptedAt?: Instant | null;
 };
 
 /** A membership as organization's shared OrganizationUser table shows it to billing. */
@@ -54,6 +61,8 @@ type MemoryBillingProject = {
 /** One request's row in gateway's shared spend ledger, at its latest status. */
 type MemoryBillingSpendRow = {
   tenantId: string;
+  /** The gateway request id; a row without one is named by its place in the ledger. */
+  requestId?: string;
   requestType: string;
   status: string;
   costNanoUsd: number;
@@ -97,7 +106,15 @@ export class MemoryBillingStore {
   readonly connectedInvoices = new Map<string, ConnectedInvoiceRecord & { accountId: string }>();
   /** When each account's statement for a month went out, keyed `accountId|month`. */
   readonly connectedStatements = new Map<string, string>();
+  /** Prepaid credits purchases (ADR-250), in the order they were recorded. */
+  readonly creditPurchases: Omit<CreditPurchaseRecord, "disputes">[] = [];
+  /** Each dispute on a purchase (ADR-250 decision 18), by purchase id. */
+  readonly creditPurchaseDisputes: (CreditPurchaseDispute & { creditPurchaseId: string })[] = [];
+  readonly autoTopUpAgreements: AutoTopUpAgreementRecord[] = [];
+  readonly autoTopUpAttempts: AutoTopUpAttemptRecord[] = [];
   readonly subscriptions: BillingSubscriptionRecord[] = [];
+  /** The Subscription rows an operator gave a limit beyond seats (a custom deal), by id. */
+  readonly customLimitSubscriptions = new Set<string>();
   /** The Subscription row's seat line repair columns, keyed by subscription id while one is pending. */
   readonly seatRepairs = new Map<string, MemorySeatRepair>();
   /** The Subscription row's seatLineQuantity and seatLineQuantityAt, once a seat change set them. */

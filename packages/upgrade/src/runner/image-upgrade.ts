@@ -8,10 +8,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { type ClickHouseClient, ClickHouseError, createClient } from "@clickhouse/client";
 import {
   type GooseOptions,
+  isServerBusyError,
   parseConnectionUrl,
   reconcileTTL,
   resolveClickHouseMigrationTaskConfig,
@@ -52,6 +54,7 @@ import {
 import { upgradeReadHintMessage, type UpgradeReadHintPublish } from "./run-hint.ts";
 import { redactSecrets, UPGRADE_NEXT_ACTION, UPGRADE_STATUS_COMMAND } from "./run-log.ts";
 import {
+  type ClickHouseTargetState,
   gooseAppliedStepIds,
   isPrivateTarget,
   PRIVATE_TARGET_PREFIX,
@@ -83,16 +86,65 @@ export type ImageUpgradeInputs = Readonly<{
   publish?: (channel: string, message: string) => Promise<unknown>;
 }>;
 
-/** Rows as JSON; a database goose has not created yet holds none (upgrade-command.feature). */
+/** How long a read is tried again while ClickHouse has every query slot taken (Code 202). */
+export const BUSY_READ_WAIT_MS = 60_000;
+const BUSY_READ_FIRST_DELAY_MS = 500;
+const BUSY_READ_MAX_DELAY_MS = 5_000;
+
+/** Runs `read` again after a growing pause while ClickHouse refuses it as busy (Code 202). */
+async function readWhileBusy<T>({
+  read,
+  busyWaitMs,
+  wait,
+  now,
+}: {
+  read: () => Promise<T>;
+  busyWaitMs: number;
+  wait: (ms: number) => Promise<unknown>;
+  now: () => number;
+}): Promise<T> {
+  const deadline = now() + busyWaitMs;
+  for (let delayMs = BUSY_READ_FIRST_DELAY_MS; ; delayMs *= 2) {
+    try {
+      return await read();
+    } catch (error) {
+      const leftMs = deadline - now();
+      if (!isServerBusyError(error) || leftMs <= 0) throw error;
+      const waitMs = Math.min(delayMs, BUSY_READ_MAX_DELAY_MS, leftMs);
+      logger.warn({ waitMs, leftMs }, "ClickHouse is too busy to answer a read; asking again");
+      await wait(waitMs);
+    }
+  }
+}
+
+/**
+ * Rows as JSON; a database goose has not created yet holds none, and a server refusing the read
+ * because it is busy is asked again for up to `busyWaitMs` (upgrade-command.feature).
+ */
 export function sqlReader({
   client,
+  busyWaitMs = BUSY_READ_WAIT_MS,
+  wait = (ms, signal) => sleep(ms, undefined, { signal }),
+  now = () => performance.now(),
 }: {
   client: Pick<ClickHouseClient, "query">;
+  busyWaitMs?: number;
+  /** Injectable for tests; the default ends early once the read's `signal` aborts. */
+  wait?: (ms: number, signal: AbortSignal | undefined) => Promise<unknown>;
+  now?: () => number;
 }): UpgradeClickHouse {
   return {
-    async queryRows<Row extends object>(sql: string): Promise<Row[]> {
+    async queryRows<Row extends object>(
+      sql: string,
+      { signal }: { signal?: AbortSignal } = {},
+    ): Promise<Row[]> {
+      const abort = signal ? { abort_signal: signal } : {};
+      const read = async () => {
+        const result = await client.query({ query: sql, format: "JSONEachRow", ...abort });
+        return result.json<Row>();
+      };
       try {
-        return await (await client.query({ query: sql, format: "JSONEachRow" })).json<Row>();
+        return await readWhileBusy({ read, busyWaitMs, wait: (ms) => wait(ms, signal), now });
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];
         throw error;
@@ -229,17 +281,21 @@ async function migrateClickHouse({
   upTo,
   signal,
   skipTargets,
+  only,
 }: {
   inputs: ImageUpgradeInputs;
   upTo?: number;
   signal: AbortSignal;
   /** Targets the runner holds back this run: a down private target is waited for once. */
   skipTargets?: ReadonlySet<string>;
+  /** The only targets to migrate, as the runner's catch-up names them; absent: every target. */
+  only?: ReadonlySet<string>;
 }): Promise<SchemaTargetReport[]> {
   const { config, targets } = clickhouseTargets(inputs);
   const settings = config.settings;
   const reports: SchemaTargetReport[] = [];
-  for (const target of targets.filter(({ name }) => !skipTargets?.has(name))) {
+  const chosen = targets.filter(({ name }) => (only?.has(name) ?? true) && !skipTargets?.has(name));
+  for (const target of chosen) {
     let error: string | null = null;
     try {
       await runMigrations(
@@ -252,19 +308,110 @@ async function migrateClickHouse({
         }),
       );
     } catch (failure) {
-      error = String(failure instanceof Error ? failure.message : failure)
-        .split(target.url)
-        .join("<redacted>");
+      error = redactedFailure({ failure, secrets: [target.url] });
     }
-    const client = createClient({
-      url: parseConnectionUrl({ connectionUrl: target.url }).databaseUrl,
+    const { applied, error: readError } = await readGooseApplied({ ...target, signal });
+    reports.push({
+      engine: "clickhouse",
+      target: target.name,
+      ok: error === null,
+      error,
+      applied,
+      ...(readError === null ? {} : { readError }),
     });
-    const applied = await gooseAppliedStepIds({ clickhouse: sqlReader({ client }) })
-      .catch(() => null)
-      .finally(() => client.close());
-    reports.push({ engine: "clickhouse", target: target.name, ok: error === null, error, applied });
   }
   return reports;
+}
+
+/** A failure's message with each URL given, and any other credential, redacted. */
+function redactedFailure({
+  failure,
+  secrets,
+}: {
+  failure: unknown;
+  secrets: readonly string[];
+}): string {
+  let message = String(failure instanceof Error ? failure.message : failure);
+  for (const secret of secrets) message = message.split(secret).join("<redacted>");
+  return redactSecrets(message);
+}
+
+/**
+ * A private target's goose history read waits as briefly as its apply, so a dead route never
+ * stalls the run; shared waits the client's default, then goose its full connect window.
+ */
+const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
+
+/** Opens the reader one goose history read queries, then closes. */
+export type GooseHistoryConnect = (config: { url: string; requestTimeoutMs?: number }) => {
+  clickhouse: UpgradeClickHouse;
+  close(): Promise<void>;
+};
+
+/** The image's reader: a ClickHouse client over `sqlReader`. */
+const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs }) => {
+  const timeout = requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs };
+  const client = createClient({ url, ...timeout });
+  // A private target's read is tried again only as long as its request may take.
+  const clickhouse = sqlReader({ client, busyWaitMs: requestTimeoutMs });
+  return { clickhouse, close: () => client.close() };
+};
+
+/**
+ * The step ids goose records on one target. A missing database reads empty: the URL names it, so
+ * ClickHouse answers UNKNOWN_DATABASE, which `sqlReader` reads as no rows. Any other failure, a
+ * malformed URL included, reads as null with its error: the target is caught up, the run goes on.
+ */
+async function readGooseApplied({
+  name,
+  url,
+  signal,
+  connect = connectClickHouse,
+}: {
+  name: string;
+  url: string;
+  signal?: AbortSignal;
+  connect?: GooseHistoryConnect;
+}): Promise<Pick<ClickHouseTargetState, "applied" | "error">> {
+  const timeout = isPrivateTarget({ target: name })
+    ? { requestTimeoutMs: PRIVATE_READ_TIMEOUT_MS }
+    : {};
+  const secrets = [url];
+  let client: ReturnType<GooseHistoryConnect> | undefined;
+  try {
+    const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
+    secrets.push(databaseUrl);
+    client = connect({ url: databaseUrl, ...timeout });
+    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse, signal });
+    return { applied, error: null };
+  } catch (failure) {
+    return { applied: null, error: redactedFailure({ failure, secrets }) };
+  } finally {
+    // A failed close must not replace the read's result and fail the run.
+    await client?.close().catch(() => undefined);
+  }
+}
+
+/** Goose's history on each configured target the runner does not hold, read at once, in order. */
+export async function readClickHouseTargets({
+  inputs,
+  skipTargets,
+  signal,
+  connect = connectClickHouse,
+}: {
+  inputs: Pick<ImageUpgradeInputs, "environment">;
+  skipTargets?: ReadonlySet<string>;
+  signal?: AbortSignal;
+  connect?: GooseHistoryConnect;
+}): Promise<ClickHouseTargetState[]> {
+  const { targets } = clickhouseTargets(inputs);
+  const reading = targets.filter(({ name }) => !skipTargets?.has(name));
+  return Promise.all(
+    reading.map(async ({ name, url }) => ({
+      target: name,
+      ...(await readGooseApplied({ name, url, signal, connect })),
+    })),
+  );
 }
 
 /**
@@ -333,6 +480,10 @@ function oneReleaseApplier({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeS
     },
     resolveRolledBack: ({ migration, signal }) =>
       resolvePrismaRolledBack({ inputs, migration, signal }),
+    readClickHouseTargets: ({ skipTargets, signal }) =>
+      readClickHouseTargets({ inputs, skipTargets, signal }),
+    catchUpClickHouse: ({ targets, signal }) =>
+      migrateClickHouse({ inputs, signal, only: targets }),
   };
 }
 

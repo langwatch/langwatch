@@ -4,7 +4,13 @@
 
 import { Command, Option } from "commander";
 
-import { setRequestedProject, setRunsOutsideProject } from "../internal/credentialContext";
+import {
+  setRequestedOrganization,
+  setRequestedProject,
+  setRunsInOrganization,
+  setRunsOutsideProject,
+  setUsesOpsSession,
+} from "../internal/credentialContext";
 import {
   REDACTION_AUDIT_URL,
   SESSION_REDACTION_SUMMARY,
@@ -12,12 +18,17 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { CreateModelProviderOptions } from "./commands/model-providers/create";
+import type { ListModelProvidersOptions } from "./commands/model-providers/list";
+import type { SetModelProviderOptions } from "./commands/model-providers/set";
+import type { TryModelOptions } from "./commands/models/models";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
 import { resolveControlPlaneUrl } from "./utils/governance/resolveEndpoint";
 import { sessionContextHookArguments } from "./utils/governance/session-context-agents";
 import { trustLocalDevCa } from "./utils/localDevCa";
+import { applyOpsSessionOption, commandUsesOpsSession } from "./utils/opsSession";
 import {
   applyOutputContext,
   assertFormatIsSupported,
@@ -25,16 +36,20 @@ import {
   resolveActionOutputOptions,
   emitsResult,
   rendersOwnResult,
+  type CommandResult,
   type RawOutputFlags,
 } from "./utils/output";
 import {
+  applyOrganizationOption,
   applyProjectOption,
   COMMANDS_ACROSS_PROJECTS,
   COMMANDS_WITHOUT_PROJECT,
   commandPath,
+  organizationSelectorOf,
   PROJECT_FLAG_HELP,
   projectSelectorOf,
   QUERY_PROJECT_FLAG_HELP,
+  runsInOrganizationPath,
 } from "./utils/projectOption";
 import {
   DEFAULT_LOOKBACK,
@@ -114,7 +129,7 @@ const SCOPE_SCENARIO_FLAG_HELP =
  * eating argv until the next flag.
  */
 const TARGET_FLAG_HELP =
-  "What to run against, written <type>:<referenceId>, for example connected:support-agent. The types are connected, http, code, prompt and workflow. connected:<name> runs the agent in development, or in the one other environment it is online in; connected:<name>@<environment> names the environment, for example connected:support-agent@production, and connected:<id> names the agent by id. Repeat the flag for more than one. Add a query string to give that target its own parameter values, for example connected:support-agent?model=gpt-6-sol, and repeat the flag with the same agent and a different value to compare the two. A target value wins over the same name given with --param. The halves are percent-decoded, so a reference id or a value that holds ? or & must encode it as %3F or %26.";
+  "What to run against, as <type>:<referenceId>, for example connected:support-agent. The types are connected, http, code, prompt and workflow. connected:<name> runs the agent in development, or in the one other environment it is online in; connected:<name>@<environment> names the environment and connected:<id> names the agent by id. Repeat the flag for more than one. A query string gives that target its own parameter values, for example connected:support-agent?model=gpt-6-sol, which win over --param; repeat the agent with another value to compare the two. Encode a ? or & in a reference id or value as %3F or %26.";
 
 const RUN_NAME_FLAG_HELP =
   "The run plan to file this run under. A name already in use takes this configuration and the run joins that plan's history; a new name creates the plan. Left out, the platform derives one from what the run covers and what it runs against.";
@@ -123,6 +138,9 @@ const TRIGGER_FILTERS_HELP =
   'Trace conditions as a JSON object. Unkeyed fields take a list, e.g. {"traces.error":["true"]}. Keyed fields nest the key: evaluations.* keys by MONITOR id (the `id` from `langwatch monitor list`, not the evaluator id), e.g. {"evaluations.passed":{"<monitorId>":["false"]}}; metadata.value keys by metadata key, e.g. {"metadata.value":{"<key>":["true"]}}. A keyed field sent flat is refused';
 
 const REPEAT_FLAG_HELP = "How many times to run each scenario against each target, from 1 to 5.";
+const MAX_PARALLEL_FLAG_HELP =
+  "Run at most this many scenarios at once, from 1 to 100, 1 for one at a time. Applies to this run only and overrides the plan's own max.";
+const ONE_AT_A_TIME_FLAG_HELP = "Same as --max-parallel 1.";
 const EXPERIMENT_REPEAT_FLAG_HELP =
   "How many times to run each dataset row against each target, from 1 to 5. With --wait, the output adds each row's pass rate over its runs.";
 
@@ -161,7 +179,7 @@ const EVALUATORS_JSON_FLAG_HELP =
   "The full evaluator attachment list, as a JSON document or the path of a file holding one: [{ evaluatorId, required, mappings: { <input>: { type: 'source', sourceId: 'conversation'|'scenario'|'trace', path: [...] } | { type: 'value', value } } }]. Conversation paths: first_user_message, last_agent_message, transcript, messages. Scenario paths: situation, criteria, or fields followed by a field identifier. Trace paths: contexts, or tool_calls followed by a tool name and input or output.";
 
 const PLAN_EVALUATOR_FLAG_HELP =
-  "A saved evaluator the plan runs beside the ones its test suites attach, named by ID or by slug. A plan evaluator reads the conversation and the trace, never a scenario field. Repeat the flag for more than one.";
+  "A saved evaluator the plan runs beside its test suites' own, named by ID or slug. It reads the conversation and the trace, never a scenario field. Repeat the flag for more than one.";
 
 /**
  * Reads the `--test-suite` / `--no-test-suite` pair.
@@ -344,6 +362,9 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
     setRequestedProject(projectSelectorOf(actionCommand));
     const path = commandPath(actionCommand);
     setRunsOutsideProject(path in COMMANDS_WITHOUT_PROJECT || path in COMMANDS_ACROSS_PROJECTS);
+    setRequestedOrganization(organizationSelectorOf(actionCommand));
+    setRunsInOrganization(runsInOrganizationPath(path));
+    setUsesOpsSession(commandUsesOpsSession(actionCommand));
     const endpointFlag: unknown = actionCommand.opts().endpoint;
     trustLocalDevCa({
       endpoint: resolveControlPlaneUrl({
@@ -356,6 +377,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerConfigCommands(program);
   registerOpenCommands(program);
   registerWhoamiCommands(program);
+  registerSwitchCommands(program);
   registerClaudeCommands(program);
   registerCodexCommands(program);
   registerCopilotCommands(program);
@@ -389,6 +411,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerAnalyticsReportCommands(program);
   registerDashboardCommands(program);
   registerModelProviderCommands(program);
+  registerModelsCommands(program);
   registerModelDefaultCommands(program);
   registerVirtualKeysCommands(program);
   registerGatewayBudgetsCommands(program);
@@ -428,6 +451,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerScimTokensCommands(program);
   registerOrganizationsCommands(program);
   registerDaemonCommands(program);
+  registerOpsCommands(program);
 
   // The output contract's global flags (`-o/--output`, `--json <fields>`,
   // `--jq`, `--agent`), added here — once, centrally — rather than per
@@ -441,6 +465,11 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   // with no way to name a project. The two exemption lists live with the
   // helper (utils/projectOption.ts).
   applyProjectOption(program);
+  applyOrganizationOption(program);
+
+  // `--ops-session` on every command outside `ops`: the ops session acts on a customer
+  // organization, so a normal command uses it only when asked (ADR-202).
+  applyOpsSessionOption(program);
 
   return program;
 }
@@ -579,6 +608,28 @@ function registerWhoamiCommands(program: Command): void {
       try {
         const { whoamiCommand } = await import("./commands/whoami.js");
         return await whoamiCommand();
+      } catch (error) {
+        const { reportCommandError } = await import("./utils/errorOutput.js");
+        reportCommandError({ error });
+        process.exit(1);
+      }
+    },
+  );
+}
+
+function registerSwitchCommands(program: Command): void {
+  emitsResult(
+    program
+      .command("switch [project]")
+      .description(
+        "Set the default project (org/project, or a slug unique across your login) or organization for the commands your login runs. With no argument, pick from what the login reaches.",
+      )
+      .option("--org <slugOrId>", "Set the default organization instead of a project")
+      .option("--clear", "Remove the default"),
+    async (project: string | undefined, options: { org?: string; clear?: boolean }) => {
+      try {
+        const { switchCommand } = await import("./commands/switch.js");
+        return await switchCommand({ project, org: options.org, clear: options.clear === true });
       } catch (error) {
         const { reportCommandError } = await import("./utils/errorOutput.js");
         reportCommandError({ error });
@@ -1539,6 +1590,11 @@ function registerScenarioDocsCommands(program: Command): void {
     });
 }
 
+const EVALUATOR_SETTINGS_HELP =
+  'Settings of a built-in evaluator, as JSON, e.g. {"model":"openai/gpt-6-luna","prompt":"Did the agent help in {{conversation}}?"}. A prompt reads the query\'s AS names';
+const EVALUATOR_FAIL_ON_HELP =
+  "The answers of an LLM judge that count as a fail, comma-separated: true or false for langevals/llm_boolean, category names for langevals/llm_category";
+
 function registerEvaluatorCommands(program: Command): void {
   // Add evaluator command group
   const evaluatorCmd = program.command("evaluator").description("Manage evaluator definitions");
@@ -1638,8 +1694,10 @@ function registerEvaluatorCommands(program: Command): void {
       .description("Create a new evaluator: a built-in one (--type) or a custom code one (--code)")
       .option(
         "--type <evaluatorType>",
-        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`)",
+        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`). langwatch/query judges by a column of the online evaluation's own query, with no model",
       )
+      .option("--settings <json>", EVALUATOR_SETTINGS_HELP)
+      .option("--fail-on <answers>", EVALUATOR_FAIL_ON_HELP)
       .option(
         "--code <file>",
         "Python file for a custom code evaluator (a class Code with __call__)",
@@ -1650,7 +1708,16 @@ function registerEvaluatorCommands(program: Command): void {
         collectParam,
       )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (name: string, options: { type?: string; code?: string; input?: string[] }) => {
+    async (
+      name: string,
+      options: {
+        type?: string;
+        code?: string;
+        input?: string[];
+        settings?: string;
+        failOn?: string;
+      },
+    ) => {
       try {
         const { createEvaluatorCommand: impl } = await import("./commands/evaluators/create.js");
         return await impl(name, options);
@@ -1668,11 +1735,12 @@ function registerEvaluatorCommands(program: Command): void {
       .description("Update an evaluator by id or slug (find the id with `evaluator get <name>`)")
       .option("--name <name>", "New evaluator name")
       .option("--settings <json>", "Evaluator config settings as JSON")
+      .option("--fail-on <answers>", `${EVALUATOR_FAIL_ON_HELP}. none clears them`)
       .option("--commit-message <message>", "What changed, kept on the version this update creates")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (
       idOrSlug: string,
-      options: { name?: string; settings?: string; commitMessage?: string },
+      options: { name?: string; settings?: string; failOn?: string; commitMessage?: string },
     ) => {
       try {
         const { updateEvaluatorCommand: impl } = await import("./commands/evaluators/update.js");
@@ -2457,6 +2525,45 @@ function registerDashboardCommands(program: Command): void {
   );
 }
 
+function registerModelsCommands(program: Command): void {
+  const modelsCmd = program
+    .command("models")
+    .description("LangWatch's own models: list them with prices, read your credits, try one");
+
+  emitsResult(
+    modelsCmd
+      .command("list")
+      .description("List the LangWatch models this key can call, with their prices")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { listModelsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("credits")
+      .description("Show the organization's credits, auto top-up and monthly limit")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { modelsCreditsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("try <model> <question>")
+      .description("Ask a LangWatch model one yes or no question (the PII model redacts the text)")
+      .option("--input <text>", "The text the question is about (default: the question itself)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (model: string, question: string, options: TryModelOptions) => {
+      const { tryModelCommand: impl } = await import("./commands/models/models.js");
+      return impl(model, question, options);
+    },
+  );
+}
 function registerModelProviderCommands(program: Command): void {
   // Add model-provider command group
   const modelProviderCmd = program
@@ -2466,12 +2573,47 @@ function registerModelProviderCommands(program: Command): void {
   emitsResult(
     modelProviderCmd
       .command("list")
-      .description("List all configured model providers")
+      .description("List all configured model providers and when each was last updated")
+      .option(
+        "--scope <scope>",
+        "project (default): what the key's project runs on; organization: the organization-level rows",
+      )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async () => {
+    async (options: ListModelProvidersOptions) => {
       const { listModelProvidersCommand: impl } =
         await import("./commands/model-providers/list.js");
-      return impl();
+      return impl(options);
+    },
+  );
+
+  emitsResult(
+    modelProviderCmd
+      .command("create <provider>")
+      .description(
+        "Add a model provider next to any the organization already has (needs organization:manage)",
+      )
+      .requiredOption(
+        "--scope <scope>",
+        "Who can use it: organization, team or project (team and project need --scope-id)",
+      )
+      .option("--scope-id <id>", "The team or project id, with --scope team or --scope project")
+      .option("--name <name>", "Name that tells it apart (default: the provider's own name)")
+      .option("--enabled <boolean>", "Create it enabled (default) or disabled", (v) => v === "true")
+      .option(
+        "--custom-key <NAME=VALUE>",
+        "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
+        (value: string, previous: string[] | undefined) => [...(previous ?? []), value],
+      )
+      .option(
+        "--custom-keys-from-env <names>",
+        "Comma-separated variable names whose values are read from the environment",
+      )
+      .option("--custom-keys-stdin", "Read KEY=value lines from standard input")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (provider: string, options: CreateModelProviderOptions) => {
+      const { createModelProviderCommand: impl } =
+        await import("./commands/model-providers/create.js");
+      return impl(provider, options);
     },
   );
 
@@ -2482,11 +2624,26 @@ function registerModelProviderCommands(program: Command): void {
       .option("--enabled <boolean>", "Enable or disable the provider", (v) => v === "true")
       .option("--api-key <key>", "API key for the provider")
       .option("--default-model <model>", "Default model to use (e.g. gpt-6-luna)")
+      .option(
+        "--scope <scope>",
+        "project (default): the key's project; organization: the organization-level row",
+      )
+      .option(
+        "--id <id>",
+        "With --scope organization, the row to update when the organization has several of this provider",
+      )
+      .option(
+        "--custom-key <NAME=VALUE>",
+        "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
+        (value: string, previous: string[] | undefined) => [...(previous ?? []), value],
+      )
+      .option(
+        "--custom-keys-from-env <names>",
+        "Comma-separated variable names whose values are read from the environment",
+      )
+      .option("--custom-keys-stdin", "Read KEY=value lines from standard input")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      provider: string,
-      options: { enabled?: boolean; apiKey?: string; defaultModel?: string },
-    ) => {
+    async (provider: string, options: SetModelProviderOptions) => {
       const { setModelProviderCommand: impl } = await import("./commands/model-providers/set.js");
       return impl(provider, options);
     },
@@ -3325,7 +3482,7 @@ function registerQueryCommands(program: Command): void {
       .option("--param <key=value>", "Bound parameter value (repeatable)", collectParam)
       .option("--limit <n>", "Rows to keep from the result")
       .option(
-        "--format <format>",
+        "-f, --format <format>",
         "table (default), json, jsonl (one object per row, JSON columns parsed back) or csv",
         "table",
       )
@@ -4011,6 +4168,8 @@ function registerRunPlanCommands(program: Command): void {
       .option("--scenario <id>", SCOPE_SCENARIO_FLAG_HELP, collectParam)
       .option("--name <name>", RUN_NAME_FLAG_HELP)
       .option("--repeat <n>", REPEAT_FLAG_HELP)
+      .option("--max-parallel <n>", MAX_PARALLEL_FLAG_HELP)
+      .option("--one-at-a-time", ONE_AT_A_TIME_FLAG_HELP)
       .option("--simulator-model <model>", SIMULATOR_MODEL_FLAG_HELP)
       .option("--judge-model <model>", JUDGE_MODEL_FLAG_HELP)
       .option("--evaluator <id-or-slug>", PLAN_EVALUATOR_FLAG_HELP, collectParam)
@@ -4540,13 +4699,24 @@ function registerTriggerCommands(program: Command): void {
       .description("Create a new trigger (automation)")
       .requiredOption(
         "--action <action>",
-        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK",
+        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK, ADD_LABEL",
       )
-      .option("--action-params <json>", "Delivery configuration for the chosen action, as JSON")
+      .option(
+        "--action-params <json>",
+        'Delivery configuration for the chosen action, as JSON. SEND_EMAIL takes {"members":["you@example.com"]}; ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
+      )
       .option("--filters <json>", TRIGGER_FILTERS_HELP)
       .option(
         "--filter-query <query>",
         "Trace query in the syntax the traces view uses, e.g. status:error. Supersedes --filters",
+      )
+      .option(
+        "--query <sql>",
+        "One LangWatchQL statement the trigger matches by, e.g. \"SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0\". The whole condition: send no --filters or --filter-query with it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation this trigger follows up on; its --query must read that evaluation's results",
       )
       .option(
         "--custom-graph-id <id>",
@@ -4555,6 +4725,10 @@ function registerTriggerCommands(program: Command): void {
       .option(
         "--graph-alert <json>",
         'The rule an alert fires by, as JSON: {"seriesName":"...","operator":"gt|gte|lt|lte|eq","threshold":0.5,"timePeriod":5} (minutes: 1, 5, 15, 30, 60, 1440)',
+      )
+      .option(
+        "--value-alert <json>",
+        'The rule an alert on the --query value fires by, as JSON: {"operator":"gt|gte|lt|lte|eq","threshold":0.2,"timePeriod":60,"minResults":20,"cooldownMinutes":60}. The query selects a number AS value and reads the dashboard period parameters',
       )
       .option(
         "--report <json>",
@@ -4582,6 +4756,8 @@ function registerTriggerCommands(program: Command): void {
         actionParams?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         message?: string;
         alertType?: string;
         slackWebhook?: string;
@@ -4589,6 +4765,7 @@ function registerTriggerCommands(program: Command): void {
         slackChannel?: string;
         customGraphId?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4611,8 +4788,20 @@ function registerTriggerCommands(program: Command): void {
         "Trace query in the syntax the traces view uses. An empty value clears it",
       )
       .option(
+        "--query <sql>",
+        "A new LangWatchQL statement the trigger matches by. An empty value clears it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation it follows up on. An empty value clears it",
+      )
+      .option(
         "--graph-alert <json>",
         "The rule an alert fires by, as JSON (only for an automation that is already an alert)",
+      )
+      .option(
+        "--value-alert <json>",
+        "The rule an alert on the query's value fires by, as JSON (only with a query that selects AS value)",
       )
       .option(
         "--report <json>",
@@ -4640,10 +4829,13 @@ function registerTriggerCommands(program: Command): void {
         alertType?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         actionParams?: string;
         slackConnection?: string;
         slackChannel?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4791,6 +4983,41 @@ function registerSecretCommands(program: Command): void {
   );
 }
 
+interface MonitorFlags {
+  checkType?: string;
+  executionMode?: string;
+  sample?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  level?: string;
+  query?: string;
+  queryFile?: string;
+  schedule?: string;
+  timezone?: string;
+  windowDays?: string;
+  quietMinutes?: string;
+  endsWhen?: string;
+  endedAttribute?: boolean;
+  dailyCap?: string;
+  parameters?: string;
+}
+
+const MONITOR_LEVEL_HELP =
+  "What one judged item is: trace (default), conversation (also accepted as thread) or batch, which runs on --schedule";
+const MONITOR_QUERY_HELP =
+  "One LangWatchQL statement choosing what to judge, with no LIMIT. Its AS names are the evaluator's {{variables}}. Trace: \"SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE Attributes['langwatch.origin'] IN ('', 'application')\". Conversation: \"SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations WHERE Origin IN ('', 'application')\". Run `langwatch monitor check-query --level batch` for a batch one";
+const MONITOR_SCHEDULE_HELP =
+  'When a batch runs, as a five-field cron, e.g. "0 9 * * 1". Only with --level batch';
+const MONITOR_QUIET_MINUTES_HELP =
+  "Minutes with no new trace after which a conversation counts as ended (default: 30)";
+const MONITOR_ENDS_WHEN_HELP =
+  "A condition over traces that ends a conversation, e.g. \"Attributes['metadata.status'] = 'resolved'\"";
+const MONITOR_ENDED_ATTRIBUTE_HELP =
+  "Do not end a conversation on the langwatch.conversation.ended span attribute";
+const MONITOR_DAILY_CAP_HELP = "The most to spend judging in a UTC day, in USD";
+const MONITOR_EVALUATOR_LABEL_HELP =
+  "Run the evaluator version this deploy label points at, e.g. production; latest runs the newest";
+
 function registerMonitorCommands(program: Command): void {
   // Add monitor (online evaluation) command group
   const monitorCmd = program
@@ -4822,11 +5049,10 @@ function registerMonitorCommands(program: Command): void {
   emitsResult(
     monitorCmd
       .command("create <name>")
-      .description("Create a new online evaluation monitor")
-      .requiredOption(
-        "--check-type <type>",
-        "Evaluator check type (e.g. ragas/toxicity, custom/my-eval)",
+      .description(
+        "Create an online evaluation: an evaluator judging live traffic. Without --query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges",
       )
+      .option("--check-type <type>", "Evaluator check type; read from the evaluator when left out")
       .option(
         "--execution-mode <mode>",
         "Execution mode: ON_MESSAGE (default), AS_GUARDRAIL, MANUALLY",
@@ -4837,22 +5063,49 @@ function registerMonitorCommands(program: Command): void {
         "--evaluator-id <id>",
         "Saved evaluator to run (required; see `langwatch evaluator list`)",
       )
-      .option("--level <level>", "Evaluation level: trace (default) or thread")
+      .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", MONITOR_QUIET_MINUTES_HELP)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("--daily-cap <usd>", MONITOR_DAILY_CAP_HELP)
       .option("--parameters <json>", "Evaluator settings as JSON")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      name: string,
-      options: {
-        checkType: string;
-        executionMode?: string;
-        sample?: string;
-        evaluatorId?: string;
-        level?: string;
-        parameters?: string;
-      },
-    ) => {
+    async (name: string, options: MonitorFlags) => {
       const { createMonitorCommand: impl } = await import("./commands/monitors/create.js");
       return impl(name, options);
+    },
+  );
+
+  emitsResult(
+    monitorCmd
+      .command("check-query")
+      .description(
+        "Check a query before saving it: whether it can run at the level, the variables it gives the evaluator and about how many traces it matched. Without --query it prints and checks the default one. Saves nothing",
+      )
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option(
+        "--evaluator-id <id>",
+        "Also check that the query selects what this evaluator reads, and what judging costs",
+      )
+      .option("--sample <rate>", "Sampling rate the cost is counted at, 0.0-1.0 (default: 1.0)")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", MONITOR_QUIET_MINUTES_HELP)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: MonitorFlags) => {
+      const { checkMonitorQueryCommand: impl } = await import("./commands/monitors/checkQuery.js");
+      return impl(options);
     },
   );
 
@@ -4864,18 +5117,25 @@ function registerMonitorCommands(program: Command): void {
       .option("--enabled <boolean>", "Enable or disable the monitor (true/false)")
       .option("--execution-mode <mode>", "Execution mode: ON_MESSAGE, AS_GUARDRAIL, MANUALLY")
       .option("--sample <rate>", "Sampling rate 0.0-1.0")
+      .option("--evaluator-id <id>", "Run another saved evaluator")
+      .option(
+        "--check-type <type>",
+        "Check type of the new evaluator; read from the evaluator when left out",
+      )
+      .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", `${MONITOR_QUIET_MINUTES_HELP}; none removes it`)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("--daily-cap <usd>", `${MONITOR_DAILY_CAP_HELP}; none removes it`)
       .option("--parameters <json>", "Updated evaluator settings as JSON")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      id: string,
-      options: {
-        name?: string;
-        enabled?: string;
-        executionMode?: string;
-        sample?: string;
-        parameters?: string;
-      },
-    ) => {
+    async (id: string, options: MonitorFlags & { name?: string; enabled?: string }) => {
       const { updateMonitorCommand: impl } = await import("./commands/monitors/update.js");
       return impl(id, options);
     },
@@ -6284,6 +6544,300 @@ function registerDaemonCommands(program: Command): void {
     });
 }
 
+/** `--scope` repeats, one value per occurrence. */
+const collectScope = (value: string, previous: string[] = []): string[] => [...previous, value];
+
+function registerOpsCommands(program: Command): void {
+  // `langwatch ops *`: the LangWatch ops agent's passkey-approved staff access (ADR-202).
+  // Hidden: only LangWatch operators hold a requester key.
+  const opsCmd = program
+    .command("ops", { hidden: true })
+    .description("LangWatch staff access for the ops agent, approved by an operator's passkey.");
+
+  const run =
+    <Args extends unknown[]>(
+      load: () => Promise<(...args: Args) => Promise<CommandResult> | CommandResult>,
+    ) =>
+    async (...args: Args): Promise<CommandResult | void> => {
+      try {
+        const impl = await load();
+        return await impl(...args);
+      } catch (error) {
+        const { reportCommandError } = await import("./utils/errorOutput.js");
+        reportCommandError({ error });
+        process.exit(1);
+      }
+    };
+
+  emitsResult(
+    opsCmd
+      .command("setup")
+      .description(
+        "Store the requester key (from the Ops agents page) in a 0600 file beside the CLI config. Reads it from stdin (pbpaste | langwatch ops setup), or asks for it with hidden input in a terminal",
+      ),
+    run(async () => {
+      const { opsSetupCommand } = await import("./commands/ops/setup.js");
+      return () => opsSetupCommand();
+    }),
+  );
+
+  const accessCmd = opsCmd
+    .command("access")
+    .description("Request, inspect and end a staff access session");
+
+  emitsResult(
+    accessCmd
+      .command("request")
+      .description(
+        "Ask an operator to approve access, wait for the passkey approval and store the session in a 0600 file (never .env)",
+      )
+      .option(
+        "--scope <scope>",
+        "ops:read, ops:lease, org:metadata, org:content or org:support; repeat for more (copies use `ops copy`)",
+        collectScope,
+        [],
+      )
+      .option(
+        "--function <name>",
+        "An ops function the session may call (see `ops functions`); repeat for more. org:metadata needs at least one",
+        collectScope,
+        [],
+      )
+      .option("--org <idOrSlug>", "The organization an org:* scope applies to")
+      .option("--reason <text>", "Why the access is needed; shown to the approver and the customer")
+      .option(
+        "--project <idOrSlug>",
+        "Default project for commands run with --ops-session while the session lives",
+      )
+      .option(
+        "--duration <time>",
+        "How long a time-boxed operator lease lasts: 1h to 8h (4h, 90m, 1h30m); only with --scope ops:lease. One approval then covers repeated suspend and ban-domain calls",
+      )
+      .option(
+        "--wait",
+        "Poll until the request is decided and redeem it, instead of answering at once",
+      ),
+    run(async () => {
+      const { opsAccessRequestCommand } = await import("./commands/ops/access.js");
+      return (options: {
+        scope?: string[];
+        function?: string[];
+        org?: string;
+        reason?: string;
+        project?: string;
+        wait?: boolean;
+        duration?: string;
+      }) => opsAccessRequestCommand({ ...options, fn: options.function ?? [] });
+    }),
+  );
+
+  emitsResult(
+    accessCmd
+      .command("redeem <requestId>")
+      .description("Finish a request once it is approved")
+      .option(
+        "--project <idOrSlug>",
+        "Default project for commands run with --ops-session while the session lives",
+      ),
+    run(async () => {
+      const { opsAccessRedeemCommand } = await import("./commands/ops/access.js");
+      return (requestId: string, options: { project?: string }) =>
+        opsAccessRedeemCommand({ requestId, project: options.project });
+    }),
+  );
+
+  emitsResult(
+    accessCmd
+      .command("status [requestId]")
+      .description(
+        "Show one request's state on the server, or the local ops session and the requests still waiting",
+      ),
+    run(async () => {
+      const { opsAccessStatusCommand } = await import("./commands/ops/access.js");
+      return (requestId?: string) => opsAccessStatusCommand({ requestId });
+    }),
+  );
+
+  emitsResult(
+    accessCmd
+      .command("withdraw <requestId>")
+      .description("Take back a request nobody approved yet"),
+    run(async () => {
+      const { opsAccessWithdrawCommand } = await import("./commands/ops/access.js");
+      return (requestId: string) => opsAccessWithdrawCommand({ requestId });
+    }),
+  );
+
+  emitsResult(
+    accessCmd
+      .command("end")
+      .description("Revoke the ops session on the server and remove the local session file"),
+    run(async () => {
+      const { opsAccessEndCommand } = await import("./commands/ops/access.js");
+      return () => opsAccessEndCommand();
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("orgs")
+      .description("List organizations across the platform (needs the ops:read scope)")
+      .option("--query <text>", "Filter by name, slug or id")
+      .option("--limit <n>", "Page size, up to 200 (default 50)")
+      .option("--cursor <cursor>", "The nextCursor of the previous page")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsOrgsCommand } = await import("./commands/ops/read.js");
+      return (options: { query?: string; limit?: string; cursor?: string }) =>
+        opsOrgsCommand(options);
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("functions")
+      .description("List the ops functions the server offers, with what each answers")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsFunctionsCommand } = await import("./commands/ops/functions.js");
+      return () => opsFunctionsCommand();
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("call <name>")
+      .description("Run one ops function the session's approval named")
+      .option("--input <json>", "The function's input as a JSON object")
+      .option("--limit <n>", "Page size for a list answer")
+      .option("--cursor <cursor>", "The nextCursor of the previous page")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsCallCommand } = await import("./commands/ops/functions.js");
+      return (name: string, options: { input?: string; limit?: string; cursor?: string }) =>
+        opsCallCommand({ name, ...options });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("usage <organization>")
+      .description("One organization's usage summary (needs the ops:read scope)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsUsageCommand } = await import("./commands/ops/read.js");
+      return (organization: string) => opsUsageCommand({ organization });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("copy")
+      .description(
+        "Copy projects with their evaluators, monitors, prompts and datasets from one organization into another; asks one approval per organization",
+      )
+      .requiredOption("--from <idOrSlug>", "The source organization")
+      .requiredOption("--to <idOrSlug>", "The target organization")
+      .option(
+        "--projects <idsOrSlugs>",
+        "Comma-separated source projects; every project when left out",
+      )
+      .option("--reason <text>", "Why the copy is needed; shown to the approver and both customers")
+      .option("--dry-run", "List what would be copied and copy nothing")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsCopyCommand } = await import("./commands/ops/copy.js");
+      return (options: {
+        from: string;
+        to: string;
+        projects?: string;
+        reason?: string;
+        dryRun?: boolean;
+      }) => opsCopyCommand(options);
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("suspend <userIds...>")
+      .description(
+        "Suspend up to 25 accounts in one step after your passkey approval; asks one approval naming them. Under a live time-boxed operator lease it posts at once, up to 10 per call, with no new approval",
+      )
+      .option("--reason <text>", "Why; shown to the approver and written to the audit log")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsSuspendCommand } = await import("./commands/ops/suspend.js");
+      return (userIds: string[], options: { reason?: string }) =>
+        opsSuspendCommand({ userIds, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("ban-domain <domains...>")
+      .description(
+        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them. Under a live time-boxed operator lease it posts at once, up to 10 per call, with no new approval",
+      )
+      .option("--reason <text>", "Why; shown to the approver and recorded with each ban")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsBanDomainCommand } = await import("./commands/ops/ban-domain.js");
+      return (domains: string[], options: { reason?: string }) =>
+        opsBanDomainCommand({ domains, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("feature-flag-rule <flag>")
+      .description(
+        "Turn one product feature flag on or off for up to 50 organizations after your passkey approval; asks one approval naming the flag, the value and the organizations, keeps the flag's other rules",
+      )
+      .option("--on", "Turn the flag on for the organizations")
+      .option("--off", "Turn the flag off for the organizations")
+      .option("--org <ids...>", "The organization ids the rule applies to")
+      .option("--reason <text>", "Why; shown to the approver and recorded on the trail")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsFeatureFlagRuleCommand } = await import("./commands/ops/feature-flag-rule.js");
+      return (
+        flagKey: string,
+        options: { on?: boolean; off?: boolean; org?: string[]; reason?: string },
+      ) =>
+        opsFeatureFlagRuleCommand({
+          flagKey,
+          on: options.on,
+          off: options.off,
+          organizationIds: options.org,
+          reason: options.reason,
+        });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("banned-domains")
+      .description(
+        "List the banned sign-up email domains (needs a session approved for signup.banned_domains)",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsBannedDomainsCommand } = await import("./commands/ops/ban-domain.js");
+      return () => opsBannedDomainsCommand();
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("unban-domain <domain>")
+      .description("Not available to agents: a person unbans from the Ops screen"),
+    run(async () => {
+      const { opsUnbanDomainCommand } = await import("./commands/ops/ban-domain.js");
+      return () => opsUnbanDomainCommand();
+    }),
+  );
+}
+
 function registerPromptTags(promptCmd: Command): void {
   // Add prompt tag subcommand group
   const tagCmd = promptCmd.command("tag").description("Manage prompt tags");
@@ -6415,6 +6969,45 @@ function registerPromptSyncCommands(promptCmd: Command): void {
     });
 }
 
+/** `langwatch ingest attributes`, which never breaks the session or the tool that runs it. */
+async function runIngestAttributes(
+  pairs: string[],
+  options: { clear?: boolean; sessionId?: string; agent?: string },
+): Promise<void> {
+  try {
+    const { runAttributesProcess } = await import("./commands/ingestion/attributes.js");
+    await runAttributesProcess({ pairs, ...options });
+  } catch {
+    void 0;
+  }
+}
+
+async function runIngestContext(options: {
+  sessionId?: string;
+  agent?: string;
+  settle?: string;
+  callPid?: string;
+}): Promise<void> {
+  try {
+    const { runContextProcess, settleContextDeclaration } =
+      await import("./commands/ingestion/context.js");
+    const { settle, sessionId, callPid } = options;
+    if (settle && sessionId) {
+      const pid = Number(callPid);
+      await settleContextDeclaration({
+        ref: settle,
+        sessionId,
+        callPid: Number.isInteger(pid) && pid > 1 ? pid : undefined,
+      });
+      return;
+    }
+    await runContextProcess(options);
+  } catch {
+    // Never break the session the agent runs this from.
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6519,16 +7112,27 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       .option(
         "--agent <tool>",
         `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
+      )
+      .addOption(new Option("--settle <ref>").hideHelp())
+      .addOption(new Option("--call-pid <pid>").hideHelp()),
+  ).action(runIngestContext);
+
+  // `langwatch ingest attributes`: a tool declares the custom attributes of the
+  // turns that follow (the conversation or channel a message came from), for a
+  // hand-over that is not a prompt. Prompts get theirs from attribute providers.
+  rendersOwnResult(
+    ingestCmd
+      .command("attributes [pairs...]")
+      .description(
+        "Declare custom attributes (key=value, keys as <namespace>.<name>) for the turns that follow in this coding-agent session. Each declaration replaces the one before it.",
+      )
+      .option("--clear", "declare an empty set")
+      .option("--session-id <id>", "declare for this session instead of resolving the live one")
+      .option(
+        "--agent <tool>",
+        `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
       ),
-  ).action(async (options: { sessionId?: string; agent?: string }) => {
-    try {
-      const { runContextProcess } = await import("./commands/ingestion/context.js");
-      await runContextProcess(options);
-    } catch {
-      // Never break the session the agent runs this from.
-      void 0;
-    }
-  });
+  ).action(runIngestAttributes);
 
   // `langwatch ingest guidance <tool>` prints declare-your-context guidance
   // as SessionStart JSON. Hidden: only session-hooks install and the Claude

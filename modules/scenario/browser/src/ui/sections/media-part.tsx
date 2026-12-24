@@ -1,6 +1,7 @@
 /**
  * MediaPart — renders a single AG-UI media content part inline.
  */
+import { useProxiedImageUrl } from "@langwatch/design-system/external-image";
 import { Box, Icon, Text, VStack } from "@langwatch/design-system/primitives";
 import type { MediaPartProps, MediaProbeResult } from "@langwatch/scenario-contract";
 import type { MediaPartData } from "@langwatch/trace-contract";
@@ -152,6 +153,9 @@ export function MediaPart({
   const filename = part.type === "binary" ? part.filename : undefined;
   const minted = useStoredObjectUrl({ reference: src, projectId, filename });
   const playSrc = minted.status === "ready" ? minted.url : "";
+  // An outside picture loads through the image proxy, or a share page's signed address.
+  const proxy = useProxiedImageUrl();
+  const imageSrc = storedObjectId ? playSrc : proxy(playSrc);
   useEffect(() => {
     if (minted.status === "failed") handleError();
   }, [minted.status, handleError]);
@@ -221,7 +225,7 @@ export function MediaPart({
     return (
       <img
         data-testid="media-part-image"
-        src={playSrc}
+        src={imageSrc}
         alt={mimeType ?? "image"}
         onLoad={handleLoad}
         onError={handleError}

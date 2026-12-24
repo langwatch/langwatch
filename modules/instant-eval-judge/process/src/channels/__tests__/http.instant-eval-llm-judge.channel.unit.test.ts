@@ -34,8 +34,21 @@ afterEach(async () => {
   await agent.close();
 });
 
+/** Anthropic has no EU host off the gateway, so its leg is read through the gateway's surface. */
+const GATEWAY = "https://gateway.example.com";
+
 function llm(keys = { anthropic_messages: "lw-anthropic", openai_responses: "lw-openai" }) {
-  return HttpInstantEvalLlmJudgeChannel.create({ keys, dispatcher: agent });
+  const direct = HttpInstantEvalLlmJudgeChannel.create({ keys, dispatcher: agent });
+  const viaGateway = HttpInstantEvalLlmJudgeChannel.create({
+    keys,
+    dispatcher: agent,
+    gatewayBaseUrl: GATEWAY,
+  });
+  const on = (wire: string) => (wire === "anthropic_messages" ? viaGateway : direct);
+  return {
+    judge: (...args: Parameters<typeof direct.judge>) => on(args[0].wire).judge(...args),
+    call: (...args: Parameters<typeof direct.call>) => on(args[0].wire).call(...args),
+  };
 }
 
 const request = (wire: "anthropic_messages" | "openai_responses") => ({
@@ -53,7 +66,7 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     let sent: Record<string, unknown> = {};
     let headers: Record<string, string> = {};
     agent
-      .get("https://api.anthropic.com")
+      .get(GATEWAY)
       .intercept({ path: "/v1/messages", method: "POST" })
       .reply(200, (options) => {
         sent = JSON.parse(sentText(options.body)) as Record<string, unknown>;
@@ -86,7 +99,7 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
   it("forces the evaluation function on OpenAI Responses and reads its arguments", async () => {
     let sent: Record<string, unknown> = {};
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/responses", method: "POST" })
       .reply(200, (options) => {
         sent = JSON.parse(sentText(options.body)) as Record<string, unknown>;
@@ -119,18 +132,18 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     [503, "classifier_provider_unavailable"],
   ])("maps a %i to %s and keeps no provider text", async (status, reason) => {
     agent
-      .get("https://api.anthropic.com")
-      .intercept({ path: "/v1/messages", method: "POST" })
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
       .reply(status, { error: { message: "secret provider detail" } });
 
-    const answer = await llm().judge(request("anthropic_messages"));
+    const answer = await llm().judge(request("openai_responses"));
 
     expect(answer).toEqual({ outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 });
   });
 
   it("skips an answer without an evaluation call as failed, keeping its billed tokens", async () => {
     agent
-      .get("https://api.anthropic.com")
+      .get(GATEWAY)
       .intercept({ path: "/v1/messages", method: "POST" })
       .reply(200, { content: [{ type: "text", text: "yes" }], usage: { input_tokens: 7 } });
 
@@ -152,13 +165,48 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
 
   it("skips as unavailable when the socket fails", async () => {
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/responses", method: "POST" })
       .replyWithError(new Error("socket hang up"));
 
     const answer = await llm().judge(request("openai_responses"));
 
-    expect(answer).toMatchObject({ outcome: "skipped", reason: "classifier_provider_unavailable" });
+    expect(answer).toMatchObject({
+      outcome: "skipped",
+      reason: "classifier_provider_unavailable",
+      isUsageUnread: true,
+    });
+  });
+
+  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  it("marks a call past its timeout as usage unread, with no tokens", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, { usage: { input_tokens: 500, output_tokens: 900 } })
+      .delay(500);
+
+    const answer = await llm().judge({ ...request("openai_responses"), timeoutMs: 20 });
+
+    expect(answer).toEqual({
+      outcome: "skipped",
+      reason: "classifier_provider_unavailable",
+      inputTokens: 0,
+      outputTokens: 0,
+      isUsageUnread: true,
+    });
+  });
+
+  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  it("does not mark a refused call, which the provider answered, as usage unread", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(429, { error: { message: "slow down" } });
+
+    const answer = await llm().judge(request("openai_responses"));
+
+    expect(answer).not.toHaveProperty("isUsageUnread");
   });
 });
 
@@ -184,7 +232,7 @@ function anthropicAnswering(
   sent: { body?: Record<string, unknown> },
 ) {
   agent
-    .get("https://api.anthropic.com")
+    .get(GATEWAY)
     .intercept({ path: "/v1/messages", method: "POST" })
     .reply(200, (options) => {
       sent.body = JSON.parse(sentText(options.body)) as Record<string, unknown>;
@@ -194,6 +242,168 @@ function anthropicAnswering(
       };
     });
 }
+
+describe("HttpInstantEvalLlmJudgeChannel, given a backend's reasoning effort", () => {
+  const answering = (capture: (body: string) => void) =>
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, (options) => {
+        capture(sentText(options.body));
+        return {
+          output: [
+            {
+              type: "function_call",
+              name: "evaluation",
+              arguments: JSON.stringify({ reasoning: "r", result: true }),
+            },
+          ],
+          // A reasoning model reports its reasoning inside the output tokens.
+          usage: { input_tokens: 500, output_tokens: 900 },
+        };
+      });
+
+  /** @scenario "A reasoning effort is sent only when the backend sets one" */
+  it("sends the effort on OpenAI Responses and bills the reasoning as output", async () => {
+    let sent = "";
+    answering((body) => (sent = body));
+
+    const answer = await llm().judge({ ...request("openai_responses"), reasoningEffort: "high" });
+
+    expect((JSON.parse(sent) as Record<string, unknown>).reasoning).toEqual({ effort: "high" });
+    expect(answer).toMatchObject({ outcome: "answered", inputTokens: 500, outputTokens: 900 });
+  });
+
+  /** @scenario "A reasoning effort is sent only when the backend sets one" */
+  it("sends the body unchanged, key for key, when the backend sets none", async () => {
+    let sent = "";
+    answering((body) => (sent = body));
+
+    await llm().judge(request("openai_responses"));
+
+    const body = JSON.parse(sent) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual([
+      "model",
+      "input",
+      "max_output_tokens",
+      "store",
+      "tools",
+      "tool_choice",
+    ]);
+    expect(body).toMatchObject({ model: "llm-model-b", max_output_tokens: 8000, store: false });
+  });
+
+  /** @scenario "A reasoning effort is sent only when the backend sets one" */
+  it("adds only the effort to that body, in the same place every time", async () => {
+    const bodies: string[] = [];
+    answering((body) => bodies.push(body));
+    answering((body) => bodies.push(body));
+
+    await llm().judge(request("openai_responses"));
+    await llm().judge({ ...request("openai_responses"), reasoningEffort: "medium" });
+
+    const [plain, withEffort] = bodies.map((body) => JSON.parse(body) as Record<string, unknown>);
+    const { reasoning, max_output_tokens, ...rest } = withEffort!;
+    expect(reasoning).toEqual({ effort: "medium" });
+    expect(max_output_tokens).toBe(32_000);
+    expect(rest).toEqual({ ...plain, max_output_tokens: undefined });
+    expect(Object.keys(withEffort!)).toEqual([
+      "model",
+      "input",
+      "max_output_tokens",
+      "reasoning",
+      "store",
+      "tools",
+      "tool_choice",
+    ]);
+  });
+
+  /** @scenario "A reasoning effort is sent only when the backend sets one" */
+  it.each([
+    ["none", 8_000],
+    ["minimal", 32_000],
+    ["low", 32_000],
+    ["high", 32_000],
+  ] as const)("asks effort %s with an output cap of %i tokens", async (effort, cap) => {
+    let sent = "";
+    answering((body) => (sent = body));
+
+    await llm().judge({ ...request("openai_responses"), reasoningEffort: effort });
+
+    expect((JSON.parse(sent) as Record<string, unknown>).max_output_tokens).toBe(cap);
+  });
+
+  /** @scenario "A backend that reasons waits long enough to write its output cap" */
+  it("sends a backend's own output cap on either wire, reasoning or not", async () => {
+    let openAi = "";
+    answering((body) => (openAi = body));
+    const anthropic: { body?: Record<string, unknown> } = {};
+    anthropicAnswering({ result: true }, anthropic);
+
+    await llm().judge({
+      ...request("openai_responses"),
+      reasoningEffort: "high",
+      maxOutputTokens: 1_100,
+    });
+    await llm().judge({ ...request("anthropic_messages"), maxOutputTokens: 500 });
+
+    expect((JSON.parse(openAi) as Record<string, unknown>).max_output_tokens).toBe(1_100);
+    expect(anthropic.body?.max_tokens).toBe(500);
+  });
+
+  /** @scenario "A reasoning effort is sent only when the backend sets one" */
+  it("skips an answer stopped at the output cap before its call, billing and naming it", async () => {
+    const warned: unknown[][] = [];
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, {
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output: [{ type: "reasoning", summary: [] }],
+        usage: { input_tokens: 500, output_tokens: 32_000 },
+      });
+
+    const answer = await HttpInstantEvalLlmJudgeChannel.create({
+      keys: { openai_responses: "lw-openai" },
+      dispatcher: agent,
+      logger: { warn: (...args: unknown[]) => void warned.push(args), error: () => undefined },
+    }).judge({ ...request("openai_responses"), reasoningEffort: "high" });
+
+    expect(answer).toEqual({
+      outcome: "skipped",
+      reason: "classifier_failed",
+      inputTokens: 500,
+      outputTokens: 32_000,
+    });
+    expect(warned).toEqual([
+      [
+        expect.objectContaining({ stoppedBy: "max_output_tokens", reasoningEffort: "high" }),
+        "Instant Evals LLM leg stopped before its evaluation call",
+      ],
+    ]);
+  });
+
+  /** @scenario "A reasoning effort is sent only when the backend sets one" */
+  it("never sends one on Anthropic Messages, which the table refuses it on", async () => {
+    let sent = "";
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, (options) => {
+        sent = sentText(options.body);
+        return {
+          content: [
+            { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+          ],
+        };
+      });
+
+    await llm().judge({ ...request("anthropic_messages"), reasoningEffort: "high" });
+
+    expect(JSON.parse(sent)).not.toHaveProperty("reasoning");
+  });
+});
 
 describe("HttpInstantEvalLlmJudgeChannel, given a score or category question", () => {
   /** @scenario "The LLM legs send one forced score or category tool call and read it back" */
@@ -242,7 +452,7 @@ describe("HttpInstantEvalLlmJudgeChannel, given a score or category question", (
   it("asks a search category from the offered names and reads a label, ignoring case", async () => {
     let sent: Record<string, unknown> = {};
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/responses", method: "POST" })
       .reply(200, (options) => {
         sent = JSON.parse(sentText(options.body)) as Record<string, unknown>;
@@ -284,7 +494,7 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     let authorization: unknown;
     let body: unknown;
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/decisions", method: "POST" })
       .reply(200, (options) => {
         authorization = (options.headers as Record<string, string>).authorization;
@@ -315,7 +525,7 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
   /** @scenario "A decision-model leg is billed for its output tokens too" */
   it("keeps the billed output tokens too, so the leg is priced for them", async () => {
     agent
-      .get("https://api.openai.com")
+      .get("https://eu.api.openai.com")
       .intercept({ path: "/v1/decisions", method: "POST" })
       .reply(200, {
         answers: [{ type: "predicate", name: "upset", probability: 0.81 }],
@@ -340,7 +550,7 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     let sends = 0;
     const reply = (statusCode: number, body: unknown = {}) =>
       agent
-        .get("https://api.openai.com")
+        .get("https://eu.api.openai.com")
         .intercept({ path: "/v1/decisions", method: "POST" })
         .reply(() => {
           sends += 1;
@@ -366,5 +576,31 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     const answered = await call();
     expect(sends).toBe(3);
     expect(answered.verdicts).toEqual([{ questionId: "upset", probability: 0.81 }]);
+  });
+
+  /** @scenario "The router's own Decisions leg never names a LangWatch model" */
+  it("sends nothing for a langwatch/ model, which would loop into the gateway's door", async () => {
+    let sends = 0;
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/decisions", method: "POST" })
+      .reply(() => {
+        sends += 1;
+        return { statusCode: 200, data: JSON.stringify({ answers: [] }) };
+      })
+      .persist();
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    const judgement = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "langwatch/instant-preview",
+    });
+
+    expect(judgement.skippedReason).toBe("classifier_not_configured");
+    expect(sends).toBe(0);
   });
 });

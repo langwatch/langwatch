@@ -48,6 +48,9 @@
       "path": "../../organization/contract/tsconfig.build.json"
     },
     {
+      "path": "../../notification/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/observability/tsconfig.build.json"
     },
     {
@@ -82,6 +85,9 @@
     },
     {
       "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/catalogue/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
@@ -89,6 +95,8 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/module",
+        "@langwatch/notification-process",
+        "@langwatch/organization-process",
         "@langwatch/process-stores",
         "@langwatch/test-harness",
         "@langwatch/vitest-config"

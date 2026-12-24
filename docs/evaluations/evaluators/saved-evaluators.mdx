@@ -54,7 +54,7 @@ From code you can:
 - **Create it**: `POST /api/evaluators` with `type: "code"` and a `config` carrying `code` (the program) and `inputs` (each an `identifier` and a `type`, for example `str`). The CLI does the same with `langwatch evaluator create "Contains answer" --code ./evaluator.py --input output --input expected_output`.
 - **Run it** like any saved evaluator: `POST /api/evaluations/evaluators/{slug}/evaluate`, with `data` holding one value per declared input.
 - **Find it**: `GET /api/evaluators` lists it with `type: "code"`, and `GET /api/evaluators/{idOrSlug}` returns its code and inputs in `config`.
-- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs.
+- **Monitor with it**: run it on incoming traces with `POST /api/monitors`, sending the evaluator's id as `evaluatorId` and `code/<evaluatorId>` as `checkType`, plus `mappings` from trace fields to its inputs, such as `{"mapping": {"output": {"source": "output"}}}`. Each input names a trace `source` (`input`, `output`, `metadata` with a `key`, and so on); the request is refused with the valid sources listed when one is unknown.
 
 Creating one from code looks like this:
 

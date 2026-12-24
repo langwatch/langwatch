@@ -35,6 +35,19 @@ Feature: The trace ingestion doors are served
     Then the key is marked as used
 
   @integration
+  Scenario: A trace posted with an origin carries it to the trace pipeline
+    Given an SDK holds a key that may create traces in its project
+    When it posts a trace to the collector naming the origin "application"
+    Then the span is recorded with langwatch.origin "application" on its resource
+
+  @integration
+  Scenario: A trace posted with a malformed origin is refused
+    Given an SDK holds a key that may create traces in its project
+    When it posts a trace to the collector whose origin is empty, not a lowercase name, or not a string
+    Then the collector answers 400
+    And nothing is recorded
+
+  @integration
   Scenario: The collector door refuses an unauthenticated sender
     Given a sender presents no credential
     When it posts a trace to the collector

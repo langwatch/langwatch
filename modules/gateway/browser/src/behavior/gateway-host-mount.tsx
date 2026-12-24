@@ -68,6 +68,8 @@ function organizationsOf(
     teams: row.teams.map((team) => ({
       id: team.id,
       name: team.name,
+      isPersonal: team.isPersonal,
+      ownerUserId: team.ownerUserId,
       projects: team.projects.map((project) => ({ ...project, teamId: team.id })),
     })),
   }));

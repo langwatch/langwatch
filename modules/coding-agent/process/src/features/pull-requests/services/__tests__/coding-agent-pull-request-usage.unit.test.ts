@@ -17,6 +17,7 @@ import {
   TestMetricSeries,
   createTestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
   storedTracesFixture,
   TestTraceSessions,
   branchSession,
@@ -36,6 +37,7 @@ function serviceWith(input: {
   return CodingAgentFeatureService.create({
     sessions: input.sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
     storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: input.events ?? new TestEvents(),

@@ -42,6 +42,8 @@ export type RecordedSinceInput = {
   targetKind: string;
   targetId: string;
   sinceMs: number;
+  /** Only rows in this organization count; absent, a row in any organization does. */
+  organizationId?: string;
 };
 
 const auditLogHistoryEntrySchemaDefinition = z.object({
@@ -62,9 +64,16 @@ export type AuditLogHistoryEntry = z.infer<typeof auditLogHistoryEntrySchema>;
 export type ListAuditLogEntityHistoryInput = {
   projectId: string;
   actionPrefix: string;
-  entityId: string;
+  /** Left out, the rows of every entity in the project. */
+  entityId?: string;
   argumentNames: string[];
   limit: number;
+  /** Leaves out what these people did. */
+  exceptUserIds?: readonly string[];
+  /** Also the rows whose own target is the entity, as a create's is: its arguments name no id. */
+  includesTarget?: boolean;
+  /** Leaves out every row that says the action failed or was refused. */
+  succeededOnly?: boolean;
 };
 
 /** One trail's read: the newest entries recorded under a target kind (Alex, 2026-10-07, CD-3). */
@@ -139,6 +148,8 @@ const auditLogExportEntrySchemaDefinition = z.object({
   userAgent: z.string().nullable(),
   targetKind: z.string().nullable(),
   targetId: z.string().nullable(),
+  /** The projects the row is about, those only its details name included (ADR-272). */
+  auditedProjectIds: z.array(z.string()).readonly(),
 });
 export interface AuditLogExportEntrySchema extends Named<
   typeof auditLogExportEntrySchemaDefinition

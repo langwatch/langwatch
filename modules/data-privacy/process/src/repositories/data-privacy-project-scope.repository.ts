@@ -14,4 +14,6 @@ export type DataPrivacyProjectScope = Readonly<{
 export abstract class DataPrivacyProjectScopeRepository {
   /** Null when project's table holds no row for the id or its team; archived rows are answered. */
   abstract find(input: { projectId: string }): Promise<DataPrivacyProjectScope | null>;
+  /** The placement of each named project that has a row, in one read; the rest are left out. */
+  abstract findMany(input: { projectIds: readonly string[] }): Promise<DataPrivacyProjectScope[]>;
 }

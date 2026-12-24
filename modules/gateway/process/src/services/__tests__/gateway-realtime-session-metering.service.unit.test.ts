@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryElevenLabsConversationChannel } from "../../channels/memory/memory.elevenlabs-conversation.channel.ts";
 import type { ConfirmSpendCommandData } from "../../eventing/gateway-spend-commands.process.ts";
 import { GatewayRealtimeSessionMeteringService } from "../../features/realtime-session/services/gateway-realtime-session-metering.service.ts";
@@ -29,6 +30,7 @@ import {
   type ReserveInput,
 } from "../../features/realtime-session/services/gateway-realtime-session.service.ts";
 import type { GatewaySpanIngestion } from "../../features/realtime-session/services/gateway-realtime-settlement-span.service.ts";
+import { GatewayErasedSpendService } from "../../features/spend/services/gateway-erased-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { MemoryGatewayRealtimeSessionRepository } from "../../repositories/memory/memory.gateway-realtime-session.repository.ts";
 import { EMPTY_SPEND_USAGE } from "../../rules/gateway-spend-projection.rules.ts";
@@ -129,6 +131,7 @@ async function openSession(options?: {
     sessions,
     spendRating: rating,
     spendConfirmation: spend,
+    erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
     spanIngestion: spans,
     attribution: {
       findSessionAttribution: async () => ({ principalUserId: "user-1", teamId: "team-1" }),

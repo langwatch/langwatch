@@ -14,11 +14,17 @@ import type {
   Board,
   BoardSummary,
   Dashboard,
+  DashboardDataFrom,
+  DashboardDataFromSources,
   DashboardHomeProduct,
   DashboardProject,
   DashboardScope,
   DashboardScopeImpact,
   DashboardScopeProjects,
+  DashboardSidebar,
+  DashboardSidebarArea,
+  DashboardSidebarOrder,
+  DashboardSidebarPlacements,
   DashboardSourcePresence,
   DashboardStar,
   DashboardSummary,
@@ -46,6 +52,19 @@ export type SavedWorkbenchChartDefinitionUpdate = Readonly<{
 export interface DashboardUsageCount {
   readonly builderCharts: number;
   readonly charts: number;
+}
+
+/** What a new Dashboards board is made from; an absent field takes its default. */
+export interface CreateBoardInput {
+  projectId: string;
+  name: string;
+  createdById?: string;
+  scope?: DashboardScope;
+  homeProduct?: DashboardHomeProduct;
+  /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
+  starred?: boolean;
+  /** Checked as `setBoardDataFrom` checks it, for `createdById`, before the board is made. */
+  dataFrom?: DashboardDataFrom;
 }
 
 /** Flat operations a door or a peer calls once the dashboard app is composed. */
@@ -100,8 +119,8 @@ export interface DashboardApi {
   }): Promise<BoardSummary[]>;
   /**
    * Every board the member may see across the organization, for the `/dashboards` library
-   * (ADR-002). Boards of a project with Dashboards off are left out; `dashboards_not_enabled`
-   * when no project of the organization has it on.
+   * (ADR-002), each with the member's `isStarred` (ADR-003). Boards of a project with Dashboards
+   * off are left out; `dashboards_not_enabled` when no project of the organization has it on.
    */
   findBoardsInOrganization(input: {
     organizationId: string;
@@ -137,13 +156,7 @@ export interface DashboardApi {
    * `createdById` is its author. A member's own My dashboard starts starred at Only me (AC160b,
    * AC170). Refuses `dashboards_not_enabled` (AC189), `dashboard_home_needs_org_scope` (ADR-002).
    */
-  createBoard(input: {
-    projectId: string;
-    name: string;
-    createdById?: string;
-    scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
-  }): Promise<Board>;
+  createBoard(input: CreateBoardInput): Promise<Board>;
   /**
    * The board's name and description, an absent field left as it is; `dashboards_not_enabled`
    * while `release_dashboards` is off.
@@ -195,6 +208,44 @@ export interface DashboardApi {
     userId: string;
     stars: DashboardStar[];
   }): Promise<{ success: true }>;
+  /** The member's own order of an area sidebar's boards; none stored is empty. */
+  getSidebarOrder(input: {
+    organizationId: string;
+    userId: string;
+    homeProduct: DashboardSidebarArea;
+  }): Promise<DashboardSidebarOrder>;
+  /** Replaces the member's own order of an area sidebar's boards. */
+  setSidebarOrder(input: {
+    organizationId: string;
+    userId: string;
+    homeProduct: DashboardSidebarArea;
+    dashboardIds: readonly string[];
+  }): Promise<{ success: true }>;
+  /**
+   * The member's placements on every sidebar here (ADR-003, Revisions R8): their Dashboards
+   * stars on boards they may still see, and their additions to and removals from each product.
+   */
+  getSidebarPlacements(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardSidebarPlacements>;
+  /**
+   * Stars these boards on one sidebar for the member, taking back any removal of them. Each needs
+   * only that the member may see it, as the library lists it; one they may not is not found.
+   */
+  addToSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    sidebar: DashboardSidebar;
+    dashboardIds: readonly string[];
+  }): Promise<{ success: true }>;
+  /** Un-stars a board the member may see on one sidebar, until they add it back. */
+  removeFromSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    sidebar: DashboardSidebar;
+    dashboardId: string;
+  }): Promise<{ success: true }>;
   /** Where a reader opens each of these dashboards, keyed by dashboard id. */
   getDashboardLinks(input: {
     projectId: string;
@@ -206,6 +257,18 @@ export interface DashboardApi {
     projectId: string;
     dashboardId: string;
     scope: DashboardScope;
+    viewer: DashboardViewer;
+  }): Promise<Board>;
+  /** Dashboards area: what the member may pick in a board's Data from (ADR-003, decision 5). */
+  findDataFromSources(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardDataFromSources>;
+  /** Dashboards area: where a board's widgets read; one its editor may not pick is refused. */
+  setBoardDataFrom(input: {
+    projectId: string;
+    dashboardId: string;
+    dataFrom: DashboardDataFrom;
     viewer: DashboardViewer;
   }): Promise<Board>;
   /** Dashboards area: how many other members starred the author's board. */
@@ -280,6 +343,13 @@ export interface DashboardApi {
   }): Promise<DashboardWidget[]>;
   /** With `onDashboardId`, a widget on any other board, or on none, is not found. */
   getDashboardWidget(input: {
+    projectId: string;
+    id: string;
+    onDashboardId?: string;
+    viewer?: DashboardViewer;
+  }): Promise<DashboardWidget>;
+  /** As `getDashboardWidget`, but a From LangWatch widget, never deletable, is not found. */
+  getDeletableDashboardWidget(input: {
     projectId: string;
     id: string;
     onDashboardId?: string;

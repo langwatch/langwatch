@@ -176,6 +176,30 @@ func TestProviderSlotToCredential_BaseURL(t *testing.T) {
 	})
 }
 
+// A managed Bedrock row names its private runtime endpoint as a Bedrock
+// credential field, never base_url: hosted gateways refuse a plain-http or
+// private base_url, while the Bedrock field has its own amazonaws.com check.
+//
+// Spec: specs/ai-gateway/managed-bedrock-vpce-endpoint.feature
+/** @scenario "The config bundle keeps a Bedrock row's runtime endpoint on the credential" */
+func TestProviderSlotToCredential_BedrockRuntimeEndpoint(t *testing.T) {
+	cred := providerSlotToCredential(providerSlotWire{
+		ID:   "mp-bedrock",
+		Type: "bedrock",
+		Credentials: map[string]interface{}{
+			"access_key":               "temporary-key",
+			"secret_key":               "temporary-secret",
+			"session_token":            "temporary-token",
+			"region":                   "eu-west-1",
+			"bedrock_runtime_endpoint": "http://vpce-0abc.vpce.amazonaws.com",
+		},
+	})
+	assert.Equal(t, domain.ProviderBedrock, cred.ProviderID)
+	assert.Equal(t, "http://vpce-0abc.vpce.amazonaws.com", cred.Extra["bedrock_runtime_endpoint"])
+	assert.Equal(t, "temporary-token", cred.Extra["session_token"])
+	assert.Empty(t, cred.Extra["base_url"])
+}
+
 // The control-plane writes aliases in "provider/model" form, which is a
 // routing instruction rather than a model ID. Keeping the prefix on Model
 // sends the provider a model name it has never heard of, and drops the
@@ -564,4 +588,26 @@ func TestConfigWire_A2ATargetAllowList(t *testing.T) {
 			assert.Equal(t, tc.wantIDs, targets[0].Policy.AllowedVirtualKeyIDs)
 		})
 	}
+}
+
+// @scenario "A tiered listed price reaches the gateway with its tiers beside the first one"
+func TestConfigWire_HostedModelTiersDecode(t *testing.T) {
+	var wire configWire
+	require.NoError(t, json.Unmarshal([]byte(`{"hosted_models":[{"id":"langwatch/judge-preview","owned_by":"langwatch",`+
+		`"pricing":{"input_per_1m_tokens_usd":0.24,"output_per_1m_tokens_usd":0,"is_average":true,"tiers":[`+
+		`{"below_input_tokens":8000,"input_per_1m_tokens_usd":0.24,"pricing_version":"v1"},`+
+		`{"input_per_1m_tokens_usd":1.57,"charged_from":"2027-01-01"}]}}]}`), &wire))
+
+	cfg := wire.toDomain()
+
+	require.Len(t, cfg.HostedModels, 1)
+	tiers := cfg.HostedModels[0].Pricing.Tiers
+	require.Len(t, tiers, 2)
+	require.NotNil(t, tiers[0].BelowInputTokens)
+	assert.Equal(t, 8000, *tiers[0].BelowInputTokens)
+	assert.InDelta(t, 0.24, tiers[0].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "v1", tiers[0].PricingVersion)
+	assert.Nil(t, tiers[1].BelowInputTokens)
+	assert.InDelta(t, 1.57, tiers[1].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "2027-01-01", tiers[1].ChargedFrom)
 }

@@ -15,12 +15,14 @@ const cipher = {
 
 type Row = { organizationId: string; baseUrl: string; encryptedToken: string; instanceId: string };
 
-function tableOfOneRow() {
+function tableOfOneRow({ decrypt = cipher.decrypt } = {}) {
   const rows = new Map<string, Row>();
   const database = prismaDouble({
     gatewayConnectUpstream: {
       // One organization per test, so a read answers every row.
       findMany: () => Promise.resolve([...rows.values()]),
+      count: (args?: { where?: { organizationId?: unknown } }) =>
+        Promise.resolve(rows.has(String(args?.where?.organizationId)) ? 1 : 0),
       upsert: (args: { create: Row }) => {
         rows.set(args.create.organizationId, args.create);
         return Promise.resolve(args.create);
@@ -29,7 +31,10 @@ function tableOfOneRow() {
   });
   return {
     rows,
-    repository: PrismaGatewayConnectUpstreamRepository.create({ prisma: database, cipher }),
+    repository: PrismaGatewayConnectUpstreamRepository.create({
+      prisma: database,
+      cipher: { ...cipher, decrypt },
+    }),
   };
 }
 
@@ -49,6 +54,20 @@ describe("PrismaGatewayConnectUpstreamRepository", () => {
 
       expect(rows.get("org-1")?.encryptedToken).toBe(cipher.encrypt(slot.token));
       expect(await repository.findForOrganization("org-1")).toEqual([slot]);
+    });
+  });
+
+  describe("when a staff read asks whether an organization has a slot", () => {
+    it("answers from the row's presence without opening the token", async () => {
+      const { repository } = tableOfOneRow({
+        decrypt: () => {
+          throw new Error("the token was opened");
+        },
+      });
+      await repository.save(slot);
+
+      await expect(repository.existsForOrganization("org-1")).resolves.toBe(true);
+      await expect(repository.existsForOrganization("org-2")).resolves.toBe(false);
     });
   });
 });

@@ -86,8 +86,21 @@ func (rpc *RPC) HandleProbe(ctx context.Context, req *probeRequest) (*probeRespo
 	// never a real token — because a capability's SignatureKey encodes presence, not
 	// the secret.
 	caps := []app.Capability{github.New(githubTokenSentinel(req.HasGithubAuth), "", req.GithubRepoScopeKey)}
-	sig := domain.SignatureOf(req.ProjectID, req.ActorUserID, req.Model, req.EgressAllowlist, app.SignatureKeys(caps), req.DisabledSkillIds, req.MirrorTier)
+	sig := domain.SignatureOf(req.ProjectID, req.ActorUserID, req.Model, req.EgressAllowlist, app.SignatureKeys(caps), req.DisabledSkillIds, req.MirrorTier).
+		WithLLMVirtualKeyHash(req.LLMVirtualKeyHash).
+		WithLangwatchKeyRole(req.LangwatchKeyRole).
+		WithStartedByAPIKeyID(req.StartedByAPIKeyID)
 	return &probeResponse{Alive: rpc.app.HasLiveWorker(req.ConversationID, sig)}, nil
+}
+
+// HandleTurnState answers the control plane's liveness sweep before it fails a
+// silent turn: a worker still holding it means the turn is alive (its final may
+// be waiting on the control plane's own restart). A read: it changes nothing.
+func (rpc *RPC) HandleTurnState(ctx context.Context, req *turnStateRequest) (*turnStateResponse, error) {
+	if !domain.IsValidConversationID(req.ConversationID) {
+		return nil, herr.New(ctx, domain.ErrInvalidConversationID, herr.M{"message": "invalid conversationId"})
+	}
+	return &turnStateResponse{State: rpc.app.TurnState(req.ConversationID, req.TurnID)}, nil
 }
 
 // HandleCancel asks the conversation's live worker to abort the named

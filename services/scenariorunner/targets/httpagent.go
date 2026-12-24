@@ -174,7 +174,8 @@ func (a *HTTPAgent) execute(ctx context.Context, out outbound) (any, error) {
 	resp, err := a.http.Do(ctx, req)
 	if err != nil {
 		a.logger.Error("http call failed", zap.String("url", loggedURL), zap.String("method", method),
-			zap.String("message", a.scrub(err.Error())), zap.Duration("duration", time.Since(started)), zap.Any("headers", logHeaders))
+			zap.String("message", a.scrub(err.Error())), zap.String("egressReason", egress.RefusalReason(err)),
+			zap.Duration("duration", time.Since(started)), zap.Any("headers", logHeaders))
 		return nil, &Error{
 			Name:    "HttpAgentTransportError",
 			Message: fmt.Sprintf("HTTP agent target %s could not be reached: %s", hostForMessage(out.url), a.scrub(flattenErrorMessages(err))),

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,6 +64,10 @@ const sampleReports = [
     cliVersion: "0.36.0",
     linkedProjectId: "proj-1",
     metadata: null,
+    screeningVerdict: "ok",
+    screeningReasons: [],
+    callerBucket: "a1b2c3d4e5f60718",
+    titleFingerprint: null,
   },
   {
     id: "rep-2",
@@ -78,6 +82,10 @@ const sampleReports = [
     cliVersion: null,
     linkedProjectId: null,
     metadata: null,
+    screeningVerdict: "suspicious",
+    screeningReasons: ["repeated_shape", "no_linked_project"],
+    callerBucket: "0f1e2d3c4b5a6978",
+    titleFingerprint: "9a8b7c6d5e4f3a2b",
   },
 ];
 
@@ -140,6 +148,60 @@ describe("BugReportsView", () => {
       });
       expect(screen.getByText(/my key \[SECRET\] failed/)).toBeInTheDocument();
       expect(screen.getByText("Download .jsonl")).toBeInTheDocument();
+    });
+  });
+
+  describe("given a report screened suspicious", () => {
+    /** @scenario "Admins see which reports were screened suspicious and why" */
+    it("badges its row and lists the reasons in its drawer", async () => {
+      routerState.query = { report: "rep-2" };
+      byIdState.current = {
+        data: { ...sampleReports[1], sessionData: null },
+        error: null,
+      };
+      renderView();
+
+      const row = screen
+        .getAllByRole("row")
+        .find((candidate) => within(candidate).queryByText("evaluator wizard 404"));
+      expect(row).toBeDefined();
+      expect(within(row as HTMLElement).getByText("Suspicious")).toHaveStyle({ flexShrink: "0" });
+      await waitFor(() => {
+        expect(screen.getByText("Same title or summary from several callers")).toBeInTheDocument();
+      });
+      expect(screen.getByText("No linked project")).toBeInTheDocument();
+    });
+
+    it("leaves an ok report's drawer without a screening section", async () => {
+      routerState.query = { report: "rep-1" };
+      byIdState.current = {
+        data: {
+          ...sampleReports[0],
+          linkedProjectId: null,
+          screeningReasons: ["no_linked_project"],
+          sessionData: null,
+        },
+        error: null,
+      };
+      renderView();
+
+      await waitFor(() => {
+        expect(screen.getByText("the docs pointed to a removed endpoint")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Screening")).not.toBeInTheDocument();
+      expect(screen.queryByText("No linked project")).not.toBeInTheDocument();
+    });
+
+    it("leaves a report screened ok without the badge", () => {
+      listState.current = {
+        data: { reports: [sampleReports[0]], total: 1 },
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      };
+      renderView();
+
+      expect(screen.queryByText("Suspicious")).not.toBeInTheDocument();
     });
   });
 

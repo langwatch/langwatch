@@ -36,7 +36,7 @@
 	{
 		"id": "coding-agent-cost",
 		"label": "Coding agent cost",
-		"description": "Reads your Claude Code sessions in LangWatch and recommends the settings that cut their cost and context, each with the evidence from your own data, the exact settings.json change and the expected saving marked as measured or estimated. Covers older model versions, the auto-compact window, the prompt cache lifetime for API-key and subscription users, the model your built-in sub-agents run on, and sessions that should have been split. Use when someone asks why their coding agents cost so much, how to make a Claude Code plan last longer, or which Claude Code settings to change.",
+		"description": "Reads your Claude Code sessions in LangWatch and recommends the settings that cut their cost and context, each with the evidence from your own data, the exact settings.json change and the expected saving marked as measured or estimated. Covers older model versions, the auto-compact window, the prompt cache lifetime for API-key and subscription users, the model your built-in sub-agents run on, sessions that should have been split, and Code Mode or rtk for tool calls that fill the context. Use when someone asks why their coding agents cost so much, how to make a Claude Code plan last longer, or which Claude Code settings to change.",
 		"category": "skill",
 		"userPrompt": "Where can my coding agents save tokens?"
 	},
@@ -165,6 +165,13 @@
 		"description": "Configure LangWatch online evaluations and guardrails for production traffic. Use when the user wants to score live traces or threads, monitor production quality, sample incoming traffic, or synchronously block unsafe requests and responses. Do not use for batch experiments.",
 		"category": "skill",
 		"userPrompt": "Set up online evaluations for my agent"
+	},
+	{
+		"id": "owasp-red-team",
+		"label": "OWASP red team",
+		"description": "Apply the OWASP red team pack to an existing AI agent as code. Copies a ready pytest or vitest suite with one multi-turn attack per OWASP risk (LLM Top 10 2025 and Agentic Top 10), wires it to the agent, fills one config block and runs it, with results in LangWatch. Use when a security review asks for OWASP coverage, or before shipping an agent with tools.",
+		"category": "recipe",
+		"userPrompt": "Red team my agent against the OWASP Top 10 for LLM and agentic applications"
 	},
 	{
 		"id": "prompt-optimization",

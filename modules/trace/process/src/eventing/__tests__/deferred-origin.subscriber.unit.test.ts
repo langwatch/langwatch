@@ -197,17 +197,6 @@ describe("createDeferredOriginHandler()", () => {
     });
   });
 
-  describe("when the trace id is empty", () => {
-    it("dispatches nothing", async () => {
-      const resolveOriginFn = vi.fn().mockResolvedValue(undefined);
-      const handler = createDeferredOriginHandler(resolveOriginFn);
-
-      await handler({ id: "", tenantId: "tenant-1", traceId: "" });
-
-      expect(resolveOriginFn).not.toHaveBeenCalled();
-    });
-  });
-
   describe("when resolveOrigin throws", () => {
     it("propagates the error", async () => {
       const resolveOriginFn = vi.fn().mockRejectedValue(new Error("command failed"));

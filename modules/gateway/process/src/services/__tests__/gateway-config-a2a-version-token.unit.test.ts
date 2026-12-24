@@ -9,6 +9,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { answerDnsFrom } from "../../__tests__/support/fake-dns.fixture.ts";
 import { memoryProjectWithTeam } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import { virtualKeyRow } from "../../app/__tests__/gateway-virtual-key.fixture.ts";
@@ -40,6 +41,8 @@ function projectsOf(organizationId: string): ProjectApi {
   });
 }
 
+answerDnsFrom();
+
 describe("GatewayConfigMaterialiserService.versionToken", () => {
   describe("given a key whose trace project no longer resolves", () => {
     /** @scenario "the config version token reads the same A2A targets as the bundle" */
@@ -59,6 +62,7 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         auditLog: { append: async () => {} },
         projects: projectsOf(vk.organizationId),
         transactions: { run: (work) => work({}) },
+        destinationPolicy: { blockLocal: false, allowedHosts: [] },
       });
       await a2aTargets.create({ ...target, projectId: null });
       await a2aTargets.create({ ...target, projectId: "p_gone", agentName: "Shadowing agent" });
@@ -75,7 +79,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         projects,
         chRepo: null,
         budgetDecisions: memoryGatewayService({ store, projects }).service,
-        modelProviders: createApiFixture<ModelProviderApi>(),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getGatewayKeysEpoch: () => "",
+          privateEndpointBindingsForOrganization: async () => [],
+        }),
         assembly,
         a2aTargets,
       });
@@ -102,6 +109,7 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         auditLog: { append: async () => {} },
         projects: projectsOf(vk.organizationId),
         transactions: { run: (work) => work({}) },
+        destinationPolicy: { blockLocal: false, allowedHosts: [] },
       });
       await a2aTargets.create({
         organizationId: vk.organizationId,
@@ -130,7 +138,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
         projects,
         chRepo: null,
         budgetDecisions: memoryGatewayService({ store, projects }).service,
-        modelProviders: createApiFixture<ModelProviderApi>(),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getGatewayKeysEpoch: () => "",
+          privateEndpointBindingsForOrganization: async () => [],
+        }),
         assembly,
         a2aTargets,
       });

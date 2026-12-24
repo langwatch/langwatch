@@ -6,6 +6,7 @@ export * from "./features/span/span-timing-fold.ts";
 export * from "./features/analytics/trace-analytics-fold.ts";
 export * from "./features/attribute/trace-attribute-accumulation.ts";
 export * from "./features/attribute/trace-attribute-extraction.ts";
+export * from "./features/attribute/trace-custom-metadata.ts";
 export * from "./features/attribute/trace-name-resolution.ts";
 export * from "./features/attribute/trace-origin-hoisting.ts";
 export * from "./features/ingest/trace-storage-anchor.ts";
@@ -42,6 +43,7 @@ export * from "./explorer/actions/index.ts";
 export * from "./features/evaluation/trace-instant-eval-chips.ts";
 export * from "./features/evaluation/trace-instant-eval.schemas.ts";
 export * from "./features/braid/trace-braid.schemas.ts";
+export * from "./features/ops/trace-ops.schemas.ts";
 export * from "./features/query/trace-langwatch-ql-filter.ts";
 export * from "./features/query/trace-query-analysis.ts";
 export * from "./features/query/trace-query-ast.ts";
@@ -66,6 +68,7 @@ export {
   type TraceMessagesSide,
   type TracePreconditionSampleInput,
   type TraceRenderedSpanMessages,
+  type TraceStartTime,
   type TraceSuggestionTarget,
   type TraceUsageCount,
   type ScenarioRoleMetrics,
@@ -208,6 +211,7 @@ export * from "./features/content/trace-rag-chunks.ts";
 export * from "./features/content/trace-rag-extraction.ts";
 export * from "./features/content/trace-pcm-to-wav.ts";
 export * from "./features/edit-overlay/trace-metadata-editable-keys.ts";
+export * from "./features/label/trace-labels.ts";
 export * from "./trace-viewer-protections.contract.ts";
 export * from "./trace-visibility-teaser.ts";
 export * from "./features/export/trace-export.errors.ts";
@@ -228,4 +232,8 @@ export * from "./explorer/origin-display.ts";
 export * from "./explorer/suggestion-items.ts";
 export * from "./trace-browser-slices.ts";
 export * from "./trace-lent-components.ts";
-export { traceConfig, type TraceServerConfig } from "./trace.config.ts";
+export {
+  DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
+  traceConfig,
+  type TraceServerConfig,
+} from "./trace.config.ts";

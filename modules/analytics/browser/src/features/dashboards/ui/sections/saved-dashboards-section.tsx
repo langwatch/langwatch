@@ -134,11 +134,16 @@ function BoardRow({
       actions={{
         ...starActionsFor({ favourites, star, index, shown }),
         isRenaming,
-        // My dashboard keeps its name and cannot be deleted; its scope is not locked.
+        // My dashboard cannot be deleted, and keeps its name only until it is marked theirs.
         ...(access.scopeLock === "none"
           ? { scope: { value: board.scope, names, onPick: (to) => onScope({ board, names, to }) } }
           : {}),
-        ...(access.canEdit ? { rename: isMine ? {} : { onStart: () => onRenaming(true) } } : {}),
+        ...(access.canEdit
+          ? {
+              rename:
+                isMine && !board.myDashboardOfUserId ? {} : { onStart: () => onRenaming(true) },
+            }
+          : {}),
         ...(access.canDuplicate
           ? {
               duplicate: {
@@ -203,6 +208,8 @@ function DraftRow({
           store({ edit: { name }, fallbackTitle: "Couldn't rename the dashboard" });
         },
         onRenameCancel: () => onRenaming(false),
+        // Nothing is stored yet, so Delete only throws the new board away.
+        ...(draft.isStoring ? {} : { remove: { onDelete: draft.discard } }),
       }}
     />
   );
@@ -355,13 +362,20 @@ export function SavedDashboardsSection({ openPath }: SavedDashboardsProps) {
 
   return (
     <VStack align="stretch" gap={0.5} width="full" marginTop={3.5}>
-      <HStack paddingX={2} marginBottom={0.5} gap={1}>
-        <Text {...GROUP_LABEL_STYLE}>Your dashboards</Text>
-        {/* A new board at once, stored on its first edit; it offers the templates, so no menu. */}
-        {mayCreate && (
-          <NewDashboardButton onCreate={() => startDraft({ projectId, projectSlug })} />
-        )}
-      </HStack>
+      {showsYours({
+        groups,
+        place,
+        mayCreate,
+        isSettled: !saved.isLoading && !saved.loadError,
+      }) && (
+        <HStack paddingX={2} marginBottom={0.5} gap={1}>
+          <Text {...GROUP_LABEL_STYLE}>Your dashboards</Text>
+          {/* A new board at once, stored on its first edit; it offers the templates: no menu. */}
+          {mayCreate && (
+            <NewDashboardButton onCreate={() => startDraft({ projectId, projectSlug })} />
+          )}
+        </HStack>
+      )}
 
       <BoardGroups
         groups={groups}
@@ -429,6 +443,22 @@ export function SavedDashboardsSection({ openPath }: SavedDashboardsProps) {
       />
     </VStack>
   );
+}
+
+/** A member who cannot make boards sees no empty "Your dashboards" heading (Lite). */
+function showsYours({
+  groups,
+  place,
+  mayCreate,
+  isSettled,
+}: {
+  groups: SidebarGroups;
+  place: DashboardsPlace;
+  mayCreate: boolean;
+  isSettled: boolean;
+}): boolean {
+  if (mayCreate || !isSettled) return true;
+  return groups.myBoard !== void 0 || groups.yourBoards.length > 0 || place.kind === "draft";
 }
 
 function GroupLabel({ title, children }: { title?: string; children: ReactNode }) {

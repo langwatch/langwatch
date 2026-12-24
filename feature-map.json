@@ -96,7 +96,7 @@
               },
               "cli": ["query run", "query schema", "query reference", "query examples"],
               "hints": {
-                "query run": "langwatch query \"SELECT toStartOfDay(OccurredAt) AS day, count() AS traces FROM analytics.traces WHERE OccurredAt >= subtractDays(now(), 7) GROUP BY day ORDER BY day\" -f json",
+                "query run": "langwatch query \"SELECT toStartOfDay(OccurredAt) AS day, count() AS traces FROM traces WHERE OccurredAt >= subtractDays(now(), 7) GROUP BY day ORDER BY day\" -f json",
                 "query schema": "langwatch query schema -f json",
                 "query reference": "langwatch query reference -f json",
                 "query examples": "langwatch query examples --tag cost"
@@ -260,6 +260,7 @@
               "cli": [
                 "monitor list",
                 "monitor get",
+                "monitor check-query",
                 "monitor create",
                 "monitor update",
                 "monitor delete"
@@ -267,7 +268,8 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
-                "monitor create": "langwatch monitor create \"toxicity guard\" --check-type ragas/toxicity",
+                "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
+                "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
                 "monitor delete": "langwatch monitor delete <id>"
               },
@@ -279,6 +281,7 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
+                "platform_check_monitor_query",
                 "platform_create_monitor",
                 "platform_update_monitor",
                 "platform_delete_monitor"
@@ -1000,6 +1003,35 @@
       "consumes": ["traces"]
     },
     {
+      "id": "insights",
+      "name": "Insights",
+      "description": "Each person's own findings about their project, filed by a daily run on a dashboard or saved from Langy, with the actions each card offers",
+      "surfaces": {
+        "code": {
+          "sdk": null,
+          "cli": null,
+          "skill": null,
+          "docs": null
+        },
+        "platform": {
+          "ui": "/insights",
+          "mcp": [
+            "platform_list_insights",
+            "platform_get_insight",
+            "platform_get_insight_reactions"
+          ],
+          "skill": null,
+          "docs": null
+        },
+        "api": "/api/v1/insights",
+        "docs": null
+      },
+      "sync": null,
+      "produces": ["insights"],
+      "consumes": ["traces"],
+      "notes": "Behind the release_insights flag. platform_list_insights, platform_get_insight and the personal REST reads also need the release_insight_actions flag, and answer 403 insight_actions_not_enabled while it is off. platform_get_insight_reactions and its REST read need only release_insights."
+    },
+    {
       "id": "ai-gateway",
       "name": "AI Gateway",
       "description": "Route LLM traffic through LangWatch with virtual keys, budgets, and governance",
@@ -1200,7 +1232,8 @@
                 "ingest tail",
                 "ingest health",
                 "ingest codex",
-                "ingest context"
+                "ingest context",
+                "ingest attributes"
               ],
               "skill": null,
               "docs": "https://langwatch.ai/docs/ai-gateway/governance/overview.md"
@@ -1585,7 +1618,7 @@
                 "python": "langwatch.model_providers",
                 "typescript": "langwatch.modelProviders"
               },
-              "cli": ["model-provider list", "model-provider set"],
+              "cli": ["model-provider list", "model-provider create", "model-provider set"],
               "skill": null,
               "docs": null
             },
@@ -1600,6 +1633,33 @@
           },
           "sync": null,
           "produces": ["model-providers"],
+          "consumes": []
+        },
+        {
+          "id": "settings.langwatch-models",
+          "name": "LangWatch models",
+          "description": "List the models LangWatch hosts with their prices, read the credits that pay for them, and try one",
+          "surfaces": {
+            "code": {
+              "sdk": {
+                "python": "langwatch.models",
+                "typescript": "langwatch.models"
+              },
+              "cli": ["models list", "models credits", "models try"],
+              "skill": null,
+              "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
+            },
+            "platform": {
+              "ui": "/settings/subscription",
+              "mcp": ["platform_list_models", "platform_get_credits"],
+              "skill": null,
+              "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
+            },
+            "api": "/api/v1/credits",
+            "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
+          },
+          "sync": null,
+          "produces": [],
           "consumes": []
         },
         {

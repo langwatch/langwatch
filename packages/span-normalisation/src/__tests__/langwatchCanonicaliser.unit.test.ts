@@ -163,6 +163,80 @@ describe("LangWatchCanonicaliserService", () => {
       });
     });
 
+    describe("when span has a gen_ai.evaluation.result event", () => {
+      it("maps it to the span's GenAI semconv attributes like the older event", () => {
+        const ctx = createExtractorContext({}, void 0, [
+          {
+            name: "gen_ai.evaluation.result",
+            timeUnixMs: Date.now(),
+            attributes: {
+              "gen_ai.evaluation.name": "toxicity",
+              "gen_ai.evaluation.score.value": 0.95,
+              "gen_ai.evaluation.score.label": "safe",
+              "langwatch.evaluation.passed": true,
+            },
+          },
+        ]);
+
+        extractor.apply(ctx);
+
+        expect(ctx.setAttrIfAbsent).toHaveBeenCalledWith(
+          ATTR_KEYS.GEN_AI_EVALUATION_NAME,
+          "toxicity",
+        );
+        expect(ctx.setAttrIfAbsent).toHaveBeenCalledWith(
+          ATTR_KEYS.GEN_AI_EVALUATION_SCORE_VALUE,
+          0.95,
+        );
+        expect(ctx.setAttrIfAbsent).toHaveBeenCalledWith(
+          ATTR_KEYS.GEN_AI_EVALUATION_SCORE_LABEL,
+          "safe",
+        );
+      });
+
+      it("maps no score from a blank score value", () => {
+        const ctx = createExtractorContext({}, void 0, [
+          {
+            name: "gen_ai.evaluation.result",
+            timeUnixMs: Date.now(),
+            attributes: {
+              "gen_ai.evaluation.name": "toxicity",
+              "gen_ai.evaluation.score.value": "",
+            },
+          },
+        ]);
+
+        extractor.apply(ctx);
+
+        expect(ctx.setAttrIfAbsent).not.toHaveBeenCalledWith(
+          ATTR_KEYS.GEN_AI_EVALUATION_SCORE_VALUE,
+          expect.anything(),
+        );
+      });
+
+      it("skips a blank-named event and maps the next evaluation event", () => {
+        const ctx = createExtractorContext({}, void 0, [
+          {
+            name: "gen_ai.evaluation.result",
+            timeUnixMs: Date.now(),
+            attributes: { "gen_ai.evaluation.name": "  " },
+          },
+          {
+            name: "langwatch.evaluation.custom",
+            timeUnixMs: Date.now(),
+            attributes: { json_encoded_event: JSON.stringify({ name: "toxicity", score: 1 }) },
+          },
+        ]);
+
+        extractor.apply(ctx);
+
+        expect(ctx.setAttrIfAbsent).toHaveBeenCalledWith(
+          ATTR_KEYS.GEN_AI_EVALUATION_NAME,
+          "toxicity",
+        );
+      });
+    });
+
     describe("when span has no evaluation events", () => {
       it("does not set GenAI evaluation attributes", () => {
         const ctx = createExtractorContext({});

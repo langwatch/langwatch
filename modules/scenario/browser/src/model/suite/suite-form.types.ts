@@ -13,6 +13,7 @@ import {
   quietPeriodSecondsError,
   waitTimeoutSecondsError,
 } from "../judge-trace-wait.ts";
+import { maxParallelError } from "../max-parallel.ts";
 
 export const MAX_REPEAT_COUNT = 5;
 
@@ -35,6 +36,11 @@ export const suiteFormSchema = z.object({
     .max(MAX_REPEAT_COUNT, `Repeat count must be between 1 and ${MAX_REPEAT_COUNT}`),
   simulatorModel: z.string().nullable(),
   judgeModel: z.string().nullable(),
+  /** The most runs in flight at once as typed, for scenarios sharing data; empty for no limit. */
+  maxParallel: z.string().superRefine((raw, ctx) => {
+    const message = maxParallelError(raw);
+    if (message) ctx.addIssue({ code: "custom", message });
+  }),
   /** The judge's trace wait in seconds as typed; blank leaves it to the scenario or project. */
   traceWait: z.object({
     quietPeriodSeconds: z.string().superRefine((raw, ctx) => {
@@ -128,6 +134,8 @@ export interface SuiteFormSuite {
   judgeModel: string | null;
   traceQuietPeriodMs?: number | null;
   traceWaitTimeoutMs?: number | null;
+  /** Absent or null on a plan with no limit, which runs everything at once. */
+  maxParallel?: number | null;
   /** Test-suite-only configuration retained while the shared editor ignores it. */
   fields?: unknown;
   evaluators?: unknown;
@@ -156,5 +164,6 @@ export const suiteFormDefaultValues: SuiteFormData = {
   repeatCount: 1,
   simulatorModel: null,
   judgeModel: null,
+  maxParallel: "",
   traceWait: EMPTY_JUDGE_TRACE_WAIT_INPUT,
 };

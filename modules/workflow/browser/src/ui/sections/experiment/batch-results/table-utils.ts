@@ -2,6 +2,8 @@
  * Shared utilities for batch evaluation result tables
  */
 import type { SystemStyleObject } from "@langwatch/design-system/primitives";
+import type { ColumnDefTemplate } from "@tanstack/react-table";
+import type React from "react";
 
 import { getImageUrl } from "./presentation.tsx";
 
@@ -73,3 +75,12 @@ const inferStringColumnType = (trimmed: string): string => {
   if (/^-?\d+(\.\d+)?$/.test(trimmed)) return "number";
   return "string";
 };
+
+/**
+ * Draws a column's header or cell. Called, not mounted as a component type the way `flexRender`
+ * does: the columns are rebuilt on every new result, and a new type would remount every cell.
+ */
+export const renderColumnTemplate = <TProps extends object>(
+  template: ColumnDefTemplate<TProps> | undefined,
+  props: TProps,
+): React.ReactNode => (typeof template === "function" ? template(props) : template);

@@ -387,6 +387,11 @@ function datedPicks({
   );
 }
 
+/** Whether scoping can cut at this pass window: a start after the epoch (ADR-244). */
+export function isScopingWindow(window: Readonly<{ fromMs: number }>): boolean {
+  return Number.isFinite(window.fromMs) && window.fromMs > 0;
+}
+
 /**
  * `sql` with each catalogued view it reads kept to the members inside their grants' windows, and
  * a view outside `views` reading nothing (ADR-177 v4.14). It adds no origin condition: a statement

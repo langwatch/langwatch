@@ -114,7 +114,12 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   // time; unwindowed retry is the correctness net. Omit for non-partitioned reads.
   // `fallbackLookbackStepsMs`: on a miss, re-read reaching each step back from the event,
   // narrowest first, instead of one unbounded read; a miss at the widest is final.
-  readWindow?: { widthMs: number; fallbackLookbackStepsMs?: readonly number[] };
+  readWindow?: {
+    widthMs: number;
+    fallbackLookbackStepsMs?: readonly number[];
+    /** A business time the window must also cover when occurredAt is an arrival time. */
+    anchorOf?: (event: Event) => number | undefined;
+  };
   // Re-fold from event log on store miss; transitional only for rows predating
   // read-back columns. See ADR-066; requires eventLoaderUpTo and RedisCachedFoldStore.
   refoldOnStoreMiss?: boolean;
@@ -158,6 +163,12 @@ export interface FoldProjectionStore<State> {
 
   /** The folded state for an aggregate, or `empty` when nothing has been folded yet. */
   get: (aggregateId: string, context: ProjectionStoreContext) => Promise<FoldStateRead<State>>;
+
+  /**
+   * Deletes an aggregate's folded state, for a rebuild that finds no events left (ADR-217 §12).
+   * Optional: a store without it refuses such a rebuild by name. Deleting no row is not an error.
+   */
+  delete?: (aggregateId: string, context: ProjectionStoreContext) => Promise<void>;
 
   // Retrieves state with ids of already-folded events for redelivery dedup.
   // Executor prefers this over get() so dedup survives cache loss.

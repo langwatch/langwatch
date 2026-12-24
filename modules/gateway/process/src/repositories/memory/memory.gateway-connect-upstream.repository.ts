@@ -19,6 +19,10 @@ export class MemoryGatewayConnectUpstreamRepository extends GatewayConnectUpstre
     return slot ? [slot] : [];
   }
 
+  async existsForOrganization(organizationId: string): Promise<boolean> {
+    return this.#slots.has(organizationId);
+  }
+
   async save(slot: StoredGatewayConnectUpstream): Promise<void> {
     this.#slots.set(slot.organizationId, slot);
   }

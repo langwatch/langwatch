@@ -22,6 +22,9 @@ import type {
 import type { FeatureFlagKey } from "./feature-flag.ts";
 import type { FrontendFeatureFlag, PublicAnonymousFlagMap } from "./frontend-feature-flags.ts";
 
+/** A flag as read: on, off, or not readable because the operator store failed. */
+export type FeatureFlagState = "on" | "off" | "unreadable";
+
 /** A person's own enrolment in one experiment. */
 export type UserExperimentEnrolmentInput = {
   flagKey: FrontendFeatureFlag;
@@ -44,11 +47,21 @@ export type ExperimentTenantPolicyInput = {
  */
 export interface FeatureFlagApi {
   /**
-   * Full resolution: environment override, then force-enable list, then the
-   * operator store's targeting rules, then the registry default. Throws
+   * Env override, force-enable list, the operator store's rules, then the registry default; a
+   * store failure answers the default (else `resolveEnabledState`). Throws
    * `UnknownFeatureFlagError` for a key the registry does not define.
    */
   isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean>;
+
+  /**
+   * `isEnabled`'s resolution, but a store failure answers `unreadable`. Use it when acting on
+   * the default would lose work for good (a fact acknowledged as handled, a window marked done),
+   * so the caller can throw and be retried. Every other caller uses `isEnabled`.
+   */
+  resolveEnabledState(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+  ): Promise<FeatureFlagState>;
 
   /**
    * Every browser-visible flag for one signed-in target, in one pass,
@@ -133,6 +146,13 @@ export interface FeatureFlagApi {
 
   /** A tenant policy, for a caller who may manage experiments in that scope. */
   setExperimentTenantPolicyForCaller(input: ExperimentTenantPolicyForCaller): Promise<void>;
+
+  /**
+   * The keys of every flag that resolves on for one organization, sorted: a staff investigation
+   * read (ADR-202). Resolved with organization context only, so user, email and percentage rules
+   * never match; experiment enrolment is not applied.
+   */
+  findEnabledFlagsForOrganization(input: Readonly<{ organizationId: string }>): Promise<string[]>;
 }
 
 export const FeatureFlagApi = moduleApi<FeatureFlagApi>()("feature-flag");

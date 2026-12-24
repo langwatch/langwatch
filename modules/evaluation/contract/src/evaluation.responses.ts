@@ -15,6 +15,8 @@ const evaluatorUnavailabilitySchemaDefinition = z.object({
   reason: z.string(),
   /** What they do about it. */
   howToEnable: z.string(),
+  /** Upgrading the organization's plan enables it, so the picker links to the plans page. */
+  upgrade: z.boolean().optional(),
 });
 export interface EvaluatorUnavailabilitySchema extends Named<
   typeof evaluatorUnavailabilitySchemaDefinition

@@ -130,3 +130,14 @@ export const generateHumanReadableId = (options?: {
 
   return `${adjective1}${separator}${adjective2}${separator}${noun}`;
 };
+
+const ADJECTIVE_SET = new Set<string>(ADJECTIVES);
+const NOUN_SET = new Set<string>(NOUNS);
+
+/** Whether every word of the id is one {@link generateHumanReadableId} writes. */
+export function isHumanReadableId(id: string): boolean {
+  const [first = "", second = "", noun = "", ...rest] = id.split("-");
+  return (
+    rest.length === 0 && ADJECTIVE_SET.has(first) && ADJECTIVE_SET.has(second) && NOUN_SET.has(noun)
+  );
+}

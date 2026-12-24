@@ -1,7 +1,8 @@
 // Package lambdasim is a local stand-in for the AWS Lambda and CloudWatch Logs
 // calls the workflow module makes on its per-project NLP Lambda fleet. It keeps
-// functions and log groups in memory and runs every invocation on the stack's
-// own nlpgo over HTTP, framed the way the image's Lambda Web Adapter frames it
+// functions and log groups in memory and runs every invocation over HTTP on an
+// nlpgo that, like a per-project function, demands no shared secret, framed the
+// way the image's Lambda Web Adapter frames it
 // (RESPONSE_STREAM). A console under /_sim shows recent invocations.
 //
 // ponytail: signatures and credentials are accepted, never checked. It is a dev shim; never expose it.
@@ -34,7 +35,7 @@ type Config struct {
 	Addr string
 	// Stack is the haven stack slug the console names (LAMBDASIM_STACK, may be empty).
 	Stack string
-	// Target is the nlpgo base URL every invocation runs on (LAMBDASIM_TARGET).
+	// Target is the nlpgo base URL every invocation runs on: the function engine cmd starts.
 	Target string
 	// MaxCalls is how many recent invocations the console keeps (LAMBDASIM_MAX_CALLS).
 	MaxCalls int
@@ -45,15 +46,12 @@ type Config struct {
 // LoadConfig reads lambdasim's configuration from the environment.
 func LoadConfig() Config {
 	cfg := Config{
-		Addr: os.Getenv("LAMBDASIM_ADDR"), Stack: os.Getenv("LAMBDASIM_STACK"), Target: os.Getenv("LAMBDASIM_TARGET"),
+		Addr: os.Getenv("LAMBDASIM_ADDR"), Stack: os.Getenv("LAMBDASIM_STACK"),
 		MaxCalls:     envInt("LAMBDASIM_MAX_CALLS", defaultMaxCalls),
 		MaxBodyBytes: envInt("LAMBDASIM_MAX_BODY_BYTES", defaultBodyBytes),
 	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":5594"
-	}
-	if cfg.Target == "" {
-		cfg.Target = "http://127.0.0.1:5562" // nlpgo's own default address
 	}
 	return cfg
 }
@@ -127,6 +125,9 @@ func newServer(cfg Config, bundle fs.FS) *Server {
 	mux.HandleFunc("PUT /2015-03-31/functions/{name}/configuration", s.handleUpdateConfiguration)
 	mux.HandleFunc("POST /2015-03-31/functions/{name}/invocations", s.handleInvoke)
 	mux.HandleFunc("POST /2021-11-15/functions/{name}/response-streaming-invocations", s.handleInvokeStream)
+	mux.HandleFunc("GET /2019-09-30/functions/{name}/concurrency", s.handleGetConcurrency)
+	mux.HandleFunc("PUT /2017-10-31/functions/{name}/concurrency", s.handlePutConcurrency)
+	mux.HandleFunc("DELETE /2017-10-31/functions/{name}/concurrency", s.handleDeleteConcurrency)
 	// CloudWatch Logs is JSON 1.1: every operation is a POST to / named by X-Amz-Target.
 	mux.HandleFunc("POST /{$}", s.handleLogs)
 	mux.HandleFunc("GET /_sim/api/info", s.handleInfo)
@@ -140,6 +141,7 @@ func newServer(cfg Config, bundle fs.FS) *Server {
 	// A Lambda or console path lambdasim does not fake is a 404, never the console page.
 	for _, pattern := range []string{
 		"GET /2015-03-31/", "POST /2015-03-31/", "PUT /2015-03-31/", "DELETE /2015-03-31/", "POST /2021-11-15/", "GET /_sim/api/",
+		"GET /2019-09-30/", "PUT /2017-10-31/", "DELETE /2017-10-31/",
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			writeAWSError(w, http.StatusNotFound, "UnknownOperationException", "lambdasim does not fake "+r.Method+" "+r.URL.Path)

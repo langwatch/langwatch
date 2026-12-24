@@ -1,0 +1,482 @@
+/**
+ * The follow-up actions block as state: one alert, one dataset and one label action the block
+ * draws, plus every other trigger of the evaluation kept as it is. Read from the stored triggers,
+ * saved as one set. Spec: modules/monitor/specs/online-evaluation-editor-follow-up-actions.feature
+ */
+import {
+  labelActionParamsSchema,
+  type FollowUpActionDraft,
+  type TriggerMatchPlan,
+} from "@langwatch/automation-contract";
+
+import {
+  actionParamsOf,
+  defaultAlertDelivery,
+  deriveDeliveryIssue,
+  isNotifyAction,
+  parseDeliveryDraft,
+  type DeliveryDraft,
+  type NamedRef,
+  type SlackDestination,
+} from "./delivery-draft.ts";
+import {
+  buildBatchRule,
+  buildRateRule,
+  buildScoreRule,
+  DEFAULT_BATCH_WHEN,
+  DEFAULT_FOLLOW_UP_CADENCE,
+  normaliseStatement,
+  isDrawableWhen,
+  parseFollowUpWhen,
+  printDatasetStatement,
+  printFailStatement,
+  printFollowUpStatement,
+  type FollowUpWhen,
+} from "./follow-up-statement.ts";
+
+type NotifyDraft = Exclude<DeliveryDraft, { action: "ADD_TO_DATASET" }>;
+
+/** The stored trigger a drawn action rewrites; its name stays, a new action gets one generated. */
+type StoredRef = Readonly<{ triggerId?: string | undefined; name?: string | undefined }>;
+
+export type FollowUpAlert = StoredRef &
+  Readonly<{
+    on: boolean;
+    delivery: NotifyDraft;
+    when: FollowUpWhen;
+    /** What the stored trigger watches; switched to the other, the alert is saved as a new one. */
+    storedKind?: FollowUpWhen["kind"] | undefined;
+  }>;
+
+export type FollowUpDataset = StoredRef &
+  Readonly<{
+    on: boolean;
+    datasetId: string;
+    /** Stored settings besides the dataset (its column mapping), saved as read while it stays. */
+    kept?: Readonly<Record<string, unknown>> | undefined;
+  }>;
+
+/** Labels the traces of failing results; a later pass takes the label off when removeOnPass. */
+export type FollowUpLabel = StoredRef &
+  Readonly<{
+    on: boolean;
+    label: string;
+    removeOnPass: boolean;
+  }>;
+
+/** A stored trigger the block does not draw: kept, shown as a summary with a link. */
+export type FollowUpUndrawn = Readonly<{
+  id: string;
+  name: string;
+  action: string;
+  query?: string | null | undefined;
+  matchPlan?: TriggerMatchPlan | null | undefined;
+  monitorId?: string | null | undefined;
+  customGraphId: string | null;
+  actionParams: Readonly<Record<string, unknown>>;
+  notificationCadence: string;
+}>;
+
+export type FollowUpBlockState = Readonly<{
+  alert: FollowUpAlert;
+  dataset: FollowUpDataset;
+  label: FollowUpLabel;
+  undrawn: readonly FollowUpUndrawn[];
+}>;
+
+/** The fields of a stored follow-up action the block reads. */
+export type StoredFollowUp = FollowUpUndrawn &
+  Readonly<{
+    active: boolean;
+    pausedWithEvaluation?: boolean | undefined;
+    templates?: Readonly<Record<string, string | null>> | undefined;
+  }>;
+
+/** Custom message templates the block has no control for: such an alert stays undrawn. */
+function hasCustomTemplates(trigger: StoredFollowUp): boolean {
+  return Object.values(trigger.templates ?? {}).some((value) => value !== null && value !== "");
+}
+
+/** What an alert reads before the member changes anything: every fail, to them, grouped. */
+export function defaultFollowUpAlert(email: string | null | undefined): FollowUpAlert {
+  return {
+    on: false,
+    delivery: defaultAlertDelivery(email) as NotifyDraft,
+    when: { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE },
+  };
+}
+
+const EMPTY_DATASET: FollowUpDataset = { on: false, datasetId: "" };
+const EMPTY_LABEL: FollowUpLabel = { on: false, label: "", removeOnPass: true };
+
+function parseAlert({
+  trigger,
+  monitorId,
+}: {
+  trigger: StoredFollowUp;
+  monitorId: string;
+}): FollowUpAlert | undefined {
+  if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
+  const when = parseFollowUpWhen({ trigger, monitorId });
+  const delivery = parseDeliveryDraft(trigger);
+  if (!when || !isDrawableWhen(when) || !delivery || delivery.action === "ADD_TO_DATASET") {
+    return undefined;
+  }
+  return {
+    triggerId: trigger.id,
+    name: trigger.name,
+    on: trigger.active,
+    delivery,
+    when,
+    storedKind: when.kind,
+  };
+}
+
+function parseDataset({
+  trigger,
+  monitorId,
+}: {
+  trigger: StoredFollowUp;
+  monitorId: string;
+}): FollowUpDataset | undefined {
+  if (trigger.action !== "ADD_TO_DATASET") return undefined;
+  if (normaliseStatement(trigger.query ?? "") !== printDatasetStatement(monitorId))
+    return undefined;
+  const delivery = parseDeliveryDraft(trigger);
+  if (delivery?.action !== "ADD_TO_DATASET") return undefined;
+  return {
+    triggerId: trigger.id,
+    name: trigger.name,
+    on: trigger.active,
+    datasetId: delivery.datasetId,
+    kept: delivery.kept,
+  };
+}
+
+function parseLabel({
+  trigger,
+  monitorId,
+}: {
+  trigger: StoredFollowUp;
+  monitorId: string;
+}): FollowUpLabel | undefined {
+  if (trigger.action !== "ADD_LABEL") return undefined;
+  if (normaliseStatement(trigger.query ?? "") !== printFailStatement(monitorId)) return undefined;
+  const params = labelActionParamsSchema.safeParse(trigger.actionParams);
+  if (!params.success) return undefined;
+  return {
+    triggerId: trigger.id,
+    name: trigger.name,
+    on: trigger.active,
+    label: params.data.label,
+    removeOnPass: params.data.removeOnPass,
+  };
+}
+
+/**
+ * The block's state from the evaluation's stored actions; the first of each kind is drawn. A
+ * paused one stays undrawn: a tick means saved and live, so drawing it would delete or wake it.
+ */
+export function parseFollowUpBlock({
+  triggers,
+  monitorId,
+  email,
+}: {
+  triggers: readonly StoredFollowUp[];
+  monitorId: string | undefined;
+  email: string | null | undefined;
+}): FollowUpBlockState {
+  const drawn: Drawn = {};
+  const undrawn: FollowUpUndrawn[] = [];
+  for (const trigger of triggers) {
+    const isDrawn = trigger.active && !!monitorId && drawInto({ drawn, trigger, monitorId });
+    if (!isDrawn) undrawn.push(trigger);
+  }
+  return {
+    alert: drawn.alert ?? defaultFollowUpAlert(email),
+    dataset: drawn.dataset ?? EMPTY_DATASET,
+    label: drawn.label ?? EMPTY_LABEL,
+    undrawn,
+  };
+}
+
+type Drawn = { alert?: FollowUpAlert; dataset?: FollowUpDataset; label?: FollowUpLabel };
+
+/** Draws the trigger into the first free control it prints back into; false when none fits. */
+function drawInto({
+  drawn,
+  trigger,
+  monitorId,
+}: {
+  drawn: Drawn;
+  trigger: StoredFollowUp;
+  monitorId: string;
+}): boolean {
+  const alert = drawn.alert ? undefined : parseAlert({ trigger, monitorId });
+  if (alert) {
+    drawn.alert = alert;
+    return true;
+  }
+  const dataset = drawn.dataset ? undefined : parseDataset({ trigger, monitorId });
+  if (dataset) {
+    drawn.dataset = dataset;
+    return true;
+  }
+  const label = drawn.label ? undefined : parseLabel({ trigger, monitorId });
+  if (label) drawn.label = label;
+  return !!label;
+}
+
+/**
+ * The draft after a failed save, against the live set read again: a drawn action no longer live
+ * takes a new live one in its slot or saves as new, and the live actions it does not draw stay.
+ * An action the draft already kept undrawn is never taken into a slot, so it is never dropped.
+ */
+export function withLiveFollowUps({
+  state,
+  live,
+  monitorId,
+}: {
+  state: FollowUpBlockState;
+  live: readonly StoredFollowUp[];
+  monitorId: string;
+}): FollowUpBlockState {
+  const liveIds = new Set(live.map((trigger) => trigger.id));
+  const keptIds = new Set(state.undrawn.map((trigger) => trigger.id));
+  const fresh = parseFollowUpBlock({
+    triggers: live.filter((trigger) => !keptIds.has(trigger.id)),
+    monitorId,
+    email: undefined,
+  });
+  const isLive = (ref: StoredRef) => ref.triggerId !== undefined && liveIds.has(ref.triggerId);
+  const alert = isLive(state.alert)
+    ? state.alert
+    : { ...state.alert, ...refOf(fresh.alert), storedKind: fresh.alert.storedKind };
+  const dataset = isLive(state.dataset)
+    ? state.dataset
+    : { ...state.dataset, ...refOf(fresh.dataset) };
+  const label = isLive(state.label) ? state.label : { ...state.label, ...refOf(fresh.label) };
+  const drawnIds = new Set([alert.triggerId, dataset.triggerId, label.triggerId]);
+  const undrawn = live.filter((trigger) => !drawnIds.has(trigger.id));
+  return { alert, dataset, label, undrawn };
+}
+
+function refOf(ref: StoredRef): { triggerId: string | undefined; name: string | undefined } {
+  return { triggerId: ref.triggerId, name: ref.name };
+}
+
+/**
+ * The ticked alert's save. A trigger keeps its kind for life, so a switch between every fail and
+ * the pass rate writes a new one that names the stored one as replaced (its saved webhook secrets
+ * carry over), and the stored one goes with the rest of the set it is not named in.
+ */
+function alertSaveOf({
+  alert,
+  monitorId,
+  evaluationName,
+}: {
+  alert: FollowUpAlert;
+  monitorId: string;
+  evaluationName: string;
+}): FollowUpActionDraft {
+  const stored = alert.triggerId;
+  const isSameKind = stored !== undefined && alert.storedKind === alert.when.kind;
+  return {
+    kind: "save",
+    ...storedRefOf({ stored, isSameKind }),
+    name: (isSameKind && alert.name) || alertName({ evaluationName, when: alert.when }),
+    action: alert.delivery.action,
+    query: printFollowUpStatement({ monitorId, when: alert.when }),
+    actionParams: actionParamsOf(alert.delivery),
+    ...followUpRuleOf(alert.when),
+    active: true,
+  };
+}
+
+/** What a save sends beside the statement: the value rule, or how every fail is grouped. */
+function followUpRuleOf(when: FollowUpWhen) {
+  if (when.kind === "rate") return { valueAlert: buildRateRule(when) };
+  if (when.kind === "score") return { valueAlert: buildScoreRule(when) };
+  if (when.kind === "batch") return { valueAlert: buildBatchRule(when) };
+  return { notificationCadence: when.cadence };
+}
+
+/**
+ * The alert as the evaluation's level allows it: at batch level it fires on settled windows, at
+ * any other level never. A stored alert of the other level saves as a replacement (ADR-263).
+ */
+export function fitFollowUpLevel({
+  state,
+  isBatch,
+}: {
+  state: FollowUpBlockState;
+  isBatch: boolean;
+}): FollowUpBlockState {
+  const isBatchWhen = state.alert.when.kind === "batch";
+  if (isBatch === isBatchWhen) return state;
+  const when: FollowUpWhen = isBatch
+    ? DEFAULT_BATCH_WHEN
+    : { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE };
+  return { ...state, alert: { ...state.alert, when } };
+}
+
+/** An average score line nobody typed, moved to where the judge's range now starts it. */
+export function withStartingScoreLine({
+  state,
+  scoreLine,
+}: {
+  state: FollowUpBlockState;
+  scoreLine: number;
+}): FollowUpBlockState {
+  const { when } = state.alert;
+  if (when.kind !== "score" && when.kind !== "batch") return state;
+  if (!when.isStartingLine || when.threshold === scoreLine) return state;
+  return { ...state, alert: { ...state.alert, when: { ...when, threshold: scoreLine } } };
+}
+
+/** The stored alert a save rewrites, or the one it replaces after a switch of kind. */
+function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSameKind: boolean }) {
+  if (stored === undefined) return {};
+  return isSameKind ? { triggerId: stored } : { replaces: stored };
+}
+
+/** The alert's name in the Automations list. */
+function alertName({ evaluationName, when }: { evaluationName: string; when: FollowUpWhen }) {
+  if (when.kind === "batch") return `${evaluationName}: batch alert`;
+  if (when.kind === "score") return `${evaluationName}: average score alert`;
+  return when.kind === "rate"
+    ? `${evaluationName}: pass rate alert`
+    : `${evaluationName}: alert on fail`;
+}
+
+/** The stored actions this draft was read from: a save removes only these when left out. */
+export function seenFollowUpIds(state: FollowUpBlockState): string[] {
+  const drawn = [state.alert.triggerId, state.dataset.triggerId, state.label.triggerId];
+  return [
+    ...state.undrawn.map((trigger) => trigger.id),
+    ...drawn.filter((id): id is string => id !== undefined),
+  ];
+}
+
+/** The set saveFollowUpActions takes: undrawn ones kept, each drawn one saved while ticked. */
+export function buildFollowUpActions({
+  state,
+  monitorId,
+  evaluationName,
+}: {
+  state: FollowUpBlockState;
+  monitorId: string;
+  evaluationName: string;
+}): FollowUpActionDraft[] {
+  const name = evaluationName.trim() || "Online evaluation";
+  const actions: FollowUpActionDraft[] = state.undrawn.map((trigger) => ({
+    kind: "keep",
+    triggerId: trigger.id,
+  }));
+  const { alert, dataset, label } = state;
+  if (alert.on) actions.push(alertSaveOf({ alert, monitorId, evaluationName: name }));
+  if (dataset.on) {
+    actions.push({
+      kind: "save",
+      ...(dataset.triggerId ? { triggerId: dataset.triggerId } : {}),
+      name: dataset.name ?? `${name}: failures to dataset`,
+      action: "ADD_TO_DATASET",
+      query: printDatasetStatement(monitorId),
+      actionParams: { ...dataset.kept, datasetId: dataset.datasetId },
+      active: true,
+    });
+  }
+  if (label.on) {
+    actions.push({
+      kind: "save",
+      ...(label.triggerId ? { triggerId: label.triggerId } : {}),
+      name: label.name ?? `${name}: label failures`,
+      action: "ADD_LABEL",
+      query: printFailStatement(monitorId),
+      actionParams: { label: label.label.trim(), removeOnPass: label.removeOnPass },
+      active: true,
+    });
+  }
+  return actions;
+}
+
+/** What each ticked action still misses before the evaluation can save. */
+export type FollowUpIssues = Readonly<{
+  alert?: string | undefined;
+  dataset?: string | undefined;
+  label?: string | undefined;
+}>;
+
+function labelIssueOf(label: FollowUpLabel): string | undefined {
+  const parsed = labelActionParamsSchema.safeParse({ label: label.label });
+  return parsed.success ? undefined : (parsed.error.issues[0]?.message ?? "Name the label.");
+}
+
+function datasetIssueOf({
+  datasetId,
+  datasets,
+}: {
+  datasetId: string;
+  datasets: readonly NamedRef[] | undefined;
+}): string | undefined {
+  if (!datasetId) return "Pick a dataset.";
+  if (datasets && !datasets.some((dataset) => dataset.id === datasetId)) {
+    return "The dataset this action added to was deleted. Pick another dataset.";
+  }
+  return undefined;
+}
+
+/** The issue of each ticked action that has no destination yet. */
+export function deriveFollowUpIssues({
+  state,
+  slackConnections,
+  canEmail = true,
+  allowsInsecureLocalUrls = false,
+  datasets,
+}: {
+  state: FollowUpBlockState;
+  slackConnections: readonly SlackDestination[];
+  canEmail?: boolean;
+  /** The project's datasets once loaded; until then a picked dataset is taken as there. */
+  datasets?: readonly NamedRef[] | undefined;
+  /** The server's dev switch: a webhook URL may then use http or a port. */
+  allowsInsecureLocalUrls?: boolean;
+}): FollowUpIssues {
+  return {
+    alert: state.alert.on
+      ? deriveDeliveryIssue({
+          draft: state.alert.delivery,
+          slackConnections,
+          canEmail,
+          allowsInsecureLocalUrls,
+        })
+      : undefined,
+    dataset: state.dataset.on
+      ? datasetIssueOf({ datasetId: state.dataset.datasetId, datasets })
+      : undefined,
+    label: state.label.on ? labelIssueOf(state.label) : undefined,
+  };
+}
+
+/** What a freshly ticked alert sends to: Slack or a webhook in place of an email it cannot send. */
+export function tickedAlertDelivery({
+  current,
+  slackConnections,
+  canEmail,
+}: {
+  current: NotifyDraft;
+  slackConnections: readonly SlackDestination[];
+  canEmail: boolean;
+}): NotifyDraft {
+  if (current.action !== "SEND_EMAIL") return current;
+  if (canEmail && current.members.length > 0) return current;
+  const slack = slackConnections[0];
+  if (slack)
+    return { action: "SEND_SLACK_MESSAGE", slackIntegrationId: slack.id, slackChannelId: "" };
+  return canEmail ? current : { action: "SEND_WEBHOOK", url: "" };
+}
+
+/** Whether any ticked action blocks the save. */
+export function hasFollowUpIssues(issues: FollowUpIssues): boolean {
+  return Boolean(issues.alert || issues.dataset || issues.label);
+}

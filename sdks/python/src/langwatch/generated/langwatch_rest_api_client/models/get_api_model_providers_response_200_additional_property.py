@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
+from dateutil.parser import isoparse
 
 from ..types import UNSET, Unset
 
@@ -41,6 +43,7 @@ class GetApiModelProvidersResponse200AdditionalProperty:
             | None | Unset):
         disabled_by_default (bool | Unset):
         extra_headers (list[GetApiModelProvidersResponse200AdditionalPropertyExtraHeadersType0Item] | None | Unset):
+        updated_at (datetime.datetime | Unset):
     """
 
     provider: str
@@ -56,6 +59,7 @@ class GetApiModelProvidersResponse200AdditionalProperty:
     ) = UNSET
     disabled_by_default: bool | Unset = UNSET
     extra_headers: list[GetApiModelProvidersResponse200AdditionalPropertyExtraHeadersType0Item] | None | Unset = UNSET
+    updated_at: datetime.datetime | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_model_providers_response_200_additional_property_custom_keys_type_0 import (
@@ -133,6 +137,10 @@ class GetApiModelProvidersResponse200AdditionalProperty:
         else:
             extra_headers = self.extra_headers
 
+        updated_at: str | Unset = UNSET
+        if not isinstance(self.updated_at, Unset):
+            updated_at = self.updated_at.isoformat()
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -157,6 +165,8 @@ class GetApiModelProvidersResponse200AdditionalProperty:
             field_dict["disabledByDefault"] = disabled_by_default
         if extra_headers is not UNSET:
             field_dict["extraHeaders"] = extra_headers
+        if updated_at is not UNSET:
+            field_dict["updatedAt"] = updated_at
 
         return field_dict
 
@@ -331,6 +341,13 @@ class GetApiModelProvidersResponse200AdditionalProperty:
 
         extra_headers = _parse_extra_headers(d.pop("extraHeaders", UNSET))
 
+        _updated_at = d.pop("updatedAt", UNSET)
+        updated_at: datetime.datetime | Unset
+        if isinstance(_updated_at, Unset):
+            updated_at = UNSET
+        else:
+            updated_at = isoparse(_updated_at)
+
         get_api_model_providers_response_200_additional_property = cls(
             provider=provider,
             enabled=enabled,
@@ -343,6 +360,7 @@ class GetApiModelProvidersResponse200AdditionalProperty:
             custom_embeddings_models=custom_embeddings_models,
             disabled_by_default=disabled_by_default,
             extra_headers=extra_headers,
+            updated_at=updated_at,
         )
 
         return get_api_model_providers_response_200_additional_property

@@ -20,6 +20,9 @@ export function showsDevelopmentIndicator(deployment: NavigationDeployment): boo
   return deployment.isDevelopment && deployment.hideDevIndicator !== true;
 }
 
+/** How the reader reached the current address: a new entry, a replaced one, or Back/Forward. */
+export type NavigationHistoryAction = "push" | "replace" | "pop";
+
 /** Command bar when app has one; null is real answer, no palette = no Quick Search entry */
 export type NavigationCommandBar = {
   shortcut: string;
@@ -165,6 +168,11 @@ export abstract class NavigationHost {
     return void 0;
   }
 
+  /** How the reader reached the address: a replace tells a stored draft from Back (ADR-002). */
+  historyAction(): NavigationHistoryAction {
+    return "push";
+  }
+
   /**
    * The segments a catch-all route captured, already joined with "/". One
    * reader: the project-prefixed redirect, which puts the reader's own
@@ -251,11 +259,11 @@ export abstract class NavigationHost {
   }
 
   /**
-   * What a member on none of the organization's teams sees in place of the
-   * body; organization's `teamAccessWaiting` capability, with the shell's own
-   * reload behind "check again". Null keeps the chrome's own refusal.
+   * What a member on none of the organization's teams sees in place of the body (organization's
+   * `teamAccessWaiting`). Null keeps the chrome's own refusal; a project slug refuses an
+   * address naming a project the reader cannot open.
    */
-  teamAccessWaiting(_input: { organizationName: string }): ReactNode {
+  teamAccessWaiting(_input: { organizationName: string; projectSlug?: string }): ReactNode {
     return null;
   }
 

@@ -218,7 +218,7 @@ Feature: The run dialog
   Scenario: The chips read in one fixed order
     Given the run dialog is open with a prompt published and parameters declared
     When the customize chips are read
-    Then they read "Add parameters", "Compare agents", "Add a note", "Run against a prompt", "Custom simulation models", "Run multiple times" and "Add evaluators"
+    Then they read "Add parameters", "Compare agents", "Add a note", "Run against a prompt", "Custom simulation models", "Run multiple times", "Max parallel runs" and "Add evaluators"
 
   @integration
   Scenario: The note chip adds a note field
@@ -267,6 +267,29 @@ Feature: The run dialog
     When "Run multiple times" is chosen
     Then a repeat count can be given
     And the run repeats each scenario and target pair that many times
+
+  @integration
+  Scenario: The max parallel runs chip limits how many scenarios run at once
+    Given the run dialog is open
+    When "Max parallel runs" is chosen
+    Then a number field reads "Max parallel runs", set to 1, with "Leave empty to run every scenario at once. 1 runs them one at a time."
+    And the run saves the plan with that limit
+    And a number typed in its place is saved instead
+    And removing the block saves the plan with no limit
+
+  @integration
+  Scenario: A max parallel runs that is not a whole number holds the run
+    Given the run dialog with the "Max parallel runs" block open
+    When 0 is typed in its place and the run is pressed
+    Then the field says "Enter a whole number from 1 to 100, or leave it empty"
+    And no run starts
+    But an empty field runs with no limit
+
+  @integration
+  Scenario: A stored plan with a limit opens with its max parallel runs
+    Given a run plan saved with at most 2 runs in flight
+    When the run dialog opens on it
+    Then the max parallel runs block is shown holding 2
 
   # --- The parameter block ---
 

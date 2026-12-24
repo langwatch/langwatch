@@ -1,11 +1,18 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
+  CODE_EVALUATOR_CHECK_PREFIX,
+  CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
   codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
+  EvaluatorVersionNotFoundError,
+  evaluatorFailureLogFieldsOf,
   type CodeEvaluatorConfig,
   type CodeEvaluatorExecutionInput,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
+import { createLogger, type Logger } from "@langwatch/observability";
 import {
   type WorkflowApi,
   type Code,
@@ -15,10 +22,21 @@ import {
   LATEST_SPEC_VERSION,
   type StudioWorkflow,
   type StudioClientEvent,
+  type WorkflowRunAnswer,
+  WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import {
+  codeEngineFailureOf,
+  codeEngineResultOf,
+  codeRunFailureOf,
+  codeVariablesMissingResultOf,
+  missingCodeVariablesOf,
+} from "../rules/evaluator-code-engine.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
+
+const defaultLogger = createLogger("langwatch:evaluators:code");
 
 const outputFields: Field[] = codeEvaluatorOutputFields.map((field) => ({
   ...field,
@@ -42,14 +60,63 @@ function formatInputValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** A pending run key is a wait, not a verdict, where the caller retries it itself. */
+function isRetriedByCaller({
+  input,
+  error,
+}: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): boolean {
+  if (input.waitForPendingGrant !== false) return false;
+  return AuthzGrantNotConfirmedError.is(error) && error.retryable;
+}
+
+/**
+ * Why a run threw. The code's own errors come back as answers, so what throws is a missing
+ * evaluator or ours; a caller that stopped waiting and a refusal of the project's name no cause.
+ */
+function deriveThrownCause({
+  input,
+  error,
+}: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): string | undefined {
+  if (error instanceof EvaluatorNotFoundError) return "evaluator_not_found";
+  if (error instanceof EvaluatorVersionNotFoundError) return "evaluator_not_found";
+  if (error instanceof WorkflowExecutionTimedOutError) return "evaluator_timeout";
+  if (input.signal?.aborted) return undefined;
+  if (HandledError.isHandled(error) && error.fault === "customer") return undefined;
+  return "evaluator_internal_error";
+}
+
+/** A run that threw, as the error result recorded, with its cause. */
+function thrownRunResultOf(run: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): SingleEvaluationResult {
+  const { error } = run;
+  const reason = deriveThrownCause(run);
+  const failed: SingleEvaluationResult & { reason?: string } = {
+    status: "error",
+    details: error instanceof Error ? error.message : String(error),
+    error_type: CODE_EVALUATOR_ERROR_TYPE,
+    traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+    ...(reason ? { reason } : {}),
+  };
+  return failed;
+}
+
 export class EvaluatorCodeService {
   static create(options: {
     repository: EvaluatorRepository;
     workflows: WorkflowApi;
     codeExecution: EvaluatorCodeExecution;
     generateId: (kind: string) => string;
+    logger?: Pick<Logger, "warn" | "error">;
   }): EvaluatorCodeService {
-    return new EvaluatorCodeService(options);
+    return new EvaluatorCodeService({ logger: defaultLogger, ...options });
   }
 
   private constructor(
@@ -58,66 +125,34 @@ export class EvaluatorCodeService {
       workflows: WorkflowApi;
       codeExecution: EvaluatorCodeExecution;
       generateId: (kind: string) => string;
+      logger: Pick<Logger, "warn" | "error">;
     },
   ) {}
 
   async execute(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
     try {
-      const evaluator = await this.options.repository.findById({
-        id: input.evaluatorId,
-        projectId: input.projectId,
-      });
-      if (!evaluator) throw new EvaluatorNotFoundError(input.evaluatorId);
-
+      input.signal?.throwIfAborted();
+      const evaluator = await this.atVersion(input);
       if (evaluator.type !== "code") {
         throw new EvaluatorNotFoundError(input.evaluatorId);
       }
 
       const config = codeEvaluatorConfigSchema.parse(evaluator.config);
-      const inputs = Object.fromEntries(
-        config.inputs.map(({ identifier }) => {
-          const value = input.data[identifier];
+      const { engineRun } = input;
+      const missing = engineRun
+        ? missingCodeVariablesOf({ inputs: config.inputs, data: input.data })
+        : [];
+      if (missing.length > 0) return codeVariablesMissingResultOf(missing);
 
-          return [identifier, formatInputValue(value)];
-        }),
-      );
-      const event: StudioClientEvent = {
-        type: "execute_flow",
-        payload: {
-          trace_id: input.traceId ?? this.options.generateId(TRACE_KSUID_KIND),
-          workflow: EvaluatorCodeService.buildDsl({
-            name: evaluator.name,
-            config,
-            workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
-          }),
-          inputs: [inputs],
-          manual_execution_mode: false,
-          // Without a parent link the engine mints a fresh trace id, and the
-          // evaluator's spans become a separate evaluation-origin trace that
-          // flows back through the pipeline as customer traffic (#8192).
-          do_not_trace: input.parentTrace === undefined,
-          run_evaluations: false,
-          origin: "evaluation",
-        },
-      };
-      const enriched = await this.options.workflows.enrichStudioEvent({
-        event,
-        projectId: input.projectId,
-        principal: input.principal,
-      });
-      const answer = await this.options.codeExecution.execute({
-        projectId: input.projectId,
-        event: enriched,
-        causalityDepth: input.parentCausalityDepth ?? 0,
-        ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
-      });
+      const answer = await this.run({ input, name: evaluator.name, config });
+      if (engineRun) {
+        if (answer.status !== "success") {
+          return codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs });
+        }
+        return codeEngineResultOf(answer.result ?? {});
+      }
       if (answer.status !== "success") {
-        return {
-          status: "error",
-          details: answer.error?.message ?? "Code evaluator execution failed",
-          error_type: "CODE_EVALUATOR_ERROR",
-          traceback: answer.error?.traceback ? [answer.error.traceback] : [],
-        };
+        return codeRunFailureOf(answer.error);
       }
 
       return {
@@ -125,13 +160,92 @@ export class EvaluatorCodeService {
         status: "processed",
       };
     } catch (error) {
-      return {
-        status: "error",
-        details: error instanceof Error ? error.message : String(error),
-        error_type: "CODE_EVALUATOR_ERROR",
-        traceback: [error instanceof Error ? (error.stack ?? "") : ""],
-      };
+      if (isRetriedByCaller({ input, error })) throw error;
+      this.logFailure({ input, error });
+      return thrownRunResultOf({ input, error });
     }
+  }
+
+  /** A run that threw: at error, unless its caller had already stopped waiting. */
+  private logFailure({
+    input,
+    error,
+  }: {
+    input: CodeEvaluatorExecutionInput;
+    error: unknown;
+  }): void {
+    const fields = evaluatorFailureLogFieldsOf({
+      error,
+      projectId: input.projectId,
+      evaluatorId: input.evaluatorId,
+      evaluatorType: `${CODE_EVALUATOR_CHECK_PREFIX}${input.evaluatorId}`,
+      engine: { kind: "code" },
+    });
+    const level = input.signal?.aborted ? "warn" : "error";
+    this.options.logger[level](fields, "Code evaluator run failed");
+  }
+
+  /** The code's one-node graph run in the engine's sandbox, its declared variables as inputs. */
+  private async run({
+    input,
+    name,
+    config,
+  }: {
+    input: CodeEvaluatorExecutionInput;
+    name: string;
+    config: CodeEvaluatorConfig;
+  }): Promise<WorkflowRunAnswer> {
+    const inputs = Object.fromEntries(
+      config.inputs.map(({ identifier }) => [identifier, formatInputValue(input.data[identifier])]),
+    );
+    const event: StudioClientEvent = {
+      type: "execute_flow",
+      payload: {
+        trace_id: input.traceId ?? this.options.generateId(TRACE_KSUID_KIND),
+        workflow: EvaluatorCodeService.buildDsl({
+          name,
+          config,
+          workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
+          ...(input.engineRun ? { timeoutMs: input.engineRun.timeoutMs } : {}),
+        }),
+        inputs: [inputs],
+        manual_execution_mode: false,
+        // Without a parent link the engine mints a fresh trace id, and the
+        // evaluator's spans become a separate evaluation-origin trace that
+        // flows back through the pipeline as customer traffic (#8192).
+        do_not_trace: input.parentTrace === undefined,
+        run_evaluations: false,
+        origin: "evaluation",
+      },
+    };
+    const enriched = await this.options.workflows.enrichStudioEvent({
+      event,
+      projectId: input.projectId,
+      principal: input.principal,
+      ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
+    });
+    input.signal?.throwIfAborted();
+    return this.options.codeExecution.execute({
+      projectId: input.projectId,
+      event: enriched,
+      causalityDepth: input.parentCausalityDepth ?? 0,
+      ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+  }
+
+  /** The row at the asked version, so the code that runs is the version the run records. */
+  private async atVersion(
+    input: CodeEvaluatorExecutionInput,
+  ): Promise<{ name: string; type: string; config: unknown }> {
+    const { evaluatorId, projectId, version } = input;
+    // An archived evaluator runs nothing, whichever of its version rows is asked for.
+    const latest = await this.options.repository.findById({ id: evaluatorId, projectId });
+    if (!latest) throw new EvaluatorNotFoundError(evaluatorId);
+    if (typeof version !== "number") return latest;
+    const row = await this.options.repository.findVersion({ projectId, evaluatorId, version });
+    if (!row) throw new EvaluatorVersionNotFoundError({ evaluatorId, version });
+    return row;
   }
 
   private coerceResult(result: Record<string, unknown>): Record<string, unknown> {
@@ -159,6 +273,8 @@ export class EvaluatorCodeService {
     name: string;
     config: CodeEvaluatorConfig;
     workflowId: string;
+    /** Asks the engine to stop the code sooner than its own ceiling; it never buys more time. */
+    timeoutMs?: number;
   }): StudioWorkflow {
     const entryNode = {
       id: "entry",
@@ -182,7 +298,12 @@ export class EvaluatorCodeService {
         cls: "Code",
         inputs: stripValues(input.config.inputs),
         outputs: [],
-        parameters: [{ identifier: "code", type: "code", value: input.config.code }],
+        parameters: [
+          { identifier: "code", type: "code", value: input.config.code },
+          ...(input.timeoutMs === undefined
+            ? []
+            : [{ identifier: "timeout_ms", type: "int", value: input.timeoutMs }]),
+        ],
       } as Code,
     };
     const endNode = {

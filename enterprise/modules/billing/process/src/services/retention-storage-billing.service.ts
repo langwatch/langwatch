@@ -154,27 +154,14 @@ export class RetentionStorageBillingService {
       bytes: report.bytesAboveIncluded,
       measuredAtMs,
     });
-    try {
-      await this.options.meters.createMeterEvent({
-        eventName: RETENTION_STORAGE_METER_EVENT_NAME,
-        customerId,
-        value,
-        identifier: retentionStorageMeterIdentifier({ organizationId: report.organizationId, day }),
-        timestamp: Math.floor(measuredAtMs / 1000),
-      });
-    } catch (error) {
-      if (isAlreadyReported(error)) return share;
-      throw error;
-    }
+    // A day already reported answers "already_recorded": the same share, counted once.
+    await this.options.meters.createMeterEvent({
+      eventName: RETENTION_STORAGE_METER_EVENT_NAME,
+      customerId,
+      value,
+      identifier: retentionStorageMeterIdentifier({ organizationId: report.organizationId, day }),
+      timestamp: Math.floor(measuredAtMs / 1000),
+    });
     return share;
   }
-}
-
-function isAlreadyReported(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "resource_already_exists"
-  );
 }

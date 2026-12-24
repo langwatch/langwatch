@@ -5,13 +5,13 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
+import { PICKER_QUESTIONS, pickerWidgets } from "@langwatch/analytics-catalogue";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ANALYTICS_MEMBER_PERMISSIONS, StubAnalyticsHost } from "../../../testing.tsx";
-import { PICKER_QUESTIONS, pickerWidgets } from "../catalogue/index.ts";
 import { curatedBoardById } from "../model/curated-boards.ts";
 import CuratedBoardScreen from "../ui/sections/curated-board.screen.tsx";
 import {
@@ -31,7 +31,7 @@ vi.mock(import("@langwatch/design-system/color-mode"), async (importOriginal) =>
 const LANGY_ON = { release_dashboards: true, release_langy_enabled: true };
 const MEMBER = [...ANALYTICS_MEMBER_PERMISSIONS, "langy:create"];
 const WRITES =
-  /^boards\.(?:create|update|delete)$|^dashboards\.(?!getAll|listStarred|sourcePresence)|^dashboardWidgets\.(?!list)/;
+  /^boards\.(?:create|createAtScope|update|delete)$|^dashboards\.(?!getAll|listStarred|sourcePresence)|^dashboardWidgets\.(?!list)/;
 const PICKER_OPEN = { addBlock: "open" };
 
 const tracked = new RecordingUiAnalytics();
@@ -81,8 +81,8 @@ function curatedServer({
     switch (call.path) {
       case "featureFlag.isEnabledForEachOrganization":
         return Promise.resolve({ enabledByOrganizationId: { "org-1": organizationArea } });
-      case "boards.create":
-        if (createFails) return Promise.reject(new Error("boards.create failed"));
+      case "boards.createAtScope":
+        if (createFails) return Promise.reject(new Error("boards.createAtScope failed"));
         return Promise.resolve({ id: "board-1", ...(call.input as object) });
       case "boards.update":
       case "boards.star":
@@ -291,8 +291,8 @@ describe("given a member opens a From LangWatch board", () => {
         await waitFor(() =>
           expect(host.navigations).toEqual(["/test-project/dashboards/board-1?addBlock=open"]),
         );
-        expect(inputsTo(server, "boards.create")).toEqual([
-          { projectId: "proj-1", name: "Ready to ship?" },
+        expect(inputsTo(server, "boards.createAtScope")).toEqual([
+          { projectId: "proj-1", name: "Ready to ship?", scope: "PROJECT" },
         ]);
         expect(inputsTo(server, "boards.update")).toEqual([
           { projectId: "proj-1", dashboardId: "board-1", description: RELEASE.job },
@@ -320,8 +320,8 @@ describe("given a member opens a From LangWatch board", () => {
         await user.click(await screen.findByRole("button", { name: "Yes, modify it" }));
 
         await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
-        expect(inputsTo(server, "boards.create")).toEqual([
-          { projectId: "proj-1", name: "Our release check" },
+        expect(inputsTo(server, "boards.createAtScope")).toEqual([
+          { projectId: "proj-1", name: "Our release check", scope: "PROJECT" },
         ]);
       });
     });
@@ -417,8 +417,8 @@ describe("given a member opens a From LangWatch board", () => {
       await user.click(await screen.findByRole("button", { name: "Use this template" }));
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
-      expect(inputsTo(server, "boards.create")).toEqual([
-        { projectId: "proj-1", name: RELEASE.card.board.name },
+      expect(inputsTo(server, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: RELEASE.card.board.name, scope: "PROJECT" },
       ]);
       expect(inputsTo(server, "dashboardWidgets.create")).toHaveLength(
         RELEASE.card.board.widgets.length,
@@ -453,8 +453,8 @@ describe("given a member opens a From LangWatch board", () => {
 
   describe("when Langy is available", () => {
     /** @scenario "AC120b Ask Langy: every widget on every board has Ask Langy, From LangWatch boards included" */
-    /** @scenario "AC121b Ask Langy: clicking opens the widget large beside Langy" */
-    it("gives every widget an Ask Langy button that drafts that widget's prompt and opens it large", async () => {
+    /** @scenario "AC121b Ask Langy: clicking opens the widget in a centred dialog shaped like its card" */
+    it("gives every widget an Ask Langy button that drafts that widget's prompt and opens it in a dialog", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = openCurated({ templateId: "release" });
       const names = curatedBoardById("release")?.widgets.map(({ name }) => name) ?? [];
@@ -536,7 +536,9 @@ describe("given a member opens a From LangWatch board", () => {
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
       const inputsTo = (path: string) =>
         server.calls.filter((call) => call.path === path).map(({ input }) => input);
-      expect(inputsTo("boards.create")).toEqual([{ projectId: "proj-1", name: widgetName }]);
+      expect(inputsTo("boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: widgetName, scope: "PROJECT" },
+      ]);
       expect(inputsTo("dashboardWidgets.create")).toHaveLength(1);
       expect(inputsTo("dashboardWidgets.create")[0]).toMatchObject({
         dashboardId: "board-1",
@@ -572,9 +574,9 @@ describe("given a member opens a From LangWatch board", () => {
       );
 
       await waitFor(() => expect(host.navigations).toHaveLength(1));
-      expect(
-        server.calls.filter(({ path }) => path === "boards.create").map(({ input }) => input),
-      ).toEqual([{ projectId: "proj-1", name: `${widgetName} 2` }]);
+      expect(inputsTo(server, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: `${widgetName} 2`, scope: "PROJECT" },
+      ]);
     });
 
     /** @scenario "From LangWatch: the picker waits for the member's dashboards to load" */
@@ -608,9 +610,9 @@ describe("given a member opens a From LangWatch board", () => {
       );
 
       await waitFor(() => expect(host.navigations).toHaveLength(1));
-      expect(
-        server.calls.filter(({ path }) => path === "boards.create").map(({ input }) => input),
-      ).toEqual([{ projectId: "proj-1", name: `${widgetName} 2` }]);
+      expect(inputsTo(server, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: `${widgetName} 2`, scope: "PROJECT" },
+      ]);
     });
 
     /** @scenario "Telemetry: making a board sends dashboards.created.dashboard with where it came from" */

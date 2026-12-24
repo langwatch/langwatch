@@ -14,6 +14,7 @@ import { nowInstant } from "@langwatch/time";
 import { initTRPC } from "@trpc/server";
 import { describe, expect, it } from "vitest";
 
+import { answerDnsFrom } from "../../__tests__/support/fake-dns.fixture.ts";
 import { memoryProjectWithTeam } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { GatewayModule } from "../../app/gateway.app.ts";
 import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
@@ -74,6 +75,9 @@ async function controlPlane() {
       oneTimeReveals: createApiFixture({}),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {
@@ -85,7 +89,13 @@ async function controlPlane() {
       baseUrl: void 0,
       publicUrl: void 0,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,
@@ -98,6 +108,8 @@ async function controlPlane() {
   }).mount(gatewayA2aTargetTrpcTransport, () => app);
   return { app, targets: router.createCaller({ actor: { id: "usr_admin" } }) };
 }
+
+answerDnsFrom();
 
 describe("gatewayA2aTargets on the control plane", () => {
   describe("when an admin registers a target for a project", () => {

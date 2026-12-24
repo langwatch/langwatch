@@ -14,7 +14,7 @@ export function useOrganizationLibrary() {
   const host = useAnalyticsHost();
   const store = useStoreProject();
   const { storeProject, namesInStore } = store;
-  const creating = useLibraryCreate();
+  const creating = useLibraryCreate({ isStarredWhenStored: true });
   const { duplicateBoard } = useLibraryDuplicate();
   const organizationId = host.organizationId() ?? "";
   const list = analyticsApi.boards.listInOrganization.useQuery(
@@ -25,6 +25,7 @@ export function useOrganizationLibrary() {
   return {
     organizationId,
     storeProject,
+    storeProjects: store.storeProjects,
     mayShare: store.mayShare,
     boards: (list.data ?? []).map(libraryBoardOf),
     namesInStore,

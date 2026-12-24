@@ -16,6 +16,7 @@ import {
   type ScenarioEventBrowserTabOfferInput,
   type ScenarioEventBrowserTabOfferResult,
   type ScenarioEventReportInput,
+  type RunReporter,
   ScenarioEventType,
   ScenarioEventArchiveScopeError,
   SimulationRunNotFoundError,
@@ -26,6 +27,7 @@ import {
 import { nowInstant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { capRunHooks } from "../rules/scenario-run-hooks.rules.ts";
 import type { ScenarioCreationCapService } from "./scenario-creation-cap.service.ts";
 
 const logger = createLogger("langwatch:scenario-events");
@@ -69,7 +71,7 @@ export class ScenarioEventService {
     this.#creationCaps = input.creationCaps;
   }
 
-  async report(input: Pick<ScenarioEventReportInput, "projectId" | "event">): Promise<{
+  async report(input: Pick<ScenarioEventReportInput, "projectId" | "event" | "reporter">): Promise<{
     scenarioSetId: string | null;
   }> {
     await this.#assertWithinUsageLimit(input.projectId);
@@ -113,7 +115,7 @@ export class ScenarioEventService {
       );
     }
 
-    await this.#dispatch(input.projectId, event);
+    await this.#dispatch({ projectId: input.projectId, event, reporter: input.reporter });
 
     if (isStreamingEvent(event.type)) {
       await this.#broadcastStreaming(input.projectId, event);
@@ -237,7 +239,15 @@ export class ScenarioEventService {
     await this.#entitlement.assertWithinUsageLimit({ organizationId });
   }
 
-  async #dispatch(projectId: string, event: ScenarioEvent): Promise<void> {
+  async #dispatch({
+    projectId,
+    event,
+    reporter,
+  }: {
+    projectId: string;
+    event: ScenarioEvent;
+    reporter: RunReporter;
+  }): Promise<void> {
     const base = {
       tenantId: projectId,
       scenarioRunId: event.scenarioRunId,
@@ -262,6 +272,7 @@ export class ScenarioEventService {
         traceIds: messages
           .map((message) => message.trace_id)
           .filter((traceId): traceId is string => typeof traceId === "string"),
+        reportedBy: reporter,
       });
     } else if (event.type === ScenarioEventType.TEXT_MESSAGE_START) {
       await this.#simulations.textMessageStart({
@@ -279,6 +290,7 @@ export class ScenarioEventService {
         message: event.message,
         traceId: event.traceId,
         messageIndex: event.messageIndex,
+        reportedBy: reporter,
       });
     } else if (event.type === ScenarioEventType.RUN_FINISHED) {
       await this.#simulations.finishRun({
@@ -296,6 +308,8 @@ export class ScenarioEventService {
           : undefined,
         status: event.status,
       });
+    } else if (event.type === ScenarioEventType.HOOKS_RECORDED) {
+      await this.#simulations.recordHooks({ ...base, hooks: capRunHooks(event.hooks) });
     }
   }
 

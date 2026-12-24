@@ -78,6 +78,7 @@ function resolveCategory(
   return { disposition: setting.disposition, audience: resolveAudience(setting.audience) };
 }
 
+/** The nearest scope's level wins, with its model field rule; exceptions add up across scopes. */
 function resolvePii(configs: DataPrivacyConfig[]): ResolvedDataPrivacy["pii"] {
   const exceptPatterns = [
     ...new Set(configs.flatMap((config) => config.pii?.exceptPatterns ?? [])),
@@ -85,7 +86,15 @@ function resolvePii(configs: DataPrivacyConfig[]): ResolvedDataPrivacy["pii"] {
   const nearest = configs.find((config) => config.pii)?.pii;
   if (!nearest) return { ...PLATFORM_DEFAULT_DATA_PRIVACY.pii, exceptPatterns };
 
-  return { level: nearest.level, entities: nearest.entities ?? [], exceptPatterns };
+  return {
+    level: nearest.level,
+    entities: nearest.entities ?? [],
+    exceptPatterns,
+    ...(nearest.fields?.length ? { fields: [...new Set(nearest.fields)] } : {}),
+    ...(nearest.skipCategories?.length
+      ? { skipCategories: [...new Set(nearest.skipCategories)] }
+      : {}),
+  };
 }
 
 /** Per pattern, the nearest scope's rule wins. */

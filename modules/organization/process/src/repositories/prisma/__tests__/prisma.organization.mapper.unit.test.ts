@@ -29,6 +29,9 @@ describe("userFromRecord", () => {
       joinOfferDismissedDomains: [],
       notificationPreferences: {},
       passwordResetRequiredAt: null,
+      suspensionHeldAt: null,
+      suspensionHeldBy: null,
+      createdBy: null,
     });
 
     expect(Object.keys(user).toSorted()).toEqual(
@@ -70,6 +73,7 @@ describe("organizationFromRecord", () => {
       s3AccessKeyId: null,
       s3SecretAccessKey: null,
       s3Bucket: null,
+      directorySeat: "FULL",
       useCustomS3: false,
       sentPlanLimitAlert: null,
       ssoDomain: null,
@@ -93,6 +97,8 @@ describe("organizationFromRecord", () => {
       selfHostedCustomer: false,
       instantEvalsEnabledAt: null,
       instantEvalsEnabledByUserId: null,
+      piiRedactionModelAcceptedAt: null,
+      piiRedactionModelAcceptedByUserId: null,
       connectServicesDisabled: [],
       connectLastSyncAt: null,
       connectLastSyncError: null,

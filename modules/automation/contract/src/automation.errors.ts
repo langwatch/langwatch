@@ -291,6 +291,34 @@ export class TriggerFilterKeyRequiredError extends HandledError {
   }
 }
 
+/** A condition value no result can hold: a state evaluations never report, or a score range
+ *  whose bounds are not two numbers with the lower first. Saved, it would never fire. */
+export class TriggerFilterValueUnmatchableError extends HandledError {
+  declare readonly code: "trigger_filter_value_unmatchable";
+
+  constructor({
+    field,
+    value,
+    reason,
+  }: {
+    field: string;
+    value: string;
+    reason: "unknown_state" | "invalid_score_range";
+  }) {
+    const fix =
+      reason === "unknown_state"
+        ? "Use one of: scheduled, in_progress, processed, error, skipped."
+        : 'Write it as two numbers, the lower one first, for example ["0.2", "0.8"].';
+    super(
+      "trigger_filter_value_unmatchable",
+      `The "${field}" condition holds "${value}", which no evaluation result can match, so ` +
+        `the automation would never fire. ${fix}`,
+      { meta: { field: "filters", filterField: field, value, reason }, httpStatus: 422 },
+    );
+    this.name = "TriggerFilterValueUnmatchableError";
+  }
+}
+
 /** An evaluation condition keyed by an Evaluator's id. Results carry the id of
  *  the monitor that ran, so it would never match; the monitors using that
  *  evaluator are named so the caller can key by one of them. */
@@ -344,10 +372,13 @@ export class WebhookHeaderValuesRequiredError extends HandledError {
   }
 }
 
-/**
- * Graph alerts and reports are notifications without row destinations, so
- * ADD_TO_DATASET and ADD_TO_ANNOTATION_QUEUE are unsupported.
- */
+const PERSIST_ACTION_VERBS: Readonly<Record<string, string>> = {
+  ADD_TO_DATASET: "add to a dataset",
+  ADD_TO_ANNOTATION_QUEUE: "add to an annotation queue",
+  ADD_LABEL: "add a label",
+};
+
+/** Graph alerts and reports notify and have no row destination: persist actions are refused. */
 export class TriggerActionUnsupportedError extends HandledError {
   declare readonly code: "trigger_action_unsupported";
 
@@ -357,7 +388,7 @@ export class TriggerActionUnsupportedError extends HandledError {
   ) {
     super(
       "trigger_action_unsupported",
-      `A ${triggerKind} cannot ${action === "ADD_TO_DATASET" ? "add to a dataset" : "add to an annotation queue"}; it can only send a notification.`,
+      `A ${triggerKind} cannot ${PERSIST_ACTION_VERBS[action] ?? "do that"}; it can only send a notification.`,
       { meta: { field: "action", triggerKind, action }, httpStatus: 422 },
     );
     this.name = "TriggerActionUnsupportedError";
@@ -469,6 +500,49 @@ export class MissingAnnotatorError extends HandledError {
       { meta: { field: "annotators" }, httpStatus: 422 },
     );
     this.name = "MissingAnnotatorError";
+  }
+}
+
+/** A dataset automation says where its row comes from: a mapping, or a rows query's columns. */
+export class AutomationDatasetRowSourceMissingError extends HandledError {
+  declare readonly code: "automation_dataset_row_source_missing";
+
+  constructor() {
+    super(
+      "automation_dataset_row_source_missing",
+      "A dataset automation needs a mapping, or a rows query whose selected columns become the row.",
+      {
+        meta: { field: "datasetMapping" },
+        httpStatus: 422,
+        ...remediation("automation_dataset_row_source_missing"),
+      },
+    );
+    this.name = "AutomationDatasetRowSourceMissingError";
+  }
+}
+
+/** A label automation matches by a query: its plan names the evaluation whose pass removes it. */
+const LABEL_QUERY_REQUIRED_MESSAGES = {
+  no_query:
+    "An automation that adds a label needs a query saying which traces or results it labels.",
+  no_evaluator:
+    "To take the label off on a pass, the query names one evaluation with EvaluatorId = '<id>'. Otherwise turn removeOnPass off.",
+  unchecked_condition:
+    "To take the label off on a pass, every condition of the query is on the evaluation result's own columns. Otherwise turn removeOnPass off.",
+} as const;
+
+export class AutomationLabelQueryRequiredError extends HandledError {
+  declare readonly code: "automation_label_query_required";
+
+  constructor({
+    reason = "no_query",
+  }: { reason?: "no_query" | "no_evaluator" | "unchecked_condition" } = {}) {
+    super("automation_label_query_required", LABEL_QUERY_REQUIRED_MESSAGES[reason], {
+      meta: { field: "query", reason },
+      httpStatus: 422,
+      ...remediation("automation_label_query_required"),
+    });
+    this.name = "AutomationLabelQueryRequiredError";
   }
 }
 
@@ -721,5 +795,224 @@ export class ApiAutomationUnavailableError extends HandledError {
       fault: "platform",
     });
     this.name = "ApiAutomationUnavailableError";
+  }
+}
+
+/** The trigger's LangWatchQL statement could not be read; `issue` is the parser's code. */
+export class TriggerQueryInvalidError extends HandledError {
+  declare readonly code: "trigger_query_invalid";
+
+  constructor({ issue, message }: { issue: string; message: string }) {
+    super("trigger_query_invalid", `This query could not be read: ${message}`, {
+      meta: { field: "query", issue },
+      httpStatus: 422,
+      ...remediation("trigger_query_invalid"),
+    });
+    this.name = "TriggerQueryInvalidError";
+  }
+}
+
+/** A query on a trigger needs release_online_evaluations_editor on for the project. */
+export class TriggerQueryUnavailableError extends HandledError {
+  declare readonly code: "trigger_query_unavailable";
+
+  constructor() {
+    super(
+      "trigger_query_unavailable",
+      "Automations written as a query are not available for this project yet. Use filterQuery.",
+      { meta: { field: "query" }, httpStatus: 422, ...remediation("trigger_query_unavailable") },
+    );
+    this.name = "TriggerQueryUnavailableError";
+  }
+}
+
+const UNSUPPORTED_QUERY_MESSAGES = {
+  view: "A trigger query reads FROM traces or FROM evaluations.",
+  shape:
+    "Select TraceId (or EvaluationId on evaluations) to fire once per row, or a value aliased AS value.",
+  limit: "A trigger query fires on every row it matches, so it cannot name its own LIMIT.",
+  window:
+    "A query that fires on its value reads its window from {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)}.",
+  group:
+    "Select every GROUP BY column, so each group's value can be told apart. With GROUP BY ALL, select no aggregate besides value and n.",
+  period:
+    "A query that fires once per row has no window, so it cannot compare with {dashboard_context_period_start} or {dashboard_context_period_end}, in a subquery either.",
+  having:
+    "A query that fires once per row is checked over a short window, so its groups would not be whole: it cannot filter with HAVING or QUALIFY.",
+  trace_id:
+    "This query has a condition only ClickHouse can check, so it is matched once a minute by its TraceId: select TraceId.",
+  evaluation_id:
+    "This query has a condition only ClickHouse can check and fires once per result, so it is matched by its EvaluationId: select EvaluationId next to TraceId.",
+} as const;
+
+export type TriggerQueryUnsupportedReason = keyof typeof UNSUPPORTED_QUERY_MESSAGES;
+
+/** A readable statement a trigger cannot match by; `reason` says which rule it breaks. */
+export class TriggerQueryUnsupportedError extends HandledError {
+  declare readonly code: "trigger_query_unsupported";
+
+  constructor({ reason }: { reason: TriggerQueryUnsupportedReason }) {
+    super("trigger_query_unsupported", UNSUPPORTED_QUERY_MESSAGES[reason], {
+      meta: { field: "query", reason },
+      httpStatus: 422,
+      ...remediation("trigger_query_unsupported"),
+    });
+    this.name = "TriggerQueryUnsupportedError";
+  }
+}
+
+/** A project runs at most `limit` triggers whose query is matched by the one-minute micro-batch. */
+export class TriggerMicrobatchLimitError extends HandledError {
+  declare readonly code: "trigger_microbatch_limit";
+
+  constructor({ limit }: { limit: number }) {
+    super(
+      "trigger_microbatch_limit",
+      `This project already has ${limit} automations whose query only ClickHouse can check, the most it may run.`,
+      {
+        meta: { field: "query", limit },
+        httpStatus: 422,
+        ...remediation("trigger_microbatch_limit"),
+      },
+    );
+    this.name = "TriggerMicrobatchLimitError";
+  }
+}
+
+/** A project runs at most `limit` value alerts on the sweep (actions.md 6.10). */
+export class TriggerValueAlertLimitError extends HandledError {
+  declare readonly code: "trigger_value_alert_limit";
+
+  constructor({ limit }: { limit: number }) {
+    super(
+      "trigger_value_alert_limit",
+      `This project already has ${limit} alerts on a query's value, the most it may run.`,
+      {
+        meta: { field: "query", limit },
+        httpStatus: 422,
+        ...remediation("trigger_value_alert_limit"),
+      },
+    );
+    this.name = "TriggerValueAlertLimitError";
+  }
+}
+
+/** A value alert has no row to point at, so it only notifies: email, Slack or a webhook. */
+export class TriggerValueAlertActionError extends HandledError {
+  declare readonly code: "trigger_value_alert_action_unsupported";
+
+  constructor({ action }: { action: string }) {
+    super(
+      "trigger_value_alert_action_unsupported",
+      "An alert on a query's value notifies by email, Slack or a webhook; it has no row to add to a dataset or a queue.",
+      {
+        meta: { field: "action", action },
+        httpStatus: 422,
+        ...remediation("trigger_value_alert_action_unsupported"),
+      },
+    );
+    this.name = "TriggerValueAlertActionError";
+  }
+}
+
+const VALUE_ALERT_RULE_MESSAGES = {
+  missing:
+    "A query that selects AS value fires by valueAlert: state the operator, the threshold and the window.",
+  not_a_value_query: "valueAlert is only for a query that selects a value AS value.",
+  batch_without_evaluation:
+    "A batch alert follows one online evaluation: send monitorId, and no graph.",
+} as const;
+
+/** `valueAlert` travels with a value query, and a value query needs one. */
+export class TriggerValueAlertRuleError extends HandledError {
+  declare readonly code: "trigger_value_alert_rule_invalid";
+
+  constructor({
+    reason,
+  }: {
+    reason: "missing" | "not_a_value_query" | "batch_without_evaluation";
+  }) {
+    super("trigger_value_alert_rule_invalid", VALUE_ALERT_RULE_MESSAGES[reason], {
+      meta: { field: "valueAlert", reason },
+      httpStatus: 422,
+      ...remediation("trigger_value_alert_rule_invalid"),
+    });
+    this.name = "TriggerValueAlertRuleError";
+  }
+}
+
+/** A query is the whole condition: never sent with filters, filterQuery, a graph or a report. */
+export class TriggerQueryConflictError extends HandledError {
+  declare readonly code: "trigger_query_conflict";
+
+  constructor({ field }: { field: string }) {
+    super(
+      "trigger_query_conflict",
+      `Send either query or ${field}, not both: the query is the whole condition.`,
+      {
+        meta: { field: "query", conflictsWith: field },
+        httpStatus: 422,
+        ...remediation("trigger_query_conflict"),
+      },
+    );
+    this.name = "TriggerQueryConflictError";
+  }
+}
+
+/** No online evaluation with that id in this project. */
+export class TriggerMonitorNotFoundError extends HandledError {
+  declare readonly code: "trigger_monitor_not_found";
+
+  constructor() {
+    super("trigger_monitor_not_found", "This online evaluation does not exist in the project.", {
+      meta: { field: "monitorId" },
+      httpStatus: 422,
+      ...remediation("trigger_monitor_not_found"),
+    });
+    this.name = "TriggerMonitorNotFoundError";
+  }
+}
+
+/** A follow-up action reads its evaluation's results: FROM evaluations WHERE EvaluatorId = it. */
+export class TriggerMonitorMismatchError extends HandledError {
+  declare readonly code: "trigger_monitor_mismatch";
+
+  constructor() {
+    super(
+      "trigger_monitor_mismatch",
+      "With monitorId, the query reads FROM evaluations and names that evaluation with EvaluatorId = '<monitorId>'.",
+      { meta: { field: "monitorId" }, httpStatus: 422, ...remediation("trigger_monitor_mismatch") },
+    );
+    this.name = "TriggerMonitorMismatchError";
+  }
+}
+
+/** Thrown so a settled batch window is delivered again: a retryable notification failed. */
+export class BatchAlertNotDeliveredError extends Error {
+  constructor(readonly triggerId: string) {
+    super("A batch alert's notification failed; the settled window is delivered again");
+    this.name = "BatchAlertNotDeliveredError";
+  }
+}
+
+/** Thrown so a settled batch window is delivered again: its project's flag could not be read. */
+export class BatchAlertFlagUnreadableError extends Error {
+  constructor(readonly projectId: string) {
+    super("A batch alert's flag could not be read; the settled window is delivered again");
+    this.name = "BatchAlertFlagUnreadableError";
+  }
+}
+
+/** A run asked for on a report that waits for its personal project's owner (ADR-272). */
+export class ReportHeldForOwnerError extends HandledError {
+  declare readonly code: "report_held_for_owner";
+
+  constructor() {
+    super(
+      "report_held_for_owner",
+      "This report is held, so nothing was sent. It goes out again once the project's owner saves it.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ReportHeldForOwnerError";
   }
 }

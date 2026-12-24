@@ -8,6 +8,7 @@ import { AUTHZ_ENGINE_MIGRATION_NAME, AuthzApi } from "@langwatch/authz-contract
 import { parseProcessConfig } from "@langwatch/config";
 import { EventSourcing } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
+import { ModuleApiToken } from "@langwatch/module";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -28,7 +29,9 @@ import {
 } from "@langwatch/prisma-client/generated";
 import { bootInstalledProcess, processConfig } from "@langwatch/process";
 import { memoryStores, type StoresMemberSource } from "@langwatch/process-stores";
+import { testPeer } from "@langwatch/process/testing";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -54,6 +57,23 @@ const MAX_VIEWS = 2;
 
 const authz = processModules.filter((module) => module.name === "authz");
 
+/** What authz's live channels bind (the release flags), each answering every flag off. */
+const boundPeers = authz.flatMap((module) =>
+  Object.values(module.channelRegistry?.definitions.live.binds ?? {}).flatMap((token) =>
+    token instanceof ModuleApiToken
+      ? [
+          testPeer<object>({
+            token,
+            instance: createApiFixture<{ isEnabled: () => Promise<boolean> }>(
+              { isEnabled: async () => false },
+              `${token.name} peer`,
+            ),
+          }),
+        ]
+      : [],
+  ),
+);
+
 /** The authz module alone, installed as the api installs it, over the live database. */
 const bootAuthz = () =>
   bootInstalledProcess({
@@ -64,6 +84,7 @@ const bootAuthz = () =>
       environment: { NODE_ENV: "test" },
     }),
     stores: liveStores(),
+    peers: boundPeers,
   });
 
 /** The live tier over the test database; the memory stores answer every other name. */

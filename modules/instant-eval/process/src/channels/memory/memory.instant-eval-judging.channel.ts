@@ -42,6 +42,8 @@ export class MemoryInstantEvalJudgeChannel implements InstantEvalJudgeChannel {
 export class DeterministicInstantEvalJudgeChannel implements InstantEvalJudgeChannel {
   readonly limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
   readonly pricing = INSTANT_EVAL_PRICING;
+  /** Every request classified, in order, for a test to read what was sent. */
+  readonly requests: InstantEvalClassifyRequest[] = [];
 
   private constructor() {}
 
@@ -49,7 +51,9 @@ export class DeterministicInstantEvalJudgeChannel implements InstantEvalJudgeCha
     return new DeterministicInstantEvalJudgeChannel();
   }
 
-  async classify({ text, questions }: InstantEvalClassifyRequest): Promise<InstantEvalJudgement> {
+  async classify(request: InstantEvalClassifyRequest): Promise<InstantEvalJudgement> {
+    this.requests.push(request);
+    const { text, questions } = request;
     return {
       verdicts: questions.map((question) =>
         verdictOf({ question, draw: drawOf(`${question.id}\u0000${text}`) }),

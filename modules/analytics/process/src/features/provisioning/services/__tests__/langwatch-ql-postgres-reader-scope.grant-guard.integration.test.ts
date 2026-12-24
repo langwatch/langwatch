@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { convergeLwqlAccessModel } from "../../../../tasks/lwql-provision.task.ts";
+import { LWQL_PROJECT_KEYS_VIEW } from "../../rules/lwql-scoped-view.rules.ts";
 import type { LwqlPostgresGap } from "../langwatch-ql-postgres-gaps.service.ts";
 import {
   ADMIN,
@@ -28,6 +29,27 @@ import {
 /** Provisioning every view takes over a minute on a shared CI runner. */
 const PROVISION_HOOK_TIMEOUT_MS = 300_000;
 
+/** Both suites' servers, started together; each suite below works on its own one. */
+let provisioned: ScopeHarness | undefined;
+let unprovisioned: ScopeHarness | undefined;
+
+beforeAll(async () => {
+  const starts = await Promise.allSettled([
+    startScopeHarness(),
+    startScopeHarness({ provision: false }),
+  ]);
+  if (starts[0].status === "fulfilled") provisioned = starts[0].value;
+  if (starts[1].status === "fulfilled") unprovisioned = starts[1].value;
+  const failedStart = starts.find(
+    (started): started is PromiseRejectedResult => started.status === "rejected",
+  );
+  if (failedStart) throw failedStart.reason;
+}, 600_000);
+
+afterAll(async () => {
+  await Promise.all([provisioned?.stop(), unprovisioned?.stop()]);
+});
+
 describe("given the scoped-reader group and the app's view provisioning", () => {
   let harness: ScopeHarness;
   const admin = (sql: string) => harness.admin(sql);
@@ -42,12 +64,8 @@ describe("given the scoped-reader group and the app's view provisioning", () => 
     await admin(`CREATE VIEW ${copy(view)} AS ${body}`);
   };
 
-  beforeAll(async () => {
-    harness = await startScopeHarness();
-  }, 600_000);
-
-  afterAll(async () => {
-    await harness?.stop();
+  beforeAll(() => {
+    harness = provisioned as ScopeHarness;
   });
 
   describe("when the app provisions after the group lost its copy grants", () => {
@@ -248,7 +266,7 @@ describe("given a deployment where the scoped-reader group does not exist", () =
   let outcome: "ok" | Error = "ok";
 
   beforeAll(async () => {
-    harness = await startScopeHarness({ provision: false });
+    harness = unprovisioned as ScopeHarness;
     await harness.admin(`DROP OWNED BY ${GROUP}`);
     await harness.admin(`DROP ROLE ${GROUP}`);
     try {
@@ -257,10 +275,6 @@ describe("given a deployment where the scoped-reader group does not exist", () =
       outcome = error as Error;
     }
   }, 600_000);
-
-  afterAll(async () => {
-    await harness?.stop();
-  });
 
   describe("when the app provisions the views", () => {
     /** @scenario "Provisioning without the scoped-reader group is unchanged" */
@@ -321,8 +335,9 @@ describe("given a deployment where the scoped-reader group does not exist", () =
 
     /** @scenario "Scoped copies exist only where the scoped-reader group does" */
     it("every copy exists and the group selects exactly the copies", async () => {
+      // The project-keys copy is granted with them; it is not an approved dataset view.
       expect((await harness.selectableBy(GROUP)).toSorted()).toEqual(
-        VIEW_NAMES.map((view) => `${SCOPED}.${view}`).toSorted(),
+        [...VIEW_NAMES, LWQL_PROJECT_KEYS_VIEW].map((view) => `${SCOPED}.${view}`).toSorted(),
       );
     });
 

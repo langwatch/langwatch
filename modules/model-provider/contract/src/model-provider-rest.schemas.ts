@@ -7,6 +7,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { customModelEntrySchema } from "./custom-model.ts";
+import { modelProviderHeaderWriteSchema } from "./model-provider.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // `/api/model-providers`
@@ -27,7 +28,8 @@ const updateModelProviderInputSchemaDefinition = z.object({
   customEmbeddingsModels: z
     .union([z.array(customModelEntrySchema), z.array(z.string())])
     .optional(),
-  extraHeaders: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
+  clearedSecrets: z.array(z.string()).optional(),
+  extraHeaders: z.array(modelProviderHeaderWriteSchema).optional(),
   defaultModel: z.string().optional(),
 });
 export interface UpdateModelProviderInputSchema extends Named<
@@ -54,6 +56,8 @@ const apiResponseModelProviderSchemaDefinition = z.object({
   customEmbeddingsModels: z.array(customModelEntrySchema).nullable().optional(),
   disabledByDefault: z.boolean().optional(),
   extraHeaders: z.array(extraHeaderSchema).nullable().optional(),
+  /** When the stored row, keys included, was last saved (ISO 8601); a registry default has none. */
+  updatedAt: z.string().datetime().optional(),
 });
 export interface ApiResponseModelProviderSchema extends Named<
   typeof apiResponseModelProviderSchemaDefinition
@@ -75,6 +79,71 @@ export const apiResponseModelProvidersSchema: ApiResponseModelProvidersSchema =
 
 export type ApiResponseModelProviders = z.infer<typeof apiResponseModelProvidersSchema>;
 
+/**
+ * Body of PUT /api/model-providers/organization/:provider. `id` picks the row when the
+ * organization holds more than one of that provider; without it the one row is updated
+ * or, when there is none, an organization-level row is created.
+ */
+const updateOrganizationModelProviderInputSchemaDefinition = z.object({
+  ...updateModelProviderInputSchema.shape,
+  id: z.string().min(1).optional(),
+});
+export interface UpdateOrganizationModelProviderInputSchema extends Named<
+  typeof updateOrganizationModelProviderInputSchemaDefinition
+> {}
+export const updateOrganizationModelProviderInputSchema: UpdateOrganizationModelProviderInputSchema =
+  updateOrganizationModelProviderInputSchemaDefinition;
+
+const scopeAttachmentSchema = z.object({
+  scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]),
+  scopeId: z.string().min(1),
+});
+
+/**
+ * Body of POST /api/model-providers/organization/:provider, which always adds a row. `name`
+ * defaults to the provider's own; `scopes` defaults to the whole organization. Strict, so a
+ * caller sending an `id` or a default model hears that neither is taken here.
+ */
+const createOrganizationModelProviderInputSchemaDefinition = z
+  .object({
+    ...updateModelProviderInputSchema.shape,
+    name: z.string().trim().min(1).optional(),
+    scopes: z.array(scopeAttachmentSchema).min(1).optional(),
+  })
+  .omit({ defaultModel: true })
+  .strict();
+export interface CreateOrganizationModelProviderInputSchema extends Named<
+  typeof createOrganizationModelProviderInputSchemaDefinition
+> {}
+export const createOrganizationModelProviderInputSchema: CreateOrganizationModelProviderInputSchema =
+  createOrganizationModelProviderInputSchemaDefinition;
+
+/** One organization-level provider row; several may share a provider, so each names itself. */
+const apiResponseOrganizationModelProviderSchemaDefinition = z.object({
+  ...apiResponseModelProviderSchema.shape,
+  id: z.string(),
+  name: z.string(),
+  updatedAt: z.string().datetime(),
+});
+export interface ApiResponseOrganizationModelProviderSchema extends Named<
+  typeof apiResponseOrganizationModelProviderSchemaDefinition
+> {}
+export const apiResponseOrganizationModelProviderSchema: ApiResponseOrganizationModelProviderSchema =
+  apiResponseOrganizationModelProviderSchemaDefinition;
+
+export type ApiResponseOrganizationModelProvider = z.infer<
+  typeof apiResponseOrganizationModelProviderSchema
+>;
+
+const apiResponseOrganizationModelProvidersSchemaDefinition = z.object({
+  providers: z.array(apiResponseOrganizationModelProviderSchema),
+});
+export interface ApiResponseOrganizationModelProvidersSchema extends Named<
+  typeof apiResponseOrganizationModelProvidersSchemaDefinition
+> {}
+export const apiResponseOrganizationModelProvidersSchema: ApiResponseOrganizationModelProvidersSchema =
+  apiResponseOrganizationModelProvidersSchemaDefinition;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // `/api/model-defaults`
 // ─────────────────────────────────────────────────────────────────────────────
@@ -86,11 +155,6 @@ export interface ModelDefaultsRestParamsSchema extends Named<
 > {}
 export const modelDefaultsRestParamsSchema: ModelDefaultsRestParamsSchema =
   modelDefaultsRestParamsSchemaDefinition;
-
-const scopeAttachmentSchema = z.object({
-  scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]),
-  scopeId: z.string().min(1),
-});
 
 /**
  * Body of POST /api/model-defaults. Absence of a key means "inherit from a

@@ -22,8 +22,14 @@ LangWatch writes a row for:
 - Every LangWatch AI Gateway change: virtual keys, budgets, cache rules and guardrails, including the state before and after the change.
 - Every call to the management API on members, invites, SCIM tokens and API keys.
 - Support impersonation, with the impersonating operator recorded on the row.
+- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, someone given the permission to view personal projects, or an API key one of them made for themselves.
+- Looks into a project with no clear owner, through access given directly to it or its team.
 
-Sign-ins are not logged. Reads of product data (opening a trace, running a search) are not logged.
+Sign-ins are not logged. Other reads of product data (opening a trace, running a search) are not logged.
+
+A look into a personal project is one row per person or key, reason and set of projects every five minutes, however many pages are opened. The row holds who looked, whose project it was, the permission used and why it was allowed. It never holds what was searched for or seen. When LangWatch support looked while acting as a user, the row names both; when a LangWatch staff access key looked, it reads "LangWatch staff".
+
+The owner's own reads are not logged, whether they are signed in or use an API key that counts as theirs. A key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too.
 
 ## What a row contains
 
@@ -53,14 +59,14 @@ The CSV export adds the user agent, the request arguments, and the before and af
 | ---------------- | --------------------------------------------------------------------------------------------------- |
 | Search by User   | Matches one member by name or email                                                                 |
 | Filter by Action | Case-insensitive substring match on the action name. `virtual_key` matches every virtual key action |
-| Project          | One project, or all. Rows with no project are always included                                       |
+| Project          | One project, or all. One shows its own rows, and looks at several projects that include it          |
 | Select Date      | A date range or a preset period. The default is the last 30 days                                    |
 
 Every filter is in the page URL, so you can share a filtered view. A virtual key or a budget page links here with its own target already filtered.
 
 ## Export
 
-Click **Export CSV** to download every row that matches the current filters as `audit_logs_<date>.csv`. JSON columns (arguments, before, after) are cut at 4096 characters per cell, and a cut cell ends with a marker that gives the number of characters removed.
+Click **Export CSV** to download every row that matches the current filters as `audit_logs_<date>.csv`. JSON columns (arguments, before, after) are cut at 4096 characters per cell, and a cut cell ends with a marker that gives the number of characters removed. A look at more than 20 projects names the first 20, then says how many more.
 
 ## Who can see it
 

@@ -102,6 +102,7 @@ export const FacetRow = memo(function FacetRow({
       data-group
       position="relative"
       width="full"
+      minWidth={0}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       // Brighten the exclude on row hover. A descendant selector on the

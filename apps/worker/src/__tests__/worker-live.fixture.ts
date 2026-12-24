@@ -6,7 +6,12 @@
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
 import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
+import { generate } from "@langwatch/ksuid";
+import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
+import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { processConfig, Server } from "@langwatch/process";
+import { assertOldWritersGone } from "@langwatch/upgrade/serving-roster";
+import { Redis } from "ioredis";
 
 import { processModules } from "../process-modules.generated.ts";
 import { upgradedLiveDatabase } from "./live-upgrade.fixture.ts";
@@ -64,7 +69,11 @@ export async function bootLiveWorker({
   if (!databaseUrl || !redisUrl)
     throw new Error("the live worker needs the test Postgres and Redis");
   const clickHouseUrl = await migratedClickHouse();
-  await upgradedLiveDatabase({ databaseUrl, redisUrl, clickHouseUrl });
+  await upgradedLiveDatabase({
+    databaseUrl: environment.DATABASE_URL ?? databaseUrl,
+    redisUrl,
+    clickHouseUrl,
+  });
   const server = await Server.create("langwatch-worker")
     .withEnvironment({
       ...SYNTHETIC_ENVIRONMENT,
@@ -85,4 +94,92 @@ export async function bootLiveWorker({
   return { application, close: () => server.close() };
 }
 
+/**
+ * Postgres and Redis no other suite writes to. A worker runs every process wake its Postgres
+ * holds, so on the shared one a suite waits behind the wakes other suites left there.
+ */
+async function ownStores({ redisDbIndex }: { redisDbIndex: string }) {
+  if (!databaseUrl || !redisUrl)
+    throw new Error("the live worker needs the test Postgres and Redis");
+  // A run that was killed leaves its jobs on the queue.
+  const redis = new Redis(redisUrl, { db: Number(redisDbIndex) });
+  await redis.flushdb();
+  await redis.quit();
+
+  const admin = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+  });
+  const name = `worker_live_${generate("test").toString().toLowerCase()}`;
+  await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`);
+  const own = new URL(databaseUrl);
+  own.pathname = `/${name}`;
+
+  return {
+    databaseUrl: own.toString(),
+    drop: async () => {
+      await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await admin.$disconnect();
+    },
+  };
+}
+
+/**
+ * No older release ever served this database, so its steps need not wait for one to stop: the
+ * recorded fact an operator gives with `pnpm task upgrade old-writers-gone`.
+ */
+async function recordNoOlderRelease({ databaseUrl: ownUrl }: { databaseUrl: string }) {
+  const prisma = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(ownUrl).adapter,
+  });
+  try {
+    await assertOldWritersGone({
+      postgres: {
+        query: async (text, values = []) => ({
+          rows: await prisma.$queryRawUnsafe(text, ...values),
+        }),
+      },
+      actor: "live worker fixture",
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+/** {@link bootLiveWorker} over a Postgres database of its own, dropped on close. */
+export async function bootIsolatedLiveWorker({
+  redisDbIndex,
+  environment = {},
+}: {
+  redisDbIndex: string;
+  environment?: Readonly<Record<string, string>>;
+}): Promise<IsolatedLiveWorker> {
+  const stores = await ownStores({ redisDbIndex });
+  try {
+    const worker = await bootLiveWorker({
+      environment: {
+        ...environment,
+        REDIS_DB_INDEX: redisDbIndex,
+        DATABASE_URL: stores.databaseUrl,
+      },
+    });
+    await recordNoOlderRelease({ databaseUrl: stores.databaseUrl }).catch(async (error) => {
+      await worker.close();
+      throw error;
+    });
+    return {
+      ...worker,
+      databaseUrl: stores.databaseUrl,
+      close: () => worker.close().finally(stores.drop),
+    };
+  } catch (error) {
+    await stores.drop();
+    throw error;
+  }
+}
+
 export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
+/** A worker on a database of its own, which a suite may also read and write by hand. */
+export type IsolatedLiveWorker = LiveWorker & Readonly<{ databaseUrl: string }>;
+
+/** Room for {@link bootIsolatedLiveWorker} to migrate an empty Postgres and ClickHouse. */
+export const ISOLATED_BOOT_TIMEOUT_MS = 600_000;

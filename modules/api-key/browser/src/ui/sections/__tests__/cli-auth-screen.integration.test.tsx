@@ -62,6 +62,10 @@ describe("given a pending device code", () => {
           credentialType: "device_session",
           management: false,
           client: null,
+          multiOrganization: false,
+          createdAt: nowInstant().epochMilliseconds,
+          requesterAddress: "203.0.113.7",
+          requesterCountry: "NL",
         },
       });
       renderWithApiKeyHost(<CliAuthScreen />, host);
@@ -192,6 +196,10 @@ describe("given the CLI asked for management access", () => {
     credentialType: "device_session" as const,
     management: true,
     client: null,
+    multiOrganization: false,
+    createdAt: nowInstant().epochMilliseconds,
+    requesterAddress: "203.0.113.7",
+    requesterCountry: "NL",
   };
 
   describe("when an organization admin approves", () => {
@@ -352,6 +360,10 @@ describe("given the CLI asked for a project API key", () => {
     credentialType: "project_api_key" as const,
     management: false,
     client: null,
+    multiOrganization: false,
+    createdAt: nowInstant().epochMilliseconds,
+    requesterAddress: "203.0.113.7",
+    requesterCountry: "NL",
   };
 
   describe("when the organization has shared projects", () => {
@@ -397,6 +409,10 @@ describe("given Laze asked to connect a project", () => {
     credentialType: "project_api_key" as const,
     management: false,
     client: "laze" as const,
+    multiOrganization: false,
+    createdAt: nowInstant().epochMilliseconds,
+    requesterAddress: "203.0.113.7",
+    requesterCountry: "NL",
   };
   const cliWording = /\bCLI\b|terminal|\.env/;
 
@@ -516,6 +532,10 @@ describe("given a second login is opened in the same tab", () => {
         credentialType: "device_session",
         management: false,
         client: null,
+        multiOrganization: false,
+        createdAt: nowInstant().epochMilliseconds,
+        requesterAddress: "203.0.113.7",
+        requesterCountry: "NL",
       },
     });
     rerender(

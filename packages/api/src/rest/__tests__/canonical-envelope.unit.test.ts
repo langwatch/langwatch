@@ -6,19 +6,27 @@
 import { PermissionDeniedError } from "@langwatch/authorization";
 import {
   HandledError,
+  handledErrorFromHerr,
   remediation,
   setTraceUrlProvider,
   ValidationError,
 } from "@langwatch/handled-error";
 import { moduleApi } from "@langwatch/module";
-import { describe, expect, it } from "vitest";
+import { configureLogger } from "@langwatch/observability";
+import { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { authorizationPort } from "../../__tests__/api-double.ts";
 import type { RestIdentity } from "../../hosting/api-door.ts";
 import { MANAGEMENT_API_VERSION } from "../addressing.ts";
 import { defineRestRouter } from "../declaration.ts";
-import { createCanonicalFamilyErrorHandler, canonicalErrorFor } from "../response.ts";
+import {
+  canonicalErrorFor,
+  canonicalErrorResponse,
+  createCanonicalFamilyErrorHandler,
+  createFamilyErrorHandler,
+} from "../response.ts";
 import { createRestRuntime } from "../runtime.ts";
 
 const TRACE = { traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331" };
@@ -174,7 +182,7 @@ describe("a canonical-envelope family answering a refusal that knows its next st
 
   it("keeps a 5xx the platform owns opaque, with no tips or fault", () => {
     const failure = new RefusalWith({
-      code: "lwql_unavailable",
+      code: "lwql_provisioning_incomplete",
       message: "Warehouse host ch-7 is down",
       httpStatus: 503,
       fault: "platform",
@@ -322,5 +330,34 @@ describe("a route whose API key does not grant the permission it requires", () =
     for (const field of ["apiKeyId", "userId", "projectId", "project-secret"]) {
       expect(text).not.toContain(field);
     }
+  });
+});
+
+describe("a family answering an error another service sent us", () => {
+  const names = { loggerName: "langwatch:api:test:errors", label: "Test API Error" };
+
+  /** @scenario "An error another service sent us is logged by its code" */
+  it.each([
+    ["canonical", () => createCanonicalFamilyErrorHandler(names)],
+    ["its own", () => createFamilyErrorHandler({ ...names, boundary: canonicalErrorResponse })],
+  ])("answers with its sentence and logs its code: %s handler", async (_name, handler) => {
+    configureLogger({ environment: "test", level: "info" });
+    const hono = new Hono().get("/run", () => {
+      throw handledErrorFromHerr(
+        { type: "engine_refused", message: "cannot run zq7marka", fault: "customer" },
+        { httpStatus: 502 },
+      );
+    });
+    const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    hono.onError(handler());
+
+    const answer = await (await hono.request("/run")).text();
+
+    const line = written.mock.calls.map(([chunk]) => String(chunk)).join("");
+    written.mockRestore();
+    configureLogger({ environment: "test", level: "silent" });
+    expect(answer).toContain("zq7marka");
+    expect(line).toContain("Test API Error [502]: engine_refused");
+    expect(line).not.toContain("zq7marka");
   });
 });

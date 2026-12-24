@@ -4,6 +4,8 @@
  */
 import { publicRoute } from "@langwatch/api/access";
 import {
+  callerAddressContext,
+  callerCountryContext,
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   type RestProtocolProducer,
@@ -13,17 +15,28 @@ import {
 import { deviceApprovalQuerySchema, lookupQuerySchema } from "@langwatch/auth-contract";
 import { moduleApi } from "@langwatch/module";
 import { resolveRequestBound } from "@langwatch/plans";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { cliDeviceFlowRefusalDocument } from "../features/cli-device/rules/cli-device-flow-refusal.rules.ts";
 
 const BODY_LIMIT_JSON_BYTES = resolveRequestBound("bodyLimitJsonBytes", "ENTERPRISE");
 
+/** The approval page's three routes know the person only by the browser's session cookie. */
+const BROWSER_SESSION_HEADERS = z.object({ cookie: z.string().optional() });
+
+function sessionHeaders({ cookie }: z.infer<typeof BROWSER_SESSION_HEADERS>): Headers {
+  return new Headers(cookie === undefined ? {} : { cookie });
+}
+
 /** The device grant's operations, one per route; each throws `CliDeviceFlowRefusedError`. */
 type CliDeviceFlowAnswer = Readonly<{ status: 200; body: unknown }>;
 
 export interface AuthCliDeviceFlowApi {
-  startCliDeviceCode(input: { raw: string }): Promise<CliDeviceFlowAnswer>;
+  startCliDeviceCode(input: {
+    raw: string;
+    /** Where the request came from, as the door resolved it; shown on the approval page. */
+    requester: Readonly<{ address: string | null; country: string | null }>;
+  }): Promise<CliDeviceFlowAnswer>;
   exchangeCliDeviceCode(input: { raw: string }): Promise<CliDeviceFlowAnswer>;
   refreshCliDeviceSession(input: { raw: string }): Promise<CliDeviceFlowAnswer>;
   lookupCliDeviceCode(input: {
@@ -96,9 +109,13 @@ export const authCliDeviceFlowRest = defineRestRouter(AuthCliDeviceFlowApi)
   .withRawBody("text", { mediaType: JSON_MEDIA_TYPE })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(CLI_DEVICE_FLOW_DOOR)
+  .withMiddlewareContext(callerAddressContext, callerCountryContext)
   .withResponse("protocol", CLI_DEVICE_FLOW_PROTOCOL)
-  .handle(async ({ app, raw, response }) =>
-    protocolAnswer(response, await app.startCliDeviceCode({ raw })),
+  .handle(async ({ app, raw, response }, address, country) =>
+    protocolAnswer(
+      response,
+      await app.startCliDeviceCode({ raw, requester: { address, country } }),
+    ),
   )
 
   .post("/api/auth/cli/exchange", "exchangeCliDeviceCode")
@@ -131,9 +148,13 @@ export const authCliDeviceFlowRest = defineRestRouter(AuthCliDeviceFlowApi)
   .get("/api/auth/cli/lookup", "lookupCliDeviceCode")
   .withQuery(lookupQuerySchema)
   .withAccess(CLI_DEVICE_FLOW_DOOR)
+  .withHeaders(BROWSER_SESSION_HEADERS)
   .withResponse("protocol", CLI_DEVICE_FLOW_PROTOCOL)
-  .handle(async ({ app, input, request, response }) =>
-    protocolAnswer(response, await app.lookupCliDeviceCode({ input, headers: request.headers })),
+  .handle(async ({ app, input, response }, headers) =>
+    protocolAnswer(
+      response,
+      await app.lookupCliDeviceCode({ input, headers: sessionHeaders(headers) }),
+    ),
   )
 
   .post("/api/auth/cli/approve", "approveCliDeviceCode")
@@ -142,9 +163,13 @@ export const authCliDeviceFlowRest = defineRestRouter(AuthCliDeviceFlowApi)
   .withRawBody("text", { mediaType: JSON_MEDIA_TYPE })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(CLI_DEVICE_FLOW_DOOR)
+  .withHeaders(BROWSER_SESSION_HEADERS)
   .withResponse("protocol", CLI_DEVICE_FLOW_PROTOCOL)
-  .handle(async ({ app, raw, request, response }) =>
-    protocolAnswer(response, await app.approveCliDeviceCode({ raw, headers: request.headers })),
+  .handle(async ({ app, raw, response }, headers) =>
+    protocolAnswer(
+      response,
+      await app.approveCliDeviceCode({ raw, headers: sessionHeaders(headers) }),
+    ),
   )
 
   .post("/api/auth/cli/deny", "denyCliDeviceCode")
@@ -153,9 +178,13 @@ export const authCliDeviceFlowRest = defineRestRouter(AuthCliDeviceFlowApi)
   .withRawBody("text", { mediaType: JSON_MEDIA_TYPE })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(CLI_DEVICE_FLOW_DOOR)
+  .withHeaders(BROWSER_SESSION_HEADERS)
   .withResponse("protocol", CLI_DEVICE_FLOW_PROTOCOL)
-  .handle(async ({ app, raw, request, response }) =>
-    protocolAnswer(response, await app.denyCliDeviceCode({ raw, headers: request.headers })),
+  .handle(async ({ app, raw, response }, headers) =>
+    protocolAnswer(
+      response,
+      await app.denyCliDeviceCode({ raw, headers: sessionHeaders(headers) }),
+    ),
   )
 
   /**

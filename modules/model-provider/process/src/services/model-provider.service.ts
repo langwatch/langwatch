@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
@@ -21,6 +22,8 @@ import {
   type ModelDefaultSnapshot,
   type ModelDefaultSnapshotInput,
   type ModelProvider,
+  type ModelProviderCreateRequest,
+  type ModelProviderSave,
   type ModelProviderApiKeyValidation,
   type ModelProviderCredentialVerdict,
   type ModelProviderApiKeyValidationInput,
@@ -39,6 +42,7 @@ import {
   type TranslateInput,
   type TranslateOutput,
   type ModelProviderCustomKeys,
+  type ModelDefaultModelCount,
   type ModelProviderUsageCount,
   type BuiltInModel,
   type DecisionModelResolution,
@@ -57,6 +61,8 @@ import { ModelProviderDefaultsWriteService } from "../features/defaults/services
 import { ModelProviderDefaultsService } from "../features/defaults/services/model-provider-defaults.service.ts";
 import { ModelProviderOnboardingDefaultsService } from "../features/defaults/services/model-provider-onboarding-defaults.service.ts";
 import { ModelProviderCostsService } from "../features/model-cost/services/model-provider-costs.service.ts";
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
+import type { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import type { ModelCostRepository } from "../repositories/model-cost.repository.ts";
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
@@ -67,6 +73,7 @@ import {
   type OwnDecisionModelGate,
 } from "./model-provider-decision-model.service.ts";
 import { ModelProviderExecutionService } from "./model-provider-execution.service.ts";
+import { ModelProviderGatewayKeysService } from "./model-provider-gateway-keys.service.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import { ModelProviderQueryService } from "./model-provider-query.service.ts";
 import { ModelProviderResolutionService } from "./model-provider-resolution.service.ts";
@@ -81,6 +88,8 @@ interface ModelProviderServiceOptions {
   projects: ProjectApi;
   organizations: OrganizationApi;
   credentialPolicy: ModelProviderCredentialPolicy;
+  /** Operator opt-in: a keyless Bedrock row signs with the server's own AWS identity. */
+  allowAmbientBedrockCredentials?: boolean;
   codexTokenRefresher: CodexTokenRefresher;
   connectionRateLimiter: ModelProviderConnectionRateLimiter;
   defaults: ModelDefaultRepository;
@@ -94,6 +103,14 @@ interface ModelProviderServiceOptions {
   ids: ModelProviderIdService;
   /** The own-decision-model flag (ADR-182 decision 4). */
   isOwnDecisionModelAllowed: OwnDecisionModelGate;
+  /** The judge preview flag for the organization. */
+  isJudgePreviewAllowed: OwnDecisionModelGate;
+  /** Imports an OpenAI-compatible provider's listed models on save; absent imports nothing. */
+  modelImport?: ModelProviderModelImportService;
+  /** The requesting key a new row's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
+  /** Private endpoints and hostname bindings (ADR-203). */
+  privateEndpoints: PrivateModelEndpointService;
 }
 
 /**
@@ -108,6 +125,7 @@ export class ModelProviderService {
   private readonly defaultWrites: ModelProviderDefaultsWriteService;
   private readonly decisionModels: ModelProviderDecisionModelService;
   private readonly execution: ModelProviderExecutionService;
+  private readonly gatewayKeys: ModelProviderGatewayKeysService;
   private readonly query: ModelProviderQueryService;
   private readonly resolution: ModelProviderResolutionService;
   private readonly writeAuthorization: ModelProviderWriteAuthorizationService;
@@ -136,6 +154,11 @@ export class ModelProviderService {
     this.execution = ModelProviderExecutionService.create({
       query: this.query,
       catalog: options.catalog,
+      allowAmbientBedrockCredentials: options.allowAmbientBedrockCredentials,
+    });
+    this.gatewayKeys = ModelProviderGatewayKeysService.create({
+      repository: options.repository,
+      catalog: options.catalog,
     });
     this.commands = ModelProviderCommandService.create({
       repository: options.repository,
@@ -143,12 +166,7 @@ export class ModelProviderService {
       credentialPolicy: options.credentialPolicy,
       catalog: options.catalog,
       connectionRateLimiter: options.connectionRateLimiter,
-      connectionPing: ModelProviderConnectionPingService.create({
-        channel: options.connectionPing,
-        codexChannel: options.codexGatewayPing,
-        secrets: options.secrets,
-        execution: this.execution,
-      }),
+      connectionPing: this.createConnectionPing(),
       writeAuthorization,
       onboardingDefaults: ModelProviderOnboardingDefaultsService.create({
         defaults: options.defaults,
@@ -157,6 +175,10 @@ export class ModelProviderService {
       }),
       ids: options.ids,
       scopes,
+      modelImport: options.modelImport,
+      standing: options.authorization,
+      apiKeys: options.apiKeys,
+      privateEndpoints: options.privateEndpoints,
     });
     this.costs = ModelProviderCostsService.create({
       costs: options.costs,
@@ -172,13 +194,7 @@ export class ModelProviderService {
       authorization,
       scopes,
     });
-    this.decisionModels = ModelProviderDecisionModelService.create({
-      resolution: this.resolution,
-      scopes,
-      findProviderForProject: (input) => this.query.findProviderForProject(input),
-      findProviderForScope: (input) => this.query.findProviderForScope(input),
-      isOwnModelAllowed: options.isOwnDecisionModelAllowed,
-    });
+    this.decisionModels = this.createDecisionModels(scopes);
     this.defaultWrites = ModelProviderDefaultsWriteService.create({
       defaults: options.defaults,
       catalog: options.catalog,
@@ -196,6 +212,29 @@ export class ModelProviderService {
 
   static create(options: ModelProviderServiceOptions): ModelProviderService {
     return new ModelProviderService(options);
+  }
+
+  private createDecisionModels(
+    scopes: ModelProviderScopeService,
+  ): ModelProviderDecisionModelService {
+    return ModelProviderDecisionModelService.create({
+      resolution: this.resolution,
+      scopes,
+      findProviderForProject: (input) => this.query.findProviderForProject(input),
+      findProviderForScope: (input) => this.query.findProviderForScope(input),
+      isOwnModelAllowed: this.options.isOwnDecisionModelAllowed,
+      isJudgePreviewAllowed: this.options.isJudgePreviewAllowed,
+    });
+  }
+
+  private createConnectionPing(): ModelProviderConnectionPingService {
+    return ModelProviderConnectionPingService.create({
+      channel: this.options.connectionPing,
+      codexChannel: this.options.codexGatewayPing,
+      secrets: this.options.secrets,
+      execution: this.execution,
+      privateEndpoints: this.options.privateEndpoints,
+    });
   }
 
   countEnabledInScopes(input: {
@@ -232,8 +271,21 @@ export class ModelProviderService {
     };
   }
 
+  /** The keys the AI gateway runs a row with; see ModelProviderGatewayKeysService. */
+  getGatewayCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
+    return this.gatewayKeys.getCustomKeys(input);
+  }
+
+  getGatewayKeysEpoch(input: { organizationId: string }): string {
+    return this.gatewayKeys.getEpoch(input);
+  }
+
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.options.repository.countUsage(input);
+  }
+
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    return this.options.defaults.countByModel(input);
   }
 
   estimateCost(input: ModelCostEstimateInput): number {
@@ -286,12 +338,16 @@ export class ModelProviderService {
     return this.execution.prepare(input);
   }
 
-  upsert(input: ModelProviderWriteInput): Promise<ModelProvider> {
+  upsert(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
     return this.commands.upsert(input);
   }
 
-  upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProvider> {
+  upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
     return this.commands.upsertByProviderKey(input);
+  }
+
+  createForKey(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    return this.commands.createForKey(input);
   }
 
   delete(input: ModelProviderDeleteInput): Promise<void> {
@@ -426,6 +482,9 @@ export class ModelProviderService {
         ...parsed,
         model: resolved.model,
         modelProviders: this,
+        privateEndpointsHeaders: await this.options.privateEndpoints.headersForProject({
+          projectId: parsed.projectId,
+        }),
       }),
     };
   }

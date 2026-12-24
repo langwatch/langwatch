@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import {
   boardSchema,
+  boardSummarySchema,
   dashboardHomeProductSchema,
   dashboardIdSchema,
   dashboardNameSchema,
@@ -39,6 +40,9 @@ const boardTrpcSummarySchemaDefinition = z
   .object({
     ...dashboardTrpcSummarySchema.shape,
     homeProduct: dashboardHomeProductSchema,
+    myDashboardOfUserId: boardSchema.shape.myDashboardOfUserId,
+    dataFrom: boardSchema.shape.dataFrom,
+    dataFromAggregateName: boardSummarySchema.shape.dataFromAggregateName,
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
     ownerProject: dashboardProjectSchema.nullable(),

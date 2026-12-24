@@ -80,12 +80,12 @@ func (r *BifrostRouter) openAIAudioEndpoint(cred domain.Credential, resource str
 	}, true
 }
 
-// azureAudioEndpoint serves an Azure OpenAI credential that holds an API key.
+// azureAudioEndpoint serves an Azure OpenAI credential that holds a non-blank API key.
 // Speech is on the v1 path; transcription is scoped to a deployment.
 func azureAudioEndpoint(call audioCall, resource string) (audioEndpoint, bool) {
 	cred := call.cred
-	endpoint := strings.TrimRight(credExtra(cred, "endpoint", "api_base"), "/")
-	if endpoint == "" || cred.APIKey == "" {
+	endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
+	if endpoint == "" || strings.TrimSpace(cred.APIKey) == "" {
 		return audioEndpoint{}, false
 	}
 	target := endpoint + "/openai/v1/audio/" + resource

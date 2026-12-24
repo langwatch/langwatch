@@ -6,24 +6,23 @@
  */
 
 import { buildIntentAccessor } from "@langwatch/eventing";
-import type {
-  InsightRunRequestedEventData,
-  InsightRunSettledEventData,
+import {
+  INSIGHT_DAILY_RUN_EXPIRY_MS,
+  INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
+  type InsightRunRequestedEventData,
+  type InsightRunSettledEventData,
 } from "@langwatch/insight-contract";
 import { describe, expect, it } from "vitest";
 
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
-import {
-  INSIGHT_DAILY_RUN_LEASE_MS,
-  INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
-  runBoardIntent,
-  runBoardIntentSchema,
-} from "../insight-daily-run.intent.ts";
+import { runBoardIntent, runBoardIntentSchema } from "../insight-daily-run.intent.ts";
 import {
   INITIAL_INSIGHT_DAILY_RUN_STATE,
   type InsightDailyRunState,
   insightRunRequested,
   insightRunSettled,
+  insightScheduleConfigured,
+  insightScheduleWake,
 } from "../insight-daily-run.process.ts";
 
 const T0 = Date.UTC(2026, 9, 10, 9, 37);
@@ -85,7 +84,7 @@ describe("the daily run process", () => {
         {
           intentType: "runBoard",
           messageKey: "run:run-1",
-          payload: { ...SCHEDULE, maxInsights: 3, runId: "run-1", slot: T0 },
+          payload: { ...SCHEDULE, maxInsights: 3, runId: "run-1", slot: T0, since: T0 },
         },
       ]);
     });
@@ -141,7 +140,7 @@ describe("the daily run process", () => {
   });
 
   describe("given a run that started longer ago than a run may take", () => {
-    const longest = INSIGHT_DAILY_RUN_LEASE_MS * INSIGHT_DAILY_RUN_MAX_ATTEMPTS;
+    const longest = INSIGHT_DAILY_RUN_EXPIRY_MS;
 
     /** @scenario "A run that never settled does not block the board for good" */
     it("starts the new run", () => {
@@ -167,7 +166,8 @@ describe("the daily run process", () => {
       expect(first.intents?.[0]?.payload).not.toHaveProperty("supersedes");
       expect(lost.intents?.[0]?.payload).toMatchObject({
         runId: "run-2",
-        supersedes: { runId: "run-1", slot: T0 },
+        since: T0 + longest,
+        supersedes: { runId: "run-1", slot: T0, since: T0 },
       });
     });
 
@@ -176,6 +176,28 @@ describe("the daily run process", () => {
 
       expect(held.intents).toEqual([]);
     });
+  });
+});
+
+describe("given an operator's run and a late wake's run", () => {
+  const HOUR = 60 * 60_000;
+  const settings = { ...SCHEDULE, hour: 9, timezone: "UTC", maxInsights: 3 } as const;
+  const fresh = INITIAL_INSIGHT_DAILY_RUN_STATE;
+  const on = insightScheduleConfigured(fresh, settings, context(T0 - HOUR)).state;
+  const runOf = ({ intents }: { intents?: readonly { payload: unknown }[] }) =>
+    runBoardIntentSchema.parse(intents?.[0]?.payload);
+  const at = (now: number) => ({ ...context(now), at: T0 });
+
+  /** @scenario "A run's slot is never after its start" */
+  it("starts each run at or after its slot, also on a clock behind the event's", () => {
+    const asked = runOf(insightRunRequested(fresh, requested("run-1"), at(T0 + 5_000)));
+    const behind = runOf(insightRunRequested(fresh, requested("run-2"), at(T0 - 5_000)));
+    const lateWake = runOf(insightScheduleWake(on, at(T0 + 2 * HOUR)));
+
+    for (const { slot, since } of [asked, behind, lateWake]) {
+      expect(since).toBeGreaterThanOrEqual(slot);
+    }
+    expect(lateWake.since).toBeGreaterThan(lateWake.slot);
   });
 });
 
@@ -240,5 +262,64 @@ describe("the runBoard intent", () => {
       { ...payload, projectId: "project-1", isFinalAttempt: false },
       { ...payload, projectId: "project-1", isFinalAttempt: true },
     ]);
+  });
+});
+
+describe("given a schedule set with writing notes, and a run requested with writing notes", () => {
+  const HOUR = 60 * 60_000;
+  const settings = { ...SCHEDULE, hour: 9, timezone: "UTC", maxInsights: 3 } as const;
+  const fresh = INITIAL_INSIGHT_DAILY_RUN_STATE;
+  const payloadOf = ({ intents }: { intents?: readonly { payload: unknown }[] }) =>
+    intents?.[0]?.payload;
+  const at = (now: number) => ({ ...context(now), at: T0 });
+
+  /** @scenario "A run takes its notes from what started it" */
+  it("hands each run the notes it started with, for every attempt to brief alike", async () => {
+    const on = insightScheduleConfigured(
+      fresh,
+      { ...settings, instructions: "Shorter." },
+      context(T0 - HOUR),
+    ).state;
+    const asked = { ...requested("run-1"), instructions: "In Dutch." };
+    const attempts: unknown[] = [];
+
+    const woken = payloadOf(insightScheduleWake(on, at(T0 + 5_000)));
+    const requestedRun = payloadOf(insightRunRequested(fresh, asked, context(T0)));
+    const run = runBoardIntentSchema.parse(requestedRun);
+    const deliver = runBoardIntent({ runs: { run: async (input) => void attempts.push(input) } });
+    for (const attempt of [1, 2]) {
+      await deliver(run, {
+        processName: "dailyInsightsSchedule",
+        projectId: "project-1",
+        processKey: SCHEDULE.scheduleId,
+        tenantId: "project-1",
+        messageKey: "run:run-1",
+        attempt,
+      });
+    }
+
+    expect(runBoardIntentSchema.parse(woken).instructions).toBe("Shorter.");
+    expect(run.instructions).toBe("In Dutch.");
+    expect(attempts).toMatchObject([{ instructions: "In Dutch." }, { instructions: "In Dutch." }]);
+  });
+
+  it("hands a run no notes once the person cleared them, as before notes existed", () => {
+    const set = insightScheduleConfigured(
+      fresh,
+      { ...settings, instructions: "Shorter." },
+      context(T0 - 2 * HOUR),
+    ).state;
+    const cleared = insightScheduleConfigured(
+      set,
+      { ...settings, instructions: null },
+      context(T0 - HOUR),
+    ).state;
+
+    expect(payloadOf(insightScheduleWake(cleared, at(T0 + 5_000)))).not.toHaveProperty(
+      "instructions",
+    );
+    expect(
+      payloadOf(insightRunRequested(fresh, requested("run-1"), context(T0))),
+    ).not.toHaveProperty("instructions");
   });
 });

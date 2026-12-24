@@ -4,6 +4,9 @@
  * `<provider>/decisions:<model>` so none collides with a chat model of the same name.
  */
 
+import type { Named } from "@langwatch/module";
+import { z } from "zod";
+
 import type { ModelRole } from "./model-feature-registry.ts";
 
 /** The hosted default's current id, the decision model alone; writes store the written id. */
@@ -11,6 +14,34 @@ export const LANGWATCH_DECISION_MODEL_ID = "langwatch/instant-preview";
 
 /** The hosted judge router (ADR-190): an LLM judge picks it where the router flag is on. */
 export const LANGWATCH_EVALS_MODEL_ID = "langwatch/evals-preview";
+
+/**
+ * LangWatch's hosted scenario judge. Not a decision model: it sits in LANGWATCH_DECISION_PREVIEWS
+ * only for its label and the column it fills. Only the Judge column and a scenario's or suite's
+ * judge may hold it.
+ */
+export const LANGWATCH_JUDGE_MODEL_ID = "langwatch/judge-preview";
+
+export function isLangWatchJudgeModelId(id: string): boolean {
+  return id === LANGWATCH_JUDGE_MODEL_ID;
+}
+
+/** The one feature the model serves: the scenario judge, and so the Judge column that feeds it. */
+export const LANGWATCH_JUDGE_FEATURE_KEY = "scenarios.judge";
+
+/** Whether a config about to be stored newly picks LangWatch Judge (preview) under any key. */
+export function picksLangWatchJudgeModel({
+  config,
+  stored = {},
+}: {
+  config: Readonly<Record<string, string>>;
+  /** What the config held before; a value kept as it was is not a new pick. */
+  stored?: Readonly<Record<string, string>>;
+}): boolean {
+  return Object.entries(config).some(
+    ([key, model]) => isLangWatchJudgeModelId(model) && stored[key] !== model,
+  );
+}
 
 /**
  * The id every LangWatch hosted pick is written as, in Default models and judge settings: the one
@@ -43,9 +74,9 @@ export function isJudgeRoutedModelId(id: string): boolean {
 }
 
 /**
- * The id an LLM judge's picker shows for a stored one. A hosted id reads as the written id the
- * picker offers (LangWatch Evals where the router flag is on, else LangWatch Instant), except
- * LangWatch Instant itself where the flag is on: it is never routed, so it keeps its own name.
+ * The id an LLM judge's picker shows for a stored one. A hosted id reads as the id the picker
+ * offers (LangWatch Evals where the router flag is on, else LangWatch Instant), except LangWatch
+ * Instant itself, which is never sent the llm_judge route and so keeps its own name.
  */
 export function judgeShownModelIdOf({
   id,
@@ -67,6 +98,11 @@ export function isLangWatchModelFillingRole(id: string, role: ModelRole): boolea
   );
 }
 
+/** The LangWatch hosted models that fill a Default models column, in catalogue order. */
+export function langWatchModelsFillingRole(role: ModelRole): LangWatchDecisionPreview[] {
+  return LANGWATCH_DECISION_PREVIEWS.filter((preview) => preview.fills.includes(role));
+}
+
 const INSTANT_PREVIEW = {
   label: "LangWatch Instant (preview)",
   description: "Optimized for search and quick classification",
@@ -74,6 +110,10 @@ const INSTANT_PREVIEW = {
 const EVALS_PREVIEW = {
   label: "LangWatch Evals (preview)",
   description: "Optimized for evals",
+} as const;
+const JUDGE_PREVIEW = {
+  label: "LangWatch Judge (preview)",
+  description: "Optimized for scenario judge",
 } as const;
 
 /** One of LangWatch's own decision models, named for what it is optimized for. */
@@ -88,20 +128,209 @@ export type LangWatchDecisionPreview = Readonly<{
 }>;
 
 /**
- * LangWatch's decision models, first in the Instant Evals picker. LangWatch Instant (preview) is
- * hosted for every column; LangWatch Evals (preview) only for LLM judges; the others are listed as
- * coming soon. Making one pickable is adding its column here.
+ * LangWatch's own hosted models and the Default models column each fills: Instant (preview) fills
+ * Instant Evals, Evals (preview) is for LLM judges only, Judge (preview) fills Judge. The Instant
+ * Evals and Judge pickers list what fills their column, so a new pick is a column added here.
  */
 export const LANGWATCH_DECISION_PREVIEWS: readonly LangWatchDecisionPreview[] = [
   { id: LANGWATCH_DECISION_MODEL_ID, ...INSTANT_PREVIEW, fills: ["INSTANT_EVALS"] },
   { id: LANGWATCH_EVALS_MODEL_ID, ...EVALS_PREVIEW, fills: [], isJudgeRouter: true },
   {
-    id: "langwatch/judge-preview",
-    label: "LangWatch Judge (preview)",
-    description: "Optimized for scenario judge",
-    fills: [],
+    id: LANGWATCH_JUDGE_MODEL_ID,
+    ...JUDGE_PREVIEW,
+    // The Judge pickers list it from this, where the judge preview flag is on.
+    fills: ["JUDGE"],
   },
 ];
+
+/** LangWatch's own PII model, sold per character on the gateway (ADR-201 prices it). */
+export const LANGWATCH_PII_MODEL_ID = "langwatch/pii-redaction-1";
+
+/**
+ * One step of a tiered listed price: the rate for a call with fewer than `belowInputTokens`
+ * input tokens; a call of exactly that many pays the next step. The last step has no bound.
+ */
+const langWatchHostedPriceTierSchema = z.object({
+  belowInputTokens: z.number().int().positive().optional(),
+  inputUsdPer1M: z.number().nonnegative(),
+  /** The judge route pricing version this step's average was taken from. */
+  routePricingVersion: z.string().min(1).optional(),
+  /** Listed ahead of its route pricing: the day calls start to be charged this step. */
+  chargedFrom: z.iso.date().optional(),
+});
+
+/** Each step names where it comes from, at most one source, and the price names none for all. */
+function isSourcedPerTier({
+  tiers,
+  isAverage,
+  routePricingVersion,
+}: {
+  tiers: readonly z.infer<typeof langWatchHostedPriceTierSchema>[];
+  isAverage: boolean;
+  routePricingVersion: string | undefined;
+}): boolean {
+  return (
+    routePricingVersion === undefined &&
+    tiers.every((tier) => {
+      const sources = [tier.routePricingVersion, tier.chargedFrom].filter(Boolean).length;
+      return isAverage ? sources === 1 : sources <= 1;
+    })
+  );
+}
+
+/** Bounded steps rising to one unbounded step, the first at the headline input price. */
+function isWellFormedTiers({
+  tiers,
+  inputUsdPer1M,
+}: {
+  tiers: readonly z.infer<typeof langWatchHostedPriceTierSchema>[];
+  inputUsdPer1M: number;
+}): boolean {
+  const bounds = tiers.slice(0, -1).map((tier) => tier.belowInputTokens);
+  return (
+    tiers.length >= 2 &&
+    tiers[0]!.inputUsdPer1M === inputUsdPer1M &&
+    tiers.at(-1)!.belowInputTokens === undefined &&
+    bounds.every((bound, index) => bound !== undefined && bound > (bounds[index - 1] ?? 0))
+  );
+}
+
+/** A listed price: per 1M tokens, or per 1M characters for the PII model. */
+const langWatchHostedListedPriceSchemaDefinition = z.discriminatedUnion("unit", [
+  z
+    .object({
+      unit: z.literal("tokens"),
+      /** The input price; with tiers, the first tier's. */
+      inputUsdPer1M: z.number().nonnegative(),
+      /** 0 where the input price includes the output. */
+      outputUsdPer1M: z.number().nonnegative(),
+      /** An average of the per-call charge, which is what a call is billed. */
+      isAverage: z.boolean(),
+      /** The judge route pricing version an average was taken from; with tiers, on each tier. */
+      routePricingVersion: z.string().min(1).optional(),
+      /** Prices by a call's input size; the gateway reads none yet, so it refuses them. */
+      tiers: z.array(langWatchHostedPriceTierSchema).readonly().optional(),
+    })
+    .refine(
+      ({ tiers, inputUsdPer1M }) =>
+        tiers === undefined || isWellFormedTiers({ tiers, inputUsdPer1M }),
+      {
+        path: ["tiers"],
+        message: "tiers must rise to one unbounded tier, the first at inputUsdPer1M",
+      },
+    )
+    .refine(
+      ({ tiers, isAverage, routePricingVersion }) =>
+        tiers === undefined || isSourcedPerTier({ tiers, isAverage, routePricingVersion }),
+      {
+        path: ["tiers"],
+        message:
+          "a tiered price names its route pricing version or chargedFrom day per tier, never once for all",
+      },
+    ),
+  z.object({ unit: z.literal("characters"), usdPer1M: z.number().nonnegative() }),
+]);
+export interface LangWatchHostedListedPriceSchema extends Named<
+  typeof langWatchHostedListedPriceSchemaDefinition
+> {}
+export const langWatchHostedListedPriceSchema: LangWatchHostedListedPriceSchema =
+  langWatchHostedListedPriceSchemaDefinition;
+export type LangWatchHostedListedPrice = Readonly<z.infer<typeof langWatchHostedListedPriceSchema>>;
+
+/** One of the four models LangWatch hosts, as the model list, the docs and the pickers read it. */
+export type LangWatchHostedModel = Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  aliases: readonly string[];
+  job: "instant" | "evals" | "judge" | "pii";
+  /** Reachable by a public gateway call. */
+  offeredOnGateway: boolean;
+  listedPrice: LangWatchHostedListedPrice;
+}>;
+
+/**
+ * The judge route pricing the Evals average and Judge's under-8,000 step were taken from. The
+ * live route pricing is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages
+ * when its version moves.
+ */
+export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
+
+/**
+ * Evals and Judge: what a typical call is charged, or will be from a step's chargedFrom day
+ * (cost x 1.3, ADR-190), not a rate.
+ */
+const JUDGE_LISTED_PRICE_BASE = { unit: "tokens", outputUsdPer1M: 0, isAverage: true } as const;
+
+/** Evals: one input price, output included. */
+const EVALS_LISTED_PRICE = {
+  ...JUDGE_LISTED_PRICE_BASE,
+  inputUsdPer1M: 0.37,
+  routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+} as const;
+
+/**
+ * Judge: under 8,000 input tokens, the route pricing average. From 8,000, 1.57 is listed ahead
+ * of 1 January: until then such a call is charged less (real cost x 1.3), so that step names
+ * the day, not the route pricing version.
+ */
+const JUDGE_LISTED_PRICE = {
+  ...JUDGE_LISTED_PRICE_BASE,
+  inputUsdPer1M: 0.24,
+  tiers: [
+    {
+      belowInputTokens: 8000,
+      inputUsdPer1M: 0.24,
+      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+    },
+    { inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" },
+  ],
+} as const;
+
+/**
+ * The four LangWatch models, in catalogue order, with their reviewed listed prices. Instant and
+ * PII equal the charge; tests in instant-eval-judge and data-privacy pin them to it.
+ */
+export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
+  {
+    id: LANGWATCH_DECISION_MODEL_ID,
+    ...INSTANT_PREVIEW,
+    aliases: [LANGWATCH_WRITTEN_MODEL_ID],
+    job: "instant",
+    offeredOnGateway: true,
+    listedPrice: { unit: "tokens", inputUsdPer1M: 0.0546, outputUsdPer1M: 0, isAverage: false },
+  },
+  {
+    id: LANGWATCH_EVALS_MODEL_ID,
+    ...EVALS_PREVIEW,
+    aliases: [],
+    job: "evals",
+    offeredOnGateway: true,
+    listedPrice: EVALS_LISTED_PRICE,
+  },
+  {
+    id: LANGWATCH_JUDGE_MODEL_ID,
+    ...JUDGE_PREVIEW,
+    aliases: [],
+    job: "judge",
+    offeredOnGateway: true,
+    listedPrice: JUDGE_LISTED_PRICE,
+  },
+  {
+    id: LANGWATCH_PII_MODEL_ID,
+    label: "PII Redaction 1",
+    description: "Finds and masks personal data",
+    aliases: [],
+    job: "pii",
+    offeredOnGateway: true,
+    listedPrice: { unit: "characters", usdPer1M: 0.5 },
+  },
+];
+
+/** The hosted model an id or one of its aliases names. */
+export function findLangWatchHostedModel(id: string): LangWatchHostedModel | undefined {
+  return LANGWATCH_HOSTED_MODELS.find((model) => model.id === id || model.aliases.includes(id));
+}
 
 /** The one feature the `INSTANT_EVALS` role carries. */
 export const INSTANT_EVAL_DECISION_FEATURE_KEY = "instant_eval.judge";
@@ -153,6 +382,13 @@ export type DecisionModelEntry = Readonly<{
   endpointParams?: Readonly<Record<string, DecisionEndpointParam>>;
   /** Bearer when absent. */
   authHeader?: DecisionModelAuthHeader;
+  /**
+   * What the provider bills per million tokens, for spend rating where the AI gateway relays the
+   * call (ADR-223 v19): the registry has no decision models, so it would rate them at zero.
+   */
+  gatewayPrice?: Readonly<{ usdPerMillionInputTokens: number; usdPerMillionOutputTokens: number }>;
+  /** Not offered for a new pick: pickers leave it out, a judge already holding it still runs. */
+  retired?: true;
 }>;
 
 const CLOUDFLARE_ACCOUNT = {
@@ -161,6 +397,11 @@ const CLOUDFLARE_ACCOUNT = {
 const AZURE_RESOURCE = {
   resource: { field: "AZURE_OPENAI_ENDPOINT", read: "azure_resource" },
 } as const;
+/** Google's paid tier: $0.10 per 1M input tokens, no output charge. */
+const GEMINI_DECISION_GATEWAY_PRICE = {
+  usdPerMillionInputTokens: 0.1,
+  usdPerMillionOutputTokens: 0,
+};
 /** OpenRouter's Decisions route takes the System One body; it is still under `/api/alpha`. */
 const OPENROUTER_DECISIONS = "https://openrouter.ai/api/alpha/decisions";
 
@@ -242,6 +483,9 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     wire: "jev",
     providerModel: "jev-1.14.0",
     endpoint: "https://api.typesafe.ai/v1/systemone",
+    gatewayPrice: { usdPerMillionInputTokens: 0.042, usdPerMillionOutputTokens: 0 },
+
+    retired: true,
   },
   {
     id: "azure/decisions:gpt-6-luna",
@@ -276,6 +520,8 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     wire: "jev",
     providerModel: "typesafe/jev-1.14",
     endpoint: OPENROUTER_DECISIONS,
+
+    retired: true,
   },
   {
     id: "openrouter/decisions:microsoft/microsoft-decision-1",
@@ -304,6 +550,18 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     providerModel: "gemini-decision-1",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
     authHeader: "goog_api_key",
+    gatewayPrice: GEMINI_DECISION_GATEWAY_PRICE,
+  },
+  {
+    id: "gemini/decisions:gemini-decision-2",
+    provider: "gemini",
+    label: "Gemini Decision 2",
+    description: "Google's Gemini Decisions API, on your AI Studio key.",
+    wire: "gemini_decisions",
+    providerModel: "gemini-decision-2",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    authHeader: "goog_api_key",
+    gatewayPrice: GEMINI_DECISION_GATEWAY_PRICE,
   },
   {
     id: "fireworks/decisions:rune",
@@ -341,6 +599,11 @@ export function findDecisionModel(id: string): DecisionModelEntry | undefined {
 /** A decision model's title in a picker row or chip, beside its provider icon. */
 export function decisionModelPickerTitle(entry: DecisionModelEntry): string {
   return entry.pickerLabel ?? entry.label;
+}
+
+/** Whether a picker may offer this own-key decision model for a new pick. */
+export function isOfferedDecisionModel(entry: DecisionModelEntry): boolean {
+  return entry.retired !== true;
 }
 
 export function isDecisionModelId(id: string): boolean {

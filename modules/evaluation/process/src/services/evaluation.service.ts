@@ -17,6 +17,13 @@ import {
   type EvaluationExecutionResult,
   type EvaluationRunData,
   type EvaluationRunLookup,
+  type EvaluatorOutcomeCount,
+  type EvaluatorOutcomeCountQuery,
+  type EvaluatorProjectUsageList,
+  type EvaluatorProjectUsageQuery,
+  type EvaluatorTypeUsage,
+  type EvaluatorTypeUsageQuery,
+  type EvaluatorVersionCoverageCount,
   type MonitorPerformanceQuery,
   type OnlineEvaluationPerformance,
   type ExecuteEvaluationCommand,
@@ -24,12 +31,16 @@ import {
   type EvaluationInputsQuery,
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
+  type EvaluationInputs,
+  OFFLOADED_INPUTS_MARKER_KEY,
+  readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { StoredInputsResolution } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationInputsOffloadService } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import { EvaluatorOutcomeService } from "../features/monitors/services/evaluator-outcome.service.ts";
 import { MonitorPerformanceService } from "../features/monitors/services/monitor-performance.service.ts";
 import type {
   EvaluationRunRepository,
@@ -42,7 +53,7 @@ type EvaluationServiceOptions = {
   monitorPerformance: MonitorPerformanceRepository;
   retention: EvaluationRetentionLookup;
   execution: Pick<EvaluationExecutionService, "execute">;
-  inputResolution: Pick<EvaluationInputsOffloadService, "resolveInputs">;
+  inputResolution: StoredInputsResolution;
   workflows: WorkflowApi;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   /** Mints the own-only proof the `*Api` run reads are fenced by (ruling AGG-EVAL-PROOF). */
@@ -59,12 +70,16 @@ export class EvaluationService {
   }
 
   private readonly monitorPerformance: MonitorPerformanceService;
+  private readonly evaluatorOutcomes: EvaluatorOutcomeService;
 
   private constructor(private readonly options: EvaluationServiceOptions) {
     // The trend is composable on its own, and one process composes it that
     // way: the monitors page reads it without an executor. Delegated rather
     // than duplicated so both callers fold the same buckets the same way.
     this.monitorPerformance = MonitorPerformanceService.create({
+      repository: options.monitorPerformance,
+    });
+    this.evaluatorOutcomes = EvaluatorOutcomeService.create({
       repository: options.monitorPerformance,
     });
   }
@@ -121,6 +136,20 @@ export class EvaluationService {
       if (error instanceof EvaluationNotFoundError) return null;
       throw error;
     }
+  }
+
+  async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
+    const run = await this.findRunByEvaluationId(input);
+    if (run === null || run.inputs === null) return {};
+    // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
+    const inputs = await this.options.inputResolution.resolveInputs({
+      tenantId: input.tenantId,
+      inputs: run.inputs,
+      onReadFailure: "throw",
+    });
+
+    // An offload that could not be read back is gone, not a set of variables.
+    return OFFLOADED_INPUTS_MARKER_KEY in inputs ? {} : inputs;
   }
 
   async findRunsByTraceId(input: {
@@ -182,7 +211,7 @@ export class EvaluationService {
    */
   async findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<EvaluationInputs> {
     const query = evaluationInputsQuerySchema.parse(input);
     const authorization = narrowAuthorizationOrNotFound({
       authorization: input.authorization,
@@ -203,13 +232,35 @@ export class EvaluationService {
     });
     if (read === null || read.inputs === null) return null;
 
-    return this.options.inputResolution.resolveInputs({
+    const inputs = await this.options.inputResolution.resolveInputs({
       tenantId: read.tenantId,
       inputs: read.inputs,
     });
+    const readable = readStoredEvaluationInputs(inputs);
+    return readable.kind === "preview" ? readable.preview : readable.inputs;
   }
 
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]> {
     return this.monitorPerformance.getMonitorPerformance(input);
+  }
+
+  countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]> {
+    return this.evaluatorOutcomes.countEvaluatorOutcomes(input);
+  }
+
+  countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {
+    return this.evaluatorOutcomes.countEvaluatorUsageByType(input);
+  }
+
+  countEvaluatorVersionCoverage(
+    input: EvaluatorTypeUsageQuery,
+  ): Promise<EvaluatorVersionCoverageCount> {
+    return this.evaluatorOutcomes.countEvaluatorVersionCoverage(input);
+  }
+
+  countEvaluatorRunsByProject(
+    input: EvaluatorProjectUsageQuery,
+  ): Promise<EvaluatorProjectUsageList> {
+    return this.evaluatorOutcomes.countEvaluatorRunsByProject(input);
   }
 }

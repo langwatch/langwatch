@@ -47,6 +47,12 @@ Feature: Shared project service
     Then the project service returns the tenant for an active or archived project
     And it returns absence for a missing or orphaned project
 
+  @unit @integration
+  Scenario: Resolving projects to their organisations leaves out a project whose team is gone
+    Given two project ids, one of a project whose team row was deleted
+    When a peer resolves them to their organisations in one read
+    Then the whole project arrives with its organisation, the orphan is left out, and the read does not fail
+
   @unit
   Scenario: A project is created in an existing shared team
     When the project service creates a project for that team and organization

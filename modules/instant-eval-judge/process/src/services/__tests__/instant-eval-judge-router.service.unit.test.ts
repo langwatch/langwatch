@@ -34,6 +34,7 @@ import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeRequest,
 } from "../../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalJudgeRouteTableWithout } from "../../rules/instant-eval-judge-route-boot.rules.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
 
 const Q = yesNo("q", "is the user upset");
@@ -308,47 +309,88 @@ describe("InstantEvalJudgeRouterService", () => {
     });
 
     /** @scenario "A backend that is down falls back to its configured fallback" */
-    it("asks the fallback only the questions an LLM primary left unanswered, flagged", async () => {
+    it.each(["openai_responses", "gemini_generate_content"])(
+      "asks the fallback only the questions a %s primary left unanswered, flagged",
+      async (kind) => {
+        const table = syntheticRouteTable({
+          backends: { "llm-b": { kind, model: "llm-model-b", fallbacks: ["decision-b"] } },
+        });
+        const jevAsked: string[] = [];
+        const { classify } = harness({
+          table,
+          llm: (_signal, request) =>
+            request?.question.id === "q2"
+              ? {
+                  outcome: "skipped",
+                  reason: "classifier_provider_unavailable",
+                  inputTokens: 0,
+                  outputTokens: 0,
+                }
+              : llmSays(true),
+          jev: (_signal, asked = []) => {
+            jevAsked.push(...asked.map((question) => question.id));
+            return {
+              verdicts: asked.map((question) => ({ questionId: question.id, probability: 0.2 })),
+              inputTokens: 1000,
+              isTextTruncated: false,
+            };
+          },
+        });
+        const both = [Q, yesNo("q2", "is the user confused")];
+        const judgement = await classify({ ...SHORT, mode: "accurate" }, both);
+        expect(judgement.verdicts).toEqual([
+          { questionId: "q", probability: 1 },
+          { questionId: "q2", probability: 0.2 },
+        ]);
+        expect(jevAsked).toEqual(["q2"]);
+        expect(judgement.routing?.answeredBy).toEqual({ "llm-b": 1, "decision-b": 1 });
+        expect(judgement.routing?.flags).toEqual(
+          expect.arrayContaining([
+            "llm-b_partial:classifier_provider_unavailable",
+            "fallback:llm-b->decision-b",
+          ]),
+        );
+      },
+    );
+
+    /** @scenario "A backend that reasons waits long enough to write its output cap" */
+    it("sends a reasoning leg its own output cap, and an answer cut at it goes to the fallback, both billed", async () => {
       const table = syntheticRouteTable({
         backends: {
-          "llm-b": { kind: "openai_responses", model: "llm-model-b", fallbacks: ["decision-b"] },
+          "llm-b": {
+            kind: "openai_responses",
+            model: "llm-model-b",
+            reasoningEffort: "high",
+            maxOutputTokens: 1_100,
+            fallbacks: ["llm-a"],
+          },
         },
       });
-      const jevAsked: string[] = [];
-      const { classify } = harness({
+      const { classify, llmJudge } = harness({
         table,
+        decisions: () => judged(0.4),
         llm: (_signal, request) =>
-          request?.question.id === "q2"
+          request?.wire === "openai_responses"
             ? {
                 outcome: "skipped",
-                reason: "classifier_provider_unavailable",
-                inputTokens: 0,
-                outputTokens: 0,
+                reason: "classifier_failed",
+                inputTokens: 2000,
+                outputTokens: 1_100,
               }
-            : llmSays(true),
-        jev: (_signal, asked = []) => {
-          jevAsked.push(...asked.map((question) => question.id));
-          return {
-            verdicts: asked.map((question) => ({ questionId: question.id, probability: 0.2 })),
-            inputTokens: 1000,
-            isTextTruncated: false,
-          };
-        },
+            : llmSays(false),
       });
-      const both = [Q, yesNo("q2", "is the user confused")];
-      const judgement = await classify({ ...SHORT, mode: "accurate" }, both);
-      expect(judgement.verdicts).toEqual([
-        { questionId: "q", probability: 1 },
-        { questionId: "q2", probability: 0.2 },
-      ]);
-      expect(jevAsked).toEqual(["q2"]);
-      expect(judgement.routing?.answeredBy).toEqual({ "llm-b": 1, "decision-b": 1 });
-      expect(judgement.routing?.flags).toEqual(
-        expect.arrayContaining([
-          "llm-b_partial:classifier_provider_unavailable",
-          "fallback:llm-b->decision-b",
-        ]),
-      );
+      const judgement = await classify(SHORT);
+      expect(llmJudge.requests[0]).toMatchObject({
+        wire: "openai_responses",
+        reasoningEffort: "high",
+        maxOutputTokens: 1_100,
+        timeoutMs: 22_000,
+      });
+      expect(llmJudge.requests[1]).not.toHaveProperty("maxOutputTokens");
+      expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 0 }]);
+      expect(judgement.routing?.flags).toEqual(expect.arrayContaining(["fallback:llm-b->llm-a"]));
+      // decision-a 1000 x 0.1, the cut llm-b 2000 x 1 + 1,100 x 5, llm-a 2000 x 2 + 100 x 8
+      expect(judgement.costNanoUsd).toBe(100_000 + 2_000_000 + 5_500_000 + 4_000_000 + 800_000);
     });
 
     it("rethrows the classifier's own refusal when nothing else answered, as unrouted calls do", async () => {
@@ -430,7 +472,7 @@ describe("InstantEvalJudgeRouterService", () => {
     });
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("never asks the primary again as the escalation's fallback", async () => {
     const { classify, hostedDecisions } = harness({
       table: syntheticRouteTable({
@@ -447,6 +489,22 @@ describe("InstantEvalJudgeRouterService", () => {
     const judgement = await classify(SHORT);
     expect(hostedDecisions.requests).toHaveLength(1);
     expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 0.4 }]);
+  });
+
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("never sends to a backend switched off at start, even the one an instant entry names", async () => {
+    const table = syntheticRouteTable();
+    const { classify, hostedDecisions } = harness({
+      table: instantEvalJudgeRouteTableWithout({
+        table,
+        backends: Object.keys(table.backends).filter((name) => name.startsWith("decision-")),
+      }),
+    });
+
+    await classify({ ...SHORT, mode: "instant" }).catch(() => void 0);
+    await classify(SHORT).catch(() => void 0);
+
+    expect(hostedDecisions.requests).toHaveLength(0);
   });
 
   /** @scenario "Decisions and LLM legs draw on the rate limiter too" */
@@ -654,6 +712,35 @@ describe("InstantEvalJudgeRouterService", () => {
       expect(error).toMatchObject({ inputTokens: 0, costNanoUsd: 900_000 });
     });
 
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
+    it("carries both legs' output tokens on a pair, at the same cost", async () => {
+      const { classify } = harness({
+        pricing: OUTPUT_PRICED,
+        decisions: () => reporting(0.05, 300),
+        jev: () => reporting(0.9, 50),
+      });
+      const judgement = await classify(PAIRED);
+      expect(judgement.inputTokens).toBe(2000);
+      expect(judgement.outputTokens).toBe(350);
+      expect(judgement.costNanoUsd).toBe(100_000 + 900_000 + 50_000 + 100_000);
+    });
+
+    /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
+    it("carries the paid legs' output tokens on a caller's stop during the escalation", async () => {
+      const stop = new AbortController();
+      const { classify } = harness({
+        pricing: OUTPUT_PRICED,
+        decisions: () => {
+          setTimeout(() => stop.abort(new DOMException("stopped", "AbortError")), 5);
+          return reporting(0.4, 300);
+        },
+        llm: (signal) => hangUntilAborted(signal),
+      });
+      const error = await classify(SHORT, [Q], stop.signal).catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(InstantEvalJudgeStoppedError);
+      expect(error).toMatchObject({ inputTokens: 1000, outputTokens: 300, costNanoUsd: 1_000_000 });
+    });
+
     /** @scenario "A decision-model leg is billed for its output tokens too" */
     it("bills a leg whose provider reported output tokens alone", async () => {
       const { classify } = harness({
@@ -792,6 +879,32 @@ describe("InstantEvalJudgeRouterService", () => {
       // The category's short llm_judge slot pairs with the classifier, paid but not answering it.
       expect(judgement.inputTokens).toBe(3000);
       expect(judgement.routing?.answeredBy).toEqual({ "decision-a": 3 });
+    });
+
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
+    it("sums every paid leg's output tokens across the merged kinds", async () => {
+      const answer = answerAsked({});
+      const { classify, hostedDecisions } = harness({
+        table,
+        decisions: () => ({
+          ...answer(hostedDecisions.requests.at(-1)?.questions),
+          outputTokens: 10,
+        }),
+        jev: (_signal, asked) => ({ ...answer(asked), outputTokens: 10 }),
+      });
+      const judgement = await classify({ job: "llm_judge", tokens: 500 }, [TOPIC, Q, POLITE]);
+      const silent = harness({
+        table,
+        decisions: () => answer(silent.hostedDecisions.requests.at(-1)?.questions),
+        jev: (_signal, asked) => answer(asked),
+      });
+      const before = await silent.classify({ job: "llm_judge", tokens: 500 }, [TOPIC, Q, POLITE]);
+      // Three paid sends of 1000 input tokens each, as above, each reporting 10 output tokens.
+      expect(judgement.inputTokens).toBe(3000);
+      expect(judgement.outputTokens).toBe(30);
+      // The same call with no output tokens reported costs the same: these backends price none.
+      expect(judgement.costNanoUsd).toBe(before.costNanoUsd);
+      expect(judgement.costNanoUsd).toBeGreaterThan(0);
     });
 
     /** @scenario "Questions of several kinds in one call are routed per kind and merged in order" */
@@ -1029,6 +1142,7 @@ describe("InstantEvalJudgeRouterService", () => {
     });
 
     /** @scenario "A caller's stop keeps the legs already paid billed" */
+    /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
     it("bills a shared send once when the caller stops during another kind's escalation", async () => {
       const stop = new AbortController();
       const CLEAR = rating("clear", "how clear is the reply, 1 to 5");
@@ -1061,6 +1175,7 @@ describe("InstantEvalJudgeRouterService", () => {
       // The shared send's 1000 tokens once, plus the one LLM score that came back.
       expect(error).toMatchObject({
         inputTokens: 1000 + 900,
+        outputTokens: 80,
         costNanoUsd: 100_000 + 1_800_000 + 640_000,
       });
     });

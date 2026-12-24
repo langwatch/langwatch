@@ -6,7 +6,7 @@ import { signInErrorMayCross } from "@langwatch/auth-contract";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UI_SIGN_OUT_PATH } from "../../../behavior/ui-session-client.ts";
 import { WithTestAuthHost } from "../../../testing.tsx";
@@ -28,7 +28,10 @@ function CurrentPath() {
   return <span data-testid="current-path">{useLocation().pathname}</span>;
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("<SignInError/>", () => {
   describe("when an account already exists under a different sign-in method", () => {
@@ -340,6 +343,31 @@ describe("given an identity provider that refused the person", () => {
   );
 });
 
+describe("given a Claude sign-in that did not finish", () => {
+  /** @scenario "Claude's access_denied says the sign-in didn't complete" */
+  it("says it didn't complete, never that the person declined or their company refused", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("null")));
+    renderError("claude_sign_in_incomplete", { trace: "ref_1" });
+
+    expect(screen.getByText("Your Claude sign-in didn't complete")).toBeTruthy();
+    expect(screen.getByTestId("claude-refusal").textContent).toContain("Claude Enterprise");
+    expect(document.body.textContent).not.toMatch(/declined|IT team/);
+    expect(await screen.findByRole("link", { name: "Sign in another way" })).toBeTruthy();
+  });
+});
+
+describe("given a Claude address Claude did not vouch for", () => {
+  /** @scenario "A sign-up from an address Claude did not vouch for is refused" */
+  it("says Claude didn't confirm it and points at another way in", () => {
+    expect(signInErrorMayCross("claude_address_unverified")).toBe(true);
+
+    renderError("claude_address_unverified", {});
+
+    expect(screen.getByText("Claude didn't confirm your email")).toBeTruthy();
+    expect(screen.getByTestId("claude-refusal").textContent).toContain("another way");
+  });
+});
+
 describe("given an organization that is out of seats for the refused person", () => {
   /** @scenario "A refused person the organization would hold for a seat sees the seat-limit screen first" */
   /** @scenario "The screen never names the organization or any person" */
@@ -379,6 +407,30 @@ describe("given a sign-in whose state no longer matches this browser", () => {
     ).toBeTruthy();
     const restart = screen.getByRole("link", { name: /start again/i });
     expect(restart.getAttribute("href")).toBe("/auth/signin?callbackUrl=%2Fdashboard");
+    expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
+  });
+});
+
+describe("given a first identity-provider sign-in refused as a disposable address", () => {
+  /** @scenario "A first sign-in through an identity provider from a disposable address creates no account" */
+  it("asks for a permanent email address, not the generic line", () => {
+    renderError("auth_sign_up_disposable_email");
+
+    expect(screen.getByText("Please use a permanent email address")).toBeTruthy();
+    expect(screen.getByText(/disposable email services/)).toBeTruthy();
+    expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
+  });
+});
+
+describe("given a sign-up the screening refused", () => {
+  /** @scenario "The sign-in page tells a refused sign-up that sign-ups are closed" */
+  it("says sign-ups are closed for now and gives no reason", () => {
+    expect(signInErrorMayCross("auth_sign_up_closed")).toBe(true);
+
+    renderError("auth_sign_up_closed");
+
+    expect(screen.getByText("Sign-ups are closed for now")).toBeTruthy();
+    expect(screen.getByText("No account was created.")).toBeTruthy();
     expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
   });
 });

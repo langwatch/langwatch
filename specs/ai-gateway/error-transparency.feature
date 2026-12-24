@@ -227,6 +227,38 @@ Feature: AI Gateway — transparent upstream error forwarding
     And it does not tell the customer to check their models or deployments
     And no request is sent to the provider
 
+  # Without a key pair bifrost signs Bedrock calls with the AWS default
+  # credential chain: the instance role, IRSA or environment keys the gateway
+  # or nlpgo process runs as, never the tenant's.
+  #
+  # Bindings: services/aigateway/adapters/providers/credential_gap_test.go
+  @bdd @error-transparency @unit
+  Scenario: A Bedrock provider with no access key pair is refused before it signs as the server
+    Given a Bedrock provider slot with a region and no access key or secret
+    When the client calls the gateway, with or without a private runtime endpoint
+    Then the error code is "provider_config_invalid" with the problem "api_key_missing"
+    And no request is signed or sent
+
+  # An Azure credential needs its own key, as a Bedrock one needs its key pair.
+  @bdd @error-transparency @unit
+  Scenario: An Azure provider with no API key is refused
+    Given an Azure provider slot with an endpoint and no API key, or a blank one
+    When the client calls the gateway, streaming or not
+    Then the error code is "provider_config_invalid" with the problem "api_key_missing"
+    And no request is sent
+
+  @bdd @error-transparency @unit
+  Scenario: A single-organization install may let a keyless Bedrock provider sign as the server
+    Given the gateway runs with BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS set
+    When a Bedrock provider slot with no key pair is checked
+    Then it has no setup gap, and bifrost signs with the process's own AWS identity
+
+  @bdd @error-transparency @unit
+  Scenario: A managed Bedrock row keeps serving with its minted session
+    Given a managed Bedrock slot carrying the customer role's minted session and private endpoint
+    When it is checked before dispatch
+    Then it has no setup gap
+
   # One code covers several different settings to change, so the answer names
   # which: the client picks its sentence from the problem, and the remediation
   # steps are written for it.
@@ -308,6 +340,15 @@ Feature: AI Gateway — transparent upstream error forwarding
     When the client calls the gateway with "vk-demo"
     Then no second credential is dialed, because the same failure would repeat
     And the credential's circuit breaker is not moved by the refusal
+
+  @bdd @error-transparency @unit
+  Scenario: A parameter refusal leaves the credential's circuit breaker alone
+    Given "vk-demo" has a credential whose circuit breaker is half-open
+    And the gateway refuses the request before dialing the provider, as unsupported_parameter or bad_request
+    When the client calls the gateway with "vk-demo"
+    Then no other credential is dialed
+    And the credential's circuit breaker is not moved by the refusal
+    And a later request can still take the half-open probe
 
   @bdd @error-transparency @unit
   Scenario: The engine's own refusal to fall over is honored

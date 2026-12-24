@@ -4,6 +4,7 @@
  * A widget the reader may not see offers nothing that reads its data.
  */
 
+import { type BoardTemplateWidget, catalogueWidgetActions } from "@langwatch/analytics-catalogue";
 import { useState } from "react";
 
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
@@ -11,11 +12,9 @@ import { curatedBoardTelemetryId } from "../../../dashboard-widget/model/widget-
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
 import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
 import { useWidgetViewed } from "../../behavior/use-widget-viewed.ts";
-import { catalogueWidgetActions } from "../../catalogue/index.ts";
 import { shownWidgetButtons } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
-import { widgetCardSourcesLine } from "../../model/widget-sources.ts";
-import type { BoardTemplateWidget } from "../../templates/index.ts";
+import { widgetCardFooter, widgetCardSourcesLine } from "../../model/widget-sources.ts";
 import { AskLangyButton } from "../blocks/ask-langy-button.tsx";
 import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";
@@ -23,7 +22,7 @@ import { WidgetExportMenu } from "../blocks/widget-export-menu.tsx";
 import { WidgetMenu } from "../blocks/widget-menu.tsx";
 import { WidgetDragHandle } from "../elements/widget-drag-handle.tsx";
 import { chartAsks, type WidgetCardLangy } from "./board-widget-card.tsx";
-import { WIDGET_VIEW_CHART_HEIGHT_PX, WidgetLangyView } from "./widget-langy-view.tsx";
+import { WidgetLangyView } from "./widget-langy-view.tsx";
 
 export function CuratedWidgetCard({
   widget,
@@ -32,6 +31,7 @@ export function CuratedWidgetCard({
   boardName,
   projectId,
   projectSlug,
+  colSpan,
   rowSpan,
   timeWindow,
   granularitySeconds,
@@ -51,6 +51,7 @@ export function CuratedWidgetCard({
   boardName: string;
   projectId: string;
   projectSlug: string;
+  colSpan: number;
   rowSpan: number;
   timeWindow: { start: number; end: number };
   granularitySeconds: BoardPeriod["granularitySeconds"];
@@ -68,6 +69,7 @@ export function CuratedWidgetCard({
 }) {
   const { name, definition } = widget;
   const [face, setFace] = useState<WidgetFace["kind"]>("chart");
+  const [spanFloor, setSpanFloor] = useState("");
   const langyOnData = face === "no_access" ? undefined : langy;
   const declared = langyOnData ? catalogueWidgetActions(widget.key) : [];
   // The widget's code says whether its problem is on the card; a face over the chart hides it.
@@ -77,7 +79,12 @@ export function CuratedWidgetCard({
   const viewRef = useWidgetViewed({ widgetSource: "curated" });
   const isEditable = onEdit !== undefined || onDelete !== undefined;
   const [isViewOpen, setViewOpen] = useState(false);
-  const footer = widgetCardSourcesLine(definition.queries);
+  const footer = widgetCardFooter({
+    sourcesLine: widgetCardSourcesLine(definition.queries),
+    projectsLine: "",
+    spanFloor,
+    limits: "",
+  });
   const actionRow = langyOnData && actions.length > 0 && (
     <WidgetActionRow name={name} actions={actions} onAction={langyOnData.act} />
   );
@@ -102,6 +109,7 @@ export function CuratedWidgetCard({
       {...(onCard
         ? {
             onFaceChange: setFace,
+            onSpanFloorNoticeChange: setSpanFloor,
             onExportChange: csvExport.onExportChange,
             onEmptyChange,
             onLimitFailureChange,
@@ -166,7 +174,9 @@ export function CuratedWidgetCard({
         footer={footer}
         actions={actionRow}
         onClose={() => setViewOpen(false)}
-        chart={frame({ maxHeight: WIDGET_VIEW_CHART_HEIGHT_PX, onCard: false })}
+        colSpan={colSpan}
+        rowSpan={rowSpan}
+        chart={({ heightPx }) => frame({ maxHeight: heightPx, onCard: false })}
       />
     </>
   );

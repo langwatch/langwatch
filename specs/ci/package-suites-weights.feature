@@ -42,11 +42,35 @@ Feature: The package-suites weights are refreshed by a command
       When the weights are computed
       Then it keeps the committed weight rather than the replay's seconds
 
+    # Main replays most unit suites from the cache, so a package whose browser
+    # lane ran but whose unit lane only replayed read as a few seconds.
+    @unit
+    Scenario: A package partly replayed from the cache never weighs less than its committed weight
+      Given a package one of whose scripts every sampled run, and every older run looked through, replayed from the cache
+      And the committed weights file names it at more than the measured sum
+      When the weights are computed
+      Then it keeps the committed weight
+
+    @unit
+    Scenario: A script the newest runs only replayed is measured in an older run
+      Given a script the newest green runs only replayed from the cache
+      And an older green run that executed it
+      When runs are collected
+      Then that older run's seconds for the script count, and nothing else from that run
+      And the package can weigh less than its committed weight
+
     @unit
     Scenario: A package's weight is the median of its runs, summed over its scripts
       Given a package whose unit and integration scripts were measured in three runs
       When the weights are computed
       Then its weight is the median of each script plus the median of the other
+
+    # A split script's parts run on different shards; together they are what it costs.
+    @unit
+    Scenario: A split script's parts are measured as one script
+      Given a run whose job logs hold every part of a split script
+      When the weights are computed
+      Then the parts' seconds are summed into one measurement of the script for that run
 
   Rule: only complete, green runs are measured
 
@@ -83,3 +107,9 @@ Feature: The package-suites weights are refreshed by a command
       Then the packages are listed heaviest first, ties by name
       And packages under the listing threshold are left to the default
       And the header names the runs the numbers came from
+
+    @unit
+    Scenario: A split script's weight has its own line
+      Given a script the split register divides
+      When the file is rendered
+      Then the script's own seconds follow the packages as "<package>  <script>  <seconds>"

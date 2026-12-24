@@ -1,14 +1,19 @@
-import { getStaticModelCostRates, findMatchingModelCost } from "@langwatch/model-provider-contract";
+import {
+  findMatchingModelCost,
+  getStaticModelCostRates,
+  llmModels,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { computeSpanCost } from "../../features/span/rules/trace-span-cost-matching.rules.ts";
 
 /** Long-context [1m] suffix is absorbed by prefix-anchored regexes, so base
- * model rates apply (no [1m] premium). */
-const OPUS_5_INPUT = 0.000005;
-const OPUS_5_OUTPUT = 0.000025;
-const OPUS_5_CACHE_WRITE = 0.00000625;
-const OPUS_5_CACHE_READ = 0.0000005;
+ * model rates apply (no [1m] premium). Read, not pinned: the weekly sync may change them. */
+const OPUS_5 = llmModels.models["anthropic/claude-opus-5"]!.pricing;
+const OPUS_5_INPUT = OPUS_5.inputCostPerToken;
+const OPUS_5_OUTPUT = OPUS_5.outputCostPerToken;
+const OPUS_5_CACHE_WRITE = OPUS_5.inputCacheWritePerToken!;
+const OPUS_5_CACHE_READ = OPUS_5.inputCacheReadPerToken!;
 
 describe("long-context [1m] model cost matching", () => {
   /** @scenario "A [1m] long-context model id is priced as its base model" */

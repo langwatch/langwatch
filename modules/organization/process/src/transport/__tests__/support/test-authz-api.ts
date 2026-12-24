@@ -205,6 +205,15 @@ export class TestAuthzApi implements AuthzApi {
   effectivePermissions = unsupported<AuthzApi["effectivePermissions"]>("effectivePermissions");
   checkByIds = unsupported<AuthzApi["checkByIds"]>("checkByIds");
   canAnyByIds = unsupported<AuthzApi["canAnyByIds"]>("canAnyByIds");
+  findClosedPersonalProjects = unsupported<AuthzApi["findClosedPersonalProjects"]>(
+    "findClosedPersonalProjects",
+  );
+  findPersonalProjectLooks = unsupported<AuthzApi["findPersonalProjectLooks"]>(
+    "findPersonalProjectLooks",
+  );
+  recordPersonalProjectLooks = unsupported<AuthzApi["recordPersonalProjectLooks"]>(
+    "recordPersonalProjectLooks",
+  );
   canBatchByIds = unsupported<AuthzApi["canBatchByIds"]>("canBatchByIds");
   canBatchPermissionsByIds = unsupported<AuthzApi["canBatchPermissionsByIds"]>(
     "canBatchPermissionsByIds",
@@ -212,6 +221,9 @@ export class TestAuthzApi implements AuthzApi {
   getScope = unsupported<AuthzApi["getScope"]>("getScope");
   checkScopeLineage = unsupported<AuthzApi["checkScopeLineage"]>("checkScopeLineage");
   explainDecision = unsupported<AuthzApi["explainDecision"]>("explainDecision");
+  findPersonalProjectSwitches = unsupported<AuthzApi["findPersonalProjectSwitches"]>(
+    "findPersonalProjectSwitches",
+  );
   getDecision = unsupported<AuthzApi["getDecision"]>("getDecision");
   getProjectAnyDecision = unsupported<AuthzApi["getProjectAnyDecision"]>("getProjectAnyDecision");
   hasPermission = unsupported<AuthzApi["hasPermission"]>("hasPermission");
@@ -219,6 +231,10 @@ export class TestAuthzApi implements AuthzApi {
   authorizeProjectPermission = unsupported<AuthzApi["authorizeProjectPermission"]>(
     "authorizeProjectPermission",
   );
+  authorizeContentPermission = unsupported<AuthzApi["authorizeContentPermission"]>(
+    "authorizeContentPermission",
+  );
+  passesOwnerOnlyRule = unsupported<AuthzApi["passesOwnerOnlyRule"]>("passesOwnerOnlyRule");
   hasApiKeyPermission = unsupported<AuthzApi["hasApiKeyPermission"]>("hasApiKeyPermission");
   getApiKeyProjectDecision = unsupported<AuthzApi["getApiKeyProjectDecision"]>(
     "getApiKeyProjectDecision",
@@ -253,6 +269,8 @@ export class TestAuthzApi implements AuthzApi {
     AuthzApi["findActiveOrganizationAdministrators"]
   >("findActiveOrganizationAdministrators");
   getSessionVersion = unsupported<AuthzApi["getSessionVersion"]>("getSessionVersion");
+  getStanding = unsupported<AuthzApi["getStanding"]>("getStanding");
+  recordUserDeactivated = unsupported<AuthzApi["recordUserDeactivated"]>("recordUserDeactivated");
   revoke = unsupported<AuthzApi["revoke"]>("revoke");
   offboard = unsupported<AuthzApi["offboard"]>("offboard");
   invalidateOrganization =
@@ -281,6 +299,11 @@ export class TestAuthzApi implements AuthzApi {
   findPermissionsBeyondCaller = unsupported<AuthzApi["findPermissionsBeyondCaller"]>(
     "findPermissionsBeyondCaller",
   );
+  findPermissionsBeyondGiver = unsupported<AuthzApi["findPermissionsBeyondGiver"]>(
+    "findPermissionsBeyondGiver",
+  );
+  arePersonalProjectsOpen =
+    unsupported<AuthzApi["arePersonalProjectsOpen"]>("arePersonalProjectsOpen");
   retireDirectoryGrants = unsupported<AuthzApi["retireDirectoryGrants"]>("retireDirectoryGrants");
   findDirectoryCausedChanges = unsupported<AuthzApi["findDirectoryCausedChanges"]>(
     "findDirectoryCausedChanges",

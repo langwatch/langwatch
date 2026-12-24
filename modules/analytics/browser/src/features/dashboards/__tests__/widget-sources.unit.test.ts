@@ -12,6 +12,7 @@ import {
   runSources,
   widgetCardFooter,
   widgetCardSourcesLine,
+  widgetProjectsLine,
   widgetSourcesLine,
 } from "../model/widget-sources.ts";
 
@@ -120,13 +121,25 @@ describe("widgetCardFooter", () => {
   it("adds one (i) line of the limiting messages, and none when the run was not limited", () => {
     const message = "Some projects share data only from a date, so earlier rows are not included";
 
-    expect(
-      widgetCardFooter({ sourcesLine: "Sources: application", projectsLine: "", limits: message }),
-    ).toBe(`Sources: application \u00b7 \u24d8 ${message}`);
-    expect(
-      widgetCardFooter({ sourcesLine: "Sources: application", projectsLine: "", limits: "" }),
-    ).toBe("Sources: application");
+    const footer = { sourcesLine: "Sources: application", projectsLine: "", spanFloor: "" };
+
+    expect(widgetCardFooter({ ...footer, limits: message })).toBe(
+      `Sources: application \u00b7 \u24d8 ${message}`,
+    );
+    expect(widgetCardFooter({ ...footer, limits: "" })).toBe("Sources: application");
     expect(message).not.toMatch(/project-|\d/);
+  });
+
+  /** @scenario "AC216 Change markers" */
+  it("puts where span data starts in the footer, before the (i) line", () => {
+    expect(
+      widgetCardFooter({
+        sourcesLine: "Sources: application",
+        projectsLine: "",
+        spanFloor: "Span data from 10 Oct 2026",
+        limits: "",
+      }),
+    ).toBe("Sources: application \u00b7 Span data from 10 Oct 2026");
   });
 });
 
@@ -174,6 +187,7 @@ describe("cardLimitMessages", () => {
     const footer = widgetCardFooter({
       sourcesLine: widgetSourcesLine([query("a", ["application"], IGNORES)]),
       projectsLine: "Project: Alpha",
+      spanFloor: "",
       limits: cardLimitMessages([sourcesIgnored]).join(" "),
     });
 
@@ -189,5 +203,38 @@ describe("cardLimitMessages", () => {
 
       expect(line).toBe("Sources: all sources");
     }
+  });
+});
+
+describe("widgetProjectsLine", () => {
+  const readable = [
+    { id: "shop", name: "Shop" },
+    { id: "ops", name: "Ops" },
+  ];
+  const stores = (projects?: string[]) => [{ projects }];
+
+  /** @scenario "A widget's card names its projects only where they differ from the board's" */
+  it("names no project where the widget reads what the board reads", () => {
+    for (const queries of [stores(), stores(["shop"])]) {
+      expect(widgetProjectsLine({ queries, boardProjectId: "shop", readable })).toBe("");
+    }
+  });
+
+  /** @scenario "A widget's card names its projects only where they differ from the board's" */
+  it("names the projects a widget reads beside or instead of the board's", () => {
+    const line = (projects: string[]) =>
+      widgetProjectsLine({ queries: stores(projects), boardProjectId: "shop", readable });
+
+    expect(line(["ops"])).toBe("Project: Ops");
+    expect(line(["shop", "ops"])).toBe("Projects: Shop, Ops");
+  });
+
+  /** @scenario "A widget's card names its projects only where they differ from the board's" */
+  it("on a board reading every project, names projects only where the query stores some", () => {
+    const line = (projects?: string[]) =>
+      widgetProjectsLine({ queries: stores(projects), boardProjectId: null, readable });
+
+    expect(line()).toBe("");
+    expect(line(["shop"])).toBe("Project: Shop");
   });
 });

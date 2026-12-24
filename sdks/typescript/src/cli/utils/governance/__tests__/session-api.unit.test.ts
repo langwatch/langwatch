@@ -132,6 +132,23 @@ describe("session-api request bounds", () => {
     });
   });
 
+  describe("given a personal-project refusal that names its code", () => {
+    /** @scenario a revalidation refused because the membership ended signs the user out */
+    it("carries the code, so the caller can tell an ended membership from missing access", async () => {
+      const fetchImpl: typeof fetch = async () =>
+        jsonResponse(403, {
+          error: "membership_ended",
+          error_description: "Your access to this organization has ended.",
+        });
+
+      await expect(fetchPersonalProject(liveSession(), { fetchImpl })).rejects.toMatchObject({
+        name: "SessionApiError",
+        status: 403,
+        code: "membership_ended",
+      });
+    });
+  });
+
   describe("given a project login by slug", () => {
     function controlPlane(refreshAnswer: Record<string, unknown>) {
       const calls: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];

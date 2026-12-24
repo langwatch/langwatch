@@ -51,7 +51,7 @@ Feature: Widget code draws in the chart palette for the reader's mode
 
     @unit
     Scenario: The shipped widget code raises no colour hint
-      Given every widget the catalogue ships
+      Given every widget the catalogue and the board templates ship
       When the editor checks each widget's source
       Then no colour hint is raised for any of them
 
@@ -72,3 +72,11 @@ Feature: Widget code draws in the chart palette for the reader's mode
       Given widget code with "Black box" and "a white space" in string literals
       When the editor checks the source
       Then no colour hint is raised
+
+  Rule: Langy's skill teaches one set of colour rules
+
+    @unit
+    Scenario: The skill names the palette inside the dashboard design rules
+      Given the dashboard-widgets skill
+      Then it says LW.palette.series[0] is chart-1, the accent for what the title is about
+      And it keeps grey first and "Never write a hex colour", and says the editor hints at one

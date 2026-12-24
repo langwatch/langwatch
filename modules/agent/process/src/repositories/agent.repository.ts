@@ -84,8 +84,12 @@ export type AgentVersionLookup = {
 export type RegisterPersistedAgentInput = PersistAgentInput & { identity: ConnectedAgentIdentity };
 export type AgentPresenceInput = GetAgentInput & { at: Instant };
 
+/** A reference state with the stored config, which the service reads declarations off. */
+export type AgentReferenceStateRecord = AgentReferenceState & { config: unknown };
+
 export interface AgentRepository {
   findWorkflowConfigs(input: AgentWorkflowInput): Promise<AgentWorkflowConfig[]>;
+  findLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]>;
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void>;
   getById(input: GetAgentInput): Promise<Agent>;
   getByIdOnly(id: string): Promise<Agent>;
@@ -93,7 +97,7 @@ export interface AgentRepository {
   findAll(input: AgentProjectInput): Promise<Agent[]>;
   /** Every project holding a live HTTP agent, for the task that walks them all. */
   findProjectIdsWithHttpAgents(): Promise<string[]>;
-  findReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]>;
+  findReferenceStates(input: AgentIdsInput): Promise<AgentReferenceStateRecord[]>;
   findNamesByIds(input: AgentIdsInput): Promise<AgentName[]>;
   exists(input: GetAgentInput): Promise<boolean>;
   listPage(input: ListAgentsInput): Promise<{ data: Agent[]; total: number }>;

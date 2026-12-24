@@ -19,10 +19,12 @@ a hung socket looks like from here.
 """
 
 import asyncio
+import json
 import os
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import httpx
@@ -362,6 +364,35 @@ def test_every_model_call_attempt_fits_inside_the_batch_deadline(deadline, overr
     )
 
 
+# @scenario "A slow judge call gets a minute before the deadline is split into retries"
+@pytest.mark.parametrize("deadline", [66, 110, 120, 150, 180, 300, 600])
+def test_a_derived_model_timeout_never_cuts_a_working_call_short(deadline):
+    """Fewer attempts, not shorter ones, when the deadline cannot fit both.
+
+    The hosted evaluators run with a 110 second deadline, which three attempts
+    used to split into 30 seconds each: shorter than a judge reading a large
+    trace needs, so every attempt timed out the same way.
+    """
+    attempts, timeout = server.resolve_model_call_bounds(
+        batch_deadline=float(deadline)
+    )
+
+    assert timeout >= server.MODEL_TIMEOUT_FLOOR_SECONDS
+    # Strictly under: a budget that ties the deadline is reported as the batch.
+    assert (
+        server.model_call_budget_seconds(attempts=attempts, model_timeout=timeout)
+        < deadline
+    )
+
+
+def test_the_hosted_deadline_spends_itself_on_one_call():
+    assert server.resolve_model_call_bounds(batch_deadline=110.0) == (1, 105.0)
+
+
+def test_the_default_deadline_keeps_its_three_attempts():
+    assert server.resolve_model_call_bounds(batch_deadline=300.0) == (3, 91.0)
+
+
 # @scenario "A configured model timeout keeps its value whatever the batch allows"
 @pytest.mark.parametrize("deadline", [601, 5000])
 def test_an_operator_override_keeps_its_value_whatever_the_deadline(deadline):
@@ -397,3 +428,191 @@ def test_the_resolved_model_timeout_is_the_one_litellm_applies():
         )
         <= server.EVALUATION_TIMEOUT_SECONDS
     )
+
+
+class _ProviderFake:
+    """A local HTTP stand-in for the model provider, answering from a script.
+
+    Each request takes the next scripted answer: a status code, `"ok"` for a
+    judge verdict, or `"stall"` to hold the socket open past the model timeout.
+    """
+
+    def __init__(self, script: list):
+        self.script = list(script)
+        self.requests = 0
+        self.release = threading.Event()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("content-length", 0)))
+                fake.requests += 1
+                step = fake.script.pop(0) if fake.script else "ok"
+                if step == "stall":
+                    fake.release.wait(timeout=10)
+                    return
+                body = fake.body_for(step)
+                self.send_response(200 if step == "ok" else step)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+
+    @staticmethod
+    def body_for(step) -> bytes:
+        if step != "ok":
+            return json.dumps(
+                {"error": {"message": f"scripted {step}", "type": "scripted"}}
+            ).encode()
+        verdict = {"reasoning": "fine", "result": True}
+        return json.dumps(
+            {
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "gpt-5-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "evaluation",
+                                        "arguments": json.dumps(verdict),
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+        ).encode()
+
+    def close(self):
+        self.release.set()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """Points the real judge's litellm call at a scripted local provider."""
+    import litellm
+    from langevals_core import base_evaluator
+    from langevals_core import litellm_patch
+
+    litellm_patch.patch_litellm()
+    monkeypatch.setattr(base_evaluator, "RETRY_MIN_WAIT_SECONDS", 0)
+    monkeypatch.setattr(base_evaluator, "RETRY_MAX_WAIT_SECONDS", 0)
+    monkeypatch.setattr(litellm, "request_timeout", 1)
+    # The OpenAI client retries a 429 on its own; the count under test is the evaluator's.
+    sent = litellm_patch.originals["completion"]
+    monkeypatch.setitem(
+        litellm_patch.originals,
+        "completion",
+        lambda *args, **kwargs: sent(*args, **{**kwargs, "max_retries": 0}),
+    )
+    fakes: list[_ProviderFake] = []
+
+    def start(script: list) -> _ProviderFake:
+        fake = _ProviderFake(script)
+        fakes.append(fake)
+        monkeypatch.setenv("OPENAI_BASE_URL", fake.url)
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        return fake
+
+    yield start
+    for fake in fakes:
+        fake.close()
+
+
+def _one_attempt_judge_batch():
+    """A real boolean judge, one attempt bought, its model call going to the provider."""
+    from langevals_langevals.llm_boolean import (
+        CustomLLMBooleanEntry,
+        CustomLLMBooleanEvaluator,
+        CustomLLMBooleanSettings,
+    )
+
+    judge = CustomLLMBooleanEvaluator(
+        settings=CustomLLMBooleanSettings(model="openai/gpt-5-mini", prompt="Is it polite?")
+    )
+    [result] = judge.evaluate_batch(
+        [CustomLLMBooleanEntry(input="hi", output="hello")],
+        retries=1,
+        max_seconds=30,
+    )
+    return result
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_fast_rate_limit_gets_one_retry_when_the_budget_bought_one_attempt(provider):
+    fake = provider([429, "ok"])
+
+    result = _one_attempt_judge_batch()
+
+    assert result.status == "processed"
+    assert fake.requests == 2
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_timeout_is_never_retried_past_the_attempts_the_budget_bought(provider):
+    fake = provider(["stall", "ok"])
+
+    result = _one_attempt_judge_batch()
+
+    assert result.error_type == "Timeout"
+    assert fake.requests == 1
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_second_fast_failure_is_not_retried_again(provider):
+    fake = provider([429, 429, "ok"])
+
+    result = _one_attempt_judge_batch()
+
+    assert result.error_type == "RateLimitError"
+    assert fake.requests == 2
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+def test_a_slow_failure_is_not_retried_past_the_attempts_the_budget_bought(
+    provider, monkeypatch
+):
+    from langevals_core import base_evaluator
+
+    monkeypatch.setattr(base_evaluator, "FAST_FAILURE_SECONDS", -1)
+    fake = provider([429, "ok"])
+
+    result = _one_attempt_judge_batch()
+
+    assert result.error_type == "RateLimitError"
+    assert fake.requests == 1
+
+
+# @scenario "A fast provider failure gets one more try when the deadline bought only one"
+@pytest.mark.parametrize("status", [401, 404])
+def test_a_failed_authentication_or_missing_model_is_not_retried(provider, status):
+    fake = provider([status, "ok"])
+
+    result = _one_attempt_judge_batch()
+
+    assert result.status == "error"
+    assert fake.requests == 1

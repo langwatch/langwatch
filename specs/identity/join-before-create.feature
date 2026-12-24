@@ -212,6 +212,49 @@ Feature: Join before create - the choice happens before an organization is minte
     And creating an organization anyway is offered as a plain, explicit choice
     And taking it creates exactly one organization and leaves the request open
 
+  # A request single sign-on raised on arrival is on the organization that
+  # owns the domain's connection, which the domain lookup never offers. The
+  # waiting state is read from the person's own requests, never from the
+  # lookup (#10158).
+  @integration
+  Scenario: A request the domain lookup does not carry still shows as waiting
+    Given "acme" owns "acme.com"'s single sign-on connection, so the lookup never offers it
+    And signing in through it raised a request for "sam" to join "acme"
+    And "acme labs" was made by colleagues on their own and allows joining
+    When "sam" lands on the join step
+    Then the screen says the request is waiting on "acme"'s admins
+    And "acme labs" is not offered
+
+  @integration
+  Scenario: Every waiting request is named
+    Given "sam" has PENDING requests to join "acme" and "acme labs"
+    When "sam" lands on the join step
+    Then the screen names both "acme" and "acme labs" as waiting
+
+  @integration
+  Scenario: A domain single sign-on owns names that organization instead of offering workspaces
+    Given "acme" owns "acme.com"'s single sign-on connection and "sam" is not a member
+    And "sam" has no request waiting
+    When "sam" lands on the join step
+    Then the screen names "acme" and says its administrators decide who joins
+    And no workspace on "acme.com" is offered to ask
+    And creating a new organization stays a plain, explicit choice
+
+  @integration
+  Scenario: The welcome screen names the organization a request waits on
+    Given signing in through "acme"'s single sign-on raised a request for "sam" to join "acme"
+    When "sam" reaches the welcome screen
+    Then the waiting screen names "acme"
+
+  @integration
+  Scenario: The welcome screen names the single sign-on organization instead of offering workspaces
+    Given "acme" owns "acme.com"'s single sign-on connection and "sam" is not a member
+    And "sam" has no request waiting
+    When "sam" reaches the welcome screen
+    Then "acme" is named as the organization whose administrators decide who joins
+    And no workspace on "acme.com" is offered to ask
+    And an organization's own pages never show it
+
   @integration
   Scenario: Approval reaches somebody who created a workspace while waiting
     Given "sam" created an organization while a request to "acme" was open

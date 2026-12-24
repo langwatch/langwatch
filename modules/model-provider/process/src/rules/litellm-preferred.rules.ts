@@ -48,6 +48,19 @@ const REPLACEABLE_FIELDS = [
   "inputCostPerSecond",
 ] as const satisfies readonly (keyof LLMModelPricing)[];
 
+/** The listed models litellm prices in this run, so its rates and its set of tiers decide. */
+export function litellmDecidedIds({
+  models,
+  litellmById,
+  preferred = LITELLM_PREFERRED,
+}: {
+  models: Record<string, LLMModelEntry>;
+  litellmById: Record<string, LLMModelPricing>;
+  preferred?: Record<string, string>;
+}): string[] {
+  return Object.keys(preferred).filter((id) => models[id] && litellmById[id]);
+}
+
 /**
  * Replaces the listed models' rates with litellm's, in place, and returns the
  * ids changed. An id with no generated entry or no litellm price is left
@@ -63,10 +76,9 @@ export function applyLitellmPreference({
   preferred?: Record<string, string>;
 }): string[] {
   const changed: string[] = [];
-  for (const modelId of Object.keys(preferred)) {
-    const entry = models[modelId];
-    const upstream = litellmById[modelId];
-    if (!entry || !upstream) continue;
+  for (const modelId of litellmDecidedIds({ models, litellmById, preferred })) {
+    const entry = models[modelId]!;
+    const upstream = litellmById[modelId]!;
 
     const pricing: LLMModelPricing = { ...entry.pricing };
     let touched = false;
@@ -77,10 +89,25 @@ export function applyLitellmPreference({
         touched = true;
       }
     }
+    if (takeLitellmTiers({ pricing, upstream })) touched = true;
     if (touched) {
       models[modelId] = { ...entry, pricing };
       changed.push(modelId);
     }
   }
   return changed.toSorted();
+}
+
+/** The long-context tiers follow the base rates they scale: litellm's, or none. */
+function takeLitellmTiers({
+  pricing,
+  upstream,
+}: {
+  pricing: LLMModelPricing;
+  upstream: LLMModelPricing;
+}): boolean {
+  if (JSON.stringify(pricing.tiers) === JSON.stringify(upstream.tiers)) return false;
+  if (upstream.tiers) pricing.tiers = upstream.tiers;
+  else delete pricing.tiers;
+  return true;
 }

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createTopicClusteringRunHandler,
+  TOPIC_CLUSTERING_MAX_ATTEMPTS,
   type TopicClusteringDispatchDeps,
   type TopicClusteringRunIntent,
 } from "../topic-clustering.intent.ts";
@@ -55,17 +56,102 @@ function makeDeps(overrides: {
   classifyError?: TopicClusteringDispatchDeps["classifyError"];
   metrics?: ReturnType<typeof makeMetrics>;
   clock?: () => number;
+  mayRunScheduledWork?: TopicClusteringDispatchDeps["mayRunScheduledWork"];
 }): TopicClusteringDispatchDeps {
   return {
     runPort: { runClusteringPage: overrides.runClusteringPage },
     commands: overrides.commands,
     classifyError: overrides.classifyError ?? classifyAsInternal,
     metrics: overrides.metrics ?? makeMetrics(),
+    mayRunScheduledWork: overrides.mayRunScheduledWork ?? (async () => true),
     ...(overrides.clock ? { clock: overrides.clock } : {}),
   };
 }
 
 describe("createTopicClusteringRunHandler", () => {
+  describe("when nobody in the project's organization stands", () => {
+    /** @scenario "A project whose organization nobody stands in clusters nothing" */
+    it.each([
+      ["first page", {}],
+      ["continuation page", { page: 2, searchAfter: [9_999, "trace-x"] as [number, string] }],
+    ])("runs no %s and ends the run as skipped", async (_page, overrides) => {
+      const commands = makeCommands();
+      const runClusteringPage = vi.fn();
+      const mayRunScheduledWork = vi.fn(async () => false);
+      const run = createTopicClusteringRunHandler(
+        makeDeps({ runClusteringPage, commands, mayRunScheduledWork }),
+      );
+
+      await run(makePayload(overrides), makeContext());
+
+      expect(mayRunScheduledWork).toHaveBeenCalledWith({ projectId: "project-1" });
+      expect(runClusteringPage).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunStarted).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunFailed).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunCompleted).toHaveBeenCalledTimes(1);
+      const [completed] = commands.recordClusteringRunCompleted.mock.calls[0] ?? [];
+      expect(completed).toMatchObject({
+        tracesProcessed: 0,
+        skippedReason: "organization_suspended",
+      });
+      expect(completed).not.toHaveProperty("nextSearchAfter");
+    });
+
+    /** @scenario "A skipped run that cannot be recorded is retried" */
+    it("fails the dispatch when ending the run as skipped cannot be recorded", async () => {
+      const commands = makeCommands();
+      const unrecorded = new Error("event log unavailable");
+      commands.recordClusteringRunCompleted.mockRejectedValue(unrecorded);
+      const run = createTopicClusteringRunHandler(
+        makeDeps({
+          runClusteringPage: vi.fn(),
+          commands,
+          mayRunScheduledWork: async () => false,
+        }),
+      );
+
+      await expect(run(makePayload(), makeContext())).rejects.toBe(unrecorded);
+    });
+
+    /** @scenario "A clustering page waits when the organization's standing cannot be read" */
+    it("runs no page and fails the dispatch when the standing cannot be read", async () => {
+      const unreadable = new Error("standing unreadable");
+      const runClusteringPage = vi.fn();
+      const run = createTopicClusteringRunHandler(
+        makeDeps({
+          runClusteringPage,
+          commands: makeCommands(),
+          mayRunScheduledWork: () => Promise.reject(unreadable),
+        }),
+      );
+
+      await expect(run(makePayload(), makeContext())).rejects.toBe(unreadable);
+      expect(runClusteringPage).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A clustering run fails when the standing stays unreadable to the last attempt" */
+    it("records the failed run on the last attempt, which frees its slot", async () => {
+      const commands = makeCommands();
+      const runClusteringPage = vi.fn();
+      const run = createTopicClusteringRunHandler(
+        makeDeps({
+          runClusteringPage,
+          commands,
+          mayRunScheduledWork: () => Promise.reject(new Error("standing unreadable")),
+        }),
+      );
+
+      await run(makePayload(), makeContext({ attempt: TOPIC_CLUSTERING_MAX_ATTEMPTS }));
+
+      expect(runClusteringPage).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunFailed).toHaveBeenCalledTimes(1);
+      expect(commands.recordClusteringRunFailed.mock.calls[0]?.[0]).toMatchObject({
+        runId: makePayload().runId,
+        errorCode: "internal",
+      });
+    });
+  });
+
   describe("when a page begins", () => {
     it("announces the run before doing the work", async () => {
       const commands = makeCommands();
@@ -154,6 +240,34 @@ describe("createTopicClusteringRunHandler", () => {
         nextSearchAfter: [123, "trace-a"],
       });
       expect(commands.recordClusteringRunFailed).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a later page of a run that recorded topics is dispatched", () => {
+    /** @scenario "A rebuild's later pages place their conversations in the topics its earlier page recorded" */
+    it("hands the recording page's request time and recorded marker to the runner", async () => {
+      const runClusteringPage = vi.fn().mockResolvedValue({
+        mode: "incremental",
+        tracesProcessed: 1,
+        topicsCount: 0,
+        subtopicsCount: 0,
+      });
+      const run = createTopicClusteringRunHandler(
+        makeDeps({ runClusteringPage, commands: makeCommands() }),
+      );
+
+      await run(
+        makePayload({ page: 2, topicsRecorded: true, recordedSinceMs: 1_700_000_000_000 }),
+        makeContext(),
+      );
+
+      expect(runClusteringPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          page: 2,
+          topicsRecorded: true,
+          recordedSinceMs: 1_700_000_000_000,
+        }),
+      );
     });
   });
 

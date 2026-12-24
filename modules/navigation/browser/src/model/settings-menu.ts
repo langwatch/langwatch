@@ -5,12 +5,14 @@ import type { FeatureName } from "@langwatch/design-system/feature-mark";
 import {
   Activity,
   Anvil,
+  BotMessageSquare,
   Archive,
   BadgeCheck,
   Cloud,
   Blocks,
   Brain,
   Bug,
+  Cable,
   Building2,
   Coins,
   CreditCard,
@@ -27,10 +29,12 @@ import {
   RefreshCw,
   ScrollText,
   Settings2,
+  ShieldBan,
   ShieldCheck,
   Sparkles,
   Stethoscope,
   UserCog,
+  UserX,
   UserRound,
   Workflow,
   Vault,
@@ -43,6 +47,7 @@ import {
   Ticket,
   UserSearch,
   BookUser,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -203,6 +208,7 @@ function youGroup(): SettingsMenuGroup {
 
 function organizationGroup({
   hasPermission,
+  hasOrganizationPermission,
   isSaaS,
   enterprisePlan,
   isLiteMember,
@@ -237,6 +243,10 @@ function organizationGroup({
       // (Alex, 2026-10-11).
       ...(!isLiteMember && hasPermission("sso:view")
         ? [{ label: "Authentication", href: "/settings/authentication", icon: LogIn }]
+        : []),
+      // ADR-203: hostnames the organization points at endpoints staff registered; Cloud only.
+      ...(isSaaS && !isLiteMember && hasOrganizationPermission("organization:manage")
+        ? [{ label: "Private endpoints", href: "/settings/private-endpoints", icon: Cable }]
         : []),
       ...(seesBilling ? [{ label: "Usage", href: "/settings/usage", icon: Gauge }] : []),
       // Every member may upgrade, Lite included: whoever holds the card pays.
@@ -342,6 +352,7 @@ function dataControlsGroup({ hasPermission }: SettingsMenuGates): SettingsMenuGr
         icon: Archive,
       },
       { label: "Data privacy", href: "/settings/data-privacy", icon: EyeOff },
+      { label: "Data deletion", href: "/settings/data-deletion", icon: Trash2 },
       ...(hasPermission("triggers:view")
         ? [
             {
@@ -437,7 +448,9 @@ function healthGroup(): SettingsMenuGroup {
 function toolsGroup({
   hasCloudOps,
   hosting,
-}: Pick<SettingsMenuGates, "hasCloudOps" | "hosting">): SettingsMenuGroup {
+  isPlatformAdmin,
+  hasAgentAccess,
+}: AdminMenuGates): SettingsMenuGroup {
   return {
     id: "admin-tools",
     label: "Tools",
@@ -446,6 +459,11 @@ function toolsGroup({
       // The cloud's gradual-rollout switch, also on a developer's machine; never self-hosted.
       ...(hasCloudOps || hosting === "local"
         ? [{ label: "Feature flags", href: "/ops/feature-flags", icon: Flag }]
+        : []),
+      // Operators approving their coding agents' access to customers: cloud only, behind the
+      // ops_agent_access_enabled flag, which the page itself answers not found without (ADR-202).
+      ...(hasCloudOps && isPlatformAdmin && hasAgentAccess
+        ? [{ label: "Agent access", href: "/ops/agents", icon: BotMessageSquare }]
         : []),
     ],
   };
@@ -459,6 +477,8 @@ export function instanceGroup(): SettingsMenuGroup {
     items: [
       { label: "Operators", href: "/ops/operators", icon: UserStar },
       { label: "Users", href: "/ops/users", icon: UserCog },
+      { label: "Suspensions", href: "/ops/suspensions", icon: UserX },
+      { label: "Banned email domains", href: "/ops/banned-email-domains", icon: ShieldBan },
       { label: "Organizations", href: "/ops/organizations", icon: Building2 },
       { label: "Projects", href: "/ops/projects", icon: FolderOpen },
       { label: "Single sign-on", href: "/ops/sso-connections", icon: ShieldUser },
@@ -501,7 +521,10 @@ export function settingsMenu(gates: SettingsMenuGates): SettingsMenuGroup[] {
 export type AdminMenuGates = Pick<
   SettingsMenuGates,
   "hasCloudOps" | "hosting" | "hasOpsAccess" | "isPlatformAdmin"
->;
+> & {
+  /** The `ops_agent_access_enabled` system flag. */
+  hasAgentAccess: boolean;
+};
 
 /** The operator console's menu (/ops): its own sidebar, never appended to Settings. */
 export function adminMenu(gates: AdminMenuGates): SettingsMenuGroup[] {

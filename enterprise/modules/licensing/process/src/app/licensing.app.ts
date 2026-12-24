@@ -30,6 +30,7 @@ import {
   type ConnectDeploymentView,
   type DomainClaimLicenseAuthority,
   type ConnectService,
+  type ConnectServiceAccess,
   type ConnectServiceState,
   type ConnectStatus,
   type ConnectUpstream,
@@ -48,11 +49,13 @@ import {
   type LicenseTermsInput,
   type LicensingServerConfig,
   type SsoGateStatus,
+  type PlatformSsoLicence,
   licensingConfig,
   licensingSecrets,
   type PlatformLicenseAccess,
   type RemoveLicenseResult,
   type IssuedLicenseFilters,
+  type IssuedLicenseChain,
   type IssuedLicensePage,
   type LicenseStatus,
   type PlanInfo,
@@ -453,6 +456,10 @@ export class LicensingModule implements LicensingApiContract {
     return this.#service.isPlatformSsoLicensed({ isSaas: this.#isSaas });
   }
 
+  getPlatformSsoLicence(): Promise<PlatformSsoLicence> {
+    return this.#service.getPlatformSsoLicence({ isSaas: this.#isSaas });
+  }
+
   getDomainClaimAuthority(): Promise<DomainClaimLicenseAuthority> {
     return this.#domainClaims.getDomainClaimAuthority();
   }
@@ -558,6 +565,7 @@ export class LicensingModule implements LicensingApiContract {
     id: string;
     operatorId: string;
     reason: string;
+    unusedOnly?: boolean;
   }): Promise<IssuedLicenseView> {
     return this.#registry.revoke(input);
   }
@@ -605,6 +613,10 @@ export class LicensingModule implements LicensingApiContract {
 
   getIssuedLicense(input: { id: string }): Promise<IssuedLicenseView> {
     return this.#registry.getById(input);
+  }
+
+  getIssuedLicenseChain(input: { id: string }): Promise<IssuedLicenseChain> {
+    return this.#registry.getChain(input);
   }
 
   listIssuedLicenses(
@@ -735,6 +747,13 @@ export class LicensingModule implements LicensingApiContract {
     service: ConnectService;
   }): Promise<ConnectServiceState> {
     return this.#install.getServiceState(input);
+  }
+
+  getConnectServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess> {
+    return this.#install.getServiceAccess(input);
   }
 
   classifyThroughConnect(input: {

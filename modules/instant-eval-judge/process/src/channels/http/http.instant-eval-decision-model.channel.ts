@@ -12,13 +12,15 @@ import {
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
 import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
 import {
   decisionFailureOf,
   decisionRequestBodyOf,
+  isGatewayBudgetRefusal,
+  isKeyRefusal,
   parseDecisionResponse,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import type {
@@ -27,7 +29,9 @@ import type {
   InstantEvalDecisionModelRequest,
 } from "../instant-eval-decision-model.channel.ts";
 
-const logger = createLogger("langwatch:instant-evals:decision-model");
+const defaultLogger: Logger = createLogger("langwatch:instant-evals:decision-model");
+
+type DecisionModelLogger = Pick<Logger, "warn" | "error">;
 
 const MAX_ATTEMPTS = 3;
 const MAX_WAIT_MS = 10_000;
@@ -39,7 +43,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   private constructor(
     private readonly dispatcher: Dispatcher | undefined,
     private readonly sleep: Sleep,
-    private readonly maxAttempts: number,
+    private readonly settings: { maxAttempts: number; logger: DecisionModelLogger },
   ) {}
 
   /**
@@ -50,12 +54,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     dispatcher,
     sleep = abortableSleep,
     maxAttempts = MAX_ATTEMPTS,
+    logger = defaultLogger,
   }: {
     dispatcher?: Dispatcher;
     sleep?: Sleep;
     maxAttempts?: number;
+    logger?: DecisionModelLogger;
   } = {}): HttpInstantEvalDecisionModelChannel {
-    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, maxAttempts);
+    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, { maxAttempts, logger });
   }
 
   async classify(
@@ -76,12 +82,17 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     );
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+    // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
+    const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.settings.maxAttempts;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
         authorization: authorizationHeaderOf(decisionModel),
+        traceHeaders: gatewayTraceHeadersOf(decisionModel),
         body,
         isOwnModel: !isBilledToLangWatch,
+        isGatewayMetered: decisionModel.meteredBy === "gateway",
+        isOperatorGatewayKey: isOperatorGatewayKeyOf({ decisionModel, isBilledToLangWatch }),
         signal,
       });
       if (sent.kind === "answered") {
@@ -106,7 +117,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         });
       }
       lastReason = sent.kind === "failed" ? sent.failure.reason : "classifier_provider_unavailable";
-      if (attempt < this.maxAttempts)
+      if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
     return this.skip({ reason: lastReason, model: decisionModel.model });
@@ -115,14 +126,20 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   private async send({
     endpoint,
     authorization,
+    traceHeaders,
     body,
     isOwnModel,
+    isGatewayMetered,
+    isOperatorGatewayKey,
     signal,
   }: {
     endpoint: string;
     authorization: Readonly<Record<string, string>>;
+    traceHeaders: Readonly<Record<string, string>>;
     body: string;
     isOwnModel: boolean;
+    isGatewayMetered: boolean;
+    isOperatorGatewayKey: boolean;
     signal: AbortSignal | undefined;
   }): Promise<
     | Readonly<{ kind: "answered"; body: unknown }>
@@ -139,7 +156,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         method: "POST",
         // A redirect would carry the key to another host; undici keeps `api-key` cross-origin.
         redirect: "error",
-        headers: { ...authorization, "content-type": "application/json" },
+        headers: { ...authorization, ...traceHeaders, "content-type": "application/json" },
         body,
         signal: requestSignal(signal),
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
@@ -148,11 +165,27 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         const parsed: unknown = await response.json().catch(() => undefined);
         return { kind: "answered", body: parsed };
       }
+      const isBudgetExceeded =
+        isGatewayMetered &&
+        response.status === 402 &&
+        isGatewayBudgetRefusal(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
+      if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
+        this.settings.logger.error(
+          { status: response.status },
+          "Instant Evals gateway key was refused by the gateway; its legs skip",
+        );
+      }
       return {
         kind: "failed",
         status: response.status,
-        failure: decisionFailureOf({ status: response.status, isOwnModel }),
+        failure: decisionFailureOf({
+          status: response.status,
+          isOwnModel,
+          isGatewayMetered,
+          isBudgetExceeded,
+          isOperatorGatewayKey,
+        }),
         retryAfter: response.headers.get("retry-after"),
       };
     } catch (error) {
@@ -170,9 +203,17 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     model: string;
     status?: number;
   }): InstantEvalJudgement {
-    logger.warn({ model, reason, status }, "Own decision model call did not answer");
+    this.settings.logger.warn({ model, reason, status }, "Own decision model call did not answer");
     return instantEvalSkipped(reason);
   }
+}
+
+/** LangWatch's own gateway key: the gateway meters the call and LangWatch, not a customer, pays. */
+function isOperatorGatewayKeyOf({
+  decisionModel,
+  isBilledToLangWatch,
+}: Pick<InstantEvalDecisionModelRequest, "decisionModel" | "isBilledToLangWatch">): boolean {
+  return decisionModel.meteredBy === "gateway" && Boolean(isBilledToLangWatch);
 }
 
 /** Azure takes its key in `api-key`, Gemini in `x-goog-api-key`; the rest take a bearer token. */
@@ -183,6 +224,18 @@ function authorizationHeaderOf({
   if (authHeader === "api_key") return { "api-key": apiKey };
   if (authHeader === "goog_api_key") return { "x-goog-api-key": apiKey };
   return { authorization: `Bearer ${apiKey}` };
+}
+
+/** Only our own AI gateway is told the caller's trace; a customer's provider never is. */
+function gatewayTraceHeadersOf({
+  meteredBy,
+  gatewayTrace,
+}: InstantEvalDecisionModelRequest["decisionModel"]): Readonly<Record<string, string>> {
+  if (meteredBy !== "gateway" || !gatewayTrace) return {};
+  return {
+    traceparent: gatewayTrace.traceparent,
+    "x-langwatch-metadata": JSON.stringify(gatewayTrace.metadata),
+  };
 }
 
 /**

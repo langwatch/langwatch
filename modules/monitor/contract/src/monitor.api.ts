@@ -1,5 +1,19 @@
 import { moduleApi } from "@langwatch/module";
 
+import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
+import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
+import type {
+  MonitorBatchSchedule,
+  MonitorDescribeQueryInput,
+  MonitorLevelInput,
+  MonitorQueryDescription,
+  MonitorStoredQuerySetting,
+} from "./monitor-query.ts";
+import type {
+  MonitorAppliedTemplates,
+  MonitorApplyTemplatesInput,
+  MonitorTemplateSpanNames,
+} from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
   Monitor,
@@ -18,6 +32,13 @@ import type {
   MonitorWithEvaluator,
 } from "./monitor.ts";
 
+/** How many monitors of one project name one model in their own settings. */
+export type MonitorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  monitors: number;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many monitors were made, since `since` where one is given, and when the
@@ -28,11 +49,45 @@ export interface MonitorUsageCount {
   readonly firstMonitorAt?: number;
 }
 
+/** An enabled, per-message evaluation that runs after another, and its place in its chain. */
+export interface MonitorDependent {
+  readonly monitor: MonitorWithEvaluator;
+  /** 1 runs after nothing; null when the evaluations it runs after loop (ADR-254). */
+  readonly chainPlace: number | null;
+}
+
 export interface MonitorApi {
   /** Every monitor configured on the project, with its evaluator. */
   list(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   /** One monitor. Throws `MonitorNotFoundError` when the project has none. */
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+  /**
+   * Every monitor as a reader of the project sees it: the query fields only where the project has
+   * release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
+   */
+  listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
+  /** {@link getById} as a reader sees it, the same way. */
+  getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
+  /** Stored query settings this release cannot read, which {@link list} shows as unset. */
+  findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
+  /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
+  describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
+  /** The query and end rule a new online evaluation starts with, and whether it can carry them. */
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    /** Also answers what this evaluator reads; throws `EvaluatorNotFoundError` when none has it. */
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults>;
+  /**
+   * Turns evaluator templates on, an evaluator and an online evaluation each, after checking
+   * every one can be made (ADR-265).
+   * @throws MonitorTemplatesNotEnabledError without release_online_evaluations_editor.
+   * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
+   */
+  applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** The tool span names the project sent in the last 7 days, most sent first. */
+  findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */
   findById(input: MonitorIdInput): Promise<MonitorWithEvaluator | undefined>;
   /** The project's monitor carrying this slug, or none. */
@@ -53,6 +108,13 @@ export interface MonitorApi {
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+  /**
+   * Every enabled, per-message batch evaluation with a query and a readable schedule, across
+   * projects, oldest id first, for the batch clock (ADR-261).
+   */
+  listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
+  /** The enabled per-message evaluations whose query reads this one's result (ADR-254). */
+  findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
   listEnabledGuardrailMonitors(
     input: MonitorEnabledGuardrailInput,
   ): Promise<EnabledGuardrailMonitor[]>;
@@ -66,6 +128,13 @@ export interface MonitorApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
+  /**
+   * The upgrade's move of an organization's online evaluations onto queries and engines; system
+   * only, no route. A dry run writes nothing and reports what it would do.
+   */
+  moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
+  /** Monitors with no saved evaluator whose own settings name a model, in every project. */
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

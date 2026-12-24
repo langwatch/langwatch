@@ -3,6 +3,7 @@ export * from "./automation.ts";
 export * from "./automation-rest.schemas.ts";
 export * from "./automation.trpc.ts";
 export * from "./automation.trpc-schemas.ts";
+export * from "./follow-up-actions.ts";
 export * from "./email-suppression.trpc.ts";
 export * from "./automation.events.ts";
 export * from "./report-schedule.events.ts";
@@ -10,6 +11,7 @@ export * from "./automation.commands.ts";
 export * from "./automation.errors.ts";
 export * from "./automation-filters.ts";
 export * from "./automation.api.ts";
+export * from "./automation.ops.ts";
 export * from "./automation-evaluation-subscriber.ts";
 export {
   alertTypeSchema,
@@ -28,9 +30,14 @@ export type { Trigger, TriggerKind, TriggerTemplate, TriggerTemplateDraft } from
 export * from "./trigger.commands.ts";
 export * from "./trigger.queries.ts";
 export * from "./trigger-policies.ts";
+export * from "./trigger-evaluation-match.ts";
+export * from "./trigger-match-plan.ts";
+export * from "./trigger-query.ts";
+export * from "./trigger-query-migration.ts";
 export * from "./cadences.ts";
 export * from "./providers.ts";
 export * from "./graph-alert.ts";
+export * from "./value-alert.ts";
 export * from "./runaway.ts";
 export * from "./persist-cap.ts";
 export * from "./test-fire.ts";

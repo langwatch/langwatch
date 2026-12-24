@@ -6,6 +6,7 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import { Building2, Folder, Users } from "lucide-react";
 
+import { apiKeyLabel } from "./audience-api-keys.ts";
 import type { AudienceFormState } from "./data-privacy-rule-config.ts";
 
 /**
@@ -25,6 +26,13 @@ export const DISPOSITION_LABELS: Record<Disposition, string> = {
   restrict: "Restricted",
   drop: "Dropped",
 };
+
+/** What dropping tool calls reaches, shown under that row while it is Dropped. */
+export const DROPPED_TOOL_CALLS_NOTE =
+  "Removes tool steps and tool messages in common formats. Some formats can still keep tool values.";
+
+/** The documentation page every link of this module points at. */
+export const PRIVACY_DOCS_HREF = "https://langwatch.ai/docs/platform/data-privacy";
 
 /** How the effective-policy summary names a PII level. */
 export const PII_LABELS: Record<PiiLevel, string> = {
@@ -68,5 +76,6 @@ export function describeAudienceSelection(
   for (const id of audience.groupIds) {
     parts.push(options.groups.find((group) => group.id === id)?.name ?? "a group");
   }
+  for (const id of audience.apiKeyIds) parts.push(apiKeyLabel(id, options));
   return parts.length > 0 ? `Visible to: ${parts.join(", ")}` : "No one (fully hidden)";
 }

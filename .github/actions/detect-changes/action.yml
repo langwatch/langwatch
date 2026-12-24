@@ -65,6 +65,12 @@ inputs:
       runner time) only run them when the push actually touched relevant paths.
     required: false
     default: force
+  push-base:
+    description: >-
+      With push-strategy 'diff', the commit a push is diffed from instead of
+      its before-commit, such as the commit a site was last published from.
+    required: false
+    default: ""
 outputs:
   relevant:
     description: "'true' if relevant paths changed, or if the event is neither a PR nor a diff-mode push."
@@ -72,6 +78,9 @@ outputs:
   feature-parity:
     description: "'true' if feature-parity-relevant paths changed, or if the event is neither a PR nor a diff-mode push."
     value: ${{ steps.filter.outputs.feature-parity || steps.sha.outputs.feature-parity || steps.force.outputs.feature-parity }}
+  sdk-clients:
+    description: "'true' if the Python client or what generates it changed, or if the event is neither a PR nor a diff-mode push. Used by langwatch-app-ci's clients job, which regenerates the SDK clients."
+    value: ${{ steps.filter.outputs.sdk-clients || steps.sha.outputs.sdk-clients || steps.force.outputs.sdk-clients }}
   lambda-image:
     description: "'true' if Lambda-image-relevant paths changed, or if the event is neither a PR nor a diff-mode push. Used by langwatch-nlp-ci's LWA-readiness job — covers Go-binary source + Dockerfile + entrypoint, which aren't matched by the Python-only `relevant` filter."
     value: ${{ steps.filter.outputs.lambda-image || steps.sha.outputs.lambda-image || steps.force.outputs.lambda-image }}
@@ -81,6 +90,9 @@ outputs:
   codeql-javascript:
     description: "'true' if code CodeQL analyses as javascript-typescript changed. Used by codeql.yml to build its language matrix: the single `relevant` filter fires on any of six trees and then runs every analyser, so a TypeScript-only change was paying for the Python one."
     value: ${{ steps.filter.outputs.codeql-javascript || steps.sha.outputs.codeql-javascript || steps.force.outputs.codeql-javascript }}
+  codeql-actions:
+    description: "'true' if a workflow or action under .github changed. Used by codeql.yml to add the actions analyser to its matrix."
+    value: ${{ steps.filter.outputs.codeql-actions || steps.sha.outputs.codeql-actions || steps.force.outputs.codeql-actions }}
   codeql-python:
     description: "'true' if code CodeQL analyses as python changed. See codeql-javascript."
     value: ${{ steps.filter.outputs.codeql-python || steps.sha.outputs.codeql-python || steps.force.outputs.codeql-python }}
@@ -153,6 +165,8 @@ runs:
         filters: ${{ inputs.filters }}
         # An empty token is what makes dorny diff with git instead of the API.
         token: ""
+        # Empty: the push's before-commit.
+        base: ${{ inputs.push-base }}
 
     # dorny diffs a pull request from the event's base SHA, which counts main's
     # newer commits, and refuses an empty token on pull_request_target, so git
@@ -183,8 +197,10 @@ runs:
       run: |
         echo "relevant=true" >> "$GITHUB_OUTPUT"
         echo "feature-parity=true" >> "$GITHUB_OUTPUT"
+        echo "sdk-clients=true" >> "$GITHUB_OUTPUT"
         echo "lambda-image=true" >> "$GITHUB_OUTPUT"
         echo "ingest=true" >> "$GITHUB_OUTPUT"
         echo "codeql-javascript=true" >> "$GITHUB_OUTPUT"
+        echo "codeql-actions=true" >> "$GITHUB_OUTPUT"
         echo "codeql-python=true" >> "$GITHUB_OUTPUT"
         echo "docs-site=true" >> "$GITHUB_OUTPUT"

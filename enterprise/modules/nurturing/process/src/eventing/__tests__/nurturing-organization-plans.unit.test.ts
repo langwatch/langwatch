@@ -30,7 +30,11 @@ import {
   replayProjectionsOf,
   sealPipelineDefinition,
 } from "@langwatch/eventing";
-import { EventStoreMemory, testEventSchema } from "@langwatch/eventing/testing";
+import {
+  EventStoreMemory,
+  testEventSchema,
+  IDLE_REPLAY_CLAIMS_INDEX,
+} from "@langwatch/eventing/testing";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
@@ -49,6 +53,7 @@ import {
 } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingPlanFoldState } from "../../rules/nurturing-organization-plan.rules.ts";
 import { memberCopyOf } from "../../services/__tests__/nurturing-member-facts.test-helpers.ts";
+import { peopleWithEmails } from "../../services/__tests__/nurturing-person-email.test-helpers.ts";
 import { NurturingDeliveryService } from "../../services/nurturing-delivery.service.ts";
 import { NurturingMemberFactsService } from "../../services/nurturing-member-facts.service.ts";
 import { NoCustomerIoChannelError } from "../../services/nurturing-plan-sync.service.ts";
@@ -130,6 +135,7 @@ const billingOwner = () =>
 async function recordingDelivery({ customerIo = true }: { customerIo?: boolean } = {}) {
   const sent: CioBatchCall[][] = [];
   const service = NurturingService.create({
+    users: peopleWithEmails(),
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn: async (_url: string | URL | Request, init?: RequestInit) => {
@@ -372,6 +378,7 @@ function deploy(events: ReplayEvent[]) {
   });
   const replayer = projectionLaneReplayer({
     service: new ReplayService({
+      claims: IDLE_REPLAY_CLAIMS_INDEX,
       eventSource: new NurturingSeededLog(events),
       redis: memoryRedisDouble({
         script: { hdel: async () => 0, hlen: async () => 0, lpush: async () => 0 },

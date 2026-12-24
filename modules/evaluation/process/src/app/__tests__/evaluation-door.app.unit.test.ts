@@ -3,6 +3,7 @@
  * What the `evaluations.*` door answers: the evaluator inventory, one re-score
  * and its report, and the warm-up.
  */
+import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import type { EvaluationRunOutcome } from "@langwatch/evaluation-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -120,14 +121,63 @@ describe("given an evaluator this install left out", () => {
     it("says so, separately from it being unconfigured", async () => {
       const catalogue = await createEvaluationTestApp({
         members: {
-          environment: new TestEvaluationInstallEnvironment({ LANGWATCH_ENABLE_PRESIDIO: "false" }),
+          environment: new TestEvaluationInstallEnvironment({ LANGWATCH_ENABLE_LINGUA: "false" }),
         },
       }).listEvaluators({ projectId: PROJECT_ID });
 
-      expect(catalogue["presidio/pii_detection"]?.unavailable).toMatchObject({
-        reason: "PII detection is not installed on this server.",
+      expect(catalogue["lingua/language_detection"]?.unavailable).toMatchObject({
+        reason: "Language detection is not installed on this server.",
       });
       expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
+    });
+
+    /** @scenario "A default install runs language detection without a download" */
+    it("does not mark language detection where an NLP service answers it", async () => {
+      const catalogue = await createEvaluationTestApp({
+        members: {
+          environment: new TestEvaluationInstallEnvironment({
+            LANGWATCH_ENABLE_LINGUA: "false",
+            LANGWATCH_NLP_SERVICE: "http://localhost:5561",
+          }),
+        },
+      }).listEvaluators({ projectId: PROJECT_ID });
+
+      expect(catalogue["lingua/language_detection"]?.unavailable).toBeUndefined();
+    });
+  });
+});
+
+describe("given an organization without a paid plan", () => {
+  describe("when the client lists the evaluators", () => {
+    it("marks PII detection as needing a paid plan, with the upgrade link", async () => {
+      const { app: privacy } = await dataPrivacyOverMemory({ paid: false });
+      const catalogue = await createEvaluationTestApp({
+        dependencies: { privacy },
+      }).listEvaluators({ projectId: "project-1" });
+
+      expect(catalogue["presidio/pii_detection"]?.unavailable).toEqual({
+        reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+        howToEnable: "Upgrade your plan to use it.",
+        upgrade: true,
+      });
+      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
+    });
+  });
+});
+
+describe("given a deployment without the PII model", () => {
+  describe("when the client lists the evaluators", () => {
+    it("marks PII detection as not set up on this server, with no upgrade link", async () => {
+      const { app: privacy } = await dataPrivacyOverMemory({ modelConfigured: false });
+      const catalogue = await createEvaluationTestApp({
+        dependencies: { privacy },
+      }).listEvaluators({ projectId: "project-1" });
+
+      expect(catalogue["presidio/pii_detection"]?.unavailable).toMatchObject({
+        reason:
+          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
+      });
+      expect(catalogue["presidio/pii_detection"]?.unavailable?.upgrade).toBeUndefined();
     });
   });
 });
@@ -190,6 +240,32 @@ describe("given one trace is re-evaluated", () => {
         label: "ok",
         details: "looks fine",
       });
+    });
+
+    /** @scenario "A trace re-evaluated on demand stores its failure's cause" */
+    it.each([
+      [
+        {
+          status: "error" as const,
+          error_type: "CODE_EVALUATOR_ERROR",
+          details: "order 401 has no items",
+          traceback: [],
+        },
+        "evaluator_error",
+      ],
+      [
+        { status: "skipped" as const, details: "No contexts", reason: "evaluator_missing_field" },
+        "evaluator_missing_field",
+      ],
+    ])("reports the cause of %o", async (outcome, reason) => {
+      const report = new TestEvaluationReport();
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(outcome), report },
+      });
+
+      await app.runTraceEvaluation(runInput, { id: USER_ID });
+
+      expect(report.reported).toEqual([expect.objectContaining({ reason })]);
     });
 
     it("attributes the run to the caller", async () => {

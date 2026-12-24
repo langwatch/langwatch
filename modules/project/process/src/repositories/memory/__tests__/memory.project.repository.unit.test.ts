@@ -175,6 +175,35 @@ describe("MemoryProjectRepository", () => {
     });
   });
 
+  describe("given two members' personal workspaces beside a team project", () => {
+    /** @scenario "whoami lists only his own personal workspace" */
+    it("lists only the named member's own personal workspace", async () => {
+      const { database, repository } = seeded();
+      const shared = await repository.create(creation);
+      for (const owner of ["user_sam", "user_jane"]) {
+        const personal = await repository.create({
+          ...creation,
+          id: `project_${owner}`,
+          name: owner,
+          slug: owner,
+        });
+        database.putProject({ ...personal, isPersonal: true, ownerUserId: owner });
+      }
+
+      const page = await repository.listAllByOrganization({
+        organizationId: ORGANIZATION_ID,
+        page: 1,
+        limit: 10,
+        personalWorkspacesOf: "user_sam",
+      });
+
+      expect(page.data.map((project) => project.id).toSorted()).toEqual(
+        [shared.id, "project_user_sam"].toSorted(),
+      );
+      expect(page.pagination.total).toBe(2);
+    });
+  });
+
   describe("when a project is archived", () => {
     let repository: MemoryProjectRepository;
 

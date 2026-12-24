@@ -7,9 +7,7 @@ import {
   countCapped,
   emptyProjectWeek,
   emptyUserWeek,
-  latencyBucketOf,
   MAX_EVALUATORS,
-  MAX_MODELS,
   MAX_REPOSITORIES,
   MAX_SERIES,
   MAX_SESSIONS,
@@ -44,40 +42,14 @@ export function applyProjectActivity({
   };
   const fact = activity.fact;
   switch (fact.kind) {
-    case "span":
-      return applySpan({ state: next, fact });
     case "evaluation":
       return applyEvaluation({ state: next, fact });
     case "scenario":
       return applyScenario({ state: next, fact });
+    case "span":
+      // Retired: a span fact queued before spans stopped being folded counts nothing.
+      return next;
   }
-}
-
-function applySpan({
-  state,
-  fact,
-}: {
-  state: ProjectWeekState;
-  fact: FactOf<"span">;
-}): ProjectWeekState {
-  // Models count calls, not traces: the LLM call is usually a child span, rarely the root.
-  const usage = {
-    ...state,
-    tokens: state.tokens + fact.tokens,
-    costUsd: state.costUsd + fact.costUsd,
-    models: fact.model
-      ? countCapped({ counts: state.models, key: fact.model, cap: MAX_MODELS })
-      : state.models,
-  };
-  // Errors and latency are per trace, read off its root span, so neither can outgrow `traces`.
-  if (!fact.root) return usage;
-  const bucket = latencyBucketOf(fact.durationMs);
-  return {
-    ...usage,
-    traces: state.traces + 1,
-    errors: state.errors + (fact.error ? 1 : 0),
-    latency: state.latency.map((count, index) => (index === bucket ? count + 1 : count)),
-  };
 }
 
 function applyEvaluation({
@@ -135,8 +107,8 @@ export function applyUserActivity({
     organizationId: activity.organizationId,
     isoWeek: activity.isoWeek,
     sessions: seen || !room ? state.sessions : [...state.sessions, activity.sessionId],
-    // ponytail: past the cap a session is counted per fact, not per id; raise MAX_SESSIONS if it bites.
-    sessionOverflow: state.sessionOverflow + (!seen && !room ? 1 : 0),
+    // A flag, not a count: past the cap no id is kept, so a repeat fact looks like a new session.
+    sessionOverflow: !seen && !room ? 1 : state.sessionOverflow,
     series:
       series && seriesFits
         ? {
@@ -153,7 +125,8 @@ export function applyUserActivity({
 
 /**
  * Counts a session's repository once, on the first fact that names one: a metric fact carries
- * none, so it may well land before the span that does.
+ * none, so it may well land before the coding-agent span that does. Only a session whose binding
+ * is kept counts, so the busiest repository never rests on a per-fact count past the cap.
  */
 function applyRepository({
   state,
@@ -168,13 +141,13 @@ function applyRepository({
   if (!repository || Object.hasOwn(sessionRepositories, sessionId)) {
     return { repositories, sessionRepositories };
   }
-  const bindingFits = Object.keys(sessionRepositories).length < MAX_SESSIONS;
+  // Past the cap no binding is kept, and an unbound session cannot be told from a repeat.
+  if (Object.keys(sessionRepositories).length >= MAX_SESSIONS) {
+    return { repositories, sessionRepositories };
+  }
   return {
     repositories: countCapped({ counts: repositories, key: repository, cap: MAX_REPOSITORIES }),
-    // Past the cap, a session's repository counts per fact, as sessionOverflow does.
-    sessionRepositories: bindingFits
-      ? { ...sessionRepositories, [sessionId]: repository }
-      : sessionRepositories,
+    sessionRepositories: { ...sessionRepositories, [sessionId]: repository },
   };
 }
 

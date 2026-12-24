@@ -4,6 +4,7 @@
  * makes their own copy. Each widget runs its own queries over the board's period.
  */
 
+import type { BoardTemplateWidget } from "@langwatch/analytics-catalogue";
 import { useMemo } from "react";
 
 import type { ChartGridPlacement } from "../../../../model/chart-grid.ts";
@@ -14,7 +15,6 @@ import {
   BOARD_MIN_ROW_SPAN,
 } from "../../model/board-grid.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
-import type { BoardTemplateWidget } from "../../templates/index.ts";
 import type { WidgetCardLangy } from "./board-widget-card.tsx";
 import { CuratedWidgetCard } from "./curated-widget-card.tsx";
 
@@ -68,7 +68,7 @@ export function CuratedWidgetsGrid({
       onPlacementsCommit={onPlacementsCommit}
       rowHeightPx={BOARD_GRID_ROW_HEIGHT_PX}
       minRowSpan={BOARD_MIN_ROW_SPAN}
-      renderCard={({ graphId, rowSpan }) => {
+      renderCard={({ graphId, colSpan, rowSpan }) => {
         const widget = byKey.get(graphId);
         if (!widget) return null;
         return (
@@ -79,6 +79,7 @@ export function CuratedWidgetsGrid({
             boardName={boardName}
             projectId={projectId}
             projectSlug={projectSlug}
+            colSpan={colSpan}
             rowSpan={rowSpan}
             timeWindow={timeWindow}
             granularitySeconds={granularitySeconds}

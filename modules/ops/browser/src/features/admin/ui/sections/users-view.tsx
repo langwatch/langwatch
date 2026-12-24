@@ -17,9 +17,10 @@ import {
   Wrap,
 } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
+import { HandledErrorAlert } from "@langwatch/error-views";
 import type { AdminUserSortField } from "@langwatch/ops-contract";
 import { nowInstant, toDate } from "@langwatch/time";
-import { MoreVertical, Pencil, SearchX, UserCheck } from "lucide-react";
+import { BadgeCheck, MoreVertical, Pencil, PowerOff, SearchX, UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useDebounce } from "use-debounce";
 
@@ -28,8 +29,12 @@ import { useOpsRouter as useRouter } from "../../../../behavior/ops-router.ts";
 import { useOpsHost } from "../../../../model/ops-host.ts";
 import { impersonateUser } from "../../behavior/admin-client.ts";
 import { useAdminList, useAdminUpdate } from "../../behavior/use-admin-resource.ts";
+import { useSignUpReviews } from "../../behavior/use-sign-up-reviews.ts";
+import { canSettle } from "../../model/sign-up-verdict.ts";
 import { nextUserSort, readUserSort, userSortParams, withUserSort } from "../../model/user-sort.ts";
 import { AdminDate, EmptyCell, formatDateTime } from "../elements/admin-cells.tsx";
+import { SignUpVerdictTags } from "../elements/sign-up-verdict-tags.tsx";
+import { AcceptSignUpDialog } from "./accept-sign-up-dialog.tsx";
 import { AdminTable } from "./admin-table-shell.tsx";
 interface OrgRef {
   id: string;
@@ -89,6 +94,26 @@ export default function UsersView() {
     sort: userSortParams(sort),
     filter: debouncedSearch ? { query: debouncedSearch } : {},
   });
+  const {
+    byUser: reviews,
+    loaded: reviewsLoaded,
+    error: reviewsError,
+    retry: retryReviews,
+  } = useSignUpReviews({
+    userIds: list.data?.data.map((user) => user.id) ?? [],
+  });
+  const toaster = useOpsToaster();
+  const [accepting, setAccepting] = useState<AdminUser | null>(null);
+  // The Slack card's Accept lands on /ops/users?q=<userId>&review=accept: open it once.
+  const acceptLinkOpened = useRef(router.query.review !== "accept");
+  useEffect(() => {
+    if (acceptLinkOpened.current) return;
+    const linked = list.data?.data.find((user) => user.id === initialQueryRef.current);
+    if (!linked || !reviewsLoaded) return;
+    acceptLinkOpened.current = true;
+    if (canSettle(reviews.get(linked.id))) setAccepting(linked);
+    else toaster.create({ title: "This sign-up is already settled", type: "info", duration: 3000 });
+  }, [list.data, reviews, reviewsLoaded, toaster]);
   const sortBy = (field: AdminUserSortField) => {
     setPage(1);
     router.replace(
@@ -127,6 +152,13 @@ export default function UsersView() {
           onPageChange: setPage,
         }}
       >
+        {reviewsError ? (
+          <HandledErrorAlert
+            error={reviewsError}
+            fallbackTitle="Couldn't load the sign-up checks"
+            onRetry={retryReviews}
+          />
+        ) : null}
         <ListTable density="compact" scroll="x" scrollLabel="Users table">
           <ListTable.Header>
             <ListTable.Row>
@@ -138,12 +170,13 @@ export default function UsersView() {
               {header("createdAt", "Created")}
               {header("lastLoginAt", "Last login")}
               {header("status", "Status")}
+              <ListTable.ColumnHeader>Sign-up check</ListTable.ColumnHeader>
               <ListTable.ColumnHeader width={60} align="end" label="Actions" />
             </ListTable.Row>
           </ListTable.Header>
           <ListTable.Body>
             {list.data?.data.length === 0 && (
-              <ListTable.SpanRow columns={9}>
+              <ListTable.SpanRow columns={10}>
                 <NoDataInfoBlock
                   icon={<SearchX />}
                   title="No users match your search."
@@ -170,6 +203,9 @@ export default function UsersView() {
                 </ListTable.Cell>
                 <ListTable.Cell>
                   <UserStatusBadge user={user} />
+                </ListTable.Cell>
+                <ListTable.Cell>
+                  <SignUpVerdictTags review={reviews.get(user.id)} />
                 </ListTable.Cell>
                 <ListTable.Cell align="end">
                   <Box width="full" height="full" display="flex" justifyContent="end">
@@ -199,6 +235,22 @@ export default function UsersView() {
                             Impersonate
                           </Menu.Item>
                         )}
+                        {canSettle(reviews.get(user.id)) && (
+                          <Menu.Item value="accept-sign-up" onClick={() => setAccepting(user)}>
+                            <BadgeCheck size={16} />
+                            Accept sign-up
+                          </Menu.Item>
+                        )}
+                        {canSettle(reviews.get(user.id)) && (
+                          <Menu.Item value="switch-off" asChild>
+                            <RoutedLink
+                              href={`/ops/suspensions?suspend=${encodeURIComponent(user.id)}`}
+                            >
+                              <PowerOff size={16} />
+                              Switch off
+                            </RoutedLink>
+                          </Menu.Item>
+                        )}
                       </Menu.Content>
                     </Menu.Root>
                   </Box>
@@ -210,6 +262,7 @@ export default function UsersView() {
       </AdminTable>
 
       <UserEditDrawer user={editing} onClose={() => setEditing(null)} />
+      <AcceptSignUpDialog user={accepting} onClose={() => setAccepting(null)} />
       <ImpersonateDialog
         user={impersonating}
         onClose={() => setImpersonating(null)}

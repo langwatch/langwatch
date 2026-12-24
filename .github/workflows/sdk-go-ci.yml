@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   changes:
+    timeout-minutes: 5
     # Skips the whole run for a pull_request_target label other than `approved-ci`.
     # That event exists only to let `approved-ci` run a fork's PR.
     if: (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
@@ -125,7 +126,10 @@ jobs:
         run: go run cmd/main.go --ci run-examples
         env:
           LANGWATCH_API_KEY: ${{ secrets.GO_SDK_LANGWATCH_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.GO_SDK_OPENAI_API_KEY }}
+          # OpenAI traffic rides the LangWatch AI Gateway: the key is a
+          # LangWatch virtual key, and openai-go reads OPENAI_BASE_URL.
+          OPENAI_API_KEY: ${{ secrets.GO_SDK_GATEWAY_VIRTUAL_KEY }}
+          OPENAI_BASE_URL: https://gateway.langwatch.ai/v1
 
   typecheck:
     needs: changes
@@ -172,6 +176,7 @@ jobs:
         run: go build -v ./...
 
   sdk-go-complete:
+    timeout-minutes: 5
     needs: [changes, test, typecheck, build]
     if: always() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
     runs-on: ubuntu-latest

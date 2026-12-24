@@ -9,6 +9,10 @@ import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { AuthzOwnStanding, AuthzOwnStandingInput } from "@langwatch/authz-contract";
 import type { identityTrpc } from "@langwatch/identity-contract";
 import type { OpsApiGetBadgeCountsOutput } from "@langwatch/ops-contract";
+import type {
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
+} from "@langwatch/project-contract";
 
 export type NavigationHomeResolution = {
   destination: string;
@@ -121,6 +125,13 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
     };
   };
 
+  project: {
+    /** Whether somebody else's personal project is closed, and what may be said (ADR-272). */
+    personalPrivacy: {
+      query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
+    };
+  };
+
   annotation: {
     /** The badge on the Annotations entry: how many items still want a look. */
     getPendingItemsCount: {
@@ -191,6 +202,10 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
     getAll: {
       query: { input: { projectId: string }; output: { id: string; name: string }[] };
     };
+    /** Whether a workflow exists that is not only an agent's or an evaluator's graph. */
+    hasStandalone: {
+      query: { input: { projectId: string }; output: boolean };
+    };
   };
 
   boards: {
@@ -201,7 +216,12 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
     resolve: {
       query: {
         input: { organizationId: string; dashboardId: string };
-        output: { homeProduct: BoardHomeProduct; scope: string };
+        output: {
+          homeProduct: BoardHomeProduct;
+          scope: string;
+          /** The owning project, named only where the reader may read it. */
+          project: { id: string; slug: string } | null;
+        };
       };
     };
   };

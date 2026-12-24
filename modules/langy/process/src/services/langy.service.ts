@@ -14,8 +14,11 @@ import {
   type LangyStopTurnInput,
   type LangyTurnResultInput,
   type LangyLocalRecord,
+  type LangyTurnFacts,
+  type LangyTurnOutcomeCounts,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
+import type { Instant } from "@langwatch/time";
 
 import type { LangyConversationCommands } from "../eventing/langy-conversation.commands.ts";
 import {
@@ -119,6 +122,18 @@ export class LangyService {
     return this.conversations.countUsage(input);
   }
 
+  findTurnOutcomeCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<LangyTurnOutcomeCounts> {
+    return this.conversations.findTurnOutcomeCounts(input);
+  }
+
+  getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]> {
+    return this.conversations.getTurnFacts(input);
+  }
+
   getPage(input: {
     projectId: string;
     userId: string;
@@ -127,6 +142,14 @@ export class LangyService {
     query?: string;
   }): Promise<ContractConversationListPage> {
     return this.conversations.getPage(input);
+  }
+
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.conversations.findRunConversationIds(input);
+  }
+
+  findRecentTeamConversationIds(input: { projectId: string; limit: number }): Promise<string[]> {
+    return this.conversations.findRecentTeamConversationIds(input);
   }
 
   getEventsAfter(input: {
@@ -148,11 +171,11 @@ export class LangyService {
     return this.conversations.findTurn(input);
   }
 
-  /** Writes one line into the transcript without starting a turn (ADR-129). */
-  recordUserMessage(
-    input: Parameters<LangyConversationService["recordUserMessage"]>[0],
-  ): ReturnType<LangyConversationService["recordUserMessage"]> {
-    return this.conversations.recordUserMessage(input);
+  /** Writes one system notice into the transcript without starting a turn (ADR-129). */
+  recordSystemNotice(
+    input: Parameters<LangyConversationService["recordSystemNotice"]>[0],
+  ): ReturnType<LangyConversationService["recordSystemNotice"]> {
+    return this.conversations.recordSystemNotice(input);
   }
 
   /** Every card the developer's machine raised in one conversation (ADR-129). */
@@ -186,6 +209,15 @@ export class LangyService {
     userId: string;
   }): Promise<ContractConversationDetail> {
     return this.conversations.getById(input);
+  }
+
+  /** The conversation as the reader's list shows it, closed ones included (ADR-232). */
+  findShownById(input: {
+    id: string;
+    projectId: string;
+    userId: string;
+  }): Promise<ContractConversationDetail | null> {
+    return this.conversations.findShownById(input);
   }
 
   getAllByConversation(input: {
@@ -227,7 +259,11 @@ export class LangyService {
   /** A turn for a person who is not at the keyboard: read-only, in a run conversation. */
   startUnattendedTurn(
     input: LangyStartConversationTurnInput & {
-      unattended: { title: string; countTurn: () => Promise<void> };
+      unattended: {
+        title: string;
+        countTurn: () => Promise<void>;
+        heldKeyMinRemainingMs?: number;
+      };
     },
   ): Promise<{ conversationId: string; turnId: string }> {
     return this.turns.startConversationTurn(input);

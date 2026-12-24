@@ -314,6 +314,29 @@ def test_setup_receives_the_run_and_its_parameters():
     }
 
 
+# @scenario "A connected agent reads object values from params"
+def test_setup_reads_object_and_list_values_from_params():
+    agent = shop_assistant()
+    seen: dict[str, Any] = {}
+    customers = [{"name": "Anna"}]
+    project: dict[str, Any] = {}
+
+    @agent.scenario.setup
+    def setup(
+        run,
+        customers: list[dict[str, Any]],
+        project: dict[str, Any] | None = None,
+        loyalty_tier: str = "none",
+    ):
+        seen.update(customers=customers, project=project, loyalty_tier=loyalty_tier)
+
+    params = {"customers": customers, "project": project, "loyalty_tier": "gold"}
+    answer(agent, call_frame(kind="setup", params=params))
+
+    assert seen == {"customers": customers, "project": project, "loyalty_tier": "gold"}
+
+
+
 # @scenario "Setup's return value is sent back as the state"
 def test_setup_return_is_sent_as_the_state():
     agent = shop_assistant()
@@ -380,6 +403,129 @@ def test_teardown_returning_nothing_sends_no_state():
     result = answer(agent, call_frame(kind="teardown", state={"customer_id": "c_1"}))
 
     assert without_envelope(result) == {}
+
+
+# @scenario "A setup that returns changes and a state sends both"
+def test_setup_changes_are_sent_beside_its_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {
+            "changes": ["Created account acct_42"],
+            "state": {"account_id": "acct_42"},
+        }
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {
+        "state": {"account_id": "acct_42"},
+        "changes": ["Created account acct_42"],
+    }
+
+
+# @scenario "A setup that returns only changes sends them with an empty state"
+def test_setup_changes_alone_are_sent_with_an_empty_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {"changes": ["Seeded the catalogue"]}
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {
+        "state": {},
+        "changes": ["Seeded the catalogue"],
+    }
+
+
+# @scenario "A teardown that returns changes sends them and no state"
+def test_teardown_changes_are_sent_with_no_state():
+    agent = shop_assistant()
+
+    @agent.scenario.teardown
+    def teardown(run, state):
+        return {"changes": ["Deleted account acct_42"]}
+
+    result = answer(agent, call_frame(kind="teardown", state={"account_id": "acct_42"}))
+
+    assert without_envelope(result) == {"changes": ["Deleted account acct_42"]}
+
+
+# @scenario "A hook answer with other keys beside changes is old-style state"
+def test_an_answer_with_other_keys_beside_changes_is_old_style_state():
+    agent = shop_assistant()
+    returned = {"changes": ["Created account acct_42"], "account_id": "acct_42"}
+
+    @agent.scenario.setup
+    async def setup(run):
+        return returned
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": returned}
+
+
+# @scenario "A hook answer whose only key is state is the new shape"
+def test_an_answer_whose_only_key_is_state_sends_the_inner_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {"state": {"account_id": "acct_42"}}
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": {"account_id": "acct_42"}}
+
+
+# @scenario "A hook answer whose changes are not a list is old-style state"
+def test_an_answer_whose_changes_are_not_a_list_is_old_style_state():
+    agent = shop_assistant()
+    returned = {
+        "changes": "Created account acct_42",
+        "state": {"account_id": "acct_42"},
+    }
+
+    @agent.scenario.setup
+    async def setup(run):
+        return returned
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": returned}
+
+
+# @scenario "A hook answer whose state is not an object is old-style state"
+def test_an_answer_whose_state_is_not_a_mapping_is_old_style_state():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {"state": "pending"}
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert without_envelope(result) == {"state": {"state": "pending"}}
+
+
+# @scenario "A change that is not a string fails the hook and keeps its state"
+def test_a_change_that_is_not_a_string_fails_with_the_state_kept():
+    agent = shop_assistant()
+
+    @agent.scenario.setup
+    async def setup(run):
+        return {
+            "changes": ["Created account acct_42", 42],
+            "state": {"account_id": "acct_42"},
+        }
+
+    result = answer(agent, call_frame(kind="setup"))
+
+    assert result["error"]["code"] == "agent_call_failed"
+    assert "changes[1]" in result["error"]["message"]
+    assert result["state"] == {"account_id": "acct_42"}
 
 
 # @scenario "A turn receives the state and may update it"

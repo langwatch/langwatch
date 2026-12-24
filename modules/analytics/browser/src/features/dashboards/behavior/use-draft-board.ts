@@ -1,7 +1,7 @@
 /**
- * A new board before anything is stored: "+" or the "New dashboard" dialog opens it at `new`, and
- * its first edit (a widget, a name, a description, a pin or a scope) stores it, once, however
- * many edits race. Leaving it unedited stores nothing. Failures travel raw to the host (#5984).
+ * A new board before anything is stored, where one opens without the dialog: "+" by Your
+ * dashboards, or `new` by address (ADR-003, decision 6). Its first edit stores it, once, however
+ * many edits race; left unedited it stores nothing. Failures travel raw to the host (#5984).
  * @see modules/dashboard/specs/dashboards-v2.feature AC162
  */
 
@@ -19,18 +19,27 @@ import {
   dashboardsPath,
   draftBoardPath,
   DRAFT_SEGMENT,
+  ORGANIZATION_DASHBOARDS_PATH,
   organizationBoardPath,
   untitledBoardName,
   withQueryString,
 } from "../model/boards.ts";
 import { dashboardCreated } from "../model/dashboard-usage-events.ts";
-import { withBlockPickerOpen } from "./use-block-picker-address.ts";
+import { WIDGET_PICKER_QUERY_KEY, withBlockPickerOpen } from "./use-block-picker-address.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
 
-/** What a draft's first edit, or one made while it is being stored, carries. */
-export type DraftEdit = { name?: string; description?: string | null; pin?: boolean };
+/**
+ * What a draft's first edit, or one made while it is being stored, carries. `templateId`: the
+ * template the edit applies, which the stored board's product event names.
+ */
+export type DraftEdit = {
+  name?: string;
+  description?: string | null;
+  pin?: boolean;
+  templateId?: string;
+};
 
-/** Where a draft lives and what it is stored as; the dialog picks them, "+" takes defaults. */
+/** Where a draft lives and what it is stored as. */
 type DraftFrame = {
   homeProduct: DashboardHomeProduct;
   scope: DashboardScope;
@@ -84,7 +93,7 @@ export function useDraftFrame(): Pick<DraftState, "project" | "savedId"> {
 
 /**
  * "+": opens a new, unsaved board in the project; `pin` pins it once stored, `addWidget` opens
- * the picker. A product sidebar's dialog passes the `name`, `scope` and `homeProduct` it picked.
+ * the picker.
  */
 export function useStartDraft() {
   const host = useAnalyticsHost();
@@ -93,17 +102,11 @@ export function useStartDraft() {
     projectSlug,
     pin = false,
     addWidget = false,
-    name,
-    scope = PROJECT_FRAME.scope,
-    homeProduct = PROJECT_FRAME.homeProduct,
   }: {
     projectId: string;
     projectSlug: string;
     pin?: boolean;
     addWidget?: boolean;
-    name?: string;
-    scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
   }) => {
     useDraftStore.setState(({ generation }) => ({
       generation: generation + 1,
@@ -111,40 +114,9 @@ export function useStartDraft() {
       ...PROJECT_FRAME,
       ...FRESH,
       pin,
-      name,
-      scope,
-      homeProduct,
     }));
     const path = draftBoardPath({ projectSlug });
     host.navigate(addWidget ? withBlockPickerOpen(path) : path);
-  };
-}
-
-/** The "New dashboard" dialog: opens a new board in Dashboards with the name, home and scope. */
-export function useStartLibraryDraft() {
-  const host = useAnalyticsHost();
-  return ({
-    project,
-    name,
-    scope,
-    homeProduct,
-  }: {
-    project: DashboardProject;
-    name: string;
-    scope: DashboardScope;
-    homeProduct: DashboardHomeProduct;
-  }) => {
-    useDraftStore.setState(({ generation }) => ({
-      generation: generation + 1,
-      projectId: project.id,
-      ...FRESH,
-      name,
-      homeProduct,
-      scope,
-      atOrganization: true,
-      project,
-    }));
-    host.navigate(organizationBoardPath({ dashboardId: DRAFT_SEGMENT }));
   };
 }
 
@@ -276,7 +248,11 @@ async function storeDraft({
     at.scope === "PROJECT"
       ? await utils.client.boards.create.mutate(made)
       : await utils.client.boards.createAtScope.mutate({ ...made, scope: at.scope });
-  analytics.track(dashboardCreated({ createdFrom: "blank" }));
+  analytics.track(
+    edit.templateId === void 0
+      ? dashboardCreated({ createdFrom: "blank" })
+      : dashboardCreated({ createdFrom: "template", templateId: edit.templateId }),
+  );
   if (isHeld(at)) useDraftStore.setState({ savedId: created.id });
   // A cleared description stays cleared; a pin taken off while this ran is not written.
   const description = edit.description === void 0 ? at.description : edit.description;
@@ -290,10 +266,13 @@ async function storeDraft({
   );
   await refreshLists(writer);
   // Only while this draft is still on screen: a member who moved on stays where they went.
-  const route = host.route();
+  // As last written: the first edit may have just opened the widget editor, whose key comes along.
+  const route = host.addressNow();
   if (isHeld(at) && route.params.dashboardId === DRAFT_SEGMENT) {
     const path = storedBoardPath({ writer, at, dashboardId: created.id });
-    host.navigate(withQueryString({ path, query: route.query }), { replace: true });
+    // "Add a widget" made or asked the first edit and is closing; its key must not reopen it.
+    const query = { ...route.query, [WIDGET_PICKER_QUERY_KEY]: void 0 };
+    host.navigate(withQueryString({ path, query }), { replace: true });
   }
   return created.id;
 }
@@ -385,6 +364,25 @@ export function useDraftBoard({ takenNames }: { takenNames: readonly string[] })
     materialise: (edit: DraftEdit = {}): Promise<string> => materialiseDraft({ writer, edit }),
     /** Whether the last store was refused, so an unchanged edit is still worth sending. */
     refused: held.refused,
+    /** Whether its first edit is being stored right now, when it can no longer be thrown away. */
+    isStoring: held.saving !== void 0 && held.savedId === void 0,
+    /**
+     * Throws the draft away before anything is stored, and leaves for where boards open: the
+     * project's dashboards, or Dashboards when it was opened there.
+     */
+    discard: () => {
+      const at = useDraftStore.getState();
+      if (at.projectId === projectId && at.saving !== void 0) return;
+      // A draft held for another project keeps that project's frame: leave by this one's address.
+      const fromOrganization = at.projectId === projectId && at.atOrganization;
+      restartDraft(projectId);
+      host.navigate(
+        fromOrganization
+          ? ORGANIZATION_DASHBOARDS_PATH
+          : dashboardsPath({ projectSlug: writer.projectSlug }),
+        { replace: true },
+      );
+    },
     /** Takes the pin off a draft not stored yet; it stores nothing. */
     unpin: () => {
       if (useDraftStore.getState().projectId === projectId) useDraftStore.setState({ pin: false });

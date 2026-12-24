@@ -72,15 +72,12 @@ function statementSourceOf(input: InstantEvalRunInput): InstantEvalStatementSour
 
 export function instantEvalStatementFor({
   input,
-  database,
   now,
   filter,
   selection,
   spanAnalyticsFloor,
 }: {
   readonly input: InstantEvalRunInput;
-  /** The database the LangWatchQL views live in. */
-  readonly database: string;
   readonly now: Instant;
   /** The target's trace filter, already compiled against the trace view. */
   readonly filter?: CompiledInstantEvalFilter | null;
@@ -101,7 +98,6 @@ export function instantEvalStatementFor({
 
   return expandInstantEvalShorthand({
     shorthand: source.shorthand,
-    database,
     now,
     ...(filter ? { filter } : {}),
     ...(selection ? { selection } : {}),
@@ -120,6 +116,9 @@ export function instantEvalRunInputOf(body: InstantEvalRunInputBody): InstantEva
     ...(body.parameters === undefined ? {} : { parameters: body.parameters }),
     ...(body.name === undefined ? {} : { name: body.name }),
     ...(body.limit === undefined ? {} : { limit: body.limit }),
+    ...(body.confirmedMaxPriceUsd === undefined
+      ? {}
+      : { confirmedMaxPriceUsd: body.confirmedMaxPriceUsd }),
     ...(body.target === undefined
       ? {}
       : {

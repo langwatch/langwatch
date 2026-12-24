@@ -4,6 +4,7 @@
  */
 export * from "./build-langwatch-ql-vega-spec.ts";
 export * from "./chart-palette.ts";
+export * from "./humanise-column-name.ts";
 export * from "./langwatch-vega-config.ts";
 export * from "./lwql-chart-failures.ts";
 export * from "./no-network-vega-loader.ts";

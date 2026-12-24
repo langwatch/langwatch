@@ -12,6 +12,113 @@ import { collectorHeaders, collectorTracesUrl, rumCallerKey } from "../rum-inges
 
 const attribute = (key: string, value: string) => ({ key, value: { stringValue: value } });
 
+const FULL_ATTRIBUTES = [
+  { key: "text", value: { stringValue: "a" } },
+  { key: "flag", value: { boolValue: true } },
+  { key: "whole", value: { intValue: "12" } },
+  { key: "part", value: { doubleValue: 0.5 } },
+  { key: "bytes", value: { bytesValue: "AQI=" } },
+  { key: "list", value: { arrayValue: { values: [{ stringValue: "a" }, { intValue: 1 }] } } },
+  { key: "map", value: { kvlistValue: { values: [{ key: "b", value: { intValue: 2 } }] } } },
+  { key: "empty", value: {} },
+];
+const FULL_EXPORT = {
+  resourceSpans: [
+    {
+      resource: { attributes: FULL_ATTRIBUTES, droppedAttributesCount: 0 },
+      schemaUrl: "https://schema.test/resource",
+      scopeSpans: [
+        {
+          scope: {
+            name: "langwatch-rum",
+            version: "1.0.0",
+            attributes: FULL_ATTRIBUTES,
+            droppedAttributesCount: 0,
+          },
+          schemaUrl: "https://schema.test/scope",
+          spans: [
+            {
+              traceId: "0af7651916cd43dd8448eb211c80319c",
+              spanId: "b7ad6b7169203331",
+              traceState: "a=b",
+              parentSpanId: "00f067aa0ba902b7",
+              flags: 257,
+              name: "documentLoad",
+              kind: 1,
+              startTimeUnixNano: "1764590000000000000",
+              endTimeUnixNano: "1764590001000000000",
+              attributes: FULL_ATTRIBUTES,
+              droppedAttributesCount: 1,
+              events: [
+                {
+                  timeUnixNano: "1764590000500000000",
+                  name: "fetchStart",
+                  attributes: FULL_ATTRIBUTES,
+                  droppedAttributesCount: 0,
+                },
+              ],
+              droppedEventsCount: 2,
+              links: [
+                {
+                  traceId: "0af7651916cd43dd8448eb211c80319d",
+                  spanId: "b7ad6b7169203332",
+                  traceState: "c=d",
+                  attributes: FULL_ATTRIBUTES,
+                  droppedAttributesCount: 0,
+                  flags: 1,
+                },
+              ],
+              droppedLinksCount: 3,
+              status: { code: 2, message: "failed" },
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+type Path = readonly (string | number)[];
+
+/** The path of every object inside a value. */
+function objectPathsOf(value: unknown, path: Path = []): Path[] {
+  if (typeof value !== "object" || value === null) return [];
+  const own = Array.isArray(value) ? [] : [path];
+  return [
+    ...own,
+    ...Object.entries(value).flatMap(([key, inner]) =>
+      objectPathsOf(inner, [...path, Array.isArray(value) ? Number(key) : key]),
+    ),
+  ];
+}
+
+const KNOWN_NAMES = new Set(
+  objectPathsOf(FULL_EXPORT).flatMap((path) => Object.keys(valueAt(FULL_EXPORT, path))),
+);
+
+function valueAt(value: unknown, path: Path): Record<string, unknown> {
+  return path.reduce<any>((inner, key) => inner[key], value);
+}
+
+function withFieldAt({ path, key, value }: { path: Path; key: string; value: unknown }): unknown {
+  const copy = structuredClone(FULL_EXPORT);
+  Object.defineProperty(valueAt(copy, path), key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+  return copy;
+}
+
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
 function attributesOf(traceExport: BrowserTraceExport, key: string) {
   return (traceExport.resourceSpans[0]?.resource?.attributes ?? []).filter(
     (candidate) => candidate.key === key,
@@ -95,19 +202,69 @@ describe("a browser trace export", () => {
     ])("reads %s as unwalkable", (_case, body) => {
       expect(parseTraceExport(body).walkable).toBe(false);
     });
+  });
 
-    it("passes every field it does not walk through untouched", () => {
+  describe("when it carries every field an exporter writes", () => {
+    /** @scenario "A report reaches the collector with every field the browser exporter writes" */
+    it("keeps each of them", () => {
+      expect(parseTraceExport(JSON.stringify(FULL_EXPORT))).toEqual({
+        walkable: true,
+        traceExport: FULL_EXPORT,
+      });
+    });
+  });
+
+  describe("when it carries fields the door does not know", () => {
+    /** @scenario "A report reaches the collector with only the fields the door knows" */
+    it.each(objectPathsOf(FULL_EXPORT))("drops an unknown field at %j", (...path) => {
+      const body = JSON.stringify(withFieldAt({ path, key: "zebraStripes", value: ["striped"] }));
+
+      expect(parseTraceExport(body)).toEqual({ walkable: true, traceExport: FULL_EXPORT });
+    });
+
+    /** @scenario "A report reaches the collector with only the fields the door knows" */
+    it("drops arbitrary unknown fields wherever they are", () => {
+      const random = seeded(20_261_201);
+      const paths = objectPathsOf(FULL_EXPORT);
+      for (let round = 0; round < 500; round += 1) {
+        const path = paths[Math.floor(random() * paths.length)] ?? [];
+        const key = Array.from({ length: 1 + Math.floor(random() * 12) }, () =>
+          String.fromCodePoint(0x21 + Math.floor(random() * 0x24f)),
+        ).join("");
+        const value: unknown = [[{ key: "a" }], { b: [1] }, "c", 1, null][Math.floor(random() * 5)];
+        // A name the door knows anywhere would be a known field, not an unknown one.
+        if (KNOWN_NAMES.has(key)) continue;
+        const body = JSON.stringify(withFieldAt({ path, key, value }));
+
+        expect(parseTraceExport(body), body).toEqual({ walkable: true, traceExport: FULL_EXPORT });
+      }
+    });
+
+    it("drops a leaf that is not the kind of value the field takes", () => {
       const parsed = parseTraceExport(
-        '{"resourceSpans":[{"schemaUrl":"s","scopeSpans":[{"scope":{"name":"x"},"spans":[{"name":"a"}]}]}],"extra":1}',
+        '{"resourceSpans":[{"scopeSpans":[{"spans":[{"name":{"a":1},"spanId":"b7ad6b7169203331"}]}]}]}',
+      );
+
+      expect(parsed).toEqual({
+        walkable: true,
+        traceExport: {
+          resourceSpans: [{ scopeSpans: [{ spans: [{ spanId: "b7ad6b7169203331" }] }] }],
+        },
+      });
+    });
+
+    it("drops an attribute value nested deeper than a list of scalars", () => {
+      const deep = `${'{"arrayValue":{"values":['.repeat(15_000)}{}${"]}}".repeat(15_000)}`;
+      const parsed = parseTraceExport(
+        `{"resourceSpans":[{"resource":{"attributes":[{"key":"a","value":${deep}}]}}]}`,
       );
 
       expect(parsed).toEqual({
         walkable: true,
         traceExport: {
           resourceSpans: [
-            { schemaUrl: "s", scopeSpans: [{ scope: { name: "x" }, spans: [{ name: "a" }] }] },
+            { resource: { attributes: [{ key: "a", value: { arrayValue: { values: [{}] } } }] } },
           ],
-          extra: 1,
         },
       });
     });

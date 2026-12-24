@@ -57,6 +57,16 @@ Feature: The platform's own browser telemetry reaches its collector through the 
       Then the collector receives it marked as platform-internal
 
     @unit
+    Scenario: A report reaches the collector with every field the browser exporter writes
+      When a report carries every field a browser trace export defines
+      Then the collector receives each of them
+
+    @unit
+    Scenario: A report reaches the collector with only the fields the door knows
+      When a report carries fields a browser trace export does not define, at any level
+      Then the collector receives the report without them
+
+    @unit
     Scenario: A collector outage is not surfaced to the browser
       Given the collector cannot be reached
       When the browser reports telemetry

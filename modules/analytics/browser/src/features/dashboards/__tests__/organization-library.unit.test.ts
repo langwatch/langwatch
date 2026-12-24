@@ -27,12 +27,13 @@ const board = (overrides: Partial<LibraryBoard> = {}): LibraryBoard => ({
   homeProduct: "llm-ops",
   project: SHOP,
   openProject: SHOP,
+  updatedAt: "2026-11-20T10:00:00.000Z",
   ...overrides,
 });
 
 const handlers: BoardMenuHandlers = {
   rename: () => void 0,
-  move: () => void 0,
+  move: void 0,
   duplicate: () => void 0,
   delete: () => void 0,
 };
@@ -75,23 +76,63 @@ describe("libraryBoardPath", () => {
 
 describe("boardMenuActions", () => {
   describe("given an ordinary board the member may edit and delete in its project", () => {
-    it("offers Rename, Move, Duplicate and an enabled Delete", () => {
+    it("offers Rename, Duplicate and Delete, and no Move where the opener has none", () => {
       const menu = menuOf(board());
 
       expect(menu.onRename).toBe(handlers.rename);
-      expect(menu.move).toEqual({ onMove: handlers.move });
+      expect(menu).not.toHaveProperty("move");
       expect(menu.onDuplicate).toBe(handlers.duplicate);
       expect(menu.duplicateLabel).toBe("Duplicate");
       expect(menu.remove).toEqual({ onDelete: handlers.delete });
     });
   });
 
+  describe("given an opener that offers Move to product…", () => {
+    const move = () => void 0;
+    const withMove = ({ mayEditInOwner }: { mayEditInOwner: boolean }) =>
+      boardMenuActions({
+        board: board(),
+        userId: ME,
+        mayEditInOwner,
+        mayDeleteInOwner: true,
+        on: { ...handlers, move },
+      });
+
+    it("offers Move on a board the member may edit", () => {
+      expect(withMove({ mayEditInOwner: true }).move).toEqual({ onMove: move });
+    });
+
+    it("shows Move disabled, saying why, on a board the member may only view", () => {
+      expect(withMove({ mayEditInOwner: false }).move).toEqual({
+        refusal: "You can view this dashboard but not change it.",
+      });
+    });
+  });
+
   describe("given the member's own My dashboard", () => {
-    it("offers no Rename and shows Delete with nothing to run, so it renders disabled", () => {
+    /** @scenario "AC163 My dashboard cannot be deleted" */
+    it("offers Rename and shows Delete with nothing to run, so it renders disabled", () => {
+      const menu = menuOf(
+        board({ name: MY_DASHBOARD_NAME, createdById: ME, myDashboardOfUserId: ME }),
+      );
+
+      expect(menu.onRename).toBe(handlers.rename);
+      expect(menu.remove).toEqual({});
+    });
+
+    /** @scenario "My dashboard can be renamed and stays the member's My dashboard" */
+    it("stays undeletable and renamable once renamed", () => {
+      const menu = menuOf(board({ name: "Team pulse", createdById: ME, myDashboardOfUserId: ME }));
+
+      expect(menu.onRename).toBe(handlers.rename);
+      expect(menu.remove).toEqual({});
+    });
+
+    /** @scenario "My dashboards made before the mark are marked by a background step" */
+    it("offers no Rename while the step has not marked it, so a new name cannot orphan it", () => {
       const menu = menuOf(board({ name: MY_DASHBOARD_NAME, createdById: ME }));
 
       expect(menu.onRename).toBeUndefined();
-      expect(menu.move).toEqual({ onMove: handlers.move });
       expect(menu.remove).toEqual({});
     });
   });

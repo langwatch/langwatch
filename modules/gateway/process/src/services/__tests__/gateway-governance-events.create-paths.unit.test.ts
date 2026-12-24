@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 /**
  * @vitest-environment node
  * Each create path through the real key service and governance events over memory repositories:
@@ -5,6 +6,7 @@
  * @see modules/gateway/specs/gateway-governance-events.feature
  */
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   type RecordVkLifecycleCommandData,
   recordVkLifecycleCommandDataSchema,
@@ -64,6 +66,10 @@ function keysRecordingLifecycle() {
     auditLog: repositories.audit,
     crypto: VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" }),
     governanceSignals: governance,
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
+    apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
   });
   return { virtualKeys, recorded };
 }

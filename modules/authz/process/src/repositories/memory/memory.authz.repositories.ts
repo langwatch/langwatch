@@ -15,6 +15,7 @@ import { MemoryAuthzGrantProjectionRepository } from "./memory.authz-grant-proje
 import { MemoryAuthzLedgerReadRepository } from "./memory.authz-ledger-read.repository.ts";
 import { MemoryAuthzLineageEpochRepository } from "./memory.authz-lineage-epoch.repository.ts";
 import { MemoryAuthzListingRepository } from "./memory.authz-listing.repository.ts";
+import { MemoryAuthzLookRecordRepository } from "./memory.authz-look-record.repository.ts";
 import { MemoryAuthzManagedGrantRepository } from "./memory.authz-managed-grant.repository.ts";
 import { MemoryAuthzMembershipStampRepository } from "./memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzMigrationRepository } from "./memory.authz-migration.repository.ts";
@@ -28,31 +29,39 @@ export class MemoryAuthzRepositories {
   static readonly requires = [] as const;
 
   static create(): AuthzRepositories {
-    const memory = AuthzMemoryStore.create();
-
-    return {
-      bindings: MemoryAuthzManagedGrantRepository.create({ memory }),
-      cutover: MemoryAuthzCutoverRepository.create({ memory }),
-      admissions: MemoryAuthzAdmissionRepository.create({ memory }),
-      userStandings: MemoryAuthzUserStandingRepository.create({ memory }),
-      epoch: MemoryAuthzEpochRepository.create({ memory }),
-      lineageEpochs: MemoryAuthzLineageEpochRepository.create({ memory }),
-      sessionVersions: MemoryAuthzSessionVersionRepository.create({ memory }),
-      auditTrail: MemoryAuthzAuditTrailRepository.create({ memory }),
-      platformGrants: MemoryAuthzPlatformGrantRepository.create({ memory }),
-      billingGrants: MemoryAuthzBillingGrantRepository.create({ memory }),
-      membershipStamps: MemoryAuthzMembershipStampRepository.create({ memory }),
-      grantProjection: MemoryAuthzGrantProjectionRepository.create({ memory }),
-      revocation: MemoryAuthzRevocationRepository.create({ memory }),
-      read: MemoryAuthzReadRepository.create({ memory }),
-      listing: MemoryAuthzListingRepository.create({ memory }),
-      migration: MemoryAuthzMigrationRepository.create({ memory }),
-      ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
-      braidLocks: MemoryAuthzBraidLockRepository.create(),
-      braidWrites: MemoryAuthzBraidWriteRepository.create(),
-      organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
-    };
+    return memoryAuthzRepositoriesOver({ memory: AuthzMemoryStore.create() });
   }
+}
+
+/** Every repository over one store, so a suite that seeds the store reads it back through all. */
+export function memoryAuthzRepositoriesOver({
+  memory,
+}: {
+  memory: AuthzMemoryStore;
+}): AuthzRepositories {
+  return {
+    bindings: MemoryAuthzManagedGrantRepository.create({ memory }),
+    cutover: MemoryAuthzCutoverRepository.create({ memory }),
+    admissions: MemoryAuthzAdmissionRepository.create({ memory }),
+    userStandings: MemoryAuthzUserStandingRepository.create({ memory }),
+    epoch: MemoryAuthzEpochRepository.create({ memory }),
+    lineageEpochs: MemoryAuthzLineageEpochRepository.create({ memory }),
+    sessionVersions: MemoryAuthzSessionVersionRepository.create({ memory }),
+    auditTrail: MemoryAuthzAuditTrailRepository.create({ memory }),
+    platformGrants: MemoryAuthzPlatformGrantRepository.create({ memory }),
+    billingGrants: MemoryAuthzBillingGrantRepository.create({ memory }),
+    membershipStamps: MemoryAuthzMembershipStampRepository.create({ memory }),
+    grantProjection: MemoryAuthzGrantProjectionRepository.create({ memory }),
+    revocation: MemoryAuthzRevocationRepository.create({ memory }),
+    read: MemoryAuthzReadRepository.create({ memory }),
+    listing: MemoryAuthzListingRepository.create({ memory }),
+    migration: MemoryAuthzMigrationRepository.create({ memory }),
+    ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
+    braidLocks: MemoryAuthzBraidLockRepository.create(),
+    braidWrites: MemoryAuthzBraidWriteRepository.create(),
+    lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
+    organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
+  };
 }
 
 /** The engine switch a process without a database keeps, written by tests. */

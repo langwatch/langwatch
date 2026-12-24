@@ -8,10 +8,12 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
   DECISION_MODELS,
+  isOfferedDecisionModel,
   findDecisionModel,
   INSTANT_EVAL_DECISION_FEATURE_KEY,
   isDecisionModelId,
   isOwnDecisionModelId,
+  picksLangWatchJudgeModel,
   LANGWATCH_DECISION_MODEL_ID,
   ModelDefaultValidationError,
   ModelProviderInvalidError,
@@ -49,6 +51,8 @@ type DecisionModelOptions = Readonly<{
   /** The row a Default models scope runs on, from that scope up only. */
   findProviderForScope: RowLookup;
   isOwnModelAllowed: OwnDecisionModelGate;
+  /** The judge preview flag for the organization. */
+  isJudgePreviewAllowed: OwnDecisionModelGate;
   now?: () => Instant;
 }>;
 
@@ -114,7 +118,7 @@ export class ModelProviderDecisionModelService {
 
     const rows = new Map<string, ModelProvider | undefined>();
     for (const entry of DECISION_MODELS) {
-      if (!isOwnDecisionModelId(entry.id)) continue;
+      if (!isOwnDecisionModelId(entry.id) || !isOfferedDecisionModel(entry)) continue;
       if (!rows.has(entry.provider)) {
         const row = await this.options.findProviderForProject({
           projectId,
@@ -180,7 +184,7 @@ export class ModelProviderDecisionModelService {
 
     const rowFor = this.rowLookup();
     for (const entry of DECISION_MODELS) {
-      if (!isOwnDecisionModelId(entry.id)) continue;
+      if (!isOwnDecisionModelId(entry.id) || !isOfferedDecisionModel(entry)) continue;
       if (await this.runsFromEvery({ model: entry.id, scopes, rowFor })) {
         pickable.push(choiceOf(entry));
       }
@@ -205,6 +209,7 @@ export class ModelProviderDecisionModelService {
     scopes: readonly ModelDefaultScope[];
     storedScopes?: readonly ModelDefaultScope[];
   }): Promise<void> {
+    await this.assertMayStoreJudgePreview({ organizationId, config, stored });
     const picks = ownDecisionPicksToCheck({ config, stored, scopes, storedScopes });
     if (picks.length === 0) return;
 
@@ -226,6 +231,24 @@ export class ModelProviderDecisionModelService {
           "for it. Add the key at that scope or above, or keep LangWatch Instant (preview).",
       );
     }
+  }
+
+  /** A new pick of LangWatch Judge (preview) needs its flag; a value kept as it was is let be. */
+  private async assertMayStoreJudgePreview({
+    organizationId,
+    config,
+    stored,
+  }: {
+    organizationId: string;
+    config: Readonly<Record<string, string>>;
+    stored?: Readonly<Record<string, string>> | undefined;
+  }): Promise<void> {
+    if (!picksLangWatchJudgeModel({ config, stored: stored ?? {} })) return;
+    if (await this.options.isJudgePreviewAllowed({ organizationId })) return;
+    throw new ModelDefaultValidationError(
+      "LangWatch Judge (preview) is not available for this organization yet. " +
+        "Pick another judge model.",
+    );
   }
 
   private async runsFromEvery({

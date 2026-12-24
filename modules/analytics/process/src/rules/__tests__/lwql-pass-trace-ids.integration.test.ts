@@ -1,6 +1,7 @@
 /**
  * A pass read through the traces view's trace-ids twin returns exactly the rows the single read
- * of the statement as written returns, over traces with a second version and span-keyed pages.
+ * of the statement as written returns, over traces with a second version, span-keyed pages and a
+ * pass's own start time.
  * @see specs/lwql/dedup-trace-ids.feature
  */
 
@@ -13,6 +14,7 @@ import { LangWatchQLViewProvisioningService } from "../../features/provisioning/
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { LangWatchQLPassRunService } from "../../services/langwatch-ql-pass-run.service.ts";
 import { langWatchQLPassSql } from "../langwatch-ql-pass-sql.rules.ts";
+import { scopeLangWatchQL } from "../langwatch-ql-query-scope.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 
 const TRACES = 60;
@@ -34,6 +36,10 @@ describe("given traces where some carry a newer version", () => {
     await ch.command({ query: `DROP DATABASE IF EXISTS ${database}` });
     await ch.command({ query: `CREATE DATABASE ${database}` });
     await ch.command({ query: `CREATE TABLE ${source} AS ${migrated.database}.trace_summaries` });
+    // The traces view leaves removed traces out through the removals table beside its source.
+    await ch.command({
+      query: `CREATE TABLE ${database}.trace_removals AS ${migrated.database}.trace_removals`,
+    });
     await ch.command({ query: `SYSTEM STOP MERGES ${source}` });
     const traces = LWQL_VIEW_CATALOG.find((view) => view.name === "traces");
     if (!traces) throw new Error("the shipped catalogue has no traces view");
@@ -71,6 +77,18 @@ describe("given traces where some carry a newer version", () => {
         `toDateTime64('${START}', 3), toDateTime64('${START}', 3) + toIntervalDay(1) ` +
         `FROM numbers(${TRACES}) WHERE number % 3 = 0`,
     );
+    // A newer version that brings trace-004 from before the window into it.
+    await insert(
+      `SELECT 'tenant-pass', 'trace-004', '2', map('gen_ai.conversation.id', 'v2-4'), ` +
+        `toDateTime64('${START}', 3) + toIntervalHour(20), toDateTime64('${START}', 3), ` +
+        `toDateTime64('${START}', 3) + toIntervalDay(1)`,
+    );
+    // Another tenant's copies of the same trace ids, newer than every version above.
+    await insert(
+      `SELECT 'tenant-other', ${traceId}, '3', map('gen_ai.conversation.id', 'other'), ` +
+        `toDateTime64('${START}', 3) + toIntervalHour(number), toDateTime64('${START}', 3), ` +
+        `toDateTime64('${START}', 3) + toIntervalDay(2) FROM numbers(${TRACES})`,
+    );
   }, 240_000);
 
   afterAll(async () => {
@@ -102,7 +120,7 @@ describe("given traces where some carry a newer version", () => {
     return { rows: result.rows, sent };
   }
 
-  const window = `OccurredAt >= '${WINDOW.from}' AND OccurredAt < '${WINDOW.to}'`;
+  const window = `TenantId = 'tenant-pass' AND OccurredAt >= '${WINDOW.from}' AND OccurredAt < '${WINDOW.to}'`;
   const byTrace = () =>
     `SELECT TraceId, Attributes['gen_ai.conversation.id'] AS ThreadId, OccurredAt ` +
     `FROM ${database}.traces WHERE ${window}`;
@@ -147,6 +165,7 @@ describe("given traces where some carry a newer version", () => {
       const { rows, sent } = await runPass({ sql, pass });
 
       expect(sent).toHaveLength(2);
+      expect(sent[0]).toContain("traces__window(");
       expect(sent[1]).toContain("traces__ids(");
       expect(rows.length).toBeGreaterThan(0);
       expect(rows).toEqual(await read(langWatchQLPassSql({ sql, pass })));
@@ -167,6 +186,96 @@ describe("given traces where some carry a newer version", () => {
       expect(sent[0]).toContain("traces__ids(");
       expect(rows).toEqual(await read(langWatchQLPassSql({ sql, pass })));
       expect(rows.map((row) => row.ThreadId)).toEqual(["v1-13", "v2-15", "v2-21"]);
+    });
+  });
+
+  /** The statement as a pass with a start time sends it: every view inside its own window. */
+  const windowed = ({
+    sql,
+    fromMs = Date.parse(`${WINDOW.from}Z`),
+  }: {
+    sql: string;
+    fromMs?: number;
+  }) =>
+    scopeLangWatchQL({
+      sql,
+      database,
+      views: LWQL_VIEW_CATALOG,
+      memberWindows: [{ projectId: "tenant-pass", from: fromMs }],
+      projectIds: ["tenant-pass"],
+    });
+  const unbounded = (columns: string) => `SELECT TraceId, ${columns} FROM ${database}.traces`;
+  const THREAD = "Attributes['gen_ai.conversation.id'] AS ThreadId";
+
+  const WINDOWED_CASES: readonly (readonly [string, string, LangWatchQLPass])[] = [
+    [
+      "a sample",
+      `${THREAD}, OccurredAt`,
+      { kind: "sample", keyColumns: ["ThreadId", "OccurredAt"], limit: 8, buckets: 2 },
+    ],
+    ["a first key page", THREAD, { kind: "keys", keyColumns: ["ThreadId"], limit: 7 }],
+    [
+      "a later key page",
+      THREAD,
+      {
+        kind: "keys",
+        keyColumns: ["ThreadId"],
+        limit: 7,
+        after: { traceId: "trace-020", spanId: null },
+      },
+    ],
+    [
+      "a later span-keyed page",
+      `arrayJoin(['s1', 's2', 's3']) AS SpanId, ${THREAD}`,
+      {
+        kind: "keys",
+        keyColumns: ["SpanId", "ThreadId"],
+        limit: 7,
+        after: { traceId: "trace-015", spanId: "s2" },
+      },
+    ],
+  ];
+
+  describe("when a pass has a start time", () => {
+    /** @scenario "A windowed pass returns the rows the read as written returns" */
+    it.each(WINDOWED_CASES)(
+      "returns the single read's rows for %s",
+      async (_case, columns, pass) => {
+        const sql = windowed({ sql: unbounded(columns) });
+
+        const { rows, sent } = await runPass({ sql, pass });
+
+        expect(sent[1]).toContain(`(SELECT * FROM ${database}.traces__ids(`);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows).toEqual(await read(langWatchQLPassSql({ sql, pass })));
+      },
+    );
+
+    /** @scenario "A windowed pass returns the rows the read as written returns" */
+    it("keeps the latest version, the start time and the tenant on a page", async () => {
+      const sql = windowed({ sql: unbounded(THREAD) });
+      const pass: LangWatchQLPass = {
+        kind: "page",
+        // Moved in, just before, at the start, moved out, newer version, and unknown.
+        traceIds: ["trace-004", "trace-009", "trace-010", "trace-012", "trace-015", "trace-999"],
+      };
+
+      const { rows, sent } = await runPass({ sql, pass });
+
+      expect(sent[0]).toContain(`(SELECT * FROM ${database}.traces__ids(`);
+      expect(rows).toEqual(await read(langWatchQLPassSql({ sql, pass })));
+      expect(rows.map((row) => row.ThreadId)).toEqual(["v2-4", "v1-10", "v2-15"]);
+    });
+
+    /** @scenario "A windowed pass returns the rows the read as written returns" */
+    it("leaves out a trace one millisecond before the start time", async () => {
+      const at = Date.parse(`${WINDOW.from}Z`);
+      const pass: LangWatchQLPass = { kind: "page", traceIds: ["trace-010"] };
+      const pageFrom = async (fromMs: number) =>
+        (await runPass({ sql: windowed({ sql: unbounded(THREAD), fromMs }), pass })).rows.length;
+
+      expect(await pageFrom(at)).toBe(1);
+      expect(await pageFrom(at + 1)).toBe(0);
     });
   });
 });
