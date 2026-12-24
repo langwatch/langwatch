@@ -10156,6 +10156,48 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -10197,12 +10239,54 @@ export interface operations {
                      * @enum {string}
                      */
                     type?: "evaluator" | "code" | "workflow";
-                    /** @description For a built-in evaluator: { evaluatorType, settings }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}. */
+                    /** @description For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}. */
                     config: {
                         [key: string]: unknown;
                     };
                     /** @description The workflow a "workflow" evaluator wraps. Only for type "workflow". */
                     workflowId?: string;
+                    /** @description The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. */
+                    failOn?: string[];
+                    /** @description Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator. */
+                    decisionAsks?: {
+                        questions?: ({
+                            id: string;
+                            /** @constant */
+                            kind: "boolean";
+                            instructions: string;
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "score";
+                            instructions: string;
+                            range: {
+                                min: number;
+                                max: number;
+                            };
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "category";
+                            instructions: string;
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                        })[];
+                        reasons?: {
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                            /**
+                             * @default fail
+                             * @constant
+                             */
+                            askWhen?: "fail";
+                        };
+                    };
                 };
             };
         };
@@ -10240,6 +10324,48 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -10314,6 +10440,48 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -10367,6 +10535,48 @@ export interface operations {
                     config?: {
                         [key: string]: unknown;
                     };
+                    /** @description The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them. */
+                    failOn?: string[] | null;
+                    /** @description Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator. Left out keeps the saved ones; null clears them. */
+                    decisionAsks?: {
+                        questions?: ({
+                            id: string;
+                            /** @constant */
+                            kind: "boolean";
+                            instructions: string;
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "score";
+                            instructions: string;
+                            range: {
+                                min: number;
+                                max: number;
+                            };
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "category";
+                            instructions: string;
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                        })[];
+                        reasons?: {
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                            /**
+                             * @default fail
+                             * @constant
+                             */
+                            askWhen?: "fail";
+                        };
+                    } | null;
                     /** @description A note kept on the version this update appends. */
                     commitMessage?: string;
                 };
@@ -10406,6 +10616,48 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */

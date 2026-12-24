@@ -64,6 +64,8 @@ const evaluationMonitorErrorRateExceededEventDataSchemaDefinition = z.object({
   errors: z.number().int().nonnegative(),
   /** The most common error message, shortened and with secrets redacted. */
   topError: z.string().nullable(),
+  /** That message's cause; absent when none was stored with it. */
+  topCause: z.string().nullish(),
 });
 export interface EvaluationMonitorErrorRateExceededEventDataSchema extends Named<
   typeof evaluationMonitorErrorRateExceededEventDataSchemaDefinition

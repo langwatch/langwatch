@@ -5,7 +5,7 @@
  */
 
 import {
-  evaluatorFailureOf,
+  evaluatorResultFailureOf,
   type EvaluationApi,
   type GuardrailCheckOutcome,
   redactedErrorOf,
@@ -400,7 +400,7 @@ export class GatewayGuardrailEvaluationService {
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
-      const { kind } = evaluatorFailureOf(result.details);
+      const { kind } = evaluatorResultFailureOf(result);
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
     }
 

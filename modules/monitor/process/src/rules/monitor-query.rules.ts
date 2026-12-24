@@ -10,6 +10,7 @@ import type {
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
 import {
+  deriveMonitorMatchPlan,
   MONITOR_PERIOD_PARAMETERS,
   monitorEndRuleSchema,
   monitorScheduleSchema,
@@ -405,4 +406,15 @@ function notSingleCondition(): MonitorQueryIssue {
 /** The statement an end rule's condition is checked as: one condition over traces. */
 export function endConditionStatement(condition: string): string {
   return `SELECT TraceId FROM ${MONITOR_QUERY_VIEW} WHERE ${condition}`;
+}
+
+/** The plan of a draft with no statement to describe: nothing to match on. */
+export function emptyPlanFor(state: MonitorQueryState): MonitorMatchPlan {
+  return deriveMonitorMatchPlan({
+    level: state.level,
+    conditions: [],
+    selections: [],
+    endRule: state.endRule,
+    endConditions: [],
+  });
 }

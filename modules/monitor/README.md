@@ -11,14 +11,14 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 | Classification | core (`modules/catalogue.json`)                                                                        |
 | Subjects       | monitor                                                                                                |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)            |
-| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:131` (31 operations) |
+| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:140` (32 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                             |
 
 ## What monitor owns
 
 | Kind           | Name                                            | Declared at                                                        |
 | -------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
-| Postgres table | `Monitor`                                       | `process/src/repositories/prisma/prisma.monitor.repository.ts:153` |
+| Postgres table | `Monitor`                                       | `process/src/repositories/prisma/prisma.monitor.repository.ts:157` |
 | Config         | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/monitor.config.ts:5`                                 |
 
 Anything else monitor needs belongs to another module and is reached through its `*Api`.

@@ -171,6 +171,12 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     When the same trace is queued again
     Then the trace keeps its first entry and its project is listed
 
+  @unit
+  Scenario: A project listing that fails is reported, not answered as queued
+    Given a trace whose slot is written but whose project cannot be listed
+    When the trace is queued
+    Then queueing fails, so the caller's retry lists the project
+
   @integration
   Scenario: A retried trace that left the queue is not written back
     Given a trace taken for a pass that has since left the queue

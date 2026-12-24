@@ -50,21 +50,31 @@ type mistralStreamCall struct {
 // Mistral and streams the answer back through bifrostStreamIterator, so role
 // repair, usage and the params_dropped signal stay as for every other chat.
 func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mistralStreamCall) (domain.StreamIterator, error) {
+	ch, cancel, err := r.startMistralChat(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+}
+
+// startMistralChat opens the stream and returns its chunks with the function
+// that ends it. /v1/responses reads the same chunks.
+func (r *BifrostRouter) startMistralChat(ctx context.Context, call mistralStreamCall) (chan *bfschemas.BifrostStreamChunk, context.CancelFunc, error) {
 	laneCtx, cancel := context.WithCancel(ctx)
 	req, err := r.mistralStreamRequest(laneCtx, call)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
 	}
 	body, err := r.openMistralStream(ctx, req)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
 	}
 	ch := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
 	pump := &mistralPump{ctx: laneCtx, ch: ch, model: call.bfReq.Model, started: time.Now()}
 	go pump.run(body)
-	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+	return ch, cancel, nil
 }
 
 // openMistralStream sends the request and returns the event-stream body,
