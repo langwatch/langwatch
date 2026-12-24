@@ -56,11 +56,13 @@ function VariablesPane({
   what,
   projectId,
   upstreamNames,
+  unreadNames,
   levelSettings,
 }: {
   what: WhatToEvaluate;
   projectId: string | undefined;
   upstreamNames: readonly string[];
+  unreadNames: readonly string[] | undefined;
   levelSettings: LevelSettingsValue;
 }) {
   const projectFields = useProjectFields({ projectId });
@@ -70,6 +72,7 @@ function VariablesPane({
       isEditable={what.isEditableInWords}
       onChange={what.editParts}
       upstreamNames={upstreamNames}
+      unreadNames={unreadNames}
       levelSettings={levelSettings}
       projectFields={projectFields}
     />
@@ -108,7 +111,10 @@ export function WhatToEvaluateSection({
   what,
   reading,
   endRuleIssues,
+  unreadNames,
 }: {
+  /** The variables the judge's prompt never names, marked on their rows. */
+  unreadNames?: readonly string[];
   what: WhatToEvaluate;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
@@ -168,6 +174,7 @@ export function WhatToEvaluateSection({
             what={what}
             projectId={projectId}
             upstreamNames={upstreamNames}
+            unreadNames={unreadNames}
             levelSettings={levelSettings}
           />
         ),

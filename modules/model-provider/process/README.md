@@ -552,7 +552,7 @@ type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/s
 
 #### `POST /` · `postApiModelDefaults`
 
-Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST, LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher scope.
+Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST, LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config, the new one replaces it but keeps each key the old one set and this one leaves out (with several scopes, only a key every scope sets to the same model); any other missing key inherits from a higher scope. A kept key whose model that role or feature no longer allows is dropped.
 
 Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:97`.
 

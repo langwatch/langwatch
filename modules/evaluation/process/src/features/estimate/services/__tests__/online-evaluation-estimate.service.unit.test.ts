@@ -21,7 +21,7 @@ import {
   estimateModelCost,
   type ModelCost,
   type ModelCostEstimateInput,
-  type ModelProviderApi,
+  ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 import { MonitorApi, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { monitorProcessModule } from "@langwatch/monitor-process";
@@ -382,6 +382,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
           },
         }),
       }),
+      testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],

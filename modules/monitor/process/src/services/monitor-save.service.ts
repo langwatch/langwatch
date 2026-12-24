@@ -7,6 +7,7 @@ import {
   type MonitorPatchInput,
   type MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
+import { nowInstant } from "@langwatch/time";
 
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import {
@@ -14,7 +15,7 @@ import {
   monitorReadOf,
   storedPreconditionsOf,
 } from "../rules/monitor-move.rules.ts";
-import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
+import { monitorWriteMarksOf } from "../rules/monitor-write-marks.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
 import type { MonitorService } from "./monitor.service.ts";
@@ -165,8 +166,6 @@ export class MonitorSaveService {
       ...columns,
       ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
     };
-    // A system-created evaluation turned into another workload is billed from this write on.
-    const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
     const resumed = isFullSave && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
@@ -177,7 +176,7 @@ export class MonitorSaveService {
           ...input,
           ...columns,
           preconditions: storedPreconditionsOf({ input, columns, existing }),
-          ...(repurposed ? { systemCreated: false } : {}),
+          ...monitorWriteMarksOf({ existing, write, now: nowInstant() }),
           ...(resumed ? { enabled: true } : {}),
           ...(namesPreconditions || addsFirstQuery
             ? { preconditionsAfterQuery: true as const }

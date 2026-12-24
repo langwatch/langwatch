@@ -78,20 +78,19 @@ export function batchWindowOf({
   return `${start} to ${end}`;
 }
 
-/** What Test it reads: at batch level the latest closed window, otherwise the last 7 days. */
-export function testWindowLineOf({
+/** The dates of the latest batch Test it reads, such as "18 Dec, 13:00 to 14:00". */
+export function testBatchLineOf({
   window,
   timeZone,
 }: {
-  window: Readonly<{ from: string; to: string }> | undefined;
+  window: Readonly<{ from: string; to: string }>;
   timeZone: string;
 }): string {
-  if (!window) return "Last 7 days, matching the filters";
   const period = {
     periodStart: Temporal.Instant.from(window.from).epochMilliseconds,
     periodEnd: Temporal.Instant.from(window.to).epochMilliseconds,
   };
-  return `Latest batch, ${batchWindowOf({ batch: period, timeZone })}, matching the filters`;
+  return batchWindowOf({ batch: period, timeZone });
 }
 
 /** What the section says before the first window: the last full period, within a minute. */
