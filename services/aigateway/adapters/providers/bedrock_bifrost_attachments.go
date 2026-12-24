@@ -137,8 +137,8 @@ func (p conversePart) chatBlock(cache *bfschemas.CacheControl) bfschemas.ChatCon
 	}
 }
 
-// prepareBedrockMessages does the same for a /v1/messages request, which
-// bifrost converts from the Responses shape.
+// prepareBedrockMessages does the same for a /v1/messages or /v1/responses
+// request, which bifrost converts from the Responses shape.
 func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.BifrostResponsesRequest, cred domain.Credential) error {
 	if req.Provider != bfschemas.Bedrock {
 		return nil
@@ -319,5 +319,5 @@ func textOrPDF(format brtypes.DocumentFormat) error {
 	if format == brtypes.DocumentFormatPdf || slices.Contains(plainTextFormats, format) {
 		return nil
 	}
-	return fmt.Errorf("a %s file cannot be sent through /v1/messages, send it as pdf or text", format)
+	return fmt.Errorf("a %s file cannot be sent to this model on this route, send it as pdf or text", format)
 }

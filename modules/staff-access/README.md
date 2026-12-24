@@ -63,6 +63,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `topics`             | `TopicApi`             | [topic](../topic/README.md)                           |
 | `traces`             | `TraceApi`             | [trace](../trace/README.md)                           |
 | `users`              | `UserApi`              | [user](../user/README.md)                             |
+| `workflows`          | `WorkflowApi`          | [workflow](../workflow/README.md)                     |
 
 ## Who depends on staff-access
 

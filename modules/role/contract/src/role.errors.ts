@@ -15,22 +15,13 @@ export class RoleInUseError extends HandledError {
   declare readonly code: "custom_role_in_use";
   readonly userCount: number;
   readonly bindingCount: number;
-  constructor({
-    userCount,
-    bindingCount = 0,
-    attempted = "delete",
-  }: {
-    userCount: number;
-    bindingCount?: number;
-    /** An edit is refused only when it moves the right to look inside personal projects. */
-    attempted?: "delete" | "edit";
-  }) {
+  constructor({ userCount, bindingCount = 0 }: { userCount: number; bindingCount?: number }) {
     super(
       "custom_role_in_use",
-      `Cannot ${attempted} role that is in use by ${userCount} user assignment(s) and ${bindingCount} role binding(s)`,
+      `Cannot delete role that is in use by ${userCount} user assignment(s) and ${bindingCount} role binding(s)`,
       {
         httpStatus: 409,
-        meta: { userCount, bindingCount, ...(attempted === "edit" ? { attempted } : {}) },
+        meta: { userCount, bindingCount },
         ...remediation("custom_role_in_use"),
       },
     );
