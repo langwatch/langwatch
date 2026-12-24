@@ -305,6 +305,15 @@ export function mergeRanges<T extends { start: number; end: number }>(ranges: re
   return merged;
 }
 
+/** Where a range of the text as sent lies in the view of a reading. */
+export function rangeInView(
+  { starts }: JsonReading,
+  { start, end }: { start: number; end: number },
+): { start: number; end: number } {
+  if (starts === null) return { start, end };
+  return { start: firstFrom(starts, start), end: firstFrom(starts, end) };
+}
+
 /**
  * The matches in the text as written, widened to whole escapes. One that starts with the letter
  * of an escape, as `nada@example.com` does after `\n`, is left out when `found`, what the decoded
@@ -529,8 +538,7 @@ function withMarker(reading: JsonReading, edits: readonly TextEdit[]): JsonReadi
     for (; cursor < index; cursor++) next[length++] = starts === null ? cursor : starts[cursor]!;
   };
   for (const { start, end, marker } of edits) {
-    const from = starts === null ? start : firstFrom(starts, start);
-    const to = starts === null ? end : firstFrom(starts, end);
+    const { start: from, end: to } = rangeInView(reading, { start, end });
     if (from < cursor || from === to) continue;
     keepUntil(from);
     parts.push(marker);

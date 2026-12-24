@@ -143,6 +143,13 @@ Feature: Redacting values that follow an escape in JSON text
     Then each reported position covers the value in the text as sent
 
   @unit
+  Scenario: Exceptions and the choice of data types hold in JSON text
+    Given a policy with an exception for a value, or one that redacts only some data types
+    When JSON text with an escape holds the value whole or in groups
+    Then the value stays when the exception names it
+    And it is masked only when its data type is chosen
+
+  @unit
   Scenario: Long JSON text is redacted in time that grows with its length
     When a trace is ingested whose input is the largest JSON text redaction
       scans, full of escapes and unclosed quotes

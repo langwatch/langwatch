@@ -54,6 +54,30 @@ export function nativePiiEntitiesForPolicy(policy: RedactionPolicy): "all" | str
   }
 }
 
+/** The passes over text that may hold JSON: every one marks its ranges, applied at the end. */
+function redactJsonText({
+  text,
+  isStrict,
+  secretOptions,
+  piiOptions,
+}: {
+  text: string;
+  isStrict: boolean;
+  secretOptions: Parameters<typeof secretRules>[0] | null;
+  piiOptions: Omit<Parameters<typeof maskEssentialPii>[0], "scan"> | null;
+}): { text: string; redactedCount: number } {
+  const scan = new TextScan(text);
+  let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
+  if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
+  if (isStrict) {
+    const edits = scan.edits.length;
+    redactedCount += scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
+    // A password masked with the text after it may end inside a number, so look once more.
+    if (scan.edits.length > edits && piiOptions) maskEssentialPii({ scan, ...piiOptions });
+  }
+  return { text: scan.redacted(), redactedCount };
+}
+
 /**
  * Runs secrets then essential PII, the floor even at `strict` — scrubbed
  * here so nothing leaks while the external names/locations service is
@@ -91,13 +115,8 @@ export function redactStringNative({
       : null;
 
   if (typeof text === "string" && mayHoldJson(text)) {
-    const scan = new TextScan(text);
-    let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
-    if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
-    if (needsStrictAnalysis(policy)) {
-      redactedCount += scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
-    }
-    return { text: scan.redacted(), redactedCount };
+    const isStrict = needsStrictAnalysis(policy);
+    return redactJsonText({ text, isStrict, secretOptions, piiOptions });
   }
 
   const secrets = secretOptions

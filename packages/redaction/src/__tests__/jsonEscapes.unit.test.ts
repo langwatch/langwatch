@@ -5,7 +5,11 @@
 import { describe, expect, it } from "vitest";
 
 import { redactStringNative } from "../contentRedaction.ts";
-import { findEssentialPii, redactEssentialPiiInText } from "../essentialPii.ts";
+import {
+  compilePiiExceptPatterns,
+  findEssentialPii,
+  redactEssentialPiiInText,
+} from "../essentialPii.ts";
 import { ESSENTIAL_PII_ENTITIES, NATIONAL_ID_PII_ENTITIES } from "../piiEntities.ts";
 import { BUILTIN_SECRET_RULES, detectSecretsInText, redactSecretsInText } from "../secrets.ts";
 import { redactReportText } from "../sessionReport.ts";
@@ -175,6 +179,20 @@ function timesSlower({
   }
   return full / Math.max(quarter, 25);
 }
+
+/** A made-up key that ends in a digit. */
+const KEY = `${"xWeQJKUFkrW5"}JNVZmDG6`;
+
+/** The built-in passes over JSON text, with one custom secret pattern. */
+const redactSecretsAndPii = ({ content, pattern }: { content: string; pattern: RegExp }) =>
+  redactStringNative({
+    text: JSON.stringify({ content }),
+    policy: {
+      pii: { level: "essential", entities: [], exceptPatterns: [] },
+      secrets: { enabled: true, customPatterns: [] },
+    },
+    compiledSecretPatterns: [pattern],
+  });
 
 /** Whether a marker stands in place of the value, or of part of it. */
 const isGone = ({ text, value }: { text: string; value: string }) =>
@@ -774,10 +792,113 @@ describe("redaction of JSON text", () => {
     });
 
     /** @scenario "A value that decoding would hide is still redacted" */
+    it.each([
+      [`x\napi_key=${KEY} 415 555 0143 ok`, "x\napi_key=[SECRET] [PHONE_NUMBER] ok"],
+      [`x\n4197.00.407/ghp_${"aB3".repeat(12)} ok`, "x\n[NL_BSN]/[SECRET] ok"],
+      [`x\n4197.00.407(ghp_${"aB3".repeat(12)} ok`, "x\n[NL_BSN]([SECRET] ok"],
+      [`x\napi_key=${KEY}-020 388 5932 ok`, "x\napi_key=[SECRET] ok"],
+      [`x\nBearer ${KEY.repeat(2)}K020 388 5932 ok`, "x\nBearer [SECRET] ok"],
+      ["x\n020 388 5932-ada.b@example.org ok", "x\n[PHONE_NUMBER] ok"],
+    ])("masks a number beside a credential or an address: %j", (content, masked) => {
+      const { text } = redactStringNative({
+        text: JSON.stringify({ content }),
+        policy: {
+          pii: { level: "strict", entities: [], exceptPatterns: [] },
+          secrets: { enabled: true, customPatterns: [] },
+        },
+      });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it.each([
+      ["x\n3782\t822463\t10005 ok", /\b3782\b/g, "x\n[CREDIT_CARD] ok"],
+      ["x\n4111\r\n1111\r\n1111\r\n1111 ok", /\b4111\b/g, "x\n[CREDIT_CARD] ok"],
+      ["x\nNL91\nABNA\n0417\n1643\n00 ok", /\bNL91\b/g, "x\n[IBAN_CODE] ok"],
+      ["x\n415 555 0143 ok", /\b0143\b/g, "x\n[PHONE_NUMBER] ok"],
+      ["x\n020 388 5932KEYab ok", /\d{4}KEY\w+/g, "x\n[PHONE_NUMBER] ok"],
+      ["x\nKEYab+7 912 345 67 89 ok", /KEY\w+\+\d/g, "x\n[SECRET] ok"],
+      ["x\nKEYab9 4197.00.407 ok", /KEY\w+/g, "x\n[SECRET] [NL_BSN] ok"],
+      ["x\nKEYab 0417 1643 00api ok", /KEY\w+/g, "x\n[SECRET] 0417 1643 00api ok"],
+      ["x\nKEY-ssn 558221987 ok", /KEY-\w+/g, "x\n[SECRET] [US_SSN] ok"],
+      ["x\nNL91\r\nABNA\r\n0417\r\n1643\r\n00 ok", /\bNL91\b/g, "x\n[IBAN_CODE] ok"],
+      ["x\n4111 1111 1111 11112 ok", /\b4111\b/g, "x\n[SECRET] 1111 1111 11112 ok"],
+    ])("masks all of a value that a custom pattern cuts: %j", (content, pattern, masked) => {
+      const { text } = redactSecretsAndPii({ content, pattern });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it("masks a wallet address right after an escape that is read both ways", () => {
+      const wallet = `0x${"ab".repeat(20)}`;
+      const text = `{"content":"wallet \\${wallet}"}`;
+
+      expect(redactEssentialPiiInText({ text, entities: ["CRYPTO"] }).text).not.toContain(wallet);
+    });
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it.each([
+      [String.raw`{"content":"wallet\u00200x${"ab".repeat(20)} ok"}`, "wallet [CRYPTO] ok"],
+      [String.raw`{"content":"wallet \u0030x${"ab".repeat(20)} ok"}`, "wallet [CRYPTO] ok"],
+      [String.raw`{"content":"x\n1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa ok"}`, "x\n[CRYPTO] ok"],
+      [String.raw`{"content":"x\u00203J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy ok"}`, "x [CRYPTO] ok"],
+    ])("masks a wallet address beside or behind an escape: %s", (text, masked) => {
+      const redacted = redactEssentialPiiInText({ text }).text;
+
+      expect(JSON.parse(redacted)).toEqual({ content: masked });
+    });
+
+    /** @scenario "Exceptions and the choice of data types hold in JSON text" */
+    it.each([
+      ["NL91-ABNA-0417-1643-00", "NL91.*"],
+      ["NL91\nABNA\n0417\n1643\n00", "NL91.*"],
+      ["4111 1111 1111 1111", "4111.*"],
+      ["+31 6 12345678", String.raw`\+31.*`],
+    ])("keeps %j when an exception names it", (value, pattern) => {
+      const text = JSON.stringify({ content: `x\n${value}\nend` });
+      const exceptPatterns = compilePiiExceptPatterns([pattern]);
+
+      expect(redactEssentialPiiInText({ text, exceptPatterns })).toEqual({
+        text,
+        redactedCount: 0,
+      });
+    });
+
+    /** @scenario "Exceptions and the choice of data types hold in JSON text" */
+    it("keeps an excepted card number right after a key that ends in digits", () => {
+      const { text } = redactStringNative({
+        text: JSON.stringify({ content: `x\napi_key=${KEY.slice(0, -2)}83 4937243722817117"ok` }),
+        policy: {
+          pii: { level: "strict", entities: [], exceptPatterns: [] },
+          secrets: { enabled: true, customPatterns: [] },
+        },
+        compiledPiiExceptions: compilePiiExceptPatterns([String.raw`4\d{3}.*`]),
+      });
+
+      expect(JSON.parse(text)).toEqual({ content: 'x\napi_key=[SECRET] 4937243722817117"ok' });
+    });
+
+    /** @scenario "Exceptions and the choice of data types hold in JSON text" */
+    it.each([
+      ["4111 1111 1111 1111", "CREDIT_CARD"],
+      ["NL91-ABNA-0417-1643-00", "IBAN_CODE"],
+      ["DE89370400440532013000", "IBAN_CODE"],
+    ])("masks %s only when %s is chosen", (value, entity) => {
+      const text = JSON.stringify({ content: `x\n${value}\nend` });
+
+      expect(redactEssentialPiiInText({ text, entities: ["EMAIL_ADDRESS"] }).text).toBe(text);
+      expect(redactEssentialPiiInText({ text, entities: [entity] }).text).toBe(
+        JSON.stringify({ content: `x\n[${entity}]\nend` }),
+      );
+    });
+
+    /** @scenario "A value that decoding would hide is still redacted" */
     it("masks no part of a number when what is before it ends the match early", () => {
       const sent = String.raw`{"c":"x\n2) 529.982.247-25/020 388 5932\n7 +31 6 3422019`;
 
-      expect(pii(sent)).toContain("]/020 388 5932");
+      expect(pii(sent)).toContain("]/[PHONE_NUMBER]");
       expect(pii(String.raw`{"c":"x\n020 388 5932 2026-12-23"}`)).toContain("2026-12-23");
     });
 
