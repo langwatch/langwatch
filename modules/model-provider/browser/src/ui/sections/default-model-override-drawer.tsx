@@ -828,10 +828,6 @@ function FeatureRow({
   displayNames: Record<string, string>;
   pickerOptionFor: (modelValue: string) => ModelPickerOption;
 }) {
-  // The feature's inherit entry follows the resolver's cascade: a role-level
-  // pick in THIS config wins over the server's per-feature cascade, which
-  // beats the role cascade — otherwise it would lag behind what the user
-  // just typed in the role row above.
   const inheritOption = featureInheritOption({
     roleLevelOverride,
     inheritedForFeature,
