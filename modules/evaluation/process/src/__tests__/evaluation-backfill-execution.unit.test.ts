@@ -331,7 +331,7 @@ describe("a backfilled trace at the judge", () => {
     expect(await read()).toMatchObject({
       status: "stopped",
       stopReason: "errors",
-      stopDetail: expect.stringContaining("the judge failed"),
+      stopDetail: expect.stringContaining("The evaluator failed on our side"),
       failed: 50,
     });
     expect(monitorErrorRates.observe).not.toHaveBeenCalled();
