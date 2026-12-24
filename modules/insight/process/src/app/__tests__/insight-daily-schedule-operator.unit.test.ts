@@ -96,6 +96,7 @@ describe("given schedules that are on and off for two people, and a board a thir
           reason: null,
           filedCount: 1,
           renewedCount: 0,
+          queries: { tried: 0, failed: 0, unconfirmed: 0 },
           conversationId: "conversation-1",
         },
         consecutiveSkips: 0,

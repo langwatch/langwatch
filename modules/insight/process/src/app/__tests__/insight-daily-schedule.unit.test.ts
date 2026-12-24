@@ -152,6 +152,7 @@ describe("given a member turned their daily run on for a board", () => {
         reason: null,
         filedCount: 2,
         renewedCount: 0,
+        queries: { tried: 0, failed: 0, unconfirmed: 0 },
         conversationId: "conversation-1",
         runId: expect.any(String),
         startedAt: slot + 2_000,

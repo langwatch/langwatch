@@ -1352,6 +1352,7 @@ describe("given the run's row", () => {
           reason: null,
           filedCount: 0,
           renewedCount: 0,
+          queries: { tried: 0, failed: 0, unconfirmed: 0 },
           conversationId: "conversation-1",
         },
       },
