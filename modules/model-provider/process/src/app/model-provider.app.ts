@@ -770,6 +770,10 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
+    return this.#evaluatorModelEnv.assertEnabled(input);
+  }
+
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     return this.#structuredGeneration.generate(input);
   }

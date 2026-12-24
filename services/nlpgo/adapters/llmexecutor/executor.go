@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/langwatch/langwatch/pkg/claudemodel"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
@@ -128,6 +129,13 @@ type GatewayHTTPError struct {
 	// "anthropic", ...). Prefixed onto the surfaced message so the user can
 	// tell a provider rejection from a LangWatch failure.
 	Provider string
+}
+
+// LogRefusal states the answer for a log line.
+func (e *GatewayHTTPError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{
+		Status: e.StatusCode, Provider: e.Provider, Message: extractProviderErrorMessage(e.Body), Body: e.Body,
+	}
 }
 
 // HTTPStatusCode exposes the gateway/provider status for fault

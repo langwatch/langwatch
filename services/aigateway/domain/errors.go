@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 )
 
 // UpstreamError carries a provider's terminal HTTP response so the gateway
@@ -38,6 +39,8 @@ type UpstreamError struct {
 	// provider id), so a multi-provider chain's surviving error says which
 	// account to look at. Empty when the dispatch layer has not stamped it.
 	Provider string
+	// Model is the model the call was made with, stamped with Provider.
+	Model string
 	// Headers carries the upstream's retry-signaling response headers
 	// (Retry-After, x-should-retry) so the client can honor the provider's
 	// backoff hint and terminal-vs-retryable signal instead of guessing.
@@ -46,6 +49,14 @@ type UpstreamError struct {
 
 func (e *UpstreamError) Error() string {
 	return fmt.Sprintf("upstream error (status %d): %s", e.StatusCode, e.Message)
+}
+
+// LogRefusal states the answer for a log line.
+func (e *UpstreamError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{
+		Status: e.StatusCode, Provider: e.Provider, Model: e.Model, Type: e.ErrorType, Code: e.ErrorCode,
+		Message: e.Message, Body: e.Body,
+	}
 }
 
 // Gateway-specific error codes.
