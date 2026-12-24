@@ -104,6 +104,10 @@ func (b *bedrockStandIn) streamedChat(model string) *bfschemas.LLMPluginShortCir
 func (b *bedrockStandIn) GetName() string { return "bedrock-stand-in" }
 func (b *bedrockStandIn) Cleanup() error  { return nil }
 
+func (b *bedrockStandIn) PreRequestHook(*bfschemas.BifrostContext, *bfschemas.BifrostRequest) error {
+	return nil
+}
+
 func (b *bedrockStandIn) PostLLMHook(_ *bfschemas.BifrostContext, resp *bfschemas.BifrostResponse, berr *bfschemas.BifrostError) (*bfschemas.BifrostResponse, *bfschemas.BifrostError, error) {
 	return resp, berr, nil
 }

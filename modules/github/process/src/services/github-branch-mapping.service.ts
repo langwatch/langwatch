@@ -189,6 +189,12 @@ export class GithubBranchMappingService {
     });
   }
 
+  /** Pushes a swept branch's next check out without asking GitHub (a suspended organization's). */
+  async postpone(target: BranchMappingTarget): Promise<void> {
+    const scope = this.tryScope(target);
+    if (scope && this.deps.appTokens.configured) await this.backOff(scope, target.origin);
+  }
+
   private tryScope(address: BranchAddress): BranchScope | null {
     if (
       !this.deps.host.isMappable(address.repositoryHost) ||

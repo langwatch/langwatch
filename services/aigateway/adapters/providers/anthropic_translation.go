@@ -73,19 +73,26 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("empty messages request body")
 	}
 
+	body, err := withAcceptedCacheLifetimes(bfCtx, policyTarget{provider: provider, model: model}, req.Body)
+	if err != nil {
+		return nil, err
+	}
 	var anthReq bfanthropic.AnthropicMessageRequest
-	if err := sonic.Unmarshal(req.Body, &anthReq); err != nil {
+	if err := sonic.Unmarshal(body, &anthReq); err != nil {
 		return nil, fmt.Errorf("parse anthropic messages body: %w", err)
 	}
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
 	var toolDocuments heldDocuments
-	if provider == bfschemas.Bedrock {
+	switch {
+	case provider == bfschemas.Bedrock:
 		anthReq.Messages = openCompacted(anthReq.Messages)
 		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
-	} else {
+	case credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral:
+		toolDocuments = prepareMistralDocuments(anthReq.Messages)
+	default:
 		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}
 
@@ -95,6 +102,12 @@ func buildMessagesResponsesRequest(
 	}
 
 	toolDocuments.restore(bfReq.Input)
+	if err := refuseToolsItCannotRun(bfCtx, bfReq, policyTarget{
+		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(bfCtx)),
+	}); err != nil {
+		return nil, err
+	}
+
 	bfReq.Provider = provider
 	bfReq.Model = model
 	bfReq.Fallbacks = nil
@@ -109,6 +122,42 @@ func buildMessagesResponsesRequest(
 	}
 
 	return bfReq, nil
+}
+
+// refuseToolsItCannotRun refuses a server tool, such as web search, that
+// Bedrock, or Claude on Vertex or Azure, does not run. Bifrost would leave it
+// out without a word, and the caller would read an answer made without it. The
+// model behind a deployment name decides, as it does in Bifrost.
+func refuseToolsItCannotRun(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, target policyTarget) error {
+	if bfReq.Params == nil || !dropsServerTools(bfCtx, target) {
+		return nil
+	}
+	for i := range bfReq.Params.Tools {
+		kind := bfReq.Params.Tools[i].Type
+		needsNova2 := kind == bfschemas.ResponsesToolTypeWebSearch || kind == bfschemas.ResponsesToolTypeCodeInterpreter
+		if target.provider == bfschemas.Bedrock && needsNova2 && !bfschemas.IsNova2Model(target.deployed) {
+			return fmt.Errorf("tool type %q is only supported on Nova 2 models on Bedrock, not on %q", kind, target.model)
+		}
+	}
+	return bfanthropic.ValidateToolsForProvider(bfReq.Params.Tools, target.provider)
+}
+
+// dropsServerTools reports whether Bifrost leaves out the server tools the
+// target does not run. The requested name counts only when the deployed one
+// says nothing about the model.
+func dropsServerTools(bfCtx *bfschemas.BifrostContext, target policyTarget) bool {
+	switch target.provider {
+	case bfschemas.Bedrock:
+		return true
+	case bfschemas.Vertex, bfschemas.Azure:
+		family := bfschemas.ResolveFamily(bfCtx, target.deployed)
+		if family == "" {
+			family = bfschemas.ResolveFamily(bfCtx, target.model)
+		}
+		return family == bfschemas.ModelFamilyAnthropic
+	default:
+		return false
+	}
 }
 
 // anthropicOnlyParams are the /v1/messages fields an OpenAI-compatible
@@ -198,14 +247,11 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
-	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
-	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
-	if berr != nil {
-		return nil, anthropicErrorFromBifrost(berr)
+	resp, err := r.answerTranslatedMessages(messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	if err != nil {
+		return nil, err
 	}
 	if resp == nil {
 		return nil, anthropicUpstreamError(http.StatusBadGateway, "provider returned no response")
@@ -290,11 +336,11 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
-	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
-	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	if cred.ProviderID == domain.ProviderMistral {
+		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)

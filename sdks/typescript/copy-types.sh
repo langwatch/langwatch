@@ -152,6 +152,6 @@ node scripts/generate-skills-bundle.mjs
 # pins the mirror byte-for-byte; regenerate with this script after editing the
 # canonical package.
 mkdir -p src/internal/generated/redaction
-for f in markers.ts secrets.ts sessionReport.ts; do
+for f in jsonEscapes.ts markers.ts secrets.ts sessionReport.ts; do
   cp "../../packages/redaction/src/$f" "src/internal/generated/redaction/$f"
 done
