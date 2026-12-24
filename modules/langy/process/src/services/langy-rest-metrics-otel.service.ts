@@ -21,7 +21,8 @@ export class LangyRestMetricsOtelService implements LangyRestMetrics {
   private constructor() {
     const turnResults = counter({
       name: "langwatch_langy_turn_results_total",
-      description: "Langy turn results ingested over the durable internal endpoint, by outcome",
+      description:
+        "Langy turn results ingested over the durable internal endpoint, by outcome and source (health or person)",
     });
     const sessionKeys = counter({
       name: "langwatch_langy_session_keys_total",
@@ -33,7 +34,7 @@ export class LangyRestMetricsOtelService implements LangyRestMetrics {
     });
 
     this.internal = {
-      turnResult: (outcome) => turnResults.inc({ outcome }),
+      turnResult: ({ status, source }) => turnResults.inc({ outcome: status, source }),
       sessionKeyRevokeRefused: () => sessionKeys.inc({ op: "revoke_refused" }),
     };
     this.relayFrames = {

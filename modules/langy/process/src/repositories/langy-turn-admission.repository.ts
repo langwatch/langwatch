@@ -54,6 +54,13 @@ export abstract class LangyTurnAdmissionRepository {
     claimToken: string;
   }): Promise<void>;
 
+  /** The idempotency key the turn was admitted under, as [] or [key]: one receipt per turn. */
+  abstract findRequestKeys(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string[]>;
+
   abstract release(input: {
     projectId: string;
     conversationId: string;

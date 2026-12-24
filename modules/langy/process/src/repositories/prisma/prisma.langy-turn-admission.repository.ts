@@ -368,6 +368,22 @@ export class PrismaLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
     });
   }
 
+  async findRequestKeys(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string[]> {
+    const receipt = await this.prisma.langyTurnRequest.findFirst({
+      where: {
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        turnId: input.turnId,
+      },
+      select: { requestId: true },
+    });
+    return receipt ? [receipt.requestId] : [];
+  }
+
   async release(input: {
     projectId: string;
     conversationId: string;

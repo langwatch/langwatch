@@ -1,6 +1,11 @@
 import { generate } from "@langwatch/ksuid";
 /** The Langy canary, ported from main's `health-probes/langy-canary.service.ts`. */
-import type { LangyApi, LangyCredentialSession, LangyKeyCaller } from "@langwatch/langy-contract";
+import {
+  LANGY_HEALTH_CHECK_KEY_RESOURCE,
+  type LangyApi,
+  type LangyCredentialSession,
+  type LangyKeyCaller,
+} from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -73,7 +78,7 @@ export class LangyCanaryService {
     const session = await this.langy.getRestActor({ userId: caller.userId });
     logger.info({ projectId: caller.projectId, userId: session.user.id }, "Running Langy canary");
     // One key per check: a fixed key would replay the first turn's outcome forever.
-    const checkId = generate("langycanary").toString();
+    const checkId = generate(LANGY_HEALTH_CHECK_KEY_RESOURCE).toString();
     const result = await this.#singleFlight({ projectId: caller.projectId, session, checkId });
     const { status, body } = langyCanaryAnswer(result);
     return new Response(JSON.stringify(body), {

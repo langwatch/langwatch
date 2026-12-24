@@ -16,6 +16,7 @@ import { trace } from "@opentelemetry/api";
 
 import type { LangyTurnAdmissionClaim } from "../../../repositories/langy-turn-admission.repository.ts";
 import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
+import { langyTurnSourceOf, type LangyTurnSource } from "../../../rules/langy-turn-source.rules.ts";
 import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import { LANGY_LAST_REPLY_SAVING, LangyEndedTurnService } from "./langy-ended-turn.service.ts";
@@ -114,6 +115,15 @@ export class LangyTurnStartService {
       newConversationScope,
       team,
     });
+  }
+
+  /** Whether the health canary or a person started the turn, read from its admission receipt. */
+  async getTurnSource(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnSource> {
+    return langyTurnSourceOf(await this.deps.admission.findRequestKeys(input));
   }
 
   /**
