@@ -696,6 +696,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer resumes it from the list
       Then it reads as active with no automatic pause left
 
+    @integration
+    Scenario: A long name on the details page is cut beside the engine and level
+      Given an evaluation whose name is longer than the header
+      When the viewer opens its details page
+      Then the name is cut with "..." on the line of the link back, the engine and the level
+      And the status and Edit stay beside it
+
     @unit
     Scenario: The repeated hour when clocks go back reads as two points
       Given hourly results on the night the clocks go back in Amsterdam

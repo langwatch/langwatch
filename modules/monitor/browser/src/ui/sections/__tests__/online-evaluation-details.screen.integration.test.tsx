@@ -310,6 +310,18 @@ describe("given an online evaluation with results", () => {
       ).toBeInTheDocument();
     });
 
+    /** @scenario "A long name on the details page is cut beside the engine and level" */
+    it("keeps the link back, the name, the engine and the level on one line that shrinks", () => {
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
+      const line = heading.parentElement as HTMLElement;
+      expect(getComputedStyle(line).minWidth).toMatch(/^0/);
+      expect(line).toContainElement(screen.getByRole("link", { name: /Online evaluations/ }));
+      expect(line).toContainElement(screen.getByTestId("monitor-details-facts"));
+      expect(line).not.toContainElement(screen.getByTestId("monitor-details-status"));
+    });
+
     /** @scenario The details page has one header row with the name, engine, level, status and Edit */
     it("puts everything about the evaluation in one header row, its name once", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());

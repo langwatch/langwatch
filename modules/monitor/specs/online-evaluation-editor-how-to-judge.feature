@@ -653,6 +653,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the pane says how many verdicts match label
 
   @integration
+  Scenario: A long dataset or column name in Backtest is cut with an ellipsis
+    Given a dataset whose name is longer than its picker
+    When the member picks it
+    Then the picker ends the name in "..."
+    And so does a column's picker
+
+  @integration
   Scenario: Backtest says what it still needs before it can run
     When the member opens Backtest
     Then Run backtest is off and the pane asks for a dataset

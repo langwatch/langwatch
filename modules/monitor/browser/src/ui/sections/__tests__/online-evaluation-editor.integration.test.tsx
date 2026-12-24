@@ -381,6 +381,13 @@ vi.mock("@langwatch/dataset-client", () => ({
   ),
 }));
 
+/** What the image check reads, which the preview refuses without a variable; else undefined. */
+function imagesAnswerOf(query: string): { traces: { traceId: string }[] } | undefined {
+  if (!query.includes("media_refs")) return undefined;
+  const isRead = store.hasImages && /TraceId, .+ AS \w+ FROM/.test(query);
+  return { traces: isRead ? [{ traceId: "trace_1" }] : [] };
+}
+
 /** The list's cache read again after a save, which can fail. */
 async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
   store.listReads.push({ filters });
@@ -544,14 +551,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
-                if ((input as { query: string }).query.includes("media_refs")) {
-                  const selectsVariable = /TraceId, .+ AS \w+ FROM/.test(
-                    (input as { query: string }).query,
-                  );
-                  return answered({
-                    traces: store.hasImages && selectsVariable ? [{ traceId: "trace_1" }] : [],
-                  });
-                }
+                const images = imagesAnswerOf((input as { query: string }).query);
+                if (images) return answered(images);
                 store.previewed.push(input);
                 if (store.previewFails) {
                   return {

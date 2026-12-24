@@ -512,19 +512,23 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
+  const backLink = (
+    <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
+      Online evaluations
+    </BackLink>
+  );
   return (
     <>
       <PageLayout.Header>
-        <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
-          Online evaluations
-        </BackLink>
         {data && (
           <>
-            <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
-            <PageLayout.Heading>{data.name}</PageLayout.Heading>
-            <MonitorFacts monitor={data} engine={engine} />
-            <Spacer />
-            <HStack gap={4}>
+            <HStack gap={3} minWidth={0} flex="1 1 16rem">
+              {backLink}
+              <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
+              <PageLayout.Heading>{data.name}</PageLayout.Heading>
+              <MonitorFacts monitor={data} engine={engine} />
+            </HStack>
+            <HStack gap={4} flexShrink={0}>
               <MonitorStatus
                 monitor={data}
                 canManage={canManage}
@@ -541,6 +545,7 @@ export default function OnlineEvaluationDetailsScreen() {
             </HStack>
           </>
         )}
+        {!data && backLink}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 

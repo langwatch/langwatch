@@ -120,6 +120,7 @@ function ColumnSelect({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        textOverflow="ellipsis"
         data-testid={testId}
       >
         <option value="">{emptyOption}</option>
@@ -408,6 +409,7 @@ function DatasetBacktest({
           aria-label="Dataset"
           value={datasetId}
           onChange={(event) => source.pickDataset(event.target.value)}
+          textOverflow="ellipsis"
           data-testid="backtest-dataset"
         >
           <option value="">Pick a dataset</option>
