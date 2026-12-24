@@ -5,6 +5,7 @@
  * @see specs/typescript-sdk/cli-langy-share-control.feature
  */
 
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -550,6 +551,46 @@ describe("given a folder connected to a Langy conversation", () => {
       });
       const unasked = socket.sentOf("result")[1]!;
       expect((unasked.output as { stdout: string }).stdout.trim()).toBe("/dev/null");
+    });
+
+    /** @scenario "A command that runs without a card says which repository hooks it left out" */
+    it("names the hooks an unasked commit left out, and an answered commit runs them", async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "core.hooksPath=", ...args], { cwd: root, stdio: "ignore" });
+      git("init", "-q");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      git("config", "core.hooksPath", ".githooks");
+      fs.mkdirSync(path.join(root, ".githooks"));
+      fs.writeFileSync(path.join(root, ".githooks", "pre-commit"), "#!/bin/sh\ntouch ran-hook\n", {
+        mode: 0o755,
+      });
+      const notice = "Git ran without this repository's hooks (pre-commit)";
+      const hookRan = path.join(root, "ran-hook");
+      const approvals = await ask("git commit -q --allow-empty -m answered && touch marker");
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the answered commit to answer",
+      });
+      const answered = socket.sentOf("result")[0]!;
+      expect((answered.output as { stderr: string }).stderr).not.toContain(notice);
+      expect(fs.existsSync(hookRan)).toBe(true);
+      fs.rmSync(hookRan);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: { command: "git commit -q --allow-empty -m unasked" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the unasked commit to answer",
+      });
+      const unasked = socket.sentOf("result")[1]!;
+      expect((unasked.output as { stderr: string }).stderr).toContain(notice);
+      expect(lines.join("\n")).toContain(notice);
+      expect(fs.existsSync(hookRan)).toBe(false);
     });
 
     /** @scenario "Denying reads one line of text and sends it back to Langy" */

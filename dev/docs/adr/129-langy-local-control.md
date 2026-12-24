@@ -190,7 +190,7 @@ the folder.
   directory in the folder), and a `git remote add` or `set-url` with such a url,
   ask: git runs its own programs there under that folder's settings.
 - **Read-only commands lose the options that run or write:** `printf -v`, `sort
-  --compress-program`, `-T` and `--files0-from`, `tree -R`, `file -C`, and `wc` and
+--compress-program`, `-T` and `--files0-from`, `tree -R`, `file -C`, and `wc` and
   `du` with `--files0-from`. `env NAME=value` runs only for the variables that
   change how output reads (the language, the time zone, colour, the terminal).
 - **A write under `.git` asks**, in any letter case and through a link that
@@ -213,6 +213,15 @@ the folder.
   for `worktree add`. A command the developer answered on the card runs the way
   their own git does. `safe.bareRepository` needs git 2.38 or later and
   `GIT_CONFIG_COUNT` git 2.31; older git ignores them.
+- **A command that ran without a card says which hooks it left out.** When a
+  git subcommand in it can start a hook (`GIT_HOOKS_BY_SUBCOMMAND` in
+  `skipped-hooks.ts`, from githooks(5)) and the repository has that hook
+  installed, read as the developer's own git reads `core.hooksPath` (a husky
+  stub counts only when the team wrote that hook), one sentence names those
+  hooks; `--no-verify` and `commit --dry-run` leave out what they never run. The terminal prints it, and it is the last line
+  of the stderr Langy reads, so a team's lint or scan hook is never skipped
+  without a word. Langy can then ask the developer to run the command, or run
+  it again through the card.
 
 ## References
 

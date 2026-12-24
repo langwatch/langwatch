@@ -36,6 +36,7 @@ import {
 } from "./fs-ops";
 import { decide } from "./policy";
 import { RelayClient } from "./relay-client";
+import { skippedHooksNotice, withNotice } from "./skipped-hooks";
 import { conversationLink, createUi, settledLine, type LangyUi } from "./ui";
 
 /** How long a Ctrl-C waits for the running work to end before it exits anyway. */
@@ -326,6 +327,9 @@ class SharedFolderSession {
   ): Promise<void> {
     if (call.tool !== "local_bash") return;
     let command: RunningCommand;
+    const hooksNotice = answered
+      ? null
+      : skippedHooksNotice({ command: call.params.command, root: this.root });
     try {
       command = startCommand({
         command: call.params.command,
@@ -348,7 +352,8 @@ class SharedFolderSession {
       }
       stopSpinner();
       this.ui.callOutcome({ call, output });
-      this.sendResult({ callId: call.callId, output });
+      if (hooksNotice !== null) this.ui.note(hooksNotice);
+      this.sendResult({ callId: call.callId, output: withNotice({ output, notice: hooksNotice }) });
     } catch (error) {
       stopSpinner();
       this.failCall(call, error);

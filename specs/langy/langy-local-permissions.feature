@@ -149,6 +149,13 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a repository kept in a folder of this machine is not reached, whatever name the remote has
       And a command I answered on the card runs the way my own git runs it
 
+    @unit
+    Scenario: A command that runs without a card says which repository hooks it left out
+      Given the repository has a pre-commit hook installed
+      When a commit runs without a card
+      Then the terminal and the result Langy reads say, in one sentence, that git ran without the pre-commit hook
+      And a commit I answered on the card runs the hook and carries no such sentence
+
   Rule: Anything else asks in the chat, and the answer resumes the same turn
 
     @integration
