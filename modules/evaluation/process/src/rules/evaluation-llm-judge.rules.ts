@@ -67,6 +67,10 @@ export type LlmJudgeSettings = {
   max: number | undefined;
   /** The evaluator's max tokens for the whole call; unset reads as langevals' default. */
   maxTokens: number | undefined;
+  /** The temperature the evaluator names; unset, the call asks for a deterministic verdict. */
+  temperature: number | undefined;
+  /** The reasoning effort the evaluator names, for a model that always reasons. */
+  reasoningEffort: string | undefined;
 };
 
 function defaultOf({
@@ -115,6 +119,9 @@ export function llmJudgeSettingsOf({
     min: typeof settings?.min === "number" ? settings.min : void 0,
     max: typeof settings?.max === "number" ? settings.max : void 0,
     maxTokens: typeof settings?.max_tokens === "number" ? settings.max_tokens : void 0,
+    temperature: typeof settings?.temperature === "number" ? settings.temperature : void 0,
+    reasoningEffort:
+      typeof settings?.reasoning_effort === "string" ? settings.reasoning_effort : void 0,
   };
 }
 

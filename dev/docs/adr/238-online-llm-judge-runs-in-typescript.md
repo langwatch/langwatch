@@ -25,8 +25,14 @@
 1. **Routing.** The online run hands the execution the engine of the version it resolved, on the
    monitor reference it runs for (`judgeEngineOnSettings`, so a decision model stays the decision
    engine). An `llm_judge` engine
-   runs on `EvaluationLlmJudgeService` while the project has the flag on. Off, unreadable, any other
-   engine, a guardrail call, a re-score or an `executeForData` run stays on the path it took before.
+   runs on `EvaluationLlmJudgeService` while the project has the flag on. Off, unreadable or any other
+   engine stays on the path it took before. **Amended 2026-12-24:** a run with no monitor (the
+   evaluate API, a guardrail, a scenario, an experiment, a re-score) reads its engine from the
+   evaluator type and settings and takes the same judge under the same flag, so one evaluator has
+   one answer. Its result keeps the fields langevals answers with. A call whose input, output or
+   a context is one image stays on langevals, whose judge reads images. The saved `temperature`
+   is sent wherever the model takes one, and `reasoning_effort` where an OpenAI model always
+   reasons; the other generation parameters are not sent.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
    run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),
@@ -88,11 +94,12 @@ model, so no new row appears in the Default models settings.
 - Judges read text only for now; images and audio in the trace reach the judge with media
   evaluations (plan row E19). A judge whose mapped data is an image URL reads the URL as text while
   the flag is on.
-- langevals is not called for these runs; its LLM judges stay for flag-off projects, guardrails,
-  re-scores and the evaluations API until the migration phase.
+- langevals is not called for these runs; its LLM judges stay for flag-off projects and for
+  evaluate calls whose content is an image.
 
 ## References
 
 - Spec: `modules/evaluation/specs/online-evaluation-llm-judge.feature`,
+  `modules/evaluation/specs/evaluate-api-llm-judge.feature`,
   `modules/evaluator/specs/evaluator-engine.feature`
 - ADR-234 (evaluator engine union), ADR-236 (judgeStructured), ADR-235 (online evaluation query)

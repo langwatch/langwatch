@@ -905,6 +905,33 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(sent[0]?.body).toMatchObject({ reasoning_effort: "none", prompt_cache_key: "p_1:m_1" });
   });
 
+  /** @scenario "An OpenAI judge that always reasons takes the effort the caller names" */
+  it("sends the caller's effort to a model that always reasons, when its entry lists it", async () => {
+    for (const [reasoningEffort, effort] of [
+      ["low", "low"],
+      ["none", undefined],
+      [undefined, undefined],
+    ] as const) {
+      const provider = writing(JSON.stringify({ reasoning: "Polite.", verdict: true }));
+      const { judge } = harness({ model: "openai/gpt-6.1-sol", provider });
+
+      await judge({ ...request, ...(reasoningEffort ? { reasoningEffort } : {}) });
+
+      const options = provider.doGenerateCalls[0]?.providerOptions?.openai;
+      expect(options?.reasoningEffort).toBe(effort);
+    }
+  });
+
+  /** @scenario "An OpenAI judge that always reasons takes the effort the caller names" */
+  it("still turns reasoning off where the model can, whatever the caller names", async () => {
+    const model = "openai/gpt-6-luna";
+    const { judge, sent } = wired({ model });
+
+    await judge({ ...request, projectId: "project-1", model, reasoningEffort: "low" });
+
+    expect(sent[0]?.body.reasoning_effort).toBe("none");
+  });
+
   /** @scenario "A five-minute cache lifetime marks the stable prefix for five minutes" */
   it("marks the stable part with a five-minute marker", async () => {
     const { judge, sent } = wired({ model: CLAUDE });

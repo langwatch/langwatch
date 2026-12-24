@@ -264,7 +264,13 @@ export class ModelProviderJudgeStructuredService {
       const system = systemFor({ system: input.system, wire });
       const call: JudgeCall = {
         model: handle,
-        ...judgePromptOf({ model, system, messages, ...cacheOption }),
+        ...judgePromptOf({
+          model,
+          system,
+          messages,
+          ...cacheOption,
+          reasoningEffort: input.reasoningEffort,
+        }),
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({

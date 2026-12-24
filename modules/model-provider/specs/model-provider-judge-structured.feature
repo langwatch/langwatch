@@ -144,6 +144,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And an OpenAI judge asking for prompt caching still sends its prompt cache key
 
   @unit
+  Scenario: An OpenAI judge that always reasons takes the effort the caller names
+    Given a judge model on OpenAI whose catalogue entry says reasoning cannot be turned off
+    When a caller asks for a verdict with a reasoning effort the entry lists
+    Then the call carries that effort
+    And an effort the entry does not list is left out
+    And a model that can turn reasoning off still gets effort none
+
+  @unit
   Scenario: Media sent to an Azure deployment is left to the provider
     Given a judge model named by an Azure deployment, whose name the customer chose
     When the messages carry an image
