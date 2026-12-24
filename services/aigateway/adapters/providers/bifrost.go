@@ -461,6 +461,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	settleChatThinking(bfCtx, bfReq, bedrockModelID(model, cred))
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, inbound: req.Body}).settle(ctx); err != nil {
+		return nil, err
+	}
 	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
 	if berr != nil {
 		// Raw-forward paths (/v1/messages, OpenAI-compat chat) ask Bifrost
@@ -891,7 +894,10 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {
-		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped})
+		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped, inbound: req.Body})
+	}
+	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body}).settle(ctx); err != nil {
+		return nil, err
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {

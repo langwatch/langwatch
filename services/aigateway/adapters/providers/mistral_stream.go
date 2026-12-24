@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -44,6 +43,8 @@ type mistralStreamCall struct {
 	bfReq   *bfschemas.BifrostChatRequest
 	cred    domain.Credential
 	dropped []string
+	// inbound is the caller's chat body, nil for a converted request.
+	inbound []byte
 }
 
 // dispatchMistralChatStream sends the request Bifrost would have built to
@@ -194,18 +195,13 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	return client
 }
 
-// mistralStreamRequest builds the outbound request from Bifrost's own OpenAI
-// conversion, so parameter handling matches the non-streaming call.
+// mistralStreamRequest builds the outbound request with the body a whole call
+// sends, so parameters and messages are handled alike.
 func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralStreamCall) (*http.Request, error) {
-	wire := bfopenai.ToOpenAIChatRequest(call.bfCtx, call.bfReq)
-	if wire == nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "chat request could not be converted for mistral"})
-	}
-	wire.Stream = bfschemas.Ptr(true)
-	wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
-	body, err := sonic.Marshal(wire)
+	chat := mistralChat{bfCtx: call.bfCtx, bfReq: call.bfReq, cred: call.cred, stream: true, inbound: call.inbound}
+	body, _, err := chat.body(ctx)
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": err.Error()})
+		return nil, err
 	}
 	base := mistralEUBaseURL
 	if r.mistralBaseURL != "" {

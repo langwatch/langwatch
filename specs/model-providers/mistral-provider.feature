@@ -87,6 +87,39 @@ Feature: Mistral model provider
     Then its cost uses Mistral's list price plus 10 percent
 
   @unit
+  Scenario: A file reaches Mistral as a document
+    Given a Mistral credential, with or without a base URL
+    When a chat or Responses call sends a PDF as an OpenAI file part, whole or streamed
+    Then Mistral receives it as a document_url part with the same data and file name
+    And this holds for every model Mistral serves, its own or not
+
+  @unit
+  Scenario: Every part Mistral can read reaches it in its own shape
+    Given a Mistral credential
+    When a chat call sends a file by URL, bare base64, an image as a file, audio, a file uploaded to Mistral, or one of Mistral's own parts
+    Then Mistral receives the part its API has for it, with nothing it would refuse
+
+  @unit
+  Scenario: An attachment Mistral cannot read is refused by name
+    Given a Mistral credential
+    When a call sends a file id from another provider, an empty file, a video, or a file in a system message
+    Then the gateway answers 400 and says what to send instead
+    And the call never reaches Mistral
+
+  @unit
+  Scenario: Earlier turns keep only what Mistral reads
+    Given a conversation with a developer turn, a named user, reasoning, a refusal and a file in a tool result
+    When the gateway dispatches it to Mistral
+    Then the developer turn is a system message, the refusal is text and the file is a document
+    And the name and the reasoning, which Mistral refuses, are left out
+
+  @unit
+  Scenario: A request that already fits reaches Mistral unchanged
+    Given a Mistral credential with a base URL
+    When a chat call holds only what Mistral reads
+    Then the server receives the caller's bytes
+
+  @unit
   Scenario: A streamed Mistral reply keeps its first words
     Given Mistral streams a reply whose first chunks carry the content as a list of thinking and text parts
     When the gateway streams a chat completion from it

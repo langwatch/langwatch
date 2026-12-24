@@ -37,6 +37,17 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   }'
 ```
 
+## Files, images and audio
+
+Send files the way OpenAI does, as a `file` part on chat completions or an `input_file` part on Responses. The gateway converts them to the parts Mistral reads:
+
+- Documents (PDF, Word, PowerPoint, Excel, text), as data or as a URL, are sent as `document_url`.
+- Images sent as files are sent as `image_url`.
+- Audio (`input_audio`) is sent as base64.
+- A `file_id` works only for a file uploaded to Mistral. Any other `file_id`, and a file type Mistral cannot read, returns a 400 that says what to send instead.
+
+Mistral refuses user names and the reasoning of earlier turns on chat completions, so the gateway leaves both out.
+
 ## Endpoints
 
 | Endpoint | Served |

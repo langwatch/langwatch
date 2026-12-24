@@ -52,8 +52,8 @@ func anthropicText(text string, cache *bfschemas.CacheControl) bfanthropic.Anthr
 }
 
 // restoreResponsesAttachments puts the cache marker of each image and file
-// back on the chat request built from a Responses request, and the URL and type
-// of each file: bifrost's ToChatRequest drops them. It keeps their order.
+// back on the chat request built from a Responses request, and the URL, type
+// and lone id of each file: bifrost's ToChatRequest drops them. It keeps their order.
 func restoreResponsesAttachments(from *bfschemas.BifrostResponsesRequest, to *bfschemas.BifrostChatRequest) {
 	sent := responsesAttachments(from.Input)
 	for i := range to.Input {
@@ -73,6 +73,9 @@ func restoreAttachments(blocks []bfschemas.ChatContentBlock, sent []bfschemas.Re
 		blocks[i].CacheControl = sent[0].CacheControl
 		if from, file := sent[0].ResponsesInputMessageContentBlockFile, blocks[i].File; from != nil && file != nil {
 			file.FileURL, file.FileType = from.FileURL, from.FileType
+		}
+		if blocks[i].Type == bfschemas.ChatContentBlockTypeFile && blocks[i].File == nil {
+			blocks[i].File = &bfschemas.ChatInputFile{FileID: sent[0].FileID}
 		}
 		sent = sent[1:]
 	}
