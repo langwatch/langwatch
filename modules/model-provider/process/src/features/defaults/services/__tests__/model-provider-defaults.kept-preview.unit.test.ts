@@ -44,6 +44,7 @@ const ORGANIZATION_ID = "organization-1";
 const ORGANIZATION: ModelDefaultScope = { scopeType: "ORGANIZATION", scopeId: ORGANIZATION_ID };
 const PROJECT: ModelDefaultScope = { scopeType: "PROJECT", scopeId: "project-1" };
 const OTHER_PROJECT: ModelDefaultScope = { scopeType: "PROJECT", scopeId: "project-2" };
+const TEAM: ModelDefaultScope = { scopeType: "TEAM", scopeId: "team-1" };
 const A = "openai/gpt-5-mini";
 const B = "openai/gpt-5-nano";
 const C = "openai/gpt-4.1-mini";
@@ -170,6 +171,29 @@ describe("ModelProviderDefaultsService.getInheritedValues", () => {
         expect(inherited.DEFAULT).toMatchObject({ model: C, scope: "organization" });
         expect(saved.config.FAST).toBe(B);
         expect(saved.config.DEFAULT).toBeUndefined();
+      });
+    });
+  });
+
+  describe("given a project with DEFAULT A and FAST B and its team with no config", () => {
+    describe("when a new config is started on the project and the team", () => {
+      /** @scenario "The preview keeps a role only where every picked scope sets the same model" */
+      it("keeps nothing, so FAST previews and saves from the organization", async () => {
+        const { preview, writer, defaults } = stackOver();
+        await seed(writer, [
+          { scope: ORGANIZATION, config: { FAST: C } },
+          { scope: PROJECT, config: { DEFAULT: A, FAST: B } },
+        ]);
+
+        const { inherited } = await preview.getInheritedValues({
+          projectId: PROJECT.scopeId,
+          scopes: [PROJECT, TEAM],
+        });
+        await writer.save({ config: { DEFAULT: D }, scopes: [PROJECT, TEAM] });
+        const saved = await defaults.getByScope(PROJECT);
+
+        expect(inherited.FAST).toMatchObject({ model: C, scope: "organization" });
+        expect(saved.config.FAST).toBeUndefined();
       });
     });
   });

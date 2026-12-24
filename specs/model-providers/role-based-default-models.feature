@@ -187,6 +187,7 @@ Feature: Role-based default models with per-scope overrides
     When I open the drawer for a new config and pick the organization scope
     Then a note under the scope picker says the roles picked here replace the organization's current config
     And it says each role left on Inherit keeps that config's model
+    But when another picked scope has no config, it says roles left on Inherit come from the wider scopes
 
   @unit
   Scenario: Config cells resolve inherited values only from the row's own scope chain

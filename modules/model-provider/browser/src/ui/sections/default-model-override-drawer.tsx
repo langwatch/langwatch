@@ -1012,6 +1012,12 @@ function ReplacedConfigsNote({
   const replacedNames = replacedScopeNames({ scopes, configs, editingId });
   if (replacedNames.length === 0) return null;
   const isSingle = replacedNames.length === 1;
+  const taken = new Set(
+    configs
+      .filter((c) => c.id !== editingId)
+      .flatMap((c) => c.scopes.map((s) => `${s.type}::${s.id}`)),
+  );
+  const everyScopeHasOne = scopes.every((s) => taken.has(`${s.scopeType}::${s.scopeId}`));
   return (
     // The note appears only after a scope is picked, and it is the one
     // warning that saving takes another config over. `<output>`
@@ -1025,11 +1031,27 @@ function ReplacedConfigsNote({
       data-testid="replaced-configs-note"
     >
       {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models.{" "}
-      {isSingle
-        ? "Roles you pick here replace that config's models; roles left on Inherit keep them, as shown below."
-        : "Roles you pick here replace those configs' models; a role left on Inherit keeps its model only where every picked scope sets the same one, as shown below."}
+      {replacedConfigsCopy({ everyScopeHasOne, pickedOne: scopes.length === 1, isSingle })}
     </Text>
   );
+}
+
+/** What saving keeps (keptOnTakeover): nothing once a picked scope has no config of its own. */
+function replacedConfigsCopy({
+  everyScopeHasOne,
+  pickedOne,
+  isSingle,
+}: {
+  everyScopeHasOne: boolean;
+  pickedOne: boolean;
+  isSingle: boolean;
+}): string {
+  const that = isSingle ? "that config" : "those configs";
+  if (!everyScopeHasOne)
+    return `Saving replaces ${that}. Not every picked scope has one, so roles left on Inherit come from the wider scopes, as shown below.`;
+  if (pickedOne)
+    return "Roles you pick here replace that config's models; roles left on Inherit keep them, as shown below.";
+  return `Roles you pick here replace ${that}' models; a role left on Inherit keeps its model only where every picked scope sets the same one, as shown below.`;
 }
 
 /**
