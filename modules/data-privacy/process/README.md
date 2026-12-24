@@ -415,13 +415,13 @@ Declared at `src/eventing/data-privacy-facts.pipeline.ts:31`.
 
 ### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
 
-Declared at `src/eventing/pii-redaction-spend.pipeline.ts:61`. Events: `piiRedactionSpendPricedEventSchema`.
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:62`. Events: `piiRedactionSpendPricedEventSchema`.
 
 | Kind                | Name                                                         | Handles                                                                                                                                         | Declared at                                       |
 | ------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| command             | `recordSpendPriced`                                          | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:67` |
-| process manager     | `piiRedactionSpend`                                          | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:68` |
-| Postgres projection | `≈ piiRedactionSpendTotalProjection({ store: spendTotals })` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:66` |
+| command             | `recordSpendPriced`                                          | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:68` |
+| process manager     | `piiRedactionSpend`                                          | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:69` |
+| Postgres projection | `≈ piiRedactionSpendTotalProjection({ store: spendTotals })` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:67` |
 
 ## Configuration
 
