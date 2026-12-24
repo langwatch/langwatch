@@ -1471,7 +1471,11 @@ export function isSecretFileName(name: string): boolean {
  * keeps credentials in under an ordinary name.
  */
 export function isSecretPath(target: string): boolean {
-  const parts = target.split(/[/\\]/).filter((part) => part !== "" && part !== ".");
+  // Some file systems, macOS's among them, open a file by its name in any letter case.
+  const parts = target
+    .toLowerCase()
+    .split(/[/\\]/)
+    .filter((part) => part !== "" && part !== ".");
   const name = parts[parts.length - 1] ?? "";
   if (isSecretFileName(name)) return true;
   const written = parts.join("/");
@@ -2309,6 +2313,7 @@ export type CommandEffect =
   | "unnamed_option"
   | "compares_folders"
   | "follows_outside_link"
+  | "reads_secret_match"
   | "reads_changed_file"
   | "runs_program";
 
@@ -2333,6 +2338,7 @@ const EFFECT_CLAUSES: Record<CommandEffect, string> = {
   unnamed_option: "uses an option that is not on the list that runs without asking",
   compares_folders: "compares whole folders, which may hold secrets",
   follows_outside_link: "uses a wildcard that can lead outside this folder",
+  reads_secret_match: "uses a wildcard that matches a file that may hold secrets",
   reads_changed_file: "reads a file that git may replace earlier on the same line",
   runs_program: "runs a program that is not read-only",
 };
@@ -2356,6 +2362,7 @@ const EFFECT_ORDER: readonly CommandEffect[] = [
   "reads_environment",
   "compares_folders",
   "follows_outside_link",
+  "reads_secret_match",
   "reads_changed_file",
   "runs_checks",
   "runs_program",
@@ -2908,7 +2915,8 @@ function folderEffectOf({
     if (answersForAProgram({ name, args }).some(folder.providesProgram)) return "runs_program";
     // A git operand that is a wildcard is followed like a path a read names.
     const gitWildcards = name === "git" ? args.filter(isWildcard) : [];
-    if (gitWildcards.some(folder.wildcardLeaves)) return "follows_outside_link";
+    const gitEffect = effectOfWildcards({ wildcards: gitWildcards, folder });
+    if (gitEffect !== null) return gitEffect;
     const paths = readsFiles(name) ? pathTokensOf(part) : messageFilesOf(part);
     const isAfterChange = firstChange !== -1 && parts.indexOf(part) > firstChange;
     return effectOfReading({ paths, folder, isAfterChange });
@@ -2922,6 +2930,19 @@ function readsFiles(name: string): boolean {
   return READ_ONLY_COMMANDS.has(name) && !TEXT_PRINTING_COMMANDS.has(name);
 }
 
+/** What the matches of these wildcards make of a command: a link out, a secret, or null. */
+function effectOfWildcards({
+  wildcards,
+  folder,
+}: {
+  wildcards: string[];
+  folder: FolderAnswers;
+}): CommandEffect | null {
+  if (wildcards.some(folder.wildcardLeaves)) return "follows_outside_link";
+  const matches = wildcards.flatMap(folder.wildcardMatches);
+  return matches.some(isSecretPath) ? "reads_secret_match" : null;
+}
+
 /** What reading these paths could do beyond printing files of the folder as they are now. */
 function effectOfReading({
   paths,
@@ -2932,8 +2953,8 @@ function effectOfReading({
   folder: FolderAnswers;
   isAfterChange: boolean;
 }): CommandEffect | null {
-  const wildcards = paths.filter(isWildcard);
-  if (wildcards.some(folder.wildcardLeaves)) return "follows_outside_link";
+  const effect = effectOfWildcards({ wildcards: paths.filter(isWildcard), folder });
+  if (effect !== null) return effect;
   return isAfterChange && paths.length > 0 ? "reads_changed_file" : null;
 }
 
@@ -3406,8 +3427,10 @@ const SECRET_FILE_SAMPLES: readonly string[] = [
  */
 function globCouldMatchSecret(name: string): boolean {
   if (!/[*?[]/.test(name)) return false;
+  // A bracket list stands for anything here, so it can only find more names.
   const pattern = name
-    .replace(/[.+^${}()|\\]/g, "\\$&")
+    .replace(/\[.*\]/, "*")
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")
     .replace(/\?/g, ".");
   let expansion: RegExp;

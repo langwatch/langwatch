@@ -540,6 +540,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy reads an environment file, a private key or a credentials file inside the folder
       Then a permission card is rendered
       And the card says the file may hold secrets
+      And the name counts in any letter case, and through a wildcard that matches it
 
     @unit
     Scenario: The credentials write says it writes

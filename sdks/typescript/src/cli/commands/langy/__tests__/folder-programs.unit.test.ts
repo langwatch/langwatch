@@ -208,6 +208,22 @@ describe("given a shared folder on disk", () => {
     });
   });
 
+  describe("when a wildcard could match a file that may hold secrets", () => {
+    /** @scenario "A secret file asks even for a read" */
+    it("asks for a match in the folder, however the wildcard is written", () => {
+      fs.writeFileSync(path.join(root, "tls.key"), "x\n");
+      fs.writeFileSync(path.join(root, "secrets.yml"), "x\n");
+      expectAsk(["cat tls.k?y", "cat se[^x]rets.yml", "cat sec*", "git add tl?.key"]);
+      expectRun(["cat s[a-z]c/app.ts", "cat app/[id]/page.tsx", "wc -l src/*.ts"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("reads a secret file name in any letter case", () => {
+      expectAsk(["cat .ENV", "cat Server.PEM", "cat .Aws/config"]);
+      expectRun(["cat README.md", "cat .ENV.example"]);
+    });
+  });
+
   describe("when a commit reads its message from a file", () => {
     /** @scenario "A commit message file is judged like any file Langy reads" */
     it("asks for a secret file and refuses one outside the folder", () => {

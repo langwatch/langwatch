@@ -13,6 +13,8 @@ export interface FolderAnswers {
   providesProgram: (name: string) => boolean;
   /** True when a wildcard matches a path that leaves the folder, or too many to tell. */
   wildcardLeaves: (pattern: string) => boolean;
+  /** The paths in the folder a wildcard matches now, relative to it. */
+  wildcardMatches: (pattern: string) => string[];
 }
 
 /** Where programs are found when every entry of the PATH is in the folder. */
@@ -79,11 +81,16 @@ const entriesOf = (directory: string): string[] => {
 const namesFor = ({ directory, segment }: { directory: string; segment: string }): string[] =>
   segment.startsWith(".") ? [...entriesOf(directory), ".", ".."] : entriesOf(directory);
 
+interface FollowedWildcard {
+  leaves: boolean;
+  found: string[];
+}
+
 /** Follows a wildcard through the folder, segment by segment, as the shell expands it. */
-function wildcardLeavesFolder({ pattern, root }: { pattern: string; root: string }): boolean {
+function followWildcard({ pattern, root }: { pattern: string; root: string }): FollowedWildcard {
   const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
-  if (segments.includes("..")) return true;
   let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
+  if (segments.includes("..")) return { leaves: true, found };
   for (const segment of segments) {
     const isWildcard = /[*?[]/.test(segment);
     const matcher = segmentMatcher(segment);
@@ -94,10 +101,13 @@ function wildcardLeavesFolder({ pattern, root }: { pattern: string; root: string
             .map((name) => path.join(directory, name))
         : [path.join(directory, segment)],
     );
-    if (found.length > MAX_MATCHES) return true;
-    if (isWildcard && found.some((entry) => !isInFolder({ entry, root }))) return true;
+    if (found.length > MAX_MATCHES) return { leaves: true, found };
+    if (isWildcard && found.some((entry) => !isInFolder({ entry, root }))) {
+      return { leaves: true, found };
+    }
   }
-  return found.some((entry) => fs.existsSync(entry) && !isInFolder({ entry, root }));
+  found = found.filter((entry) => fs.existsSync(entry));
+  return { leaves: found.some((entry) => !isInFolder({ entry, root })), found };
 }
 
 /** The folder as it is on disk now. */
@@ -106,5 +116,7 @@ export const folderAnswers = (root: string): FolderAnswers => ({
     pathEntries(process.env.PATH)
       .filter((entry) => isInFolder({ entry, root }))
       .some((entry) => fs.existsSync(path.resolve(root, entry, name))),
-  wildcardLeaves: (pattern) => wildcardLeavesFolder({ pattern, root }),
+  wildcardLeaves: (pattern) => followWildcard({ pattern, root }).leaves,
+  wildcardMatches: (pattern) =>
+    followWildcard({ pattern, root }).found.map((entry) => path.relative(root, entry)),
 });
