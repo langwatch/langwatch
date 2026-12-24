@@ -292,7 +292,9 @@ function readBoth(conversation: Turn[]): { studio: string[]; detail: string[] } 
   const studio = open({ rows: [row({ spanId: "call", attributes })], tools: hidden });
 
   return {
-    studio: (studio?.messages ?? []).map(({ content }) => String(content)),
+    studio: (studio?.messages ?? []).map(({ content }) =>
+      typeof content === "string" ? content : JSON.stringify(content),
+    ),
     detail: shown.map(({ content }) => content),
   };
 }
