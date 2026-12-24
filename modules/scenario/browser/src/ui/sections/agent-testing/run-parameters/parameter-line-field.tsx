@@ -3,9 +3,17 @@
  * @see specs/features/agent-testing/parameter-autocomplete.feature
  */
 
-import { Badge, Box, chakra, HStack, Input, Text } from "@langwatch/design-system/primitives";
+import {
+  Badge,
+  Box,
+  chakra,
+  HStack,
+  Input,
+  Text,
+  Textarea,
+} from "@langwatch/design-system/primitives";
 import { SuggestionPanel } from "@langwatch/design-system/suggestion-panel";
-import { useId, useRef } from "react";
+import { type ChangeEvent, useId, useRef } from "react";
 
 import type { DeclaredParameter } from "../../../../behavior/suites/use-run-suite.ts";
 import {
@@ -29,6 +37,7 @@ export function ParameterLineField({
   testId,
   flex,
   minWidth,
+  grows = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -44,8 +53,10 @@ export function ParameterLineField({
   testId: string;
   flex?: string | number;
   minWidth?: number | string;
+  /** Wraps and grows to fit its text, for a value that may be a whole JSON object or list. */
+  grows?: boolean;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const list = useParameterLineField({
     value,
     onChange,
@@ -56,44 +67,59 @@ export function ParameterLineField({
   const listboxId = useId();
   const optionId = (index: number) => `${listboxId}-option-${index}`;
   const activeIndex = list.ui.selectedIndex;
+  const fieldProps = {
+    ref: (element: HTMLInputElement | HTMLTextAreaElement | null) => {
+      inputRef.current = element;
+    },
+    autoComplete: "off",
+    spellCheck: false,
+    "aria-label": ariaLabel,
+    "aria-invalid": error ? true : undefined,
+    "aria-expanded": list.isListOpen,
+    "aria-autocomplete": "list" as const,
+    role: "combobox",
+    "aria-controls": list.isListOpen ? listboxId : undefined,
+    "aria-activedescendant":
+      list.isListOpen && list.items[activeIndex] ? optionId(activeIndex) : undefined,
+    placeholder,
+    value,
+    disabled,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      list.edit({
+        text: event.target.value,
+        at: event.target.selectionStart ?? event.target.value.length,
+      }),
+    onKeyDown: list.onKeyDown,
+    onKeyUp: list.syncCursor,
+    onClick: list.syncCursor,
+    onFocus: () => {
+      list.syncCursor();
+      list.open();
+    },
+    onBlur: list.closeAfterBlur,
+    "data-testid": testId,
+  };
 
   return (
     <Box position="relative" flex={flex} minWidth={minWidth}>
-      {/* A native input carries the ARIA 1.2 combobox role; Input lends it the field's look. */}
-      <Input {...DIALOG_FIELD_STYLE} asChild width="full" fontFamily="mono" textStyle="caption">
-        <input
-          ref={inputRef}
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={ariaLabel}
-          aria-invalid={error ? true : undefined}
-          aria-expanded={list.isListOpen}
-          aria-autocomplete="list"
-          role="combobox"
-          aria-controls={list.isListOpen ? listboxId : undefined}
-          aria-activedescendant={
-            list.isListOpen && list.items[activeIndex] ? optionId(activeIndex) : undefined
-          }
-          placeholder={placeholder}
-          value={value}
-          disabled={disabled}
-          onChange={(event) =>
-            list.edit({
-              text: event.target.value,
-              at: event.target.selectionStart ?? event.target.value.length,
-            })
-          }
-          onKeyDown={list.onKeyDown}
-          onKeyUp={list.syncCursor}
-          onClick={list.syncCursor}
-          onFocus={() => {
-            list.syncCursor();
-            list.open();
-          }}
-          onBlur={list.closeAfterBlur}
-          data-testid={testId}
+      {grows ? (
+        <Textarea
+          {...DIALOG_FIELD_STYLE}
+          autoresize
+          rows={1}
+          resize="none"
+          maxHeight="240px"
+          width="full"
+          fontFamily="mono"
+          textStyle="caption"
+          {...fieldProps}
         />
-      </Input>
+      ) : (
+        // A native input carries the ARIA 1.2 combobox role; Input lends it the field's look.
+        <Input {...DIALOG_FIELD_STYLE} asChild width="full" fontFamily="mono" textStyle="caption">
+          <input {...fieldProps} />
+        </Input>
+      )}
       {list.isListOpen && (
         <SuggestionPanel testId={`${testId}-suggestions`} listboxId={listboxId}>
           {list.items.map((row, index) => (

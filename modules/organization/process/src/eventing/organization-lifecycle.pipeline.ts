@@ -13,6 +13,10 @@ import {
   SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
   seatCheckoutPaidEventDataSchema,
   seatCheckoutsAbandonedEventDataSchema,
+  SEAT_INVOICE_PAID_EVENT_TYPE,
+  type SeatCheckoutPaidEventData,
+  seatInvoicePaidEventDataSchema,
+  type SeatInvoicePaidEventData,
 } from "@langwatch/enterprise-billing-contract";
 import {
   CONNECT_SERVICE_SWITCHED_EVENT_TYPE,
@@ -49,7 +53,10 @@ import {
   RecordMemberDisabledCommand,
   RecordMemberEnabledCommand,
   RecordMemberRemovedCommand,
+  RecordMemberListedCommand,
   RecordMemberDepartmentChangedCommand,
+  RecordMemberRoleChangedCommand,
+  RecordMemberAdmittedCommand,
   RecordPersonalWorkspaceProvisionedCommand,
   RecordPersonalTeamCreatedCommand,
   RecordPersonalWorkspaceArchivedCommand,
@@ -58,6 +65,7 @@ import {
   RecordPresenceSettingChangedCommand,
   RecordSignedUpCommand,
   RecordTraceSharingDisabledCommand,
+  RecordDocsPlaygroundSessionsDisabledCommand,
 } from "./organization-lifecycle.commands.ts";
 import {
   integrationMethodChosenEventSchema,
@@ -68,10 +76,14 @@ import {
   organizationMemberDisabledEventSchema,
   organizationMemberEnabledEventSchema,
   organizationMemberRemovedEventSchema,
+  organizationMemberListedEventSchema,
   organizationMemberDepartmentChangedEventSchema,
+  organizationMemberRoleChangedEventSchema,
+  organizationMemberAdmittedEventSchema,
   organizationPresenceSettingChangedEventSchema,
   organizationSignedUpEventSchema,
   organizationTraceSharingDisabledEventSchema,
+  organizationDocsPlaygroundSessionsDisabledEventSchema,
   personalWorkspaceProvisionedEventSchema,
   personalTeamCreatedEventSchema,
   personalWorkspaceArchivedEventSchema,
@@ -87,6 +99,9 @@ export type BillingFactsApplier = Pick<
   | "updatePricingModel"
   | "approvePaymentPendingInvites"
   | "cancelPaymentPendingInvites"
+  | "applySeatPaymentPaid"
+  | "approvePaidSeatRequest"
+  | "failSeatPaymentsAbandoned"
 >;
 
 /** Where licensing's facts land: organization creates and writes the rows (C3c, R42). */
@@ -114,6 +129,25 @@ async function onLiveOrganization(apply: () => Promise<void>): Promise<void> {
   }
 }
 
+/** A paid seat invoice as organization reads it: the invoice, its seats and the purpose it kept. */
+function paidInvoice({ organizationId, invoiceId, seats, purpose }: SeatInvoicePaidEventData) {
+  return {
+    organizationId,
+    payment: { kind: "invoice", invoiceId } as const,
+    ...(seats === undefined ? {} : { seats }),
+    ...(purpose ? { purpose } : {}),
+  };
+}
+
+/** A paid seat checkout as organization reads it: the checkout and the purpose it kept. */
+function paidCheckout({ organizationId, subscriptionId, purpose }: SeatCheckoutPaidEventData) {
+  return {
+    organizationId,
+    payment: { kind: "checkout", subscriptionId } as const,
+    ...(purpose ? { purpose } : {}),
+  };
+}
+
 function lifecycleCommands() {
   return definePipeline({
     name: ORGANIZATION_LIFECYCLE_PIPELINE_NAME,
@@ -131,11 +165,15 @@ function lifecycleCommands() {
       personalWorkspaceFeaturesChangedEventSchema,
       organizationPresenceSettingChangedEventSchema,
       organizationTraceSharingDisabledEventSchema,
+      organizationDocsPlaygroundSessionsDisabledEventSchema,
       organizationMemberDisabledEventSchema,
       organizationMemberEnabledEventSchema,
       organizationMemberRemovedEventSchema,
       organizationMemberDepartmentChangedEventSchema,
+      organizationMemberRoleChangedEventSchema,
+      organizationMemberAdmittedEventSchema,
       organizationCreatedEventSchema,
+      organizationMemberListedEventSchema,
     ])
     .withCommand("recordSignedUp", RecordSignedUpCommand)
     .withCommand("recordMembersInvited", RecordMembersInvitedCommand)
@@ -151,11 +189,18 @@ function lifecycleCommands() {
     )
     .withCommand("recordPresenceSettingChanged", RecordPresenceSettingChangedCommand)
     .withCommand("recordTraceSharingDisabled", RecordTraceSharingDisabledCommand)
+    .withCommand(
+      "recordDocsPlaygroundSessionsDisabled",
+      RecordDocsPlaygroundSessionsDisabledCommand,
+    )
     .withCommand("recordMemberDisabled", RecordMemberDisabledCommand)
     .withCommand("recordMemberEnabled", RecordMemberEnabledCommand)
     .withCommand("recordMemberRemoved", RecordMemberRemovedCommand)
     .withCommand("recordMemberDepartmentChanged", RecordMemberDepartmentChangedCommand)
-    .withCommand("recordCreated", RecordCreatedCommand);
+    .withCommand("recordMemberRoleChanged", RecordMemberRoleChangedCommand)
+    .withCommand("recordMemberAdmitted", RecordMemberAdmittedCommand)
+    .withCommand("recordCreated", RecordCreatedCommand)
+    .withCommand("recordMemberListed", RecordMemberListedCommand);
 }
 
 export type OrganizationLifecycleDefinition = ReturnType<
@@ -251,11 +296,37 @@ export function buildOrganizationLifecyclePipeline({
       handle: ({ organizationId, subscriptionId }) =>
         billingFacts.approvePaymentPendingInvites({ organizationId, subscriptionId }),
     })
+    .withPeerSubscriber("organizationBillingSeatCheckoutPaidRoleChange", {
+      eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
+      data: seatCheckoutPaidEventDataSchema,
+      handle: (fact) => billingFacts.applySeatPaymentPaid(paidCheckout(fact)),
+    })
+    .withPeerSubscriber("organizationBillingSeatInvoicePaid", {
+      eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
+      data: seatInvoicePaidEventDataSchema,
+      handle: (fact) => billingFacts.applySeatPaymentPaid(paidInvoice(fact)),
+    })
+    .withPeerSubscriber("organizationBillingSeatInvoicePaidApproval", {
+      eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
+      data: seatInvoicePaidEventDataSchema,
+      handle: (fact) => billingFacts.approvePaidSeatRequest(paidInvoice(fact)),
+    })
+    .withPeerSubscriber("organizationBillingSeatCheckoutPaidApproval", {
+      eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
+      data: seatCheckoutPaidEventDataSchema,
+      handle: (fact) => billingFacts.approvePaidSeatRequest(paidCheckout(fact)),
+    })
     .withPeerSubscriber("organizationBillingSeatCheckoutsAbandoned", {
       eventType: SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
       data: seatCheckoutsAbandonedEventDataSchema,
       handle: ({ organizationId, subscriptionIds }) =>
         billingFacts.cancelPaymentPendingInvites({ organizationId, subscriptionIds }),
+    })
+    .withPeerSubscriber("organizationBillingSeatCheckoutsAbandonedRoleChange", {
+      eventType: SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
+      data: seatCheckoutsAbandonedEventDataSchema,
+      handle: ({ organizationId, subscriptionIds }) =>
+        billingFacts.failSeatPaymentsAbandoned({ organizationId, subscriptionIds }),
     })
     .withPeerSubscriber("organizationAuthzMemberOffboarded", {
       eventType: AUTHZ_MEMBER_OFFBOARDED_EVENT_TYPE,
@@ -291,5 +362,8 @@ export const organizationLifecycleEventing = defineEventingModule({
   pipeline: ORGANIZATION_LIFECYCLE_PIPELINE_NAME,
   build: ({ app }: EventingSetup<OrganizationRepositories, OrganizationModule>) =>
     app.lifecyclePipeline(),
-  connect: ({ app, commands }) => app.connectLifecycle(commands),
+  connect: ({ app, commands }) => {
+    app.connectLifecycle(commands);
+    app.connectMemberListing(commands);
+  },
 });

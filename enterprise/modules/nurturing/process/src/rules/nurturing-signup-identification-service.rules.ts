@@ -6,7 +6,7 @@ import type {
 import { toAttributionProperties } from "@langwatch/onboarding-contract";
 import { nowInstant } from "@langwatch/time";
 
-import type { PostHogEventInput } from "../channels/posthog.channel.ts";
+import type { PostHogAliasInput, PostHogEventInput } from "../channels/posthog.channel.ts";
 import { unixSecondsOf } from "./nurturing-customer-io-timestamp.rules.ts";
 import { type KnownTraces, knownTraceTraits } from "./nurturing-member-facts.rules.ts";
 
@@ -28,6 +28,19 @@ function pickDefined(obj: Record<string, unknown>): Record<string, unknown> {
   }
 
   return result;
+}
+
+/**
+ * The first_name trait for a name that looks like a person's name: its first word, as typed.
+ * Email-like, one-letter and username-like first words (digits, "_" or ".") are not usable
+ * in a greeting, so they yield no trait.
+ */
+export function firstNameTraitOf(name: string | null | undefined): { first_name?: string } {
+  const trimmed = name?.trim();
+  if (!trimmed || trimmed.includes("@")) return {};
+
+  const [first] = trimmed.split(/\s+/);
+  return first && first.length > 1 && !/[\d_.]/.test(first) ? { first_name: first } : {};
 }
 
 /**
@@ -59,7 +72,9 @@ export function fireSignup({
     ...pickDefined({
       email,
       name,
+      ...firstNameTraitOf(name),
       role: signUpData?.yourRole,
+      seat: "admin",
       company_size: signUpData?.companySize,
       signup_usage: signUpData?.usage,
       signup_solution: signUpData?.solution,
@@ -92,6 +107,7 @@ export function fireSignup({
         name: organizationName,
         ...pickDefined({ company_size: signUpData?.companySize }),
         plan: "free",
+        relationshipAttributes: { seat: "admin" },
       },
     },
     {
@@ -104,6 +120,23 @@ export function fireSignup({
       }),
     },
   ];
+}
+
+/** posthog-js mints UUIDs; its cookieless placeholder and anything else are not a visitor. */
+const WEBSITE_DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The alias that joins a sign-up to the person's earlier langwatch.ai visits, or none when
+ * the site sent no usable PostHog id. The server tracks sign-ups by user id, which the
+ * website's anonymous id never meets unless it is aliased here.
+ */
+export function websiteVisitAlias({
+  userId,
+  signUpData,
+}: Pick<NurturingSignalOf<"signed_up">, "userId" | "signUpData">): PostHogAliasInput[] {
+  const alias = signUpData?.websiteDistinctId?.trim();
+  if (!alias || alias === userId || !WEBSITE_DISTINCT_ID.test(alias)) return [];
+  return [{ userId, alias }];
 }
 
 /**

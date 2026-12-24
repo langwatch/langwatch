@@ -46,6 +46,28 @@ export type IdentityEventType = (typeof IDENTITY_EVENT_TYPES)[number];
 
 export const IDENTITY_EVENT_VERSION_LATEST = "2026-08-20" as const;
 
+/**
+ * Single sign-on admitted the person to an organization (ADR-228, ADR-179): ids only, so the
+ * address stays out of the log; organization puts the "Joined" line on their sign-up card. Not a
+ * history fact: the fold and the panel skip it. The tenant is the person, as on every fact here.
+ */
+export const SSO_JOINED_EVENT_TYPE = "lw.identity.sso_joined" as const;
+export const SSO_JOINED_EVENT_VERSION = "2026-12-09" as const;
+export const RECORD_SSO_JOINED_COMMAND_TYPE = "lw.identity.record_sso_joined" as const;
+
+const ssoJoinedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  userId: z.string().min(1),
+  organizationId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+});
+export interface SsoJoinedEventDataSchema extends Named<
+  typeof ssoJoinedEventDataSchemaDefinition
+> {}
+export const ssoJoinedEventDataSchema: SsoJoinedEventDataSchema =
+  ssoJoinedEventDataSchemaDefinition;
+export type SsoJoinedEventData = z.infer<typeof ssoJoinedEventDataSchema>;
+
 const identifierAttachedPayloadSchemaDefinition = z.object({
   /** Deterministic (identity-server's `deriveIdentifierId`) — backfill and
    *  live emission of the same fact converge on the same projection row. */

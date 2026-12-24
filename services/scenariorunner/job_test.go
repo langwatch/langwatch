@@ -1,6 +1,7 @@
 package scenariorunner
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -73,6 +74,12 @@ func TestParseJobRefusals(t *testing.T) {
 		{"a reserved parameter name", `{"kind":"agent-test-turn","adapterData":{"type":"connected","agentId":"a","endpoint":"e","timeoutMs":1},
 			"executeSyncRoute":{"mode":"direct"},"message":"m","timeoutMs":5,"nlpTimeouts":{},"parameters":{"constructor":"x"}}`,
 			"parameters.constructor"},
+		{"a parameter named __proto__", `{"kind":"agent-test-turn","adapterData":{"type":"connected","agentId":"a","endpoint":"e","timeoutMs":1},
+			"executeSyncRoute":{"mode":"direct"},"message":"m","timeoutMs":5,"nlpTimeouts":{},"parameters":{"__proto__":"x"}}`,
+			"parameters.__proto__"},
+		{"a reserved field inside a value", `{"kind":"agent-test-turn","adapterData":{"type":"connected","agentId":"a","endpoint":"e","timeoutMs":1},
+			"executeSyncRoute":{"mode":"direct"},"message":"m","timeoutMs":5,"nlpTimeouts":{},"parameters":{"customers":[{"prototype":1}]}}`,
+			"A field inside a parameter value cannot be named prototype"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +90,22 @@ func TestParseJobRefusals(t *testing.T) {
 	}
 }
 
+// @scenario "A red team job fails on the Go runner instead of passing"
+func TestParseJobRefusesARedTeamScenario(t *testing.T) {
+	job := strings.Replace(simulationJobJSON, `"maxTurns": 3}`, `"maxTurns": 3, "kind": "red_team"}`, 1)
+	require.NotEqual(t, simulationJobJSON, job)
+	_, err := ParseJob([]byte(job))
+	require.ErrorContains(t, err, "Failed to parse job data: ")
+	require.ErrorContains(t, err, "red team scenarios run only on the Node scenario child")
+}
+
+func TestParseJobReadsAStandardKind(t *testing.T) {
+	job := strings.Replace(simulationJobJSON, `"maxTurns": 3}`, `"maxTurns": 3, "kind": "standard"}`, 1)
+	parsed, err := ParseJob([]byte(job))
+	require.NoError(t, err)
+	assert.Equal(t, "standard", parsed.Simulation.Scenario.Kind)
+}
+
 func TestParseJobAcceptsAScriptedRunWithoutModels(t *testing.T) {
 	job, err := ParseJob([]byte(`{"context":{"projectId":"p","scenarioId":"s","setId":"x","batchRunId":"b"},
 		"scenario":{"id":"s","name":"n","situation":"x","criteria":[],"labels":[]},
@@ -90,4 +113,70 @@ func TestParseJobAcceptsAScriptedRunWithoutModels(t *testing.T) {
 		"target":{"type":"connected","referenceId":"a"},"script":{"kind":"agent_test","userMessage":"hello"}}`))
 	require.NoError(t, err)
 	assert.Equal(t, "hello", job.Simulation.Script.UserMessage)
+}
+
+// @scenario "A parameter value can be any JSON object or list"
+func TestParseJobKeepsObjectAndListParameters(t *testing.T) {
+	job := strings.Replace(simulationJobJSON,
+		`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+		`"parameters": {"project": {}, "customers": [{"name": "Anna"}], "ids": [1, 2], "grid": [[1], [null]]}`, 1)
+	require.NotEqual(t, simulationJobJSON, job)
+
+	parsed, err := ParseJob([]byte(job))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"project", "customers", "ids", "grid"}, parsed.Simulation.Parameters.Keys())
+}
+
+// @scenario "A value nested more than 32 levels deep is refused before it is read"
+func TestParseJobRefusesAValueNestedPast32Levels(t *testing.T) {
+	job := func(levels int) string {
+		nested := strings.Repeat(`{"a": `, levels-1) + `{}` + strings.Repeat(`}`, levels-1)
+		return strings.Replace(simulationJobJSON,
+			`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+			`"parameters": {"note": "{[\"{[", "project": `+nested+`}`, 1)
+	}
+
+	_, err := ParseJob([]byte(job(32)))
+	require.NoError(t, err, "32 levels, with brackets inside a string that do not count")
+
+	// 5,000 stays under encoding/json's own depth limit for the whole job.
+	for _, levels := range []int{33, 5_000} {
+		_, err = ParseJob([]byte(job(levels)))
+		require.ErrorContains(t, err, "A parameter value nests at most 32 levels of objects and lists")
+	}
+}
+
+// @scenario "All parameter values together are capped at 64 KiB"
+func TestParseJobCapsParametersAt64KiB(t *testing.T) {
+	entity := `{"notes": "` + strings.Repeat("x", 4000) + `"}`
+	withCustomers := func(n int) string {
+		return strings.Replace(simulationJobJSON,
+			`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+			`"parameters": {"customers": [`+strings.TrimSuffix(strings.Repeat(entity+",", n), ",")+`]}`, 1)
+	}
+
+	_, err := ParseJob([]byte(withCustomers(8)))
+	require.NoError(t, err, "a record over the old 16 KiB cap and under 64 KiB is read")
+
+	_, err = ParseJob([]byte(withCustomers(17)))
+	require.ErrorContains(t, err, "Parameter values are limited to 65536 bytes in total")
+}
+
+func TestParseJobReadsThePrivateEndpointsHeaders(t *testing.T) {
+	want := map[string]string{"X-LangWatch-Private-Endpoints": "signed-envelope", "X-LangWatch-Project-Id": "project_1"}
+	headers := `"privateEndpointsHeaders": {"X-LangWatch-Private-Endpoints": "signed-envelope", "X-LangWatch-Project-Id": "project_1"}`
+
+	sim, err := ParseJob([]byte(strings.Replace(simulationJobJSON, `"traceWaitTimeoutMs": 12000`, `"traceWaitTimeoutMs": 12000, `+headers, 1)))
+	require.NoError(t, err)
+	assert.Equal(t, want, sim.Simulation.PrivateEndpointsHeaders)
+
+	turn, err := ParseJob([]byte(`{"kind":"agent-test-turn","adapterData":{"type":"workflow","workflow":{}},
+		"executeSyncRoute":{"mode":"direct","nlpServiceUrl":"http://nlp"},"message":"hi","timeoutMs":30000,"nlpTimeouts":{},` + headers + `}`))
+	require.NoError(t, err)
+	assert.Equal(t, want, turn.AgentTest.PrivateEndpointsHeaders)
+
+	plain, err := ParseJob([]byte(simulationJobJSON))
+	require.NoError(t, err)
+	assert.Empty(t, plain.Simulation.PrivateEndpointsHeaders, "absent when the organization bound none")
 }

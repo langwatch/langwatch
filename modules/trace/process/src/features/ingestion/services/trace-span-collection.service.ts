@@ -1,3 +1,4 @@
+import { isQueueStagingClosed } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import type {
   OtlpInstrumentationScope,
@@ -45,6 +46,9 @@ const DEDUP_BATCH_SIZE = 100;
 /** Spans prepared at once: each may claim usage in Redis or upload a payload blob. */
 const PREPARE_CONCURRENCY = 16;
 
+/** Spans one request could not hand off because shutdown had closed queue staging. */
+type StagingClosedTally = { spans: number; tenantId: string | undefined };
+
 /** The store gave no answer for this span: ingest it, as an unreachable store would. */
 const UNANSWERED_CLAIM: SpanDedupClaim = { outcome: "unknown" };
 
@@ -52,6 +56,12 @@ const UNANSWERED_CLAIM: SpanDedupClaim = { outcome: "unknown" };
 export type RecordSpanOutcome =
   | Readonly<{ status: "recorded" }>
   | Readonly<{ status: "failed"; error: unknown }>;
+
+/** Collection answered fewer spans than it was handed: the missing ones did not land. */
+const NO_COLLECTION_ANSWER: SpanIngestionResult = {
+  status: "failed",
+  error: "The trace pipeline gave no answer for this span",
+};
 
 /** The pipeline answered fewer spans than it was handed: the missing ones did not land. */
 const NO_HAND_OFF_ANSWER: RecordSpanOutcome = {
@@ -67,6 +77,20 @@ export abstract class TraceIngressCommand {
     data: readonly RecordSpanCommandData[],
   ): Promise<readonly RecordSpanOutcome[]>;
 }
+
+/**
+ * Which traces a GDPR request erased. Their late spans are declined before any claim, media
+ * upload or event, so nothing of an erased trace is stored again (ADR-217 §9).
+ */
+export abstract class TraceIngressErasures {
+  abstract erasedTraceIds(params: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ReadonlySet<string>>;
+}
+
+/** A span of an erased trace: declined on purpose, so the sender does not retry it. */
+const ERASED_TRACE_SPAN: SpanIngestionResult = { status: "filtered" };
 
 /** Optional edge/blob preparation, composed by the application when enabled. */
 export abstract class TraceIngressPayload {
@@ -86,6 +110,7 @@ export class TraceSpanCollectionService {
     private readonly options: {
       dedup: TraceSpanDedupRepository;
       commands: TraceIngressCommand;
+      erasures: TraceIngressErasures;
       payloads?: TraceIngressPayload;
     },
   ) {
@@ -95,17 +120,25 @@ export class TraceSpanCollectionService {
   static create(options: {
     dedup: TraceSpanDedupRepository;
     commands: TraceIngressCommand;
+    erasures: TraceIngressErasures;
     payloads?: TraceIngressPayload;
   }): TraceSpanCollectionService {
     return new TraceSpanCollectionService(options);
   }
 
   async ingestNormalizedSpan(input: NormalizedSpanInput): Promise<SpanIngestionResult> {
+    const [isErased] = await this.erasedOf([input]);
+    if (isErased) return ERASED_TRACE_SPAN;
     const ref = spanDedupRefOf(input);
     const [claim = UNANSWERED_CLAIM] = await this.options.dedup.claimProcessing([ref]);
-    const result = await this.collectClaimed({ input, claim });
-    if (result.status === "collected") await this.options.dedup.confirmProcessed([ref]);
-    return result;
+    const closed: StagingClosedTally = { spans: 0, tenantId: input.tenantId };
+    try {
+      const result = await this.collectClaimed({ input, claim, closed });
+      if (result.status === "collected") await this.options.dedup.confirmProcessed([ref]);
+      return result;
+    } finally {
+      this.reportStagingClosed(closed);
+    }
   }
 
   /** Spans in order, claimed and confirmed per batch rather than per span. */
@@ -113,10 +146,57 @@ export class TraceSpanCollectionService {
     inputs: readonly NormalizedSpanInput[],
   ): Promise<SpanIngestionResult[]> {
     const results: SpanIngestionResult[] = [];
-    for (let start = 0; start < inputs.length; start += DEDUP_BATCH_SIZE) {
-      results.push(...(await this.collectBatch(inputs.slice(start, start + DEDUP_BATCH_SIZE))));
+    const closed: StagingClosedTally = { spans: 0, tenantId: inputs[0]?.tenantId };
+    try {
+      for (let start = 0; start < inputs.length; start += DEDUP_BATCH_SIZE) {
+        const batch = inputs.slice(start, start + DEDUP_BATCH_SIZE);
+        results.push(...(await this.collectBatch({ inputs: batch, closed })));
+      }
+    } finally {
+      this.reportStagingClosed(closed);
     }
     return results;
+  }
+
+  /** A batch's spans of erased traces answered at once; the rest collected as one batch. */
+  private async collectBatch({
+    inputs,
+    closed,
+  }: {
+    inputs: readonly NormalizedSpanInput[];
+    closed: StagingClosedTally;
+  }): Promise<SpanIngestionResult[]> {
+    const erased = await this.erasedOf(inputs);
+    const kept = inputs.filter((_, index) => !erased[index]);
+    const collected = await this.collectKept({ inputs: kept, closed });
+    let next = 0;
+    return inputs.map((_, index) =>
+      erased[index] ? ERASED_TRACE_SPAN : (collected[next++] ?? NO_COLLECTION_ANSWER),
+    );
+  }
+
+  /** Per input, whether its trace was erased: one lookup per tenant of the batch. */
+  private async erasedOf(inputs: readonly NormalizedSpanInput[]): Promise<boolean[]> {
+    const traceIdsByTenant = new Map<string, Set<string>>();
+    for (const { tenantId, span } of inputs) {
+      const traceIds = traceIdsByTenant.get(tenantId) ?? new Set<string>();
+      traceIds.add(span.traceId);
+      traceIdsByTenant.set(tenantId, traceIds);
+    }
+    const erasedByTenant = new Map(
+      await Promise.all(
+        [...traceIdsByTenant].map(
+          async ([tenantId, traceIds]) =>
+            [
+              tenantId,
+              await this.options.erasures.erasedTraceIds({ tenantId, traceIds: [...traceIds] }),
+            ] as const,
+        ),
+      ),
+    );
+    return inputs.map(
+      ({ tenantId, span }) => erasedByTenant.get(tenantId)?.has(span.traceId) ?? false,
+    );
   }
 
   /**
@@ -124,13 +204,18 @@ export class TraceSpanCollectionService {
    * confirmation for those the pipeline took. A failed span releases its claim, so a resend
    * reaches the pipeline under the same identity (specs/span-admission-batch-hand-off.feature).
    */
-  private async collectBatch(
-    inputs: readonly NormalizedSpanInput[],
-  ): Promise<SpanIngestionResult[]> {
+  private async collectKept({
+    inputs,
+    closed,
+  }: {
+    inputs: readonly NormalizedSpanInput[];
+    closed: StagingClosedTally;
+  }): Promise<SpanIngestionResult[]> {
+    if (inputs.length === 0) return [];
     const claims = await this.options.dedup.claimProcessing(inputs.map(spanDedupRefOf));
     const results: SpanIngestionResult[] = [];
     const failures: Promise<void>[] = [];
-    const ready = await this.prepareClaimed({ inputs, claims, results, failures });
+    const ready = await this.prepareClaimed({ inputs, claims, results, failures, closed });
 
     const outcomes = await this.handOff(ready.map(({ data }) => data));
     const recorded: SpanDedupRef[] = [];
@@ -141,7 +226,7 @@ export class TraceSpanCollectionService {
         recorded.push(spanDedupRefOf(input));
         continue;
       }
-      results[index] = this.failedSpan({ input, error: outcome.error });
+      results[index] = this.failedSpan({ input, error: outcome.error, closed });
       if (claims[index]?.outcome === "acquired") failures.push(this.releaseClaim(input));
       if (usageRecord) failures.push(this.usage.release({ record: usageRecord }));
     }
@@ -168,18 +253,27 @@ export class TraceSpanCollectionService {
     claims,
     results,
     failures,
+    closed,
   }: {
     inputs: readonly NormalizedSpanInput[];
     claims: readonly SpanDedupClaim[];
     results: SpanIngestionResult[];
     failures: Promise<void>[];
+    closed: StagingClosedTally;
   }): Promise<ReadySpan[]> {
     const prepared: (ReadySpan | null)[] = [];
     for (let start = 0; start < inputs.length; start += PREPARE_CONCURRENCY) {
       const slice = inputs.slice(start, start + PREPARE_CONCURRENCY);
       const answers = await Promise.all(
         slice.map((input, offset) =>
-          this.prepareClaimedSpan({ index: start + offset, input, claims, results, failures }),
+          this.prepareClaimedSpan({
+            index: start + offset,
+            input,
+            claims,
+            results,
+            failures,
+            closed,
+          }),
         ),
       );
       prepared.push(...answers);
@@ -194,12 +288,14 @@ export class TraceSpanCollectionService {
     claims,
     results,
     failures,
+    closed,
   }: {
     index: number;
     input: NormalizedSpanInput;
     claims: readonly SpanDedupClaim[];
     results: SpanIngestionResult[];
     failures: Promise<void>[];
+    closed: StagingClosedTally;
   }): Promise<ReadySpan | null> {
     const claim = claims[index] ?? UNANSWERED_CLAIM;
     if (claim.outcome === "held") {
@@ -209,7 +305,7 @@ export class TraceSpanCollectionService {
     try {
       return { index, input, ...(await this.prepareCommand(input)) };
     } catch (error) {
-      results[index] = this.failedSpan({ input, error });
+      results[index] = this.failedSpan({ input, error, closed });
       if (claim.outcome === "acquired") failures.push(this.releaseClaim(input));
       return null;
     }
@@ -244,34 +340,54 @@ export class TraceSpanCollectionService {
     await this.options.dedup.releaseOnFailure(spanDedupRefOf(input));
   }
 
-  /** A span the pipeline did not take, noted on the request span and logged. */
+  /**
+   * A span the pipeline did not take, noted on the request span and logged. One refused because
+   * shutdown closed queue staging is counted instead: the request logs those once, at warn.
+   */
   private failedSpan({
     input,
     error,
+    closed,
   }: {
     input: NormalizedSpanInput;
     error: unknown;
+    closed: StagingClosedTally;
   }): SpanIngestionResult {
     input.otelSpanRef?.addEvent("span_ingestion_error", {
       "error.message": error instanceof Error ? error.message : String(error),
       "tenant.id": input.tenantId,
     });
-    this.logger.error(
-      { error, tenantId: input.tenantId, traceId: input.span.traceId, spanId: input.span.spanId },
-      "Error dispatching span to the trace processing pipeline",
-    );
+    if (isQueueStagingClosed(error)) {
+      closed.spans += 1;
+    } else {
+      this.logger.error(
+        { error, tenantId: input.tenantId, traceId: input.span.traceId, spanId: input.span.spanId },
+        "Error dispatching span to the trace processing pipeline",
+      );
+    }
     return {
       status: "failed",
       error: error instanceof Error ? error.message : String(error),
     };
   }
 
+  /** The client retries a refused request against a pod still serving, so this is a warning. */
+  private reportStagingClosed(closed: StagingClosedTally): void {
+    if (closed.spans === 0) return;
+    this.logger.warn(
+      { tenantId: closed.tenantId, spans: closed.spans },
+      "Spans refused: shutdown closed queue staging before this request finished",
+    );
+  }
+
   private async collectClaimed({
     input,
     claim,
+    closed,
   }: {
     input: NormalizedSpanInput;
     claim: SpanDedupClaim;
+    closed: StagingClosedTally;
   }): Promise<SpanIngestionResult> {
     if (claim.outcome === "held") {
       return { status: "deduped" };
@@ -285,7 +401,7 @@ export class TraceSpanCollectionService {
     } catch (error) {
       if (claim.outcome === "acquired") await this.releaseClaim(input);
       if (usageRecord) await this.usage.release({ record: usageRecord });
-      return this.failedSpan({ input, error });
+      return this.failedSpan({ input, error, closed });
     }
   }
 }

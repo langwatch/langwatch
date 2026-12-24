@@ -4,6 +4,8 @@ import { z } from "zod";
 import { automationFilterValueSchema, automationFiltersSchema } from "./automation-filters.ts";
 import { MAX_TRACE_DEBOUNCE_MS, MIN_TRACE_DEBOUNCE_MS } from "./cadences.ts";
 import { graphAlertActionParamsSchema } from "./graph-alert.ts";
+import { datasetSampleRateSchema } from "./providers/dataset.ts";
+import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
 import { triggerFireRowSchema } from "./trigger.queries.ts";
@@ -13,6 +15,7 @@ import {
   triggerActionSchema,
   triggerTemplateDraftSchema,
 } from "./trigger.ts";
+import { valueAlertRuleWireSchema } from "./value-alert.ts";
 
 /**
  * Transport input schemas for the automation authoring and activity surfaces; separate
@@ -94,6 +97,7 @@ const automationApiActionParamsSchemaDefinition = z.object({
   datasetMapping: z
     .object({ mapping: z.unknown().optional(), expansions: z.array(z.string()).optional() })
     .optional(),
+  sampleRate: datasetSampleRateSchema.optional(),
   annotators: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   // ADR-040 SEND_WEBHOOK destination — the per-action provider schema
   // re-validates the shape (https-only URL, sanitized headers) below.
@@ -102,6 +106,9 @@ const automationApiActionParamsSchemaDefinition = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   bodyTemplate: z.string().nullable().optional(),
   contentType: z.string().optional(),
+  // ADD_LABEL: the label provider's own fields, without its default so no other action gets one.
+  label: labelActionParamsSchema.shape.label.optional(),
+  removeOnPass: labelActionParamsSchema.shape.removeOnPass.unwrap().optional(),
 });
 export interface AutomationApiActionParamsSchema extends Named<
   typeof automationApiActionParamsSchemaDefinition
@@ -202,6 +209,19 @@ export interface AutomationApiToggleTriggerInputSchema extends Named<
 export const automationApiToggleTriggerInputSchema: AutomationApiToggleTriggerInputSchema =
   automationApiToggleTriggerInputSchemaDefinition;
 export type AutomationApiToggleTriggerInput = z.infer<typeof automationApiToggleTriggerInputSchema>;
+
+/** Suspension (ADR-209): the projects of the organizations only the suspended person belongs to. */
+const automationApiDeactivateProjectTriggersInputSchemaDefinition = z
+  .object({ projectIds: z.array(z.string().min(1)).readonly() })
+  .strict();
+export interface AutomationApiDeactivateProjectTriggersInputSchema extends Named<
+  typeof automationApiDeactivateProjectTriggersInputSchemaDefinition
+> {}
+export const automationApiDeactivateProjectTriggersInputSchema: AutomationApiDeactivateProjectTriggersInputSchema =
+  automationApiDeactivateProjectTriggersInputSchemaDefinition;
+export type AutomationApiDeactivateProjectTriggersInput = z.infer<
+  typeof automationApiDeactivateProjectTriggersInputSchema
+>;
 
 /** The channels a connection's bot can see; a webhook connection lists nothing (`no_token`). */
 const automationApiListSlackChannelsInputSchemaDefinition = z.object({
@@ -361,6 +381,12 @@ const automationApiUpsertInputSchemaDefinition = z.object({
   templates: triggerTemplateDraftSchema,
   notificationCadence: notificationCadenceSchema.optional(),
   traceDebounceMs: automationApiTraceDebounceMsSchema.optional(),
+  /** A LangWatchQL condition (trigger-query.feature): when set, the whole condition. */
+  query: z.string().nullable().optional(),
+  /** The online evaluation this automation follows up on; only beside a query naming it. */
+  monitorId: z.string().nullable().optional(),
+  /** The rule a value query fires by, merged into actionParams; only beside a value query. */
+  valueAlert: valueAlertRuleWireSchema.optional(),
 });
 export interface AutomationApiUpsertInputSchema extends Named<
   typeof automationApiUpsertInputSchemaDefinition
@@ -450,6 +476,10 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("immediate"), traceDebounceMs: z.number() }),
   z.object({ kind: z.literal("alert"), sweepIntervalMs: z.number() }),
+  /** A value alert: its query is checked on a cadence set by its window. */
+  z.object({ kind: z.literal("value"), checkIntervalMs: z.number() }),
+  /** A batch alert: checked once each time a batch of its online evaluation settles. */
+  z.object({ kind: z.literal("batch") }),
 ]);
 export interface NextFiringSchema extends Named<typeof nextFiringSchemaDefinition> {}
 export const nextFiringSchema: NextFiringSchema = nextFiringSchemaDefinition;

@@ -1,13 +1,103 @@
+import { HandledError } from "@langwatch/handled-error";
 import {
   AiCallFailedError,
-  ModelExecutionUnavailableError,
-  ModelNotConfiguredError,
-  ModelProviderDisabledError,
+  AiContentFilteredError,
   type ModelRole,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
+import { APICallError, RetryError } from "ai";
+import { z } from "zod";
 
 const logger = createLogger("langwatch:modelProviders:aiCall");
+
+const bareErrorBodySchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue("not JSON");
+      return z.NEVER;
+    }
+  })
+  .pipe(z.object({ message: z.string().trim().min(1), error: z.undefined().optional() }));
+
+/** Refusals that carry their own remediation copy, so they pass through unwrapped. */
+const PASS_THROUGH_CODES: ReadonlySet<string> = new Set([
+  "model_execution_unavailable",
+  "model_input_unsupported",
+  "model_not_configured",
+  "model_provider_disabled",
+  "model_provider_unavailable",
+]);
+
+/**
+ * Whether another attempt could succeed. A provider's own refusal (a 4xx such as a bad key or
+ * an unsupported parameter) answers the same every time; anything else may be a blip.
+ */
+function isRetryableAiFailure(error: unknown): boolean {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (APICallError.isInstance(cause)) return cause.isRetryable;
+
+  return true;
+}
+
+/**
+ * The provider's own words. The SDK reads only `error.message`; Bedrock and Mistral answer
+ * `{"message": ...}`, which it reports as the bare HTTP status text.
+ */
+function readFailureMessage(error: unknown): string {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (APICallError.isInstance(cause)) {
+    const body = bareErrorBodySchema.safeParse(cause.responseBody);
+    if (body.success) return body.data.message;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+const filterVerdictsSchema = z.object({
+  error: z.object({
+    innererror: z.object({
+      content_filter_result: z.record(z.string(), z.unknown()),
+    }),
+  }),
+});
+
+const firedFilterSchema = z.union([
+  z.object({ filtered: z.literal(true) }),
+  z.object({ detected: z.literal(true) }),
+]);
+
+/** A filter's name as providers write one; anything else in its place is not logged. */
+const FILTER_NAME = /^\w{1,64}$/;
+
+/** The names of the filters that fired, never the body: it is the provider's free text. */
+function firedFiltersOf(body: string): string[] {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const verdicts = filterVerdictsSchema.safeParse(answer);
+  if (!verdicts.success) return [];
+  return Object.entries(verdicts.data.error.innererror.content_filter_result)
+    .filter(([name, verdict]) => FILTER_NAME.test(name) && firedFilterSchema.validate(verdict))
+    .map(([name]) => name);
+}
+
+/** Whether the provider's content filter refused the input: Azure answers 400 `content_filter`. */
+function readContentFilterRefusal(
+  error: unknown,
+): { filtered: true; filters: string[] } | { filtered: false } {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(cause) || cause.statusCode !== 400) return { filtered: false };
+  const body = cause.responseBody ?? "";
+
+  return /"code"\s*:\s*"content_filter"/.test(body)
+    ? { filtered: true, filters: firedFiltersOf(body) }
+    : { filtered: false };
+}
 
 export class AiCallFailureService {
   static create(): AiCallFailureService {
@@ -18,35 +108,43 @@ export class AiCallFailureService {
 
   /**
    * Rethrows an unnamed AI-call failure as a typed `AiCallFailedError` carrying the feature
-   * context. `ModelNotConfiguredError`, `ModelProviderDisabledError` and
-   * `ModelExecutionUnavailableError` pass through with their own remediation copy.
+   * context, the model that ran when the caller knows it, and the wrapped cause. Configuration
+   * refusals pass through with their own copy.
    */
   async wrapAiCall<T>(
-    feature: { key: string; role: ModelRole; displayName: string },
+    feature: { key: string; role: ModelRole; displayName: string; model?: string },
     fn: () => Promise<T>,
   ): Promise<T> {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof ModelNotConfiguredError) {
+      if (HandledError.isHandled(err) && PASS_THROUGH_CODES.has(err.code)) {
         throw err;
       }
 
-      if (err instanceof ModelProviderDisabledError) {
-        throw err;
+      const ranModel = feature.model === undefined ? {} : { model: feature.model };
+      const message = readFailureMessage(err);
+      const refusal = readContentFilterRefusal(err);
+      if (refusal.filtered) {
+        logger.warn(
+          { featureKey: feature.key, role: feature.role, ...ranModel, filters: refusal.filters },
+          "AI call filtered",
+        );
+        throw new AiContentFilteredError({
+          featureKey: feature.key,
+          role: feature.role,
+          featureDisplayName: feature.displayName,
+          ...ranModel,
+        });
       }
-
-      if (err instanceof ModelExecutionUnavailableError) {
-        throw err;
-      }
-
-      const message = err instanceof Error ? err.message : String(err);
-      // The provider's own words are diagnostic, not copy: they go in the log
-      // line, correlated by trace id, and nowhere a customer can read them.
-      logger.error({ featureKey: feature.key, role: feature.role, err }, "AI call failed");
+      const retryable = isRetryableAiFailure(err);
+      // The logger keeps the facts of an AI SDK error and drops what was asked and answered.
+      logger.error(
+        { featureKey: feature.key, role: feature.role, ...ranModel, retryable, err },
+        "AI call failed",
+      );
       // Truncate: `originalErrorMessage` still travels on the legacy tRPC
-      // `data.cause` sidecar until that block is retired, and a stack-laden
-      // provider error should not be dragged along wholesale.
+      // `data.cause` sidecar until that block is retired.
       const firstLine = message.split("\n")[0]!.slice(0, 200);
 
       throw new AiCallFailedError({
@@ -54,6 +152,10 @@ export class AiCallFailureService {
         role: feature.role,
         featureDisplayName: feature.displayName,
         originalErrorMessage: firstLine,
+        retryable,
+        ...ranModel,
+        // Only a handled cause carries a code worth keeping; a raw one is already logged above.
+        ...(HandledError.isHandled(err) ? { reasons: [err] } : {}),
       });
     }
   }

@@ -13,6 +13,7 @@ import { ValidationError } from "@langwatch/handled-error";
 import {
   type CHTable,
   fieldMappings,
+  JOINED_SPAN_ATTRIBUTES,
   pickFieldMapping,
   qualifiedColumn,
   tableAliases,
@@ -358,12 +359,15 @@ export function translateMetric({
   index,
   key,
   subkey,
+  evaluationRows,
 }: {
   metric: string;
   aggregation: AggregationTypes;
   index: number;
   key?: string;
   subkey?: string;
+  /** A predicate on the joined evaluation row that every evaluation metric also requires. */
+  evaluationRows?: string;
 }): MetricTranslation {
   if (!isKnownMetricKey(metric)) {
     throw unknownMetricError(index);
@@ -391,6 +395,7 @@ export function translateMetric({
       alias,
       requiredJoins,
       evaluatorId: key,
+      evaluationRows,
     });
   }
 
@@ -693,7 +698,7 @@ function translatePerformanceMetric({
       requiredJoins.push("stored_spans");
       return {
         selectExpression: perfAgg(
-          `toFloat64OrNull(${ss}.SpanAttributes['gen_ai.usage.input_tokens'])`,
+          `toFloat64OrNull(${ss}.${JOINED_SPAN_ATTRIBUTES}['gen_ai.usage.input_tokens'])`,
         ),
         alias,
         requiredJoins,
@@ -706,7 +711,7 @@ function translatePerformanceMetric({
       requiredJoins.push("stored_spans");
       return {
         selectExpression: perfAgg(
-          `toFloat64OrNull(${ss}.SpanAttributes['gen_ai.usage.output_tokens'])`,
+          `toFloat64OrNull(${ss}.${JOINED_SPAN_ATTRIBUTES}['gen_ai.usage.output_tokens'])`,
         ),
         alias,
         requiredJoins,
@@ -724,12 +729,14 @@ function translateEvaluationMetric({
   alias,
   requiredJoins,
   evaluatorId,
+  evaluationRows,
 }: {
   metric: EvaluationMetricKey;
   aggregation: AggregationTypes;
   alias: string;
   requiredJoins: CHTable[];
   evaluatorId?: string;
+  evaluationRows?: string;
 }): MetricTranslation {
   requiredJoins.push("evaluation_runs");
   const es = tableAliases.evaluation_runs;
@@ -742,6 +749,7 @@ function translateEvaluationMetric({
     evaluatorCondition = `${es}.EvaluatorId = {${evalIdParam}:String}`;
     params[evalIdParam] = evaluatorId;
   }
+  if (evaluationRows) evaluatorCondition = `${evaluatorCondition} AND ${evaluationRows}`;
 
   switch (metric) {
     case "evaluations.evaluation_score":
@@ -974,7 +982,7 @@ function translateThreadsMetric({
         params: {},
         requiresSubquery: true,
         subquery: {
-          innerSelect: `${memberScopedTraceAttribute("gen_ai.conversation.id")} AS thread_id, least((max(${ts}.OccurredAt) - min(${ts}.OccurredAt)) * 1000, ${MAX_THREAD_SESSION_DURATION_MS}) AS thread_duration`,
+          innerSelect: `${memberScopedTraceAttribute("gen_ai.conversation.id")} AS thread_id, least((max(${ts}.LatestOccurredAt) - min(${ts}.LatestOccurredAt)) * 1000, ${MAX_THREAD_SESSION_DURATION_MS}) AS thread_duration`,
           innerGroupBy: "thread_id",
           outerAggregation: `avg(thread_duration) AS ${alias}`,
         },
@@ -993,6 +1001,7 @@ export function translatePipelineAggregation({
   index,
   key,
   subkey,
+  evaluationRows,
 }: {
   metric: string;
   aggregation: AggregationTypes;
@@ -1001,6 +1010,7 @@ export function translatePipelineAggregation({
   index: number;
   key?: string;
   subkey?: string;
+  evaluationRows?: string;
 }): MetricTranslation {
   if (!isKnownMetricKey(metric)) {
     throw unknownMetricError(index);
@@ -1031,7 +1041,7 @@ export function translatePipelineAggregation({
   }
 
   // Get the inner metric translation
-  const innerMetric = translateMetric({ metric, aggregation, index, key, subkey });
+  const innerMetric = translateMetric({ metric, aggregation, index, key, subkey, evaluationRows });
 
   // Special handling for threads.average_duration_per_thread with pipeline
   // This requires a 3-level aggregation:
@@ -1066,7 +1076,7 @@ export function translatePipelineAggregation({
           // Use trace_summaries.OccurredAt (= trace's execution start time)
           // DateTime64 subtraction returns seconds, multiply by 1000 for milliseconds
           // Filter out empty pipeline_key values via HAVING to match ES terms aggregation behavior
-          select: `${pipelineColumn} AS pipeline_key, ${threadIdCol} AS thread_id, least((max(${ts}.OccurredAt) - min(${ts}.OccurredAt)) * 1000, ${MAX_THREAD_SESSION_DURATION_MS}) AS thread_duration`,
+          select: `${pipelineColumn} AS pipeline_key, ${threadIdCol} AS thread_id, least((max(${ts}.LatestOccurredAt) - min(${ts}.LatestOccurredAt)) * 1000, ${MAX_THREAD_SESSION_DURATION_MS}) AS thread_duration`,
           groupBy: "pipeline_key, thread_id",
           having: `thread_id IS NOT NULL AND toString(thread_id) != '' AND pipeline_key IS NOT NULL AND toString(pipeline_key) != ''`,
         },

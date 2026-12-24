@@ -1,8 +1,13 @@
 import type { Authorization, PrincipalRef } from "@langwatch/authorization";
-import type { InstantEvalRunReference } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalRunReference,
+  InstantEvalTraceResultWire,
+} from "@langwatch/instant-eval-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { ConversationView } from "./conversation/conversation-steps.ts";
+import type { TraceAgentSeen } from "./features/analytics/trace-agent-traffic.ts";
+import type { TraceManagedPromptVersionFloor } from "./features/analytics/trace-managed-prompt-version-floor.ts";
 import type {
   TraceAttributedRecency,
   TraceAttributedSpendComparison,
@@ -24,9 +29,14 @@ import type {
   TraceSpendSummary,
 } from "./features/analytics/trace-model-spend.ts";
 import type {
+  TraceConversationPresence,
+  TraceTopicAssignmentPage,
+  TraceTopicAssignmentPageInput,
   TraceTopicClusteringCounts,
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
+  TraceTopicLabelCounts,
+  TraceTopicLabelCountsInput,
 } from "./features/analytics/trace-topic-clustering-read.ts";
 import type {
   ClassifyClaudeCallInput,
@@ -38,6 +48,13 @@ import type {
   DeriveClaudeResponseContentInput,
   DeriveClaudeResponseContentResult,
 } from "./features/attribute/trace-canonicalisation.ts";
+import type {
+  BraidActivity,
+  BraidAttributeKeys,
+  BraidPreview,
+  BraidTestTrace,
+} from "./features/braid/trace-braid.schemas.ts";
+import type { ThreadTraceIds } from "./features/content/trace-content-read.service.ts";
 import type {
   TraceEditOverlayDto,
   TraceEditOverlayPatch,
@@ -55,6 +72,7 @@ import type {
 } from "./features/export/trace-export.vocabulary.ts";
 import type { TraceOtlpIngestApi } from "./features/ingest/otlp-ingest.rest.ts";
 import type {
+  AssignEvaluationTopicInput,
   AssignTopicCommandData,
   RecordCapturedSpanInput,
   RecordMetricCorrelationCommandData,
@@ -62,14 +80,24 @@ import type {
 } from "./features/ingest/trace-processing.commands.ts";
 import type { LogRecordReceivedEventData } from "./features/ingest/trace-processing.events.ts";
 import type { TraceSummaryData } from "./features/ingest/trace-projection.ts";
+import type { SetTraceLabelsInput, TracePlatformLabel } from "./features/label/trace-labels.ts";
 import type {
   DiscoverResult,
   FacetValuesResult,
   TraceListPage,
 } from "./features/list/trace-list-view.ts";
+import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
-import type { LangWatchQLTraceFilter } from "./features/query/trace-langwatch-ql-filter.ts";
-import type { TraceQueryEvaluationRun } from "./features/query/trace-query-evaluation.types.ts";
+import type {
+  LangWatchQLTraceConditions,
+  LangWatchQLTraceFilter,
+  LegacyFiltersQuery,
+} from "./features/query/trace-langwatch-ql-filter.ts";
+import type {
+  TraceQueryEvaluationRun,
+  TraceMatchSpans,
+  TraceQuerySpanRow,
+} from "./features/query/trace-query-evaluation.types.ts";
 import type {
   TraceQueryClassification,
   TraceQueryClassificationInput,
@@ -94,7 +122,11 @@ import type {
 import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
+  AgentCallGraph,
+  LateTraceCountInput,
   TraceCost,
+  TraceHeadline,
+  TraceHeadlinesInput,
   TraceLegacyListInput,
   TraceSummaryListOptions,
   TraceSummaryListQuery,
@@ -108,12 +140,24 @@ import type {
   TraceMetadataUpdate,
 } from "./trace-rest.schemas.ts";
 import type { SharedTraceDto } from "./trace-share.schemas.ts";
-import type { SpanDetail, SpanLangwatchSignals } from "./trace-view.contract.ts";
-import type { Protections } from "./trace-viewer-protections.contract.ts";
+import type {
+  SpanDetail,
+  SpanLangwatchSignals,
+  TraceHeader,
+  TraceResourceInfoDto,
+} from "./trace-view.contract.ts";
+import type {
+  Protections,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
+  TraceWithholding,
+} from "./trace-viewer-protections.contract.ts";
+import type { TracePageSizeBound } from "./trace.errors.ts";
 import type {
   SpanTreeDeltaInput,
   SpanTreeInput,
   TraceIngestWaitInput,
+  TraceSettleSettings,
   TraceByIdInput,
   TraceDerivedEventsInput,
   TraceSummaryLookupInput,
@@ -123,8 +167,8 @@ import type {
   TracesConversationContext,
   TracesSessionsPage,
 } from "./trace.responses.ts";
-import type { NormalizedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage } from "./trace.ts";
+import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
+import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -175,7 +219,17 @@ export interface SpanAnalyticsFloor {
 }
 
 /** Public Trace operations shared by process peers after boot composition. */
-export interface TraceApi extends TraceOtlpIngestApi {
+/** A drawer read for one viewer: the route's proof, narrowed to the trace's member inside. */
+export type TraceDrawerReadInput = {
+  projectId: string;
+  authorization: Authorization;
+  traceId: string;
+  tenantId?: string | undefined;
+  occurredAtMs?: number | undefined;
+  viewerUserId: string;
+};
+
+export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -209,6 +263,11 @@ export interface TraceApi extends TraceOtlpIngestApi {
   renderTraceMessages(input: { trace: Trace; side: TraceMessagesSide }): Promise<string | null>;
   /** Where the span widgets' history starts, from the span_analytics replay's recorded since. */
   getSpanAnalyticsFloor(): Promise<SpanAnalyticsFloor>;
+  /**
+   * Where `LastUsedPromptVersionId` is known from, read from the managed prompt version replay's
+   * ledger row. Read-only; a failed step or an unreadable ledger answers `unknown`, never throws.
+   */
+  getManagedPromptVersionFloor(): Promise<TraceManagedPromptVersionFloor>;
   /** One named span's chat messages as JSON, and whether the trace holds it. */
   renderSpanMessages(input: { trace: Trace; spanId: string }): Promise<TraceRenderedSpanMessages>;
   /** The whole trace as one JSON object, spans included. */
@@ -222,9 +281,12 @@ export interface TraceApi extends TraceOtlpIngestApi {
     traceId: string;
     limit?: number;
   }): Promise<NormalizedSpan[]>;
-  resolveIngestWaitTimeout(input: TraceIngestWaitInput): Promise<number>;
+  /** The project's recommended verdict-time trace wait, measured on its own span arrivals. */
+  resolveTraceSettleSettings(input: TraceIngestWaitInput): Promise<TraceSettleSettings>;
   getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan[]>;
   getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
+  /** One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239). */
+  getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
   /** The canonical trace record, closed under payload-parity review. */
   getById(input: TraceByIdInput): Promise<TraceRecord>;
   getFullRecord(input: TraceFullReadInput): Promise<TraceFullRecord>;
@@ -251,8 +313,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
       filterWhere?: { sql: string; params: Record<string, unknown> };
       /** The proof `filterWhere`'s tenant markers expand into (ADR-177 block C). */
       authorization?: Authorization;
-      /** Refuse above this plan bound instead of clamping to the list bound. */
-      refuseAbove?: "tracesPageSizeMax" | "tracesDownloadPageSizeMax";
+      /** Refuse above this plan bound instead of clamping; a spans read takes the spans bound. */
+      refuseAbove?: TracePageSizeBound;
     };
   }): Promise<TracesForProjectResult>;
   /**
@@ -298,15 +360,78 @@ export interface TraceApi extends TraceOtlpIngestApi {
     authorization: Authorization;
     tenantId?: string | undefined;
   }): Promise<TracesConversationContext>;
+  /** ADR-201 §7: the reader's trace ids under its proof, then the owner's spans under its own. */
+  previewBraid(input: {
+    ownerAuthorization: Authorization;
+    readerAuthorization: Authorization;
+    where?: string | undefined;
+    fromMs: number;
+    /** The braid being edited, which the draft replaces in the count; absent for a new braid. */
+    braidId?: string | undefined;
+  }): Promise<BraidPreview>;
+  /** The owner's span attribute keys over the last 7 days, most frequent first. */
+  readBraidAttributeKeys(input: { authorization: Authorization }): Promise<BraidAttributeKeys>;
+  /** Each of the project's braids' spans in the last 24 hours, under the project's own proof. */
+  readBraidActivity(input: {
+    projectId: string;
+    authorization: Authorization;
+    braidIds: readonly string[];
+  }): Promise<BraidActivity>;
+  /** One reader trace, the owner's spans marked by the pair's live braids and the draft. */
+  readBraidTestTrace(input: {
+    ownerAuthorization: Authorization;
+    readerAuthorization: Authorization;
+    where?: string | undefined;
+    fromMs: number;
+    traceId: string;
+    /** The braid being edited, which the draft replaces; absent for a new braid. */
+    braidId?: string | undefined;
+  }): Promise<BraidTestTrace>;
   /** One span's detail through the viewer's protections; refuses with `SpanNotFoundError`. */
   readSpanDetailForViewer(input: {
     projectId: string;
     authorization: Authorization;
     traceId: string;
     spanId: string;
+    /** A braided span's owner (ADR-201 §5); absent, the reader's own span. */
+    ownerProjectId?: string | undefined;
     occurredAtMs?: number;
     viewerUserId: string;
+    /** The member the drawer named; the route's proof is narrowed to the trace's member inside. */
+    tenantId?: string | undefined;
   }): Promise<SpanDetail>;
+  /** The drawer header, its cost and its `braided` totals gated per owner (ADR-201 §5). */
+  readTraceHeaderForViewer(
+    input: TraceDrawerReadInput & { full?: boolean | undefined },
+  ): Promise<TraceHeader>;
+  /** One page of a trace's spans, each braided span protected by its owner; audited (§8). */
+  readSpansPageForViewer(
+    input: TraceDrawerReadInput & { limit: number; offset: number },
+  ): Promise<{ spans: Span[]; total: number }>;
+  /** A live trace's spans since a start-time mark, protected by owner; audited (§8). */
+  readSpansSinceForViewer(
+    input: TraceDrawerReadInput & { sinceStartTimeMs: number },
+  ): Promise<Span[]>;
+  /** One page of the span tree, each span's cost gated by its owner; audited (§8). */
+  readSpanTreePageForViewer(
+    input: TraceDrawerReadInput & Omit<SpanTreeInput, "canSeeCosts">,
+  ): Promise<SpanTreePage>;
+  /** The tree nodes of a live trace newer than a mark, cost gated by owner; audited (§8). */
+  readSpanTreeDeltaForViewer(
+    input: TraceDrawerReadInput & Omit<SpanTreeDeltaInput, "canSeeCosts">,
+  ): Promise<SpanTreeNode[]>;
+  /** The whole span tree in one answer, each span's cost gated by its owner. */
+  readSpanTreeForViewer(input: TraceDrawerReadInput): Promise<SpanTreeNode[]>;
+  /** Every span's detail, protected and described by its owner (ADR-201 §5). */
+  readSpansFullForViewer(input: TraceDrawerReadInput): Promise<SpanDetail[]>;
+  /** Agents in one trace, the calls between them and each agent's tokens and cost. */
+  readAgentCallGraphForViewer(input: TraceDrawerReadInput): Promise<AgentCallGraph>;
+  /** The resource pane, each braided span's resources gated by its owner. */
+  readSpanResourcesForViewer(input: TraceDrawerReadInput): Promise<TraceResourceInfoDto>;
+  /** The drawer timeline, each braided span's events protected by its owner. */
+  readTraceEventsForViewer(input: TraceDrawerReadInput): Promise<DerivedTraceEvent[]>;
+  /** Signal buckets per span, the trace opened and owners grouped as the span tree is. */
+  readLangwatchSignalsForViewer(input: TraceDrawerReadInput): Promise<SpanLangwatchSignals[]>;
   /** `GET /api/traces/facets` for an API key: the discovery payload or one field's paged values. */
   readTraceFacetsForApiKey(input: {
     projectId: string;
@@ -378,9 +503,9 @@ export interface TraceApi extends TraceOtlpIngestApi {
     protections: unknown;
   }): Promise<Trace[]>;
   /**
-   * Every trace of the named threads. `maxTraces` is the ceiling across all of
-   * them together: a caller asking for many threads at once sizes it by the
-   * threads, because a ceiling below what they hold drops the rest silently.
+   * The named threads' newest traces. `maxTraces` is the ceiling across all of them together;
+   * `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed
+   * before any span is read, always keeping the newest.
    */
   readThreadsTraces(input: {
     projectId: string;
@@ -388,7 +513,18 @@ export interface TraceApi extends TraceOtlpIngestApi {
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]>;
+  /**
+   * The newest trace ids of the named threads, one list per thread, oldest first. Reads
+   * the trace summaries' keys only: no content, so it needs no protections.
+   * `maxTraces` is the ceiling across all of the threads together.
+   */
+  readThreadsTraceIds(input: {
+    projectId: string;
+    threadIds: string[];
+    maxTraces?: number;
+  }): Promise<ThreadTraceIds[]>;
   readSampleTraces(input: {
     query: TraceLegacyListInput;
     protections: unknown;
@@ -414,24 +550,52 @@ export interface TraceApi extends TraceOtlpIngestApi {
     authorization?: Authorization;
   }): Promise<Protections>;
   /**
-   * The same redactions for an API-KEY caller: the public branch of every
-   * content category, plus the credential's own `cost:view` grant. A legacy
-   * project key (`principal: null`) predates RBAC and sees costs.
+   * The same redactions for a REST credential: an API key reads the public branch of every
+   * content category, a project-bound access token (`user` principal) reads as its person.
+   * Costs are the credential's own `cost:view` grant; a legacy key (`null`) sees them.
    */
   resolveApiKeyProtections(input: {
     projectId: string;
     principal: PrincipalRef | null;
+    /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */
+    authorization?: Authorization;
   }): Promise<Protections>;
+  /**
+   * The redactions for a system reader standing in for the project's Admins: a scenario run's judge
+   * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+   */
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /**
+   * Trace text for a message whose reader is unknown (an alert, a scheduled report): what the
+   * project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged.
+   * A limit on any content category hides input, output, custom metadata and event details whole.
+   */
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]>;
+  /** Adds and removes platform labels on one trace for one source; idempotent. */
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+  /** The platform labels one trace holds now, with who wrote each. */
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
   }): Promise<string[]>;
+  /**
+   * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
+   * they started, counted from each moment of `since` (epoch ms), in the order asked.
+   */
+  countLateTraces(input: LateTraceCountInput): Promise<number[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+  /** Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent. */
+  findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
   loadTraces(input: {
     userId: string;
     projectId: string;
@@ -447,12 +611,13 @@ export interface TraceApi extends TraceOtlpIngestApi {
   recordAnnotation(input: TraceAnnotationMarker): Promise<void>;
   removeAnnotation(input: TraceAnnotationMarker): Promise<void>;
   isCodingAgentShapedSpan(span: Span): boolean;
+  /** The reader's own spans get their coding-agent log content; a braided span shows as stored. */
   enrichSpansFromCodingAgentLogs(input: {
     projectId: string;
     traceId: string;
-    spans: Span[];
+    spans: OwnedSpan[];
     occurredAtMs?: number;
-  }): Promise<Span[]>;
+  }): Promise<OwnedSpan[]>;
   enrichSpanFromCodingAgentLogs(input: {
     span: Span;
     modelCallRefs: unknown;
@@ -479,6 +644,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
   }): Promise<SpanSummaryRow[]>;
   readSpans(input: {
     authorization: Authorization;
@@ -486,7 +653,9 @@ export interface TraceApi extends TraceOtlpIngestApi {
     occurredAtMs?: number;
     visibilityCutoffMs?: number | null;
     limit?: number;
-  }): Promise<Span[]>;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
+  }): Promise<OwnedSpan[]>;
   readSpansPage(input: {
     authorization: Authorization;
     traceId: string;
@@ -494,18 +663,23 @@ export interface TraceApi extends TraceOtlpIngestApi {
     offset: number;
     occurredAtMs?: number;
     visibilityCutoffMs?: number | null;
-  }): Promise<{ spans: Span[]; total: number }>;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
+  }): Promise<{ spans: OwnedSpan[]; total: number }>;
   readSpansSince(input: {
     authorization: Authorization;
     traceId: string;
     sinceStartTimeMs: number;
     occurredAtMs?: number;
     visibilityCutoffMs?: number | null;
-  }): Promise<Span[]>;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
+  }): Promise<OwnedSpan[]>;
   findSpan(input: {
     authorization: Authorization;
     traceId: string;
     spanId: string;
+    ownerProjectId?: string | undefined;
     occurredAtMs?: number;
     visibilityCutoffMs?: number | null;
   }): Promise<Span | null>;
@@ -513,22 +687,40 @@ export interface TraceApi extends TraceOtlpIngestApi {
     authorization: Authorization;
     traceId: string;
     spanId: string;
+    ownerProjectId?: string | undefined;
     occurredAtMs?: number;
   }): Promise<ElasticSearchEvent[]>;
   readLangwatchSignals(input: {
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
-  }): Promise<{ spanId: string; signals: SpanLangwatchSignals["signals"] }[]>;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
+  }): Promise<
+    { spanId: string; signals: SpanLangwatchSignals["signals"]; ownerProjectId?: string }[]
+  >;
   readSpanResources(input: {
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
   }): Promise<SpanResourceInfo[]>;
+  /** A trace's spans and their resource rows in one read, audited once for both. */
+  readSpansWithResources(input: {
+    authorization: Authorization;
+    traceId: string;
+    occurredAtMs?: number;
+    visibilityCutoffMs?: number | null;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
+  }): Promise<{ spans: OwnedSpan[]; resources: SpanResourceInfo[] }>;
   readTraceEvents(input: {
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
   }): Promise<DerivedTraceEvent[]>;
   readTraceEventRollups(input: {
     authorization: Authorization;
@@ -573,16 +765,16 @@ export interface TraceApi extends TraceOtlpIngestApi {
     values: string[];
     window: TraceModelSpendWindow;
   }): Promise<TraceAttributeValueSpend[]>;
-  /** The project's traces carrying the attribute (or one of `values`), per value, model and day. */
+  /** Traces with the attribute (or one of `values`) across `projectIds`, per value, model, day. */
   findAttributeUsageBuckets(input: {
-    projectId: string;
+    projectIds: readonly string[];
     attributeKey: string;
     window: TraceModelSpendWindow;
     values?: string[];
   }): Promise<TraceAttributeUsageBucket[]>;
-  /** The project's newest traces carrying the attribute, at most `limit`; `model` is the first. */
+  /** Newest traces with the attribute across `projectIds`, at most `limit`; `model` is first. */
   findAttributedTraces(input: {
-    projectId: string;
+    projectIds: readonly string[];
     attributeKey: string;
     window: TraceModelSpendWindow;
     values?: string[];
@@ -631,12 +823,16 @@ export interface TraceApi extends TraceOtlpIngestApi {
     groupBy: TraceDailySpendGroup;
     window: TraceModelSpendWindow;
   }): Promise<TraceDailyGroupSpend[]>;
-  /** Matching traces since `sinceMs`, counted per `valueKey` value among `values`. */
+  /**
+   * Matching traces since `sinceMs`, counted per `valueKey` value that equals one of `values` or
+   * starts with one of `valuePrefixes`.
+   */
   countAttributedTracesByValue(input: {
     projectId: string;
     matches: readonly TraceAttributeMatch[];
     valueKey: string;
     values: readonly string[];
+    valuePrefixes?: readonly string[];
     sinceMs: number;
   }): Promise<{ value: string; count: number }[]>;
   /** The newest matching traces before `beforeMs`, at most `limit`, with the asked attributes. */
@@ -697,6 +893,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
     filters: Readonly<Record<string, unknown>>;
     window?: { startDate?: number; endDate?: number };
     fenced?: boolean;
+    /** Lets a span-type filter read span_analytics where it is complete. */
+    spanAnalyticsFloor?: SpanAnalyticsFloor | null;
   }): { conditions: string[]; params: Record<string, unknown>; hasUnsupportedFilters: boolean };
   /**
    * The Explorer's own filter: the query compiled, hidden origins left out
@@ -717,6 +915,20 @@ export interface TraceApi extends TraceOtlpIngestApi {
    * caller runs; throws `FilterParseError` on syntax the language cannot read.
    */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter;
+  /**
+   * The filter as a trace statement's WHERE conditions, one per top-level conjunct, values as
+   * literals; an evaluator group becomes an evaluations subquery (ADR-258).
+   */
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions;
+  /** A legacy `filters` document in the filter language, where its in-memory reading is equal. */
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery;
+  /**
+   * Whether two filters are valid and parse to the same canonical tree, so the in-memory
+   * matcher answers the same for both on every trace (ADR-258).
+   */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean;
   /**
    * The trace ids a filter selects, newest first and capped: the predicate the
    * Explorer's table shows. What an Instant Eval run started from the Explorer
@@ -750,6 +962,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
     cursor?: { sortValue: number; traceId: string };
     filterWhere?: { sql: string; params: Record<string, unknown> };
     visibilityCutoffMs?: number | null;
+    /** Over-plan withholding: later rows are left out and counted on `withheld`. */
+    withholding?: TraceWithholding;
   }): Promise<TraceListPage>;
   /**
    * One page of the Sessions lens through the viewer's protections: content redacted and spend
@@ -815,8 +1029,18 @@ export interface TraceApi extends TraceOtlpIngestApi {
     tenantId?: string | undefined;
     occurredAtMs?: number;
     visibilityCutoffMs?: number | null;
+    /** Refuses a summary the over-plan cutoff withholds (`trace_withheld_over_plan`). */
+    withholding?: TraceWithholding;
     full?: boolean;
   }): Promise<unknown>;
+  /** Throws `trace_withheld_over_plan` when the viewer's plan withholds this trace. */
+  assertTraceNotWithheld(input: {
+    authorization: Authorization;
+    traceId: string;
+    tenantId?: string | undefined;
+    occurredAtMs?: number;
+    protections: Protections;
+  }): Promise<void>;
   isTraceWindowRedacted(input: {
     authorization: Authorization;
     traceId: string;
@@ -853,6 +1077,19 @@ export interface TraceApi extends TraceOtlpIngestApi {
           viewerUserId: string;
         },
   ): Promise<unknown>;
+  /**
+   * The trace member's kept Instant Evals results, asked of instant-eval over the trace's time
+   * window (ADR-189 section 3); empty where its flag is off or no member holds the trace.
+   */
+  readInstantEvalResults(input: {
+    projectId: string;
+    traceId: string;
+    tenantId?: string | undefined;
+    occurredFrom: number;
+    occurredUntil: number;
+    authorization: Authorization;
+    viewerUserId: string;
+  }): Promise<InstantEvalTraceResultWire[]>;
   /** The transcript through the viewer's own protections; `codingAgents.transcript` reads it. */
   readCodingAgentTranscript(input: {
     projectId: string;
@@ -937,6 +1174,7 @@ export interface TraceApi extends TraceOtlpIngestApi {
   extractLogRecordIO(input: LogRecordReceivedEventData): {
     input: string | null;
     output: string | null;
+    outputDeclared: boolean;
     truncated: boolean;
   };
   /** Sends trace_processing's recordLogContribution batch; refuses where none is registered. */
@@ -945,6 +1183,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
   recordMetricCorrelations(input: readonly RecordMetricCorrelationCommandData[]): Promise<void>;
   /** Sends trace_processing's assignTopic command; refuses where this process registered none. */
   assignTopic(input: AssignTopicCommandData): Promise<void>;
+  /** Labels one trace with a topic its project's default topic evaluation found (ADR-266). */
+  assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
   deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics>;
   /** A saved query against one folded trace, in memory; fails closed on anything it cannot read. */
   matchesFilterQuery(input: {
@@ -952,6 +1192,8 @@ export interface TraceApi extends TraceOtlpIngestApi {
     foldState: TraceSummaryData;
     evaluations: TraceQueryEvaluationRun[] | null;
     events: DerivedTraceEvent[] | null;
+    /** The trace's spans; absent or null, span fields fail closed. */
+    spans?: TraceQuerySpanRow[] | null;
   }): boolean;
   /** A trigger's legacy trace filters against one folded trace; evaluation fields fail closed. */
   matchesTraceFilters(input: {
@@ -961,8 +1203,40 @@ export interface TraceApi extends TraceOtlpIngestApi {
   }): boolean;
   readTopicClusteringCounts(input: { projectId: string }): Promise<TraceTopicClusteringCounts>;
   readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
+  /** Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves. */
+  readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
+  /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */
+  readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+  /** Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids. */
+  readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence>;
   /** The project's distinct traces over the last 24 hours. */
   countTracesInLastDay(input: { projectId: string }): Promise<number>;
+  /**
+   * A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when
+   * nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range
+   * takes every day it touches. The projects are one organization's, read as one set.
+   */
+  countIngestionByProject(input: {
+    projectIds: string[];
+    since: number;
+    until: number;
+  }): Promise<TraceIngestionCount[]>;
+  /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
+  findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
+  /**
+   * A staff investigation's trace start times (ADR-202, ADR-087): each named trace's latest
+   * summary `EarliestSpanStartMs`, or `OccurredAt` on a pre-anchor row or a trace with no span
+   * yet. The window `occurredAt` is matched on `OccurredAt`; unknown ids are absent.
+   */
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
   /** Whether any trace carrying `attribute` landed for the project at or after `sinceMs`. */
   hasTraceWithAttribute(input: {
     projectId: string;
@@ -976,6 +1250,12 @@ export interface TraceApi extends TraceOtlpIngestApi {
     attribute: TraceAttributeMatch;
     groupByKey: string;
   }): Promise<{ value: string; count: number }[]>;
+  /** Distinct `gen_ai.agent.name` values in the project's spans since `sinceMs`, busiest first. */
+  findAgentsSeen(input: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<TraceAgentSeen[]>;
 }
 
 export type TracePreconditionSampleInput = {
@@ -985,6 +1265,9 @@ export type TracePreconditionSampleInput = {
   preconditions: CheckPreconditions;
   expectedResults: number;
 };
+
+/** One trace's start in epoch ms: earliest span start, else `OccurredAt` (pre-anchor, no span). */
+export type TraceStartTime = { traceId: string; startedAt: number };
 
 export const TraceApi = moduleApi<TraceApi>()("trace");
 

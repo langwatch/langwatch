@@ -720,6 +720,37 @@ func TestMessagesTranslated_ThinkingBudget_BecomesPortableEffort(t *testing.T) {
 		"a 31999-token budget is medium effort against this model's output ceiling")
 }
 
+// Claude Code sends context_management on its own, and OpenAI refuses the whole
+// request over it: 400 "Unknown parameter: 'context_management'".
+//
+// @scenario "A custom endpoint never receives parameters only Anthropic understands"
+func TestMessagesTranslated_CustomEndpoint_DropsAnthropicOnlyParams(t *testing.T) {
+	body := `{"model":"claude-sonnet-4-5","max_tokens":1024,"top_k":40,"speed":"fast",` +
+		`"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]},` +
+		`"messages":[{"role":"user","content":"hello"}]}`
+	extraParams := func(provider bfschemas.ModelProvider) map[string]any {
+		bfCtx := bfschemas.NewBifrostContext(context.Background(), time.Time{})
+		bfReq, err := buildMessagesResponsesRequest(bfCtx, messagesRequest(body), provider, "some-model")
+		require.NoError(t, err)
+		require.NotNil(t, bfReq.Params)
+		return bfReq.Params.ExtraParams
+	}
+
+	custom := mapProvider(domain.Credential{
+		ID:         "cred-custom",
+		ProviderID: domain.ProviderCustom,
+		APIKey:     "sk-test",
+		Extra:      map[string]string{"base_url": "https://llm.acme.test/v1"},
+	})
+	sent := extraParams(custom)
+	assert.NotContains(t, sent, "context_management")
+	assert.NotContains(t, sent, "speed")
+	assert.Contains(t, sent, "top_k", "a parameter the endpoint may understand is kept")
+
+	assert.Contains(t, extraParams(bfschemas.Bedrock), "context_management",
+		"a provider that hosts Claude models still understands it")
+}
+
 // The non-streaming sibling of the streaming stop-reason promotion. A reply
 // carrying a tool call must say tool_use, or the client ends the turn and never
 // runs the tool.
@@ -1184,5 +1215,79 @@ func TestAnthropicStreamFramer_TextDeltaAfterToolBlock_SplitsOut(t *testing.T) {
 		default:
 			// Other delta kinds are not exercised by this fixture.
 		}
+	}
+}
+
+// @scenario "A server tool the provider does not run is refused"
+func TestMessages_RefusesAServerToolTheProviderCannotRun(t *testing.T) {
+	body := func(tool string) string {
+		return `{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"hi"}],"tools":[` + tool + `]}`
+	}
+	const (
+		search   = `{"type":"web_search_20250305","name":"web_search"}`
+		fetch    = `{"type":"web_fetch_20250910","name":"web_fetch"}`
+		advisor  = `{"type":"advisor_20260301","name":"advisor","model":"claude-opus-4-8"}`
+		function = `{"name":"look","input_schema":{"type":"object"}}`
+		claude   = "claude-sonnet-4-5"
+	)
+	cases := []struct {
+		name     string
+		provider bfschemas.ModelProvider
+		model    string
+		tool     string
+		refused  bool
+	}{
+		{"web fetch on Bedrock", bfschemas.Bedrock, "anthropic." + claude, fetch, true},
+		{"web search for Claude on Bedrock", bfschemas.Bedrock, "anthropic." + claude, search, true},
+		{"web search for Nova 2 on Bedrock", bfschemas.Bedrock, "eu.amazon.nova-2-lite-v1:0", search, false},
+		{"a function on Bedrock", bfschemas.Bedrock, "anthropic." + claude, function, false},
+		{"web fetch for Claude on Vertex", bfschemas.Vertex, claude, fetch, true},
+		{"web search for Claude on Vertex", bfschemas.Vertex, claude, search, false},
+		{"the advisor for Claude on Azure", bfschemas.Azure, claude, advisor, true},
+		{"web search on Gemini", bfschemas.Gemini, "gemini-2.5-flash", search, false},
+		{"web search for a name that maps to Nova 2", bfschemas.Bedrock, "searcher", search, false},
+		{"web search for a name that maps to Claude on Bedrock", bfschemas.Bedrock, "nova-2-lite", search, true},
+		{"the advisor for a name that maps to Claude on Azure", bfschemas.Azure, "writer", advisor, true},
+		{"the advisor for a Claude deployment with a name of its own", bfschemas.Azure, "claude-opus-4-8", advisor, true},
+		{"the advisor for a Claude name that maps to GPT", bfschemas.Azure, "claude-haiku-4-5", advisor, false},
+	}
+	cred := domain.Credential{DeploymentMap: map[string]string{
+		"searcher": "eu.amazon.nova-2-lite-v1:0", "nova-2-lite": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+		"writer": claude, "claude-opus-4-8": "team-deployment", "claude-haiku-4-5": "gpt-6-luna",
+	}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bfCtx := bfschemas.NewBifrostContext(withCredential(context.Background(), cred), time.Time{})
+			_, err := buildMessagesResponsesRequest(bfCtx, messagesRequest(body(tc.tool)), tc.provider, tc.model)
+			if (err != nil) != tc.refused {
+				t.Fatalf("refused = %v, want %v (%v)", err != nil, tc.refused, err)
+			}
+		})
+	}
+}
+
+// @scenario "A server tool the provider does not run is refused"
+func TestMessages_AnswersARefusedServerToolWith400(t *testing.T) {
+	const claude = "claude-sonnet-4-5"
+	cases := map[string]struct {
+		cred        domain.Credential
+		model, tool string
+	}{
+		"web_search": {ordinaryBedrock, "anthropic." + claude, `{"type":"web_search_20250305","name":"web_search"}`},
+		"web_fetch":  {vertexCredential(t, nil), claude, `{"type":"web_fetch_20250910","name":"web_fetch"}`},
+		"advisor":    {azureCredNoDeploymentMap("https://acme.openai.azure.com"), claude, `{"type":"advisor_20260301","name":"advisor","model":"claude-opus-4-8"}`},
+	}
+	for name, tc := range cases {
+		t.Run(name+" on "+string(tc.cred.ProviderID), func(t *testing.T) {
+			req := messagesRequest(`{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"hi"}],"tools":[` + tc.tool + `]}`)
+			req.Model, req.Resolved = tc.model, &domain.ResolvedModel{ProviderID: tc.cred.ProviderID, ModelID: tc.model}
+
+			_, err := newTestRouter(t).Dispatch(context.Background(), req, tc.cred)
+
+			var refusal *domain.UpstreamError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, http.StatusBadRequest, refusal.StatusCode)
+			assert.Contains(t, refusal.Message, name)
+		})
 	}
 }

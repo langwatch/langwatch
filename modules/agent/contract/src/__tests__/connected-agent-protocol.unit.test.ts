@@ -119,6 +119,41 @@ describe("the call envelope", () => {
       expect(callEnvelopeSchema.validate({ ...envelope, kind: "warmup" })).toBe(false);
     });
   });
+
+  describe("when params carry JSON values", () => {
+    /** @scenario "The call envelope carries JSON values in params" */
+    it("keeps scalars, objects and lists as they were sent", () => {
+      const params = { loyalty_tier: "gold", customers: [{ name: "Anna" }], ids: [1, 2] };
+
+      expect(callEnvelopeSchema.parse({ ...envelope, params }).params).toEqual(params);
+    });
+
+    it("refuses a value nested past 32 levels, however deep, without overflowing the stack", () => {
+      const withProject = (project: unknown) => ({ ...envelope, params: { project } });
+      const nested = (levels: number) => {
+        let value: Record<string, unknown> = {};
+        for (let level = 1; level < levels; level++) value = { a: value };
+        return value;
+      };
+
+      expect(callEnvelopeSchema.validate(withProject(nested(32)))).toBe(true);
+      expect(callEnvelopeSchema.validate(withProject(nested(33)))).toBe(false);
+      expect(callEnvelopeSchema.validate(withProject(nested(100_000)))).toBe(false);
+    });
+
+    it("refuses a reserved field name at any depth and keeps ordinary ones", () => {
+      const withCustomers = (customer: unknown) => ({
+        ...envelope,
+        params: { customers: [customer] },
+      });
+
+      expect(callEnvelopeSchema.validate(withCustomers({ name: "Anna" }))).toBe(true);
+      for (const reserved of ["constructor", "prototype", "__proto__"]) {
+        const customer = JSON.parse(`{"profile": {"${reserved}": 1}}`) as unknown;
+        expect(callEnvelopeSchema.validate(withCustomers(customer))).toBe(false);
+      }
+    });
+  });
 });
 
 describe("the payload caps", () => {

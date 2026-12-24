@@ -26,8 +26,18 @@ type LwTheme = "light" | "dark";
 interface LwDashboardContext {
   readonly timeWindow: LwTimeWindow;
   readonly granularitySeconds: number;
-  /** IANA zone name, e.g. "America/Sao_Paulo". */
+  /**
+   * The reader's IANA zone, e.g. "America/Sao_Paulo"; "UTC" when the browser
+   * names none. A query declaring \`{dashboard_context_timezone:String}\` is
+   * bound to the same zone.
+   */
   readonly timezone?: string;
+  /**
+   * True when one of the widget's queries declares
+   * \`{dashboard_context_timezone:String}\`; the charts library labels on
+   * \`timezone\` only then, and on UTC otherwise.
+   */
+  readonly isTimezoneBound?: boolean;
   readonly theme: LwTheme;
   readonly widgetId?: string;
   readonly dashboardId?: string;
@@ -39,6 +49,11 @@ interface LwDashboardContext {
    * widget on \`useChartQuery\` re-runs its queries without doing anything.
    */
   readonly refreshedAt?: number;
+  /**
+   * Whether the reader may ask Langy from this chart. Only when it is true
+   * should a bar, point or legend entry call \`LW.askLangy\` and look clickable.
+   */
+  readonly canAskLangy?: boolean;
 }
 
 /** A bound value for one of a query's declared parameters. */
@@ -140,7 +155,9 @@ type LwNavigableTarget =
   | "onlineEvaluations"
   | "annotations"
   | "gatewayVirtualKeys"
-  | "codingSessions";
+  | "codingSessions"
+  | "modelCosts"
+  | "metadataDocs";
 
 /** Return shape of \`LW.useChartQuery\`, matching TanStack Query's \`useQuery\` naming. */
 interface LwChartQueryState<Row = Record<string, unknown>> {
@@ -186,6 +203,22 @@ interface LwApi {
   readonly theme: LwTheme;
 
   /**
+   * Reads a time from a query row as a \`Date\`: a ClickHouse
+   * \`"YYYY-MM-DD hh:mm:ss"\` (UTC), an ISO string, epoch milliseconds or a Date; anything else is read as text.
+   */
+  parseTime: (value: unknown) => Date;
+
+  /**
+   * Writes a time on the reader's clock (\`LW.dashboardContext.timezone\`),
+   * e.g. "Nov 25, 4:00 PM". Defaults to day and hour below a one-day grain and
+   * to the day at a day or week grain; \`options\` replaces them
+   * (\`Intl.DateTimeFormat\` options; the zone stays the reader's unless they name one).
+   * A label that shows only a day is written in UTC when no query declares
+   * \`{dashboard_context_timezone:String}\`: those days start at UTC midnight.
+   */
+  formatTime: (value: unknown, options?: Intl.DateTimeFormatOptions) => string;
+
+  /**
    * Runs one of the widget's declared queries by name, forwarding the given
    * bind values. SQL never runs in the frame — only \`queryName\` and \`params\`
    * cross the bridge. Reject with an \`LwQueryError\`.
@@ -194,9 +227,9 @@ interface LwApi {
    * loading/error state and automatic refetch on dashboard context changes.
    *
    * Reserved parameter names (\`dashboard_context_period_start\`,
-   * \`dashboard_context_period_end\`, \`dashboard_context_granularity_seconds\`)
-   * are bound automatically from \`LW.dashboardContext\` and should not be
-   * passed here.
+   * \`dashboard_context_period_end\`, \`dashboard_context_granularity_seconds\`,
+   * \`dashboard_context_timezone\`) are bound automatically from
+   * \`LW.dashboardContext\` and should not be passed here.
    */
   query: <N extends string>(
     queryName: N,
@@ -257,6 +290,27 @@ interface LwApi {
     target: LwNavigableTarget,
     params?: Readonly<Record<string, unknown>>,
   ) => void;
+
+  /**
+   * Opens Langy with a draft about a clicked mark: \`kind\` says what it is
+   * ("day", "model", "topic"), \`label\` the value as shown, \`value\` the raw
+   * value, \`at\` the ISO start of the bucket and \`series\` the series under
+   * the pointer. Fire-and-forget; dropped unless \`LW.dashboardContext.canAskLangy\`.
+   */
+  askLangy: (subject: {
+    kind?: string;
+    label: string;
+    value?: string;
+    at?: string;
+    series?: string;
+  }) => void;
+
+  /**
+   * Tells the host whether the problem this widget watches for is on the card
+   * now. Call it on every render; only a change is sent. The card shows its
+   * Investigate and Propose a fix buttons only while \`problem\` is true.
+   */
+  signal: (state: { problem: boolean }) => void;
 }
 
 declare const LW: LwApi;

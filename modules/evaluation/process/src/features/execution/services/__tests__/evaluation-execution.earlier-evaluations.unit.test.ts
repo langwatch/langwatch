@@ -1,12 +1,16 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { TraceEvaluationData } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import type { EvaluationRunRepository } from "../../../../repositories/evaluation.repository.ts";
+import { withMappedInputs } from "../evaluation-draft-test-mapped.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 const EARLIER: TraceEvaluationData = {
@@ -55,7 +59,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     runs: { findTraceEvaluations },
     authz: { authorizeInternal },
     spanDigest: { format: async () => "", formatThread: async () => "" },
-    modelEnvResolver: { resolveForEvaluator: async () => ({}) },
+    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: { evaluate: async () => ({ status: "processed", passed: true }) },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: {
@@ -67,10 +71,18 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
       judge: () => {
         throw new Error("no judge here");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
 }
@@ -136,5 +148,86 @@ describe("a mapping that reads the trace's earlier evaluations", () => {
 
     expect(findTraceEvaluations).not.toHaveBeenCalled();
     expect(authorizeInternal).not.toHaveBeenCalled();
+  });
+});
+
+describe("the earlier evaluations a member's own run reads", () => {
+  const WITH_DETAILS: TraceEvaluationData = {
+    ...EARLIER,
+    status: "error",
+    label: "match",
+    details: "said hello",
+  };
+  const VERDICT = { status: "error", score: 1, passed: true, label: "match" };
+  const FULL = {
+    ...VERDICT,
+    details: "said hello",
+    error: { message: "it broke" },
+    inputs: { input: "hello" },
+  };
+  const BLANK = {
+    ...VERDICT,
+    details: null,
+    error: { has_error: true, message: "" },
+    inputs: null,
+  };
+  type Viewer = { canSeeCapturedInput: boolean; canSeeCapturedOutput: boolean };
+
+  async function previewedFor(viewer: Viewer) {
+    const { service } = buildService({ earlier: [WITH_DETAILS] });
+    const [previewed] = await withMappedInputs({
+      deps: {
+        execution: service,
+        traces: { resolveViewerProtections: async () => ({ canSeeCosts: true, ...viewer }) },
+      },
+      projectId: params.projectId,
+      userId: "user-1",
+      level: "trace",
+      // A code evaluator takes the mapped data as built.
+      mapped: { evaluatorType: "code/evaluator-1", mappings: READS_EVALUATIONS },
+      hasVariables: false,
+      traces: [{ traceId: params.traceId, variables: {} }],
+    });
+    // A mapped list reaches the evaluator as JSON text.
+    return JSON.parse(String(previewed?.variables.earlier)) as unknown;
+  }
+
+  async function rescoredFor(viewer: Viewer) {
+    const { service, trace } = buildService({ earlier: [WITH_DETAILS] });
+    await service.rescoreTrace({
+      input: { ...params, settings: {}, mappings: READS_EVALUATIONS },
+      protections: { canSeeCosts: true, ...viewer },
+    });
+    return trace.evaluations;
+  }
+
+  describe.each([
+    { door: "a preview of an unsaved evaluation", readFor: previewedFor },
+    { door: "an evaluation run on a trace", readFor: rescoredFor },
+  ])("given $door", ({ readFor }) => {
+    /** @scenario "Earlier evaluations' details follow the viewer's access to the trace's content" */
+    it.each([
+      { canSeeCapturedInput: false, canSeeCapturedOutput: false },
+      { canSeeCapturedInput: true, canSeeCapturedOutput: false },
+      { canSeeCapturedInput: false, canSeeCapturedOutput: true },
+    ])("keeps the verdict and blanks the text for %o", async (viewer) => {
+      expect(await readFor(viewer)).toMatchObject([BLANK]);
+    });
+
+    /** @scenario "Earlier evaluations' details follow the viewer's access to the trace's content" */
+    it("gives them in full to a member who may read input and output", async () => {
+      const viewer = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+
+      expect(await readFor(viewer)).toMatchObject([FULL]);
+    });
+  });
+
+  /** @scenario "Earlier evaluations' details follow the viewer's access to the trace's content" */
+  it("gives them in full to a run no member asked for", async () => {
+    const { service, trace } = buildService({ earlier: [WITH_DETAILS] });
+
+    await service.executeForTrace({ ...params, mappings: READS_EVALUATIONS });
+
+    expect(trace.evaluations).toMatchObject([FULL]);
   });
 });

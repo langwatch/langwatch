@@ -70,8 +70,10 @@ type NotPostgres =
   | "anomalyState"
   | "rateTracker"
   | "storageReadings"
+  | "processFleetReadings"
   | "redisHealth"
   | "clickhouseHealth"
+  | "clickhouseServer"
   | "events"
   | "storageFootprint";
 

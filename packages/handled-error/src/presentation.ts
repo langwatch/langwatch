@@ -70,7 +70,56 @@ const CODEX_AUTH_FAILURE_COPY: Partial<Record<string, { title: string; descripti
     title: "The sign-in wasn't approved",
     description: "OpenAI says the code was declined. Start the sign-in again to try once more.",
   },
+  account_mismatch: {
+    title: "That ChatGPT account isn't yours",
+    description:
+      "Approve the code with the ChatGPT account that uses your LangWatch email. Nothing was connected.",
+  },
+  email_unconfirmed: {
+    title: "Confirm your LangWatch email first",
+    description:
+      "Codex connects only to the ChatGPT account that uses your confirmed LangWatch email. Confirm it, then start again.",
+  },
+  rate_limited: {
+    title: "Too many sign-in attempts",
+    description: "Wait up to ten minutes, then start the sign-in again.",
+  },
 };
+
+/**
+ * Whether a server remediation tip is for a person. A tip that points at a `meta` field is written
+ * for an API caller, who can read that field; a person never sees `meta` (ADR-045).
+ */
+export function isTipForPeople(tip: string): boolean {
+  return !/\bmeta\./.test(tip);
+}
+
+/** The tips for people that add something the description didn't already say. */
+export function supplementalTips({
+  tips,
+  description,
+}: {
+  tips: readonly string[];
+  description: string;
+}): string[] {
+  const forPeople = tips.filter(isTipForPeople);
+  const target = normaliseProse(description);
+  if (!target) return forPeople;
+
+  return forPeople.filter((tip) => {
+    const candidate = normaliseProse(tip);
+    if (!candidate) return false;
+    return !target.includes(candidate);
+  });
+}
+
+/** Words only: two sentences that say the same thing must compare equal. */
+function normaliseProse(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
 
 /** Reads a string out of `meta` without trusting it. */
 const str = (error: HandledErrorShape, key: string, fallback: string): string => {
@@ -119,10 +168,11 @@ const budgetMetaWord = (
   return Object.hasOwn(words, value) ? words[value] : undefined;
 };
 
-/** The request field that sets each list name, which the supplied-parameter copy points at. */
+/** The request field that sets each reserved name, which the supplied-parameter copy points at. */
 const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
   dashboard_context_sources: "sources",
   dashboard_context_projects: "projects",
+  dashboard_context_timezone: "timeZone",
 };
 
 /**
@@ -200,6 +250,30 @@ const reachableSentence = (error: HandledErrorShape): string => {
 const strEq = (error: HandledErrorShape, key: string, expected: string): boolean =>
   str(error, key, "") === expected;
 
+/**
+ * No permission to ask for: overseer access opens a look and never a change (ADR-272). Some changes
+ * are refused on a view permission, so that text says who can change things too.
+ */
+const personalProjectPrivate = (error: HandledErrorShape): string => {
+  const permission = str(error, "permission", "");
+  return permission === "" || permission.endsWith(":view")
+    ? "This personal project belongs to someone else, and what is inside is private to them. Only its owner can change things here. To look inside, an organization admin can request overseer access in Settings."
+    : "This personal project belongs to someone else. Only its owner can change things here.";
+};
+const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
+  strEq(error, "denialReason", "personal-project-private");
+
+/**
+ * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
+ * resolve, resolved privately or is an internal domain is logged, never told to the caller.
+ */
+const OUTBOUND_REFUSAL_REMEDY =
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
+
+/** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
+const INVALID_BASE_URL_REMEDY =
+  "Use a full http or https address, such as https://inference.acme.internal/v1.";
+
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
   "Set the model where this endpoint expects it, then try again.";
@@ -212,6 +286,40 @@ const describeMissingModel = (error: HandledErrorShape): string =>
 const num = (error: HandledErrorShape, key: string, fallback: number): number => {
   const value = error.meta[key];
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+};
+
+const VIEW_PERSONAL_PROJECTS = "personalProjects:view";
+
+/**
+ * What a refused role lacks. Looking inside personal projects is told apart (ADR-272): an admin
+ * gives it without holding it, once overseer access is on for the organization.
+ */
+const missingPermissions = (
+  error: HandledErrorShape,
+): { ownLack: string[]; viewingIsOff: boolean } => {
+  const missing = error.meta.missingPermissions;
+  return {
+    ownLack: strList(error, "missingPermissions").filter((name) => name !== VIEW_PERSONAL_PROJECTS),
+    viewingIsOff: Array.isArray(missing) && missing.includes(VIEW_PERSONAL_PROJECTS),
+  };
+};
+
+/** A headline for a role refused over nothing but looking inside personal projects. */
+const titleWhenOnlyViewingIsOff =
+  (title: string) =>
+  (error: HandledErrorShape): string | undefined => {
+    const { ownLack, viewingIsOff } = missingPermissions(error);
+    return viewingIsOff && ownLack.length === 0 ? title : undefined;
+  };
+
+/**
+ * How many times a role is assigned. The two counts are two records of the same assignments, so
+ * the larger one stands; undefined when neither arrived.
+ */
+const roleAssignments = (error: HandledErrorShape): string | undefined => {
+  const count = Math.max(num(error, "userCount", 0), num(error, "bindingCount", 0));
+  if (count === 0) return undefined;
+  return `${count} role ${count === 1 ? "assignment" : "assignments"}`;
 };
 
 /**
@@ -227,8 +335,9 @@ const SEAT_LIMIT_LABELS: Record<string, string> = {
 /** Creation caps the cloud Free plan sets, named as the pricing page does. */
 const CREATION_LIMIT_LABELS: Record<string, string> = {
   scenarios: "scenarios",
-  scenarioSets: "simulations",
+  scenarioRuns: "scenario runs a month",
   evaluators: "custom evaluators",
+  testSuites: "suites",
 };
 
 /**
@@ -353,7 +462,15 @@ export const PROVIDER_MODEL_MISSING_REASONS: ReadonlySet<string> = new Set([
   "model_not_found",
   "not_found_error",
   "ResourceNotFoundException",
+  // A model the provider retired is one it no longer serves to anyone.
+  "llm_provider_model_retired",
 ]);
+
+const RETIRED_MODEL_DESCRIPTION =
+  "The model provider has retired this model and no longer serves it. Pick another model.";
+
+/** The proxy's name for a model the provider retired (llmproxy.go ErrProviderModelRetired). */
+const PROVIDER_MODEL_RETIRED_REASONS: ReadonlySet<string> = new Set(["llm_provider_model_retired"]);
 
 /*
  * The proxy's status fallback plus the providers' own body codes: OpenAI and
@@ -426,12 +543,43 @@ const presentations = {
   trace_not_found: {
     title: "Trace not found",
     describe: () =>
-      "It may have been deleted, or it may still be arriving. Traces take a few seconds to appear.",
+      "No project you can read holds this id yet. If it was just sent, it may still be arriving: try again in a few seconds. Otherwise it may have passed the retention window.",
   },
   trace_attribute_values_withheld: {
     title: "Attribute values withheld",
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
+  },
+  scenario_run_has_many_traces: {
+    title: "That is a scenario run id",
+    describe: () => "The run produced several traces. Pick one of the listed trace ids to open it.",
+  },
+  trace_withheld_over_plan: {
+    title: "Trace held until your plan is sorted",
+    describe: () =>
+      "This trace was recorded while your organization has more members than its plan covers. It is saved and will show once you upgrade your plan or remove members.",
+  },
+  trace_label_invalid: {
+    title: "Label not accepted",
+    describe: () => "A label is 1 to 200 characters, and one write adds or removes at most 50.",
+  },
+  automation_dataset_row_source_missing: {
+    title: "The dataset row has no source",
+    describe: () =>
+      "Map the trace to the dataset columns, or give the automation a query: its selected columns become the row.",
+  },
+  automation_label_query_required: {
+    title: "The label automation needs a query",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "no_evaluator") {
+        return "To take the label off when the evaluation passes, the query names one evaluation by its EvaluatorId. Or turn that off.";
+      }
+      if (reason === "unchecked_condition") {
+        return "To take the label off when the evaluation passes, every condition is on the result's own columns, such as EvaluatorId, Passed or Score. Or turn that off.";
+      }
+      return "Give the automation a query. A label is added to what the query matches, and comes off when the evaluation passes.";
+    },
   },
   trace_id_ambiguous: {
     title: "Trace ID is ambiguous",
@@ -471,7 +619,7 @@ const presentations = {
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the time range, add a filter, or select fewer fields.",
+    describe: () => "Narrow the search so it reads less, then try again.",
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
@@ -493,7 +641,8 @@ const presentations = {
     title: "Unknown filter field",
     describe: (error) => {
       const field = str(error, "field", "");
-      return field ? `There's no field called "${field}".` : "";
+      const hint = str(error, "hint", "");
+      return field ? [`There's no field called "${field}".`, hint].filter(Boolean).join(" ") : "";
     },
   },
   filter_value_refused: {
@@ -528,6 +677,11 @@ const presentations = {
   lwql_busy: {
     title: "Queries are queued up right now",
     describe: () => "Too many queries were running at once. Try again in a few seconds.",
+  },
+  lwql_source_unavailable: {
+    title: "A table could not be reached",
+    describe: () =>
+      "A table this query reads could not be reached. Try again in a few seconds, or contact support if it keeps failing.",
   },
   lwql_member_grant_closed: {
     title: "A member project is shared up to a date",
@@ -576,10 +730,20 @@ const presentations = {
     title: "Too many queries just now",
     describe: () => "Wait a minute, then run the query again.",
   },
+  lwql_dataset_not_on_server: {
+    title: "That dataset isn't on this organisation's own server",
+    describe: () =>
+      "This organisation's analytics run on its own server, which does not hold that dataset. Remove it from the query and run it again.",
+  },
   lwql_table_modifier_unsupported: {
     title: "FINAL and SAMPLE can't be used here",
     describe: () =>
       "FINAL and SAMPLE can't be used on this read or on a subquery. The datasets already keep one row per item, so remove them and run it again.",
+  },
+  lwql_pass_column_missing: {
+    title: "The query needs a ConversationId column",
+    describe: () =>
+      "This evaluation runs once per conversation, so its query has to output ConversationId. Add ConversationId to the SELECT and save it again.",
   },
   lwql_view_shadowed: {
     title: "A WITH name repeats a view's name",
@@ -619,13 +783,23 @@ const presentations = {
       const lists = names.filter(
         (name) => name === "dashboard_context_sources" || name === "dashboard_context_projects",
       );
-      const listRule = `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`;
-      const windowRule =
-        "Declare period_start and period_end as DateTime, for example {period_start:DateTime}";
-      if (lists.length === 0) return `${windowRule}, and run the query again.`;
-      if (lists.length === names.length) return `${listRule}, and run the query again.`;
+      const zone = names.includes("dashboard_context_timezone");
+      const zoneCount = zone ? 1 : 0;
+      const declaresWindow = names.length === 0 || lists.length + zoneCount < names.length;
+      const rules = [
+        ...(lists.length > 0
+          ? [
+              `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`,
+            ]
+          : []),
+        ...(zone ? ["Declare the time zone as String: {dashboard_context_timezone:String}"] : []),
+        ...(declaresWindow
+          ? ["Declare period_start and period_end as DateTime, for example {period_start:DateTime}"]
+          : []),
+      ];
+      if (rules.length === 1) return `${rules[0]}, and run the query again.`;
 
-      return `${listRule}. ${windowRule}. Then run the query again.`;
+      return `${rules.join(". ")}. Then run the query again.`;
     },
   },
   lwql_result_too_large: {
@@ -662,9 +836,9 @@ const presentations = {
       "This project doesn't have the SQL workbench enabled yet. Ask your administrator to switch it on.",
   },
   lwql_not_provisioned: {
-    title: "Custom SQL isn't set up where this data lives",
+    title: "Dashboards aren't available for this data yet",
     describe: () =>
-      "Custom SQL isn't set up yet on the server that holds this organisation's data. Ask your workspace administrator, or contact support.",
+      "Dashboards and custom SQL aren't available yet for the data this organisation keeps on its own server. Nothing is wrong with your account, and trying again won't help. Your workspace administrator or LangWatch support can tell you when it will be switched on.",
   },
   saved_workbench_chart_already_exists: {
     title: "That chart id is already taken",
@@ -720,6 +894,18 @@ const presentations = {
     title: "Dashboard not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  dashboard_data_from_refused: {
+    title: "You can't read that data",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
+  },
+  dashboard_home_needs_org_scope: {
+    title: "Only an LLM Ops dashboard can be shared with a project",
+    describe: () => "Share it with everyone in the organization, or keep it to yourself.",
+  },
   dashboard_read_only_here: {
     title: "This dashboard is read-only here",
     describe: () =>
@@ -741,6 +927,36 @@ const presentations = {
   insight_not_found: {
     title: "Insight not found",
     describe: () => "It may have been removed. Reload to see the current inbox.",
+  },
+  insight_actions_not_enabled: {
+    title: "Insight actions aren't switched on here",
+    describe: () => "This project doesn't have actions on insights enabled yet.",
+  },
+  insight_action_not_found: {
+    title: "That action isn't on this insight",
+    describe: () => "It may have changed. Reload to see its actions.",
+  },
+  insight_langy_busy: {
+    title: "Langy is busy",
+    describe: () => "Langy is still answering in this conversation. Try again in a moment.",
+  },
+  insight_langy_unavailable: {
+    title: "Sending to Langy isn't available yet",
+    describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
+  },
+  insight_conversation_missing: {
+    title: "This can't be sent to Langy from here",
+    describe: () =>
+      "Nothing was sent. This insight has no Langy conversation to add to. Open Langy and ask about it in a new conversation instead.",
+  },
+  insight_personal_key_required: {
+    title: "Insights need an API key that belongs to a person",
+    describe: () =>
+      "Each person reads only their own insights. Use an API key you created for yourself.",
+  },
+  insight_team_turn_unavailable: {
+    title: "The team's Langy can't answer this card yet",
+    describe: () => "Nothing was sent. Mark it done or postpone it, or ask Langy in your own chat.",
   },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
@@ -766,12 +982,17 @@ const presentations = {
       "The new order wasn't saved. Reload to see the current list, then arrange it again.",
   },
   lwql_unavailable: {
-    // Names the workspace administrator first: on a self-hosted deployment
-    // the reader's own operator controls whether this is provisioned, and
-    // LangWatch support cannot switch it on there.
-    title: "Analytics SQL isn't available here",
-    describe: () =>
-      "This feature isn't switched on for this workspace yet. Ask your workspace administrator to enable it, or contact support.",
+    // `retryable` names the cause: a key map filling in or a server not answering
+    // clears on retry; not set up, or a key map conflict, lasts until someone fixes
+    // it, so that copy gives the setup step and no retry. Administrator first: on
+    // self-hosted the reader's own operator controls the set-up, not LangWatch.
+    title: "Analytics SQL can't answer for this workspace",
+    titleFor: (error) =>
+      error.retryable ? "Analytics SQL can't answer for this workspace right now" : undefined,
+    describe: (error) =>
+      error.retryable
+        ? "This usually clears within a few minutes, so try again shortly. If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering. If it keeps happening, ask your workspace administrator or contact support."
+        : "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make. Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support.",
   },
   lwql_provisioning_incomplete: {
     // Deliberately does NOT name the workspace administrator: unlike
@@ -805,6 +1026,10 @@ const presentations = {
     title: "This sign-in session has ended",
     describe: () => "Run langwatch login again to sign the command line back in.",
   },
+  cli_session_revoke_incomplete: {
+    title: "This device is still signed in to some organizations",
+    describe: () => "We could not sign it out everywhere. Try again.",
+  },
   clickhouse_unavailable: {
     // Every surface that reads the analytics store raises this code: a trace
     // search, an analytics graph, and a Langy conversation, whose messages
@@ -817,11 +1042,81 @@ const presentations = {
     title: "Too much running at once",
     describe: () => "We paused this one to keep the rest responsive. Try again.",
   },
+  clickhouse_system_identity_absent: {
+    // fault: platform. A read-only process was asked to write or to read across tenants:
+    // a deployment wiring defect, never the customer's.
+    title: "This could not be completed right now",
+    describe: () => "We're on it. Try again in a moment.",
+  },
   client_outdated: {
     // fault: customer. A tab left open across an upgrade still speaks the
     // earlier release's wire format; reloading fetches this one.
     title: "This page is out of date: reload to continue",
     describe: () => "LangWatch was updated while this page was open. Reload to pick up the update.",
+  },
+  braid_across_organizations: {
+    title: "These projects are in different organisations",
+    describe: () =>
+      "A braid joins two projects of the same organisation. Pick a project from this one.",
+  },
+  braid_aggregate_project: {
+    title: "Aggregate projects cannot be braided",
+    describe: () =>
+      "An aggregate project already reads its member projects. Braid the member projects instead.",
+  },
+  braid_already_exists: {
+    title: "This braid already exists",
+    describe: () =>
+      "A live braid between these projects already has this condition, data window and end date.",
+  },
+  braid_changed: {
+    title: "This braid changed in the meantime",
+    describe: () =>
+      "Someone changed or removed this braid since you opened it. Reload the list and try again.",
+  },
+  braid_condition_limit_reached: {
+    title: "This project receives too many braid conditions",
+    describe: (error) =>
+      `A project can receive braids with at most ${num(error, "limit", 50)} different conditions. Reuse a condition an existing braid already has, or remove a braid first.`,
+  },
+  braid_condition_syntax: {
+    title: "The condition is not complete",
+    describe: (error) =>
+      str(error, "fix", "") || "Check the condition for an unclosed quote, bracket or parenthesis.",
+  },
+  braid_condition_too_large: {
+    title: "The condition is too large",
+    describe: (error) =>
+      str(error, "fix", "") || "Shorten the condition, or use fewer comparisons or less nesting.",
+  },
+  braid_condition_unsupported: {
+    title: "The condition uses something braids do not support",
+    describe: (error) =>
+      str(error, "fix", "") ||
+      "Braid conditions support equality on attributes and the span name, joined with and.",
+  },
+  braid_governance_project: {
+    title: "The governance project cannot be braided",
+    describe: () => "The organisation's governance project never shares its spans with a braid.",
+  },
+  braid_into_itself: {
+    title: "A project cannot be braided into itself",
+    describe: () => "Pick a different project to braid into.",
+  },
+  braid_not_on_project: {
+    title: "This braid is not on this project",
+    describe: () =>
+      "A braid can only be removed from the project its spans come from or the project that shows them.",
+  },
+  braids_not_enabled: {
+    title: "Braids aren't switched on here",
+    describe: () =>
+      "This organisation can't manage braids yet. Removing a braid and revoking a signing key still work.",
+  },
+  braids_turned_off: {
+    title: "Braids is turned off",
+    describe: () =>
+      "An organisation admin can turn Braids on in organisation settings. Until then, existing braids are paused and kept.",
   },
   broadcaster_not_active: {
     title: "Live updates disconnected",
@@ -866,6 +1161,10 @@ const presentations = {
     title: "This workflow has no saved version yet",
     describe: () => "Save a version of the workflow first, then try again.",
   },
+  workflow_version_taken: {
+    title: "That version number is already used",
+    describe: () => "Reload to see this workflow's latest version, then save again.",
+  },
   workflow_not_found: {
     title: "Workflow not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
@@ -891,6 +1190,18 @@ const presentations = {
     // configured wrong. The engine's statusText stays in the server log.
     title: "The workflow couldn't run",
     describe: () => "We've been notified. Try running it again in a moment.",
+  },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
+  workflow_result_too_large: {
+    // fault: customer. The run finished but returned more than one synchronous
+    // answer can carry (6 MB), so the workflow's own output is what to shrink.
+    title: "The workflow's result is too large",
+    describe: () =>
+      "Make the workflow return less data, for example fewer rows or shorter text, and run it again.",
   },
 
   // ---- agent dev tunnel ----
@@ -1055,6 +1366,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>
@@ -1084,7 +1400,24 @@ const presentations = {
     describe: () =>
       "Copying an online evaluation needs permission to manage evaluations in the project it comes from. Ask an administrator there for access.",
   },
+  monitor_template_needs_span: {
+    title: "This template needs a span",
+    describe: () =>
+      "Open the template in the editor and pick the span it reads, then save it from there.",
+  },
+  monitor_templates_not_enabled: {
+    title: "Templates aren't available here",
+    describe: () => "Online evaluation templates aren't turned on for this project yet.",
+  },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_id_taken: {
+    title: "That evaluator id is already in use",
+    describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
+  },
+  evaluator_template_not_found: {
+    title: "That evaluator template doesn't exist",
+    describe: () => "Pick a template from the gallery, then try again.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {
@@ -1122,6 +1455,22 @@ const presentations = {
     // already backs an evaluator; one workflow answers for one evaluator.
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
+  },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_changed: {
+    // Raised when a pin change finds the evaluator on another workflow than the one read.
+    title: "This evaluator now uses another workflow",
+    describe: () => "Reopen the evaluator, then choose its version again.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
   },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
@@ -1236,6 +1585,15 @@ const presentations = {
     title: "Experiment not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
   },
+  experiment_result_not_stored: {
+    title: "This output is not stored",
+    describe: () =>
+      "The run may still be saving it, or its results have expired. Try again in a moment, or run the cell again.",
+  },
+  experiment_result_changed: {
+    title: "This output changed",
+    describe: () => "The result was run again since you loaded it. Reload to rate the new output.",
+  },
   experiment_stale_workbench_state: {
     // Nothing was written: the save is refused before the update, so the copy
     // can promise the customer's own edit is still theirs to redo.
@@ -1270,6 +1628,10 @@ const presentations = {
     describe: () =>
       "Its saved setup couldn't be loaded. Open it in the workbench and save it again, or contact support.",
   },
+  result_feedback_not_found: {
+    title: "Feedback not found",
+    describe: () => "It may already be removed, or it was written by someone else.",
+  },
   run_not_found: {
     title: "Run not found",
     // Covers "never existed", "belongs to another project" and "its experiment
@@ -1291,6 +1653,13 @@ const presentations = {
     describe: () =>
       "No email was sent. An administrator has to set up an email provider before LangWatch can send email.",
   },
+  email_confirmation_required: {
+    // Reading still works, so this is not a sign-in problem: only spending, keys and sending
+    // outside wait for the address. The screen offers to send the confirmation link again.
+    title: "Confirm your email address to continue",
+    describe: () =>
+      "This needs a confirmed email address. Open the link we emailed you, or send a new one from Settings > Security, then try again.",
+  },
   email_already_registered: {
     // Reached from the sign-up screen, and the reader there is usually looking
     // at their own account: either a previous sign-up created it and could not
@@ -1300,6 +1669,11 @@ const presentations = {
     // not the account's, which leaves exactly two moves worth naming.
     title: "That email already has an account",
     describe: () => "Sign in with it, or reset the password if you don't have it.",
+  },
+  passkey_assertion_refused: {
+    title: "That passkey didn't confirm it was you",
+    describe: () =>
+      "Use a passkey registered to your own account, unlock it with your fingerprint, face or PIN, then try again.",
   },
   password_auth_not_available: {
     title: "Passwords aren't used here",
@@ -1456,6 +1830,11 @@ const presentations = {
     describe: () =>
       "The documentation site that opened this page is not registered with this LangWatch installation. Paste an API key into the playground instead.",
   },
+  docs_playground_sessions_disabled: {
+    title: "Your organisation turned this off",
+    describe: () =>
+      "Your organisation does not let the documentation playground use your account. Paste an API key into the playground instead.",
+  },
   api_key_scope_violation: {
     title: "You don't have access for this",
     describe: () =>
@@ -1580,22 +1959,46 @@ const presentations = {
       return `${where} of the allowed models list is not a valid pattern. Correct it and save again. Nothing was saved.`;
     },
   },
+  model_provider_credentials_required: {
+    // Codex signs in with an OpenAI account rather than taking a key, so it is told to sign in.
+    title: "This provider needs its credentials first",
+    describe: (error) =>
+      strEq(error, "provider", "openai_codex")
+        ? "Codex can't be switched on before you sign in with your OpenAI account, so nothing was saved. Sign in, then save again."
+        : "It can't be switched on without credentials, so nothing was saved. Add the API key, then save again.",
+  },
   model_provider_credentials_unreadable: {
     title: "This provider needs its credentials again",
     describe: () =>
       "The ones it has can no longer be used, and saving without new ones would take them away. Type the credentials again, then save.",
   },
-  model_provider_credentials_would_be_dropped: {
-    title: "That save would delete the stored credentials",
+  model_provider_header_value_required: {
+    title: "Type the header value again",
     describe: () =>
-      "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
+      "A header left without a value keeps a stored value: the one under the stored name it was renamed from (`storedKey`), otherwise the one under its own name. No stored header matches, so type its value or correct `storedKey`, then save.",
+  },
+  model_provider_key_required_for_new_endpoint: {
+    title: "Type the API key again for the new endpoint",
+    describe: () =>
+      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
   },
   model_provider_invalid: {
+    // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
+    // credential probe's `provider_endpoint_refused` is, and as silent about why.
     title: "That provider can't be saved",
-    describe: (error) =>
-      strEq(error, "reason", "endpoint_not_allowed")
-        ? "The base URL can't be used. Check it is a full address such as https://inference.acme.internal/v1 that resolves to a public host, then save again."
-        : "Check the provider's fields, then save again.",
+    describe: (error) => {
+      if (strEq(error, "reason", "endpoint_invalid_url")) {
+        return `That base URL can't be used, so nothing was saved. ${INVALID_BASE_URL_REMEDY}`;
+      }
+      return strEq(error, "reason", "endpoint_not_allowed")
+        ? `This instance doesn't send requests to that base URL, so nothing was saved. ${OUTBOUND_REFUSAL_REMEDY}`
+        : "Check the provider's fields, then save again.";
+    },
+  },
+  model_provider_ambiguous: {
+    title: "More than one provider matches",
+    describe: () =>
+      "This organization has several providers of this kind. Pass the id of the one to update, then try again.",
   },
   model_provider_custom_keys_missing: {
     title: "This provider has no credentials saved",
@@ -1649,6 +2052,13 @@ const presentations = {
     describe: () =>
       "Codex models can't run this feature on this deployment yet. Pick a model from another provider for it in Default Models.",
   },
+  model_input_unsupported: {
+    // The message carried an image or audio clip the chosen model cannot read; only another
+    // model or text-only input changes that.
+    title: "This model can't read this media",
+    describe: () =>
+      "The model doesn't accept images or audio of this kind. Pick a model that does, or judge the text instead.",
+  },
   model_restricted_for_execution: {
     // The same licence as `model_restricted_for_feature`, hit at the other
     // end: a codex model arriving at a surface it cannot run on, which is
@@ -1672,6 +2082,15 @@ const presentations = {
     title: "This model provider is turned off",
     describe: () =>
       "Turn it back on in your project's model settings, or pick a different provider.",
+  },
+  model_provider_unavailable: {
+    // A model named outright (not picked by the cascade) whose provider row is
+    // missing or switched off; `meta.reason` says which, so the copy names the fix.
+    title: "This model's provider isn't available",
+    describe: (error) =>
+      strEq(error, "reason", "disabled")
+        ? "Its provider is turned off. Turn it back on in Settings, then Model Providers, or pick a different model."
+        : "Its provider isn't set up for this project. Add it in Settings, then Model Providers, or pick a different model.",
   },
   model_provider_scope_forbidden: {
     // Deliberate refusal, not a mistake to correct: the provider is managed
@@ -1731,6 +2150,17 @@ const presentations = {
     title: "That endpoint redirects somewhere else",
     describe: () =>
       "We don't follow redirects when sending a credential. Point the base URL at the address the provider actually serves — an http:// URL redirecting to https:// is the usual cause.",
+  },
+  provider_endpoint_refused: {
+    // Not "we couldn't reach it": nothing was sent. The copy names what can lift the refusal, the
+    // same whatever the policy's reason; only a malformed URL (`invalid_url`) is named as such.
+    title: "This instance doesn't send requests to that base URL",
+    titleFor: (error) =>
+      strEq(error, "refusal", "invalid_url") ? "That base URL can't be used" : undefined,
+    describe: (error) =>
+      `Nothing was sent, so this API key was not checked. ${
+        strEq(error, "refusal", "invalid_url") ? INVALID_BASE_URL_REMEDY : OUTBOUND_REFUSAL_REMEDY
+      }`,
   },
   provider_key_missing: {
     title: "No API key to check",
@@ -1908,6 +2338,34 @@ const presentations = {
     describe: () =>
       "Every personal workspace keeps its own project. Archive a team project instead.",
   },
+  personal_project_right_in_person_only: {
+    title: "This permission is given in person",
+    describe: () =>
+      "Looking inside other people's personal projects can only be given by an organization admin who is signed in as themselves, not by an API key.",
+  },
+  personal_project_right_people_only: {
+    title: "This role can only be given to a person",
+    describe: () =>
+      "It lets its holder look inside other people's personal projects, so it goes to one person by name, on the whole organization. Pick a role without that permission for a group, an API key, a team or a project.",
+  },
+  personal_project_look_not_recorded: {
+    title: "We couldn't open this personal project",
+    describe: () =>
+      "Every look inside someone else's personal project is recorded, and the record could not be written just now. Try again in a moment.",
+  },
+  personal_project_key_owner_only: {
+    title: "Only its owner can rotate this key",
+    describe: () => "You can revoke it.",
+  },
+  personal_project_gateway_key_owner_only: {
+    title: "Only its owner can point this key elsewhere",
+    describe: () => "You can still rename it, change its budget, and enable or disable it.",
+  },
+  personal_project_model_settings_owner_only: {
+    title: "Only its owner can change these model settings",
+    describe: () =>
+      "They belong to someone's personal project. Change them on a project or team you share instead.",
+  },
   personal_workspace_pending: {
     title: "Your personal workspace is still being set up",
     describe: () => "Try again in a moment.",
@@ -1940,6 +2398,11 @@ const presentations = {
   license_expiry_in_past: {
     title: "That end date has already passed",
     describe: () => "A license can only end on a future date. Pick a later one and try again.",
+  },
+  license_in_use: {
+    title: "An install is using this license",
+    describe: () =>
+      "An install started using this license, so its key keeps working. The new license reaches that install on its next sync.",
   },
   license_signing_key_not_pem: {
     title: "That doesn't look like a private key",
@@ -1974,7 +2437,11 @@ const presentations = {
   },
   custom_role_in_use: {
     title: "This role is still in use",
-    describe: () => "Remove its member assignments and role bindings first, then delete it.",
+    describe: (error) => {
+      const held = roleAssignments(error);
+      const inUse = held ? `It has ${held}.` : "Somebody still has it.";
+      return `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
+    },
   },
   custom_role_id_required: {
     title: "Pick the custom role to use",
@@ -2149,6 +2616,16 @@ const presentations = {
     title: "You can't remove yourself from the organization",
     describe: () => "Ask another organization admin to make this change.",
   },
+  seat_request_full_member: {
+    title: "You already have a full seat",
+    describe: () =>
+      "Nothing to request. If something is still refused, reload the page, or ask an organization admin which role you need.",
+  },
+  seat_request_no_email: {
+    title: "Your account has no email address",
+    describe: () =>
+      "A seat request is answered by email. Ask an organization admin to give you a full seat directly.",
+  },
   seat_request_not_found: {
     title: "This seat request is no longer open",
     describe: () =>
@@ -2158,9 +2635,40 @@ const presentations = {
     title: "Another seat change is in progress",
     describe: () => "Try again in a moment.",
   },
+  seat_change_needs_support: {
+    title: "Contact support to change seats",
+    describe: () =>
+      "Your plan was set up with our team, so seats change through us. Contact support and we'll update it; nothing was charged.",
+  },
+  seat_checkout_required: {
+    title: "Finish adding seats in checkout",
+    describe: () =>
+      "Your plan isn't connected to card payments yet. Continue to checkout to pay for the seats; your plan stays as it is.",
+  },
+  seat_payment_unavailable: {
+    title: "We couldn't open the seat payment",
+    describe: () => "Nothing was charged and no role changed. Try again in a few minutes.",
+  },
+  seat_payment_waiting: {
+    title: "A seat payment is already waiting",
+    describe: () =>
+      "Another seat is waiting on its payment. Finish or cancel that one first, then try again.",
+  },
   member_seat_limit_reached: {
     title: "All member seats are in use",
     describe: () => "Free a seat by disabling a membership, or upgrade the plan to add more.",
+  },
+  member_additions_held_for_payment: {
+    // fault: customer. A renewal charge failed and is unpaid; members already in keep working.
+    title: "A payment failed, so new members can't be added",
+    describe: () =>
+      "Update the card on the billing page to pay the open invoice, then add them. Ask an admin if you can't.",
+  },
+  seats_held_for_payment: {
+    // fault: customer. Buying seats while an invoice is unpaid would charge the same failing card.
+    title: "A payment failed, so seats can't be added",
+    describe: () =>
+      "Update the card on the billing page to pay the open invoice, then add seats. Nothing was charged.",
   },
   membership_disabled: {
     // The person IS a member, so nothing here may suggest they are not, and
@@ -2169,6 +2677,13 @@ const presentations = {
     title: "Your access to this organization is turned off",
     describe: () =>
       "Your membership is still here with everything you did. An organization admin can turn your access back on when a seat is free.",
+  },
+  membership_ended: {
+    // The CLI's device login outlived the person's place in the organization.
+    // Signing in again only helps elsewhere, so the copy names both ways out.
+    title: "Your access to this organization has ended",
+    describe: () =>
+      "Ask an organization admin to add you back, or sign in to another organization.",
   },
   migration_enrolled_automatically: {
     title: "This migration already covers every organization",
@@ -2215,6 +2730,16 @@ const presentations = {
     title: "This organization appears to be mid-migration",
     describe: () =>
       "The migration cannot start for this organization right now — another pass appears to be working it. Wait a moment, then retry.",
+  },
+  migration_waits_for_older_release: {
+    title: "Waiting for an older version to stop",
+    describe: (error) => {
+      const [, time] = /T(\d{2}:\d{2})/.exec(str(error, "until", "")) ?? [];
+      if (!time) {
+        return "A server or worker on an older version of LangWatch is still running. The migration starts by itself within about an hour after the last one stops. Finish the rollout if one is stuck.";
+      }
+      return `Servers from before this upgrade may still be running until ${time} UTC. The migration starts by itself within about an hour after that, or run it yourself then.`;
+    },
   },
   migration_not_available_on_installation: {
     title: "This migration is not available here yet",
@@ -2316,6 +2841,25 @@ const presentations = {
     title: "That request was already answered",
     describe: () => "Somebody approved, rejected or withdrew it. Refresh to see where it ended up.",
   },
+  judge_preview_budget_exhausted: {
+    title: "Your free LangWatch Judge budget is used up",
+    describe: () =>
+      "This run was not judged. Upgrade your plan under Settings, Plan & billing, or pick another judge model.",
+  },
+  judge_preview_not_available: {
+    title: "LangWatch Judge (preview) isn't available for this project",
+    describe: () =>
+      "It is off for this organization, or this project cannot use it yet. Pick another judge model.",
+  },
+  judge_preview_request_invalid: {
+    title: "LangWatch Judge (preview) can't judge this run",
+    describe: () =>
+      "The run asked for a judgement this judge doesn't support. Pick another judge model for it.",
+  },
+  judge_preview_unavailable: {
+    title: "LangWatch Judge (preview) couldn't answer right now",
+    describe: () => "This run was not judged. Run it again, or pick another judge model.",
+  },
   join_request_already_pending: {
     title: "You have already asked",
     describe: () =>
@@ -2360,6 +2904,190 @@ const presentations = {
   team_not_in_organization: {
     title: "That team isn't in this organization",
     describe: () => "Pick a team that belongs to this organization.",
+  },
+  account_email_mismatch: {
+    title: "The emails do not match",
+    describe: () =>
+      "Type the email of every account this request suspends, one per line, exactly as shown.",
+  },
+  account_not_suspended: {
+    title: "This account is not suspended",
+    describe: () => "There is no open suspension to lift for this account.",
+  },
+  account_suspension_decision_changed: {
+    title: "The suspension changed since you signed",
+    describe: () =>
+      "Someone suspended or lifted this account after you signed. Review it and sign again.",
+  },
+  account_suspension_decision_expired: {
+    title: "The passkey confirmation ran out",
+    describe: () => "A suspension is signed for five minutes. Start again and sign once more.",
+  },
+  account_suspension_lift_unfinished: {
+    title: "An earlier lift has not finished",
+    describe: () =>
+      "The last lift of this account finished part way. Lift it again, then suspend it.",
+  },
+  account_suspension_operator_refused: {
+    title: "A platform operator cannot be suspended",
+    describe: () => "Remove their platform operator grant first, then suspend the account.",
+  },
+  account_suspension_self_refused: {
+    title: "You cannot suspend yourself",
+    describe: () => "Another platform operator has to suspend your account.",
+  },
+  account_suspension_user_not_found: {
+    title: "No account has this id",
+    describe: () => "Check the user id and try again.",
+  },
+  account_under_review: {
+    // A new account waits on a short review before it may spend, mint keys or send outside.
+    // Reading and setting up still work; nothing the person does speeds it up.
+    title: "Your account is being reviewed",
+    describe: () =>
+      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+  },
+  banned_email_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
+  },
+  banned_email_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
+  },
+  banned_email_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Banning a top-level domain such as com, or a public suffix such as co.uk, would refuse everyone registered under it. Enter a domain such as spam-domain.example.",
+  },
+  banned_email_domain_duplicate: {
+    title: "That domain is already banned",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  banned_email_domain_not_found: {
+    title: "That domain is not banned",
+    describe: () => "Someone may have unbanned it already. Reload the list.",
+  },
+  staff_feature_flag_mismatch: {
+    title: "This approval sets another flag rule",
+    describe: () =>
+      "An approval to set a feature flag names exactly the flag, the value and the organizations, and this call names others.",
+  },
+  staff_feature_flag_organization_unknown: {
+    title: "An organization does not exist",
+    describe: () => "Every organization a feature flag rule names must exist on this installation.",
+  },
+  staff_feature_flag_rules_full: {
+    title: "The flag has too many rules",
+    describe: () => "A feature flag holds at most 50 targeting rules, and this would go past that.",
+  },
+  staff_feature_flag_unknown: {
+    title: "There is no product feature flag by that name",
+    describe: () =>
+      "An approved agent sets only registered product flags. System flags are set in Ops.",
+  },
+  plus_address_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as your-domain.example, without an address or a path.",
+  },
+  plus_address_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Listing it would let everyone with an address there make several accounts from one inbox. List only domains your team controls.",
+  },
+  plus_address_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Listing a top-level domain such as com, or a public suffix such as co.uk, would let everyone under it make several accounts from one inbox. Enter a domain such as your-domain.example.",
+  },
+  plus_address_domain_duplicate: {
+    title: "That domain is already on the list",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  plus_address_domain_not_found: {
+    title: "That domain is not on the list",
+    describe: () => "Someone may have removed it already. Reload the list.",
+  },
+  plus_address_domain_decision_used: {
+    title: "This signed change was already used",
+    describe: () => "Each passkey signature makes one change. Make the change again to sign it.",
+  },
+  plus_address_domain_decision_expired: {
+    title: "The signature took too long",
+    describe: () => "A signed change is good for five minutes. Make the change again.",
+  },
+  staff_plus_domain_mismatch: {
+    title: "This approval changes other domains",
+    describe: () =>
+      "An approval to change plus-address domains names exactly the change and the domains it covers, and this call asks for something else.",
+  },
+  staff_ban_domain_mismatch: {
+    title: "This approval bans other domains",
+    describe: () =>
+      "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
+  },
+  staff_lease_account_domain_in_use: {
+    title: "This account's email domain is used by an established team",
+    describe: () =>
+      "A lease suspends only accounts on a domain no established, shared or paying account uses.",
+  },
+  staff_lease_account_not_recent: {
+    title: "This account is too old for a lease",
+    describe: () => "A lease suspends only accounts created in the last 48 hours.",
+  },
+  staff_lease_account_paying: {
+    title: "This account's organization has a plan or subscription",
+    describe: () =>
+      "A lease never suspends an account in an organization with a subscription or a paid plan, or one whose billing it cannot read.",
+  },
+  staff_lease_account_shared: {
+    title: "This account shares an organization",
+    describe: () =>
+      "A lease suspends only accounts alone in their organizations, with no other member and no open invitation.",
+  },
+  staff_lease_account_suspended_before: {
+    title: "This account was suspended before",
+    describe: () =>
+      "A lease never suspends again an account that was suspended before, so a person's lift stays.",
+  },
+  staff_lease_batch_too_large: {
+    title: "Too many targets in one call",
+    describe: () => "A lease call names at most 10 accounts or domains.",
+  },
+  staff_lease_cap_reached: {
+    title: "This lease reached its hourly limit",
+    describe: () => "A lease suspends at most 30 accounts and bans at most 12 domains an hour.",
+  },
+  staff_lease_domain_established: {
+    title: "An established account uses this domain",
+    describe: () =>
+      "A lease bans only domains no account older than 48 hours uses, and that at most 25 accounts use.",
+  },
+  staff_lease_domain_in_use: {
+    title: "A shared or paying account uses this domain",
+    describe: () =>
+      "A lease never bans a domain an account in a shared or paying organization uses.",
+  },
+  staff_lease_target_failed: {
+    title: "This target's outcome is unknown",
+    describe: () =>
+      "The change failed part way for this target only, so it may or may not have taken effect. " +
+      "Check its state before you try it again.",
+  },
+  staff_suspend_subject_mismatch: {
+    title: "This approval suspends someone else",
+    describe: () =>
+      "An approval to suspend an account names one person, and this call names another.",
+  },
+  staff_suspend_subject_without_email: {
+    title: "This account has no email",
+    describe: () =>
+      "An approval confirms each account by its email, and this one has none. Suspend it from Ops.",
+  },
+  user_suspended: {
+    title: "This account is suspended",
+    describe: () => "Lift the suspension in Ops to reactivate this account.",
   },
   user_last_platform_operator: {
     title: "This is the last platform operator",
@@ -2491,6 +3219,11 @@ const presentations = {
     title: "LangWatch is set up for a different web address than the one you are using",
     describe: () => "Check the address and try again.",
   },
+  authz_epoch_bump_failed: {
+    title: "Saved, but not yet applied everywhere",
+    describe: () =>
+      "The access change was saved, but not every server has picked it up yet. Try again to finish it; otherwise it applies on its own within a few minutes.",
+  },
   authz_ledger_unavailable: {
     title: "Access changes are paused",
     describe: () =>
@@ -2507,11 +3240,16 @@ const presentations = {
   },
   role_exceeds_caller_permissions: {
     title: "You cannot give a role more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("Overseer access isn't on"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `You do not hold these permissions yourself: ${missing.join(", ")}.`
-        : "You can only add permissions you hold yourself.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      const viewing =
+        "A role can look inside personal projects only while overseer access is on for your organization. An organization admin can request it in Settings.";
+      if (ownLack.length === 0) {
+        return viewingIsOff ? viewing : "You can only add permissions you hold yourself.";
+      }
+      const lack = `You do not hold these permissions yourself: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   role_is_built_in: {
@@ -2534,10 +3272,46 @@ const presentations = {
         : "It only takes effect at organization scope. Bind it there instead.";
     },
   },
+  claude_address_unverified: {
+    title: "Claude didn't confirm your email",
+    describe: () =>
+      "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
+  },
   auth_sign_up_restricted: {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
+  },
+  auth_human_check_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Wait for the check on this page to finish, then try again.",
+  },
+  auth_human_check_unavailable: {
+    title: "Checking is briefly unavailable",
+    describe: () => "We could not confirm you are a person just now. Try again shortly.",
+  },
+  auth_sign_up_challenge_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Complete the check on this page, then try again.",
+  },
+  auth_sign_up_challenge_unavailable: {
+    title: "Sign-up checking is briefly unavailable",
+    describe: () => "No link was sent. Try again shortly.",
+  },
+  auth_sign_up_inbox_taken: {
+    title: "This inbox already has an account",
+    describe: () =>
+      "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
+  },
+  auth_sign_up_closed: {
+    // One refusal for every sign-up the screening refuses, with no reason (ADR-223 decision 4).
+    title: "Sign-ups are closed for now",
+    describe: () => "No account was created.",
+  },
+  auth_sign_up_disposable_email: {
+    title: "Please use a permanent email address",
+    describe: () =>
+      "Sign-up does not accept addresses from disposable email services. Use your work or personal email instead.",
   },
   organization_creation_restricted: {
     title: "Organizations here are created by an administrator",
@@ -2547,6 +3321,12 @@ const presentations = {
   organization_slug_taken: {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
+  },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
   },
   scim_sync_not_found: {
     title: "Directory sync not found",
@@ -2646,6 +3426,10 @@ const presentations = {
     // is a message they can forward as-is.
     title: "You don't have access to this",
     describe: (error) => {
+      if (str(error, "denialReason", "") === "braids-kept-to-organisation-admins") {
+        return "Your organisation keeps braids to its admins, so only they can create, change or remove them. Ask an organisation admin.";
+      }
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}" on this project.`
@@ -2656,6 +3440,11 @@ const presentations = {
     title: "The result could not be saved",
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
+  },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
   },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",
@@ -2670,6 +3459,7 @@ const presentations = {
     // cause; this copy is what everyone else reads.
     title: "You don't have access to this",
     describe: (error) => {
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}".`
@@ -2678,11 +3468,19 @@ const presentations = {
   },
   grant_exceeds_caller_permissions: {
     title: "You cannot grant more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("This role can't be given here"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `This role includes permissions you do not hold at that scope: ${missing.join(", ")}.`
-        : "This role includes permissions you do not hold at that scope.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      // True at every door: one that takes no person refuses it with overseer access on too.
+      const viewing =
+        "It looks inside other people's personal projects, so it needs overseer access. An organization admin can request that in Settings. Once it is on, an admin can give the role to a person, on the whole organization.";
+      if (ownLack.length === 0) {
+        return viewingIsOff
+          ? viewing
+          : "This role includes permissions you do not hold at that scope.";
+      }
+      const lack = `This role includes permissions you do not hold at that scope: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   grant_limit_reached: {
@@ -2731,8 +3529,10 @@ const presentations = {
     // that can't hold them. The wire meta varies per rejection, so the copy
     // stays general; the admin UI narrates specifics inline (stage D).
     title: "That role change isn't valid",
-    describe: () =>
-      "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
+    describe: (error) =>
+      strEq(error, "reason", "viewer-right-fixed")
+        ? "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them."
+        : "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
   },
   health_check_failed: {
     // Raised by /api/health/* probes when the canary work they exercise
@@ -2763,6 +3563,11 @@ const presentations = {
     title: "This account is deactivated",
     describe: () => "Its sessions were revoked on purpose. Reactivate the account first.",
   },
+  user_platform_operator_email_locked: {
+    title: "An operator's email address can't change",
+    describe: () =>
+      "Revoke their platform operator role on the Operators page first, then change the address.",
+  },
   user_to_impersonate_not_found: {
     title: "User not found",
     describe: () => "They may have been removed since this page loaded.",
@@ -2778,6 +3583,11 @@ const presentations = {
     title: "Enter something to search for",
     describe: () => "Type a search query or pick a tenant, then search the event log again.",
   },
+  ops_subscription_already_active: {
+    // An organization holds one active plan; a second leaves seat changes unable to pick one.
+    title: "This organization already has an active subscription",
+    describe: () => "Nothing was saved. Edit that one, or cancel it first.",
+  },
   ops_impersonated_operator_refused: {
     // The audit trail would name the account being impersonated, not the
     // person doing the work, which is why this is refused rather than allowed.
@@ -2789,10 +3599,219 @@ const presentations = {
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
   },
+  online_evaluation_backtest_column_missing: {
+    title: "A column is missing",
+    describe: () =>
+      "The dataset has no column with that name. Pick the columns again and run the backtest.",
+  },
+  online_evaluation_backtest_dataset_not_found: {
+    title: "Dataset not found",
+    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
+  },
+  online_evaluation_backtest_topics_unsupported: {
+    title: "Topics cannot be backtested on past traces",
+    describe: () =>
+      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
+  },
+  online_evaluation_test_unavailable: {
+    title: "Testing is not available yet",
+    describe: () =>
+      "Testing an online evaluation before saving it is not available for this project yet.",
+  },
   one_password_unavailable: {
     title: "Secrets are unavailable",
     describe: () =>
       "The development secrets source could not be read. Sign in to it and try again.",
+  },
+  online_evaluations_editor_not_enabled: {
+    title: "Online evaluation results aren't switched on here",
+    describe: () => "This project doesn't have the new online evaluations yet.",
+  },
+  staff_copy_source_invalid: {
+    title: "The copy's source session is not valid",
+    describe: () =>
+      "An organization copy names its source session by that session's own ops token, and this one was not recognised.",
+  },
+  staff_copy_scope_missing: {
+    title: "This approval does not cover a copy",
+    describe: () =>
+      "A copy needs one approval for copy:source on the source organization and one for copy:target on the target, each naming the other organization.",
+  },
+  staff_copy_same_organization: {
+    title: "The source and target are the same organization",
+    describe: () => "A copy goes from one organization into a different one.",
+  },
+  staff_copy_approvals_mismatch: {
+    title: "The two approvals do not belong together",
+    describe: () => "Both approvals of a copy must come from the same agent and the same operator.",
+  },
+  staff_copy_direction_mismatch: {
+    title: "The two approvals name different copies",
+    describe: () =>
+      "Each approval of a copy names the other organization, and these two do not name each other.",
+  },
+  staff_copy_window_closed: {
+    title: "The source approval is no longer live",
+    describe: () =>
+      "Both approvals of a copy must be live at the same time, and the source one expired, ended or was revoked.",
+  },
+  staff_access_unavailable: {
+    title: "Staff access is not available here",
+    describe: () =>
+      "This request came from a LangWatch staff key, and this server cannot record it, so it was refused.",
+  },
+  staff_access_revoked: {
+    title: "This staff access was revoked",
+    describe: () => "An operator ended this staff access, so its key no longer works.",
+  },
+  staff_access_expired: {
+    title: "This staff access has ended",
+    describe: () => "Staff access lasts one hour and this one has run out.",
+  },
+  staff_access_ip_mismatch: {
+    title: "This key is used from another address",
+    describe: () => "Staff access is pinned to the address that redeemed it.",
+  },
+  staff_access_operator_lost: {
+    title: "The approver is no longer an operator",
+    describe: () =>
+      "The operator who approved this access no longer holds the platform operator grant, so it stopped.",
+  },
+  staff_spend_not_approved: {
+    title: "This access cannot start or change runs",
+    describe: () =>
+      "Runs, evaluators, monitors, scenarios and dashboards spend the organization's money, and this access was approved without that. It may change datasets only.",
+  },
+  staff_content_not_approved: {
+    title: "This access cannot read content",
+    describe: () =>
+      "Run results and stored files hold what the organization's users wrote, and this access was approved without content.",
+  },
+  staff_function_unknown: {
+    title: "No such ops function",
+    describe: () =>
+      "The function name is not in the registry. List the functions to see every name.",
+  },
+  staff_function_not_approved: {
+    title: "This function was not approved",
+    describe: () =>
+      "A staff session calls only the functions its approval named. Ask for a new approval that names it.",
+  },
+  staff_function_scope_mismatch: {
+    title: "This function needs another scope",
+    describe: () =>
+      "Lookup and platform functions need ops:read; organization functions need an organization scope.",
+  },
+  staff_function_bad_input: {
+    title: "The function input is not valid",
+    describe: () =>
+      "The input does not match the function's schema, or its time range is longer than 31 days.",
+  },
+  staff_function_bad_cursor: {
+    title: "The page cursor is not valid",
+    describe: () => "Pass the nextCursor of the previous page of this same function, unchanged.",
+  },
+  staff_function_not_found: {
+    title: "Not found in this organization",
+    describe: () =>
+      "The project or record the function asked for is not in the approved organization.",
+  },
+  staff_observability_not_configured: {
+    title: "This store is not configured",
+    describe: () => "This deployment names no address for the store.",
+  },
+  staff_observability_store_unavailable: {
+    title: "The store did not answer",
+    describe: () => "Prometheus failed, refused the read or took too long.",
+  },
+  staff_trace_busy: {
+    title: "Another trace query is running",
+    describe: () => "Trace queries run one at a time in a session and a few at a time in all.",
+  },
+  staff_trace_too_large: {
+    title: "The trace is too large to read",
+    describe: () => "The trace store answered more than one read takes.",
+  },
+  staff_trace_query_refused: {
+    title: "The TraceQL query is refused",
+    describe: () =>
+      "The query could not be read, or asks for a field or stage trace functions do not answer.",
+  },
+  staff_traces_not_configured: {
+    title: "Traces are not configured",
+    describe: () => "This deployment names no trace store for staff access to read.",
+  },
+  staff_trace_store_unavailable: {
+    title: "The trace store did not answer",
+    describe: () => "The trace store failed or took too long.",
+  },
+  staff_write_not_allowed: {
+    title: "Staff access cannot make this change",
+    describe: () =>
+      "Staff access never removes or switches off a record, and only changes what it was approved for.",
+  },
+  staff_webhook_not_allowed: {
+    title: "Staff access cannot send data to a webhook",
+    describe: () =>
+      "Staff access may set up email and Slack automations, but never one that sends data to a URL it names.",
+  },
+  staff_access_audit_unavailable: {
+    title: "Staff access could not be recorded",
+    describe: () =>
+      "Every staff request is recorded before it runs, and the record could not be written, so the request was refused.",
+  },
+  already_redeemed: {
+    title: "This request was already used",
+    describe: () =>
+      "An approved request gives out its key once, and this one was already redeemed.",
+  },
+  staff_access_not_configured: {
+    title: "Staff access is not set up on this server",
+    describe: () =>
+      "The server has no public base URL, so it cannot build the approval link an operator opens.",
+  },
+  staff_access_already_ended: {
+    title: "This session already ended",
+    describe: () =>
+      "The session was revoked, expired or ended by its agent, so there is nothing to revoke.",
+  },
+  staff_access_confirmation_mismatch: {
+    title: "Confirmation did not match",
+    describe: () => "Type the words exactly as shown to revoke every staff session.",
+  },
+  invalid_code_verifier: {
+    title: "The code verifier does not match",
+    describe: () =>
+      "The agent that redeems a request must present the verifier behind the challenge it sent.",
+  },
+  organization_ambiguous: {
+    title: "Several organizations match",
+    describe: () =>
+      "More than one organization answers to that slug or name. Name the one you mean by its id.",
+  },
+  organization_name_mismatch: {
+    title: "The organization name does not match",
+    describe: () => "This approval needs the organization's name typed exactly as shown.",
+  },
+  passkey_required: {
+    title: "Add a passkey first",
+    describe: () => "Staff access is approved with a passkey, and this account has none.",
+  },
+  staff_access_rate_limited: {
+    title: "Too many access requests",
+    describe: () => "An agent may make fifteen access requests an hour.",
+  },
+  request_not_pending: {
+    title: "This request was already decided",
+    describe: () => "Someone approved or denied this access request already.",
+  },
+  request_expired: {
+    title: "This request expired",
+    describe: () => "An access request waits ten minutes for an approval.",
+  },
+  request_not_approved: {
+    title: "This request is not approved",
+    describe: () => "Only an approved access request can be redeemed.",
   },
   ops_confirmation_required: {
     title: "Confirm before running this",
@@ -2817,7 +3836,12 @@ const presentations = {
     // and it says the same thing.
     describe: (error) => {
       const limitType = str(error, "limitType", "");
-      const creationLabel = CREATION_LIMIT_LABELS[limitType];
+      const creationLabel = CREATION_LIMIT_LABELS[str(error, "countedAs", "") || limitType];
+      if (limitType === "scenarioRuns") {
+        const max = num(error, "max", 0);
+        const included = max > 0 ? `${max} ${creationLabel}` : "a monthly number of scenario runs";
+        return `Your plan includes ${included} and this month's are used. Upgrade your plan to keep running scenarios, or wait for the count to start again next month.`;
+      }
       if (creationLabel) {
         const max = num(error, "max", 0);
         const included = max > 0 ? `${max} ${creationLabel}` : creationLabel;
@@ -2944,6 +3968,10 @@ const presentations = {
     title: "That test suite isn't available",
     describe: () => "It may have been archived or removed. Reload, then pick a test suite again.",
   },
+  scenario_batch_stopped: {
+    title: "This run was stopped",
+    describe: () => "Its run was stopped before it started. Run it again to start a new one.",
+  },
   scenario_folder_slug_unavailable: {
     title: "That test suite name isn't available",
     describe: () => "Choose a different name and try again.",
@@ -2981,6 +4009,13 @@ const presentations = {
       return `${subject} ${scenarioFieldLabel(error)} reads ${plural ? "them" : "it"}. ${remedy}`;
     },
   },
+  scenario_parameter_values_too_large: {
+    title: "This run's parameter values are too large",
+    describe: (error) => {
+      const limit = num(error, "limit", 65_536);
+      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller values for this run, or trim the scenario's defaults.`;
+    },
+  },
   scenario_parameter_option_invalid: {
     // The name and the options are declared configuration, not free text:
     // the dialog shows what the parameter accepts next to the refused value.
@@ -3012,6 +4047,11 @@ const presentations = {
     title: "This scenario's text couldn't be filled in",
     describe: (error) =>
       `${scenarioFieldLabel(error)} references a parameter in a way we can't read. Check it is written as params.name, then try again.`,
+  },
+  scenario_red_team_config_mismatch: {
+    title: "This scenario's red team settings don't match its kind",
+    describe: () =>
+      "A red team scenario needs an attack goal and OWASP ids, and a standard scenario takes none. Set the kind and the attack together, then try again.",
   },
   scenario_reserved_set_id: {
     title: "This run can't be saved to that set",
@@ -3123,6 +4163,26 @@ const presentations = {
     title: "Add a billing email first",
     describe: () => "Billing needs an email address on the account before this can go through.",
   },
+  billing_facts_unavailable: {
+    // An ops read of billing on a deployment that runs no subscriptions or holds no Stripe key.
+    title: "Billing facts are not available here",
+    describe: (error) =>
+      strEq(error, "reason", "no_payment_provider")
+        ? "This deployment has no payment provider configured, so it has no Stripe prices to read."
+        : "This deployment does not bill through LangWatch Cloud, so it holds no subscriptions or prices to read.",
+  },
+  billing_only_keeps_billing: {
+    // Billing is the whole of a Billing-only membership (ADR-205); without it nothing is taken away.
+    title: "A Billing-only member always pays",
+    describe: () =>
+      "Billing only is the whole of their membership. To stop them paying, remove them from the organization, or move them to a seat role first.",
+  },
+  billing_only_no_team_access: {
+    // The Billing-only person reaches the plan and invoices, never a project (ADR-205).
+    title: "A Billing-only member joins no team",
+    describe: () =>
+      "Billing only covers the plan, the card and the invoices. To give them a team, invite them with a seat role, or change a current member's role to a seat role first.",
+  },
   billing_plan_price_missing: {
     // fault: platform. The plan the customer picked has no price set up on our
     // side, so there is nothing for them to correct — and telling them to
@@ -3130,11 +4190,51 @@ const presentations = {
     title: "This plan isn't ready to buy yet",
     describe: () => "We've been notified. Contact support if you need it sooner.",
   },
+  billing_price_catalogue_too_large: {
+    // fault: platform. An ops read of the price catalogue; answering part of it would mislead.
+    title: "The price catalogue is too large to read",
+    describe: () =>
+      "The Stripe account holds more prices than this read covers, so it answers none rather than part of them.",
+  },
   billing_currency_unsupported: {
     // Account state, not an outage, and not fixable from the UI: the account is
     // locked to a currency we don't price plans in, so retrying never helps.
     title: "This plan isn't available in your billing currency",
     describe: () => "Contact support and we'll get you onto the right plan.",
+  },
+  credit_amount_below_minimum: {
+    // ADR-250: the smallest purchase is $10, named by the dialog's own limit.
+    title: "That amount is below the minimum",
+    describe: (error) =>
+      `Credits are sold from $${num(error, "minimumUsd", 10)}. Choose a larger amount.`,
+  },
+  credit_amount_above_maximum: {
+    title: "That amount is above the maximum",
+    describe: (error) =>
+      `Credits are sold up to $${num(error, "maximumUsd", 5000).toLocaleString("en-US")} at a time. Choose a smaller amount, or buy twice.`,
+  },
+  auto_top_up_threshold_out_of_range: {
+    // ADR-253: the threshold runs from $5 up to the top-up amount.
+    title: "That auto top-up threshold is out of range",
+    describe: (error) =>
+      `Choose a threshold from $${num(error, "minimumUsd", 5)} up to the amount you add ($${num(error, "maximumUsd", 10)}).`,
+  },
+  auto_top_up_limit_out_of_range: {
+    title: "That monthly limit is out of range",
+    describe: (error) =>
+      `Choose a monthly limit from the amount you add ($${num(error, "minimumUsd", 10)}) up to $${num(error, "maximumUsd", 50000).toLocaleString("en-US")}.`,
+  },
+  auto_top_up_unavailable: {
+    title: "Auto top-up is not available here",
+    describe: () =>
+      "Auto top-up is not available for this organization yet. Buy credits without it, or contact support.",
+  },
+  credits_unavailable: {
+    title: "Prepaid credits are not available here",
+    describe: (error) =>
+      strEq(error, "reason", "not_cloud")
+        ? "Prepaid credits are sold on LangWatch Cloud only."
+        : "Prepaid credits are not available for this organization yet. Contact support if you need them.",
   },
   billing_customer_deleted: {
     // fault: platform. Our stored billing profile points at a record the
@@ -3165,14 +4265,15 @@ const presentations = {
     describe: () => "Nothing was charged. Try again in a moment.",
   },
   seat_quantity_below_in_use: {
-    // fault: customer. The seat count asked for is below the minimum (the full
-    // seats in use, and never below one), so nothing changed or was charged.
+    // fault: customer. The seat count asked for is below the seats of that kind
+    // in use (full seats never below one), so nothing changed or was charged.
     title: "That's too few seats",
     describe: (error) => {
       const minimum = num(error, "minimum", 0);
+      const kind = strEq(error, "seat", "developer") ? "developer " : "";
       return minimum > 0
-        ? `Nothing changed. Choose at least ${minimum} ${minimum === 1 ? "seat" : "seats"}.`
-        : "Nothing changed. Choose at least as many seats as are in use.";
+        ? `Nothing changed. Choose at least ${minimum} ${kind}${minimum === 1 ? "seat" : "seats"}.`
+        : `Nothing changed. Choose at least as many ${kind}seats as are in use.`;
     },
   },
   subscription_already_active: {
@@ -3189,7 +4290,7 @@ const presentations = {
     // and that is the first thing the customer wants to know on a money path.
     title: "Seat changes need a hand from us",
     describe: () =>
-      "This account has more than one active plan, so we didn't change anything or charge you. Contact support and we'll sort it out.",
+      "Nothing was charged and nothing changed. Our team has to sort out your plan first. Contact support if it can't wait.",
   },
   subscription_not_linked: {
     // fault: platform. The plan is active but our record of it was never
@@ -3279,6 +4380,19 @@ const presentations = {
     title: "Reports and alerts aren't available on a group project yet",
     describe: () =>
       "Open the chart on the group project to see it, or set the report or alert up on a member project.",
+  },
+  analytics_filter_key_required: {
+    title: "This filter needs a key",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This filter"))}" filters by a key, ` +
+      "such as a metadata key or a metric, so a plain list can't be applied. " +
+      "Pick the key, then the values.",
+  },
+  analytics_filter_value_unsupported: {
+    title: "This filter value isn't one of its options",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This filter"))}" accepts only its option values, ` +
+      "such as true or false. Pick one of the options listed for it.",
   },
   analytics_series_percentage_unsupported: {
     // A percentage is the series divided by the same measurement without the
@@ -3695,6 +4809,67 @@ const presentations = {
   },
 
   // ---- governance ----
+  agent_registry_entry_not_found: {
+    title: "Agent not found in the registry",
+    describe: () => "No agent in this organisation's registry has that id.",
+  },
+  agent_stop_already_open: {
+    title: "This agent already has an open stop",
+    describe: () =>
+      "Approve, deny or restore the stop that is open before you request another one.",
+  },
+  agent_stop_not_found: {
+    title: "Stop not found",
+    describe: () => "No kill switch stop in this organisation has that id.",
+  },
+  agent_stop_not_pending: {
+    title: "This stop is no longer waiting for an approval",
+    describe: () => "Someone already approved or denied it. Reload to see its status.",
+  },
+  agent_stop_not_restorable: {
+    title: "This stop cannot be restored",
+    describe: () => "Only a quarantined stop, or one that failed, can be restored.",
+  },
+  agent_stop_not_retryable: {
+    title: "This stop cannot be retried",
+    describe: () => "Only a stop that is quarantined, or one that failed, can be stopped again.",
+  },
+  agent_stop_plan_changed: {
+    title: "The stop plan changed",
+    describe: () => "Someone edited this agent's stop plan. Check the targets again, then confirm.",
+  },
+  agent_stop_plan_conflict: {
+    title: "Someone else saved this stop plan",
+    describe: () => "Your changes were not saved. Reload the plan, then make your changes again.",
+  },
+  agent_stop_plan_empty: {
+    title: "This agent has no stop plan",
+    describe: () =>
+      "Add a serving endpoint, a Bedrock agent alias or a virtual key to its stop plan first.",
+  },
+  agent_stop_self_approval: {
+    title: "The credential that requested a stop cannot approve it",
+    describe: () => "Ask another person or API key with governance:manage to approve it.",
+  },
+  agent_stop_target_invalid: {
+    title: "A stop plan target is not valid",
+    describe: () =>
+      "Each target must name a Databricks source, an AWS connection or a virtual key of this organisation.",
+  },
+  agent_stop_target_not_found: {
+    title: "A stop plan target does not exist",
+    describe: () =>
+      "The Bedrock agent alias or serving endpoint was not found. Check its region, ids or name.",
+  },
+  governance_aws_connection_in_use: {
+    title: "This AWS connection is still in use",
+    describe: () =>
+      "A stop plan target or a stop that is not restored yet signs with it. Remove those targets or restore the stop first.",
+  },
+  governance_aws_connection_not_found: {
+    title: "AWS connection not found",
+    describe: () => "No AWS connection in this organisation has that id.",
+  },
   anomaly_rule_not_found: {
     title: "Anomaly rule not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
@@ -3716,6 +4891,16 @@ const presentations = {
     title: "The judgements couldn't be made right now",
     describe: () => "The query ran, but nothing could be judged. Try again in a moment.",
   },
+  instant_eval_decision_model_key_invalid: {
+    title: "The Instant Evals model's key couldn't be used",
+    describe: () =>
+      "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
+  },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",
@@ -3730,6 +4915,17 @@ const presentations = {
       const allowance = typeof budget === "number" ? `$${budget.toFixed(2)}` : "the free";
       return `Organizations without a paid plan can judge up to ${allowance} of text in total. Upgrade your plan under Settings, Plan & billing to keep running Instant Evals.`;
     },
+  },
+  instant_eval_gateway_budget_exceeded: {
+    title: "A gateway budget stopped Instant Evals",
+    // The budget is one the customer set to block, so the way out is theirs:
+    // raise or remove it. The scope says whose budget it is.
+    titleFor: (error) => {
+      const owner = budgetMetaWord(error, "scope", BUDGET_SCOPE_OWNERS);
+      return owner ? `${owner} gateway budget stopped Instant Evals` : undefined;
+    },
+    describe: () =>
+      "The budget is set to block once it is reached, and Instant Evals count against it. Raise or remove it under AI Gateway, Budgets to keep judging.",
   },
   instant_eval_memory_judge_in_production: {
     title: "This installation's Instant Evals judge is for development only",
@@ -3804,6 +5000,16 @@ const presentations = {
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
   },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
+  instant_eval_stalled: {
+    title: "This Instant Eval stopped before it finished",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Retry it to judge the rest.",
+  },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
     // account signs in belongs to its owner, and support access must never
@@ -3811,6 +5017,12 @@ const presentations = {
     title: "Not available while impersonating",
     describe: () =>
       "Leave impersonation first. How this account signs in can only be changed by its owner.",
+  },
+  impersonation_cannot_mint_credential: {
+    // No permission unlocks this, so the copy must not name one to ask for.
+    title: "Not available while impersonating",
+    describe: () =>
+      "Leave impersonation first. Only the member can create or rotate their own keys.",
   },
   ingestion_key_not_found: {
     title: "Ingestion key not found",
@@ -3849,6 +5061,11 @@ const presentations = {
   ingestion_source_cap_reached: {
     title: "You've hit the limit for ingestion sources",
     describe: () => "Archive one you no longer use, or upgrade your plan to raise the limit.",
+  },
+  ingestion_source_disabled: {
+    title: "This ingestion source is disabled",
+    describe: () =>
+      "An admin turned this source off, so it takes no new events. Set it back to active to resume.",
   },
   ingestion_source_unauthorized: {
     title: "That ingestion source secret wasn't recognized",
@@ -3985,6 +5202,12 @@ const presentations = {
       return `${need} Ask an administrator, or set the rule on a scope you manage.`.trim();
     },
   },
+  data_privacy_api_key_add_forbidden: {
+    // ADR-208: the caller may edit this rule and keep its keys; only adding one is refused.
+    title: "Only an organization admin can add an API key",
+    describe: () =>
+      "You can still change this rule and keep the keys it names. Ask an organization admin to add the key.",
+  },
   data_privacy_config_invalid: {
     // `meta.reason` is the service's own line naming the offending pattern.
     // It is the only part the reader can act on, so it is what they read.
@@ -3998,6 +5221,41 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  data_privacy_pii_model_scope_needs_strict: {
+    title: "That rule doesn't send text to the PII model",
+    describe: () =>
+      "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
+  },
+  model_call_incomplete: {
+    title: "The model could not finish this call",
+    describe: () =>
+      "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  models_playground_not_enabled: {
+    title: "The Playground isn't on for this organisation yet",
+    describe: () =>
+      "It opens once LangWatch models and prepaid credits are switched on, on LangWatch cloud. Nothing was charged.",
+  },
+  pii_credits_required: {
+    title: "PII calls need prepaid credits",
+    describe: () =>
+      "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  pii_price_not_accepted: {
+    title: "PII Redaction 1 isn't switched on yet",
+    describe: () =>
+      "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
+  },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
+  pii_text_too_long: {
+    title: "That text is too long for PII detection",
+    describe: () =>
+      "PII detection takes at most 1,000,000 characters per text. Split it into shorter parts and check each one.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
@@ -4005,20 +5263,15 @@ const presentations = {
     describe: () =>
       "Every project keeps data for the platform default until the organization upgrades.",
   },
-  data_retention_length_below_plan_minimum: {
-    // `meta.minimumDays` is the floor this plan sells, and it is the whole
-    // remediation: the reader raises the number and saves again.
-    title: "That retention length is too short",
+  data_retention_length_above_plan_maximum: {
+    // `meta.maximumDays` is the ceiling this plan sells; a shorter length saves.
+    title: "That retention length is too long for this plan",
     describe: (error) => {
-      const minimum = str(error, "minimumDays", "");
-      return minimum
-        ? `The shortest length on this plan is ${minimum} days. Pick that or longer.`
-        : "Pick a longer retention length, or one of the offered options.";
+      const maximum = num(error, "maximumDays", 0);
+      return maximum > 0
+        ? `The longest length on this plan is ${maximum} days. Pick that or shorter, or contact us about Enterprise.`
+        : "Pick a shorter retention length, or contact us about Enterprise.";
     },
-  },
-  data_retention_length_not_on_plan: {
-    title: "That retention length isn't on this plan",
-    describe: () => "Choose one of the offered lengths, or contact us to unlock more.",
   },
   data_retention_scope_write_forbidden: {
     // `meta.requiredPermission` is the exact permission the tier asks for, so
@@ -4029,6 +5282,16 @@ const presentations = {
       const need = permission ? `You need ${permission} here.` : "";
       return `${need} Ask an administrator, or set the length on a scope you manage.`.trim();
     },
+  },
+  data_retention_billed_through_billing: {
+    title: "This retention length is billed",
+    describe: () =>
+      "Keeping data longer than 90 days adds storage to the organization's bill, so it needs subscription:manage. Ask a billing administrator, or pick 90 days or less.",
+  },
+  data_retention_not_billed: {
+    title: "This retention length isn't billed",
+    describe: () =>
+      "Only a length that adds storage to the bill is set through billing. Save this length from the data retention settings instead.",
   },
   data_retention_disable_forbidden: {
     title: "Keeping data forever isn't available",
@@ -4180,6 +5443,15 @@ const presentations = {
     title: "Too many files opened at once",
     describe: () => "Wait a moment, then open the file again.",
   },
+  image_proxy_rate_limited: {
+    title: "Too many pictures loaded at once",
+    describe: () => "Wait a moment, then load the page again.",
+  },
+  stored_object_write_conflict: {
+    // Every row write lost to another writer; nothing failed, so a retry settles it.
+    title: "The file changed while we were updating it",
+    describe: () => "Try again in a moment.",
+  },
   dataset_not_ready: {
     // A state, not a breakage — the rows are still being prepared. Waiting is
     // a real action, so this is not the "we've been notified" shape.
@@ -4235,6 +5507,11 @@ const presentations = {
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
   },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
+  },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
     describe: () =>
@@ -4265,6 +5542,20 @@ const presentations = {
       return `${subject} no longer in this organization, so it cannot be put in a department. Reload and try again.`;
     },
   },
+  private_model_endpoint_not_found: {
+    // Also the answer for another organization's endpoint or binding: the copy must not say
+    // whether one exists elsewhere.
+    title: "Private endpoint not found",
+    describe: () =>
+      "It may have been removed, or it isn't available in this organization. Reload to see the current list.",
+  },
+  private_model_endpoints_unavailable: {
+    // fault: platform. The organization bound private endpoints, but the deployment cannot sign
+    // them for the engine, so the call is refused instead of going out over public DNS.
+    title: "Your private endpoints can't be reached right now",
+    describe: () =>
+      "Nothing was sent. An administrator has to finish setting up private endpoints on this deployment.",
+  },
   private_dataplane_unavailable: {
     // fault: platform. The organization keeps its data on its own servers and this
     // deployment cannot reach them; nothing is served from the shared ones instead.
@@ -4280,6 +5571,20 @@ const presentations = {
     title: "Storage for this workspace isn't set up",
     describe: () =>
       "Nothing was saved. An administrator has to set up storage before rows can be added.",
+  },
+  storage_credentials_refused: {
+    // fault: platform. The deployment's own storage key or identity was turned
+    // away; only an administrator can change it, and the tips say where.
+    title: "Storage turned this workspace's credentials away",
+    describe: () =>
+      "Nothing was read or saved. An administrator has to check the storage credentials this deployment uses.",
+  },
+  storage_permission_denied: {
+    // fault: platform. The identity signs in but holds no data access; the
+    // role to grant is in the tips, for the administrator.
+    title: "Storage won't let this workspace read or save files",
+    describe: () =>
+      "Nothing was read or saved. An administrator has to give this deployment's storage identity access to its files.",
   },
   export_failed: {
     // fault: platform. The export ran on our side and did not finish, so the
@@ -4332,8 +5637,20 @@ const presentations = {
     title: "Sharing is turned off for this project",
     describe: () => "Ask a project admin to turn on trace sharing before creating a link.",
   },
+  trace_deleted: {
+    title: "This trace was deleted forever",
+    describe: () => "It was erased on a GDPR request, so there is nothing to restore.",
+  },
+  no_matching_traces: {
+    title: "No trace carries this user ID",
+    describe: () => "Nothing was filed. Check the user ID as your SDK sends it.",
+  },
 
   // ---- suites (run plans) ----
+  suite_template_not_found: {
+    title: "That suite template doesn't exist",
+    describe: () => "Pick a template from the list of templates, then try again.",
+  },
   suite_not_found: {
     title: "Run plan not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
@@ -4444,6 +5761,74 @@ const presentations = {
       "Another annotation queue in this project already uses it. Pick a different name.",
   },
 
+  // ---- weekly digest emails ----
+  digest_member_address_missing: {
+    title: "Member has no email address",
+    describe: () =>
+      "This member has no email address, so a test can't be sent to them. Send it to yourself instead.",
+  },
+  digest_member_deactivated: {
+    title: "Member is deactivated",
+    describe: () =>
+      "This member's account is deactivated, so no test is sent to them. Send it to yourself instead.",
+  },
+  digest_member_not_found: {
+    title: "Member not found",
+    describe: () =>
+      "Only active members of this organization can get a test digest. Pick someone else.",
+  },
+  digest_impersonation_refused: {
+    title: "Can't change this while impersonating",
+    describe: () => "Email preferences belong to the person. Stop impersonating to change them.",
+  },
+  digest_link_invalid: {
+    title: "This link isn't valid",
+    describe: () => "It may have expired or been changed. Use the link from the latest email.",
+  },
+  digest_nothing_to_send: {
+    title: "Nothing to send this week",
+    describe: () =>
+      "This member's weekly email has no new items to show this week, so nothing was sent.",
+  },
+  digest_links_unavailable: {
+    title: "Unsubscribe links are unavailable",
+    describe: () => "This is on our side. Try again later.",
+  },
+  digest_operator_address_missing: {
+    title: "Your account has no email address",
+    describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_member_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () =>
+      "This organization made five test digest requests this hour. Wait an hour, then ask again.",
+  },
+  digest_owner_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () => "Wait an hour, then ask again.",
+  },
+  digest_owner_unavailable: {
+    title: "No owner configured",
+    describe: () => "This is on our side. Try again later.",
+  },
+  digest_person_not_found: {
+    title: "No account with that email",
+    describe: () => "No LangWatch account uses that email address. Check it and try again.",
+  },
+  digest_member_unsubscribed: {
+    title: "Member opted out",
+    describe: () => "This member opted out of the digest, so no test is sent. Pick someone else.",
+  },
+  digest_public_base_url_missing: {
+    title: "Public address not configured",
+    describe: () => "This is on our side. Try again later.",
+  },
+  digest_unsubscribe_rate_limited: {
+    // Read on the digest's unsubscribe page, by someone with no session and nothing to fix.
+    title: "Too many attempts just now",
+    describe: () => "Wait a minute, then open the link again.",
+  },
+
   // ---- automations & notifications ----
   automation_not_found: {
     title: "Automation not found",
@@ -4509,6 +5894,10 @@ const presentations = {
   report_schedule_missing: {
     title: "This report has no schedule",
     describe: () => "Edit it and pick when it should be sent, then resume it.",
+  },
+  report_held_for_owner: {
+    title: "This report is held",
+    describe: () => "Nothing was sent. It goes out again once the project's owner saves it.",
   },
   report_channel_unsupported: {
     title: "A report cannot be delivered that way",
@@ -4754,6 +6143,14 @@ const presentations = {
       "saved, so nothing has changed.",
   },
 
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
+  },
+
   graph_alert_incomplete: {
     title: "This automation is missing something it needs",
     // `meta.reason` carries the sentence the service wrote for the exact
@@ -4777,6 +6174,84 @@ const presentations = {
       "Header values belong to the endpoint they authenticate against, so " +
       "they are not carried over to a new one. Include each header's value " +
       "in the same request as the new URL.",
+  },
+
+  trigger_query_invalid: {
+    title: "This query could not be read",
+    describe: () =>
+      "Check it against the LangWatchQL syntax the query editor uses. It was not saved, so " +
+      "nothing has changed.",
+  },
+
+  trigger_query_unavailable: {
+    title: "Automations written as a query are not on for this project",
+    describe: () => "Say which traces it is about with filterQuery or filters instead.",
+  },
+
+  trigger_query_unsupported: {
+    title: "An automation cannot run this query yet",
+    describe: (error) =>
+      ({
+        view: "Read FROM traces or FROM evaluations.",
+        shape: "Select TraceId to fire once per row, or a value aliased AS value.",
+        limit: "Leave the LIMIT out: an automation fires on every row its query matches.",
+        window: "Bound the value's window with the dashboard period parameters.",
+        group: "Select every GROUP BY column beside the value.",
+        trace_id: "Select TraceId: this query is matched once a minute by its traces.",
+      })[str(error, "reason", "")] ?? "Select TraceId and keep to simple conditions.",
+  },
+
+  trigger_microbatch_limit: {
+    title: "This project has the most once-a-minute automations it may run",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 10)} automations checked once a minute, ` +
+      "and this save would go over. Delete one on the Automations page, save fewer, or keep " +
+      "this one to conditions LangWatch can check as each trace settles.",
+  },
+
+  trigger_value_alert_limit: {
+    title: "This project has the most value alerts it may run",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 25)} alerts on a value, such as a pass ` +
+      "rate, and this save would go over. Delete one on the Automations page or save fewer.",
+  },
+
+  trigger_value_alert_action_unsupported: {
+    title: "An alert on a value only notifies",
+    describe: () => "Send it by email, to Slack or to a webhook.",
+  },
+
+  trigger_value_alert_rule_invalid: {
+    title: "The value alert's rule does not match its query",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "missing") {
+        return "State valueAlert: the operator, the threshold and the window in minutes.";
+      }
+      if (reason === "batch_without_evaluation") {
+        return "A batch alert follows one online evaluation: pick the evaluation, with no graph.";
+      }
+      return "Leave valueAlert out, or select a value AS value in the query.";
+    },
+  },
+
+  trigger_query_conflict: {
+    title: "Send the query on its own",
+    describe: () =>
+      "A query is the whole condition, so it is not combined with filters, filterQuery, a " +
+      "graph or a report.",
+  },
+
+  trigger_monitor_not_found: {
+    title: "This online evaluation does not exist",
+    describe: () => "Pick an online evaluation of this project, or leave monitorId out.",
+  },
+
+  trigger_monitor_mismatch: {
+    title: "The query does not read this evaluation's results",
+    describe: () =>
+      "A follow-up action reads FROM evaluations and names its evaluation with " +
+      "EvaluatorId = '<monitorId>'.",
   },
 
   trigger_filters_required: {
@@ -4828,6 +6303,16 @@ const presentations = {
   langy_conversation_not_owned: {
     title: "This conversation belongs to someone else",
     describe: () => "You can view shared conversations but only the owner can continue them.",
+  },
+  langy_attachment_refused: {
+    title: "Langy can't take that file",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "not_an_image") return "Attach a PNG, JPEG, GIF or WebP image.";
+      if (reason === "too_large") return "Attach an image of 5 MB or less.";
+      if (reason === "too_many") return "Send at most four images in one message.";
+      return "Attach the image again, then send.";
+    },
   },
   langy_empty_message: {
     title: "Nothing to send",
@@ -4914,7 +6399,7 @@ const presentations = {
   langy_local_request_expired: {
     title: "That request expired",
     describe: () =>
-      "A request to share a folder lasts fifteen minutes. Ask Langy for the code change again to get a new one.",
+      "A request to share a folder lasts thirty minutes. Ask Langy for the code change again to get a new one.",
   },
   langy_local_permission_timeout: {
     title: "Nobody answered the permission card",
@@ -4957,9 +6442,14 @@ const presentations = {
     describe: () => "Refresh to see the conversation as it stands.",
   },
   langy_turn_timeout: {
-    title: "That took too long",
+    title: "Langy hit its time limit",
     describe: () =>
-      "Langy didn't finish in time. Try again, or ask for a narrower slice: a shorter time range, or a single trace.",
+      "This reply ran out of time. What Langy said and did so far is kept. Send a follow-up to continue.",
+  },
+  langy_turn_idle: {
+    title: "Langy stopped responding",
+    describe: () =>
+      "This reply produced nothing for too long, so it was stopped. What Langy said and did so far is kept. Send a follow-up to continue.",
   },
   langy_turns_rate_limited: {
     // Per project, not per person: a turn loop spends against the project's
@@ -5101,6 +6591,11 @@ const presentations = {
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
   },
+  langy_turn_result_undelivered: {
+    title: "Langy's answer couldn't be saved",
+    describe: () =>
+      "Langy finished this reply, but LangWatch was restarting and the answer could not be saved. Your message is safe, so send it again.",
+  },
   langy_worker_stopped: {
     // "Worker" is ours, not the customer's — see `copywriting.md`. The
     // neighbouring `langy_worker_spawn_failed` already proves the same fact
@@ -5196,6 +6691,14 @@ const presentations = {
     // notified" would be both wrong and useless here.
     title: "That model call didn't go through",
     describe: () => "Try again in a moment, or pick a different model.",
+  },
+  ai_content_filtered: {
+    // fault: provider. The model settings work; the provider's content filter
+    // refused this text, so pointing at the model configuration would send the
+    // reader to fix something that is not broken.
+    title: "The provider's content filter blocked this text",
+    describe: () =>
+      "Your model provider refused this text under its content policy. Other text still works. To allow it, relax the content filter on your provider's deployment.",
   },
   ai_query_provider_error: {
     // fault: provider. Same shape as above, but the reader is mid-search, so
@@ -5384,6 +6887,17 @@ const presentations = {
       return `${reset} An admin can raise it in AI Gateway budgets.`;
     },
   },
+  credits_required: {
+    // The gateway's 402 for a LangWatch models call nobody pays for (ADR-252).
+    title: "LangWatch models calls need prepaid credits",
+    describe: () =>
+      "This organization has not bought prepaid credits yet. Buy credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  credits_exhausted: {
+    title: "Your prepaid credits are used up",
+    describe: () =>
+      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. If Auto top-up is on, check it there: it stops at its monthly limit and turns off when a card is declined. Nothing was charged.",
+  },
   end_user_required: {
     title: "This key needs a user on every request",
     describe: () => "Send the OpenAI user field or the X-LangWatch-End-User-Id header.",
@@ -5405,6 +6919,10 @@ const presentations = {
   model_not_allowed: {
     title: "That model isn't allowed",
     describe: () => "Pick a different model, or ask an admin to allow it.",
+  },
+  operation_unsupported: {
+    title: "That model isn't answered here",
+    describe: () => "Call this model on the route it supports, or pick a different model.",
   },
   no_provider_configured: {
     title: "No model provider configured",
@@ -5613,7 +7131,7 @@ const presentations = {
   checkup_lwql_not_provisionable: {
     title: "LWQL functions cannot be provisioned",
     describe: () =>
-      "Give the ClickHouse user permission to create functions, or set a user defined path.",
+      "Set user_defined_zookeeper_path on every ClickHouse replica so functions live in Keeper.",
   },
   checkup_model_provider_refused: {
     title: "A model provider refused the test call",
@@ -5647,6 +7165,11 @@ const presentations = {
   checkup_redis_unreachable: {
     title: "Redis did not answer",
     describe: () => "Check REDIS_URL and that Redis accepts connections from the app.",
+  },
+  checkup_sign_up_screening_keys: {
+    title: "A sign-up screening gateway key is missing or refused",
+    describe: () =>
+      "Mint the key in the screening prompt project, allow the sign-up-screening model and set the secret.",
   },
   checkup_smtp_refused: {
     title: "The SMTP server refused the connection",
@@ -5766,6 +7289,10 @@ const presentations = {
     describe: () =>
       "It may have been deleted, or it isn't shared with you. Reload to see the keys you can open.",
   },
+  virtual_key_provider_credential_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.
@@ -5841,6 +7368,23 @@ const presentations = {
   voice_session_invalid: {
     title: "The session is invalid or has expired",
     describe: () => "Start the call again.",
+  },
+  gateway_a2a_target_destination_refused: {
+    title: "The gateway does not call that address",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
+  },
+  gateway_a2a_target_headers_need_replacing: {
+    title: "Upstream headers need replacing",
+    describe: () =>
+      "The upstream URL now points at a different origin, so its saved headers were not kept. Enter the headers for the new upstream, or save it with none.",
+  },
+  gateway_a2a_target_name_taken: {
+    title: "Agent target name taken",
+    describe: () => "Another agent target in this scope uses that name. Pick a different name.",
+  },
+  gateway_a2a_target_not_found: {
+    title: "Agent target not found",
+    describe: () => "It may have been deleted. Reload to see the current list.",
   },
   gateway_cache_rule_not_found: {
     title: "Cache rule not found",
@@ -6108,8 +7652,12 @@ const presentations = {
       if (hasReasonCode(error.reasons, PROVIDER_ALLOWANCE_REASONS)) {
         return "This provider account is out of credit";
       }
-      return hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)
-        ? "This provider rejected the API key"
+      // Same order as `describe`: a refused key outranks a retired model.
+      if (hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)) {
+        return "This provider rejected the API key";
+      }
+      return hasReasonCode(error.reasons, PROVIDER_MODEL_RETIRED_REASONS)
+        ? "The model provider retired this model"
         : undefined;
     },
     describe: (error) => {
@@ -6118,6 +7666,9 @@ const presentations = {
       }
       if (hasReasonCode(error.reasons, PROVIDER_CREDENTIAL_REASONS)) {
         return "The model provider refused this key or its permissions for this model. Check the credential configured for it and that it has access to the model, or pick a different model.";
+      }
+      if (hasReasonCode(error.reasons, PROVIDER_MODEL_RETIRED_REASONS)) {
+        return RETIRED_MODEL_DESCRIPTION;
       }
       if (hasReasonCode(error.reasons, PROVIDER_MODEL_MISSING_REASONS)) {
         return "The model provider does not serve this model to this key. Check the model name, or pick a different model.";
@@ -6140,6 +7691,10 @@ const presentations = {
     title: "This provider account is out of credit",
     describe: () =>
       "The model provider took the key and refused to generate: the account behind it has no credit left. Top it up with the provider, or pick a model from a different provider.",
+  },
+  llm_provider_model_retired: {
+    title: "The model provider retired this model",
+    describe: () => RETIRED_MODEL_DESCRIPTION,
   },
   llm_provider_key_rejected: {
     title: "This provider rejected the API key",
@@ -6209,6 +7764,10 @@ const presentations = {
   invalid_conversation_id: {
     title: "Conversation not found",
     describe: () => "This conversation link isn't one we can open. Start a new chat to keep going.",
+  },
+  invalid_images: {
+    title: "These images can't be sent",
+    describe: () => "Attach fewer or smaller images in a supported format and try again.",
   },
   agent_session_not_found: {
     title: "The session was lost",
@@ -6470,9 +8029,14 @@ const presentations = {
     title: "The run couldn't be set up",
     describe: () => "Check the workflow and its dataset, then try again.",
   },
+  evaluation_results_not_saved: {
+    title: "The evaluation's results could not be saved",
+    describe: () => "Run or stop the evaluation again in a moment.",
+  },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
-    describe: () => "Nothing was judged and nothing was charged. Try again in a moment.",
+    describe: () =>
+      "Try again in a moment. A LangWatch models call that timed out may still have been charged, so check its usage first.",
   },
   secret_already_revealed: {
     title: "This key was shown once and cannot be shown again",
@@ -6523,9 +8087,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

@@ -120,6 +120,7 @@ vi.mock("../../../features/guided-onboarding/ui/takeover/guided-takeover.tsx", (
   ),
 }));
 
+import { createBrowserUiAnalytics } from "@langwatch/browser-host/browser-analytics";
 import {
   UiHostServicesContextProvider,
   type UiDeployment,
@@ -148,6 +149,7 @@ const SAAS_DEPLOYMENT: UiDeployment = {
 
 const failures: OnboardingFailureNotice[] = [];
 const hardRedirects: string[] = [];
+const queryWrites: Readonly<Record<string, string | undefined>>[] = [];
 let organizations: OnboardingOrganization[] = [];
 
 class WelcomeTestHost extends OnboardingHostApi {
@@ -173,7 +175,9 @@ class WelcomeTestHost extends OnboardingHostApi {
   hardRedirect(to: string) {
     hardRedirects.push(to);
   }
-  setQuery() {}
+  setQuery(next: Readonly<Record<string, string | undefined>>) {
+    queryWrites.push(next);
+  }
   featureFlag({ name }: ReleaseFlagToken): OnboardingFlagReading {
     return { enabled: flags[name] ?? false, isLoading: false };
   }
@@ -206,6 +210,22 @@ class WelcomeTestHost extends OnboardingHostApi {
 
 afterEach(cleanup);
 
+type PostHogClient = NonNullable<Parameters<typeof createBrowserUiAnalytics>[0]["posthogClient"]>;
+
+/** PostHog is the vendor boundary; the analytics capability in front of it is the real one. */
+const posthogCapture = vi.fn();
+const posthog: Partial<PostHogClient> = { capture: posthogCapture };
+
+beforeEach(() => {
+  posthogCapture.mockReset();
+  vi.spyOn(console, "dir").mockImplementation(() => undefined);
+});
+
+/** The sign-up completed events that reached PostHog. */
+function signUpsSent() {
+  return posthogCapture.mock.calls.filter(([name]) => name === "completed.sign_up");
+}
+
 function renderWelcome() {
   return render(
     <DesignSystemProvider forcedTheme="light">
@@ -220,6 +240,12 @@ function renderWelcome() {
             navigate: (to: string) => push(to),
           }),
           deployment: SAAS_DEPLOYMENT,
+          analytics: createBrowserUiAnalytics({
+            isSaaS: true,
+            posthogClient: posthog as PostHogClient,
+            isGtagReady: false,
+            isDevelopment: true,
+          }),
         }}
       >
         <OnboardingHostProvider value={new WelcomeTestHost()}>
@@ -269,6 +295,7 @@ describe("WelcomeScreen in the guided variant", () => {
     organizations = [];
     routerState.query = {};
     failures.length = 0;
+    queryWrites.length = 0;
     push.mockReset();
     initializeOrganization.mockReset();
     invalidateOrganizations.mockReset();
@@ -334,6 +361,7 @@ describe("WelcomeScreen in the guided variant", () => {
       expect(registerExperiment).toHaveBeenCalledWith(
         expect.objectContaining({ variant: "guided" }),
       );
+      expect(signUpsSent()).toHaveLength(1);
       expect(invalidateOrganizations).toHaveBeenCalledTimes(1);
 
       const takeover = await screen.findByTestId("guided-takeover");
@@ -342,6 +370,43 @@ describe("WelcomeScreen in the guided variant", () => {
       expect(takeover).toHaveAttribute("data-phase", "hello");
       expect(screen.queryByLabelText("Organization name")).not.toBeInTheDocument();
       expect(push).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Creating the new organization records it in the welcome address" */
+    it("names the created organization in the address when a member asked for a new one", async () => {
+      routerState.query = { new_organization: "1" };
+      initializeOrganization.mockImplementation((_input, options) =>
+        options.onSuccess?.({ organizationId: "org_new", projectSlug: "acme-proj" }),
+      );
+      await reachTailorStep();
+      await userEvent.click(screen.getByText("Company"));
+      await userEvent.click(await screen.findByRole("radio", { name: "11-50" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Cloud" }));
+      fireEvent.click(next());
+
+      expect(await screen.findByTestId("guided-takeover")).toHaveAttribute("data-org", "org_new");
+      await waitFor(() =>
+        expect(queryWrites).toContainEqual(
+          expect.objectContaining({ new_organization: "org_new" }),
+        ),
+      );
+    });
+
+    /** @scenario "Both welcome variants report whether the created organization is the first" */
+    it("records a member's extra organization as not their first", async () => {
+      routerState.query = { new_organization: "1" };
+      organizations = [guidedOrganization({ paths: [], donePaths: [] })];
+      initializeOrganization.mockImplementation((_input, options) =>
+        options.onSuccess?.({ organizationId: "org_new", projectSlug: "acme-proj" }),
+      );
+      await reachTailorStep();
+      await userEvent.click(screen.getByText("Company"));
+      await userEvent.click(await screen.findByRole("radio", { name: "11-50" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Cloud" }));
+      fireEvent.click(next());
+
+      expect(initializeOrganization).toHaveBeenCalledTimes(1);
+      expect(signUpsSent()).toHaveLength(0);
     });
 
     /** @scenario "A failed organization creation keeps the user on the tailor step" */
@@ -360,6 +425,7 @@ describe("WelcomeScreen in the guided variant", () => {
       ]);
       expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
       expect(usageRadio("Company")).toBeChecked();
+      expect(signUpsSent()).toHaveLength(0);
     });
   });
 
@@ -443,6 +509,48 @@ describe("WelcomeScreen in the guided variant", () => {
       expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
     });
 
+    /** @scenario "A member asking for a new organization gets the form, not their organization's guide" */
+    it("draws the creation form instead of resuming the guide of an organization they had", async () => {
+      routerState.query = { new_organization: "1" };
+      organizations = [guidedOrganization({ paths: [], donePaths: [] })];
+      renderWelcome();
+      expect(await screen.findByLabelText("Organization name")).toBeInTheDocument();
+      expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A reloaded new-organization welcome resumes the organization it created" */
+    it("resumes the guide of the organization the address names after a reload", async () => {
+      routerState.query = { new_organization: "org_2" };
+      organizations = [
+        guidedOrganization({ paths: [], donePaths: [] }),
+        { ...guidedOrganization({ paths: [], donePaths: [] }), id: "org_2", name: "Second" },
+      ];
+      renderWelcome();
+      const takeover = await screen.findByTestId("guided-takeover");
+      expect(takeover).toHaveAttribute("data-org", "org_2");
+    });
+
+    /** @scenario "A reloaded new-organization welcome resumes the organization it created" */
+    it("lands on the created organization's guided page after a reload, never a second form", async () => {
+      routerState.query = { new_organization: "org_2" };
+      organizations = [
+        {
+          ...guidedOrganization({
+            paths: ["llmops"],
+            currentPath: "llmops",
+            donePaths: [],
+            provider: "openai",
+            providerModel: "gpt-5.2",
+          }),
+          id: "org_2",
+        },
+      ];
+      renderWelcome();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/acme-proj/traces"));
+      expect(screen.queryByLabelText("Organization name")).not.toBeInTheDocument();
+    });
+
     it("hands a pending continuation to the takeover", async () => {
       routerState.query = { return_to: "/cli/auth?user_code=ABCD" };
       organizations = [guidedOrganization({ paths: [], donePaths: [] })];
@@ -508,6 +616,13 @@ describe("WelcomeScreen in the classic variant", () => {
   });
 
   describe("when the last screen is finished", () => {
+    /** @scenario "Both welcome variants report whether the created organization is the first" */
+    it("records the sign-up of a person creating their first organization", async () => {
+      await finishClassicFlow();
+
+      expect(signUpsSent()).toHaveLength(1);
+    });
+
     it("creates the organization with the full sign-up answers and lands on the product step", async () => {
       await finishClassicFlow();
 

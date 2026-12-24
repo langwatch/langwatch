@@ -3,10 +3,13 @@
  * ledger and which BUDGET_UPDATED change events reach the feed, rather than
  * ClickHouse or Postgres.
  */
-import type {
-  GatewayBudgetResolutionTarget,
-  GatewayBudgetScopeType,
-  GatewayResolvedBudget,
+import { CONTRACT_BUDGET_EXTERNAL_ID } from "@langwatch/enterprise-connect-contract";
+import {
+  type GatewayBudgetResolutionTarget,
+  type GatewayBudgetScopeType,
+  type GatewayResolvedBudget,
+  PROJECT_COST_RULE_RATE_VERSION,
+  rateSpendNanoUsd,
 } from "@langwatch/gateway-contract";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -33,11 +36,13 @@ function resolved({
   onBreach = "WARN",
   scopeType = "PROJECT",
   providerKey = null,
+  externalId = null,
 }: {
   id: string;
   onBreach?: "BLOCK" | "WARN";
   scopeType?: GatewayBudgetScopeType;
   providerKey?: string | null;
+  externalId?: string | null;
 }): GatewayResolvedBudget {
   return {
     budget: {
@@ -52,7 +57,7 @@ function resolved({
       limitUsd: { toString: () => "50", toFixed: () => "50.00" },
       onBreach,
       timezone: null,
-      externalId: null,
+      externalId,
       metadata: null,
       spentUsd: { toString: () => "0", toFixed: () => "0.00" },
       currentPeriodStartedAt: epoch,
@@ -275,6 +280,36 @@ describe("GatewaySpendDebitService", () => {
     });
   });
 
+  describe("given an online evaluation's judge call", () => {
+    it("charges the evaluation's own day beside the budgets, and names only the budgets", async () => {
+      const { debits, ledger, changes } = harness({ budgets: [resolved({ id: "b-org" })] });
+
+      await debits.write(payload({ virtual_key_id: "", online_evaluation_id: "eval-1" }));
+
+      expect(ledger.batches.flat()).toMatchObject([
+        { budgetId: "b-org" },
+        {
+          budgetId: "online_evaluation:eval-1",
+          scope: "ONLINE_EVALUATION",
+          scopeId: "eval-1",
+          window: "DAY",
+          amountNanoUsd: 420_000_000,
+        },
+      ]);
+      expect(changes.appended[0]?.payload).toMatchObject({ budgetIds: ["b-org"] });
+    });
+
+    it("charges the day even where no budget applies", async () => {
+      const { debits, ledger, changes, crossings } = harness({ budgets: [] });
+
+      await debits.write(payload({ virtual_key_id: "", online_evaluation_id: "eval-1" }));
+
+      expect(ledger.batches.flat().map((row) => row.scope)).toEqual(["ONLINE_EVALUATION"]);
+      expect(crossings.detected).toEqual([]);
+      expect(changes.appended).toEqual([]);
+    });
+  });
+
   describe("given an outcome with no virtual key and no provider", () => {
     /** @scenario "A project budget sees an Instant Eval outcome" */
     it("debits the organization, team and project budgets that apply", async () => {
@@ -449,5 +484,84 @@ describe("GatewaySpendDebitService", () => {
       await expect(debits.write(payload())).resolves.toBeUndefined();
       expect(ledger.batches).toHaveLength(1);
     });
+  });
+});
+
+describe("given a call priced by the project's own cost rule (10986)", () => {
+  const MODEL = "openai/gpt-5-mini";
+  const USAGE = {
+    input_tokens: 200_000,
+    output_tokens: 20_000,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+    reasoning_tokens: 0,
+  };
+
+  function debitedAt(projectNanoUsd: number) {
+    const { debits, ledger } = harness({
+      budgets: [
+        resolved({
+          id: "b-contract",
+          scopeType: "ORGANIZATION",
+          onBreach: "BLOCK",
+          externalId: CONTRACT_BUDGET_EXTERNAL_ID,
+        }),
+        resolved({ id: "b-org", scopeType: "ORGANIZATION" }),
+      ],
+    });
+    const call = payload({
+      model: MODEL,
+      usage: USAGE,
+      online_evaluation_id: "monitor-1",
+      cost_nano_usd: projectNanoUsd,
+      rate_version: PROJECT_COST_RULE_RATE_VERSION,
+    });
+    return { debits, ledger, call };
+  }
+
+  const listNanoUsd = rateSpendNanoUsd({
+    model: MODEL,
+    usage: payload({ usage: USAGE }).usage!,
+    promptTokensForTier: 0,
+  }).costNanoUsd;
+
+  async function amountsUnder(projectNanoUsd: number) {
+    const { debits, ledger, call } = debitedAt(projectNanoUsd);
+    await debits.write(call);
+    const amountOf = (budgetId: string) =>
+      ledger.batches.flat().find((row) => row.budgetId === budgetId)?.amountNanoUsd;
+    return {
+      contract: amountOf("b-contract"),
+      organization: amountOf("b-org"),
+      evaluationDay: amountOf("online_evaluation:monitor-1"),
+    };
+  }
+
+  /** @scenario A Connect contract budget is debited at the list price whatever the project's own price */
+  it("debits the contract budget at the list price under a rule of 0 USD", async () => {
+    expect(listNanoUsd).toBeGreaterThan(0);
+    expect(await amountsUnder(0)).toEqual({
+      contract: listNanoUsd,
+      organization: 0,
+      evaluationDay: 0,
+    });
+  });
+
+  /** @scenario A Connect contract budget is debited at the list price whatever the project's own price */
+  it("debits the contract budget at the list price under a rule at ten times the list price", async () => {
+    expect(await amountsUnder(listNanoUsd * 10)).toEqual({
+      contract: listNanoUsd,
+      organization: listNanoUsd * 10,
+      evaluationDay: listNanoUsd * 10,
+    });
+  });
+
+  it("debits the contract budget the row's own price when no project rule priced it", async () => {
+    const { debits, ledger } = debitedAt(0);
+
+    await debits.write(payload({ model: MODEL, usage: USAGE, cost_nano_usd: 123_000_000 }));
+
+    const contract = ledger.batches.flat().find((row) => row.budgetId === "b-contract");
+    expect(contract?.amountNanoUsd).toBe(123_000_000);
   });
 });

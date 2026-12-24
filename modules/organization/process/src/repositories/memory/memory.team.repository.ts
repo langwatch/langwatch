@@ -2,6 +2,7 @@ import {
   TeamMembershipChangedError,
   TeamNotFoundError,
   TeamSlugConflictError,
+  BillingOnlyNoTeamAccessError,
   UserNotInOrganizationError,
   type OrganizationTeam,
   type OrganizationTeamPage,
@@ -70,10 +71,12 @@ export class MemoryTeamRepository extends TeamRepository {
     organizationId: string;
     page: number;
     limit: number;
+    personalTeamsOf?: { userId: string | null };
   }): Promise<OrganizationTeamPage> {
-    const all = this.activeTeamsOf(input.organizationId).toSorted(
-      (a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds,
-    );
+    const owner = input.personalTeamsOf;
+    const all = this.activeTeamsOf(input.organizationId)
+      .filter((team) => !owner || !team.isPersonal || team.ownerUserId === owner.userId)
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds);
     const start = (input.page - 1) * input.limit;
     return {
       data: all.slice(start, start + input.limit).map(toOrganizationTeam),
@@ -84,14 +87,24 @@ export class MemoryTeamRepository extends TeamRepository {
   async findActive(input: {
     organizationId: string;
     visibleToUserId?: string;
+    shouldSkipPersonal?: boolean;
   }): Promise<OrganizationTeam[]> {
     return this.activeTeamsOf(input.organizationId)
+      .filter((team) => !input.shouldSkipPersonal || !team.isPersonal)
       .filter(
         (team) =>
           !input.visibleToUserId || !team.isPersonal || team.ownerUserId === input.visibleToUserId,
       )
       .toSorted((a, b) => a.name.localeCompare(b.name))
       .map(toOrganizationTeam);
+  }
+
+  async countActive(input: {
+    organizationId: string;
+  }): Promise<{ shared: number; personal: number }> {
+    const teams = this.activeTeamsOf(input.organizationId);
+    const personal = teams.filter((team) => team.isPersonal).length;
+    return { shared: teams.length - personal, personal };
   }
 
   async create(input: {
@@ -147,20 +160,21 @@ export class MemoryTeamRepository extends TeamRepository {
     userIds: string[];
     organizationId: string;
     activeOnly?: boolean;
+    grantingAccess?: boolean;
   }): Promise<string[]> => {
     if (input.userIds.length === 0) return [];
-    const found = new Set(
-      this.memory.organizationUsers
-        .filter(
-          (row) =>
-            row.organizationId === input.organizationId &&
-            input.userIds.includes(row.userId) &&
-            (!input.activeOnly || row.disabledAt === null),
-        )
-        .map((row) => row.userId),
+    const rows = this.memory.organizationUsers.filter(
+      (row) =>
+        row.organizationId === input.organizationId &&
+        input.userIds.includes(row.userId) &&
+        (!input.activeOnly || row.disabledAt === null),
     );
+    const found = new Set(rows.map((row) => row.userId));
     const missing = input.userIds.find((userId) => !found.has(userId));
     if (missing) throw new UserNotInOrganizationError(missing);
+    if (input.grantingAccess && rows.some((row) => row.billingOnly)) {
+      throw new BillingOnlyNoTeamAccessError();
+    }
     return input.userIds;
   };
 

@@ -18,24 +18,33 @@ import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import {
   buildCustomModelDisplayNames,
   isModelAllowedAsRoleDefault,
+  canonicalModelId,
+  isLangWatchDecisionModelId,
+  isLangWatchJudgeModelId,
   isModelAllowedForFeature,
   LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_JUDGE_MODEL_ID,
+  judgeColumnModelIds,
+  langwatchJudgePickerOption,
   LATEST_ALIAS_PROVIDERS,
   MODEL_ROLES,
-  modelDisplayLabel,
   modelPickerOption,
   modelSelectorOptions,
+  savedModelLabel,
   type ModelDefaultInheritedValues,
   type ModelDefaultSnapshot,
   type ModelPickerOption,
   type ModelRole,
-  UNSET_ROLE_FALLBACK,
+  borrowedInheritKey,
+  findFeatureByKey,
+  isModelRole,
+  unsetRoleFallbackKeys,
 } from "@langwatch/model-provider-contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { modelProviderApi } from "../../behavior/model-provider-api.ts";
-import { useHostedDecisionModelOffered } from "../../behavior/use-hosted-decision-model.ts";
+import { useHostedDecisionModelAccess } from "../../behavior/use-hosted-decision-model.ts";
 import {
   DECISION_MODEL_DISPLAY_NAMES,
   decisionModelPickerOptions,
@@ -62,7 +71,7 @@ const ROLE_BLURB: Record<ModelRole, string> = {
   LANGY: "The model Langy chats and works with.",
   EMBEDDINGS: "Semantic vectors used by topic clustering and similar features.",
   INSTANT_EVALS:
-    "The decision model Instant Evals answer with. LangWatch Evals Preview unless you pick your own.",
+    "The decision model Instant Evals answer with. LangWatch Instant (preview) unless you pick your own.",
   JUDGE: "The model scenario runs judge with. Uses the Default model unless you pick one.",
 };
 
@@ -256,13 +265,32 @@ function modelOptionsForMode({
   return Array.from(new Set([...customModelIdsFor({ enabledEntries, mode }), ...registryModels]));
 }
 
+/** One model's picker row: LangWatch's own models from the catalogue, any other from its id. */
+function pickerOptionOf({
+  modelValue,
+  decisionOptions,
+  displayNames,
+}: {
+  modelValue: string;
+  decisionOptions: ModelPickerOption[];
+  displayNames: Record<string, string>;
+}): ModelPickerOption {
+  if (isLangWatchJudgeModelId(modelValue)) return langwatchJudgePickerOption();
+  return (
+    decisionOptions.find((option) => option.value === modelValue) ??
+    modelPickerOption({ displayNames, modelValue })
+  );
+}
+
 function modelOptionsByRoleFor({
   decisionOptions,
+  isJudgePreviewOffered,
   hasProviderLoadError,
   isLoading,
   providers,
 }: {
   decisionOptions: ModelPickerOption[];
+  isJudgePreviewOffered: boolean;
   hasProviderLoadError: boolean;
   isLoading: boolean;
   providers: ProviderRow[];
@@ -279,7 +307,8 @@ function modelOptionsByRoleFor({
     DEFAULT: llmModels,
     FAST: llmModels,
     LANGY: llmModels,
-    JUDGE: llmModels,
+    // The LangWatch models the catalogue lets fill Judge first, where the judge preview is on.
+    JUDGE: [...judgeColumnModelIds({ isJudgePreviewOffered }), ...llmModels],
     EMBEDDINGS: modelOptionsForMode({
       enabledEntries,
       hasProviderLoadError,
@@ -424,6 +453,8 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     },
   );
   const inherited = inheritedQuery.data?.inherited ?? {};
+  const referenceScope = inheritedQuery.data?.referenceScope;
+  const pickedTier = referenceScope ? TIER_OF_SCOPE[referenceScope.scopeType] : undefined;
 
   const featuresByRole = groupFeaturesByRole(features);
 
@@ -454,12 +485,18 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
       enabled: !!projectId && open,
     },
   );
+  const { enabled: isJudgePreviewOffered } = useFeatureFlag(
+    FrontendFlags.release_langwatch_judge_preview,
+    // Asked of the organization only, as the server's save gate asks it.
+    { projectId: NOT_TARGETED, organizationId, enabled: !!projectId && open },
+  );
   const { enabled: isOwnModelEnabled } = useFeatureFlag(
     FrontendFlags.release_instant_evals_own_decision_model,
     // Asked of the organization only, as the server asks it (ADR-182 decision 4).
     { projectId: NOT_TARGETED, organizationId, enabled: !!projectId && open },
   );
-  const isHostedOffered = useHostedDecisionModelOffered({ projectId, enabled: open });
+  const { isOffered: isHostedOffered, unavailableNote: hostedUnavailableNote } =
+    useHostedDecisionModelAccess({ projectId, enabled: open });
   const decisionOptions = decisionModelPickerOptions({
     pickable: pickableDecisionModels.data,
     isJudgeRouted,
@@ -468,6 +505,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
   });
   const modelOptionsByRole = modelOptionsByRoleFor({
     decisionOptions,
+    isJudgePreviewOffered,
     hasProviderLoadError: projectProviders.isError,
     isLoading: projectProviders.isLoading,
     providers: projectProviders.data ?? [],
@@ -478,10 +516,10 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
   const displayNames = {
     ...buildCustomModelDisplayNames(projectProviders.data ?? []),
     ...DECISION_MODEL_DISPLAY_NAMES,
+    [LANGWATCH_JUDGE_MODEL_ID]: langwatchJudgePickerOption().label,
   };
   const pickerOptionFor = (modelValue: string): ModelPickerOption =>
-    decisionOptions.find((option) => option.value === modelValue) ??
-    modelPickerOption({ displayNames, modelValue });
+    pickerOptionOf({ modelValue, decisionOptions, displayNames });
 
   const setOverride = (key: string, model: string | null) => {
     setConfig((prev) => withOverride(prev, key, model));
@@ -526,7 +564,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     <Drawer
       open={open}
       onClose={onClose}
-      size="sm"
+      size="lg"
       title={editing ? "Edit default models" : "Add default models"}
       data-testid="default-model-override-drawer"
       footer={{
@@ -569,6 +607,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
               features={featuresByRole[role]}
               roleInherit={roleInheritOption({ role, inherited, config, isHostedOffered })}
               inheritedForFeature={inherited}
+              pickedTier={pickedTier}
               expanded={expanded[role]}
               onToggleExpand={() => setExpanded((prev) => ({ ...prev, [role]: !prev[role] }))}
               modelOptions={modelOptionsByRole[role]}
@@ -576,6 +615,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
               displayNames={displayNames}
               pickerOptionFor={pickerOptionFor}
               pickerFor={(llmOptions) => rolePickerOptions({ role, decisionOptions, llmOptions })}
+              hostedUnavailableNote={hostedUnavailableNote}
             />
           ))}
         </VStack>
@@ -597,6 +637,7 @@ function RoleRow({
   features,
   roleInherit,
   inheritedForFeature,
+  pickedTier,
   expanded,
   onToggleExpand,
   modelOptions,
@@ -604,6 +645,7 @@ function RoleRow({
   displayNames,
   pickerOptionFor,
   pickerFor,
+  hostedUnavailableNote = null,
 }: {
   role: ModelRole;
   config: Record<string, string>;
@@ -612,6 +654,8 @@ function RoleRow({
   roleInherit: InheritOptionShape;
   /** Server's per-key cascade answers; used by feature rows below. */
   inheritedForFeature: Record<string, InheritedEntry>;
+  /** The picked scope's tier: an inherit entry there is one saving keeps. */
+  pickedTier?: InheritedTier;
   expanded: boolean;
   onToggleExpand: () => void;
   modelOptions: string[];
@@ -622,13 +666,15 @@ function RoleRow({
   pickerOptionFor: (modelValue: string) => ModelPickerOption;
   /** This row's picker options from its LLM entries. */
   pickerFor: (llmOptions: ModelPickerOption[]) => ModelPickerOption[];
+  /** Why LangWatch's own model is not in the Instant Evals list, and how to turn it on. */
+  hostedUnavailableNote?: string | null;
 }) {
-  // A pinned Evals Preview the column no longer offers reads as unset, as the table cell does.
-  const stored = config[role] ?? "";
+  const unavailableNote = role === "INSTANT_EVALS" ? hostedUnavailableNote : null;
+  // A pinned LangWatch model the column no longer offers reads as unset, as the
+  // table cell does.
+  const stored = canonicalModelId(config[role] ?? "");
   const current =
-    role === "INSTANT_EVALS" &&
-    stored === LANGWATCH_DECISION_MODEL_ID &&
-    !modelOptions.includes(stored)
+    role === "INSTANT_EVALS" && isLangWatchDecisionModelId(stored) && !modelOptions.includes(stored)
       ? ""
       : stored;
   const pickerOptions = pickerFor(
@@ -664,14 +710,28 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        <Box width="240px" flexShrink={0}>
+        {/* 340px, wide enough for "LangWatch Instant (preview)" whole (about 190px of text in
+            Inter, more in a fallback font, plus icon, padding and chevron). On a phone the drawer
+            is narrower than that, so the box may shrink to fit and the long name truncates. */}
+        <Box
+          width="340px"
+          minWidth={0}
+          flexShrink={1}
+          data-testid={`role-row-${role.toLowerCase()}-picker`}
+        >
           <ProviderModelSelector
             model={current || unsetDefault || ""}
             query={{ data: pickerOptions, isLoading: false }}
             onChange={(m) => onSetOverride(role, m)}
             inheritOption={unsetDefault && !current ? undefined : roleInherit}
             disabled={unsupportedAtScope}
-            labelFor={(fullModelId) => modelDisplayLabel({ fullModelId, displayNames })}
+            labelFor={(fullModelId) =>
+              savedModelLabel({
+                fullModelId: canonicalModelId(fullModelId),
+                displayNames,
+                offered: modelOptions,
+              })
+            }
           />
         </Box>
         {canExpand ? (
@@ -690,6 +750,17 @@ function RoleRow({
           <Box width="24px" flexShrink={0} />
         )}
       </HStack>
+      {unavailableNote && (
+        <Text
+          fontSize="xs"
+          color="fg.muted"
+          paddingLeft={1}
+          paddingBottom={1}
+          data-testid={`role-row-${role.toLowerCase()}-hosted-unavailable`}
+        >
+          {unavailableNote}
+        </Text>
+      )}
       {unsupportedAtScope && (
         <Text
           fontSize="xs"
@@ -718,6 +789,7 @@ function RoleRow({
               roleLevelOverride={config[role] ?? ""}
               inheritedForFeature={inheritedForFeature[f.key] ?? null}
               roleInherit={roleInherit}
+              pickedTier={pickedTier}
               modelOptions={modelOptions}
               onSetOverride={onSetOverride}
               displayNames={displayNames}
@@ -736,6 +808,7 @@ function FeatureRow({
   roleLevelOverride,
   inheritedForFeature,
   roleInherit,
+  pickedTier,
   modelOptions,
   onSetOverride,
   displayNames,
@@ -748,25 +821,19 @@ function FeatureRow({
   inheritedForFeature: InheritedEntry;
   /** The feature's role's inherit entry (fallback chain). */
   roleInherit: InheritOptionShape;
+  pickedTier?: InheritedTier;
   modelOptions: string[];
   onSetOverride: (key: string, model: string | null) => void;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`. */
   displayNames: Record<string, string>;
   pickerOptionFor: (modelValue: string) => ModelPickerOption;
 }) {
-  // The feature's inherit entry follows the resolver's cascade: a role-level
-  // pick in THIS config wins over the server's per-feature cascade, which
-  // beats the role cascade — otherwise it would lag behind what the user
-  // just typed in the role row above.
-  let inheritOption: InheritOptionShape;
-  if (roleLevelOverride) {
-    inheritOption = {
-      model: roleLevelOverride,
-      label: "Inherit (role default in this config)",
-    };
-  } else {
-    inheritOption = inheritHitOption(inheritedForFeature) ?? roleInherit;
-  }
+  const inheritOption = featureInheritOption({
+    roleLevelOverride,
+    inheritedForFeature,
+    roleInherit,
+    pickedTier,
+  });
   // As on the role row: an unset key already runs on this listed model, so it shows checked and
   // the inherit entry returns only to clear a stored value.
   const unsetDefault = inheritOption.isUnsetDefault ? inheritOption.model : undefined;
@@ -784,7 +851,7 @@ function FeatureRow({
       <Box flex={1} />
       <Box width="240px" flexShrink={0}>
         <ProviderModelSelector
-          model={override || unsetDefault || ""}
+          model={canonicalModelId(override || unsetDefault || "")}
           query={{
             data: featureRowModelOptions({
               options: modelOptions,
@@ -794,7 +861,13 @@ function FeatureRow({
           }}
           onChange={(m) => onSetOverride(feature.key, m)}
           inheritOption={unsetDefault && !override ? undefined : inheritOption}
-          labelFor={(fullModelId) => modelDisplayLabel({ fullModelId, displayNames })}
+          labelFor={(fullModelId) =>
+            savedModelLabel({
+              fullModelId: canonicalModelId(fullModelId),
+              displayNames,
+              offered: modelOptions,
+            })
+          }
         />
       </Box>
       <Box width="24px" flexShrink={0} />
@@ -805,7 +878,7 @@ function FeatureRow({
 export type InheritOptionShape = {
   model?: string;
   label: string;
-  /** The model an unset role runs on and the picker lists itself (Instant Evals: Evals Preview). */
+  /** The model an unset role runs on, listed by the picker (Instant Evals: LangWatch Instant). */
   isUnsetDefault?: boolean;
 };
 
@@ -843,10 +916,37 @@ export function inheritHitOption(entry: InheritedEntry): InheritOptionShape | un
   };
 }
 
+type InheritedTier = NonNullable<InheritedEntry>["scope"];
+const TIER_OF_SCOPE = { PROJECT: "project", TEAM: "team", ORGANIZATION: "organization" } as const;
+
+/**
+ * A feature row's inherit entry, as the resolver walks it: a role picked in this config wins,
+ * except over a feature model kept at the picked scope (only kept values carry that tier, see
+ * `getInheritedValues`), which runs at the same scope and beats its role.
+ */
+export function featureInheritOption({
+  roleLevelOverride,
+  inheritedForFeature,
+  roleInherit,
+  pickedTier,
+}: {
+  roleLevelOverride: string;
+  inheritedForFeature: InheritedEntry;
+  roleInherit: InheritOptionShape;
+  pickedTier?: InheritedTier;
+}): InheritOptionShape {
+  const keptHere =
+    inheritedForFeature?.source === "feature_override" && inheritedForFeature.scope === pickedTier;
+  if (roleLevelOverride && !keptHere) {
+    return { model: roleLevelOverride, label: "Inherit (role default in this config)" };
+  }
+  return inheritHitOption(inheritedForFeature) ?? roleInherit;
+}
+
 /**
  * Builds the `inheritOption` payload `ProviderModelSelector` consumes. With no cascade hit it
  * reads "Not configured" with no model attached, so an edit can clear a pinned key back to
- * inherit; Instant Evals falls back to Evals Preview, or "Not set" where it is not offered.
+ * inherit; Instant Evals falls back to LangWatch Instant (preview), or "Not set" if not offered.
  */
 export function buildInheritOption(
   entry: InheritedEntry,
@@ -863,8 +963,8 @@ export function buildInheritOption(
 }
 
 /**
- * A role row's inherit entry: its own cascade first, then its fallback role (JUDGE reads
- * DEFAULT) as picked in this config, then as inherited from a wider scope.
+ * A role row's inherit entry: its own cascade first, then each key it borrows when unset
+ * (`unsetRoleFallbackKeys`) that the role can run, as picked in this config, then as inherited.
  */
 export function roleInheritOption({
   role,
@@ -875,23 +975,31 @@ export function roleInheritOption({
   role: ModelRole;
   inherited: Record<string, InheritedEntry>;
   config: Record<string, string>;
-  /** Whether Evals Preview may be offered; not, the unset Instant Evals column reads "Not set". */
+  /** Whether LangWatch Instant (preview) may be offered; if not, unset reads "Not set". */
   isHostedOffered?: boolean;
 }): InheritOptionShape {
   const own = inheritHitOption(inherited[role] ?? null);
   if (own) return own;
-  const fallback = UNSET_ROLE_FALLBACK[role];
-  if (!fallback) return buildInheritOption(inherited[role] ?? null, role, { isHostedOffered });
-  const fallbackLabel = MODEL_ROLE_LABEL[fallback];
-  const picked = config[fallback];
-  if (picked) return { model: picked, label: `Inherit (${fallbackLabel} in this config)` };
-  const borrowed = inheritHitOption(inherited[fallback] ?? null);
-  if (borrowed?.model) {
-    const from = inherited[fallback]?.scope;
-    return {
-      model: borrowed.model,
-      label: from ? `Inherit (${fallbackLabel}, from ${from})` : `Inherit (${fallbackLabel})`,
-    };
+  const chain = unsetRoleFallbackKeys(role);
+  if (chain.length === 0)
+    return buildInheritOption(inherited[role] ?? null, role, { isHostedOffered });
+  const runs = (model: string) => isModelAllowedAsRoleDefault(model, role);
+  for (const key of chain) {
+    const label = isModelRole(key)
+      ? MODEL_ROLE_LABEL[key]
+      : (findFeatureByKey(key)[0]?.displayName ?? key);
+    const picked = config[key];
+    if (picked && runs(picked))
+      return { model: picked, label: `Inherit (${label} in this config)` };
+    const entry = inherited[borrowedInheritKey(role, key)] ?? null;
+    const borrowed = inheritHitOption(entry);
+    if (borrowed?.model && runs(borrowed.model)) {
+      const from = entry?.scope;
+      return {
+        model: borrowed.model,
+        label: from ? `Inherit (${label}, from ${from})` : `Inherit (${label})`,
+      };
+    }
   }
   return { label: "Not configured" };
 }
@@ -933,9 +1041,15 @@ function ReplacedConfigsNote({
   const replacedNames = replacedScopeNames({ scopes, configs, editingId });
   if (replacedNames.length === 0) return null;
   const isSingle = replacedNames.length === 1;
+  const taken = new Set(
+    configs
+      .filter((c) => c.id !== editingId)
+      .flatMap((c) => c.scopes.map((s) => `${s.type}::${s.id}`)),
+  );
+  const everyScopeHasOne = scopes.every((s) => taken.has(`${s.scopeType}::${s.scopeId}`));
   return (
     // The note appears only after a scope is picked, and it is the one
-    // warning that saving overwrites another config. `<output>`
+    // warning that saving takes another config over. `<output>`
     // makes the insertion announced, so it reaches a screen reader user
     // before they save rather than not at all.
     <Text
@@ -945,10 +1059,32 @@ function ReplacedConfigsNote({
       display="block"
       data-testid="replaced-configs-note"
     >
-      {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models. Saving replaces{" "}
-      {isSingle ? "that config" : "those configs"}.
+      {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models.{" "}
+      {replacedConfigsCopy({
+        keepsRoles: !editingId && everyScopeHasOne,
+        pickedOne: scopes.length === 1,
+        isSingle,
+      })}
     </Text>
   );
+}
+
+/** What saving keeps (keptOnTakeover): nothing on an edit, or once a picked scope has no config. */
+function replacedConfigsCopy({
+  keepsRoles,
+  pickedOne,
+  isSingle,
+}: {
+  keepsRoles: boolean;
+  pickedOne: boolean;
+  isSingle: boolean;
+}): string {
+  const that = isSingle ? "that config" : "those configs";
+  if (!keepsRoles)
+    return `Saving replaces ${that}; roles left on Inherit come from the wider scopes, as shown below.`;
+  if (pickedOne)
+    return "Roles you pick here replace that config's models; roles left on Inherit keep them, as shown below.";
+  return `Roles you pick here replace ${that}' models; a role left on Inherit keeps its model only where every picked scope sets the same one, as shown below.`;
 }
 
 /**

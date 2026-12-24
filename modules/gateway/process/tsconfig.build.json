@@ -53,6 +53,9 @@
       "path": "../../webhook/contract/tsconfig.build.json"
     },
     {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -128,6 +131,12 @@
       "path": "../../../enterprise/modules/governance/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/connect/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/egress/tsconfig.build.json"
     },
     {
@@ -164,7 +173,6 @@
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
         "@langwatch/evaluation-process",
-        "@langwatch/instant-eval-process",
         "@langwatch/ksuid",
         "@langwatch/process-stores"
       ]

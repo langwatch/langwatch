@@ -7,19 +7,24 @@ import { PageHeaderSizeProvider } from "@langwatch/design-system/page-layout";
 import { Box, type StackProps, VStack } from "@langwatch/design-system/primitives";
 import { RestrictedAccess } from "@langwatch/design-system/restricted-access";
 import type { NavigationTeam } from "@langwatch/navigation-contract";
+import { CODING_AGENTS_PATH } from "@langwatch/user-contract";
 import { useEffect, type ReactNode } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
+import { PaymentRecoveryBanner } from "../../behavior/lent-payment-recovery-banner.tsx";
 import { navigationApi } from "../../behavior/navigation-api.ts";
+import { useOtherPersonsProject } from "../../behavior/use-other-persons-project.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
 import { planManagementHref } from "../../model/plan-management-href.ts";
-import { isPathUnder } from "../../model/products.ts";
+import { isOrganizationDashboardsPath, isPathUnder } from "../../model/products.ts";
 import { isResolverAddress } from "../../model/resolve-shell-route.ts";
+import { SETTINGS_MEASURE, settingsColumnCss } from "../../model/settings-column.ts";
 import { cloudAdminGroup, instanceGroup } from "../../model/settings-menu.ts";
-import { AdminViewingAsBanner } from "../blocks/admin-viewing-as-banner.tsx";
 import { SeatLimitBanner } from "../blocks/seat-limit-banner.tsx";
 import { NavigationLink } from "../elements/navigation-link.tsx";
 import { PageErrorFallback } from "../elements/page-error-fallback.tsx";
+import { AdminViewingAs } from "./admin-viewing-as.tsx";
+import { PrivateProjectGate } from "./private-project-gate.tsx";
 
 export type ShellPageBodyProps = {
   /** Personal-scope routes count the viewer as on their own team. */
@@ -71,25 +76,55 @@ function readerMayOpenThePage({
   if (isResolverAddress(pathname)) return true;
   // Personal-scope addresses are the reader's by construction, even when
   // membership of the ambient team cannot be confirmed: without this a member
-  // on /me/* hits the refusal and the page never renders.
+  // on /coding-agents/* hits the refusal and the page never renders.
   if (isPersonalScopeRoute || isDemoProject) return true;
+  // The organization's Dashboards library names no team: it asks each project's own access.
+  if (isOrganizationDashboardsPath(pathname)) return true;
   // Administrators created through a role binding alone have no membership row
   // and still have full team access.
   if (organizationRole === ORGANIZATION_ADMIN_ROLE) return true;
+  // The plan pages belong to the organization, not a team: whoever may pay needs no team.
+  if (PLAN_PAGES.some((base) => isPathUnder({ pathname, base }))) return true;
   // The same predicate the host's own ambient team resolution prefers on, so
   // the team the application picks and the one the chrome draws cannot diverge.
   return !!team && !!userId && (team.members ?? []).some((member) => member.userId === userId);
 }
 
+/** Each page refuses a reader without its permission on its own (ADR-205). */
+const PLAN_PAGES = [
+  "/settings/subscription",
+  "/settings/plans",
+  "/settings/usage",
+  "/settings/license",
+];
+
 const MEASURED_OPS_PAGES = [...instanceGroup().items, ...cloudAdminGroup().items];
 
 /** Every page's header and body share this one edge; the design system reads it. */
 const PAGE_INSET = "var(--chakra-spacing-6)";
-/** Settings-style page bodies read in one centred column this wide, under a full-width header. */
-const SETTINGS_MEASURE = "1248px";
 
 /**
- * Settings, gateway, instance and Cloud admin pages read in the centred settings column.
+ * One plan banner at a time (specs/billing/over-plan-trace-withholding.feature): a failed
+ * payment's banner outranks the seat banner, and the plan page carries its own seat note.
+ */
+function showsSeatBanner({
+  usage,
+  onPlanPage,
+}: {
+  usage:
+    | {
+        activePlan?: { paymentFailed?: boolean; overPlan?: unknown };
+        seatLimitInfo?: { status: string };
+      }
+    | undefined;
+  onPlanPage: boolean;
+}): boolean {
+  if (!usage || onPlanPage || usage.activePlan?.paymentFailed === true) return false;
+  return usage.seatLimitInfo?.status === "exceeded" || !!usage.activePlan?.overPlan;
+}
+
+/**
+ * Settings, gateway, instance and Cloud admin pages read in the settings column.
  * Ops tools other than instance and Cloud admin draw their own frame and get none here.
  */
 function PageMeasure({ pathname, children }: { pathname: string; children: ReactNode }) {
@@ -106,18 +141,31 @@ function PageMeasure({ pathname, children }: { pathname: string; children: React
       overflowY="auto"
       // Clears the floating assistant launcher, so the last action (Save) is never under it.
       paddingBottom={28}
-      // The header spans the full width like every page; the body below it reads in one
-      // centred column. The assistant's floating launcher is a fixed button, so it is skipped.
-      css={{
-        "& [data-page-header] ~ :not(button), &:not(:has([data-page-header])) > :not(button)": {
-          width: `min(${SETTINGS_MEASURE}, calc(100% - 2 * var(--page-inset)))`,
-          marginInline: "auto",
-        },
-        "& [data-page-container]": { paddingInline: 0 },
-      }}
+      css={settingsColumnCss()}
     >
       {children}
     </Box>
+  );
+}
+
+/** On no team: whoever pays (Billing only, ADR-205) goes to the plan page; others wait. */
+function NoTeamRefusal({ organizationName }: { organizationName: string }) {
+  const host = useNavigationHost();
+  const pays = host.hasOrganizationPermission("subscription:manage");
+  const planPage = planManagementHref(!!host.deployment().isSaaS);
+  useEffect(() => {
+    if (pays) host.replace(planPage);
+  }, [pays, planPage, host]);
+
+  if (pays) return null;
+  return (
+    host.teamAccessWaiting({ organizationName }) ?? (
+      <RestrictedAccess
+        area="this organization's projects"
+        description="You are not part of any team in this organization. Ask an organization admin to add you to a team so you can open its projects."
+        onBack={() => host.navigate("/")}
+      />
+    )
   );
 }
 
@@ -149,39 +197,9 @@ export const ShellPageBody = ({
 
   const isOnOwnPersonalProject = !!team?.isPersonal && team.ownerUserId === user?.id;
 
-  // Admin viewing-as: org admin on personal workspace. Gated to project addresses.
-  const isProjectAnchoredRoute = !!project && pathname.startsWith(`/${project.slug}`);
-  const adminViewingAs: { label: string } | null =
-    isProjectAnchoredRoute &&
-    organizationRole === ORGANIZATION_ADMIN_ROLE &&
-    team?.isPersonal &&
-    team.ownerUserId !== user?.id
-      ? { label: team.name }
-      : null;
+  const otherPersonsProject = useOtherPersonsProject();
   const isPersonalScopeRoute =
-    personalScope || pathname.startsWith("/me") || isOnOwnPersonalProject;
-
-  // Audit emission for cross-scope reads. Fires once per project the
-  // administrator drills into. Fail-quiet: a refused emission must not stop
-  // the page rendering.
-  const recordWorkspaceView = navigationApi.governance.recordWorkspaceView.useMutation();
-  const targetTeamId = adminViewingAs ? team?.id : void 0;
-  const workspaceLabel = adminViewingAs?.label;
-  const organizationId = organization?.id;
-  const isRecording = recordWorkspaceView.isPending;
-  const record = recordWorkspaceView.mutate;
-  useEffect(() => {
-    if (!targetTeamId || !organizationId || !workspaceLabel || isRecording) return;
-    record({
-      organizationId,
-      targetTeamId,
-      kind: "personal",
-      workspaceLabel,
-    });
-    // The identity of the workspace is what a new emission turns on; the
-    // mutation object is new on every render and would fire a loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetTeamId, organizationId, workspaceLabel]);
+    personalScope || isPathUnder({ pathname, base: CODING_AGENTS_PATH }) || isOnOwnPersonalProject;
 
   // Requires BOTH sides present: an install with no demo project configured
   // leaves the slug undefined, and `===` against an equally-undefined project
@@ -213,20 +231,14 @@ export const ShellPageBody = ({
       >
         <ErrorBoundary FallbackComponent={PageErrorFallback} resetKeys={[pathname]}>
           <PageHeaderSizeProvider size="lg">
-            <PageMeasure pathname={pathname}>{children}</PageMeasure>
+            <PageMeasure pathname={pathname}>
+              <PrivateProjectGate>{children}</PrivateProjectGate>
+            </PageMeasure>
           </PageHeaderSizeProvider>
         </ErrorBoundary>
       </Box>
     ) : (
-      (host.teamAccessWaiting({
-        organizationName: organization?.name ?? "your organization",
-      }) ?? (
-        <RestrictedAccess
-          area="this organization's projects"
-          description="You are not part of any team in this organization. Ask an organization admin to add you to a team so you can open its projects."
-          onBack={() => host.navigate("/")}
-        />
-      ))
+      <NoTeamRefusal organizationName={organization?.name ?? "your organization"} />
     );
 
   return (
@@ -243,6 +255,12 @@ export const ShellPageBody = ({
             Set {missingServiceVariables(deployment).join(" and ")}.
           </Banner>
         )}
+        {organization && deployment.isSaaS && (
+          <PaymentRecoveryBanner
+            organizationId={organization.id}
+            organizationName={organization.name}
+          />
+        )}
         {usage.data?.messageLimitInfo && usage.data.messageLimitInfo.status !== "ok" && (
           <Banner
             status={usage.data.messageLimitInfo.status === "exceeded" ? "error" : "warning"}
@@ -257,13 +275,16 @@ export const ShellPageBody = ({
             }
           />
         )}
-        {/* The plan page carries its own seat note, with the actions this banner links to. */}
-        {usage.data?.seatLimitInfo?.status === "exceeded" &&
-          pathname !== planManagementHref(deployment.isSaaS) && (
+        {usage.data &&
+          showsSeatBanner({
+            usage: usage.data,
+            onPlanPage: pathname === planManagementHref(deployment.isSaaS),
+          }) && (
             <SeatLimitBanner
-              message={usage.data.seatLimitInfo.message}
+              message={usage.data.seatLimitInfo?.message ?? ""}
               isEnterprisePlan={usage.data.activePlan.type === "ENTERPRISE"}
               isSaaS={deployment.isSaaS}
+              isOverPlan={!!usage.data.activePlan.overPlan}
               planManagementHref={planManagementHref(deployment.isSaaS)}
             />
           )}
@@ -293,7 +314,9 @@ export const ShellPageBody = ({
           currentOrganizationId: isOrganizationLoading ? void 0 : (organization?.id ?? null),
         })}
 
-        {adminViewingAs && <AdminViewingAsBanner workspaceLabel={adminViewingAs.label} />}
+        {otherPersonsProject && organizationRole === ORGANIZATION_ADMIN_ROLE && (
+          <AdminViewingAs {...otherPersonsProject} />
+        )}
 
         {ssoStatus?.pendingSsoSetup && (
           <Banner

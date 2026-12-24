@@ -133,6 +133,22 @@ describe.each(storages)("a single-file dataset in $name", (storage) => {
       expect(page.count).toBe(1);
     });
 
+    /** @scenario A column filter finds rows beyond the first page on a single-file dataset */
+    it("pages only the records matching a column filter, with no search text", async () => {
+      const { app, datasetId } = await setup(storage);
+
+      const page = await app.getDatasetPage({
+        slugOrId: datasetId,
+        projectId,
+        page: 1,
+        limit: 10,
+        columnFilters: [{ column: "question", operator: "contains", value: "TRACES" }],
+      });
+
+      expect(page.datasetRecords.map((record) => record.id)).toEqual(["rec_2"]);
+      expect(page.count).toBe(1);
+    });
+
     /** @scenario "Searching a single-file dataset larger than one search may read is refused" */
     it("refuses a search when the file is larger than the whole-read limit", async () => {
       const { repositories, datasetId } = await setup(storage);
@@ -311,7 +327,7 @@ describe.each(storages)("a single-file dataset in $name", (storage) => {
   describe("when it is copied", () => {
     /**
      * @scenario "A single-file dataset copies its records into the new dataset"
-     * @scenario "A copy of a dataset is created directly in object storage"
+     * @scenario "Copying a legacy single-file dataset"
      */
     it("copies every entry from the file", async () => {
       const { app, repositories, datasetId } = await setup(storage);

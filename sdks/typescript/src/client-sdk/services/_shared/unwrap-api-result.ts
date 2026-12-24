@@ -1,3 +1,5 @@
+import { isFailedResponse } from "./failed-response";
+
 /**
  * The shared guard every apiClient-backed service method funnels its `{ data, error,
  * response }` triplet through before returning.
@@ -28,7 +30,8 @@ export function unwrapApiResult<T>({
   onError,
   allowEmpty = false,
 }: UnwrapApiResultParams<T>): T {
-  if (error) onError(operation, error, response);
+  // A body-less refusal leaves `error` empty, and `allowEmpty` would let it through as success.
+  if (isFailedResponse({ error, response })) onError(operation, error, response);
   if (data === undefined && !allowEmpty) onError(operation, error, response);
   return data as T;
 }

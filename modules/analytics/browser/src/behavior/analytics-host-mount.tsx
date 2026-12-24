@@ -4,6 +4,7 @@
  * application. ARCHITECTURE.md §10.1.
  */
 
+import { permissionSatisfiedBy } from "@langwatch/authorization";
 import {
   useUiHostServices,
   useUiScope,
@@ -16,8 +17,9 @@ import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { useLentOperations } from "@langwatch/browser-host/lent";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { LangyAskToken, type LangyAsk } from "@langwatch/langy-client";
-import { useMemo, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
+import { LiveAddress } from "../model/analytics-address-written.ts";
 import {
   AnalyticsHostApi,
   AnalyticsHostProvider,
@@ -25,6 +27,7 @@ import {
   type AnalyticsFailureNotice,
   type AnalyticsHostProject,
   type AnalyticsLangyAskRequest,
+  type AnalyticsLangyChatStart,
   type AnalyticsLangyDraftAbout,
   type AnalyticsReleaseFlag,
   type AnalyticsRouteReading,
@@ -33,6 +36,25 @@ import {
 import { automationDrawerAddress } from "../model/analytics-overlay-address.ts";
 import { isPersonalProject } from "../model/analytics-personal-project.ts";
 import { analyticsApi } from "./analytics-api.ts";
+
+/** Main's cadence: a role changed elsewhere reaches the section within a focus. */
+const GRANTS_STALE_TIME_MS = 30_000;
+
+/** The shell's one-shot switch: specs/ai-gateway/governance/org-query-param-switch.feature. */
+const ORGANIZATION_SWITCH_PARAM = "org";
+
+function withOrganizationSwitch({
+  path,
+  organizationSlug,
+}: {
+  path: string;
+  organizationSlug: string;
+}): string {
+  const [pathname = "", search = ""] = path.split("?");
+  const query = new URLSearchParams(search);
+  query.set(ORGANIZATION_SWITCH_PARAM, organizationSlug);
+  return `${pathname}?${query.toString()}`;
+}
 
 class CapabilityAnalyticsHost extends AnalyticsHostApi {
   private readonly project_: AnalyticsHostProject | undefined;
@@ -44,6 +66,9 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   private readonly navigationCapability: UiNavigation;
   private readonly feedback: UiFeedback;
   private readonly langy: (() => Promise<LangyAsk>) | undefined;
+  private readonly projectGrants: ReadonlyMap<string, ReadonlySet<string>>;
+  private readonly askAbout: (projectId: string) => void;
+  private readonly live: LiveAddress;
 
   constructor({
     project_,
@@ -55,6 +80,9 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     navigationCapability,
     feedback,
     langy,
+    projectGrants,
+    askAbout,
+    live,
   }: {
     project_: AnalyticsHostProject | undefined;
     organizationId_: string | undefined;
@@ -65,6 +93,9 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     navigationCapability: UiNavigation;
     feedback: UiFeedback;
     langy: (() => Promise<LangyAsk>) | undefined;
+    projectGrants: ReadonlyMap<string, ReadonlySet<string>>;
+    askAbout: (projectId: string) => void;
+    live: LiveAddress;
   }) {
     super();
     this.project_ = project_;
@@ -76,6 +107,9 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     this.navigationCapability = navigationCapability;
     this.feedback = feedback;
     this.langy = langy;
+    this.projectGrants = projectGrants;
+    this.askAbout = askAbout;
+    this.live = live;
   }
 
   project(): AnalyticsHostProject | undefined {
@@ -98,6 +132,16 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     return this.session.hasPermission(permission);
   }
 
+  /** By the reader's own standing in that project, organization admin included, manage too. */
+  hasPermissionIn({ projectId, permission }: { projectId: string; permission: string }): boolean {
+    const granted = this.projectGrants.get(projectId);
+    if (!granted) {
+      this.askAbout(projectId);
+      return false;
+    }
+    return permissionSatisfiedBy({ granted, requested: permission });
+  }
+
   isSettled(): boolean {
     return this.session.isSettled();
   }
@@ -111,21 +155,39 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     return { params: reading.params, query: reading.query };
   }
 
+  override addressNow(): AnalyticsRouteReading {
+    return this.live.now(this.route());
+  }
+
+  pathname(): string {
+    return this.routeCapability.reading().pathname ?? "";
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },
   ): void {
+    this.live.wrote({ from: this.route(), query: next });
     this.routeCapability.setQuery(next, options);
   }
 
   navigate(to: string, options?: { replace?: boolean }): void {
+    this.live.navigated();
     if (options?.replace) this.navigationCapability.replace(to);
     else this.navigationCapability.navigate(to);
   }
 
+  /**
+   * The shell selects the organization, clears the team and project left behind,
+   * then strips it.
+   */
+  switchOrganization({ organizationSlug, path }: { organizationSlug: string; path: string }): void {
+    this.navigate(withOrganizationSwitch({ path, organizationSlug }));
+  }
+
   openAutomationDrawer(request: AnalyticsAlertAuthoring): void {
-    const current = this.routeCapability.reading().query;
-    this.routeCapability.setQuery(automationDrawerAddress({ current, ...request }));
+    const current = this.addressNow().query;
+    this.setQuery(automationDrawerAddress({ current, ...request }));
   }
 
   succeeded(notice: AnalyticsSuccessNotice): void {
@@ -145,6 +207,14 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   showLangy(about: AnalyticsLangyDraftAbout | null): void {
     if (!this.langy) return;
     void this.langy().then((langy) => langy.onScreen(about));
+  }
+
+  startLangyChat(start: AnalyticsLangyChatStart): void {
+    if (!this.langy) return;
+    // The board this chat is about is already made; a chat Langy cannot start changes nothing.
+    void this.langy()
+      .then((langy) => langy.startChat(start))
+      .catch(() => void 0);
   }
 }
 
@@ -180,8 +250,48 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
   );
   const isPersonal = isPersonalProject({ graph: scopeGraph.data ?? [], projectId: scopeProjectId });
 
+  // Only the projects a section asked about are read, never every project in the organization.
+  const [askedProjectIds, setAskedProjectIds] = useState<readonly string[]>([]);
+  const askAbout = useCallback(
+    (askedProjectId: string) => {
+      if (askedProjectIds.includes(askedProjectId)) return;
+      // Deferred: a section asks while rendering, when setting this mount's state is refused.
+      queueMicrotask(() =>
+        setAskedProjectIds((asked) =>
+          asked.includes(askedProjectId) ? asked : [...asked, askedProjectId],
+        ),
+      );
+    },
+    [askedProjectIds],
+  );
+  const standings = analyticsApi.useQueries((t) =>
+    askedProjectIds.map((askedProjectId) =>
+      t.authz.effectivePermissions(
+        { projectId: askedProjectId },
+        { staleTime: GRANTS_STALE_TIME_MS },
+      ),
+    ),
+  );
+  const landed = askedProjectIds.flatMap((askedProjectId, index) => {
+    const permissions = standings[index]?.data?.permissions;
+    return permissions ? [[askedProjectId, permissions] as const] : [];
+  });
+  // useQueries answers a new array every render, so the grants are keyed on what landed.
+  const landedKey = JSON.stringify(landed);
+  const projectGrants = useMemo(
+    () =>
+      new Map(
+        landed.map(
+          ([askedProjectId, permissions]) => [askedProjectId, new Set(permissions)] as const,
+        ),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [landedKey],
+  );
+
   // Primitive dependencies only, so the host stays the SAME object across
   // renders that carry the same reading.
+  const [live] = useState(() => new LiveAddress());
   const host = useMemo(
     () =>
       new CapabilityAnalyticsHost({
@@ -204,6 +314,9 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
         navigationCapability: navigation,
         feedback,
         langy,
+        projectGrants,
+        askAbout,
+        live,
       }),
     [
       scopeProjectId,
@@ -222,7 +335,14 @@ export default function AnalyticsHostMount({ children }: { children?: ReactNode 
       navigation,
       feedback,
       langy,
+      projectGrants,
+      askAbout,
+      live,
     ],
   );
+  // Each commit tells the mount's hosts where the reader is now, before any awaiting store resumes.
+  useLayoutEffect(() => {
+    live.drew(host.route());
+  }, [live, host]);
   return <AnalyticsHostProvider value={host}>{children}</AnalyticsHostProvider>;
 }

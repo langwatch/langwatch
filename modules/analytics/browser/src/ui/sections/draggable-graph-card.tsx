@@ -90,7 +90,8 @@ function GraphCardBody({
   const isWorkbenchChart = graph.kind === WORKBENCH_SQL_CHART_KIND;
 
   return (
-    <Card.Root height="full" minWidth={0} borderRadius="xl" boxShadow="xs">
+    // Opaque: a dragged card passes over its neighbours' text.
+    <Card.Root height="full" minWidth={0} borderRadius="xl" boxShadow="xs" bg="bg.card">
       <Card.Body
         height="full"
         display="flex"
@@ -119,7 +120,7 @@ function GraphCardBody({
         />
 
         <Box flex={1} minHeight={0}>
-          <GraphCardChartArea graph={graph} projectId={projectId} />
+          <GraphCardChartArea graph={graph} projectId={projectId} dashboardId={dashboardId} />
         </Box>
       </Card.Body>
     </Card.Root>
@@ -138,13 +139,22 @@ const chartHeightPx = (rowSpan: number): number =>
  * The card's chart, routed by the row's kind: a placed workbench chart mounts
  * the live LangWatchQL widget, and every other row is a builder graph.
  */
-function GraphCardChartArea({ graph, projectId }: { graph: GraphData; projectId: string }) {
+function GraphCardChartArea({
+  graph,
+  projectId,
+  dashboardId,
+}: {
+  graph: GraphData;
+  projectId: string;
+  dashboardId: string | undefined;
+}) {
   if (graph.kind === WORKBENCH_SQL_CHART_KIND) {
     return (
       <LangWatchQLDashboardWidget
         key={graph.id}
         chartId={graph.id}
         projectId={projectId}
+        {...(dashboardId === undefined ? {} : { dashboardId })}
         {...(graph.granularitySeconds == null
           ? {}
           : { granularitySeconds: graph.granularitySeconds })}

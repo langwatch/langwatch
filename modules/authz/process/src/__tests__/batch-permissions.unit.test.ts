@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { StubAuthzListingRepository } from "../repositories/__tests__/support/authz-listing.stub.ts";
 import { StubAuthzManagedGrantRepository } from "../repositories/__tests__/support/authz-managed-grant.stub.ts";
 import { makeReader } from "../repositories/__tests__/support/authz-read.stub.ts";
+import { MemoryAuthzOrganizationPolicyRepository } from "../repositories/memory/memory.authz-organization-policy.repository.ts";
 import { AuthzService } from "../services/authz.service.ts";
 
 const ORG = "org-1";
@@ -25,6 +26,7 @@ const manyProjects = (count: number) =>
 
 function makeAuthz(reader: ReturnType<typeof makeReader>) {
   return AuthzService.create({
+    policies: MemoryAuthzOrganizationPolicyRepository.create(),
     isOnEngine: async () => true,
     repository: reader,
     listing: new StubAuthzListingRepository(),
@@ -39,6 +41,14 @@ describe("AuthzService.canBatchPermissionsByIds", () => {
         findApiKeyBindings: vi
           .fn()
           .mockResolvedValue([binding("admin", "proj-0"), binding("viewer", "proj-1")]),
+        findProjectOwnerships: vi.fn(async ({ projectIds }: { projectIds: readonly string[] }) =>
+          projectIds.map((projectId) => ({
+            projectId,
+            teamId: "team",
+            isPersonal: false,
+            ownerUserId: null,
+          })),
+        ),
       });
 
     /** @scenario "A large organization's rollup is decided from one grant snapshot" */

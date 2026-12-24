@@ -4,15 +4,23 @@ import {
   type EvaluationOutcome,
   type EvaluationOutcomeCursor,
   type EvaluationRunData,
+  OFFLOADED_INPUTS_MARKER_KEY,
   type TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
+import { nowEpochMs } from "@langwatch/time";
 
-import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
+import {
+  DEFAULT_SCHEDULED_AT_SLACK_MS,
+  DEFAULT_TRACE_LOOKBACK_DAYS,
+} from "../../rules/evaluation-run-lookup.rules.ts";
 import {
   EvaluationRunRepository,
   type EvaluationInputsRead,
   type EvaluationRunFloorLookup,
+  type OffloadedInputObject,
 } from "../evaluation.repository.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** `evaluation_runs` over a map: each run's newest version wins, as the dedup read does. */
 export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
@@ -22,7 +30,7 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
     return new MemoryEvaluationRunRepository();
   }
 
-  private constructor() {
+  protected constructor() {
     super();
   }
 
@@ -32,6 +40,33 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
     if (current && current.updatedAt > input.data.updatedAt) return;
 
     this.#runs.set(key, input.data);
+  }
+
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    for (const [key, run] of this.#runs) {
+      const isTenantRun = key.startsWith(`${input.tenantId}\u0000`);
+      if (isTenantRun && run.traceId !== null && input.traceIds.includes(run.traceId)) {
+        this.#runs.delete(key);
+      }
+    }
+  }
+
+  async findInputObjectsOnlyOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<OffloadedInputObject[]> {
+    const erased = new Map<string, OffloadedInputObject>();
+    const keptHashes = new Set<string>();
+    for (const run of this.#tenantRuns(input.tenantId)) {
+      for (const object of offloadedInputObjectsOf(run.inputs)) {
+        if (run.traceId !== null && input.traceIds.includes(run.traceId)) {
+          erased.set(`${object.key}\u0000${object.sha256}`, object);
+        } else if (object.sha256) {
+          keptHashes.add(object.sha256);
+        }
+      }
+    }
+    return [...erased.values()].filter((object) => !keptHashes.has(object.sha256));
   }
 
   async upsertBatch(input: { data: EvaluationRunData; tenantId: string }[]): Promise<void> {
@@ -59,16 +94,24 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
   async findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
-    return projectIdsReadBy(input.authorization)
-      .flatMap((projectId) => this.#tenantRuns(projectId))
-      .filter((run) => run.traceId === input.traceId)
-      .toSorted((left, right) => right.updatedAt - left.updatedAt);
+    const days = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
+    const from = nowEpochMs() - days * DAY_MS;
+    return (
+      projectIdsReadBy(input.authorization)
+        .flatMap((projectId) => this.#tenantRuns(projectId))
+        .filter((run) => run.traceId === input.traceId)
+        // ClickHouse writes a run with no ScheduledAt at its write time.
+        .filter((run) => (run.scheduledAt ?? run.updatedAt) >= from)
+        .toSorted((left, right) => right.updatedAt - left.updatedAt)
+    );
   }
 
   async findTraceEvaluations(input: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     return projectIdsReadBy(input.authorization)
       .flatMap((projectId) => this.#tenantRuns(projectId))
@@ -88,7 +131,8 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
                 label: run.label,
                 details: run.details,
                 error: run.error,
-                inputs: run.inputs,
+                inputs: input.withoutInputs ? null : run.inputs,
+                evaluatorVersion: run.evaluatorVersion ?? null,
                 timestamps: {
                   scheduledAt: run.scheduledAt,
                   startedAt: run.startedAt,
@@ -127,6 +171,19 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
       tenantId,
       inputs: this.#runs.get(`${tenantId}\u0000${input.evaluationId}`)?.inputs ?? null,
     };
+  }
+
+  /** Every stored run of one project, for the memory twins that fold over runs. */
+  findTenantRuns({ tenantId }: { tenantId: string }): EvaluationRunData[] {
+    return this.#tenantRuns(tenantId);
+  }
+
+  /** Every stored run with its project, for the memory twin of a platform-wide count. */
+  findEveryRun(): { tenantId: string; run: EvaluationRunData }[] {
+    return [...this.#runs.entries()].map(([key, run]) => ({
+      tenantId: key.slice(0, key.indexOf("\u0000")),
+      run,
+    }));
   }
 
   #tenantRuns(tenantId: string): EvaluationRunData[] {
@@ -173,4 +230,17 @@ function byOccurredAtThenId(left: EvaluationOutcome, right: EvaluationOutcome): 
   if (left.occurredAt !== right.occurredAt) return left.occurredAt - right.occurredAt;
   if (left.evaluationId === right.evaluationId) return 0;
   return left.evaluationId < right.evaluationId ? -1 : 1;
+}
+
+/** The object a run's offloaded-inputs marker names, as the ClickHouse read extracts it. */
+function offloadedInputObjectsOf(inputs: EvaluationRunData["inputs"]): OffloadedInputObject[] {
+  const marker = inputs?.[OFFLOADED_INPUTS_MARKER_KEY];
+  if (typeof marker !== "object" || marker === null) return [];
+  const { key, sha256 } = marker as { key?: unknown; sha256?: unknown };
+  return [
+    {
+      key: typeof key === "string" ? key : "",
+      sha256: typeof sha256 === "string" ? sha256 : "",
+    },
+  ];
 }

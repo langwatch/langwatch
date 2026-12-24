@@ -42,6 +42,38 @@ Feature: Coding agent cost and context skill
     Then it warns that a settings.json env value overrides a shell export
     And every query it runs reads the coding agent views through langwatch query run
 
+  @unit
+  Scenario: Code Mode is recommended on an eligible Claude Code setup
+    Given the rendered skill
+    Then the skill names the CLAUDE_CODE_EXPERIMENTAL_CODE_MODE variable in the user settings.json env block
+    And it lists the session, version, model and connection to check first
+    And it gives the measured cost saving with its sample size and a link to the benchmark, in place of USD and a share of spend
+
+  @unit
+  Scenario: rtk is recommended when Claude Code cannot use Code Mode
+    Given the rendered skill
+    Then a failed Code Mode requirement leads to an update or rtk
+    And the skill gives the install commands and says rtk shortens shell output only
+
+  @unit
+  Scenario: Other coding agents get rtk without a measured saving
+    Given the rendered skill
+    Then every agent other than Claude Code is pointed to rtk with its own init flag
+    And the skill says rtk was not measured on other agents
+
+  @unit
+  Scenario: rtk is not recommended to an agent that already uses it
+    Given the rendered skill
+    Then it checks whether rtk is connected to the agent before recommending it
+    And it reports rtk as already in use instead of as a new saving
+
+  @unit
+  Scenario: Tracing decides the version Code Mode needs
+    Given the rendered skill
+    Then the skill asks sessions captured by LangWatch for the version that allows tracing
+    And it recommends an update or rtk instead of turning tracing off
+    And it says what LangWatch stops receiving when tracing is off
+
   # A login can read many projects; an org admin's reaches every team's
   # sessions. A server without PR #8550 ignores --project on queries, so the
   # skill narrows inside the statement, which every server honours.

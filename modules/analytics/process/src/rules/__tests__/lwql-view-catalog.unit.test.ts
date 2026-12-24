@@ -56,7 +56,7 @@ type CatalogColumn = (typeof LWQL_VIEW_CATALOG)[number]["columns"][number];
 function unqualifiedSources(column: CatalogColumn): string[] {
   // Strip the qualified references, then look for a bare name in what
   // is left: what remains would resolve against the projection.
-  const bare = expressionOf(column).replaceAll(/SRC\.`[^`]+`/g, "");
+  const bare = expressionOf(column).replaceAll(/(?:SRC|JOINED)\.`[^`]+`/g, "");
   return column.sourceColumns.filter((source) => bare.includes(source));
 }
 
@@ -156,12 +156,12 @@ function expectViewShapeDeclared(view: (typeof LWQL_VIEW_CATALOG)[number]): void
   ).toBeUndefined();
   if (catalogShapes.isPostgresResident(view)) return;
 
-  // Asserted before the grant loop, not inside it: `versionColumn` is optional, and an
-  // entry that forgot it would otherwise fail as "deduplicates on undefined without
-  // granting it" — which reads as a broken guard rather than as the missing declaration
-  // it is. An aggregating source is the one ClickHouse-resident shape with no version,
-  // because its rows for a key are summed rather than superseded.
-  const unversioned = view.dedup.aggregating === true || view.dedup.strategy === "none";
+  // Asserted before the grant loop, so a missing `versionColumn` fails as that, not as
+  // "deduplicates on undefined". An aggregating source has no version, its rows for a key
+  // are summed; a view that regroups a superseding source names its version (analytics ADR-011).
+  const unversioned =
+    (view.dedup.aggregating === true && view.dedup.regroups !== true) ||
+    view.dedup.strategy === "none";
   expect(
     view.dedup.versionColumn === undefined,
     unversioned
@@ -387,11 +387,20 @@ describe("given the LangWatchQL view catalog when the map filter is compared wit
     ).toEqual(expected);
 
     const sql = contentKeyExclusionSql("k");
+    expect(sql.startsWith("NOT match(k, '^(?:"), "the filter is one anchored match").toBe(true);
+    expect(sql, "the filter must not run a lambda per key").not.toContain("arrayExists");
     for (const key of expected) {
-      expect(sql, `the filter never mentions ${key}`).toContain(`'${key}'`);
-      expect(sql, `the filter does not exclude the exploded form of ${key}`).toContain(`'${key}.'`);
+      // In the SQL literal a regex `\.` is written `\\.`: an unescaped dot would match any byte.
+      expect(sql, `the filter never names ${key}`).toContain(key.replaceAll(".", "\\\\."));
       expect(isContentAttributeKey(key)).toBe(true);
       expect(isContentAttributeKey(`${key}.0.content`)).toBe(true);
+      const dotSwapped = key.includes(".")
+        ? [key.replaceAll(".", "_"), key.replaceAll(".", "X")]
+        : [];
+      for (const probe of [`${key}x`, `x${key}`, ...dotSwapped]) {
+        const isContent = expected.some((k) => probe === k || probe.startsWith(`${k}.`));
+        expect(isContentAttributeKey(probe), probe).toBe(isContent);
+      }
     }
     // A dimension the analytics views exist to group by must survive.
     expect(isContentAttributeKey("gen_ai.request.model")).toBe(false);

@@ -32,8 +32,14 @@ function makeService({ isMember }: { isMember: boolean }) {
     async () => null,
   );
   const dependencies = {
-    authz: createApiFixture<AuthzApi>({ hasPermission, findPermissionsBeyondCaller }),
-    grants: createApiFixture<AuthzApi>({}),
+    authz: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+      hasPermission,
+      findPermissionsBeyondCaller,
+    }),
+    grants: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     organizations: createApiFixture<OrganizationApi>({ getTeam }),
     projects: createApiFixture<ProjectApi>({ findPersonalWorkspaceOwner }),
     bindingIds: { generateBindingId: () => "rb_new" },

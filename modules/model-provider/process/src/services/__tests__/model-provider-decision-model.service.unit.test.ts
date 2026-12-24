@@ -17,6 +17,7 @@ import { ModelProviderDecisionModelService } from "../model-provider-decision-mo
 
 const OPENAI_DECISIONS = "openai/decisions:gpt-6-luna";
 const INCEPTION_DECISIONS = "inception/decisions:mercury-decide";
+const RETIRED_TYPESAFE_JEV = "typesafe/decisions:jev-1.14.0";
 const UNSET_ERROR = {
   feature: { featureKey: "instant_eval.judge", role: "INSTANT_EVALS" as const },
   rest: { featureDisplayName: "Instant Evals", projectId: "proj_1" },
@@ -63,6 +64,7 @@ function openAiRow(): ModelProvider {
 function harness({
   stored,
   isFlagOn = true,
+  isJudgePreviewOn = false,
   row = openAiRow(),
   rowsByProvider,
   rowsByScope = {},
@@ -71,6 +73,7 @@ function harness({
   /** The column value, or the error resolving it throws. */
   stored: string | Error;
   isFlagOn?: boolean;
+  isJudgePreviewOn?: boolean;
   row?: ModelProvider | null;
   /** When given, answers per provider instead of the one `row`; an absent provider has no row. */
   rowsByProvider?: Readonly<Record<string, ModelProvider>>;
@@ -109,6 +112,7 @@ function harness({
       return rowsByScope[`${scope.scopeType}:${scope.scopeId}`]?.[provider] ?? null;
     },
     isOwnModelAllowed: async () => isFlagOn,
+    isJudgePreviewAllowed: async () => isJudgePreviewOn,
     now: () => Temporal.Instant.fromEpochMilliseconds(nowMs),
   });
   return {
@@ -133,7 +137,7 @@ function rowOf({
 
 describe("ModelProviderDecisionModelService.resolve", () => {
   describe("when the column is unset", () => {
-    /** @scenario "An unset column runs on LangWatch Evals Preview" */
+    /** @scenario "An unset column runs on LangWatch Instant (preview)" */
     it("answers langwatch", async () => {
       const { service } = harness({
         stored: new ModelNotConfiguredError({ ...UNSET_ERROR.feature, ...UNSET_ERROR.rest }),
@@ -282,7 +286,7 @@ describe("ModelProviderDecisionModelService.resolve", () => {
       });
     });
 
-    /** @scenario "A caller picking LangWatch Evals Preview runs on the hosted model" */
+    /** @scenario "A caller picking LangWatch Instant (preview) runs on the hosted model" */
     it("answers langwatch for the hosted id, whatever the column holds", async () => {
       const { service, providerLookups } = harness({ stored: OPENAI_DECISIONS });
 
@@ -316,12 +320,12 @@ describe("ModelProviderDecisionModelService.resolve", () => {
 });
 
 describe("ModelProviderDecisionModelService.listPickable", () => {
-  /** @scenario "With the flag off only LangWatch Evals Preview is offered" */
+  /** @scenario "With the flag off only LangWatch Instant (preview) is offered" */
   it("offers the hosted model alone when the flag is off", async () => {
     const { service } = harness({ stored: OPENAI_DECISIONS, isFlagOn: false });
 
     expect(await service.listPickable({ projectId: "proj_1" })).toEqual([
-      { value: LANGWATCH_DECISION_MODEL_ID, label: "Evals Preview" },
+      { value: LANGWATCH_DECISION_MODEL_ID, label: "LangWatch Instant (preview)" },
     ]);
   });
 
@@ -360,6 +364,43 @@ describe("ModelProviderDecisionModelService.listPickable", () => {
       "perplexity/decisions:pplx-decider-flash-v1.2",
     ]);
     expect(providerLookups.filter((provider) => provider === "perplexity")).toEqual(["perplexity"]);
+  });
+
+  /** @scenario "A retired decision model is not offered for a new pick" */
+  it("leaves the retired Jev models out, whatever keys the project holds", async () => {
+    const { service } = harness({
+      stored: OPENAI_DECISIONS,
+      rowsByProvider: {
+        typesafe: rowOf({ provider: "typesafe", customKeys: { TYPESAFE_API_KEY: "k" } }),
+        openrouter: rowOf({ provider: "openrouter", customKeys: { OPENROUTER_API_KEY: "k" } }),
+      },
+    });
+
+    const offered = (await service.listPickable({ projectId: "proj_1" })).map(
+      (model) => model.value,
+    );
+
+    expect(offered).not.toContain(RETIRED_TYPESAFE_JEV);
+    expect(offered).not.toContain("openrouter/decisions:typesafe/jev-1.14");
+    expect(offered).toContain("openrouter/decisions:liquid/d1.1");
+    expect(offered.some((value) => value.includes("jev"))).toBe(false);
+  });
+});
+
+describe("ModelProviderDecisionModelService.resolve on a retired model", () => {
+  /** @scenario "A judge already holding a retired decision model still runs" */
+  it("still runs a column that holds one", async () => {
+    const { service } = harness({
+      stored: RETIRED_TYPESAFE_JEV,
+      rowsByProvider: {
+        typesafe: rowOf({ provider: "typesafe", customKeys: { TYPESAFE_API_KEY: "k" } }),
+      },
+    });
+
+    expect(await service.resolve({ projectId: "proj_1" })).toMatchObject({
+      kind: "own",
+      model: RETIRED_TYPESAFE_JEV,
+    });
   });
 });
 
@@ -443,5 +484,41 @@ describe("ModelProviderDecisionModelService.listPickableForScopes", () => {
     await service.listPickableForScopes({ projectId: "proj_a", scopes: [PROJECT_A] });
 
     expect(providerLookups.length).toBe(new Set(providerLookups).size);
+  });
+});
+
+describe("assertMayStore with LangWatch Judge (preview)", () => {
+  const scopes = [{ scopeType: "ORGANIZATION" as const, scopeId: "org_1" }];
+  const config = { JUDGE: "langwatch/judge-preview" };
+
+  /** @scenario "Saving LangWatch Judge (preview) is refused where its flag is off" */
+  it("refuses a new pick where the flag is off, saying it is not available yet", async () => {
+    const { service } = harness({ stored: "openai/gpt-5.5" });
+
+    await expect(
+      service.assertMayStore({ organizationId: "org_1", config, scopes }),
+    ).rejects.toThrow("LangWatch Judge (preview) is not available for this organization yet");
+  });
+
+  /** @scenario "Saving LangWatch Judge (preview) is refused where its flag is off" */
+  it("lets a config that already held it save its other keys", async () => {
+    const { service } = harness({ stored: "openai/gpt-5.5" });
+
+    await expect(
+      service.assertMayStore({
+        organizationId: "org_1",
+        config: { ...config, DEFAULT: "openai/gpt-5.5" },
+        stored: config,
+        scopes,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("stores a new pick where the flag is on", async () => {
+    const { service } = harness({ stored: "openai/gpt-5.5", isJudgePreviewOn: true });
+
+    await expect(
+      service.assertMayStore({ organizationId: "org_1", config, scopes }),
+    ).resolves.toBeUndefined();
   });
 });

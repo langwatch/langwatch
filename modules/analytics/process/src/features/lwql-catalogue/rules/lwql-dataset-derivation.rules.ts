@@ -8,6 +8,10 @@ import {
 } from "../../../rules/lwql-columns-manifest.rules.ts";
 import { contentFilteredMapSql } from "../../../rules/lwql-content-gating.rules.ts";
 import type { LwqlGate } from "../../../rules/lwql-gate.rules.ts";
+import {
+  type LangWatchQLHistoryExemption,
+  LWQL_KEYED_FLOOR_DEBT,
+} from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type {
   LangWatchQLColumnUnit,
   LangWatchQLViewColumn,
@@ -27,6 +31,10 @@ interface DerivedDatasetDedup {
   readonly tieBreakColumns?: LangWatchQLViewDefinition["dedup"]["tieBreakColumns"];
   readonly stableColumns?: LangWatchQLViewDefinition["dedup"]["stableColumns"];
   readonly aggregating?: boolean;
+  readonly floorColumn?: string;
+  /** `stable` only where the writer, cited beside it, never moves the time column earlier. */
+  readonly floorKind?: LangWatchQLViewDefinition["dedup"]["floorKind"];
+  readonly historyExemption?: LangWatchQLHistoryExemption;
 }
 
 interface DefineDatasetFromTableInput {
@@ -397,6 +405,9 @@ function buildDedup(
     ...(dedup.tieBreakColumns ? { tieBreakColumns: dedup.tieBreakColumns } : {}),
     ...(dedup.stableColumns ? { stableColumns: dedup.stableColumns } : {}),
     ...(dedup.aggregating ? { aggregating: dedup.aggregating } : {}),
+    ...(dedup.floorColumn ? { floorColumn: dedup.floorColumn } : {}),
+    ...(dedup.floorKind ? { floorKind: dedup.floorKind } : {}),
+    ...(dedup.historyExemption ? { historyExemption: dedup.historyExemption } : {}),
   };
 }
 
@@ -544,13 +555,14 @@ function defaultDatasetName(table: string): string {
 }
 
 /**
- * The partition-pruning column a table gets by default: the first
- * `DateTime`/`DateTime64` column in the sorting key, else the first such column
- * anywhere, else the first sorting-key column, else the first column.
+ * The partition-pruning column a table gets by default: the first `Date`/`DateTime`
+ * column in the sorting key, else the first such column anywhere, else the first
+ * sorting-key column, else the first column.
  */
 function defaultTimeColumn(manifestTable: ColumnsManifestTable): string {
   const typeByName = new Map(manifestTable.columns.map((column) => [column.name, column.type]));
-  const isDateTime = (type: string | undefined): boolean => type?.startsWith("DateTime") ?? false;
+  // `Date` too: a `Day` column falling back to `TenantId` gives a String time column.
+  const isDateTime = (type: string | undefined): boolean => type?.startsWith("Date") ?? false;
   const sortKey = parseSortingKey(manifestTable.sortingKey);
 
   const inSortKey = sortKey.find((column) => isDateTime(typeByName.get(column)));
@@ -562,7 +574,12 @@ function defaultTimeColumn(manifestTable: ColumnsManifestTable): string {
   return sortKey[0] ?? manifestTable.columns[0]?.name ?? "";
 }
 
-/**
+/** A rollup groups on its key and supersedes no version, so it has no dedup to floor. */
+export const AGGREGATING_ROLLUP_EXEMPTION: LangWatchQLHistoryExemption = {
+  kind: "bounded",
+  reason: "aggregating rollup: no version to floor",
+};
+
 /**
  * A derived table's dedup, with the override merged onto a computed default rather than replacing
  * it outright.
@@ -570,10 +587,12 @@ function defaultTimeColumn(manifestTable: ColumnsManifestTable): string {
 function defaultDedup({
   sortKey,
   grainColumns,
+  timeColumn,
   override,
 }: {
   sortKey: readonly string[];
   grainColumns: readonly string[];
+  timeColumn: string;
   override?: DerivedDatasetDedup;
 }): DerivedDatasetDedup {
   const aggregating = override?.aggregating === true;
@@ -581,8 +600,32 @@ function defaultDedup({
   return {
     keyColumns: sortKey,
     ...(!aggregating && narrowerThanKey ? { strategy: "in-tuple" as const } : {}),
+    ...defaultFloor({ timeColumn, override }),
     ...override,
   };
+}
+
+/**
+ * A derived table's floor on its time column: keyed, which is exact whatever its writer does and
+ * owes rows read, unless the override says `stable`. A rollup takes none unless its override names
+ * one, nor does a keyed table whose override states its own exemption (analytics ADR-006).
+ */
+function defaultFloor({
+  timeColumn,
+  override,
+}: {
+  timeColumn: string;
+  override?: DerivedDatasetDedup;
+}): DerivedDatasetDedup {
+  if (override?.aggregating === true) {
+    // A rollup that names a floor column is floored on it, so owes no exemption.
+    return override.floorColumn === undefined
+      ? { historyExemption: AGGREGATING_ROLLUP_EXEMPTION }
+      : {};
+  }
+  if (override?.floorKind === "stable") return { floorColumn: timeColumn };
+  if (override?.historyExemption !== undefined) return {};
+  return { floorColumn: timeColumn, floorKind: "keyed", historyExemption: LWQL_KEYED_FLOOR_DEBT };
 }
 
 /** The default column gates for every exposed column of one derived table. */
@@ -745,6 +788,7 @@ function buildDatasetInput({
     dedup: defaultDedup({
       sortKey: shape.exposedSortKey,
       grainColumns,
+      timeColumn: shape.timeColumn,
       override: override.dedup,
     }),
     columnGates,

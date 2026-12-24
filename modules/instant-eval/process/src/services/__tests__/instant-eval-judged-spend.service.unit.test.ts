@@ -15,6 +15,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import type { InstantEvalJudgeChannel } from "../../channels/instant-eval-judging.channel.ts";
 import { DeterministicInstantEvalJudgeChannel } from "../../channels/memory/memory.instant-eval-judging.channel.ts";
 import { InstantEvalFinishService } from "../instant-eval-finish.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
@@ -59,7 +60,7 @@ function judging({ fails = false }: { fails?: boolean } = {}) {
 function finishOver(spend: InstantEvalJudgedSpendService): InstantEvalFinishService {
   return InstantEvalFinishService.create({
     spend,
-    budget: { release: async () => undefined },
+    budget: { release: async () => undefined, forgetSpent: async () => undefined },
     pricing: INSTANT_EVAL_PRICING,
     now: () => AT,
   });
@@ -74,15 +75,25 @@ const finishRun = (spend: InstantEvalJudgedSpendService, outcome: "finished" | "
     requests: 40,
   });
 
-async function judgeQuery(spend: InstantEvalJudgedSpendService): Promise<void> {
+async function judgeQuery(
+  spend: InstantEvalJudgedSpendService,
+  judge: InstantEvalJudgeChannel = DeterministicInstantEvalJudgeChannel.create(),
+): Promise<void> {
   const queries = InstantEvalQueryJudgingService.create({
     rows: InstantEvalJudgeRowsService.create({
-      judge: DeterministicInstantEvalJudgeChannel.create(),
+      judge,
     }),
-    budget: { reserve: async () => undefined, release: async () => undefined },
+    budget: {
+      reserve: async () => undefined,
+      release: async () => undefined,
+      forgetSpent: async () => undefined,
+    },
+    gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
     spend,
     holdPricing: async () => INSTANT_EVAL_PRICING,
     queryTokenBudget: 4_000_000,
+    searchRouting: { isQueryRouted: async () => false },
+    ownModels: { isOwnDecisionModel: async () => false },
     now: () => AT,
   });
   await queries.judgeQuery({
@@ -96,7 +107,7 @@ describe("given a project the Instant Evals judge has not learned, in an organiz
   /** @scenario "Runs and judged queries record spend under the organization Instant Evals resolves" */
   it.each([
     { work: "run", record: (spend: InstantEvalJudgedSpendService) => finishRun(spend, "finished") },
-    { work: "judged query", record: judgeQuery },
+    { work: "judged query", record: (spend: InstantEvalJudgedSpendService) => judgeQuery(spend) },
   ])(
     "records a $work's spend under that organization, asking the judge for nothing else",
     async ({ record }) => {
@@ -132,6 +143,8 @@ describe("given a run that judged two thousand input tokens over forty rows", ()
           inputTokens: 2_000,
           requests: 40,
           runId: RUN_ID,
+          // The run's hold, which the judge's spend row releases once it counts the run.
+          holdId: RUN_ID,
           occurredAt: AT.epochMilliseconds,
         },
       ]);
@@ -204,5 +217,72 @@ describe("given a routed page billed after its run finished", () => {
       `instanteval_${RUN_ID}_late_page_3`,
     ]);
     expect(recorded[1]).toMatchObject({ runId: RUN_ID, inputTokens: 0, costNanoUsd: 5000 });
+  });
+});
+
+describe("given a run and a judged query whose judgements reported output tokens", () => {
+  /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+  it("records a finished run's output tokens beside its input tokens, at the same price", async () => {
+    const withTokens = judging();
+    const without = judging();
+
+    const priced = await finishOver(withTokens.spend).finish({
+      runId: RUN_ID,
+      projectId: PROJECT_ID,
+      outcome: "finished",
+      inputTokens: 2_000,
+      outputTokens: 300,
+      requests: 40,
+    });
+    const unpriced = await finishRun(without.spend, "finished");
+
+    expect(withTokens.recorded).toEqual([{ ...without.recorded[0], outputTokens: 300 }]);
+    expect(priced).toEqual(unpriced);
+  });
+
+  /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+  it("records a late page's output tokens on its own record", async () => {
+    const { spend, recorded } = judging();
+
+    await finishOver(spend).billLatePage({
+      runId: RUN_ID,
+      projectId: PROJECT_ID,
+      page: 3,
+      inputTokens: 0,
+      outputTokens: 12,
+      requests: 4,
+      costNanoUsd: 5000,
+      routedInputTokens: 0,
+    });
+
+    expect(recorded[0]).toMatchObject({ outputTokens: 12, costNanoUsd: 5000 });
+  });
+
+  /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+  it("records a judged query's summed output tokens, one per judged text", async () => {
+    const deterministic = DeterministicInstantEvalJudgeChannel.create();
+    const judge: InstantEvalJudgeChannel = {
+      limits: deterministic.limits,
+      pricing: deterministic.pricing,
+      classify: async (request) => ({
+        ...(await deterministic.classify(request)),
+        outputTokens: 5,
+      }),
+    };
+    const { spend, recorded } = judging();
+
+    await judgeQuery(spend, judge);
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.outputTokens).toBe(10);
+  });
+
+  /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+  it("names no output tokens on a run whose judgements reported none", async () => {
+    const { spend, recorded } = judging();
+
+    await finishRun(spend, "finished");
+
+    expect(recorded[0]).not.toHaveProperty("outputTokens");
   });
 });

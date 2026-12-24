@@ -259,11 +259,10 @@ func TestSync_CodeBlock_ThirdPartyImportSkipsCleanly(t *testing.T) {
 }
 
 // TestSync_CodeBlock_NetworkAccessViaUrllib proves user code can make
-// outbound HTTP via stdlib (urllib.request). nlpgo's code sandbox
-// today does not block egress (matching today's Python NLP behavior;
-// future hardening is tracked separately). Customer workflows that
-// fetch external data from a code block keep working.
-/** @scenario "the bundled Python interpreter does not have network access by default" */
+// outbound HTTP via stdlib (urllib.request) to a host the operator
+// allow-listed (the stack's loopback upstream). Workflows that fetch
+// external data from a code block keep working.
+/** @scenario "a code block reaches a host the operator allow-listed" */
 func TestSync_CodeBlock_NetworkAccessViaUrllib(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed")

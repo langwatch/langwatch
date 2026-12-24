@@ -1,7 +1,10 @@
+import { PERSONAL_PROJECTS_VIEW_PERMISSION } from "@langwatch/authorization";
 import {
+  BILLING_PERMISSIONS,
   CustomRoleNotAssignableError,
   GrantExceedsCallerPermissionsError,
   permissionsConferred,
+  PersonalProjectRightPeopleOnlyError,
   type AuthzApi,
   type AuthzGrantCaller,
   type GrantScopeTier,
@@ -21,7 +24,27 @@ export type OrganizationIntendedGrant = Readonly<{
    * a team not created yet is asked at its organization.
    */
   confersAs?: GrantScopeTier;
+  /** The Billing role (ADR-205): it confers its own bag, whatever `role` says. */
+  billing?: boolean;
 }>;
+
+/** Every permission the grant would hand out, at the tier it is granted. */
+function permissionsOfGrant({
+  grant,
+  permissionsByRoleId,
+}: {
+  grant: OrganizationIntendedGrant;
+  permissionsByRoleId: ReadonlyMap<string, readonly string[]>;
+}): string[] {
+  if (grant.billing) return [...BILLING_PERMISSIONS];
+  return [
+    ...permissionsConferred({
+      role: grant.role,
+      scopeType: grant.confersAs ?? grant.scopeType,
+      customPermissions: permissionsByRoleId.get(grant.customRoleId ?? "") ?? [],
+    }),
+  ];
+}
 
 /**
  * Authz's escalation rule asked BEFORE a door writes anything of its own (a group, an invitation),
@@ -42,10 +65,13 @@ export class OrganizationGrantCeilingService {
     organizationId,
     caller,
     grants,
+    isForGroup = false,
   }: {
     organizationId: string;
     caller: AuthzGrantCaller;
     grants: readonly OrganizationIntendedGrant[];
+    /** A group never holds the right to look inside personal projects (ADR-272). */
+    isForGroup?: boolean;
   }): Promise<void> {
     if (caller.type === "system" || grants.length === 0) return;
 
@@ -60,13 +86,10 @@ export class OrganizationGrantCeilingService {
     if (unknownRoleId) throw new CustomRoleNotAssignableError(unknownRoleId);
 
     for (const grant of grants) {
-      const conferred = [
-        ...permissionsConferred({
-          role: grant.role,
-          scopeType: grant.confersAs ?? grant.scopeType,
-          customPermissions: permissionsByRoleId.get(grant.customRoleId ?? "") ?? [],
-        }),
-      ];
+      const conferred = permissionsOfGrant({ grant, permissionsByRoleId });
+      if (isForGroup && conferred.includes(PERSONAL_PROJECTS_VIEW_PERMISSION)) {
+        throw new PersonalProjectRightPeopleOnlyError();
+      }
       // An anonymous caller answers for nothing: every conferred permission is beyond it.
       const missing =
         caller.type === "anonymous"

@@ -22,6 +22,7 @@ import {
   type OrganizationListedInvite,
   type OrganizationPendingInviteApplied,
   type OrganizationUserRole,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
   type OrganizationApiSeatCheckoutInput,
@@ -90,6 +91,11 @@ export class OrganizationInvitationDoorService {
   /** Every pending invitation on one address, in any organization: the operator's lookup. */
   findPendingByEmail(input: Readonly<{ email: string }>): Promise<PendingInvitationsByEmail> {
     return this.deps.invitations.findPendingByEmail(input);
+  }
+
+  /** Every open invitation on one address, in any organization: the operator's lookup. */
+  findOpenByEmail(input: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs> {
+    return this.deps.invitations.findOpenByEmail(input);
   }
 
   /**
@@ -163,7 +169,10 @@ export class OrganizationInvitationDoorService {
     return { invite: inviteOnWire(invite) };
   }
 
-  /** Asks the inviter's ceiling for these invitations and writes nothing. */
+  /**
+   * Refuses an address that already belongs to a member, then asks the inviter's ceiling, and
+   * writes nothing: a seat bought for an invitation is refused here before anything is charged.
+   */
   async checkInvitesWithinCaller(
     input: Readonly<{
       organizationId: string;
@@ -171,6 +180,10 @@ export class OrganizationInvitationDoorService {
     }>,
     by: OrganizationCaller,
   ): Promise<void> {
+    await this.deps.invitations.assertNotAlreadyMembers({
+      organizationId: input.organizationId,
+      emails: input.invites.map((invite) => invite.email),
+    });
     await this.deps.ceiling.assertWithinCaller({
       organizationId: input.organizationId,
       caller: grantCallerOf(by),
@@ -198,6 +211,7 @@ export class OrganizationInvitationDoorService {
       membersToAdd: input.totalSeats,
       ...(input.currency === undefined ? {} : { currency: input.currency }),
       ...(input.billingInterval === undefined ? {} : { billingInterval: input.billingInterval }),
+      ...(input.retentionDays === undefined ? {} : { retentionDays: input.retentionDays }),
       customerEmail: by.email ?? null,
     });
     if (invites.length > 0) {
@@ -284,6 +298,7 @@ export class OrganizationInvitationDoorService {
     // An invitation targets an address, so a session carrying none cannot be
     // matched to one at all.
     if (!by.email) throw new SignedInAddressRequiredError();
+    // A spent invitation writes nothing again: its grants may since have been changed (ADR-205).
     if (invite.status === "ACCEPTED") throw new InviteAlreadyAcceptedError();
     if (this.deps.invitations.displayStatus(invite) === "EXPIRED") throw new InviteExpiredError();
     if (invite.status !== "PENDING") throw new InviteNotReadyForAcceptanceError();
@@ -309,7 +324,10 @@ export class OrganizationInvitationDoorService {
     // invitation is marked ACCEPTED only once everything before it has landed.
     await this.deps.invitations.apply({ userId: by.id, invite, viaIdentifierId });
 
-    await this.#provisionPersonalWorkspace({ organizationId: invite.organizationId, by });
+    // Billing only reaches no team or project, its own workspace included (ADR-205).
+    if (!invite.billingOnly) {
+      await this.#provisionPersonalWorkspace({ organizationId: invite.organizationId, by });
+    }
 
     void this.deps.signals
       .announceJoin({
@@ -336,6 +354,7 @@ export class OrganizationInvitationDoorService {
       success: true,
       invite: { organization: { id: invite.organization.id, name: invite.organization.name } },
       project: projectSlug ? { slug: projectSlug } : null,
+      ...(invite.billingOnly ? { billingOnly: true } : {}),
     };
   }
 
@@ -437,6 +456,7 @@ function intendedGrants(
     role: OrganizationUserRole;
     teamIds?: string;
     teams?: OrganizationApiCreateInvitationsInput["invites"][number]["teams"];
+    billingOnly?: boolean;
   }>,
 ): OrganizationIntendedGrant[] {
   const organizationGrant: OrganizationIntendedGrant = {
@@ -444,6 +464,8 @@ function intendedGrants(
     scopeType: "ORGANIZATION",
     scopeId: organizationId,
   };
+  // Billing only writes the Billing grant at the organization and nothing else (ADR-205).
+  if (invite.billingOnly) return [{ ...organizationGrant, billing: true }];
   // As invite-team-assignment.service.ts resolves: explicit teams, else legacy ids at the
   // default team role.
   if (!invite.teams || invite.teams.length === 0) {

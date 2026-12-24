@@ -46,6 +46,8 @@ const mockGetBatchRunCount = vi.hoisted(() => vi.fn());
 const mockFreshnessQuery = vi.hoisted(() => vi.fn());
 const mockCancelJob = vi.hoisted(() => vi.fn());
 const mockCancelBatchRun = vi.hoisted(() => vi.fn());
+const mockCancelSuiteRun = vi.hoisted(() => vi.fn());
+const mockHeldBackRuns = vi.hoisted(() => vi.fn());
 const mockOpenDrawer = vi.hoisted(() => vi.fn());
 const mockRouterPush = vi.hoisted(() => vi.fn());
 // Honors `enabled` the way the real query does, so a test proves both that
@@ -92,6 +94,8 @@ vi.mock("../../../../../behavior/scenario-api.ts", () => ({
     useUtils: () => ({}),
     agents: { getAll: { useQuery: mockGetAgents } },
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: mockCancelSuiteRun, isPending: false }) },
+      getHeldBackRuns: { useQuery: () => mockHeldBackRuns() },
       getAll: { useQuery: () => ({ data: [] }) },
       testSuites: { getAll: { useQuery: () => ({ data: [] }) } },
       create: {
@@ -337,6 +341,7 @@ describe("<RunPlanDetail/>", () => {
     });
     mockGetBatchRunCount.mockReturnValue({ data: { count: 3 } });
     mockFreshnessQuery.mockReturnValue({ data: undefined });
+    mockHeldBackRuns.mockReturnValue({ data: [] });
     setRuns(threeBatches());
   });
 
@@ -952,12 +957,80 @@ describe("<RunPlanDetail/>", () => {
 
     await user.click(screen.getByTestId("stop-all-button"));
 
-    expect(mockCancelBatchRun).toHaveBeenCalledWith({
+    // A suite batch stops through the suite run, which also keeps its held-back runs unqueued.
+    expect(mockCancelSuiteRun).toHaveBeenCalledWith({
       projectId: "proj_1",
       scenarioSetId: SUITE_SET_ID,
       batchRunId: "batch_3",
     });
+    expect(mockCancelBatchRun).not.toHaveBeenCalled();
     expect(screen.getByText("Passed (1/1)")).toBeInTheDocument();
+  });
+
+  /** @scenario "The run view lists the runs waiting for a free slot" */
+  it("lists the scenarios a capped run holds back as Queued rows, counting the whole plan", () => {
+    setRuns([
+      makeRun({
+        scenarioRunId: "run_running",
+        status: ScenarioRunStatus.IN_PROGRESS,
+        results: null,
+        metadata: { langwatch: { targetReferenceId: "agent_1", targetType: "http" } },
+      }),
+    ]);
+    mockHeldBackRuns.mockReturnValue({
+      data: ["run_2", "run_3", "run_4"].map((scenarioRunId, index) => ({
+        batchRunId: "batch_3",
+        scenarioRunId,
+        scenarioId: `scen_${index + 2}`,
+        name: `Waiting scenario ${index + 2}`,
+        targetType: "http",
+        targetReferenceId: "agent_1",
+      })),
+    });
+    renderDetail();
+
+    for (const scenarioRunId of ["run_2", "run_3", "run_4"]) {
+      const row = screen.getByTestId(`run-result-row-${scenarioRunId}`);
+      expect(within(row).getByText("Queued")).toBeInTheDocument();
+      expect(within(row).getByText("Waiting for a free slot")).toBeInTheDocument();
+      expect(within(row).getByTestId("run-status-queued-icon")).toBeInTheDocument();
+      expect(within(row).queryByTestId("run-status-spinner")).not.toBeInTheDocument();
+      expect(within(row).queryByTestId("cancel-run-button")).not.toBeInTheDocument();
+    }
+    expect(screen.getAllByTestId("cancel-run-button")).toHaveLength(1);
+    expect(screen.getByTestId("runs-sidebar-item-batch_3-result")).toHaveTextContent("0/4 judged");
+  });
+
+  /** @scenario "A stopped run keeps its runs never queued as Cancelled rows" */
+  it("keeps the scenarios a stop closed unqueued as Cancelled rows, the plan still 4", () => {
+    setRuns([
+      makeRun({
+        scenarioRunId: "run_running",
+        status: ScenarioRunStatus.IN_PROGRESS,
+        results: null,
+        metadata: { langwatch: { targetReferenceId: "agent_1", targetType: "http" } },
+      }),
+    ]);
+    mockHeldBackRuns.mockReturnValue({
+      data: ["run_2", "run_3", "run_4"].map((scenarioRunId, index) => ({
+        batchRunId: "batch_3",
+        scenarioRunId,
+        scenarioId: `scen_${index + 2}`,
+        name: `Stopped scenario ${index + 2}`,
+        targetType: "http",
+        targetReferenceId: "agent_1",
+        closedStatus: ScenarioRunStatus.CANCELLED,
+      })),
+    });
+    renderDetail();
+
+    for (const scenarioRunId of ["run_2", "run_3", "run_4"]) {
+      const row = screen.getByTestId(`run-result-row-${scenarioRunId}`);
+      expect(within(row).getByText("Cancelled")).toBeInTheDocument();
+      expect(within(row).queryByText("Waiting for a free slot")).not.toBeInTheDocument();
+      expect(within(row).queryByTestId("cancel-run-button")).not.toBeInTheDocument();
+    }
+    expect(screen.getByTestId("runs-sidebar-item-batch_3-result")).toHaveTextContent("0/4 judged");
   });
 
   /** @scenario "Stop is not offered for a scenario that already finished" */

@@ -42,6 +42,14 @@ class GetRunPlanResponse200:
         created_at (str): When the plan was created.
         updated_at (str): When the plan was last written.
         platform_url (str): Where to open this run plan in the LangWatch platform.
+        trace_quiet_period_ms (int | None | Unset): Milliseconds the agent's trace must stay unchanged before the judge
+            reads it, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge
+            trace settings.
+        trace_wait_timeout_ms (int | None | Unset): Milliseconds the judge waits for the agent's trace before a verdict,
+            or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace
+            settings.
+        max_parallel (int | None | Unset): The most runs of the plan in flight at once, or null to queue them all at
+            once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
         evaluators (list[GetRunPlanResponse200EvaluatorsItem] | Unset): The plan's own evaluators. Absent on servers
             that predate evaluators on this family.
     """
@@ -65,6 +73,9 @@ class GetRunPlanResponse200:
     created_at: str
     updated_at: str
     platform_url: str
+    trace_quiet_period_ms: int | None | Unset = UNSET
+    trace_wait_timeout_ms: int | None | Unset = UNSET
+    max_parallel: int | None | Unset = UNSET
     evaluators: list[GetRunPlanResponse200EvaluatorsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -114,6 +125,24 @@ class GetRunPlanResponse200:
 
         platform_url = self.platform_url
 
+        trace_quiet_period_ms: int | None | Unset
+        if isinstance(self.trace_quiet_period_ms, Unset):
+            trace_quiet_period_ms = UNSET
+        else:
+            trace_quiet_period_ms = self.trace_quiet_period_ms
+
+        trace_wait_timeout_ms: int | None | Unset
+        if isinstance(self.trace_wait_timeout_ms, Unset):
+            trace_wait_timeout_ms = UNSET
+        else:
+            trace_wait_timeout_ms = self.trace_wait_timeout_ms
+
+        max_parallel: int | None | Unset
+        if isinstance(self.max_parallel, Unset):
+            max_parallel = UNSET
+        else:
+            max_parallel = self.max_parallel
+
         evaluators: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.evaluators, Unset):
             evaluators = []
@@ -141,6 +170,12 @@ class GetRunPlanResponse200:
                 "platformUrl": platform_url,
             }
         )
+        if trace_quiet_period_ms is not UNSET:
+            field_dict["traceQuietPeriodMs"] = trace_quiet_period_ms
+        if trace_wait_timeout_ms is not UNSET:
+            field_dict["traceWaitTimeoutMs"] = trace_wait_timeout_ms
+        if max_parallel is not UNSET:
+            field_dict["maxParallel"] = max_parallel
         if evaluators is not UNSET:
             field_dict["evaluators"] = evaluators
 
@@ -242,6 +277,33 @@ class GetRunPlanResponse200:
 
         platform_url = d.pop("platformUrl")
 
+        def _parse_trace_quiet_period_ms(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        trace_quiet_period_ms = _parse_trace_quiet_period_ms(d.pop("traceQuietPeriodMs", UNSET))
+
+        def _parse_trace_wait_timeout_ms(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        trace_wait_timeout_ms = _parse_trace_wait_timeout_ms(d.pop("traceWaitTimeoutMs", UNSET))
+
+        def _parse_max_parallel(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        max_parallel = _parse_max_parallel(d.pop("maxParallel", UNSET))
+
         _evaluators = d.pop("evaluators", UNSET)
         evaluators: list[GetRunPlanResponse200EvaluatorsItem] | Unset = UNSET
         if _evaluators is not UNSET:
@@ -266,6 +328,9 @@ class GetRunPlanResponse200:
             created_at=created_at,
             updated_at=updated_at,
             platform_url=platform_url,
+            trace_quiet_period_ms=trace_quiet_period_ms,
+            trace_wait_timeout_ms=trace_wait_timeout_ms,
+            max_parallel=max_parallel,
             evaluators=evaluators,
         )
 

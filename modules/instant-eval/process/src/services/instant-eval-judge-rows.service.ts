@@ -9,12 +9,23 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalClassifierUnavailableError,
   InstantEvalJudgeStoppedError,
+  instantEvalClassifierSendWorstCaseTokens,
+  instantEvalCostUsd,
+  instantEvalFittedTextMaxBytes,
+  instantEvalSkipped,
+  NANO_USD_PER_USD,
   pickInstantEvalJudgementRoutedSpend,
+  type InstantEvalJudgeCostCeiling,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
+  type InstantEvalQuestion,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
-import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
+import type {
+  InstantEvalClassifyRequest,
+  InstantEvalJudgeChannel,
+} from "../channels/instant-eval-judging.channel.ts";
 import {
   assertInstantEvalPageBudget,
   instantEvalJudgedRows,
@@ -23,6 +34,14 @@ import {
   type InstantEvalJudgementUnit,
 } from "../rules/instant-eval-judge-page.rules.ts";
 import type { InstantEvalRunQuestion } from "../rules/instant-eval-run-questions.rules.ts";
+import type {
+  EvalResultsJudgedUnit,
+  EvalResultsRecall,
+  EvalResultsRecallService,
+  EvalResultsSourceReference,
+} from "./eval-results-recall.service.ts";
+
+const UTF8 = new TextEncoder();
 
 /**
  * Classifications one batch of rows keeps in flight. High enough that the judge's own token
@@ -35,6 +54,8 @@ export const INSTANT_EVAL_JUDGE_CONCURRENCY = 128;
 export interface InstantEvalJudgeUsage {
   requests: number;
   inputTokens: number;
+  /** Output tokens the judgements reported: carried to the spend row, never priced. */
+  outputTokens: number;
   skipped: Record<string, number>;
   limiterWaitMs: number;
   /** The summed cost of routed judgements, and the input tokens that cost covers. */
@@ -48,27 +69,37 @@ export interface InstantEvalRowsJudgement {
   readonly usage: InstantEvalJudgeUsage;
   /** Present when a stop reached the rows, naming the ones it left unjudged. */
   readonly cancellation?: { readonly unjudgedRows: readonly number[] };
+  /** Verdicts answered from kept results rather than by a judge call. */
+  readonly recalled?: number;
 }
+
+/** Where a batch's kept results are recalled and written; absent, nothing is kept. */
+type InstantEvalKeptResults = Pick<EvalResultsRecallService, "recall" | "write">;
 
 export class InstantEvalJudgeRowsService {
   private constructor(
     private readonly judge: InstantEvalJudgeChannel,
     private readonly concurrency: number,
+    private readonly results: InstantEvalKeptResults | undefined,
   ) {}
 
   static create({
     judge,
     concurrency = INSTANT_EVAL_JUDGE_CONCURRENCY,
+    results,
   }: {
     judge: InstantEvalJudgeChannel;
     concurrency?: number;
+    /** Recalls before judging and keeps what was judged (ADR-189). */
+    results?: InstantEvalKeptResults;
   }): InstantEvalJudgeRowsService {
-    return new InstantEvalJudgeRowsService(judge, concurrency);
+    return new InstantEvalJudgeRowsService(judge, concurrency, results);
   }
 
   /**
-   * One request per text, at most {@link concurrency} in flight. `tokenBudget` caps the whole
-   * batch before anything is sent; absent, it is a page's (the judge's state per row).
+   * One request per text, at most {@link concurrency} in flight. `tokenBudget` caps what is left
+   * after recall before anything is sent; absent, it is a page's (the judge's state per row). A
+   * routed batch sends `route` and its `costCeiling` with every request.
    */
   async judgeRows({
     projectId,
@@ -76,15 +107,27 @@ export class InstantEvalJudgeRowsService {
     questions,
     tokenBudget,
     signal,
+    source,
+    route,
+    costCeiling,
   }: {
     projectId: string;
     rows: readonly Record<string, unknown>[];
     questions: readonly InstantEvalRunQuestion[];
     tokenBudget?: number;
     signal: AbortSignal | null;
+    /** Who asked, which the kept rows name; absent, nothing is recalled or kept. */
+    source?: EvalResultsSourceReference;
+    route?: InstantEvalJudgeRouteRequest;
+    costCeiling?: InstantEvalJudgeCostCeiling;
   }): Promise<InstantEvalRowsJudgement> {
     const { limits } = this.judge;
-    const units = instantEvalJudgementUnits({ rows, questions, limits });
+    const asked = instantEvalJudgementUnits({ rows, questions, limits });
+    const recall =
+      this.results && source
+        ? await this.results.recall({ projectId, rows, units: asked, route })
+        : undefined;
+    const units = recall?.units ?? asked;
     assertInstantEvalPageBudget({
       units,
       budget: tokenBudget ?? instantEvalPageTokenBudget({ rows: rows.length, limits }),
@@ -94,26 +137,37 @@ export class InstantEvalJudgeRowsService {
     const usage: InstantEvalJudgeUsage = {
       requests: 0,
       inputTokens: 0,
+      outputTokens: 0,
       skipped: {},
       limiterWaitMs: 0,
       costNanoUsd: 0,
       routedInputTokens: 0,
     };
     const cells = new Map<number, Map<string, InstantEvalVerdict | null>>();
+    const answered: EvalResultsJudgedUnit[] = [];
     const lost: unknown[] = [];
+    const routing = { ...(route ? { route } : {}), ...(costCeiling ? { costCeiling } : {}) };
     const isCancelled = await inParallel({
       items: units,
       limit: this.concurrency,
       signal,
       run: async (unit) => {
-        const judgement = await this.#classify({ projectId, unit, signal, usage, lost });
-        record({ unit, judgement: judgement ?? LOST_JUDGEMENT, cells, usage });
+        const judgement =
+          (await this.#classify({ projectId, unit, signal, usage, lost, routing })) ??
+          LOST_JUDGEMENT;
+        record({ unit, judgement, cells, usage });
+        answered.push({ unit, judgement });
       },
     });
     // Every unit failing is the judge not answering at all, and rows of nulls
     // would read as "nothing matched". One shared reason is thrown as itself.
-    if (lost.length > 0 && lost.length === units.length) {
+    // A recalled verdict is an answer, so a batch holding one is delivered.
+    const isRecalled = (recall?.recalled.length ?? 0) > 0;
+    if (lost.length > 0 && lost.length === units.length && !isRecalled) {
       throw getTotalLossError(lost);
+    }
+    if (recall && source) {
+      await this.#keep({ projectId, source, recall, answered, cells });
     }
 
     const judged = instantEvalJudgedRows({ rows, questions, cells });
@@ -122,7 +176,30 @@ export class InstantEvalJudgeRowsService {
       rows: judged.rows,
       usage,
       ...(isCancelled ? { cancellation: { unjudgedRows: judged.unjudgedRows } } : {}),
+      ...(isRecalled ? { recalled: recall?.recalled.length ?? 0 } : {}),
     };
+  }
+
+  /** Files the recalled verdicts beside the judged ones, then keeps what was judged. */
+  async #keep({
+    projectId,
+    source,
+    recall,
+    answered,
+    cells,
+  }: {
+    projectId: string;
+    source: EvalResultsSourceReference;
+    recall: EvalResultsRecall;
+    answered: readonly EvalResultsJudgedUnit[];
+    cells: Map<number, Map<string, InstantEvalVerdict | null>>;
+  }): Promise<void> {
+    for (const { rowIndex, questionId, verdict } of recall.recalled) {
+      const row = cells.get(rowIndex) ?? new Map<string, InstantEvalVerdict | null>();
+      row.set(questionId, verdict);
+      cells.set(rowIndex, row);
+    }
+    await this.results?.write({ projectId, source, recall, judged: answered });
   }
 
   /**
@@ -136,6 +213,7 @@ export class InstantEvalJudgeRowsService {
     signal,
     usage,
     lost,
+    routing,
   }: {
     projectId: string;
     unit: InstantEvalJudgementUnit;
@@ -143,28 +221,70 @@ export class InstantEvalJudgeRowsService {
     usage: InstantEvalJudgeUsage;
     /** Where the reason a unit was lost is kept. */
     lost: unknown[];
+    routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling">;
   }): Promise<InstantEvalJudgement | null> {
+    const questions = unit.questions.map((question) => question.question);
+    // A ceiling with no route bounds the classifier too: a send that cannot fit is skipped.
+    const { costCeiling } = routing;
+    const heldNanoUsd =
+      costCeiling && !routing.route ? this.#classifierWorstCaseNanoUsd({ unit, questions }) : 0;
+    if (
+      costCeiling &&
+      heldNanoUsd > 0 &&
+      !(await costCeiling.hold(heldNanoUsd, signal ?? undefined))
+    ) {
+      return instantEvalSkipped("query_cost_ceiling");
+    }
+    let billedNanoUsd = 0;
     try {
-      return await this.judge.classify(
-        {
-          projectId,
-          text: unit.text,
-          questions: unit.questions.map((question) => question.question),
-        },
+      const judgement = await this.judge.classify(
+        { projectId, text: unit.text, questions, ...routing },
         signal ?? undefined,
       );
+      if (heldNanoUsd > 0) billedNanoUsd = this.#classifierCostNanoUsd(judgement.inputTokens);
+      return judgement;
     } catch (error) {
       // A routed call stopped after paid legs: what they spent is billed with the batch.
       if (error instanceof InstantEvalJudgeStoppedError) {
         usage.requests += 1;
         usage.inputTokens += error.inputTokens;
+        usage.outputTokens += error.outputTokens;
         recordRoutedCost({ judgement: error, usage });
       }
       if (signal?.aborted || isAbortError(error)) throw error;
       lost.push(error);
 
       return null;
+    } finally {
+      if (costCeiling && heldNanoUsd > 0) {
+        costCeiling.settle({ heldNanoUsd, costNanoUsd: billedNanoUsd });
+      }
     }
+  }
+
+  /** What one classifier send can cost us: a token per byte of the text as cut, plus slack. */
+  #classifierWorstCaseNanoUsd({
+    unit,
+    questions,
+  }: {
+    unit: InstantEvalJudgementUnit;
+    questions: readonly InstantEvalQuestion[];
+  }): number {
+    return this.#classifierCostNanoUsd(
+      instantEvalClassifierSendWorstCaseTokens({
+        textBytes: instantEvalFittedTextMaxBytes({
+          text: unit.text,
+          questions,
+          limits: this.judge.limits,
+        }),
+        questionsBytes: UTF8.encode(JSON.stringify(questions)).length,
+      }),
+    );
+  }
+
+  #classifierCostNanoUsd(inputTokens: number): number {
+    const { pricing } = this.judge;
+    return Math.ceil(instantEvalCostUsd({ inputTokens, pricing }) * NANO_USD_PER_USD);
   }
 }
 
@@ -203,6 +323,7 @@ function record({
 }): void {
   usage.requests += 1;
   usage.inputTokens += judgement.inputTokens;
+  usage.outputTokens += judgement.outputTokens ?? 0;
   usage.limiterWaitMs += judgement.limiterWaitMs ?? 0;
   recordRoutedCost({ judgement, usage });
   if (judgement.skippedReason) {

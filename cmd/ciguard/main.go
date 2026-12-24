@@ -42,22 +42,31 @@ func main() {
 	guards := []guard{
 		{name: "lean-checkout", run: ciguard.LeanCheckout},
 		{name: "go-version", run: ciguard.GoVersion},
-		{name: "pr-review-bot", run: ciguard.PRReviewBot},
 		{name: "pr-workflow", run: ciguard.PRWorkflow},
 		{name: "static-cloud-keys", run: ciguard.StaticCloudKeys},
 		{name: "lambda-workdir", run: ciguard.LambdaWorkdir},
+		{name: "lambda-extensions", run: ciguard.LambdaExtensions},
+		{name: "exec-only-interpreter", run: ciguard.ExecOnlyInterpreter},
 		{name: "publish-shape", run: ciguard.PublishShape},
 		{name: "ecr-skip-gates", run: ciguard.ECRSkipGates},
 		{name: "ecr-dispatch-tags", run: ciguard.ECRDispatchTags},
 		{name: "ecr-inputs", run: ciguard.ECRInputs},
 		{name: "ecr-inputs-readable", run: ciguard.ECRInputsReadable},
 		{name: "transform-cache", run: ciguard.TransformCacheProblems},
+		{name: "ffmpeg-cache", run: ciguard.FfmpegCacheProblems},
+		{name: "playwright-chromium", run: ciguard.PlaywrightChromiumProblems},
+		{name: "apt-ubuntu-sources", run: ciguard.AptUbuntuSourcesProblems},
 		{name: "vitest-transform-flag", run: ciguard.UncachedVitestScripts},
 		{name: "main-suites", run: ciguard.MainSuites},
+		{name: "upgradelab-trigger", run: ciguard.UpgradelabTrigger},
+		{name: "lambda-memory-budgets", run: ciguard.LambdaMemoryBudgets},
+		{name: "app-ci-datastores", run: ciguard.AppCIDatastores},
+		{name: "review-gate", run: ciguard.ReviewGate},
+		{name: "helm-subchart-cache", run: ciguard.HelmSubchartCache},
 	}
 
 	if failed := runAll(guards, repoRoot); failed {
-		fmt.Fprintln(os.Stderr, "\nSee specs/ci/lean-checkout.feature, specs/ci/go-version-consistency.feature, specs/ci/pr-review-bot.feature, specs/ci/one-pull-request-workflow.feature specs/ci/no-static-cloud-keys.feature, specs/ci/publish-ecr-images.feature, specs/ci/publish-prerelease-charts-to-ecr.feature and specs/ci/package-suites-transform-cache.feature")
+		fmt.Fprintln(os.Stderr, "\nSee specs/ci/lean-checkout.feature, specs/ci/go-version-consistency.feature, specs/ci/one-pull-request-workflow.feature, specs/ci/no-static-cloud-keys.feature, specs/ci/publish-ecr-images.feature, specs/ci/publish-prerelease-charts-to-ecr.feature and specs/ci/package-suites-transform-cache.feature, specs/ci/path-filters.feature, specs/ci/app-ci-datastores.feature, specs/ci/review-gate.feature, specs/ci/helm-subchart-cache.feature and specs/setup/langevals-lambda-memory.feature")
 		os.Exit(1)
 	}
 }

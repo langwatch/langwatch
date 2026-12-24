@@ -127,6 +127,8 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | ---------------------------------- | ------- | ------ | ------------------------------------------------------- |
 | `gateway_auth_cache_hits_total`    | counter | `tier` | Virtual-key resolutions served from cache               |
 | `gateway_auth_cache_misses_total`  | counter | `tier` | Resolutions that fell through to the control plane      |
+| `gateway_auth_cache_refusals_total` | counter | `reason` | Cached keys refused by the revocation list (`denied_vk_revoked`, `denied_vk_disabled`) or the fail-closed rule (`fail_closed`) |
+| `gateway_auth_cache_stale_serves_total` | counter | `source` | Keys served from cache because the control plane could not answer (`stale_while_error`, `last_known`) |
 | `gateway_auth_cache_lookups_total` | counter | none   | Resolutions attempted. The denominator for the hit rate |
 | `gateway_auth_cache_size`          | gauge   | `tier` | Virtual keys held in the cache                          |
 
@@ -140,7 +142,7 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | `gateway_cache_hits_total`         | counter | `outcome`                 | Prompt-cache result: `hit` when the provider reported cache-read tokens, `miss` otherwise                                                                                                                                          |
 | `gateway_cache_rule_hits_total`    | counter | `rule_id`, `mode_applied` | Cache-control rule matches. `mode_applied` is `RESPECT`, `FORCE` or `DISABLE`                                                                                                                                                      |
 | `gateway_guardrail_verdicts_total` | counter | `direction`, `verdict`    | Guardrail decisions. `direction` is `request`, `response` or `stream_chunk`; `verdict` is `allow`, `block`, `modify` or `fail_open`. `fail_open` means the guardrail service could not be reached and the traffic passed unchecked |
-| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd`                                                                                                                                                                     |
+| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd` for a virtual key's limit, keyed by `vk_id`; `models_org_rpm` for the LangWatch models limit, where `vk_id` holds the organization id                                                                                                                                                                     |
 | `gateway_client_rejects_total`     | counter | `code`, `vk_id`           | Requests the gateway itself rejected as the caller's fault after authentication, by gateway error code and virtual key                                                                                                             |
 
 `gateway_client_rejects_total` counts only what the gateway refused. Three cases stay off it on purpose, because each would make a per-key alert fire for a key doing its job:

@@ -19,13 +19,17 @@ import { AuthzMemoryStore } from "../memory/authz-memory.store.ts";
 import { MemoryAuthzAdmissionRepository } from "../memory/memory.authz-admission.repository.ts";
 import { MemoryAuthzAuditTrailRepository } from "../memory/memory.authz-audit-trail.repository.ts";
 import { MemoryAuthzBillingGrantRepository } from "../memory/memory.authz-billing-grant.repository.ts";
+import { MemoryAuthzBraidLockRepository } from "../memory/memory.authz-braid-lock.repository.ts";
+import { MemoryAuthzBraidWriteRepository } from "../memory/memory.authz-braid-write.repository.ts";
 import { MemoryAuthzGrantProjectionRepository } from "../memory/memory.authz-grant-projection.repository.ts";
 import { MemoryAuthzLedgerReadRepository } from "../memory/memory.authz-ledger-read.repository.ts";
 import { MemoryAuthzLineageEpochRepository } from "../memory/memory.authz-lineage-epoch.repository.ts";
 import { MemoryAuthzListingRepository } from "../memory/memory.authz-listing.repository.ts";
+import { MemoryAuthzLookRecordRepository } from "../memory/memory.authz-look-record.repository.ts";
 import { MemoryAuthzManagedGrantRepository } from "../memory/memory.authz-managed-grant.repository.ts";
 import { MemoryAuthzMembershipStampRepository } from "../memory/memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzMigrationRepository } from "../memory/memory.authz-migration.repository.ts";
+import { MemoryAuthzOrganizationPolicyRepository } from "../memory/memory.authz-organization-policy.repository.ts";
 import { MemoryAuthzPlatformGrantRepository } from "../memory/memory.authz-platform-grant.repository.ts";
 import { MemoryAuthzReadRepository } from "../memory/memory.authz-read.repository.ts";
 import { MemoryAuthzRevocationRepository } from "../memory/memory.authz-revocation.repository.ts";
@@ -70,12 +74,45 @@ const backends: readonly Backend[] = [
         listing: MemoryAuthzListingRepository.create({ memory }),
         migration: MemoryAuthzMigrationRepository.create({ memory }),
         ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
+        braidLocks: MemoryAuthzBraidLockRepository.create(),
+        braidWrites: MemoryAuthzBraidWriteRepository.create(),
+        lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
+        organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
       };
     },
   },
 ];
 
 describe.each(backends)("given the $name authz backend", (backend) => {
+  describe("when a look's audit rows are read back", () => {
+    /** @scenario "PP18 One look writes one row" */
+    it("answers when the newest of them was written, in that organization alone", async () => {
+      const { auditTrail, read } = backend.create();
+      const write = (id: string, at: string) =>
+        auditTrail.insert({
+          id,
+          createdAt: Temporal.Instant.from(at),
+          userId: USER_ID,
+          organizationId: ORGANIZATION_ID,
+          action: "personal_project.view",
+          metadata: {},
+        });
+      await write("look-1", "2026-12-23T09:00:00Z");
+      await write("look-2", "2026-12-23T09:04:00Z");
+      const ids = ["look-1", "look-2", "look-3"];
+
+      const newest = await read.findNewestAuditRowAt({ organizationId: ORGANIZATION_ID, ids });
+
+      expect(newest?.toString()).toBe("2026-12-23T09:04:00Z");
+      await expect(
+        read.findNewestAuditRowAt({ organizationId: "org_other", ids }),
+      ).resolves.toBeNull();
+      await expect(
+        read.findNewestAuditRowAt({ organizationId: ORGANIZATION_ID, ids: ["look-3"] }),
+      ).resolves.toBeNull();
+    });
+  });
+
   describe("when no row has been written", () => {
     it("reads the legacy path for an organization", async () => {
       const { cutover } = backend.create();

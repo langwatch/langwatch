@@ -1,10 +1,27 @@
 /** Which models a picker offers, from the providers a project has stored. Pure: consumers fetch. */
 import { isCodexModel, isModelAllowedForFeature } from "./catalog/codex-restrictions.ts";
-import { findDecisionModel, isOwnDecisionModelId } from "./catalog/decision-models.ts";
-import { allLitellmModels } from "./catalog/model-catalog.ts";
-import type { ModelOption } from "./model-options.ts";
+import {
+  canonicalModelId,
+  findDecisionModel,
+  isOwnDecisionModelId,
+} from "./catalog/decision-models.ts";
+import { expandLatestAlias, isLatestAlias, pickChatModel } from "./catalog/latest-aliases.ts";
+import {
+  allLitellmModels,
+  findModelById,
+  isChatSurfaceCatalogModel,
+} from "./catalog/model-catalog.ts";
+import {
+  isShutDownModel,
+  modelShutdownOf,
+  upcomingModelShutdownOf,
+} from "./catalog/model-shutdowns.ts";
+import { allModelOptions, type ModelOption } from "./model-options.ts";
 import { buildCustomModelDisplayNames, modelDisplayLabel } from "./model-provider-display-names.ts";
-import type { ModelProviderEditorValue as MaybeStoredModelProvider } from "./model-provider-registry.ts";
+import {
+  findModelProviderDefinition,
+  type ModelProviderEditorValue as MaybeStoredModelProvider,
+} from "./model-provider-registry.ts";
 
 export type ModelOptionGroup = {
   provider: string;
@@ -13,8 +30,11 @@ export type ModelOptionGroup = {
   models: ModelOption[];
 };
 
-/** A model LangWatch serves itself, so a project needs no provider of its own to pick it. */
-export type BuiltInModel = { value: string; label: string };
+/**
+ * A model LangWatch serves itself, so a project needs no provider of its own to pick it. Its line
+ * is the catalogue's, unless it sets its own: one id may be offered under two names.
+ */
+export type BuiltInModel = { value: string; label: string; description?: string };
 
 /**
  * The heading built-in models are listed under. Not "LangWatch": an own decision model in it
@@ -41,6 +61,91 @@ const PROVIDER_NOT_ENABLED_REMEDY =
 const DECISION_MODEL_WITHDRAWN_REMEDY =
   "This decision model is no longer available to this project. Pick a different model.";
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** "2027-01-14" as "14 January 2027". */
+function dateInWords(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return `${day} ${MONTHS[(month ?? 1) - 1]} ${year}`;
+}
+
+/** Says its provider shut a saved model down, or `otherwise` while the model still answers. */
+export function shutdownReasonOr({
+  modelId,
+  otherwise,
+}: {
+  modelId: string;
+  otherwise: string;
+}): string {
+  const shutdown = modelShutdownOf({ modelId });
+  if (!shutdown.isShutDown) return otherwise;
+  const provider = modelId.split("/")[0] ?? "";
+  const name = findModelProviderDefinition(provider)?.name ?? provider;
+  return `${name} shut this model down on ${dateInWords(shutdown.date)}. Pick a different model.`;
+}
+
+/** The model's catalogue name without the provider's, such as "GPT-4.1 Mini". */
+const catalogueNameOf = (modelId: string): string =>
+  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
+
+/** What to say about a model that shuts down soon: a short mark, and the sentence behind it. */
+export type ModelShutdownNotice =
+  | { isDue: false }
+  | { isDue: true; mark: string; sentence: string };
+
+/** The notice a model carries in its last 30 days, naming it as the catalogue does. */
+export function modelShutdownNoticeOf({ modelId }: { modelId: string }): ModelShutdownNotice {
+  const upcoming = upcomingModelShutdownOf({ modelId });
+  if (!upcoming.isUpcoming) return { isDue: false };
+  const name = catalogueNameOf(modelId);
+  const date = dateInWords(upcoming.date);
+  return {
+    isDue: true,
+    mark: `Shuts down ${date}`,
+    sentence: `${name} shuts down on ${date}. Pick another model before then.`,
+  };
+}
+
+/** What a list says beside a row saved on a model that shut down, or will within 30 days. */
+export type SavedModelNotice =
+  | { isDue: false }
+  | { isDue: true; isShutDown: boolean; sentence: string };
+
+export function savedModelNoticeOf({ modelId }: { modelId: string }): SavedModelNotice {
+  const shutdown = modelShutdownOf({ modelId });
+  if (shutdown.isShutDown) {
+    const day = dateInWords(shutdown.date);
+    const sentence = `${catalogueNameOf(modelId)} shut down on ${day}. Pick another model.`;
+    return { isDue: true, isShutDown: true, sentence };
+  }
+  const notice = modelShutdownNoticeOf({ modelId });
+  return notice.isDue
+    ? { isDue: true, isShutDown: false, sentence: notice.sentence }
+    : { isDue: false };
+}
+
+/** Whether an admin added the model as a custom one, which no provider's shutdown touches. */
+export const isCustomModelOf = ({
+  modelId,
+  providers,
+}: {
+  modelId: string;
+  providers: readonly MaybeStoredModelProvider[];
+}): boolean => enabledCustomModelIds(mergeProviderRowsByKey(providers), "chat").includes(modelId);
+
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider
  * cannot bring back a decision model the catalogue no longer offers, and that provider may well
@@ -49,7 +154,14 @@ const DECISION_MODEL_WITHDRAWN_REMEDY =
 export const unavailableModelReason = ({ model }: { model: string }): string =>
   isServedOnlyAsBuiltIn(model)
     ? DECISION_MODEL_WITHDRAWN_REMEDY
-    : `${model.split("/")[0] ?? ""} ${PROVIDER_NOT_ENABLED_REMEDY}`;
+    : shutdownReasonOr({
+        modelId: model,
+        otherwise: `${model.split("/")[0] ?? ""} ${PROVIDER_NOT_ENABLED_REMEDY}`,
+      });
+
+/** The mark beside a saved model the project cannot run. */
+export const unavailableModelMark = ({ model }: { model: string }): string =>
+  isShutDownModel(model) ? "Model no longer offered" : "Update needed";
 
 export type GroupedModelOptions = ModelOptionGroup[];
 
@@ -129,27 +241,28 @@ const unionCustomModels = <T extends { modelId: string }>(
 
 /**
  * Adapt the array shape into the legacy `Record<provider, config>` shape
- * `getCustomModels` expects, merging multi-scope rows (enabled if any is,
- * custom model lists union).
+ * `getCustomModels` expects, merging multi-scope rows (custom model lists union).
+ * No call reaches a disabled row, so it adds nothing to a provider another row enables.
  */
 const mergeProviderRowsByKey = (
   rows: readonly MaybeStoredModelProvider[],
 ): Record<string, MaybeStoredModelProvider> => {
   const byKey: Record<string, MaybeStoredModelProvider> = {};
-  for (const row of rows) {
+  for (const row of rows.toSorted((a, b) => Number(b.enabled) - Number(a.enabled))) {
     const existing = byKey[row.provider];
+    if (existing?.enabled && !row.enabled) continue;
     if (!existing) {
       byKey[row.provider] = row;
       continue;
     }
     byKey[row.provider] = {
       ...existing,
-      enabled: existing.enabled || row.enabled,
       customModels: unionCustomModels(existing.customModels, row.customModels),
       customEmbeddingsModels: unionCustomModels(
         existing.customEmbeddingsModels,
         row.customEmbeddingsModels,
       ),
+      servedModels: existing.servedModels ?? row.servedModels ?? null,
     };
   }
   return byKey;
@@ -200,6 +313,36 @@ const enabledCustomModelIds = (
   return ids;
 };
 
+/**
+ * Per provider key, the bare ids its own model list answered with, or none to trust the catalogue.
+ * A list sharing no id with the catalogue names models another way (a proxy's own aliases), so it
+ * proves nothing about which catalogue ids answer and the catalogue is kept.
+ */
+const servedModelSets = (
+  modelProviders: Record<string, MaybeStoredModelProvider>,
+  options: string[],
+): Map<string, Set<string>> => {
+  const sets = new Map<string, Set<string>>();
+  for (const [providerKey, config] of Object.entries(modelProviders)) {
+    if (!config.servedModels?.length) continue;
+    const served = new Set(config.servedModels);
+    const prefix = `${providerKey}/`;
+    const overlaps = options.some(
+      (option) => option.startsWith(prefix) && served.has(option.slice(prefix.length)),
+    );
+    if (overlaps) sets.set(providerKey, served);
+  }
+  return sets;
+};
+
+/** Whether the provider's own model list, when known, carries this registry id. */
+const isServedByProvider = (option: string, served: Map<string, Set<string>>): boolean => {
+  const provider = option.split("/")[0]!;
+  const set = served.get(provider);
+  if (!set || isLatestAlias(option)) return true;
+  return set.has(option.slice(provider.length + 1));
+};
+
 /** Combines registry models (`options`, filtered by `mode`) with custom models, custom first. */
 export const getCustomModels = (
   modelProviders: Record<string, MaybeStoredModelProvider>,
@@ -209,6 +352,7 @@ export const getCustomModels = (
   const customModelIds = enabledCustomModelIds(modelProviders, mode);
   const registryModelIds: string[] = [];
   const customSet = new Set(customModelIds);
+  const served = servedModelSets(modelProviders, options);
 
   // Include registry models from enabled providers, filtered by mode
   for (const option of options) {
@@ -217,6 +361,8 @@ export const getCustomModels = (
 
     const registryMode = allLitellmModels[option]?.mode;
     if (registryMode && registryMode !== mode) continue;
+    if (mode === "chat" && !isChatSurfaceCatalogModel(option)) continue;
+    if (!isServedByProvider(option, served)) continue;
 
     // Skip if already added as a custom model (same ID)
     if (customSet.has(option)) continue;
@@ -264,9 +410,9 @@ export function modelSelectionFrom({
     isCustom: customModelIdSet.has(modelValue),
   }));
   // A decision model's line, and a shorter row title where it has one, come from the catalogue.
-  const builtInOptions: ModelOption[] = builtInModels.map(({ value, label }) => {
+  const builtInOptions: ModelOption[] = builtInModels.map(({ value, label, description }) => {
     const entry = findDecisionModel(value);
-    const subtitle = entry?.description;
+    const subtitle = description ?? entry?.description;
     return {
       label: entry?.pickerLabel ?? label,
       value,
@@ -290,4 +436,73 @@ export function modelSelectionFrom({
     selectOptions: [...builtInOptions, ...selectOptions],
     groupedByProvider: [...builtInGroups, ...groupOptionsByProvider(selectOptions)],
   };
+}
+
+/**
+ * The options a stored model selects, best first: the one with its exact id, then the ones it reads
+ * as (a legacy LangWatch id, ADR-182). Exact first, so two names on related ids stay apart.
+ */
+export function findSelectedOptions<T extends { value: string }>({
+  options,
+  model,
+}: {
+  options: readonly T[];
+  model: string;
+}): T[] {
+  const canonical = canonicalModelId(model);
+  const exact = options.filter((option) => option.value === model);
+  const read = options.filter(
+    (option) => option.value !== model && canonicalModelId(option.value) === canonical,
+  );
+  return [...exact, ...read];
+}
+
+/** Where a project starts: a model it can call, or the need to add a provider first. */
+export type DefaultChatModel =
+  | Readonly<{ status: "found"; model: string }>
+  | Readonly<{ status: "none" }>;
+
+/** A provider's models, the best start first: its fast tier, its main one, then as listed. */
+function startsOf({ provider, models }: ModelOptionGroup): string[] {
+  const offered = models.map((model) => model.value);
+  // Azure answers under the names of the project's own deployments, never the catalogue's.
+  if (provider === "azure" && models[0]?.isCustom) return offered;
+  const fast = pickChatModel(provider, "fast");
+  const main = pickChatModel(provider, "main");
+  return [
+    ...offered.filter((model) => model === fast),
+    ...offered.filter((model) => model === main),
+    ...offered,
+  ];
+}
+
+/**
+ * The project's default model, an alias as the model it stands for, when a picker offers it; else
+ * the start of that default's provider, then of the others. None when no provider offers a chat
+ * model, so a caller asks for one instead of guessing.
+ * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ */
+export function defaultChatModelOf({
+  resolved,
+  providers,
+}: {
+  /** What the project's default model setting resolved to, when it did. */
+  resolved: string | undefined;
+  providers: readonly MaybeStoredModelProvider[];
+}): DefaultChatModel {
+  const { selectOptions, groupedByProvider } = modelSelectionFrom({
+    // A disabled row's deployments would else join those of an enabled row of the same provider.
+    providers: providers.filter((provider) => provider.enabled),
+    options: allModelOptions,
+    mode: "chat",
+    featureKey: undefined,
+  });
+  const wanted = resolved === undefined ? undefined : expandLatestAlias(resolved);
+  const wantedProvider = wanted?.split("/")[0];
+  const [model] = [
+    ...selectOptions.map((option) => option.value).filter((value) => value === wanted),
+    ...groupedByProvider.filter((group) => group.provider === wantedProvider).flatMap(startsOf),
+    ...groupedByProvider.filter((group) => group.provider !== wantedProvider).flatMap(startsOf),
+  ];
+  return model === undefined ? { status: "none" } : { status: "found", model };
 }

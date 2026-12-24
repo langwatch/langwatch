@@ -11,6 +11,7 @@ import {
   type InstantEvalOptInOffer,
   InstantEvalOptInNotOfferedError,
   type SelfHostedInstantEvalOffer,
+  type SelfHostedJudgeAccess,
 } from "@langwatch/instant-eval-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 
@@ -102,11 +103,27 @@ export class InstantEvalOptInService {
     userId: string;
   }): Promise<InstantEvalOptInOffer> {
     if (!this.peers.isSaas()) return this.selfHostedOffer(organizationId);
-    // Never the switch: the popover then asks for an own model, and Evals Preview is not listed.
+    // Never the switch: the popover then asks for an own model, and LangWatch Instant (preview) is
+    // not listed.
     if (await this.isHostedOff({ projectId, organizationId })) return "contact_us";
     if (!(await this.switchOffered(organizationId))) return "contact_us";
     if (!(await this.peers.mayManageOrganization({ userId, organizationId }))) return "ask_admin";
     return "enable";
+  }
+
+  /** A self-hosted organization's judge access for the checkup; no project or member is read. */
+  async getSelfHostedJudgeAccess({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<SelfHostedJudgeAccess> {
+    const route = await this.peers.judgeRoute();
+    if (route === "connect") {
+      // The license read, never the judge's cached answer, which classification also trusts.
+      const license = await this.peers.licenseStateOf(organizationId);
+      if (license.isSwitchedOn) return "available";
+    }
+    return this.offerOnRoute({ route, organizationId });
   }
 
   /**
@@ -114,7 +131,16 @@ export class InstantEvalOptInService {
    * never read. Entitled and switched on leaves a credential it cannot present (main #8416).
    */
   private async selfHostedOffer(organizationId: string): Promise<SelfHostedInstantEvalOffer> {
-    const route = await this.peers.judgeRoute();
+    return this.offerOnRoute({ route: await this.peers.judgeRoute(), organizationId });
+  }
+
+  private async offerOnRoute({
+    route,
+    organizationId,
+  }: {
+    route: InstantEvalJudgeRoute;
+    organizationId: string;
+  }): Promise<SelfHostedInstantEvalOffer> {
     if (route === "off" || route === "own_key") return "ask_operator";
     if (route === "disconnected") return "not_connected";
     const license = await this.peers.licenseStateOf(organizationId);

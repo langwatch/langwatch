@@ -13,6 +13,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./sign-up-card.errors": {
+      "types": "./dist/sign-up-card.errors.d.ts",
+      "default": "./src/sign-up-card.errors.ts"
+    },
+    "./sign-up-decision-question": {
+      "types": "./dist/sign-up-decision-question.d.ts",
+      "default": "./src/sign-up-decision-question.ts"
     }
   },
   "scripts": {
@@ -23,6 +31,7 @@
     "@langwatch/authorization": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
     "@langwatch/config": "workspace:*",
+    "@langwatch/data-retention-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/identity-contract": "workspace:*",
     "@langwatch/module": "workspace:*",

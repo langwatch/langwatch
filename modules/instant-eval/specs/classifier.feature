@@ -155,12 +155,81 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then the waits between the five attempts are one, two, four and eight seconds
     And the row is skipped with the failed reason
 
+  @unit @regression
+  Scenario: An answer whose body cannot be read is retried like a failed send
+    Given a classifier answering 200 with a body that is not JSON, or whose body is cut off
+    When a question is asked
+    Then the send is tried again after the usual backoff
+    And if no attempt is readable the row is skipped with the failed reason, never a parser error
+
   @unit
   Scenario: A request gives up after the fifth attempt
     Given a classifier answering 429 to every attempt
     When a question is asked
     Then five attempts are made
     And the row is skipped with the rate-limited reason
+
+  @unit @regression
+  Scenario: A classifier failing on every send stops being sent to until a probe is answered
+    Given a classifier answering 500 to every send
+    When sixteen sends in a row have failed
+    Then later attempts send nothing until a probe is due, ten seconds on
+    And each attempt still waits the usual backoff
+    And its text is skipped with the failed reason
+
+  @unit
+  Scenario: An answered probe lets every text be sent again
+    Given a classifier that has stopped being sent to after sixteen failed sends
+    When ten seconds have passed and the one probe sent is answered
+    Then the next text is sent and its verdict comes back
+
+  @unit
+  Scenario: A probe refused as too large lets every text be sent again
+    Given a classifier that has stopped being sent to after sixteen failed sends
+    When ten seconds have passed and the one probe sent is refused as too large
+    Then the cut text is sent and its verdict comes back
+    And the next text is sent and its verdict comes back
+
+  @unit
+  Scenario: A cancelled probe does not stop the next one
+    Given a classifier that has stopped being sent to after sixteen failed sends
+    When the one probe sent is cancelled before it is answered
+    Then another probe is sent once ten more seconds have passed
+    And a send that began before the probe never frees it early
+
+  @unit @regression
+  Scenario: A text held behind a slow probe is sent once the probe is answered
+    Given a classifier that has stopped being sent to after sixteen failed sends
+    And a probe that takes longer to answer than a text's five attempts take
+    When another text is held back while that probe is unanswered
+    Then its held-back turns spend none of its attempts
+    And it is sent and its verdict comes back once the probe is answered
+
+  @unit @regression
+  Scenario: A text held behind a probe that never settles still gives up
+    Given a classifier that has stopped being sent to after sixteen failed sends
+    And a probe still unanswered after four minutes
+    When another text is held back
+    Then each held-back turn spends one of its attempts again
+
+  @unit
+  Scenario: Sends that do not count toward the breaker never stop sends
+    Given a classifier answering 500 to every send
+    When a caller with its own short deadline, such as the sign-up screening, has seen more than sixteen sends in a row fail
+    Then every later text from any caller is still sent
+    And while the breaker is open for other reasons, that caller's texts are held back like any other
+
+  @unit
+  Scenario: Rate limits and permanent refusals never stop sends
+    Given a classifier answering 429, 529 or 401 to every send
+    When more than sixteen sends in a row have been refused
+    Then every later text is still sent
+
+  @unit
+  Scenario: One text failing on every attempt does not stop the others
+    Given a classifier answering 500 to all five attempts for one text
+    When the next text is classified
+    Then it is sent and its verdict comes back
 
   @unit
   Scenario: A text the classifier refuses as too large is cut once and retried
@@ -230,6 +299,20 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Given an idle bucket
     When a long time passes
     Then at most its capacity is available
+
+  @integration @regression
+  Scenario: Pods whose clocks disagree still share one token rate
+    Given two pods whose clocks are twenty milliseconds apart, taking from one bucket in turn
+    When they take tokens for one second
+    Then the bucket grants one second of its refill, as it does for pods whose clocks agree
+    And a pod whose clock is behind never moves the bucket's last refill back in time
+
+  @integration @regression
+  Scenario: A pod whose clock is behind waits until the bucket can grant it
+    Given a bucket drained by a pod whose clock is twenty milliseconds ahead
+    When a pod whose clock is behind asks for ten tokens
+    Then its wait covers both the gap between the two clocks and the refill it needs
+    And asking again after that wait is granted
 
   @unit
   Scenario: Both buckets share one Redis Cluster hash tag

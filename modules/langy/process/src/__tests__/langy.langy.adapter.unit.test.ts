@@ -26,12 +26,14 @@ import {
   type RecordingMeterProvider,
 } from "@langwatch/observability/metrics/testing";
 import type { OnboardingApi } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -45,6 +47,7 @@ import { MemoryLangyRepositories } from "../repositories/memory/memory.langy.rep
 import type { LangyDatabase } from "../repositories/prisma/langy-database.mapper.ts";
 import { PrismaLangyRepositories } from "../repositories/prisma/prisma.langy.repositories.ts";
 import { LangyBlockMetricsOtelService } from "../services/langy-block-metrics-otel.service.ts";
+import { LangyFinalPartsService } from "../services/langy-final-parts.service.ts";
 import type { LangyEventingMembers } from "../services/langy-postgres.service.ts";
 import { LangyPostgresService } from "../services/langy-postgres.service.ts";
 import type { LangyConversationCommands } from "../services/langy.service.ts";
@@ -96,6 +99,7 @@ function composition(
     commands: commands(),
     credentials: {
       sessionKeys: { mint: vi.fn(), revokeManaged: vi.fn() },
+      teamKeys: { mintRunKey: vi.fn() },
       virtualKeys: { provision: vi.fn() },
       github: { enabled: false, findTurnTokens: vi.fn() },
       runtime: {
@@ -134,8 +138,6 @@ describe("LangyPostgresService", () => {
       projects: { findById: vi.fn() },
       worker: null,
       permits: {
-        reserve: vi.fn(),
-        release: vi.fn(),
         check: vi.fn(),
       },
       perDayPrCap: 0,
@@ -191,6 +193,69 @@ describe("LangyPostgresService", () => {
     });
   });
 
+  describe("given a turn the watchdog cut after it said and ran something", () => {
+    describe("when its failure is ingested", () => {
+      /** @scenario "A turn the watchdog stopped keeps what it said and ran" */
+      it.each(["turn_timeout", "turn_idle"])(
+        "records the failed turn (%s) with the parts it streamed, shaped like a completed turn",
+        async (errorCode) => {
+          const options = compositionOptions();
+          const at = { conversationId: "conversation-1", turnId: "turn-1" };
+          const buffer = options.turns.tokenBuffer;
+          await buffer.appendChunk({ ...at, text: "Here is the plan." });
+          await buffer.appendTool({
+            ...at,
+            id: "call-1",
+            name: "bash",
+            phase: "start",
+            input: { command: "langwatch trace search" },
+          });
+          await buffer.appendTool({ ...at, id: "call-1", name: "bash", phase: "end", output: "3" });
+          await buffer.appendChunk({ ...at, text: "Three traces match." });
+          const service = LangyPostgresService.create({
+            repositories: PrismaLangyRepositories.create(undefined!),
+          }).build(options);
+
+          await service.ingestAgentTurnResult({
+            projectId: "project-1",
+            ...at,
+            status: "failed",
+            errorCode,
+          });
+
+          expect(options.commands.failAgentResponse).not.toHaveBeenCalled();
+          expect(options.commands.recordAgentResponse).toHaveBeenCalledTimes(1);
+          const recorded = vi.mocked(options.commands.recordAgentResponse).mock.calls[0]![0];
+          expect(recorded).toMatchObject({ outcome: "failed", turnId: "turn-1" });
+          expect(recorded.error).toContain(`langy_${errorCode}`);
+          expect(recorded.parts.map((part) => part.type)).toEqual([
+            "text",
+            "tool-langwatch.trace.search",
+            "text",
+          ]);
+          expect(recorded.parts).toEqual(
+            LangyFinalPartsService.create().build({
+              text: "Three traces match.",
+              toolCalls: [
+                {
+                  id: "call-1",
+                  name: "bash",
+                  input: { command: "langwatch trace search" },
+                  output: "3",
+                },
+              ],
+              order: [
+                { kind: "text", text: "Here is the plan." },
+                { kind: "tool", id: "call-1" },
+                { kind: "text", text: "Three traces match." },
+              ],
+            }),
+          );
+        },
+      );
+    });
+  });
+
   describe("given a process that built Langy once", () => {
     describe("when a transport asks the application for the capability", () => {
       /** @scenario "transports share one Langy capability" */
@@ -232,7 +297,7 @@ describe("LangyPostgresService", () => {
         const capabilityBySubject = {
           conversations: ["getPage", "getById", "forkById", "deleteById"],
           turns: ["startConversationTurn", "stopTurn", "ingestAgentTurnResult"],
-          messages: ["recordUserMessage", "getEventsAfter"],
+          messages: ["recordSystemNotice", "getEventsAfter"],
           credentials: ["findRunToken", "revokeWorkerSessionKey"],
           "relay frames": ["openRelayConnection"],
         };
@@ -294,7 +359,7 @@ function compositionOptions() {
     models: { resolve: vi.fn() },
     projects: { findById: vi.fn() },
     worker: null,
-    permits: { reserve: vi.fn(), release: vi.fn(), check: vi.fn() },
+    permits: { check: vi.fn() },
     perDayPrCap: 0,
     sessionKeys: { mint: vi.fn(), revoke: vi.fn() },
     context: { render: vi.fn(() => null) },
@@ -327,11 +392,13 @@ async function createApp(): Promise<LangyModule> {
       modelProviders: createApiFixture<ModelProviderApi>(),
       apiKeys: createApiFixture<ApiKeyApi>(),
       authz: createApiFixture<AuthzApi>(),
+      organizations: createApiFixture<OrganizationApi>(),
       projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => "org_1" }),
       plans: createApiFixture<EntitlementApi>(),
       onboarding: createApiFixture<OnboardingApi>(),
       notifications: createApiFixture<NotificationService>(),
       retention: createApiFixture<DataRetentionApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
     },
     config: {
       agentUrl: undefined,

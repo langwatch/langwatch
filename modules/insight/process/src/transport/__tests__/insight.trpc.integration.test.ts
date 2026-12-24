@@ -24,6 +24,7 @@ import {
   PROJECT,
 } from "../../app/__tests__/insight.fixture.ts";
 import { insightTrpcTransport } from "../insight.trpc.ts";
+import { sessionPersonBinding } from "./insight.trpc.harness.ts";
 
 type TestContext = { actor: { id: string } };
 
@@ -84,7 +85,7 @@ async function project({ isEnabled = true }: { isEnabled?: boolean } = {}) {
         ...(isOnAggregate ? { overrides: ON_AGGREGATE } : {}),
       }),
     })
-      .mount(insightTrpcTransport, () => app)
+      .mount(insightTrpcTransport, () => app, { middlewareContext: [sessionPersonBinding()] })
       .createCaller({ actor: { id: userId } });
   };
 
@@ -114,8 +115,8 @@ async function refusalOf(request: Promise<unknown>) {
 }
 
 describe("given the insights tRPC family", () => {
-  describe("when a member with analytics:view saves a Langy answer as an insight", () => {
-    /** @scenario "A member saves a Langy answer as an insight" */
+  describe("when a member with analytics:view files an insight through the filing route", () => {
+    /** @scenario "A member files an insight through the filing route" */
     it("files it in the project as theirs, with its Langy source, at the top of their inbox", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-10-08T07:00:00.000Z"));
@@ -242,11 +243,11 @@ describe("given a member filed an insight with a query and a window", () => {
       expect(theirs).toEqual([]);
       expect(deriveInsightInbox({ entries: theirs, now: nowInstant().epochMilliseconds })).toEqual({
         inbox: [],
+        postponed: [],
         stale: [],
         archived: [],
         unseen: [],
         count: 0,
-        tone: "good",
       });
       // The owner still reads the evidence the other member was never handed.
       await expect(as({ userId: OWNER }).getAll({ projectId: PROJECT })).resolves.toEqual([

@@ -10,6 +10,7 @@ import { evaluationSchema } from "./trace-format.schemas.ts";
 export const SHARE_MAX_FULL_SPANS = 500;
 
 import type { Named } from "@langwatch/module";
+import { imageProxyUrlsSchema } from "@langwatch/stored-object-contract";
 
 import {
   spanDetailSchema,
@@ -92,6 +93,9 @@ const sharedSpanTreeNodeSchema = spanTreeNodeSchema.pick({
   // in-app; arguments/results are span CONTENT and stay behind the detail
   // read's redaction pass.
   toolName: true,
+  // Agent names and the A2A mark are names too, so the shared tree labels them alike.
+  agentName: true,
+  isA2aCall: true,
   // `gateTreeCost` nulls per-span spend on the same `cost:view` rule as the
   // header.
   cost: true,
@@ -210,6 +214,8 @@ const sharedTraceDtoSchemaDefinition = z.object({
    * otherwise assemble an unbounded response in memory. See ADR-057.
    */
   isSpanDetailTruncated: z.boolean(),
+  /** A short-lived signed image proxy address for each outside address the payload names. */
+  imageProxyUrls: imageProxyUrlsSchema,
 });
 export interface SharedTraceDtoSchema extends Named<typeof sharedTraceDtoSchemaDefinition> {}
 export const sharedTraceDtoSchema: SharedTraceDtoSchema = sharedTraceDtoSchemaDefinition;

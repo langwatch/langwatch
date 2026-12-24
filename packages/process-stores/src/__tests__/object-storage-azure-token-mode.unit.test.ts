@@ -15,8 +15,11 @@ const baseConfig: StoresConfig = {
   queueConcurrency: undefined,
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
+  queueTenantBacklogBound: undefined,
+  outboxDatabasePressure: { mode: "off", floorMs: 2 },
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
+  clickhouseShadowSampleRate: 0,
   clickhousePool: {
     override: undefined,
     replicas: undefined,
@@ -28,6 +31,7 @@ const baseConfig: StoresConfig = {
   redis: { dbIndex: undefined },
   objectStorage: {
     backend: "azure",
+    uploads: undefined,
     localRoot: undefined,
     s3: { bucket: undefined, endpoint: undefined, region: undefined },
     azure: {

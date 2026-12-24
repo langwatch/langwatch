@@ -2,6 +2,7 @@
  * @vitest-environment node
  *
  * Tests the monitor application layer over the memory repository.
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -227,6 +228,57 @@ describe("MonitorModule", () => {
       await expect(
         app.assertCheckRunnable({ checkType: "custom/my-check", parameters: undefined }),
       ).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
+    it("accepts the deterministic query engine on its type alone", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.assertCheckRunnable({
+          checkType: "langwatch/query",
+          parameters: { resultType: "matched", column: "matched", failOnMatch: true },
+        }),
+      ).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
+    it("accepts the empty parameters the editor saves, the settings being on the evaluator", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.assertCheckRunnable({ checkType: "langwatch/query", parameters: {} }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when an evaluation with no mapping is written", () => {
+    const unmapped = { ...existing, mappings: null };
+
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("keeps it unmapped through a patch that does not name it and a copy", async () => {
+      const { app } = harness(
+        {
+          replication: new FakeMonitorReplication({ id: "evaluator-copied", workflowId: null }),
+          evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator-copied"]),
+        },
+        [unmapped],
+      );
+
+      const patched = await app.patch({
+        id: "monitor-1",
+        projectId: "project-1",
+        changes: { name: "Renamed" },
+      });
+      const copy = await app.copy({
+        monitorId: "monitor-1",
+        sourceProjectId: "project-1",
+        targetProjectId: "project-2",
+        actor: { id: "user-1" },
+      });
+
+      expect(patched).toMatchObject({ name: "Renamed", mappings: null });
+      expect(copy.mappings).toBeNull();
     });
   });
 

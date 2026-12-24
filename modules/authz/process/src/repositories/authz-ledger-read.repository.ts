@@ -1,9 +1,27 @@
+import type { GrantCondition } from "@langwatch/authorization";
 import type { AuthzSharedProjectGrant, OffboardCounts } from "@langwatch/authz-contract";
 import type { Instant } from "@langwatch/time";
 
 import type { AuthzReadRepository } from "./authz-read.repository.ts";
 import type { GrantRowShape } from "./prisma/prisma.authz-grant.mapper.ts";
 import type { AuthzGrantFilter } from "./prisma/prisma.authz-ledger.mapper.ts";
+
+/** One braid's grant (ADR-201 §1); `condition` is null when its stored window no longer parses. */
+export type LedgerBraidRow = Readonly<{
+  grantId: string;
+  ownerProjectId: string;
+  readerProjectId: string;
+  condition: GrantCondition | null;
+  expiresAt: Instant | null;
+  createdByUserId: string | null;
+  occurredAt: Instant;
+  revokedReason: string | null;
+  isLive: boolean;
+  /** The braid a change replaced; null on a created braid or one older than the column. */
+  replacesGrantId: string | null;
+  /** Some braid, live or revoked, names this one as replaced: it never reads or lists again. */
+  isReplaced: boolean;
+}>;
 
 /** A binding's identity as the canonical Grant head stores it. */
 export type LedgerGrantIdentity = Readonly<{
@@ -20,6 +38,14 @@ export type LedgerRoleDefinition = Readonly<{
   description: string | null;
   permissions: unknown;
 }>;
+
+/** Whom a grant is for, on what and with which role, whether it is live or revoked. */
+export type LedgerStoredGrant = Readonly<
+  Pick<GrantRowShape, "principalType" | "principalId" | "roleKey" | "scopeType">
+>;
+
+/** A role's definition as last written, whether it is live or deleted. */
+export type LedgerStoredRole = Readonly<{ id: string; name: string; permissions: unknown }>;
 
 /** One grant the directory wrote, with the two instants a change view orders on. */
 export type LedgerDirectoryGrantRow = Readonly<{
@@ -74,8 +100,41 @@ export abstract class AuthzLedgerReadRepository {
     readerProjectId: string;
   }): Promise<AuthzSharedProjectGrant[]>;
 
+  /** Braid grants touching `projectId` (either side) or named by `grantId`; revoked ones only
+   *  when `includeRevoked`, so a repeated removal can tell a removed braid from a changed one. */
+  abstract findBraids(input: {
+    organizationId: string;
+    projectId?: string;
+    grantId?: string;
+    includeRevoked?: boolean;
+  }): Promise<LedgerBraidRow[]>;
+
   /** The ids of the live grants a translated compat filter names. */
   abstract findLiveGrantIds(input: { where: AuthzGrantFilter }): Promise<string[]>;
+
+  /** Which of these ids a grant of the organization holds, live or revoked. */
+  abstract findStoredGrantIds(input: {
+    organizationId: string;
+    grantIds: readonly string[];
+  }): Promise<string[]>;
+
+  /** One grant, live or revoked: the audit trail names whom a grant was taken from. */
+  abstract findStoredGrant(input: {
+    grantId: string;
+    organizationId: string;
+  }): Promise<LedgerStoredGrant | null>;
+
+  /** These roles, live or deleted: the audit trail names the role a grant carried. */
+  abstract findStoredRoles(input: {
+    roleIds: readonly string[];
+    organizationId: string;
+  }): Promise<LedgerStoredRole[]>;
+
+  /** A key's name, revoked or not. */
+  abstract findApiKeyName(input: {
+    apiKeyId: string;
+    organizationId: string;
+  }): Promise<string | null>;
 
   /** A live role head's definition. */
   abstract findLiveRole(input: {

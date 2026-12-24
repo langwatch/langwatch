@@ -10,13 +10,22 @@ import {
   runNoteSchema,
   runParameterValuesSchema,
   scenarioTestSuiteSchema,
+  traceQuietPeriodMsSchema,
+  traceWaitTimeoutMsSchema,
   suiteFieldDefinitionsSchema,
 } from "@langwatch/scenario-contract";
 import { z } from "zod";
 
 import { MAX_PLAN_NAME_LENGTH } from "./plan-name.ts";
 import { suiteScopeSchema } from "./suite.scope.ts";
-import { SUITE_KINDS, runPlanConfigSchema, suiteSchema, suiteTargetSchema } from "./suite.ts";
+import {
+  SUITE_KINDS,
+  isSuiteSetId,
+  maxParallelSchema,
+  runPlanConfigSchema,
+  suiteSchema,
+  suiteTargetSchema,
+} from "./suite.ts";
 
 const projectShape = { projectId: z.string() };
 const suiteIdShape = { ...projectShape, id: z.string() };
@@ -49,6 +58,11 @@ const suiteDefinitionShape = {
   // (scenarios.user_simulator / scenarios.judge).
   simulatorModel: modelOverrideSchema.nullish(),
   judgeModel: modelOverrideSchema.nullish(),
+  // The plan-wide judge trace wait in ms; null = the scenario's, else the project's.
+  traceQuietPeriodMs: traceQuietPeriodMsSchema.nullish(),
+  traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullish(),
+  // At most this many runs in flight, e.g. 1 for scenarios sharing test data; null = no limit.
+  maxParallel: maxParallelSchema.nullable().optional(),
 };
 
 /** A run plan is created with the rule it covers, the scenarios it names, or both. */
@@ -288,6 +302,40 @@ export interface SuiteRunPlanReceiptSchema extends Named<
 export const suiteRunPlanReceiptSchema: SuiteRunPlanReceiptSchema =
   suiteRunPlanReceiptSchemaDefinition;
 
+/**
+ * One suite run to stop: its runs in flight, and every run it has not queued yet.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const cancelSuiteRunTrpcInputSchemaDefinition = z.object({
+  ...projectShape,
+  scenarioSetId: z.string().refine(isSuiteSetId, "Only a suite run can be stopped here"),
+  batchRunId: z.string().min(1),
+});
+export interface CancelSuiteRunTrpcInputSchema extends Named<
+  typeof cancelSuiteRunTrpcInputSchemaDefinition
+> {}
+export const cancelSuiteRunTrpcInputSchema: CancelSuiteRunTrpcInputSchema =
+  cancelSuiteRunTrpcInputSchemaDefinition;
+
+/** The most runs of a plan one held-back read asks after, the run view's window. */
+export const MAX_HELD_BACK_BATCH_RUNS = 200;
+
+/**
+ * One run plan's runs its suite runs held back: those its open suite runs still hold, and those
+ * the given runs closed before queueing, which no other read holds.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const heldBackRunsTrpcInputSchemaDefinition = z.object({
+  ...projectShape,
+  scenarioSetId: z.string().refine(isSuiteSetId, "Only a suite run holds runs back"),
+  batchRunIds: z.array(z.string()).max(MAX_HELD_BACK_BATCH_RUNS).default([]),
+});
+export interface HeldBackRunsTrpcInputSchema extends Named<
+  typeof heldBackRunsTrpcInputSchemaDefinition
+> {}
+export const heldBackRunsTrpcInputSchema: HeldBackRunsTrpcInputSchema =
+  heldBackRunsTrpcInputSchemaDefinition;
+
 /** One suite's run tally, as the dashboard reads it. */
 const suiteRunSummarySchemaDefinition = z.object({
   passedCount: z.number(),
@@ -304,3 +352,5 @@ export type UpdateSuiteTrpcInput = z.infer<typeof updateSuiteTrpcInputSchema>;
 export type RunSuiteTrpcInput = z.infer<typeof runSuiteTrpcInputSchema>;
 export type RunPlanTrpcInput = z.infer<typeof runPlanTrpcInputSchema>;
 export type RunAllSuitesTrpcInput = z.infer<typeof runAllSuitesTrpcInputSchema>;
+export type CancelSuiteRunTrpcInput = z.infer<typeof cancelSuiteRunTrpcInputSchema>;
+export type HeldBackRunsTrpcInput = z.infer<typeof heldBackRunsTrpcInputSchema>;

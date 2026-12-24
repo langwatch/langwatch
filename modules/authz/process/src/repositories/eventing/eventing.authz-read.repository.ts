@@ -1,20 +1,29 @@
 // Read repository for cut-over organizations; deliberately independent for parity verification.
 import { grantConditionSchema, type ShareableResourceKind } from "@langwatch/authorization";
-import type { AuthzPrincipalRef, CollectedBinding } from "@langwatch/authz-contract";
+import type { ApiKeyOrigin, AuthzPrincipalRef, CollectedBinding } from "@langwatch/authz-contract";
 import { type Instant, fromDate } from "@langwatch/time";
 
+import { clearOwnerOf, type PersonalOwner } from "../../rules/personal-owner.rules.ts";
 import {
   AuthzReadRepository,
   type AuthzDatabase,
   type CustomRolePermissionsRow,
   type OrganizationMembership,
   type OrganizationRole,
+  type PersonalProjectRow,
+  type ProjectOwnershipRow,
+  type PersonalTeamRow,
   type SharedReadRow,
   type ShareLinkRow,
 } from "../authz-read.repository.ts";
-import { RESOURCE_KIND_TO_DB } from "../prisma/prisma.authz-grant.mapper.ts";
-import { liveGrants, liveRoles } from "./eventing.authz-live-rows.mapper.ts";
 import {
+  type AuthzApiKeyChainDatabase,
+  PrismaAuthzApiKeyChainRepository,
+} from "../prisma/prisma.authz-api-key-chain.repository.ts";
+import { RESOURCE_KIND_TO_DB } from "../prisma/prisma.authz-grant.mapper.ts";
+import { findReplacedGrantIds, liveGrants, liveRoles } from "./eventing.authz-live-rows.mapper.ts";
+import {
+  findApiKeyOriginIn,
   BINDING_SCOPE_TYPES,
   type BindingGrantRow,
   collectBindings,
@@ -29,12 +38,51 @@ import {
 /** A binding row as the store hands it back: the end moment is a stored Date. */
 type StoredBindingGrantRow = Omit<BindingGrantRow, "expiresAt"> & { expiresAt: unknown };
 
+type TeamFacts = {
+  organizationId: string;
+  isPersonal: boolean;
+  ownerUserId: string | null;
+  name: string;
+};
+
+/** Whom a team's row and its projects' rows name; a shared team's projects name nobody. */
+const TEAM_OWNER_SELECT = {
+  ownerUserId: true,
+  projects: { where: { ownerUserId: { not: null } }, select: { ownerUserId: true } },
+} as const;
+
+type StoredTeamOwners = {
+  ownerUserId: string | null;
+  projects: readonly { ownerUserId: string | null }[];
+};
+
+const teamOwnerOf = ({ ownerUserId, projects }: StoredTeamOwners): PersonalOwner =>
+  clearOwnerOf({ named: [ownerUserId, ...projects.map((project) => project.ownerUserId)] });
+
+const PERSONAL_PROJECT_SELECT = {
+  isPersonal: true,
+  ownerUserId: true,
+  team: { select: { id: true, organizationId: true, isPersonal: true, ownerUserId: true } },
+} as const;
+
+type StoredPersonalProject = {
+  isPersonal: boolean;
+  ownerUserId: string | null;
+  team: { id: string; organizationId: string; isPersonal: boolean; ownerUserId: string | null };
+};
+
 export class EventingAuthzReadRepository extends AuthzReadRepository {
-  static create(database: AuthzDatabase): EventingAuthzReadRepository {
-    return new EventingAuthzReadRepository(database);
+  static create(database: AuthzDatabase & AuthzApiKeyChainDatabase): EventingAuthzReadRepository {
+    return new EventingAuthzReadRepository(
+      database,
+      PrismaAuthzApiKeyChainRepository.create(database),
+    );
   }
 
-  private constructor(private readonly database: AuthzDatabase) {
+  private constructor(
+    private readonly database: AuthzDatabase,
+    private readonly apiKeyChains: PrismaAuthzApiKeyChainRepository,
+  ) {
     super();
   }
 
@@ -75,6 +123,22 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
     return rows.map((row) => row.userId);
   };
 
+  findActiveMemberIds = async ({
+    organizationId,
+    limit,
+  }: {
+    organizationId: string;
+    limit: number;
+  }): Promise<string[]> => {
+    const rows = (await this.database.organizationUser.findMany({
+      where: { organizationId, disabledAt: null },
+      select: { userId: true },
+      orderBy: { userId: "asc" },
+      take: limit,
+    })) as { userId: string }[];
+    return rows.map((row) => row.userId);
+  };
+
   findUserBindings = async ({
     userId,
     organizationId,
@@ -94,7 +158,7 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
         principalId: userId,
         scopeType: { in: [...BINDING_SCOPE_TYPES] },
       },
-      select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true },
+      select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true, condition: true },
     })) as StoredBindingGrantRow[];
     return collectBindings({ rows: rows.map(withStoredEnd), viaGroupId: () => null });
   };
@@ -131,6 +195,7 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
         scopeId: true,
         principalId: true,
         expiresAt: true,
+        condition: true,
       },
     })) as (StoredBindingGrantRow & { principalId: string })[];
     return collectBindings({
@@ -156,7 +221,7 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
         principalId: apiKeyId,
         scopeType: { in: [...BINDING_SCOPE_TYPES] },
       },
-      select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true },
+      select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true, condition: true },
     })) as StoredBindingGrantRow[];
     return collectBindings({ rows: rows.map(withStoredEnd), viaGroupId: () => null });
   };
@@ -199,12 +264,31 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
       .map(({ id, permissions }) => ({ id, permissions }));
   };
 
-  /** Membership again, not a grant: the legacy query, unchanged. */
-  findApiKeyOwner = async (apiKeyId: string): Promise<{ userId: string | null } | null> => {
-    return (await this.database.apiKey.findUnique({
+  /** Membership again, not a grant. */
+  findApiKeyOwner = async (apiKeyId: string): Promise<ApiKeyOrigin | null> =>
+    findApiKeyOriginIn({ apiKeyId, rows: await this.apiKeyChains.findChain({ apiKeyId }) });
+
+  findApiKeyName = async (apiKeyId: string): Promise<string | null> => {
+    const key = (await this.database.apiKey.findUnique({
       where: { id: apiKeyId },
-      select: { userId: true },
-    })) as { userId: string | null } | null;
+      select: { name: true },
+    })) as { name: string } | null;
+    return key?.name ?? null;
+  };
+
+  findNewestAuditRowAt = async ({
+    organizationId,
+    ids,
+  }: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<Instant | null> => {
+    const row = (await this.database.auditLog.findFirst({
+      where: { organizationId, id: { in: [...ids] } },
+      select: { createdAt: true },
+      orderBy: { createdAt: "desc" },
+    })) as { createdAt: unknown } | null;
+    return row && findStoredInstant(row.createdAt);
   };
 
   // Share links as RESOURCE grants with token possession in WHERE; organizationId optional.
@@ -272,6 +356,7 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
           projectId: true,
           expiresAt: true,
           maxViews: true,
+          createdByUserId: true,
         },
       })) as (Omit<ShareLinkGrantCandidateRow, "expiresAt"> & { expiresAt: unknown })[]
     ).map((row) => ({ ...row, expiresAt: findStoredInstant(row.expiresAt) }));
@@ -300,17 +385,94 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
     projectId,
   }: {
     projectId: string;
-  }): Promise<{ teamId: string; organizationId: string; kind: string } | null> => {
+  }): Promise<{
+    teamId: string;
+    organizationId: string;
+    kind: string;
+    isPersonal: boolean;
+    ownerUserId: string | null;
+  } | null> => {
     const project = (await this.database.project.findUnique({
       where: { id: projectId, archivedAt: null },
-      select: { kind: true, team: { select: { id: true, organizationId: true } } },
-    })) as { kind: string; team: { id: string; organizationId: string } } | null;
+      select: { kind: true, ...PERSONAL_PROJECT_SELECT },
+    })) as (StoredPersonalProject & { kind: string }) | null;
     if (!project?.team) return null;
     return {
       teamId: project.team.id,
       organizationId: project.team.organizationId,
       kind: project.kind,
+      isPersonal: project.isPersonal || project.team.isPersonal,
+      ...clearOwnerOf({ named: [project.ownerUserId, project.team.ownerUserId] }),
     };
+  };
+
+  findPersonalProjects = async ({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<PersonalProjectRow[]> => {
+    if (projectIds.length === 0) return [];
+    const projects = (await this.database.project.findMany({
+      where: {
+        id: { in: [...new Set(projectIds)] },
+        OR: [{ isPersonal: true }, { team: { isPersonal: true } }],
+      },
+      select: { id: true, ...PERSONAL_PROJECT_SELECT },
+    })) as (StoredPersonalProject & { id: string })[];
+    return projects.map(({ id, ownerUserId, team }) => ({
+      projectId: id,
+      teamId: team.id,
+      organizationId: team.organizationId,
+      ...clearOwnerOf({ named: [ownerUserId, team.ownerUserId] }),
+    }));
+  };
+
+  findProjectOwnerships = async ({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOwnershipRow[]> => {
+    if (projectIds.length === 0) return [];
+    const projects = (await this.database.project.findMany({
+      where: { id: { in: [...new Set(projectIds)] } },
+      select: { id: true, ...PERSONAL_PROJECT_SELECT },
+    })) as (StoredPersonalProject & { id: string })[];
+    return projects.map(({ id, isPersonal, ownerUserId, team }) => ({
+      projectId: id,
+      teamId: team.id,
+      isPersonal: isPersonal || team.isPersonal,
+      ...clearOwnerOf({ named: [ownerUserId, team.ownerUserId] }),
+    }));
+  };
+
+  findPersonalTeams = async ({
+    teamIds,
+  }: {
+    teamIds: readonly string[];
+  }): Promise<PersonalTeamRow[]> => {
+    if (teamIds.length === 0) return [];
+    const teams = (await this.database.team.findMany({
+      where: { id: { in: [...new Set(teamIds)] }, isPersonal: true },
+      select: { id: true, ...TEAM_OWNER_SELECT },
+    })) as (StoredTeamOwners & { id: string })[];
+    return teams.map((team) => ({ teamId: team.id, ...teamOwnerOf(team) }));
+  };
+
+  findProjectLineages = async ({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<Map<string, { teamId: string; organizationId: string; kind: string }>> => {
+    if (projectIds.length === 0) return new Map();
+    const projects = (await this.database.project.findMany({
+      where: { id: { in: [...new Set(projectIds)] }, archivedAt: null },
+      select: { id: true, kind: true, team: { select: { id: true, organizationId: true } } },
+    })) as { id: string; kind: string; team: { id: string; organizationId: string } | null }[];
+    return new Map(
+      projects.flatMap(({ id, kind, team }) =>
+        team ? [[id, { teamId: team.id, organizationId: team.organizationId, kind }] as const] : [],
+      ),
+    );
   };
 
   findLiveSharedReads = async ({
@@ -322,33 +484,53 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
   }): Promise<SharedReadRow[]> => {
     const rows = (await liveGrants(this.database).findMany({
       where: sharedProjectReadsOf({ organizationId, readerProjectId }),
-      select: { id: true, scopeId: true, condition: true, expiresAt: true },
-    })) as { id: string; scopeId: string; condition: unknown; expiresAt: unknown }[];
+      select: {
+        id: true,
+        scopeId: true,
+        condition: true,
+        expiresAt: true,
+        replacesGrantId: true,
+        createdByUserId: true,
+      },
+    })) as {
+      id: string;
+      scopeId: string;
+      condition: unknown;
+      expiresAt: unknown;
+      replacesGrantId: string | null;
+      createdByUserId: string | null;
+    }[];
+    const replaced = await findReplacedGrantIds({
+      database: this.database,
+      organizationId,
+      grantIds: rows.map((row) => row.id),
+    });
     return rows.flatMap((row) => {
+      if (replaced.has(row.id)) return [];
       const condition = grantConditionSchema.safeParse(row.condition);
-      if (!condition.success) return [];
+      if (!condition.success && row.replacesGrantId === null) return [];
       return [
         {
           grantId: row.id,
           memberProjectId: row.scopeId,
-          condition: condition.data,
+          condition: condition.success ? condition.data : ("unreadable" as const),
           expiresAt: row.expiresAt instanceof Date ? fromDate(row.expiresAt) : null,
+          ...(row.replacesGrantId === null ? {} : { replacesGrantId: row.replacesGrantId }),
+          ...(row.createdByUserId ? { createdByUserId: row.createdByUserId } : {}),
         },
       ];
     });
   };
 
   /** Lineage is not a grant: the legacy query, unchanged. */
-  findTeamOrganization = async ({
-    teamId,
-  }: {
-    teamId: string;
-  }): Promise<{ organizationId: string; isPersonal: boolean; name: string } | null> => {
+  findTeamOrganization = async ({ teamId }: { teamId: string }): Promise<TeamFacts | null> => {
     const team = (await this.database.team.findUnique({
       where: { id: teamId },
-      select: { organizationId: true, isPersonal: true, name: true },
-    })) as { organizationId: string; isPersonal: boolean; name: string } | null;
-    return team ?? null;
+      select: { organizationId: true, isPersonal: true, name: true, ...TEAM_OWNER_SELECT },
+    })) as (Omit<TeamFacts, "ownerUserId"> & StoredTeamOwners) | null;
+    if (!team) return null;
+    const { organizationId, isPersonal, name } = team;
+    return { organizationId, isPersonal, ...teamOwnerOf(team), name };
   };
 
   private async isCurrentMember({

@@ -14,6 +14,7 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../__tests__/fixtures/graph-activity.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import { AutomationGraphActivityService } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphDeliveryService } from "../../features/graph-alert/services/automation-graph-delivery.service.ts";
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
@@ -36,8 +37,11 @@ const storesConfig: StoresConfig = {
   queueConcurrency: undefined,
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
+  queueTenantBacklogBound: undefined,
+  outboxDatabasePressure: { mode: "off", floorMs: 2 },
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
+  clickhouseShadowSampleRate: 0,
   clickhousePool: {
     override: undefined,
     replicas: undefined,
@@ -49,6 +53,7 @@ const storesConfig: StoresConfig = {
   redis: { dbIndex: undefined },
   objectStorage: {
     backend: "file",
+    uploads: undefined,
     localRoot: "/tmp/langwatch-keyless-test",
     s3: { bucket: undefined, endpoint: undefined, region: undefined },
     azure: {
@@ -131,6 +136,7 @@ function compose(
     }),
     logger,
     dispatchErrors: new TestDispatchErrors(),
+    queryFlag: fixedQueryFlag(false),
     latestEvaluations: { record: async () => undefined },
     baseHost: "https://app.langwatch.test",
     emailHourlyCap: 100,

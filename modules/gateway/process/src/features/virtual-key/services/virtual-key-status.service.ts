@@ -79,6 +79,46 @@ export class VirtualKeyStatusService {
   }
 
   /**
+   * Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too,
+   * each through the single revoke's path (budgets, change event, audit, fact). Answers how many
+   * this call revoked, so a rerun answers 0.
+   */
+  async revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    const keys = await this.repository.findUnrevokedInOrganization(input.organizationId);
+    for (const key of keys) {
+      await this.revokeExisting(key, { ...input, id: key.id });
+    }
+    return { revoked: keys.length };
+  }
+
+  /**
+   * Suspension (ADR-209) in a shared organization: only the person's unrevoked keys (created by
+   * or attributed to them, never product-managed), each through the single revoke's path. A
+   * rerun answers 0.
+   */
+  async revokeOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }> {
+    const keys = await this.repository.findUnrevokedOfUser({
+      organizationIds: input.organizationIds,
+      userId: input.userId,
+    });
+    for (const key of keys) {
+      await this.revokeExisting(key, {
+        id: key.id,
+        organizationId: key.organizationId,
+        actorUserId: input.actorUserId,
+      });
+    }
+    return { revoked: keys.length };
+  }
+
+  /**
    * A product-managed key, read for the feature that owns it. Customer-facing
    * reads report these keys as absent.
    */
@@ -159,12 +199,36 @@ export class VirtualKeyStatusService {
     });
   }
 
+  /** A revoked key that still stores a provider credential loses it; nothing else changes. */
+  private clearLeftCredential(
+    existing: VirtualKeyWithScopes,
+    { id, organizationId, actorUserId }: RevokeVirtualKeyInput,
+  ): Promise<VirtualKeyWithScopes> {
+    return this.transactions.run(async (tx) => {
+      const vk = await this.repository.clearProviderCredential({ id, organizationId }, tx);
+      await this.auditLog.append(
+        {
+          organizationId,
+          projectId: null,
+          actorUserId,
+          action: "gateway.virtual_key.updated",
+          targetKind: "virtual_key",
+          targetId: id,
+          before: VirtualKeyValidationService.serialiseForAudit(existing),
+          after: VirtualKeyValidationService.serialiseForAudit(vk),
+        },
+        tx,
+      );
+      return vk;
+    });
+  }
+
   private async revokeExisting(
     existing: VirtualKeyWithScopes,
     input: RevokeVirtualKeyInput,
   ): Promise<VirtualKeyWithScopes> {
     if (existing.status === "REVOKED") {
-      return existing;
+      return existing.hasProviderCredential ? this.clearLeftCredential(existing, input) : existing;
     }
 
     const before = VirtualKeyValidationService.serialiseForAudit(existing);
@@ -218,6 +282,7 @@ export class VirtualKeyStatusService {
         await this.governanceSignals?.emitVirtualKeyLifecycle({
           virtualKey: vk,
           action: "revoked",
+          actorUserId: input.actorUserId,
         });
 
         return vk;
@@ -285,6 +350,7 @@ export class VirtualKeyStatusService {
         await this.governanceSignals?.emitVirtualKeyLifecycle({
           virtualKey: vk,
           action: "disabled",
+          actorUserId: input.actorUserId,
           reason: input.reason ?? null,
         });
 
@@ -348,6 +414,7 @@ export class VirtualKeyStatusService {
         await this.governanceSignals?.emitVirtualKeyLifecycle({
           virtualKey: vk,
           action: "enabled",
+          actorUserId: input.actorUserId,
         });
 
         return vk;

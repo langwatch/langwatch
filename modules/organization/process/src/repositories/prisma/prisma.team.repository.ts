@@ -2,6 +2,7 @@ import {
   TeamNotFoundError,
   TeamMembershipChangedError,
   TeamSlugConflictError,
+  BillingOnlyNoTeamAccessError,
   UserNotInOrganizationError,
   type OrganizationTeam,
   type OrganizationTeamPage,
@@ -100,8 +101,18 @@ export class PrismaTeamRepository extends TeamRepository {
     organizationId: string;
     page: number;
     limit: number;
+    personalTeamsOf?: { userId: string | null };
   }): Promise<OrganizationTeamPage> {
-    const where = { organizationId: input.organizationId, archivedAt: null };
+    const where: Prisma.TeamWhereInput = {
+      organizationId: input.organizationId,
+      archivedAt: null,
+      ...(input.personalTeamsOf
+        ? personalTeamFilter({
+            visibleToUserId: input.personalTeamsOf.userId ?? void 0,
+            shouldSkipPersonal: input.personalTeamsOf.userId === null,
+          })
+        : {}),
+    };
     const [data, total] = await Promise.all([
       this.database.team.findMany({
         where,
@@ -121,20 +132,28 @@ export class PrismaTeamRepository extends TeamRepository {
   findActive(input: {
     organizationId: string;
     visibleToUserId?: string;
+    shouldSkipPersonal?: boolean;
   }): Promise<OrganizationTeam[]> {
     return this.database.team.findMany({
       where: {
         organizationId: input.organizationId,
         archivedAt: null,
-        ...(input.visibleToUserId
-          ? {
-              OR: [{ isPersonal: false }, { isPersonal: true, ownerUserId: input.visibleToUserId }],
-            }
-          : {}),
+        ...personalTeamFilter(input),
       },
       select: teamSelect,
       orderBy: [{ name: "asc" }, { id: "asc" }],
     });
+  }
+
+  async countActive(input: {
+    organizationId: string;
+  }): Promise<{ shared: number; personal: number }> {
+    const where = { organizationId: input.organizationId, archivedAt: null };
+    const [shared, personal] = await Promise.all([
+      this.database.team.count({ where: { ...where, isPersonal: false } }),
+      this.database.team.count({ where: { ...where, isPersonal: true } }),
+    ]);
+    return { shared, personal };
   }
 
   async create(input: {
@@ -202,6 +221,7 @@ export class PrismaTeamRepository extends TeamRepository {
     userIds: string[];
     organizationId: string;
     activeOnly?: boolean;
+    grantingAccess?: boolean;
   }): Promise<string[]> => {
     if (input.userIds.length === 0) return [];
     const memberships = await this.database.organizationUser.findMany({
@@ -210,11 +230,14 @@ export class PrismaTeamRepository extends TeamRepository {
         userId: { in: input.userIds },
         ...(input.activeOnly ? { disabledAt: null } : {}),
       },
-      select: { userId: true },
+      select: { userId: true, billingOnly: true },
     });
     const found = new Set(memberships.map(({ userId }) => userId));
     const missing = input.userIds.find((userId) => !found.has(userId));
     if (missing) throw new UserNotInOrganizationError(missing);
+    if (input.grantingAccess && memberships.some(({ billingOnly }) => billingOnly)) {
+      throw new BillingOnlyNoTeamAccessError();
+    }
     return memberships.map(({ userId }) => userId);
   };
 
@@ -298,4 +321,16 @@ export class PrismaTeamRepository extends TeamRepository {
       return team;
     }, MEMBERSHIP_FENCE_TRANSACTION);
   }
+}
+
+/** Which personal teams a read keeps: none, the reader's own, or all of them. */
+function personalTeamFilter(input: {
+  visibleToUserId?: string;
+  shouldSkipPersonal?: boolean;
+}): Prisma.TeamWhereInput {
+  if (input.shouldSkipPersonal) return { isPersonal: false };
+  if (!input.visibleToUserId) return {};
+  return {
+    OR: [{ isPersonal: false }, { isPersonal: true, ownerUserId: input.visibleToUserId }],
+  };
 }

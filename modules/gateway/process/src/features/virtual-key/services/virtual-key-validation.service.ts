@@ -5,8 +5,15 @@
  */
 
 import {
+  createSsrfUrlValidator,
+  egressRefusalReason,
+  type SsrfUrlValidator,
+} from "@langwatch/egress";
+import {
+  type GatewayCredentialRequester,
   type ScopeInput,
   type VirtualKeyBudgetInput,
+  type VirtualKeyProviderCredentialInput,
   type VirtualKeyWithScopes,
   serializeRowForAudit,
   type GatewayAuditJson,
@@ -27,6 +34,8 @@ import {
   VirtualKeyProvidersNotInScopeError,
   VirtualKeyRoutingPolicyConflictError,
   VirtualKeyRoutingPolicyRequiredError,
+  VirtualKeyProviderCredentialDestinationRefusedError,
+  providerCredentialEndpoints,
 } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { type Instant, nowInstant } from "@langwatch/time";
@@ -85,6 +94,10 @@ export type CreateVirtualKeyInput = {
    * marks the key product-managed (see `isProductManaged`).
    */
   purpose?: "USER" | "LANGY" | "CONNECT";
+  /** The API key and person the create came in as, where its lineage starts (ADR-210). */
+  requestedBy?: GatewayCredentialRequester;
+  /** The key's own provider credential: it then routes only to it. */
+  providerCredential?: VirtualKeyProviderCredentialInput;
 };
 
 export type UpdateVirtualKeyInput = {
@@ -117,6 +130,8 @@ export type UpdateVirtualKeyInput = {
    * it; null archives it.
    */
   budget?: VirtualKeyBudgetInput | null;
+  /** Undefined leaves the key's own credential alone, a value replaces it, null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialInput | null;
 };
 
 export type RotateVirtualKeyInput = {
@@ -258,18 +273,52 @@ export class VirtualKeyValidationService {
     return serializeRowForAudit(safe);
   }
 
-  private constructor(
-    private readonly repository: GatewayVirtualKeyRepository,
-    private readonly scopeResolution: GatewayScopeResolutionService,
-    private readonly projects: ProjectApi,
-  ) {}
+  private readonly repository: GatewayVirtualKeyRepository;
+  private readonly scopeResolution: GatewayScopeResolutionService;
+  private readonly projects: ProjectApi;
+  private readonly validateDestination: SsrfUrlValidator;
 
+  private constructor(input: {
+    repository: GatewayVirtualKeyRepository;
+    scopeResolution: GatewayScopeResolutionService;
+    projects: ProjectApi;
+    validateDestination: SsrfUrlValidator;
+  }) {
+    this.repository = input.repository;
+    this.scopeResolution = input.scopeResolution;
+    this.projects = input.projects;
+    this.validateDestination = input.validateDestination;
+  }
+
+  /** Without a destination policy the default fence applies: metadata endpoints refused. */
   static create(input: {
     repository: GatewayVirtualKeyRepository;
     scopeResolution: GatewayScopeResolutionService;
     projects: ProjectApi;
+    destinationPolicy?: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
   }): VirtualKeyValidationService {
-    return new VirtualKeyValidationService(input.repository, input.scopeResolution, input.projects);
+    return new VirtualKeyValidationService({
+      repository: input.repository,
+      scopeResolution: input.scopeResolution,
+      projects: input.projects,
+      validateDestination: createSsrfUrlValidator({
+        blockLocal: input.destinationPolicy?.blockLocal ?? false,
+        allowedHosts: [...(input.destinationPolicy?.allowedHosts ?? [])],
+      }),
+    });
+  }
+
+  /** Refuses, before anything is written, a credential endpoint the gateway would never dial. */
+  async assertProviderCredentialDestinations(
+    credential: VirtualKeyProviderCredentialInput | null | undefined,
+  ): Promise<void> {
+    if (!credential) return;
+    for (const { field, url } of providerCredentialEndpoints(credential)) {
+      await this.validateDestination(url).catch((error: unknown) => {
+        if (egressRefusalReason(error) === undefined) throw error;
+        throw new VirtualKeyProviderCredentialDestinationRefusedError({ field });
+      });
+    }
   }
 
   /**

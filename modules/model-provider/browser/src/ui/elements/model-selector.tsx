@@ -11,6 +11,7 @@ import {
   Input,
   Skeleton,
   Text,
+  VStack,
 } from "@langwatch/design-system/primitives";
 import { isProviderKey, ProviderIconGlyph } from "@langwatch/design-system/provider-icons";
 import { scrollToListItem, Select } from "@langwatch/design-system/select";
@@ -18,10 +19,15 @@ import { titleCase } from "@langwatch/design-system/string-casing";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
   type BuiltInModel,
+  canonicalModelId,
   type GroupedModelOptions,
+  findSelectedOptions,
   isServedOnlyAsBuiltIn,
+  isShutDownModel,
+  modelShutdownNoticeOf,
   modelSelectionFrom,
   type ModelOption,
+  unavailableModelMark,
   unavailableModelReason,
 } from "@langwatch/model-provider-contract";
 import {
@@ -33,6 +39,7 @@ import { useEffect, useState } from "react";
 import { LuSettings2 } from "react-icons/lu";
 
 import { api } from "../../behavior/model-provider-api.ts";
+import { ModelShutdownMark, ModelShutdownSentence } from "./model-shutdown-mark.tsx";
 
 export const useModelSelectionOptions = ({
   options,
@@ -65,7 +72,7 @@ export const useModelSelectionOptions = ({
     ...(builtInModels ? { builtInModels } : {}),
   });
 
-  const modelOption = selectOptions.find((opt) => opt.value === model);
+  const [modelOption] = findSelectedOptions({ options: selectOptions, model });
 
   // THE LOCAL DEV ESCAPE HATCH DID NOT TRAVEL. It read `import.meta.env.PROD`,
   // and a reusable package may not read the environment (ADR-101) — the same
@@ -83,6 +90,9 @@ export const useModelSelectionOptions = ({
      *  empty-state callout so the user doesn't see a "No models
      *  configured" flash before the data resolves. */
     isLoading: modelProviders.isLoading,
+    /** False while the providers are unread, or their read failed or has no project to ask for:
+     *  a custom model cannot be told from the provider's own then. */
+    areProvidersRead: modelProviders.data !== undefined,
     /** True when the project has zero models of the requested mode
      *  available. Lets callers that render their own trigger (e.g.
      *  LLMConfigField) swap to the empty-state callout instead of
@@ -93,15 +103,15 @@ export const useModelSelectionOptions = ({
 
 type SelectorSize = "sm" | "md" | "full";
 
-/** Missing provider reads as a refusal; an unknown model only as unresolved. */
+/** A model that cannot run reads as a refusal; an unknown model only as unresolved. */
 function selectedModelColor({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
 }): string | undefined {
-  if (isProviderMissing) return "red.fg";
+  if (isUnavailable) return "red.fg";
   if (isUnknown) return "fg.subtle";
 
   return undefined;
@@ -163,7 +173,7 @@ function highlightAfterSearch({
   return { changed: firstValue !== current, value: firstValue };
 }
 
-function UpdateNeededMark({ size }: { size: SelectorSize }) {
+function UnavailableMark({ mark, size }: { mark: string; size: SelectorSize }) {
   const isSmall = size === "sm";
 
   return (
@@ -175,33 +185,41 @@ function UpdateNeededMark({ size }: { size: SelectorSize }) {
         textTransform="uppercase"
         letterSpacing="wide"
       >
-        Update needed
+        {mark}
       </Text>
     </HStack>
   );
 }
 
 /**
- * Provider gone (deleted, or never configured at any reachable scope): the
- * value is still persisted on the form, but it has to change before the
- * feature can run. Same chip treatment ModelChip renders in the table.
+ * Provider gone (deleted, or never configured at any reachable scope), or the
+ * model shut down: the value is still persisted on the form, but it has to change
+ * before the feature can run. Same chip treatment ModelChip renders in the table.
  */
 function SelectedModelValue({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
+  hasShutdownMark,
   label,
   model,
   providerKey,
   size,
+  detail,
+  nameFont = "mono",
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
+  /** Whether the trigger marks a coming shutdown itself, having no line below to say it. */
+  hasShutdownMark: boolean;
   label: string;
   model: string;
   providerKey: string;
   size: SelectorSize;
+  detail?: string | undefined;
+  nameFont?: "mono" | "body" | undefined;
 }) {
   const isSmall = size === "sm";
+  const nameStyle = { mono: isSmall ? "monoSm" : "mono", body: isSmall ? "xs" : "sm" }[nameFont];
 
   return (
     <HStack overflow="hidden" gap={2} align="center">
@@ -212,23 +230,41 @@ function SelectedModelValue({
         />
       )}
       <Box
-        textStyle={isSmall ? "monoSm" : "mono"}
+        data-testid="model-selector-name"
+        data-name-font={nameFont}
+        textStyle={nameStyle}
+        flexShrink={1}
+        minWidth="3ch"
         lineClamp={1}
         wordBreak="break-all"
-        color={selectedModelColor({ isProviderMissing, isUnknown })}
-        textDecoration={isProviderMissing ? "line-through" : undefined}
+        color={selectedModelColor({ isUnavailable, isUnknown })}
+        textDecoration={isUnavailable ? "line-through" : undefined}
       >
         {label}
       </Box>
-      {isProviderMissing && (
+      {detail && (
+        <Box
+          as="span"
+          data-testid="model-selector-detail"
+          textStyle="xs"
+          color="fg.subtle"
+          minWidth={0}
+          flexShrink={4}
+          truncate
+        >
+          {detail}
+        </Box>
+      )}
+      {isUnavailable && (
         <Tooltip
           content={unavailableModelReason({ model })}
           positioning={{ placement: "top" }}
           showArrow
         >
-          <UpdateNeededMark size={size} />
+          <UnavailableMark mark={unavailableModelMark({ model })} size={size} />
         </Tooltip>
       )}
+      {hasShutdownMark && <ModelShutdownMark model={model} />}
     </HStack>
   );
 }
@@ -244,6 +280,9 @@ function ModelOptionItem({
 }) {
   const isSmall = size === "sm";
   const provider = item.value.split("/")[0] ?? "";
+  const shutdown = item.isCustom
+    ? { isDue: false as const }
+    : modelShutdownNoticeOf({ modelId: item.value });
 
   return (
     <>
@@ -271,6 +310,16 @@ function ModelOptionItem({
           ) : (
             <Box textStyle={isSmall ? "monoSm" : "mono"} paddingY={isSmall ? 0 : "2px"}>
               {item.label}
+              {shutdown.isDue && (
+                <Text
+                  textStyle="caption"
+                  fontFamily="body"
+                  color="orange.fg"
+                  data-testid="model-option-shutdown"
+                >
+                  {shutdown.mark}
+                </Text>
+              )}
             </Box>
           )}
         </HStack>
@@ -341,7 +390,7 @@ function ConfigureModelsAction({ size }: { size: SelectorSize }) {
 }
 
 export function ModelSelector({
-  model,
+  model: storedModel,
   options,
   onChange,
   size = "md",
@@ -351,6 +400,8 @@ export function ModelSelector({
   open,
   onOpenChange,
   builtInModels,
+  detail,
+  nameFont,
 }: {
   model: string;
   options: string[];
@@ -369,13 +420,20 @@ export function ModelSelector({
   onOpenChange?: (open: boolean) => void;
   /** Models LangWatch serves itself, listed first even with no provider configured. */
   builtInModels?: readonly BuiltInModel[];
+  /** Quiet text after the chosen model's name, such as what it costs on this surface. */
+  detail?: string;
+  /** The chosen model's name in the body font rather than the code font. */
+  nameFont?: "mono" | "body";
 }) {
-  const { selectOptions, groupedByProvider, isEmpty, isLoading } = useModelSelectionOptions({
+  const { groupedByProvider, isEmpty, isLoading, modelOption } = useModelSelectionOptions({
     options,
-    model,
+    model: storedModel,
     mode,
     builtInModels,
   });
+  const selectedItem = modelOption;
+  // The select holds the option's own id, so a legacy stored id still shows as picked.
+  const model = selectedItem?.value ?? canonicalModelId(storedModel);
 
   // ALL hooks must run unconditionally — keep the empty-state early
   // return *after* every hook below so we don't violate React's rules
@@ -391,31 +449,38 @@ export function ModelSelector({
     items: allFilteredModels,
   });
 
-  const selectedItem = selectOptions.find((option) => option.value === model);
-
   // Model might not be in the list if it's a custom model or unknown
   const isUnknown = !selectedItem;
 
   // Provider gone (deleted, or never configured at any reachable scope): the value is still
   // persisted on the form but has to change before the evaluation can run. A built-in model is
   // LangWatch's own offer, so no provider row has to carry it; a decision model the picker no
-  // longer offers asks for an update even though its provider's group is there.
+  // longer offers, or a model its provider shut down, asks for a change even though the
+  // provider's group is there.
   const providerKey = model.split("/")[0] ?? "";
-  const isProviderMissing =
+  const isUnavailable =
     !!model &&
     !!providerKey &&
     !selectedItem?.isBuiltIn &&
     (isServedOnlyAsBuiltIn(model) ||
+      (isUnknown && isShutDownModel(model)) ||
       !groupedByProvider.some((group) => group.provider === providerKey));
+
+  // A custom model runs on its owner's endpoint, whatever day the provider names.
+  const saysShutdown =
+    !isUnavailable && !selectedItem?.isCustom && modelShutdownNoticeOf({ modelId: model }).isDue;
 
   const selectValueText = (
     <SelectedModelValue
-      isProviderMissing={isProviderMissing}
+      isUnavailable={isUnavailable}
       isUnknown={isUnknown}
+      hasShutdownMark={saysShutdown && size === "sm"}
       label={selectedItem?.label ?? model}
       model={model}
       providerKey={providerKey}
       size={size}
+      detail={detail}
+      nameFont={nameFont}
     />
   );
 
@@ -443,7 +508,7 @@ export function ModelSelector({
     return <NoModelsConfiguredCallout size={size} forFeatureLabel={forFeatureLabel} />;
   }
 
-  return (
+  const select = (
     <Select.Root
       collection={modelCollection}
       value={[model]}
@@ -507,6 +572,11 @@ export function ModelSelector({
           </Box>
         </Field.Root>
         <Select.List data-testid="model-selector-list">
+          {filteredGroups.length === 0 && modelSearch ? (
+            <Text paddingX={2} paddingY={2} color="fg.muted" textStyle="xs">
+              No models match your search.
+            </Text>
+          ) : null}
           {filteredGroups.map((group) => (
             <ModelOptionGroup key={group.provider} group={group} size={size} />
           ))}
@@ -514,5 +584,14 @@ export function ModelSelector({
         {showConfigureAction && <ConfigureModelsAction size={size} />}
       </Select.Content>
     </Select.Root>
+  );
+
+  if (!saysShutdown || size === "sm") return select;
+
+  return (
+    <VStack align="stretch" gap={1} width={TRIGGER_WIDTHS[size]} minWidth={0}>
+      {select}
+      <ModelShutdownSentence model={model} />
+    </VStack>
   );
 }

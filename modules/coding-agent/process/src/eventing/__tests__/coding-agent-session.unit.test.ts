@@ -678,6 +678,34 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.gitBranch).toBe("feat/git-context");
     });
 
+    /** @scenario A subagent's declaration joins the branch set without moving the session */
+    it("adds a subagent's branch to the set and keeps the session where it is", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: contextFacts({
+            "vcs.repository.name": "gadgets",
+            "vcs.ref.head.name": "feat/subagent-work",
+            "vcs.worktree.name": "gadgets-sub",
+            agent_id: "agent-a",
+          }),
+          timeMs: 2_500,
+        }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("widgets");
+      expect(state.gitWorktree).toBe("widgets");
+      expect(state.gitBranch).toBe("main");
+      expect(state.gitBranches).toEqual(["main", "feat/subagent-work"]);
+    });
+
     /** @scenario Every branch a session reports joins its branch set, first seen first */
     it("keeps every branch it drove, oldest first, alongside the current one", () => {
       const projection = makeProjection();
@@ -739,6 +767,138 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.gitBranches).not.toContain(`feat/${MAX_SET}`);
       // The bound caps the SET, never the current branch.
       expect(state.gitBranch).toBe(`feat/${MAX_SET + 9}`);
+    });
+
+    const inRepository = (repositoryName: string, branch: string) => ({
+      repositoryHost: "github.com",
+      repositoryOwner: "acme",
+      repositoryName,
+      branch,
+    });
+
+    /** @scenario A branch the session drove keeps its repository after the session moves on */
+    it("keeps each branch with the repository it was declared in when the session moves", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts({ "vcs.ref.head.name": "feat/a" }) }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: contextFacts({ "vcs.repository.name": "gadgets", "vcs.ref.head.name": "feat/b" }),
+          timeMs: 2_500,
+        }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("gadgets");
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "feat/a"),
+        inRepository("gadgets", "feat/b"),
+      ]);
+    });
+
+    /** @scenario A subagent's branch is kept with the repository the subagent declared */
+    it("keeps a subagent's branch with the subagent's repository, not the session's", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: contextFacts({
+            "vcs.repository.name": "gadgets",
+            "vcs.ref.head.name": "feat/subagent-work",
+            agent_id: "agent-a",
+          }),
+          timeMs: 2_500,
+        }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("widgets");
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        inRepository("gadgets", "feat/subagent-work"),
+      ]);
+    });
+
+    const branchOnly = (branch: string, extra: Record<string, string> = {}) => ({
+      "event.name": "langwatch.session_context",
+      "vcs.ref.head.name": branch,
+      ...extra,
+    });
+
+    /** @scenario A subagent's branch declared with no repository keeps an unknown repository */
+    it("keeps a subagent's branch declared with no repository with an unknown one", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: branchOnly("feat/sub", { agent_id: "agent-a" }), timeMs: 2_500 }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("widgets");
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        { repositoryHost: "", repositoryOwner: "", repositoryName: "", branch: "feat/sub" },
+      ]);
+    });
+
+    /** @scenario A main-thread branch declared with no repository is kept in the session's */
+    it("keeps a main-thread branch declared with no repository in the session's repository", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: branchOnly("feat/next"), timeMs: 2_500 }),
+        state,
+      );
+
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        inRepository("widgets", "feat/next"),
+      ]);
+    });
+
+    /** @scenario One branch name in two repositories is kept once for each */
+    it("keeps one branch name once per repository it was declared in", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      for (const [index, agentId] of ["agent-a", "agent-b"].entries()) {
+        state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: contextFacts({ "vcs.repository.name": "gadgets", agent_id: agentId }),
+            timeMs: 2_500 + index,
+          }),
+          state,
+        );
+      }
+
+      expect(state.gitBranches).toEqual(["main"]);
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        inRepository("gadgets", "main"),
+      ]);
     });
 
     /** @scenario A session context event from Codex folds its git identity */
@@ -839,6 +999,20 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.prompts).toBe(2);
     });
 
+    /** @scenario A first prompt that opens with a markdown heading does not name the session */
+    it("lets the user's own words replace a stored heading-led name", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+      state = { ...state, title: "## Your skills", titleSource: "prompt" };
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: promptFacts("Draft the changelog for this week") }),
+        state,
+      );
+
+      expect(state.title).toBe("Draft the changelog for this week");
+    });
+
     /** @scenario A generated title replaces the prompt-derived name */
     it("lets a generated title replace the prompt-derived name", () => {
       const projection = makeProjection();
@@ -935,6 +1109,290 @@ describe("CodingAgentSessionFoldProjection", () => {
       // Neither the prompt nor the regenerated conversation title moved it.
       expect(state.title).toBe("pr-reviewer");
       expect(state.titleSource).toBe("name");
+    });
+
+    /** @scenario "A placeholder name an older hook posted is taken back" */
+    it("drops the placeholder and takes the record's first-prompt title", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.name": "langwatch-81",
+          },
+        }),
+        state,
+      );
+      expect(state.title).toBe("langwatch-81");
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.placeholder_name": "langwatch-81",
+            "langwatch.session.title": "Fix the flaky login test",
+          },
+          timeMs: 2_000,
+        }),
+        state,
+      );
+      expect(state.title).toBe("Fix the flaky login test");
+      expect(state.titleSource).toBe("prompt");
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "claude_code.api_response_body",
+            "langwatch.session.title": "Flaky login test fix",
+          },
+          timeMs: 3_000,
+        }),
+        state,
+      );
+      expect(state.title).toBe("Flaky login test fix");
+    });
+
+    /** @scenario "A placeholder name an older hook posted is taken back" */
+    it("keeps a real name the placeholder does not match", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.name": "pr-reviewer",
+          },
+        }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.placeholder_name": "langwatch-81",
+            "langwatch.session.title": "Fix the flaky login test",
+          },
+          timeMs: 2_000,
+        }),
+        state,
+      );
+
+      expect(state.title).toBe("pr-reviewer");
+      expect(state.titleSource).toBe("name");
+    });
+
+    describe("given a row an older hook named with a placeholder of its folder", () => {
+      const placeholderNamed = () => {
+        const projection = makeProjection();
+        // Stored before the folder was known, as an older hook could leave it.
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "langwatch.session.name": "langwatch-1c",
+            },
+          }),
+          projection.init(),
+        );
+        const placed = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "vcs.repository.host": "github.com",
+              "vcs.repository.owner": "langwatch",
+              "vcs.repository.name": "langwatch",
+            },
+            timeMs: 1_500,
+          }),
+          state,
+        );
+        return { projection, state: placed };
+      };
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("takes a later name", () => {
+        const { projection, state } = placeholderNamed();
+        expect(state.title).toBe("langwatch-1c");
+
+        const renamed = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "langwatch.session.name": "laze",
+            },
+            timeMs: 2_000,
+          }),
+          state,
+        );
+
+        expect(renamed.title).toBe("laze");
+        expect(renamed.titleSource).toBe("name");
+      });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("takes the first typed prompt when no name follows", () => {
+        const { projection, state } = placeholderNamed();
+
+        const prompted = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({ facts: promptFacts("Fix the flaky login test"), timeMs: 2_000 }),
+          state,
+        );
+
+        expect(prompted.title).toBe("Fix the flaky login test");
+        expect(prompted.titleSource).toBe("prompt");
+      });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("never takes a new placeholder of the same folder as a name", () => {
+        const { projection, state } = placeholderNamed();
+        const prompted = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({ facts: promptFacts("Fix the flaky login test"), timeMs: 2_000 }),
+          state,
+        );
+
+        const replaced = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "langwatch.session.name": "langwatch-f9",
+            },
+            timeMs: 3_000,
+          }),
+          prompted,
+        );
+
+        expect(replaced.title).toBe("Fix the flaky login test");
+      });
+
+      it("keeps a name that only looks like one when it is not the session's folder", () => {
+        const projection = makeProjection();
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "vcs.repository.name": "langwatch",
+              "langwatch.session.name": "deploy-ab",
+            },
+          }),
+          projection.init(),
+        );
+
+        expect(state.title).toBe("deploy-ab");
+        expect(state.titleSource).toBe("name");
+      });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("keeps another agent's name of that shape, since only claude makes placeholders up", () => {
+        const projection = makeProjection();
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            agent: "codex",
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "codex",
+              "vcs.repository.name": "langwatch",
+              "langwatch.session.name": "langwatch-ee",
+            },
+          }),
+          projection.init(),
+        );
+
+        expect(state.title).toBe("langwatch-ee");
+        expect(state.titleSource).toBe("name");
+      });
+    });
+
+    /** @scenario "A claude run a tool started for its own job stays off the list" */
+    it("marks the session auxiliary and links it to its parent from the context record", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.auxiliary": "true",
+            parent_session_id: "7e4be06f-063c-4e16-bf28-112cc2734b3e",
+          },
+        }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: promptFacts("Summarise this session"), timeMs: 2_000 }),
+        state,
+      );
+
+      expect(state.auxiliary).toBe(true);
+      expect(state.parentSessionId).toBe("7e4be06f-063c-4e16-bf28-112cc2734b3e");
+    });
+
+    /** @scenario "Any record that carries a name names the session" */
+    it("takes the name from a prompt record with no context record", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: { ...promptFacts("## Your skills"), "langwatch.session.name": "Scout" },
+        }),
+        state,
+      );
+      expect(state.title).toBe("Scout");
+      expect(state.titleSource).toBe("name");
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "claude_code.api_response_body",
+            "langwatch.session.title": "Review the open pull requests",
+          },
+          timeMs: 3_000,
+        }),
+        state,
+      );
+      expect(state.title).toBe("Scout");
+    });
+
+    /** @scenario "A launcher's name does not undo a harness rename" */
+    it("keeps a harness rename over the launcher's name on later records", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+      const prompt = { ...promptFacts("## Your skills"), "langwatch.session.name": "Scout" };
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: prompt }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.name": "pr-reviewer",
+          },
+          timeMs: 2_000,
+        }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: prompt, timeMs: 3_000 }),
+        state,
+      );
+
+      expect(state.title).toBe("pr-reviewer");
     });
 
     /** @scenario "A renamed session renames its row" */
@@ -2344,6 +2802,42 @@ describe("usage by declared context", () => {
         {},
       );
     });
+
+    /** @scenario The branches' repositories survive the row and rebuild identically */
+    it("writes each branch with its repository and decodes them back in order", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+      for (const [index, repositoryName] of ["widgets", "gadgets"].entries()) {
+        state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "vcs.repository.host": "github.com",
+              "vcs.repository.owner": "acme",
+              "vcs.repository.name": repositoryName,
+              "vcs.ref.head.name": `feat/${repositoryName}`,
+            },
+            timeMs: 1_000 + index * 500,
+          }),
+          state,
+        );
+      }
+
+      const row = toCodingAgentSessionRow({
+        state,
+        tenantId: "tenant-1",
+        sessionId: SESSION_ID,
+        version: CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
+      });
+
+      expect(row.gitBranchRepositories.map((entry) => entry.repositoryName)).toEqual([
+        "widgets",
+        "gadgets",
+      ]);
+      expect(codingAgentSessionStateFromRow(row).gitBranchRepositories).toEqual(
+        state.gitBranchRepositories,
+      );
+    });
   });
 });
 
@@ -2453,13 +2947,12 @@ describe("a codex helper thread's session", () => {
   });
 
   describe("given a session whose committed row the read window misses", () => {
-    /** @scenario "A session's read-window miss widens back to 30 days, then rebuilds from the log" */
-    it("widens back to 30 days, never unbounded, and rebuilds from the log after", () => {
+    /** @scenario "A session's read-window miss reads the row by its id, however long ago it started" */
+    it("falls back to the read by id instead of a lookback that stops at 30 days", () => {
       const { options } = makeProjection();
-      const steps = options.readWindow?.fallbackLookbackStepsMs ?? [];
 
-      expect(steps.at(-1)).toBe(30 * 24 * 60 * 60 * 1000);
-      expect([...steps].toSorted((a, b) => a - b)).toEqual(steps);
+      expect(options.readWindow?.widthMs).toBe(7 * 24 * 60 * 60 * 1000);
+      expect(options.readWindow?.fallbackLookbackStepsMs).toBeUndefined();
       expect(options.refoldOnStoreMiss).toBe(true);
     });
   });

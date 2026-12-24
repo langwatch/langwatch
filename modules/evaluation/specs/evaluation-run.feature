@@ -58,3 +58,33 @@ Feature: An evaluation run folds and executes deterministically
     Given a write carrying a retention that is negative or not a whole number of days
     When it is validated
     Then it is refused and nothing is written
+
+  # #9575: deterministic ids keep the KSUID byte layout their row was stored with.
+  @unit
+  Scenario: An evaluation run stored before its id layout was recorded keeps its id on the next write
+    Given an evaluation run row stored without an IdLayout
+    When the run is read back and written again
+    Then its id is derived in the legacy layout, exactly as it was stored
+    And the row records the layout "v1-legacy"
+
+  @unit
+  Scenario: A new evaluation run mints a corrected id and records its layout
+    Given an evaluation run that was never stored
+    When the run is folded and written
+    Then its id is derived in the corrected layout
+    And the row records the layout "v2"
+
+  # evaluation_runs is partitioned by week of ScheduledAt and deduped by (TenantId, EvaluationId)
+  # within a partition, so a ScheduledAt that moves leaves the old version behind for good.
+  @integration
+  Scenario: A reported evaluation keeps its partition when its run is folded again
+    Given an evaluation reported by the SDK, folded and stored
+    When its events are folded again from scratch two weeks later, as a projection replay does
+    Then evaluation_runs holds the run in one weekly partition
+    And its ScheduledAt is the time the evaluation was reported
+
+  @unit
+  Scenario: A second schedule event does not move an evaluation run to another partition
+    Given an evaluation run that was scheduled
+    When a schedule event for the same evaluation is folded again later
+    Then its ScheduledAt stays the time it was first scheduled

@@ -1,14 +1,18 @@
 import {
+  auditLogExportEntrySchema,
   auditLogHistoryEntrySchema,
   auditLogTargetEntrySchema,
   type AuditLogEntry,
+  type AuditLogExportEntry,
   type AuditLogHistoryEntry,
   type AuditLogTargetEntry,
   type FindAuditLogByTargetKindInput,
+  type FindAuditLogForOrganizationInput,
   type ListAuditLogEntityHistoryInput,
   type RecordedAuditLogEntry,
   type RecordedSinceInput,
 } from "@langwatch/audit-log-contract";
+import { auditedProjectIds } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
 
@@ -35,6 +39,26 @@ const targetSelect = {
 } as const;
 
 const auditLogTargetEntriesSchema = auditLogTargetEntrySchema.array();
+
+const exportSelect = {
+  id: true,
+  createdAt: true,
+  userId: true,
+  actorUserId: true,
+  organizationId: true,
+  projectId: true,
+  action: true,
+  error: true,
+  ipAddress: true,
+  userAgent: true,
+  targetKind: true,
+  targetId: true,
+  args: true,
+  before: true,
+  after: true,
+} as const;
+
+const auditLogExportEntriesSchema = auditLogExportEntrySchema.array();
 
 /** The entry as a row; a JSON `null` is stored as JSON, not as an absent column. */
 function rowData(entry: AuditLogEntry) {
@@ -97,6 +121,7 @@ export class PrismaAuditLogRepository
         targetKind: input.targetKind,
         targetId: input.targetId,
         createdAt: { gte: new Date(input.sinceMs) },
+        ...(input.organizationId ? { organizationId: input.organizationId } : {}),
       },
       select: { id: true },
     });
@@ -104,11 +129,26 @@ export class PrismaAuditLogRepository
   }
 
   async findEntityHistory(input: ListAuditLogEntityHistoryInput): Promise<AuditLogHistoryEntry[]> {
+    const { entityId, exceptUserIds } = input;
     const entries = await this.prisma.auditLog.findMany({
       where: {
         projectId: input.projectId,
         action: { startsWith: input.actionPrefix },
-        OR: input.argumentNames.map((name) => ({ args: { path: [name], equals: input.entityId } })),
+        ...(entityId === undefined
+          ? {}
+          : {
+              OR: [
+                ...input.argumentNames.map((name) => ({
+                  args: { path: [name], equals: entityId },
+                })),
+                ...(input.includesTarget ? [{ targetId: entityId }] : []),
+              ],
+            }),
+        ...(input.succeededOnly ? { error: null } : {}),
+        // `notIn` alone would also drop the rows that name nobody.
+        ...(exceptUserIds
+          ? { AND: [{ OR: [{ userId: null }, { userId: { notIn: [...exceptUserIds] } }] }] }
+          : {}),
       },
       orderBy: { createdAt: "desc" },
       take: input.limit,
@@ -127,5 +167,38 @@ export class PrismaAuditLogRepository
     });
 
     return auditLogTargetEntriesSchema.parse(entries);
+  }
+
+  /** Served by the (organizationId, createdAt) and projectId indexes; ties break by id. */
+  async findForOrganization(
+    input: FindAuditLogForOrganizationInput,
+  ): Promise<AuditLogExportEntry[]> {
+    const after = new Date(input.afterMs);
+    const entries = await this.prisma.auditLog.findMany({
+      where: {
+        AND: [
+          {
+            OR: [
+              { organizationId: input.organizationId },
+              ...(input.projectIds.length > 0 ? [{ projectId: { in: input.projectIds } }] : []),
+            ],
+          },
+          {
+            OR: [{ createdAt: { gt: after } }, { createdAt: after, id: { gt: input.afterId } }],
+          },
+          ...(input.untilMs !== undefined ? [{ createdAt: { lt: new Date(input.untilMs) } }] : []),
+        ],
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: input.limit,
+      select: exportSelect,
+    });
+
+    return auditLogExportEntriesSchema.parse(
+      entries.map(({ args, before, after, ...entry }) => ({
+        ...entry,
+        auditedProjectIds: auditedProjectIds({ ...entry, details: [args, before, after] }),
+      })),
+    );
   }
 }

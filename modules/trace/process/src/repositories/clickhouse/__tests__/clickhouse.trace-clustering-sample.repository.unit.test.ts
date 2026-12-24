@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { describe, expect, it } from "vitest";
 
 import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse.trace-clustering-sample.repository.ts";
@@ -71,12 +72,15 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
       },
     ]);
     const request = clickhouse.requests[0];
-    expect(request?.query).not.toContain("HAVING");
+    const fence = withoutRemovedTraces("TenantId = {tenantId:String}");
+    expect(request?.query).toContain(fence);
+    expect(request?.query.replaceAll(fence, "")).not.toContain("HAVING");
     expect(request?.query_params).toEqual({
       tenantId: "project-1",
       fetchWindowStartMs: 49,
       topicIds: ["__none__"],
       subtopicIds: ["__none__"],
+      pageLimit: 2000,
     });
     expect(request?.clickhouse_settings).toEqual({ max_threads: "2" });
   });
@@ -121,6 +125,29 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
       subtopicIds: ["__none__"],
       lastTs: 4_000,
       lastTraceId: "trace-9",
+    });
+  });
+
+  it("reads only labels naming a missing topic, never the empty repair mark, up to the limit", async () => {
+    const { repository, clickhouse } = repositoryOver([]);
+
+    await repository.findPageRows({
+      tenantId: "project-1",
+      windowStartMs: 49,
+      danglingFrom: { topicIds: ["topic-1"], subtopicIds: [] },
+      limit: 500,
+    });
+
+    const request = clickhouse.requests[0];
+    expect(request?.query).toContain("argMax(TopicId, UpdatedAt) != ''");
+    expect(request?.query).toContain(
+      "argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)})",
+    );
+    expect(request?.query).not.toContain("IS NULL");
+    expect(request?.query_params).toMatchObject({
+      topicIds: ["topic-1"],
+      subtopicIds: ["__none__"],
+      pageLimit: 500,
     });
   });
 });

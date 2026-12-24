@@ -19,6 +19,7 @@ cd langwatch
 
 # Copy the example environment file, then replace its placeholder secrets (see Configuration)
 cp .env.example .env
+chmod 600 .env
 
 # Start all services
 docker compose -f infra/compose.yml --project-directory . up
@@ -39,12 +40,22 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | 5562      | Evaluators, guardrails      |
-| `postgres`      | `postgres:16`                           | 5432      | Control plane database      |
+| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
+| `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
-| `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 8123      | Trace and analytics storage |
+| `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
 
-Services with no host port bind no port on the host's interfaces, so they do not answer on `localhost` and are not reachable from another machine. `langwatch_nlp` listens on 5561 inside the Docker network, which is what `LANGWATCH_NLP_SERVICE` points the app and the workers at. A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+Only the app listens on every interface. Postgres (5432) and ClickHouse (HTTP, 8123) listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `curl`, backup scripts) connect on `localhost`. For the ClickHouse native client, run `docker compose -f infra/compose.yml --project-directory . exec clickhouse clickhouse-client`.
+
+Other machines cannot connect to loopback ports on Docker Engine 28.0 or later. Older engines let hosts on the same local network (L2) reach them, so upgrade Docker Engine on any host that shares a network with machines you do not trust.
+
+Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
+
+A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+
+<Warning>
+Docker writes its own iptables rules for published ports, ahead of host firewalls such as ufw or firewalld. A port published as `"5432:5432"` is reachable from the network even when the firewall denies it. Keep the `127.0.0.1:` prefix on any datastore port you publish, and put a reverse proxy with TLS in front of port 5560.
+</Warning>
 
 ## Configuration
 
@@ -61,6 +72,11 @@ CREDENTIALS_SECRET=your-64-hex-character-key
 # openssl rand -hex 24. Unset, compose falls back to the published `langwatch`
 # (deprecated, warned at every boot, removed in the next major release).
 CLICKHOUSE_PASSWORD=your-clickhouse-password
+# Password of Postgres's `prisma` user. Keep it URL-safe. Generate with:
+# openssl rand -hex 24. Set it before the first start: Postgres applies it only
+# when it creates its volume. Unset, compose falls back to the published `prisma`
+# (deprecated, removed in the next major release).
+POSTGRES_PASSWORD=your-postgres-password
 
 # Optional: shared credential the app authenticates to the NLP service with.
 # Every container in the stack reads this file, so one value covers both sides.
@@ -73,7 +89,13 @@ LANGWATCH_NLP_INTERNAL_SECRET=
 LANGWATCH_LICENSE_KEY=
 ```
 
-See [Editions and licensing](/self-hosting/licensing#two-forms-of-license) for how each form is applied at startup. Keep `CREDENTIALS_SECRET` stable once LangWatch holds data: changing it makes stored credentials unreadable and invalidates API keys. To replace it, see [Rotating the credentials secret](/self-hosting/security#rotating-the-credentials-secret). See [Environment Variables](/self-hosting/configuration/environment-variables) for the full reference.
+See [Editions and licensing](/self-hosting/licensing#two-forms-of-license) for how each form is applied at startup. Keep `CREDENTIALS_SECRET` stable once LangWatch holds data: changing it makes stored credentials unreadable, and also invalidates API keys unless `API_KEY_PEPPER` is set. To replace it, see [Rotating the credentials secret](/self-hosting/security#rotating-the-credentials-secret).
+
+Dashboards, the SQL workbench and Instant Evals read through a restricted ClickHouse user and a PostgreSQL reader role. The upgrade creates both. Their passwords are derived from `CREDENTIALS_SECRET` (or `API_KEY_PEPPER` when you set it), so you don't set anything for them. To pick your own, set both `LWQL_CLICKHOUSE_PASSWORD` and `LWQL_POSTGRES_READER_PASSWORD`.
+
+Creating them needs a ClickHouse user that can create users, roles and named collections, `custom_` in the server's `custom_settings_prefixes`, and a PostgreSQL user with `CREATEROLE`. The bundled ClickHouse has all of it. If yours doesn't, as on some managed ClickHouse services, the upgrade logs a warning naming what is missing and carries on, and those three features stay off until you add it. With your own passwords set, a missing grant fails the upgrade instead.
+
+See [Environment Variables](/self-hosting/configuration/environment-variables) for the full reference.
 
 ## Common Operations
 
@@ -107,6 +129,38 @@ docker compose -f infra/compose.yml --project-directory . up -d
 ```
 
 The workers run `pnpm task upgrade` on the new image when they start, and the app does not report ready until it completes. On a current installation it applies no step. If it fails, read `docker compose logs workers`; the exit code is explained in the [Upgrade Guide](/self-hosting/upgrade#exit-codes-and-what-to-do).
+
+### Set a Postgres password on an existing install
+
+Postgres reads `POSTGRES_PASSWORD` only when it creates its data volume. An install that started without it keeps the published `prisma` password, and setting the variable afterwards makes the app fail to connect. With the stack running, save a new password in `.env`, change it inside Postgres, then recreate the services. Each step runs only if the one before it succeeded, and the password never appears in a process's arguments:
+
+```bash
+(
+  set -e
+  unset POSTGRES_PASSWORD
+  NEW_PASSWORD=$(openssl rand -hex 24)
+  printf '\nPOSTGRES_PASSWORD=%s\n' "$NEW_PASSWORD" >> .env
+  printf "ALTER USER prisma WITH PASSWORD '%s';\n" "$NEW_PASSWORD" \
+    | docker compose -f infra/compose.yml --project-directory . exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -U prisma -d mydb
+  docker compose -f infra/compose.yml --project-directory . up -d
+  docker compose -f infra/compose.yml --project-directory . logs --tail 50 workers
+)
+```
+
+A `POSTGRES_PASSWORD` exported in your shell overrides `.env`, which is why the script unsets it; unset it in your own shell too before later `docker compose` commands. If the script stops before or while writing `.env`, Postgres is unchanged: remove any partial `POSTGRES_PASSWORD` line from `.env` and run the script again.
+
+If it stops later, `.env` already holds the new value: run the `ALTER USER` step again with that value before `up -d`. The same applies if the workers log an authentication error.
+
+To go back to a compose file from before this setting existed, set the password back to `prisma` with the same `ALTER USER` command first, since older files always connect with `prisma`.
+
+### Reach a datastore from another machine
+
+The datastores listen on loopback only. To connect from your workstation, use an SSH tunnel rather than publishing the port:
+
+```bash
+ssh -L 5432:127.0.0.1:5432 -L 8123:127.0.0.1:8123 you@your-langwatch-host
+```
 
 ### Reset data
 

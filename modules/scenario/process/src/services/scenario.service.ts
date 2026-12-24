@@ -1,5 +1,7 @@
+import { TestSuiteLimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import {
   ScenarioNotFoundError,
+  ScenarioRedTeamConfigError,
   scenarioCreateInputSchema,
   scenarioDuplicateInputSchema,
   scenarioTestSuiteCreateInputSchema,
@@ -42,11 +44,13 @@ import {
   type CancelScenarioRunInput,
   resolveRunParameters,
   readScenarioFieldValues,
+  type RunTargetDeclarations,
   type SimulationService,
 } from "@langwatch/scenario-contract";
 
 import type { ScenarioClock, ScenarioTestSuiteId, ScenarioId } from "../app/scenario.app.ts";
-import type { ScenarioRepository } from "../repositories/scenario.repository.ts";
+import type { ScenarioRepository, TestSuiteCap } from "../repositories/scenario.repository.ts";
+import { ScenarioParameterGuardService } from "./scenario-parameter-guard.service.ts";
 import { ScenarioRunCancellationService } from "./scenario-run-cancellation.service.ts";
 import { ScenarioRunSecretsService } from "./scenario-run-secrets.service.ts";
 
@@ -83,14 +87,24 @@ export class ScenarioService {
 
   private readonly runSecrets: ScenarioRunSecretsService;
   private readonly cancellation: ScenarioRunCancellationService;
+  private readonly parameterGuard: ScenarioParameterGuardService;
 
   private constructor(private readonly options: ScenarioServiceOptions) {
     this.runSecrets = ScenarioRunSecretsService.create(options.repository);
     this.cancellation = ScenarioRunCancellationService.create(options);
+    this.parameterGuard = ScenarioParameterGuardService.create(options);
   }
 
-  async create(input: ScenarioCreateInput): Promise<Scenario> {
+  async create(
+    input: ScenarioCreateInput,
+    options: { sourceTemplateId?: string } = {},
+  ): Promise<Scenario> {
     const parsed = scenarioCreateInputSchema.parse(input);
+    const kind = parsed.kind ?? "standard";
+    if ((kind === "red_team") !== (parsed.redTeam !== undefined)) {
+      throw new ScenarioRedTeamConfigError({ kind });
+    }
+    this.parameterGuard.assertParametersFit(parsed);
     // No scenario is loose: a create that names no suite files into the
     // project's Default, which is created here on the first such write.
     const testSuiteId =
@@ -103,10 +117,12 @@ export class ScenarioService {
 
     return this.options.repository.create({
       ...parsed,
+      kind,
       ...(fields !== undefined ? { fields } : {}),
       testSuiteId,
       id: this.options.ids.next(),
       actor: parsed.actor ?? actorFor(parsed.lastUpdatedById),
+      ...(options.sourceTemplateId ? { sourceTemplateId: options.sourceTemplateId } : {}),
     });
   }
 
@@ -163,6 +179,7 @@ export class ScenarioService {
 
   async update(input: ScenarioUpdateInput): Promise<Scenario> {
     const parsed = await this.withResolvedTestSuite(scenarioUpdateInputSchema.parse(input));
+    this.parameterGuard.assertParametersFit(parsed);
     let fields = parsed.fields;
     if (fields !== undefined) {
       const scenario = await this.options.repository.findById({
@@ -227,9 +244,13 @@ export class ScenarioService {
       parameters: scenarioParameterDefinitionsSchema.nullable().parse(original.parameters),
       simulatorModel: original.simulatorModel,
       judgeModel: original.judgeModel,
+      traceQuietPeriodMs: original.traceQuietPeriodMs,
+      traceWaitTimeoutMs: original.traceWaitTimeoutMs,
       maxTurns: original.maxTurns,
       minTurns: original.minTurns,
       testSuiteId: original.testSuiteId,
+      ...(original.kind ? { kind: original.kind } : {}),
+      ...(original.redTeam ? { redTeam: original.redTeam } : {}),
       lastUpdatedById: parsed.lastUpdatedById ?? null,
     });
   }
@@ -282,8 +303,11 @@ export class ScenarioService {
     return this.options.repository.findVersion(parsed);
   }
 
-  restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
-    return this.options.repository.restoreVersion(scenarioVersionRestoreInputSchema.parse(input));
+  async restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
+    const parsed = scenarioVersionRestoreInputSchema.parse(input);
+    await this.parameterGuard.assertVersionFits(parsed);
+
+    return this.options.repository.restoreVersion(parsed);
   }
 
   archive(input: ScenarioIdInput): Promise<Scenario> {
@@ -309,13 +333,20 @@ export class ScenarioService {
     return { archived: result.archived, failed };
   }
 
-  createTestSuite(input: ScenarioTestSuiteCreateInput): Promise<ScenarioTestSuite> {
+  /** @throws TestSuiteLimitExceededError when the suite cap is reached under its lock. */
+  async createTestSuite(
+    input: ScenarioTestSuiteCreateInput,
+    cap?: TestSuiteCap,
+  ): Promise<ScenarioTestSuite> {
     const parsed = scenarioTestSuiteCreateInputSchema.parse(input);
+    const id = this.options.testSuiteIds.next();
+    if (!cap) return this.options.repository.createTestSuite({ ...parsed, id });
 
-    return this.options.repository.createTestSuite({
-      ...parsed,
-      id: this.options.testSuiteIds.next(),
-    });
+    const result = await this.options.repository.createCappedTestSuite({ ...parsed, id, cap });
+    if ("current" in result) {
+      throw new TestSuiteLimitExceededError(result.current, cap.max);
+    }
+    return result.testSuite;
   }
 
   findTestSuite(input: ScenarioTestSuiteIdInput): Promise<ScenarioTestSuite | null> {
@@ -406,6 +437,8 @@ export class ScenarioService {
     const [forScenario] = await this.resolveRunParametersForScenarios({
       scenarios: [config],
       values,
+      targetDefinitions: input.targetDefinitions,
+      targetLabel: input.targetLabel,
     });
     if (!forScenario) {
       throw new ScenarioNotFoundError(parsed.id);
@@ -418,10 +451,12 @@ export class ScenarioService {
     };
   }
 
-  async resolveRunParametersForScenarios(input: {
-    scenarios: ScenarioRunConfig[];
-    values?: ResolveScenarioRunParametersInput["values"];
-  }): Promise<ResolvedScenarioRunParametersForScenario[]> {
+  async resolveRunParametersForScenarios(
+    input: {
+      scenarios: ScenarioRunConfig[];
+      values?: ResolveScenarioRunParametersInput["values"];
+    } & RunTargetDeclarations,
+  ): Promise<ResolvedScenarioRunParametersForScenario[]> {
     const resolved = await resolveRunParameters(input);
     const versionsById = new Map(
       input.scenarios.map((scenario) => [scenario.id, scenario.version]),

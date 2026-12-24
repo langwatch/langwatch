@@ -19,6 +19,8 @@ export interface TableTTLEntry {
   retentionTTLColumn?: string;
   /** Override for the retention TTL column expression (e.g. for UInt64 epoch ms). */
   retentionTTLColumnExpression?: string;
+  /** Fixed platform DELETE on the cold-storage anchor, for tables outside customer retention. */
+  deleteAfterMonths?: number;
 }
 
 /**
@@ -31,6 +33,8 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     ttlColumn: "EventTimestamp",
     envVar: "CLICKHOUSE_COLD_STORAGE_BILLABLE_EVENTS_TTL_DAYS",
     hardcodedDefault: 49,
+    // The usage meter reads only the current and previous billing month (migration 00134).
+    deleteAfterMonths: 13,
   },
   {
     table: "dspy_steps",
@@ -168,6 +172,14 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     envVar: "CLICKHOUSE_COLD_STORAGE_TRACE_EVALUATION_ANALYTICS_TTL_DAYS",
     hardcodedDefault: 49,
   },
+  // Platform labels on a trace (goose 00145): aged on the write, its partition key.
+  {
+    table: "trace_labels",
+    ttlColumn: "UpdatedAt",
+    retentionTTLColumn: "UpdatedAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_TRACE_LABELS_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
   // ADR-034 Phase 1: per-span rollup. Anchor on BucketStart (its sort + partition
   // leaf). BucketStart is DateTime64(3), so the ttlColumnExpression wraps in
   // toDateTime — CH rejects DateTime64 directly in TTL arithmetic.
@@ -246,6 +258,23 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     ttlColumn: "CreatedAt",
     retentionTTLColumn: "CreatedAt",
     envVar: "CLICKHOUSE_COLD_STORAGE_INSTANT_EVAL_RUNS_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
+  // Every Instant Evals judgment, recalled before judging (ADR-189). Anchored on
+  // the trace's time, as trace_summaries, so a result expires with its trace.
+  {
+    table: "eval_results",
+    ttlColumn: "OccurredAt",
+    retentionTTLColumn: "OccurredAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_EVAL_RESULTS_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
+  // The same rows sorted by question for recall (00148), so it moves and expires with them.
+  {
+    table: "eval_results_by_question",
+    ttlColumn: "OccurredAt",
+    retentionTTLColumn: "OccurredAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_EVAL_RESULTS_BY_QUESTION_TTL_DAYS",
     hardcodedDefault: 49,
   },
 ] as const;
@@ -354,21 +383,102 @@ export function hasRetentionTTL(engineFull: string): boolean {
   return engineFull.includes("_retention_days");
 }
 
-/** Whether this table should get the retention-only TTL rewrite (no cold storage). */
-function isRetentionOnlyEligible({
-  retentionTTLExpr,
+function buildFixedDeleteTTLExpression(config: TableTTLEntry): string | null {
+  if (config.deleteAfterMonths === undefined) return null;
+  const colExpr = config.ttlColumnExpression ?? `toDateTime(${config.ttlColumn})`;
+  return `${colExpr} + INTERVAL ${config.deleteAfterMonths} MONTH DELETE`;
+}
+
+/** ClickHouse stores `INTERVAL n MONTH` as `toIntervalMonth(n)` and drops the implicit DELETE. */
+function hasFixedDeleteTTL({
+  config,
+  engineFull,
+}: {
+  config: TableTTLEntry;
+  engineFull: string;
+}): boolean {
+  if (config.deleteAfterMonths === undefined) return true;
+  return engineFull.includes(`toIntervalMonth(${config.deleteAfterMonths})`);
+}
+
+/** Indexes of the characters outside parentheses and string literals. */
+function topLevelIndexes(text: string): number[] {
+  const indexes: number[] = [];
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === "\\") i++;
+      else if (char === "'") quoted = false;
+      continue;
+    }
+    if (char === "'") quoted = true;
+    else if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (depth === 0) indexes.push(i);
+  }
+  return indexes;
+}
+
+/**
+ * Splits the table TTL out of `engine_full` into its top-level elements, e.g.
+ * `["toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold'", "if(_retention_days > 0, ...)"]`.
+ * Returns an empty list when the table has no TTL.
+ */
+export function parseTTLElements(engineFull: string): string[] {
+  const topLevel = topLevelIndexes(engineFull);
+  const ttlAt = topLevel.find((i) => engineFull.startsWith(" TTL ", i));
+  if (ttlAt === undefined) return [];
+  const start = ttlAt + " TTL ".length;
+  const end =
+    topLevel.find((i) => i > start && engineFull.startsWith(" SETTINGS ", i)) ?? engineFull.length;
+  const commas = topLevel.filter((i) => i > start && i < end && engineFull[i] === ",");
+  const bounds = [start - 1, ...commas, end];
+  return bounds
+    .slice(1)
+    .map((boundary, n) => engineFull.slice(bounds[n]! + 1, boundary).trim())
+    .filter((element) => element !== "");
+}
+
+/** The element with every string literal emptied, so quoted text never reads as syntax. */
+function withoutStringLiterals(element: string): string {
+  return element.replace(/'(?:\\.|[^'\\])*'/g, "''");
+}
+
+/** A TTL element that relocates parts (`TO VOLUME` / `TO DISK`) instead of deleting rows. */
+export function isMoveTTLElement(element: string): boolean {
+  return /\bTO\s+(VOLUME|DISK)\s+''$/i.test(withoutStringLiterals(element));
+}
+
+/** True when the table TTL carries a part-move clause. */
+export function hasMoveTTL(engineFull: string): boolean {
+  return parseTTLElements(engineFull).some(isMoveTTLElement);
+}
+
+function isGroupByTTLElement(element: string): boolean {
+  return /\bGROUP\s+BY\b/i.test(withoutStringLiterals(element));
+}
+
+/** The DELETE clauses a table must keep through every MODIFY TTL, and whether one is missing. */
+function deleteClauses({
   tableConfig,
   engineFull,
   managedTables,
 }: {
-  retentionTTLExpr: string | null;
   tableConfig: TableTTLEntry;
   engineFull: string;
   managedTables: readonly string[];
-}): boolean {
-  if (!retentionTTLExpr) return false;
-  if (!managedTables.includes(tableConfig.table)) return false;
-  return !hasRetentionTTL(engineFull);
+}): { clauses: string[]; missing: boolean } {
+  // A retention clause the table already carries is kept even when the caller handed no list:
+  // MODIFY TTL replaces the whole expression, so leaving it out would stop row expiry.
+  const keepsRetention = managedTables.includes(tableConfig.table) || hasRetentionTTL(engineFull);
+  const retention = keepsRetention ? buildRetentionTTLExpression(tableConfig) : null;
+  const fixedDelete = buildFixedDeleteTTLExpression(tableConfig);
+  const missing =
+    (retention !== null && !hasRetentionTTL(engineFull)) ||
+    !hasFixedDeleteTTL({ config: tableConfig, engineFull });
+  return { clauses: [retention, fixedDelete].filter((c): c is string => c !== null), missing };
 }
 
 interface ReconcileOptions {
@@ -399,16 +509,59 @@ export const TIERED_STORAGE_POLICY = "local_primary";
 
 /** What one managed table needs this run, and what a verbose run says about it. */
 type TableTTLPlan = Readonly<{
-  kind: "absent" | "skip" | "alter";
+  kind: "absent" | "skip" | "alter" | "remove";
   ttl: string;
-  level: "info" | "debug";
+  level: "info" | "warn" | "debug";
   message: string;
   context: Record<string, unknown>;
 }>;
 
+/** A stored element the reconciler writes itself, so a rewrite replaces it rather than keeps it. */
+function isReconcilerOwnedElement({
+  element,
+  tableConfig,
+  ownsRetention,
+}: {
+  element: string;
+  tableConfig: TableTTLEntry;
+  ownsRetention: boolean;
+}): boolean {
+  if (hasLegacyRetentionTTL(element)) return true;
+  if (ownsRetention && hasRetentionTTL(element)) return true;
+  return (
+    tableConfig.deleteAfterMonths !== undefined &&
+    element.includes(`toIntervalMonth(${tableConfig.deleteAfterMonths})`)
+  );
+}
+
+/** The TTL elements to write: stored ones minus moves, with owned clauses rebuilt when missing. */
+function retentionOnlyElements({
+  elements,
+  tableConfig,
+  managedTables,
+  deletes,
+}: {
+  elements: readonly string[];
+  tableConfig: TableTTLEntry;
+  managedTables: readonly string[];
+  deletes: { clauses: string[]; missing: boolean };
+}): string[] {
+  const stored = elements.filter((element) => !isMoveTTLElement(element));
+  if (!deletes.missing) return stored;
+  const ownsRetention =
+    managedTables.includes(tableConfig.table) && tableConfig.retentionTTLColumn !== undefined;
+  return [
+    ...stored.filter(
+      (element) => !isReconcilerOwnedElement({ element, tableConfig, ownsRetention }),
+    ),
+    ...deletes.clauses,
+  ];
+}
+
 /**
  * TTL volume routing (`TO VOLUME 'cold'`) only works on tiered-storage tables. A table on another
- * policy, or any table while cold-storage management is off, still gets its retention DELETE TTL.
+ * policy, or any table while cold-storage management is off, gets its missing DELETE clauses and
+ * loses any move clause (TTL moves ignore `move_factor`). Other stored elements stay as stored.
  */
 function planRetentionOnlyTTL({
   tableConfig,
@@ -419,37 +572,53 @@ function planRetentionOnlyTTL({
   tableInfo: TableEngineInfo;
   managedTables: readonly string[];
 }): TableTTLPlan {
-  const retentionTTLExpr = buildRetentionTTLExpression(tableConfig);
   const table = tableConfig.table;
-  if (
-    retentionTTLExpr &&
-    isRetentionOnlyEligible({
-      retentionTTLExpr,
-      tableConfig,
-      engineFull: tableInfo.engine_full,
-      managedTables,
-    })
-  ) {
+  const deletes = deleteClauses({ tableConfig, engineFull: tableInfo.engine_full, managedTables });
+  const elements = parseTTLElements(tableInfo.engine_full);
+
+  if (!deletes.missing && !elements.some(isMoveTTLElement)) {
     return {
-      kind: "alter",
-      ttl: retentionTTLExpr,
+      kind: "skip",
+      ttl: "",
+      level: "debug",
+      message: `Table uses '${tableInfo.storage_policy}' policy (not '${TIERED_STORAGE_POLICY}'), skipping cold-storage TTL`,
+      context: { table, policy: tableInfo.storage_policy },
+    };
+  }
+  if (elements.some(isGroupByTTLElement)) {
+    return {
+      kind: "skip",
+      ttl: "",
+      level: "warn",
+      message: "Table TTL has a GROUP BY rule, leaving its TTL for an operator",
+      context: { table },
+    };
+  }
+
+  const ttl = retentionOnlyElements({ elements, tableConfig, managedTables, deletes });
+  if (ttl.length === 0) {
+    return {
+      kind: "remove",
+      ttl: "",
       level: "info",
-      message: "Applying retention-only TTL (no cold storage)",
+      message: "Removing cold-storage TTL (cold storage disabled)",
       context: { table },
     };
   }
   return {
-    kind: "skip",
-    ttl: "",
-    level: "debug",
-    message: `Table uses '${tableInfo.storage_policy}' policy (not '${TIERED_STORAGE_POLICY}'), skipping cold-storage TTL`,
-    context: { table, policy: tableInfo.storage_policy },
+    kind: "alter",
+    ttl: ttl.join(",\n  "),
+    level: "info",
+    message: deletes.missing
+      ? "Applying retention-only TTL (no cold storage)"
+      : "Dropping cold-storage move clause from TTL (cold storage disabled)",
+    context: { table, clauses: ttl.length },
   };
 }
 
 /**
- * MODIFY TTL replaces the whole expression atomically, so a table that carries the retention clause
- * always re-emits it, or a hot-days bump would silently drop its DELETE clause.
+ * MODIFY TTL replaces the whole expression atomically, so a table that carries DELETE clauses
+ * always re-emits them, or a hot-days bump would silently drop them.
  */
 function planTieredTTL({
   tableConfig,
@@ -465,11 +634,9 @@ function planTieredTTL({
   const table = tableConfig.table;
   const desiredDays = resolveHotDays(tableConfig, hotDayOverrides);
   const currentDays = parseTTLDaysFromEngineMetadata(engineFull);
-  const retentionTTLExpr = buildRetentionTTLExpression(tableConfig);
-  const retention = managedTables.includes(table) ? retentionTTLExpr : null;
-  const retentionMissing = retention !== null && !hasRetentionTTL(engineFull);
+  const deletes = deleteClauses({ tableConfig, engineFull, managedTables });
 
-  if (!shouldRewriteTTL({ currentDays, desiredDays, engineFull }) && !retentionMissing) {
+  if (!shouldRewriteTTL({ currentDays, desiredDays, engineFull }) && !deletes.missing) {
     return {
       kind: "skip",
       ttl: "",
@@ -482,10 +649,10 @@ function planTieredTTL({
   const coldTTLExpr = buildDesiredTTLExpression({ config: tableConfig, days: desiredDays });
   return {
     kind: "alter",
-    ttl: [coldTTLExpr, retention].filter(Boolean).join(",\n  "),
+    ttl: [coldTTLExpr, ...deletes.clauses].join(",\n  "),
     level: "info",
     message: "Updating TTL",
-    context: { table, from: currentDays, to: desiredDays, retentionTTL: retention !== null },
+    context: { table, from: currentDays, to: desiredDays, deleteClauses: deletes.clauses.length },
   };
 }
 
@@ -567,12 +734,19 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
         hotDayOverrides: options.hotDayOverrides,
         managedTables: options.managedTables ?? [],
       });
-      if (options.verbose) logger[plan.level](plan.context, plan.message);
+      if (options.verbose || plan.level === "warn") logger[plan.level](plan.context, plan.message);
       if (plan.kind === "alter") {
         // No ON CLUSTER: whenever a cluster is configured the database uses the Replicated engine
         // (enforced in goose.ts), which replicates DDL itself and rejects ON CLUSTER.
         await client.command({
           query: `ALTER TABLE \`${config.database}\`.\`${tableConfig.table}\` MODIFY TTL ${plan.ttl} SETTINGS materialize_ttl_after_modify = 0`,
+        });
+        updatedCount++;
+      }
+      if (plan.kind === "remove") {
+        // REMOVE TTL changes metadata only; it starts no mutation.
+        await client.command({
+          query: `ALTER TABLE \`${config.database}\`.\`${tableConfig.table}\` REMOVE TTL`,
         });
         updatedCount++;
       }

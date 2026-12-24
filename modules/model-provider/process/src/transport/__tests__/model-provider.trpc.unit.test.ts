@@ -9,7 +9,7 @@ import { ModelNotConfiguredError, type ModelProviderApi } from "@langwatch/model
 import { initTRPC } from "@trpc/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ModelProviderCodexDeviceFlow } from "../../app/model-provider.app.ts";
+import type { CodexDeviceIssuer } from "../../features/codex/services/codex-device-sign-in.service.ts";
 import { modelProviderTrpcTransport } from "../model-provider.trpc.ts";
 import {
   mountableModelProviderApp,
@@ -53,7 +53,7 @@ function mount(
     modelProviders?: Partial<ModelProviderApi>;
     permits?: ModelProviderTestDecision;
     probe?: RecordingCredentialProbe;
-    codexAccounts?: ModelProviderCodexDeviceFlow;
+    codexAccounts?: CodexDeviceIssuer;
     userId?: string;
   } = {},
 ) {
@@ -238,6 +238,7 @@ describe("the modelProvider tRPC namespace", () => {
         embeddingsModels: null,
         customModels: [{ modelId: "my-model", displayName: "My Model", mode: "chat" }],
         customEmbeddingsModels: [],
+        extraHeaders: [],
         langySkipPermissionsModels: null,
         rateLimitRpm: null,
         rateLimitTpm: null,
@@ -246,19 +247,37 @@ describe("the modelProvider tRPC namespace", () => {
         providerConfig: null,
       });
     });
+
+    /** @scenario The drawer shows a stored header so a save can keep it */
+    it("carries each stored header's name with its masked value", async () => {
+      const { caller } = mount({
+        modelProviders: {
+          getForProject: (async () => ({
+            openai: {
+              ...storedProvider({}),
+              extraHeaders: [{ key: "x-acme", value: "**masked**" }],
+            },
+          })) as never,
+        },
+      });
+
+      const result = await caller.getAllForProject({ projectId: PROJECT_A });
+
+      expect(result.openai?.extraHeaders).toEqual([{ key: "x-acme", value: "**masked**" }]);
+    });
   });
 
   describe("when any browser-facing read runs", () => {
     /** @scenario Plaintext API keys never reach the browser through any provider query */
     it("uses the masking operations, never the decrypted execution one", async () => {
       const getForProject = vi.fn(async () => ({}));
-      const listForProject = vi.fn(async () => []);
+      const listForProjectWithServedModels = vi.fn(async () => []);
       const listForOrganization = vi.fn(async () => []);
       const getExecutionProviders = vi.fn(async () => ({}));
       const { caller } = mount({
         modelProviders: {
           getForProject: getForProject as never,
-          listForProject: listForProject as never,
+          listForProjectWithServedModels: listForProjectWithServedModels as never,
           listForOrganization: listForOrganization as never,
           getExecutionProviders: getExecutionProviders as never,
         },
@@ -270,7 +289,7 @@ describe("the modelProvider tRPC namespace", () => {
       await caller.listAllForOrganizationForFrontend({ organizationId: "org-1" });
 
       expect(getForProject).toHaveBeenCalledTimes(2);
-      expect(listForProject).toHaveBeenCalledTimes(1);
+      expect(listForProjectWithServedModels).toHaveBeenCalledTimes(1);
       expect(listForOrganization).toHaveBeenCalledTimes(1);
       // The one that hands back decrypted credentials. A tRPC answer lands in a
       // browser, so no procedure here may reach for it.
@@ -350,7 +369,7 @@ describe("the modelProvider tRPC namespace", () => {
       const { caller } = mount({
         modelProviders: {
           getForProject: (async () => ({ openai: saved })) as never,
-          listForProject: (async () => [saved]) as never,
+          listForProjectWithServedModels: (async () => [{ ...saved, servedModels: null }]) as never,
         },
       });
 
@@ -362,6 +381,27 @@ describe("the modelProvider tRPC namespace", () => {
       expect(map.openai?.rateLimitTpm).toBeNull();
       expect(map.openai?.providerConfig).toEqual({ region: "us-east-1" });
       expect(list[0]?.fallbackPriorityGlobal).toBe(1);
+    });
+  });
+
+  describe("when the browser lists the project's providers", () => {
+    /** @scenario The provider list the pickers read carries each provider's served models */
+    it("carries each provider's served models, and null where none is known", async () => {
+      const openai = storedProvider();
+      const anthropic = storedProvider({ id: "provider-anthropic", provider: "anthropic" });
+      const { caller } = mount({
+        modelProviders: {
+          listForProjectWithServedModels: (async () => [
+            { ...openai, servedModels: ["gpt-6-sol"] },
+            { ...anthropic, servedModels: null },
+          ]) as never,
+        },
+      });
+
+      const list = await caller.listAllForProjectForFrontend({ projectId: PROJECT_A });
+
+      expect(list.find((row) => row.provider === "openai")?.servedModels).toEqual(["gpt-6-sol"]);
+      expect(list.find((row) => row.provider === "anthropic")?.servedModels).toBeNull();
     });
   });
 
@@ -423,9 +463,10 @@ describe("the modelProvider tRPC namespace", () => {
           codexAccounts: StubCodexAccounts.create({ status: "pending" }),
         });
 
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         const result = await caller.codexSignInPoll({
           projectId: PROJECT_A,
-          deviceAuthId: "auth-1",
+          deviceAuthId: "device-auth-1",
           userCode: "ABCD-EFGH",
           scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_A }],
         });
@@ -440,12 +481,17 @@ describe("the modelProvider tRPC namespace", () => {
     describe("when the browser polls it", () => {
       it("saves the credential and answers the account, with no token on the wire", async () => {
         const { caller, repositories } = mount({
-          codexAccounts: StubCodexAccounts.create({ status: "complete", keys: CODEX_KEYS }),
+          codexAccounts: StubCodexAccounts.create({
+            status: "complete",
+            keys: CODEX_KEYS,
+            emailUnverified: false,
+          }),
         });
 
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         const result = await caller.codexSignInPoll({
           projectId: PROJECT_A,
-          deviceAuthId: "auth-1",
+          deviceAuthId: "device-auth-1",
           userCode: "ABCD-EFGH",
           scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_A }],
         });
@@ -469,12 +515,17 @@ describe("the modelProvider tRPC namespace", () => {
 
       it("points only the LANGY and FAST roles at the codex model when asked", async () => {
         const { caller, repositories } = mount({
-          codexAccounts: StubCodexAccounts.create({ status: "complete", keys: CODEX_KEYS }),
+          codexAccounts: StubCodexAccounts.create({
+            status: "complete",
+            keys: CODEX_KEYS,
+            emailUnverified: false,
+          }),
         });
 
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         await caller.codexSignInPoll({
           projectId: PROJECT_A,
-          deviceAuthId: "auth-1",
+          deviceAuthId: "device-auth-1",
           userCode: "ABCD-EFGH",
           scopes: [{ scopeType: "ORGANIZATION", scopeId: "organization-1" }],
           setAsCodingDefaults: true,
@@ -496,7 +547,7 @@ describe("the modelProvider tRPC namespace", () => {
     const SCOPES = [{ scopeType: "PROJECT" as const, scopeId: PROJECT_A }];
     const poll = (modelProviderId?: string) => ({
       projectId: PROJECT_A,
-      deviceAuthId: "auth-1",
+      deviceAuthId: "device-auth-1",
       userCode: "ABCD-EFGH",
       scopes: SCOPES,
       ...(modelProviderId ? { modelProviderId } : {}),
@@ -505,11 +556,17 @@ describe("the modelProvider tRPC namespace", () => {
     describe("when the approved sign-in names that row", () => {
       it("updates the row instead of saving a second one", async () => {
         const { caller, repositories } = mount({
-          codexAccounts: StubCodexAccounts.create({ status: "complete", keys: CODEX_KEYS }),
+          codexAccounts: StubCodexAccounts.create({
+            status: "complete",
+            keys: CODEX_KEYS,
+            emailUnverified: false,
+          }),
         });
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         const first = await caller.codexSignInPoll(poll());
         if (first.status !== "complete") throw new Error("expected the first sign-in to complete");
 
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         const again = await caller.codexSignInPoll(poll(first.providerId));
 
         const rows = await repositories.providers.findForProject(SCOPES);
@@ -521,14 +578,20 @@ describe("the modelProvider tRPC namespace", () => {
     describe("when the named row is not a Codex row", () => {
       it("refuses it as not found and rewrites nothing", async () => {
         const { caller, repositories } = mount({
-          codexAccounts: StubCodexAccounts.create({ status: "complete", keys: CODEX_KEYS }),
+          codexAccounts: StubCodexAccounts.create({
+            status: "complete",
+            keys: CODEX_KEYS,
+            emailUnverified: false,
+          }),
         });
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         const first = await caller.codexSignInPoll(poll());
         if (first.status !== "complete") throw new Error("expected the first sign-in to complete");
         const [row] = await repositories.providers.findForProject(SCOPES);
         if (!row) throw new Error("expected the saved row");
         await repositories.providers.update({ ...row, provider: "openai" });
 
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         await expect(caller.codexSignInPoll(poll(first.providerId))).rejects.toMatchObject({
           code: "NOT_FOUND",
           cause: { code: "model_provider_not_found" },
@@ -541,9 +604,14 @@ describe("the modelProvider tRPC namespace", () => {
     describe("when the named row lives outside the caller's project", () => {
       it("refuses it as not found", async () => {
         const { caller } = mount({
-          codexAccounts: StubCodexAccounts.create({ status: "complete", keys: CODEX_KEYS }),
+          codexAccounts: StubCodexAccounts.create({
+            status: "complete",
+            keys: CODEX_KEYS,
+            emailUnverified: false,
+          }),
         });
 
+        await caller.codexSignInStart({ projectId: PROJECT_A });
         await expect(caller.codexSignInPoll(poll("provider_elsewhere"))).rejects.toMatchObject({
           code: "NOT_FOUND",
           cause: { code: "model_provider_not_found" },

@@ -15,6 +15,7 @@ vi.mock("../../../behavior/user/use-user-avatar-url.ts", () => ({
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     ops: { getBadgeCounts: { useQuery: () => ({}) } },
     limits: { getUsage: { useQuery: () => ({}) } },
     user: { getSsoStatus: { useQuery: () => ({}) } },
@@ -64,8 +65,10 @@ function renderBar({ organizations }: { organizations: (typeof LONG_ORG)[] }) {
           activeProductId: null,
           isSettingsRoute: true,
           seatRefusal: null,
+          openBoard: null,
           showDevelopmentIndicator: false,
           isCompactSidebar: false,
+          isSidebarCollapsible: true,
           isMobile: false,
           menuWidth: SHELL_SIDEBAR_WIDTH_EXPANDED,
         }}

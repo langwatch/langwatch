@@ -10,6 +10,55 @@ import {
 import { auditImpersonationMetadataSchema } from "../organization.ts";
 
 describe("organizationAuditLogPageSchema", () => {
+  const look = {
+    id: "audit_2",
+    createdAt: new Date("2026-12-23T00:00:00.000Z"),
+    userId: "user_1",
+    organizationId: "organization_1",
+    projectId: null,
+    action: "personal_project.view",
+    payload: null,
+    ipAddress: null,
+    userAgent: null,
+    error: null,
+    args: null,
+    user: null,
+    project: null,
+    projects: [
+      { id: "project_olive", name: "Olive" },
+      { id: "project_gone", name: null },
+    ],
+    source: "platform",
+    targetKind: null,
+    targetId: null,
+    targetName: null,
+    before: null,
+    after: null,
+    actorUserId: null,
+    actorUser: null,
+    channel: null,
+    apiKeyId: null,
+    staffAccess: null,
+  };
+
+  /** @scenario PP30c The audit log names whose right it was, and every project of a look */
+  it("keeps every project a look covered, one with no name included", () => {
+    const page = { totalCount: 1, auditLogs: [look] };
+
+    expect(organizationAuditLogPageSchema.parse(page)).toEqual(page);
+  });
+
+  it("refuses anything about those projects beyond their id and name", () => {
+    const projects = [{ id: "project_olive", name: "Olive", apiKey: "stored-key" }];
+
+    const read = organizationAuditLogPageSchema.safeParse({
+      totalCount: 1,
+      auditLogs: [{ ...look, projects }],
+    });
+
+    expect(read.success).toBe(false);
+  });
+
   /** @scenario "An audit log entry declares the before and after states main served" */
   it("accepts an entry carrying before and after states", () => {
     const page = {
@@ -32,17 +81,24 @@ describe("organizationAuditLogPageSchema", () => {
           source: "gateway",
           targetKind: "budget",
           targetId: "budget_1",
+          targetName: "Engineering budget",
           before: { limit: 1 },
           after: { limit: 2 },
           actorUserId: null,
           actorUser: null,
           channel: "app",
           apiKeyId: null,
+          staffAccess: null,
         },
       ],
     };
 
     expect(organizationAuditLogPageSchema.validate(page)).toBe(true);
+    const hidden = { ...page.auditLogs[0], payload: null, args: null, detailsHidden: true };
+    const failed = { ...hidden, hasFailed: true };
+    expect(organizationAuditLogPageSchema.validate({ ...page, auditLogs: [hidden, failed] })).toBe(
+      true,
+    );
   });
 });
 

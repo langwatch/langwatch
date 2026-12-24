@@ -150,6 +150,20 @@ func TestCodeBlock_RaisesAreStructured(t *testing.T) {
 	assert.Contains(t, res.Error.Traceback, "ZeroDivisionError")
 }
 
+// @scenario "A failed node's log line never holds what the node was given"
+func TestCodeBlock_AnExitWithNoResultIsStatedWithoutWhatItPrinted(t *testing.T) {
+	requirePython(t)
+	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
+		Code: "import sys\n\ndef execute():\n    sys.exit('zq7marka')\n",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.Error)
+	assert.Equal(t, codeblock.RunnerErrorType, res.Error.Type)
+	assert.Contains(t, res.Error.Message, "zq7marka", "the author still reads what the code printed")
+	assert.NotEmpty(t, res.Error.Exit)
+	assert.NotContains(t, res.Error.Exit, "zq7marka")
+}
+
 func TestCodeBlock_SyntaxErrorReported(t *testing.T) {
 	requirePython(t)
 	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
@@ -563,4 +577,13 @@ func TestCodeBlock_TracebackCarriesOnlyTheCustomersFrames(t *testing.T) {
 	assert.Contains(t, res.Error.Traceback, `File "<code-block>", line 2, in execute`)
 	assert.NotContains(t, res.Error.Traceback, `File "<string>"`,
 		"the runner's own frames reached the customer")
+}
+
+// newExecReaching builds an executor whose code blocks may reach the named
+// hosts although they are not public, for tests that run a stub on loopback.
+func newExecReaching(t *testing.T, hosts ...string) *codeblock.Executor {
+	t.Helper()
+	e, err := codeblock.New(codeblock.Options{EgressAllowedHosts: hosts})
+	require.NoError(t, err)
+	return e
 }

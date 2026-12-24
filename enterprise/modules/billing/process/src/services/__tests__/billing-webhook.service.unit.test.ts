@@ -27,6 +27,7 @@ const createMockHost = (): {
 } => ({
   sendSlackSubscriptionEvent: mockSendSlackSubscriptionEvent,
   sendSlackBillingThresholdFailureAlert: mockSendSlackBillingThresholdFailureAlert,
+  sendSlackAccountPaymentFailed: vi.fn().mockResolvedValue(undefined),
 });
 
 const createMockBillingSubscription = (): {
@@ -42,7 +43,11 @@ const createMockBillingSubscription = (): {
   recordPaymentFailure: vi.fn(),
   cancel: vi.fn(),
   cancelTrialSubscriptions: vi.fn(),
-  migrateToSeatEvent: vi.fn(),
+  findSupersededBySeatEvent: vi.fn(),
+  findLiveUnlinkedBeside: vi.fn().mockResolvedValue([]),
+  findLiveLinkedBeside: vi.fn().mockResolvedValue([]),
+  adoptCheckout: vi.fn(),
+  cancelPendingCheckout: vi.fn().mockResolvedValue([]),
   updateQuantities: vi.fn(),
 });
 
@@ -51,6 +56,7 @@ const createMockOrganizationRepository = (): {
 } => ({
   findByStripeCustomerId: vi.fn(),
   findNameById: vi.fn(),
+  isOnSeatEventPricing: vi.fn().mockResolvedValue(false),
 });
 
 const ORGANIZATION_ROW_COMMANDS = [
@@ -59,6 +65,8 @@ const ORGANIZATION_ROW_COMMANDS = [
   "recordPricingModelChanged",
   "recordSeatCheckoutPaid",
   "recordSeatCheckoutsAbandoned",
+  "recordOverPlanChanged",
+  "recordSeatInvoicePaid",
 ] as const;
 type OrganizationRowCommand = (typeof ORGANIZATION_ROW_COMMANDS)[number];
 
@@ -82,7 +90,7 @@ function recordingAnnouncer(refuse?: OrganizationRowCommand) {
     ...unused,
   });
   const announcer = BillingLifecycleAnnouncerService.create({
-    subscriptions: { findLastNonCancelled: async () => null },
+    subscriptions: { findActive: async () => null },
     organizations: { findActiveMemberIds: async () => [] },
     resourceLimitAlerts: { notifyResourceLimitReached: async () => {} },
     planLimitAlerts: { notifyPlanLimitReached: async () => {} },
@@ -101,6 +109,9 @@ function recordingAnnouncer(refuse?: OrganizationRowCommand) {
     recordPricingModelChanged: rowSender("recordPricingModelChanged"),
     recordSeatCheckoutPaid: rowSender("recordSeatCheckoutPaid"),
     recordSeatCheckoutsAbandoned: rowSender("recordSeatCheckoutsAbandoned"),
+    recordOverPlanChanged: rowSender("recordOverPlanChanged"),
+    recordSeatInvoicePaid: rowSender("recordSeatInvoicePaid"),
+    recordCreditsPurchased: quiet,
   });
   return { announcer, sent };
 }
@@ -190,6 +201,7 @@ const stripeSubscription = (overrides: Partial<BillingSubscription> = {}): Billi
 const itemFor = (priceId: string): BillingSubscriptionItem => ({
   id: `si_${priceId}`,
   priceId,
+  createdAt: 1_700_000_000,
   unitAmount: null,
   interval: null,
 });
@@ -793,9 +805,9 @@ describe("EEWebhookService", () => {
             plan: "GROWTH_SEAT_EUR_MONTHLY",
           }),
         });
-        subRepo.migrateToSeatEvent.mockResolvedValue([
-          { stripeSubscriptionId: "sub_old_1" },
-          { stripeSubscriptionId: "sub_old_2" },
+        subRepo.findSupersededBySeatEvent.mockResolvedValue([
+          { id: "sub_db_old_1", stripeSubscriptionId: "sub_old_1", cancelledInRecords: false },
+          { id: "sub_db_old_2", stripeSubscriptionId: "sub_old_2", cancelledInRecords: false },
         ]);
 
         const promise = service.handleInvoicePaymentSucceeded({
@@ -805,22 +817,25 @@ describe("EEWebhookService", () => {
         await vi.advanceTimersByTimeAsync(2000);
         await promise;
 
-        expect(subRepo.migrateToSeatEvent).toHaveBeenCalledWith({
+        expect(subRepo.findSupersededBySeatEvent).toHaveBeenCalledWith({
           organizationId: "org_123",
           excludeSubscriptionId: "sub_db_1",
         });
-        expect(localStripe.cancellations).toContainEqual({
-          subscriptionId: "sub_old_1",
-          prorate: true,
-        });
-        expect(localStripe.cancellations).toContainEqual({
-          subscriptionId: "sub_old_2",
-          prorate: true,
-        });
+        expect(localStripe.cancellations).toEqual([
+          { subscriptionId: "sub_old_1", prorate: true },
+          { subscriptionId: "sub_old_2", prorate: true },
+        ]);
+        expect(subRepo.cancel.mock.calls).toEqual([
+          [{ id: "sub_db_old_1" }],
+          [{ id: "sub_db_old_2" }],
+        ]);
       });
 
-      it("logs but does not fail when Stripe cancellation fails", async () => {
-        const localStripe = subscriptionsTwin();
+      it("fails the delivery and keeps the old row live when Stripe refuses the cancel", async () => {
+        const localStripe = subscriptionsTwin(
+          stripeSubscription(),
+          stripeSubscription({ id: "sub_old_1" }),
+        );
         localStripe.refuse({ operation: "cancelSubscription", error: new Error("Stripe error") });
         service = EEWebhookService.create({
           licenses,
@@ -844,16 +859,22 @@ describe("EEWebhookService", () => {
             plan: "GROWTH_SEAT_EUR_MONTHLY",
           }),
         });
-        subRepo.migrateToSeatEvent.mockResolvedValue([{ stripeSubscriptionId: "sub_old_1" }]);
+        subRepo.findSupersededBySeatEvent.mockResolvedValue([
+          { id: "sub_db_old_1", stripeSubscriptionId: "sub_old_1", cancelledInRecords: false },
+        ]);
 
         const promise = service.handleInvoicePaymentSucceeded({
           subscriptionId: "sub_stripe_1",
         });
+        const outcome = promise.then(
+          () => "resolved",
+          () => "rejected",
+        );
 
         await vi.advanceTimersByTimeAsync(2000);
-        // Should not throw
-        await promise;
 
+        expect(await outcome).toBe("rejected");
+        expect(subRepo.cancel).not.toHaveBeenCalled();
         expect(mockSendSlackSubscriptionEvent).toHaveBeenCalled();
       });
     });
@@ -1014,6 +1035,7 @@ describe("EEWebhookService", () => {
 
     describe("when subscription is ACTIVE", () => {
       /** @scenario "A failed invoice payment does not immediately remove the plan" */
+      /** @scenario "The day a renewal payment fails, the organization keeps its paid plan" */
       /** @scenario Payment failure on an active subscription records the failure */
       it("keeps status as ACTIVE with failed payment date", async () => {
         subRepo.findByStripeId.mockResolvedValue(
@@ -1637,7 +1659,7 @@ describe("EEWebhookService with the lifecycle announcer composed", () => {
       waitUntilReady: async () => {},
     };
     const announcer = BillingLifecycleAnnouncerService.create({
-      subscriptions: subRepo,
+      subscriptions: { findActive: async () => null },
       organizations: { findActiveMemberIds: async () => ["user-1"] },
       resourceLimitAlerts: { notifyResourceLimitReached: async () => {} },
       planLimitAlerts: { notifyPlanLimitReached: async () => {} },
@@ -1661,6 +1683,9 @@ describe("EEWebhookService with the lifecycle announcer composed", () => {
       recordPricingModelChanged: { send: async () => {}, ...unused },
       recordSeatCheckoutPaid: { send: async () => {}, ...unused },
       recordSeatCheckoutsAbandoned: { send: async () => {}, ...unused },
+      recordOverPlanChanged: { send: async () => {}, ...unused },
+      recordSeatInvoicePaid: { send: async () => {}, ...unused },
+      recordCreditsPurchased: { send: async () => {}, ...unused },
     });
     service = EEWebhookService.create({
       licenses,
@@ -1725,7 +1750,7 @@ describe("EEWebhookService with the lifecycle announcer composed", () => {
         makeSubscription({ status: SubscriptionStatus.PENDING, plan: "GROWTH_SEAT_EUR_MONTHLY" }),
       );
       subRepo.activate.mockResolvedValue({ outcome: "activated", subscription: seat });
-      subRepo.migrateToSeatEvent.mockResolvedValue([]);
+      subRepo.findSupersededBySeatEvent.mockResolvedValue([]);
 
       await settled(service.handleInvoicePaymentSucceeded({ subscriptionId: "sub_stripe_1" }));
 

@@ -46,7 +46,10 @@ export const codingAgentTrpcTransport: TrpcRouterDeclaration<
   .procedure("sessionsList")
   .withPermission(CODING_AGENT_PERMISSION)
   .handle(({ app, input, actor, authorization }) =>
-    app.listForProject({ projectId: input.projectId, authorization }, actor),
+    app.listForProject(
+      { projectId: input.projectId, usageWindow: input.usageWindow, authorization },
+      actor,
+    ),
   )
 
   .procedure("pullRequestUsage")
@@ -61,8 +64,17 @@ export const codingAgentTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("session")
   .withPermission(CODING_AGENT_PERMISSION)
+  .handle(({ app, input, actor, authorization }) =>
+    app.findSessionForTraceForViewer(
+      { projectId: input.projectId, traceId: input.traceId, authorization },
+      actor,
+    ),
+  )
+
+  .procedure("lastTurn")
+  .withPermission(CODING_AGENT_PERMISSION)
   .handle(({ app, input }) =>
-    app.findSessionForTrace({ projectId: input.projectId, traceId: input.traceId }),
+    app.findLastTurnOfSession({ projectId: input.projectId, sessionId: input.sessionId }),
   )
 
   .procedure("transcript")

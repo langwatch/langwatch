@@ -1,7 +1,7 @@
 import { ValidationError } from "@langwatch/handled-error";
 import {
-  parseScenarioParameterDefinitions,
   type EvaluatorAttachment,
+  type RunTargetDeclarations,
   type ScenarioTestSuite,
 } from "@langwatch/scenario-contract";
 /**
@@ -9,7 +9,6 @@ import {
  * to the execution port. The suite's own CRUD stays on `SuiteService`, which composes this one.
  */
 import {
-  declaredDefaults,
   isDynamicScope,
   parseSuiteScope,
   RUN_ALL_SUITE_LABEL,
@@ -17,10 +16,9 @@ import {
   suiteRunAllInputSchema,
   suiteRunInputSchema,
   suiteRunPlanInputSchema,
-  sortSuiteTargets,
   SuiteScopeEmptyError,
   SuiteTargetsRequiredError,
-  withCanonicalOverrides,
+  targetKeyOf,
   type Suite,
   type SuiteIdInput,
   type SuiteRunAllInput,
@@ -28,12 +26,14 @@ import {
   type SuiteRunInput,
   type SuiteRunResult,
   type SuiteRunPlanInput,
+  type ShadowedEvaluator,
   type SuiteRunPlanResult,
   type SuiteScope,
   type SuiteTarget,
 } from "@langwatch/suite-contract";
 
 import type { SuiteExecution } from "../app/suite.app.ts";
+import { canonicalPlanTargets } from "../rules/suite-plan-targets.rules.ts";
 import {
   suiteSlugOf,
   TARGET_SECRET_REFUSAL,
@@ -81,7 +81,9 @@ export class SuiteRunService {
     return this.deps.get(input);
   }
 
-  async run(input: SuiteRunInput): Promise<SuiteRunResult & { planSlug: string }> {
+  async run(
+    input: SuiteRunInput,
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }> {
     const parsed = suiteRunInputSchema.parse(input);
     const suite = await this.get({
       id: parsed.id,
@@ -123,7 +125,7 @@ export class SuiteRunService {
       scenarios: scenarioConfigs,
       targets: targetResolution.active,
     });
-    await this.mappings.assertRunMappings({
+    const { shadowedEvaluators } = await this.mappings.assertRunMappings({
       projectId: parsed.projectId,
       scenarioIds: scenarioResolution.active,
       planId: suite.id,
@@ -142,7 +144,7 @@ export class SuiteRunService {
       activeTargets: targetResolution.active,
     });
 
-    return { ...result, planSlug: suite.slug };
+    return { ...result, planSlug: suite.slug, shadowedEvaluators };
   }
 
   /**
@@ -175,12 +177,11 @@ export class SuiteRunService {
         actor: parsed.actor,
       });
 
-    const scenarioConfigs = await this.checkedPlanConfigs({ parsed, scenarioResolution });
-
-    const { targets, activeTargets } = this.canonicalPlanTargets({
-      scenarioConfigs,
+    const { scenarioConfigs, targets, activeTargets } = await this.checkedPlanConfigs({
+      parsed,
+      scenarioResolution,
+      targetResolution,
       namedTargets,
-      activeTargets: targetResolution.active,
     });
 
     // Derived only once the run holds up, so a refused run reads no name it
@@ -195,7 +196,7 @@ export class SuiteRunService {
         targets,
       }));
 
-    const evaluators = await this.checkedPlanEvaluators({
+    const { evaluators, shadowedEvaluators } = await this.checkedPlanEvaluators({
       parsed,
       name,
       scenarioIds: scenarioResolution.active,
@@ -220,38 +221,67 @@ export class SuiteRunService {
       activeTargets,
     });
 
-    return { ...result, suiteId: suite.id, planName: suite.name, planSlug: suite.slug, created };
+    return {
+      ...result,
+      suiteId: suite.id,
+      planName: suite.name,
+      planSlug: suite.slug,
+      created,
+      shadowedEvaluators,
+    };
   }
 
   /**
    * A refusal here (e.g. a missing secret) must throw before the plan row is touched,
    * matching `prepareRun` on main: nothing is written for a run that will not hold up.
+   * The canonical targets are the ones checked, since they are what is stored and run.
    */
   private async checkedPlanConfigs({
     parsed,
     scenarioResolution,
+    targetResolution,
+    namedTargets,
   }: {
     parsed: SuiteRunPlanInput;
     scenarioResolution: { active: string[] };
+    targetResolution: {
+      active: SuiteTarget[];
+      targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
+    };
+    namedTargets: SuiteTarget[];
   }) {
     const { scenarios } = this.options;
     const scenarioConfigs = await scenarios.getRunConfigs({
       ids: scenarioResolution.active,
       projectId: parsed.projectId,
     });
-    await scenarios.resolveRunParametersForScenarios({
-      scenarios: scenarioConfigs,
-      values: parsed.parameters,
+    const { targets, activeTargets } = canonicalPlanTargets({
+      scenarioConfigs,
+      namedTargets,
+      activeTargets: targetResolution.active,
+      targetDeclarations: targetResolution.targetDeclarations,
+      parameters: parsed.parameters,
     });
+    // Each target's names are checked against the scenarios plus its own agent's declarations.
+    for (const target of uniqueByTargetKey(activeTargets)) {
+      await scenarios.resolveRunParametersForScenarios({
+        scenarios: scenarioConfigs,
+        values: { ...parsed.parameters, ...target.runParameters },
+        ...targetResolution.targetDeclarations.get(target.referenceId),
+      });
+    }
     SuiteRunService.assertNoSecretOverrides({
       scenarios: scenarioConfigs,
       targets: parsed.config.targets,
     });
 
-    return scenarioConfigs;
+    return { scenarioConfigs, targets, activeTargets };
   }
 
-  /** The plan's own evaluators, read once its scope's mappings are known to hold. */
+  /**
+   * The plan's own evaluators, read once its scope's mappings are known to hold, and the plan
+   * copies a suite in scope shadows with a different mapping.
+   */
   private async checkedPlanEvaluators({
     parsed,
     name,
@@ -260,7 +290,10 @@ export class SuiteRunService {
     parsed: SuiteRunPlanInput;
     name: string;
     scenarioIds: string[];
-  }): Promise<EvaluatorAttachment[] | undefined> {
+  }): Promise<{
+    evaluators: EvaluatorAttachment[] | undefined;
+    shadowedEvaluators: ShadowedEvaluator[];
+  }> {
     const { repository } = this.options;
     const evaluators =
       parsed.config.evaluators === undefined
@@ -273,7 +306,7 @@ export class SuiteRunService {
       projectId: parsed.projectId,
       name,
     });
-    await this.mappings.assertRunMappings({
+    const { shadowedEvaluators } = await this.mappings.assertRunMappings({
       projectId: parsed.projectId,
       scenarioIds,
       planId: existingPlanId,
@@ -287,7 +320,7 @@ export class SuiteRunService {
             })),
     });
 
-    return evaluators;
+    return { evaluators, shadowedEvaluators };
   }
 
   /**
@@ -323,13 +356,31 @@ export class SuiteRunService {
     scenarioConfigs,
     activeTargets,
   }: {
-    suite: Pick<Suite, "id" | "repeatCount" | "simulatorModel" | "judgeModel">;
+    suite: Pick<
+      Suite,
+      | "id"
+      | "repeatCount"
+      | "simulatorModel"
+      | "judgeModel"
+      | "traceQuietPeriodMs"
+      | "traceWaitTimeoutMs"
+      | "maxParallel"
+    >;
     parsed: Pick<
       SuiteRunInput,
-      "projectId" | "idempotencyKey" | "batchRunId" | "parameters" | "note" | "actor"
+      | "projectId"
+      | "idempotencyKey"
+      | "batchRunId"
+      | "parameters"
+      | "note"
+      | "actor"
+      | "maxParallel"
     >;
     scenarioResolution: { active: string[]; archived: string[] };
-    targetResolution: { archived: { referenceId: string }[] };
+    targetResolution: {
+      archived: { referenceId: string }[];
+      targetDeclarations: ReadonlyMap<string, RunTargetDeclarations>;
+    };
     scenarioConfigs: Parameters<SuiteExecution["execute"]>[0]["scenarioConfigs"];
     activeTargets: SuiteTarget[];
   }): Promise<SuiteRunResult> {
@@ -341,6 +392,7 @@ export class SuiteRunService {
       scenarioVersions: new Map(scenarioConfigs.map((scenario) => [scenario.id, scenario.version])),
       scenarioConfigs,
       activeTargets,
+      targetDeclarations: targetResolution.targetDeclarations,
       repeatCount: suite.repeatCount,
       skippedArchived: {
         scenarios: scenarioResolution.archived,
@@ -353,6 +405,10 @@ export class SuiteRunService {
       actor: parsed.actor,
       simulatorModel: suite.simulatorModel,
       judgeModel: suite.judgeModel,
+      traceQuietPeriodMs: suite.traceQuietPeriodMs,
+      traceWaitTimeoutMs: suite.traceWaitTimeoutMs,
+      // The request's own cap wins over the plan's, for this batch only.
+      maxParallel: parsed.maxParallel ?? suite.maxParallel ?? undefined,
     });
   }
 
@@ -371,25 +427,6 @@ export class SuiteRunService {
     throw new ValidationError(TARGET_SECRET_REFUSAL, {
       meta: { fieldErrors: { targets: [TARGET_SECRET_REFUSAL] } },
     });
-  }
-
-  private canonicalPlanTargets({
-    scenarioConfigs,
-    namedTargets,
-    activeTargets,
-  }: {
-    scenarioConfigs: { parameters: unknown }[];
-    namedTargets: SuiteTarget[];
-    activeTargets: SuiteTarget[];
-  }): { targets: SuiteTarget[]; activeTargets: SuiteTarget[] } {
-    const defaults = declaredDefaults(
-      scenarioConfigs.flatMap((scenario) => parseScenarioParameterDefinitions(scenario.parameters)),
-    );
-
-    return {
-      targets: sortSuiteTargets(withCanonicalOverrides({ targets: namedTargets, defaults })),
-      activeTargets: sortSuiteTargets(withCanonicalOverrides({ targets: activeTargets, defaults })),
-    };
   }
 
   async runAll(input: SuiteRunAllInput): Promise<SuiteRunAllResult> {
@@ -421,8 +458,14 @@ export class SuiteRunService {
       parameters: parsed.parameters,
       note: parsed.note,
       actor: parsed.actor,
+      ...(parsed.maxParallel !== undefined && { maxParallel: parsed.maxParallel }),
     });
 
     return { ...result, suiteId: suite.id };
   }
+}
+
+/** One target per target key, so two spellings of one target are checked once. */
+function uniqueByTargetKey(targets: readonly SuiteTarget[]): SuiteTarget[] {
+  return [...new Map(targets.map((target) => [targetKeyOf(target), target])).values()];
 }

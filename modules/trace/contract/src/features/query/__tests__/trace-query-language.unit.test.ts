@@ -1,14 +1,23 @@
-import type { LiqeQuery, LiteralExpressionToken, RangeExpressionToken, TagToken } from "liqe";
+import type {
+  LiqeQuery,
+  LiteralExpressionToken,
+  LogicalExpressionToken,
+  RangeExpressionToken,
+  TagToken,
+} from "liqe";
 import { describe, expect, it } from "vitest";
 
 import {
   analyzeOrGroups,
+  buildFacetDisplayLookup,
   buildFacetStateLookup,
   getFacetValues,
   extractRangeValue,
   type OrGroup,
   type OrGroupAnalysis,
   describeAstProblem,
+  displayStateFor,
+  getFacetValueState,
 } from "../trace-query-analysis.ts";
 import {
   addSameFieldOrValue,
@@ -22,6 +31,10 @@ import {
   toggleFacetInQuery,
 } from "../trace-query-mutations.ts";
 import { ParseError, parse, serialize, stripAtSigils } from "../trace-query-parser.ts";
+
+function expressionValueOf(tag: TagToken): unknown {
+  return "value" in tag.expression ? tag.expression.value : undefined;
+}
 
 function locationOf(query: string, fragment: string): { start: number; end: number } {
   const start = query.indexOf(fragment);
@@ -317,6 +330,72 @@ describe("parse operator matrix", () => {
       // Pinned to surface if liqe ever loosens this — users currently MUST
       // quote `user:"foo+a@bar.com"` for plus-addressing to round-trip.
       expect(() => parse("user:foo+a@bar.com")).toThrow(ParseError);
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it.each([
+      ["evaluator:langevals/llm_boolean", "langevals/llm_boolean"],
+      ["model:openai/gpt-5", "openai/gpt-5"],
+      ["evaluator:ragas/faithfulness/v2", "ragas/faithfulness/v2"],
+    ])("reads `%s` as one value", (query, expected) => {
+      const tag = parseLiteralTag(query);
+      expect(tag.expression.value).toBe(expected);
+      expect(tag.location).toEqual({ start: 0, end: query.length });
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("keeps a slashed value as one term next to another", () => {
+      const ast = parse("evaluator:langevals/llm_boolean AND evaluatorVerdict:fail");
+      expect(ast.type).toBe("LogicalExpression");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("still reads a value opened with a slash as a regex", () => {
+      const tag = parse("traceName:/check/") as TagToken;
+      expect(tag.expression.type).toBe("RegexExpression");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it.each([
+      ["traceName:/a\\/b/", "/a\\/b/"],
+      ["traceName:/api/v1/", "/api/v1/"],
+      ["traceName:/[/]/", "/[/]/"],
+      ["traceName:/check/i", "/check/i"],
+    ])("keeps `%s` a regex with its whole body", (query, expected) => {
+      const tag = parse(query) as TagToken;
+      expect(tag.expression.type).toBe("RegexExpression");
+      expect(expressionValueOf(tag)).toBe(expected);
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("reads a quoted value with a slash as a quoted literal", () => {
+      const tag = parseLiteralTag('model:"openai/gpt-5"');
+      expect(tag.expression.value).toBe("openai/gpt-5");
+      expect(tag.expression.quoted).toBe(true);
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("reads a regex, then a slashed value beside it", () => {
+      const ast = parse("traceName:/check/ AND model:openai/gpt-5") as LogicalExpressionToken;
+      const left = ast.left as TagToken;
+      const right = ast.right as TagToken;
+      expect(left.expression.type).toBe("RegexExpression");
+      expect(right.expression.type).toBe("LiteralExpression");
+      expect(expressionValueOf(right)).toBe("openai/gpt-5");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("keeps a regex after a unary minus, and a hyphen inside a value literal", () => {
+      const negated = parse("-traceName:/check/");
+      expect(JSON.stringify(negated)).toContain("RegexExpression");
+      expect(parseLiteralTag("model:gpt-/mini").expression.value).toBe("gpt-/mini");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("leaves a quoted value that spells the stand-in as an escape untouched", () => {
+      const ast = parse('model:openai/gpt AND user:"\\ue000"') as LogicalExpressionToken;
+      expect(expressionValueOf(ast.left as TagToken)).toBe("openai/gpt");
+      expect(expressionValueOf(ast.right as TagToken)).not.toBe("/");
     });
 
     it("accepts `.` and `_` in field names (e.g. attribute paths)", () => {
@@ -887,6 +966,177 @@ describe("buildFacetStateLookup", () => {
       expect(get("status", "warning")).toBe("neutral");
       expect(get("model", "gpt-5-mini")).toBe("neutral");
     });
+  });
+});
+
+describe("buildFacetDisplayLookup", () => {
+  const statesOf = (query: string) => Object.fromEntries(buildFacetDisplayLookup(parse(query)));
+
+  describe("given a term a group makes optional", () => {
+    /** @scenario "A value a group in the search bar makes optional is marked as in group" */
+    it.each([
+      ["NOT (status:error AND model:x)", ["status|error", "model|x"], "grouped-exclude"],
+      ["NOT (status:error model:x)", ["status|error", "model|x"], "grouped-exclude"],
+      ["-status:error OR NOT model:x", ["status|error", "model|x"], "grouped-exclude"],
+      ["status:error OR model:x", ["status|error", "model|x"], "grouped-include"],
+      ["NOT (NOT (status:error OR model:x))", ["status|error", "model|x"], "grouped-include"],
+      [
+        "(status:error AND model:a) OR (status:ok AND model:b)",
+        ["status|error", "model|a", "status|ok", "model|b"],
+        "grouped-include",
+      ],
+      ["status:error OR timeout", ["status|error"], "grouped-include"],
+      ["NOT (model:a AND model:b)", ["model|a", "model|b"], "grouped-exclude"],
+      [
+        "(status:error AND user:u1) OR status:ok",
+        ["status|error", "user|u1", "status|ok"],
+        "grouped-include",
+      ],
+      [
+        "NOT (status:error AND (status:ok OR model:x))",
+        ["status|error", "status|ok", "model|x"],
+        "grouped-exclude",
+      ],
+    ])("marks every term of %s as %s", (query, keys, state) => {
+      const states = statesOf(query);
+      for (const key of keys) expect(states[key]).toBe(state);
+    });
+
+    it("keeps a required term beside the group marked", () => {
+      const states = statesOf("(status:error OR model:x) AND user:u1");
+      expect(states).toEqual({
+        "status|error": "grouped-include",
+        "model|x": "grouped-include",
+        "user|u1": "include",
+      });
+    });
+  });
+
+  describe("given a required term that also sits in a group", () => {
+    it.each([
+      "status:error AND (status:error OR model:x)",
+      "(status:error OR model:x) AND status:error",
+    ])("keeps it included in %s", (query) => {
+      expect(statesOf(query)).toEqual({ "status|error": "include", "model|x": "grouped-include" });
+    });
+  });
+
+  describe("given a term every branch of a group requires", () => {
+    it.each([
+      [
+        "(status:error AND model:a) OR (status:error AND model:b)",
+        { "status|error": "include", "model|a": "grouped-include", "model|b": "grouped-include" },
+      ],
+      [
+        "(NOT status:error AND model:a) OR (NOT status:error AND model:b)",
+        { "status|error": "exclude", "model|a": "grouped-include", "model|b": "grouped-include" },
+      ],
+      [
+        "NOT (status:error OR model:a) OR NOT (status:error OR model:b)",
+        { "status|error": "exclude", "model|a": "grouped-exclude", "model|b": "grouped-exclude" },
+      ],
+      [
+        "NOT ((status:error OR model:a) AND (status:error OR model:b))",
+        { "status|error": "exclude", "model|a": "grouped-exclude", "model|b": "grouped-exclude" },
+      ],
+      [
+        "user:u1 AND ((status:error AND model:a) OR (status:error AND model:b))",
+        {
+          "user|u1": "include",
+          "status|error": "include",
+          "model|a": "grouped-include",
+          "model|b": "grouped-include",
+        },
+      ],
+    ])("keeps it marked in %s", (query, expected) => {
+      expect(statesOf(query)).toEqual(expected);
+    });
+
+    it.each([
+      "(status:error AND model:a) OR (NOT status:error AND model:b)",
+      "(NOT status:error AND model:a) OR (status:error AND model:b)",
+      "NOT status:error OR (status:error AND model:x)",
+    ])("leaves it grouped, signed as a click reads it, when %s uses it both ways", (query) => {
+      expect(statesOf(query)["status|error"]).toBe("grouped-include");
+    });
+  });
+
+  describe("given a term the query both negates as required and names plainly", () => {
+    it.each([
+      ["NOT status:error AND (status:error OR model:x)", "grouped-include"],
+      ["(status:error OR model:x) AND NOT status:error", "grouped-include"],
+      ["status:error AND NOT status:error", "include"],
+      ["NOT status:error AND status:error", "include"],
+    ])("signs it in %s as a click reads it, %s", (query, state) => {
+      expect(statesOf(query)["status|error"]).toBe(state);
+    });
+  });
+
+  describe("when a row's display state is read beside the state its click reads", () => {
+    it.each([
+      "NOT (status:error AND model:x)",
+      "status:error OR model:x",
+      "-status:error OR NOT model:x",
+      "(NOT status:error AND model:a) OR (status:error AND model:b)",
+      "NOT status:error OR (status:error AND model:x)",
+      "NOT (model:a AND model:b)",
+      "NOT status:error AND (status:error OR model:x)",
+      "(status:error OR model:x) AND NOT status:error",
+      "status:error AND NOT status:error",
+      "NOT (evaluator:abc AND evaluatorVerdict:fail)",
+      "status:error AND NOT (status:error AND model:x)",
+      "NOT ((status:error OR model:x) AND user:u1)",
+      "status:error AND model:x",
+      "NOT (status:error OR model:x)",
+      "status:error OR status:warning",
+      "(NOT status:error AND model:a) OR (NOT status:error AND model:b)",
+    ])("gives every marked term of %s the sign its click reads", (query) => {
+      const ast = parse(query);
+      for (const [key, state] of buildFacetDisplayLookup(ast)) {
+        const [field = "", value = ""] = key.split("|");
+        const clickState = getFacetValueState(ast, field, value);
+        expect(clickState).not.toBe("neutral");
+        expect({ key, negated: state === "exclude" || state === "grouped-exclude" }).toEqual({
+          key,
+          negated: clickState === "exclude",
+        });
+      }
+    });
+  });
+
+  describe("given terms every result must match", () => {
+    /** @scenario "Values every result must match keep their include or exclude mark" */
+    it.each([
+      ["status:error AND model:x", { "status|error": "include", "model|x": "include" }],
+      ["NOT (status:error OR model:x)", { "status|error": "exclude", "model|x": "exclude" }],
+      [
+        "status:error OR status:warning",
+        { "status|error": "include", "status|warning": "include" },
+      ],
+      [
+        "(status:error OR status:ok) AND model:x",
+        { "status|error": "include", "status|ok": "include", "model|x": "include" },
+      ],
+      [
+        "user:u1 AND (status:error OR status:ok)",
+        { "user|u1": "include", "status|error": "include", "status|ok": "include" },
+      ],
+      ["NOT status:error", { "status|error": "exclude" }],
+    ])("marks %s as before", (query, expected) => {
+      expect(statesOf(query)).toEqual(expected);
+    });
+  });
+});
+
+describe("displayStateFor", () => {
+  const lookup = buildFacetDisplayLookup(parse("NOT (status:error AND model:x)"));
+
+  it("reads a named row's state from the lookup", () => {
+    expect(displayStateFor({ lookup, field: "status", value: "error" })).toBe("grouped-exclude");
+  });
+
+  it("reads a row the query does not name as neutral", () => {
+    expect(displayStateFor({ lookup, field: "status", value: "ok" })).toBe("neutral");
   });
 });
 

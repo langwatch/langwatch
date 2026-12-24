@@ -7,16 +7,15 @@ import {
   GrantLimitReachedError,
   GroupNotInOrganizationError,
   RoleBindingNotFoundError,
-  RoleBindingPrincipalInvalidError,
   ScopeNotInOrganizationError,
   type AuthzApplyMemberBindingsInput,
   type AuthzBindingMutationSuccess,
   type AuthzBindingWrite,
   type AuthzCreateBindingInput,
   type AuthzCreateBindingOutput,
-  type AuthzLedgerBindingPrincipal,
   type AuthzUpdateBindingInput,
   type AuthzDeleteBindingInput,
+  type GivenInPerson,
   type GrantScopeTier,
 } from "@langwatch/authz-contract";
 // One class, one status: an organization's membership is the organization
@@ -38,8 +37,10 @@ import {
   isGrantLimitReached,
   isLastOrganizationAdmin,
 } from "../rules/grant-escalation.rules.ts";
+import { bindingPrincipalOf } from "../rules/grant-write.rules.ts";
 import { AuthzGrantCeilingService } from "./authz-grant-ceiling.service.ts";
 import { AuthzGrantGuardsService } from "./authz-grant-guards.service.ts";
+import type { ArePersonalProjectsOpen } from "./authz-viewer-right.service.ts";
 import type { AuthzService } from "./authz.service.ts";
 
 /** The reads the writer's guards ask of the permission side. */
@@ -54,6 +55,7 @@ export class AuthzGrantWriterService {
     ledger: AuthzCompatibilityLedger;
     newBindingId: () => string;
     permissions: AuthzGrantWriterPermissions;
+    arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
   }): AuthzGrantWriterService {
     return new AuthzGrantWriterService(options);
   }
@@ -66,11 +68,13 @@ export class AuthzGrantWriterService {
       ledger: AuthzCompatibilityLedger;
       newBindingId: () => string;
       permissions: AuthzGrantWriterPermissions;
+      arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
     },
   ) {
     this.ceiling = AuthzGrantCeilingService.create({
       bindings: options.bindings,
       permissions: options.permissions,
+      arePersonalProjectsOpen: options.arePersonalProjectsOpen,
     });
   }
 
@@ -81,6 +85,14 @@ export class AuthzGrantWriterService {
     await this.ceiling.assertBindingsWithinCaller(input);
   }
 
+  /** Billing only holds no binding at any scope (ADR-205). */
+  async assertNoBillingOnlyPrincipal(input: {
+    organizationId: string;
+    userIds: string[];
+  }): Promise<void> {
+    await this.ceiling.assertNoBillingOnlyPrincipal(input);
+  }
+
   /** The same ceiling for a role change: the new role and the current one. */
   async assertRoleChangeWithinCaller(
     input: Parameters<AuthzGrantCeilingService["assertRoleChangeWithinCaller"]>[0],
@@ -88,14 +100,14 @@ export class AuthzGrantWriterService {
     await this.ceiling.assertRoleChangeWithinCaller(input);
   }
 
-  async create(input: AuthzCreateBindingInput): Promise<AuthzCreateBindingOutput> {
+  async create(input: AuthzCreateBindingInput & GivenInPerson): Promise<AuthzCreateBindingOutput> {
     const expiresAtMs = input.expiresAt ? fromDate(input.expiresAt).epochMilliseconds : undefined;
     AuthzGrantGuardsService.assertExpiryInFuture({
       expiresAtMs,
       nowMs: nowInstant().epochMilliseconds,
       meta: { scopeType: input.scopeType, scopeId: input.scopeId },
     });
-    const principal = this.principalOf(input);
+    const principal = bindingPrincipalOf(input);
     const scopeRows = await this.validateScopes({
       organizationId: input.organizationId,
       scopes: [input],
@@ -116,11 +128,15 @@ export class AuthzGrantWriterService {
       bindings: [input],
       scopeRows,
     });
+    const { organizationId, userId } = input;
+    await this.ceiling.assertNoBillingOnlyPrincipal({ organizationId, userIds: [userId] });
     await this.ceiling.assertWithinCaller({
       organizationId: input.organizationId,
       caller: input.caller,
       bindings: [input],
       rolesById,
+      givenInPersonBy: input.givenInPersonBy,
+      isForPerson: Boolean(input.userId),
     });
     await this.assertUnderGrantLimit({ organizationId: input.organizationId });
 
@@ -145,7 +161,7 @@ export class AuthzGrantWriterService {
     return { id: bindingId };
   }
 
-  async update(input: AuthzUpdateBindingInput): Promise<AuthzCreateBindingOutput> {
+  async update(input: AuthzUpdateBindingInput & GivenInPerson): Promise<AuthzCreateBindingOutput> {
     const binding = await this.options.bindings.findBinding(input);
     if (!binding) {
       throw new RoleBindingNotFoundError(input.bindingId);
@@ -171,6 +187,8 @@ export class AuthzGrantWriterService {
       caller: input.caller,
       bindings: [changed],
       rolesById,
+      givenInPersonBy: input.givenInPersonBy,
+      isForPerson: binding.userId !== null,
     });
     await this.ceiling.assertHeldWithinCaller({
       organizationId: input.organizationId,
@@ -197,6 +215,11 @@ export class AuthzGrantWriterService {
           scopeRows,
         });
       }
+      const userIds = [binding.userId];
+      await this.ceiling.assertNoBillingOnlyPrincipal({
+        organizationId: input.organizationId,
+        userIds,
+      });
     }
 
     await this.options.ledger.changeBindingRole({
@@ -261,11 +284,18 @@ export class AuthzGrantWriterService {
       bindings: input.bindingsToCreate,
       scopeRows: createScopeRows,
     });
+    const userIds = input.bindingsToCreate.length > 0 ? [input.userId] : [];
+    await this.ceiling.assertNoBillingOnlyPrincipal({
+      organizationId: input.organizationId,
+      userIds,
+    });
     await this.ceiling.assertWithinCaller({
       organizationId: input.organizationId,
       caller: input.caller,
       bindings: input.bindingsToCreate,
       rolesById,
+      givenInPersonBy: input.givenInPersonBy,
+      isForPerson: true,
     });
 
     const deletions = await this.options.bindings.findDirectUserBindings({
@@ -310,29 +340,6 @@ export class AuthzGrantWriterService {
     }
 
     return { success: true };
-  }
-
-  private principalOf(input: AuthzCreateBindingInput): AuthzLedgerBindingPrincipal {
-    const principals = [input.userId, input.groupId, input.apiKeyId].filter((id): id is string =>
-      Boolean(id),
-    );
-    if (principals.length !== 1) {
-      throw new RoleBindingPrincipalInvalidError();
-    }
-
-    if (input.userId) {
-      return { userId: input.userId };
-    }
-
-    if (input.groupId) {
-      return { groupId: input.groupId };
-    }
-
-    if (input.apiKeyId) {
-      return { apiKeyId: input.apiKeyId };
-    }
-
-    throw new RoleBindingPrincipalInvalidError();
   }
 
   private async validatePrincipal(input: {

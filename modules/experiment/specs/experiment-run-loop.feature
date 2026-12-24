@@ -90,11 +90,11 @@ Feature: An experiment run executes on its pipeline
     Then both carry one idempotency key on the run's own aggregate
 
   @unit
-  Scenario: A run's cell window defaults to main's concurrency knob
+  Scenario: A run falls back to main's concurrency knob when active runs can't be read
     Given a deployment that names EVAL_V3_CONCURRENCY
     When the experiment config is read
-    Then a run with no limit of its own uses that many cells at once
-    And a deployment that names none uses ten
+    Then a run with no limit of its own whose active runs can't be read uses that many cells at once
+    And a deployment that names none falls back to ten
 
   @unit
   Scenario: The run manager sends cells up to the run's concurrency, then one per finished cell
@@ -229,6 +229,18 @@ Feature: An experiment run executes on its pipeline
     When their cells record the verdicts
     Then the scored verdict keeps its cost currency
     And the failed verdict keeps its error type, traceback and code, under its own evaluator
+
+  @unit
+  Scenario: A verdict from a saved evaluator records the evaluator version that judged it
+    Given a cell whose evaluator is a saved evaluator whose latest version is 4
+    When the cell records its verdict
+    Then the evaluation reported for the verdict records evaluator version 4
+
+  @unit
+  Scenario: A verdict with no saved evaluator version records no version
+    Given a cell whose evaluator is configured inline, and one whose saved evaluator has no version rows
+    When their cells record the verdicts
+    Then the evaluations reported for both verdicts record no evaluator version
 
   @integration
   Scenario: A streamed workbench run executes on the worker and ends with done
@@ -571,3 +583,9 @@ Feature: An experiment run executes on its pipeline
     Given a chip comparison and a column comparison, and no target output yet
     When the comparison set is built
     Then each comparison is listed under its verdict column with the rows in scope it covers
+
+  @unit
+  Scenario: A workbench verdict is reported against the trace its target produced
+    Given a cell whose target produced a trace
+    When its evaluator answers with a verdict
+    Then the verdict is reported with that trace's id, so analytics can plot and filter it

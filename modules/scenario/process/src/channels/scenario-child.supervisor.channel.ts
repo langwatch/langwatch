@@ -6,10 +6,13 @@
 import type { ChildProcess } from "node:child_process";
 import { clearTimeout, setTimeout } from "node:timers";
 
+import { redactSecretFragments } from "@langwatch/evaluation-contract";
 import {
   CHILD_PROCESS,
   ScenarioAgentInstanceSchema,
+  redTeamRunReportSchema,
   scenarioRunHooksSchema,
+  type RedTeamRunReport,
   type ChildProcessJobData,
   type ScenarioExecutionResult,
   type ScenarioRunHooks,
@@ -17,6 +20,7 @@ import {
 import { z } from "zod";
 
 import type { ScenarioChildExecutionSession } from "../app/scenario.app.ts";
+import { childLineLog } from "../rules/scenario-child-line-log.rules.ts";
 import type { ExecutionJobData } from "../services/scenario-execution-pool.service.ts";
 import type { ScenarioChildRunPool } from "./scenario-child.channel.ts";
 
@@ -33,6 +37,7 @@ type ScenarioChildProcessResult = {
   agentInstance?: { hostname: string; label: string | null };
   isCutAtLimit?: boolean;
   hooks?: ScenarioRunHooks;
+  redTeam?: RedTeamRunReport;
 };
 
 const scenarioChildProcessResultSchema = z.object({
@@ -45,6 +50,8 @@ const scenarioChildProcessResultSchema = z.object({
   isCutAtLimit: z.boolean().optional(),
   /** The setup and teardown results, on a passing and a failing line alike (ADR-180). */
   hooks: scenarioRunHooksSchema.optional(),
+  /** A red team run's held or broke report. */
+  redTeam: redTeamRunReportSchema.optional(),
 });
 
 /** Registers a spawned child with the pool and reads its exit, whichever runner it is. */
@@ -83,18 +90,27 @@ function observeChild(input: {
       resolve({ success: false, error: "Scenario execution timed out" });
     }, CHILD_PROCESS.TIMEOUT_MS);
 
+    const stdoutLines = childLineLog({
+      level: "info",
+      log,
+      isResult: (line) => parseResultLine(line) !== null,
+    });
+    const stderrLines = childLineLog({ level: "warn", log });
+
     child.stdout?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stdout += chunk;
-      logChildChunk(chunk, "info", log);
+      stdoutLines.write(chunk);
     });
     child.stderr?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stderr += chunk;
-      logChildChunk(chunk, "warn", log);
+      stderrLines.write(chunk);
     });
     child.on("close", (code) => {
       clearTimeout(timeout);
+      stdoutLines.flush();
+      stderrLines.flush();
       pool.deregisterChild(input.jobData.scenarioRunId);
       if (settled) return;
       settled = true;
@@ -194,14 +210,6 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   }
 }
 
-function logChildChunk(chunk: string, level: "info" | "warn", log: ChildLog): void {
-  for (const line of chunk.trim().split("\n")) {
-    if (line) {
-      log(level, line);
-    }
-  }
-}
-
 function childExitResult({
   code,
   stdout,
@@ -226,7 +234,7 @@ function childExitResult({
       : `Child process exited with code ${code}: ${stderr}`;
     log("error", `Child process exited with code ${code}`, {
       exitCode: code,
-      stderr,
+      stderr: redactSecretFragments(stderr),
     });
     // A failed run still ran its teardown, and its record matters most then.
     return { success: false, error, ...(childResult?.hooks ? { hooks: childResult.hooks } : {}) };
@@ -243,5 +251,6 @@ function childExitResult({
     ...(childResult?.agentInstance ? { agentInstance: childResult.agentInstance } : {}),
     ...(childResult?.isCutAtLimit ? { isCutAtLimit: true } : {}),
     ...(childResult?.hooks ? { hooks: childResult.hooks } : {}),
+    ...(childResult?.redTeam ? { redTeam: childResult.redTeam } : {}),
   };
 }

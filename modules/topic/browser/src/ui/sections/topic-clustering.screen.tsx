@@ -15,6 +15,7 @@ import {
   Button,
   Heading,
   HStack,
+  Link,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
@@ -35,7 +36,7 @@ import type {
 
 import { topicApi } from "../../behavior/topic-api.ts";
 import { useClusteringStatus } from "../../behavior/use-topic-clustering.ts";
-import { useTopicHost } from "../../model/topic-host.ts";
+import { type TopicHostProject, useTopicHost } from "../../model/topic-host.ts";
 
 /**
  * The server sends bare strings for codes/reasons/modes; these lookups narrow them back onto
@@ -64,6 +65,16 @@ const CLUSTERING_FAILURE_GUIDANCE: Partial<
     description:
       "Check the API key for your topic clustering model in Settings → Model Providers, then run topic clustering again.",
   },
+  model_provider_key_missing: {
+    title: "Your model provider has no API key",
+    description:
+      "Add the API key for your topic clustering or embeddings model in Settings → Model Providers, then run topic clustering again.",
+  },
+  model_provider_endpoint_refused: {
+    title: "Your model provider's endpoint isn't allowed",
+    description:
+      "This instance blocks calls to the endpoint set for your topic clustering or embeddings model. Choose an endpoint it allows in Settings → Model Providers, then run topic clustering again.",
+  },
   model_provider_quota: {
     title: "Your model provider refused the request",
     description:
@@ -89,7 +100,7 @@ export default function TopicClusteringScreen() {
       <PageLayout.Header>
         <PageLayout.Heading>Topic Clustering</PageLayout.Heading>
       </PageLayout.Header>
-      <VStack gap={6} width="full" align="start" paddingTop={4}>
+      <VStack gap={6} width="full" align="start">
         <Text color="fg.muted">
           Groups your traces into topics and subtopics on a schedule, so you can see what your users
           talk about.
@@ -101,7 +112,53 @@ export default function TopicClusteringScreen() {
   );
 }
 
-function TopicClusteringCard({ project }: { project: { id: string } }) {
+function TopicClusteringCard({ project }: { project: TopicHostProject }) {
+  const status = useClusteringStatus({ projectId: project.id });
+  const monitorId = status.data?.topicsEvaluationId;
+
+  return (
+    <VStack gap={6} width="full" align="stretch" paddingBottom={12}>
+      {monitorId ? (
+        <TopicsFromEvaluationCard project={project} monitorId={monitorId} />
+      ) : (
+        <>
+          <ClusteringStatusBody isLoading={status.isLoading} data={status.data} />
+          <ManualClusteringCard project={project} />
+        </>
+      )}
+      <RunHistoryCard projectId={project.id} fromEvaluation={Boolean(monitorId)} />
+    </VStack>
+  );
+}
+
+/** Where a moved project's topics come from (ADR-266): its topic clustering evaluation. */
+function TopicsFromEvaluationCard({
+  project,
+  monitorId,
+}: {
+  project: TopicHostProject;
+  monitorId: string;
+}) {
+  const href = project.slug ? `/${project.slug}/online-evaluations/${monitorId}` : void 0;
+  return (
+    <Card title="Topics now come from an online evaluation" padding="lg">
+      <VStack align="start" gap={3}>
+        <Text>
+          This project's topics are found by its <strong>Topics</strong> online evaluation, which
+          groups your new traces on the same daily schedule. The runs below are from before the
+          switch.
+        </Text>
+        {href && (
+          <Link href={href} color="blue.fg" data-testid="topics-evaluation-link">
+            Open the Topics evaluation
+          </Link>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+function ManualClusteringCard({ project }: { project: TopicHostProject }) {
   const host = useTopicHost();
   const utils = topicApi.useUtils();
   const accent = useProductAccent();
@@ -112,6 +169,11 @@ function TopicClusteringCard({ project }: { project: { id: string } }) {
         host.succeeded({
           title: "Topic clustering started",
           description: "This can take several minutes.",
+        });
+      } else if (result.reason === "topics_from_evaluation") {
+        host.informed({
+          title: "Topics now come from an online evaluation",
+          description: "No run was started. Open the Topics online evaluation to see its runs.",
         });
       } else {
         // Not a failure: a run was already underway, and its results land here.
@@ -139,37 +201,33 @@ function TopicClusteringCard({ project }: { project: { id: string } }) {
   });
 
   return (
-    <VStack gap={6} width="full" align="stretch" paddingBottom={12}>
-      <ClusteringStatusCard projectId={project.id} />
-      <Card title="Manual topic clustering" padding="lg">
-        <VStack align="start" gap={4}>
-          <Text>
-            Group your recent traces into topics and subtopics without waiting for the next
-            scheduled run. Choose the model and embeddings it uses in{" "}
-            <strong>Settings → Model Providers → Default Models</strong>.
-          </Text>
+    <Card title="Manual topic clustering" padding="lg">
+      <VStack align="start" gap={4}>
+        <Text>
+          Group your recent traces into topics and subtopics without waiting for the next scheduled
+          run. Choose the model and embeddings it uses in{" "}
+          <strong>Settings → Model Providers → Default Models</strong>.
+        </Text>
 
-          <Alert.Root>
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Description>
-                Topic clustering needs at least 10 traces to group anything, and can take several
-                minutes.
-              </Alert.Description>
-            </Alert.Content>
-          </Alert.Root>
+        <Alert.Root>
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>
+              Topic clustering needs at least 10 traces to group anything, and can take several
+              minutes.
+            </Alert.Description>
+          </Alert.Content>
+        </Alert.Root>
 
-          <Button
-            colorPalette={accent.colorPalette}
-            onClick={() => triggerClustering.mutate({ projectId: project.id })}
-            loading={triggerClustering.isPending}
-          >
-            Run topic clustering
-          </Button>
-        </VStack>
-      </Card>
-      <RunHistoryCard projectId={project.id} />
-    </VStack>
+        <Button
+          colorPalette={accent.colorPalette}
+          onClick={() => triggerClustering.mutate({ projectId: project.id })}
+          loading={triggerClustering.isPending}
+        >
+          Run topic clustering
+        </Button>
+      </VStack>
+    </Card>
   );
 }
 
@@ -179,6 +237,7 @@ const SKIP_REASON_COPY: Record<TopicClusteringSkipReason, string> = {
   recently_clustered: "Skipped, your topics were rebuilt recently so this run was not needed yet",
   not_enough_traces: "Skipped, not enough new traces to group yet",
   not_configured: "Skipped, no topic clustering model is set up",
+  organization_suspended: "Skipped, the organization was suspended at the time",
 };
 
 /** What each run mode did, in the customer's terms rather than the enum's. */
@@ -286,12 +345,6 @@ function ClusteringStatusBody({
   );
 }
 
-function ClusteringStatusCard({ projectId }: { projectId: string }) {
-  const status = useClusteringStatus({ projectId });
-
-  return <ClusteringStatusBody isLoading={status.isLoading} data={status.data} />;
-}
-
 /**
  * What one history row says about its run, in the customer's terms. The
  * server never sends raw error text (ADR-051 §8) — a failed run's detail is
@@ -308,16 +361,20 @@ function organizedSummary(run: {
   return `Organized ${run.tracesProcessed} traces into ${run.topicsCount} topics and ${run.subtopicsCount} subtopics.`;
 }
 
-function runDetail(run: {
-  outcome: string;
-  mode: string | null;
-  skippedReason: string | null;
-  errorCode: string | null;
-  isErrorUserActionable: boolean;
-  tracesProcessed: number;
-  topicsCount: number;
-  subtopicsCount: number;
-}): string {
+/** A moved project's daily clustering never runs again, so no row promises a next run. */
+function runDetail(
+  run: {
+    outcome: string;
+    mode: string | null;
+    skippedReason: string | null;
+    errorCode: string | null;
+    isErrorUserActionable: boolean;
+    tracesProcessed: number;
+    topicsCount: number;
+    subtopicsCount: number;
+  },
+  fromEvaluation: boolean,
+): string {
   switch (run.outcome) {
     case "completed": {
       const modeCopy = copyFor(RUN_MODE_COPY, run.mode);
@@ -330,20 +387,29 @@ function runDetail(run: {
       const guidance = run.isErrorUserActionable
         ? copyFor(CLUSTERING_FAILURE_GUIDANCE, run.errorCode)
         : undefined;
-      return guidance
-        ? guidance.title
+      if (guidance) return guidance.title;
+      return fromEvaluation
+        ? "Failed on our side. The Topics evaluation has replaced the daily clustering."
         : "Failed on our side. It retries automatically at the next scheduled run.";
     }
     case "running":
       return "Working through your recent traces…";
     case "abandoned":
-      return "The run was interrupted; the next scheduled run starts fresh.";
+      return fromEvaluation
+        ? "The run was interrupted."
+        : "The run was interrupted; the next scheduled run starts fresh.";
     default:
       return "";
   }
 }
 
-function RunHistoryCard({ projectId }: { projectId: string }) {
+function RunHistoryCard({
+  projectId,
+  fromEvaluation,
+}: {
+  projectId: string;
+  fromEvaluation: boolean;
+}) {
   const history = topicApi.topics.getClusteringRunHistoryPage.useInfiniteQuery(
     { projectId, limit: HISTORY_PAGE_SIZE },
     {
@@ -404,7 +470,7 @@ function RunHistoryCard({ projectId }: { projectId: string }) {
                 <ListTable.Cell>{outcomeBadge(run.outcome, false)}</ListTable.Cell>
                 <ListTable.Cell>
                   <Text fontSize="sm" color="fg.muted">
-                    {runDetail(run)}
+                    {runDetail(run, fromEvaluation)}
                   </Text>
                 </ListTable.Cell>
               </ListTable.Row>

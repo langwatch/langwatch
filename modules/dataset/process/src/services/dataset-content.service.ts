@@ -38,8 +38,8 @@ import { readChunkOffsets, readSearchOffsets } from "../rules/dataset-chunk-offs
 import { assertStoredRowWithinLimit } from "../rules/dataset-row-limits.rules.ts";
 import {
   matchesDatasetSearch,
-  measureRowsBytes,
   refuseSearchScan,
+  type DatasetRowSearch,
   type DatasetSearchCaps,
 } from "../rules/dataset-search.rules.ts";
 import {
@@ -133,7 +133,7 @@ export class DatasetContentService implements DatasetContent {
     projectId: string;
     page: number;
     limit: number;
-    search: string;
+    search: DatasetRowSearch;
     caps: DatasetSearchCaps;
   }): Promise<DatasetRecordPage> {
     const { dataset, caps } = input;
@@ -167,14 +167,14 @@ export class DatasetContentService implements DatasetContent {
         Math.max(measuredBytes, recordedBytes + (offset.byteSize ?? 0)),
         caps,
       );
-      const rows = await storage.readChunk({
+      const { rows, byteSize } = await storage.readMeasuredChunk({
         projectId: input.projectId,
         datasetId: dataset.id,
         index: offset.index,
       });
       rowsRead += rows.length;
       recordedBytes += offset.byteSize ?? 0;
-      measuredBytes += measureRowsBytes(rows);
+      measuredBytes += byteSize;
       refuseSearchScan(rowsRead, Math.max(measuredBytes, recordedBytes), caps);
       for (const row of rows) {
         const record = toDatasetRecord(row, dataset);
@@ -316,18 +316,29 @@ export class DatasetContentService implements DatasetContent {
     dataset: Dataset;
     input: CreateDatasetRecordsInput;
   }): Promise<DatasetRecord[]> {
-    const forcedIds = input.entries.map((entry) => entry.id);
+    // Minted here, not in the chunk write, so each answered row carries the id it was stored under.
+    const forcedIds = input.entries.map(
+      (entry) => entry.id ?? generate(RECORD_KSUID_RESOURCE).toString(),
+    );
     const entries = input.entries.map(({ id: _id, ...entry }) => entry);
     entries.forEach((entry) => assertStoredRowWithinLimit(entry));
     const storage = this.storage;
-    await this.chunks.append({
+    const { kept } = await this.chunks.append({
       dataset,
       projectId: input.projectId,
       entries,
       forcedIds,
       storage,
+      skipIfHeld: input.skipExistingIds
+        ? input.entries.flatMap((entry) => (entry.id === undefined ? [] : [entry.id]))
+        : [],
     });
-    return entries.map((entry, index) => toDatasetRecord({ id: forcedIds[index], entry }, dataset));
+    return entries.map((entry, index) =>
+      toDatasetRecord(
+        { id: forcedIds[index], entry: storedOr({ kept, id: forcedIds[index], entry }) },
+        dataset,
+      ),
+    );
   }
 
   async deleteRecords({
@@ -452,4 +463,18 @@ function toDatasetRecord(line: unknown, dataset: Dataset): DatasetRecord {
     createdAt: dataset.createdAt,
     updatedAt: dataset.updatedAt,
   });
+}
+
+/** The entry the dataset already held under `id`, else the one just written. */
+function storedOr<T>({
+  kept,
+  id,
+  entry,
+}: {
+  kept: ReadonlyMap<string, unknown>;
+  id: string | undefined;
+  entry: T;
+}): T {
+  const stored = id === undefined ? undefined : kept.get(id);
+  return typeof stored === "object" && stored !== null ? (stored as T) : entry;
 }

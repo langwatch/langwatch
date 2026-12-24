@@ -1,3 +1,4 @@
+import { Link as RoutedLink } from "@langwatch/browser-host/link";
 import {
   Box,
   Button,
@@ -7,24 +8,35 @@ import {
   Stack,
   Text,
 } from "@langwatch/design-system/primitives";
+import type { ExplorerInstantEvalProgress } from "@langwatch/instant-eval-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
+import { isInstantEvalChipNegated } from "@langwatch/trace-contract";
 import type React from "react";
 
 import { useExplorerStore } from "../../../../behavior/explorer.store.ts";
 import { type TimeRange } from "../../../../behavior/query.slice.ts";
-import { useDataPrivacySnapshot } from "../../../../behavior/reads/use-project-reads.ts";
+import {
+  useDataPrivacySnapshot,
+  useLeavesOutPrivateProjects,
+} from "../../../../behavior/reads/use-project-reads.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { useSearchSubmitRequestStore } from "../../../../features/explorer/behavior/search-submit-request.store.ts";
 import { useExplorerCounts } from "../../../../features/explorer/behavior/use-explorer-counts.ts";
-import { useInstantEvalRunStore } from "../../../../features/instant-eval/behavior/instant-eval-run.store.ts";
+import {
+  bannerInstantEvalChip,
+  useInstantEvalRunStore,
+} from "../../../../features/instant-eval/behavior/instant-eval-run.store.ts";
+import { useHasUnjudgeableEval } from "../../../../features/instant-eval/behavior/use-has-unjudgeable-eval.ts";
 import { useInstantEvalRuns } from "../../../../features/instant-eval/behavior/use-instant-eval-runs.ts";
 import { useRetryInstantEval } from "../../../../features/instant-eval/behavior/use-retry-instant-eval.ts";
 import {
   failedInstantEvalChip,
   instantEvalFailureMessage,
 } from "../../../../model/instant-eval-failure.ts";
+import { UNJUDGEABLE_NOT_COPY } from "../../../../model/surely-instant-eval-chip.ts";
 import { PIIRedactionAlert } from "../../../blocks/pii-redaction-notice.tsx";
+import { MODEL_PROVIDERS_HREF } from "../instant-eval-refusal-popover.tsx";
 import { looksLikeEmail, redactsEmailAddresses } from "../utils/email-shaped-query.ts";
 import { QueryBreakdownChips } from "./query-breakdown-chips.tsx";
 
@@ -43,11 +55,76 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MINUTES_PER_HOUR = 60;
 
-interface EmptyContent {
+/** A finished run that matched nothing: how many rows it judged and what that cost. */
+interface FinishedEmptyRun {
+  judged: number;
+  priceUsd: number;
+}
+
+/**
+ * The first eval chip's finished run that answered rows and matched none, or null. Rows the judge
+ * skipped or failed got no verdict, so they are not counted as judged. A chip under NOT keeps every
+ * row it matched none of, so its table is never empty on the eval's account.
+ */
+export function finishedEmptyRunOf({
+  chips,
+  runs,
+  queryText,
+}: {
+  chips: readonly { runId: string | null; field: string; question: string }[];
+  runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
+  queryText: string;
+}): FinishedEmptyRun | null {
+  for (const chip of chips) {
+    const run = chip.runId === null ? undefined : runs[chip.runId];
+    if (run?.status !== "finished" || run.matched !== 0) continue;
+    const judged = run.progress - run.failed - run.skipped;
+    if (judged <= 0) continue;
+    if (isInstantEvalChipNegated({ queryText, field: chip.field, question: chip.question })) {
+      continue;
+    }
+    return { judged, priceUsd: run.priceUsd };
+  }
+  return null;
+}
+
+/**
+ * The first eval chip's finished run that sent rows and got a verdict for none, every one skipped,
+ * with that chip, or null. Its table is empty because nothing was judged, not because nothing
+ * matched. A chip under NOT counts too: NOT keeps only judged "no" verdicts, never a skip.
+ */
+export function skippedEmptyRunOf<
+  Chip extends { runId: string | null; field: string; question: string },
+>({
+  chips,
+  runs,
+}: {
+  chips: readonly Chip[];
+  runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
+}): { chip: Chip; priceUsd: number } | null {
+  for (const chip of chips) {
+    const run = chip.runId === null ? undefined : runs[chip.runId];
+    if (run?.status !== "finished" || run.skipped <= 0) continue;
+    if (run.progress - run.failed - run.skipped > 0) continue;
+    return { chip, priceUsd: run.priceUsd };
+  }
+  return null;
+}
+
+/** What a finished run cost, in words: a charge under a cent is never read as nothing. */
+function chargeText(priceUsd: number): string {
+  if (priceUsd <= 0) return "Nothing was charged.";
+  if (priceUsd < 0.01) return "It cost less than 0.01 USD.";
+  return `It cost ${priceUsd.toFixed(2)} USD.`;
+}
+
+export interface EmptyContent {
   title: string;
   description: string;
   /** A second line that explains what this kind of project can list at all. */
   note?: string;
+  /** A page the reader fixes the cause on. */
+  link?: { label: string; href: string };
 }
 
 /**
@@ -58,6 +135,18 @@ interface EmptyContent {
 export const AGGREGATE_HISTORY_NOTE =
   "An aggregate built from a department lists each member's traces from the day that member joined it. Older traces stay in the member project.";
 
+/** An aggregate that leaves out personal projects closed to the reader (ADR-272). */
+const PRIVATE_PROJECTS_COPY = {
+  title: "Personal projects are private in this organization",
+  description:
+    "This view leaves out every personal project that isn't open to you. Traces from the other projects it covers appear here when there are some in this time range.",
+} satisfies EmptyContent;
+
+const FAILURE_SHOWN_ABOVE_COPY: EmptyContent = {
+  title: "No judged results to show",
+  description: "These results were not judged. Retry the Instant Eval above to judge them.",
+};
+
 /**
  * What an empty table says about the eval chip in the query, or null when no
  * chip explains it. A chip with no run for this scope matches no rows here, and
@@ -66,15 +155,26 @@ export const AGGREGATE_HISTORY_NOTE =
 function instantEvalEmptyContent({
   isJudging,
   hasUnjudgedEval,
+  hasUnjudgeableEval,
   failedEvalMessage,
+  failureShownAbove,
+  finishedEmptyRun,
+  skippedEmptyRun,
 }: {
   isJudging: boolean;
   hasUnjudgedEval: boolean;
+  hasUnjudgeableEval: boolean;
   failedEvalMessage: string | null;
+  failureShownAbove: boolean;
+  finishedEmptyRun: FinishedEmptyRun | null;
+  skippedEmptyRun: { priceUsd: number } | null;
 }): EmptyContent | null {
+  // The bar over the table already says why and offers Retry, so the table does not repeat it.
+  if (failureShownAbove) return { ...FAILURE_SHOWN_ABOVE_COPY };
   if (failedEvalMessage) {
     return { title: "The Instant Eval did not finish", description: failedEvalMessage };
   }
+  if (hasUnjudgeableEval) return { ...UNJUDGEABLE_NOT_COPY };
   if (hasUnjudgedEval) {
     return {
       title: "These results are not judged yet",
@@ -87,6 +187,21 @@ function instantEvalEmptyContent({
       title: "No matches yet",
       description:
         "The Instant Eval is still judging. Matches appear here as each page of results finishes.",
+    };
+  }
+  if (finishedEmptyRun) {
+    const { judged, priceUsd } = finishedEmptyRun;
+    const charge = chargeText(priceUsd);
+    return {
+      title: "The Instant Eval found no matches",
+      description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
+    };
+  }
+  if (skippedEmptyRun) {
+    return {
+      title: "The Instant Eval judged nothing",
+      description: `The judge gave no verdict for any row, so none could match. ${chargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
+      link: { label: "Open Model Providers", href: MODEL_PROVIDERS_HREF },
     };
   }
   return null;
@@ -117,8 +232,13 @@ export function emptyContent({
   rangeHours,
   isJudging,
   hasUnjudgedEval = false,
+  hasUnjudgeableEval = false,
   failedEvalMessage = null,
+  failureShownAbove = false,
+  finishedEmptyRun = null,
+  skippedEmptyRun = null,
   isAggregate = false,
+  leavesOutPrivateProjects = false,
 }: {
   activeLensId: string;
   hasFilters: boolean;
@@ -127,16 +247,39 @@ export function emptyContent({
   isJudging: boolean;
   /** An eval chip has no run for this window, lens and filter. */
   hasUnjudgedEval?: boolean;
+  /** An eval chip has a NOT no run can answer as typed. */
+  hasUnjudgeableEval?: boolean;
   /** Why an eval chip's run failed, when one did. */
   failedEvalMessage?: string | null;
+  /** The bar over the table shows a failed run with its reason and Retry. */
+  failureShownAbove?: boolean;
+  /** An eval chip's run finished and matched nothing: what it judged and what it cost. */
+  finishedEmptyRun?: FinishedEmptyRun | null;
+  /** An eval chip's run finished with every row skipped: what it cost. */
+  skippedEmptyRun?: { priceUsd: number } | null;
   /** The open project is an aggregate, which reads its members' traces. */
   isAggregate?: boolean;
+  /** Some of the aggregate's members are personal projects closed to the reader. */
+  leavesOutPrivateProjects?: boolean;
 }): EmptyContent {
-  const judging = instantEvalEmptyContent({ isJudging, hasUnjudgedEval, failedEvalMessage });
+  const judging = instantEvalEmptyContent({
+    isJudging,
+    hasUnjudgedEval,
+    hasUnjudgeableEval,
+    failedEvalMessage,
+    failureShownAbove,
+    finishedEmptyRun,
+    skippedEmptyRun,
+  });
   // A run still judging, or not started, explains the empty table on its own.
   if (judging) return judging;
   const content = lensEmptyContent({ activeLensId, hasFilters, rangeHours });
-  return isAggregate ? { ...content, note: AGGREGATE_HISTORY_NOTE } : content;
+  if (!isAggregate) return content;
+  if (!leavesOutPrivateProjects) return { ...content, note: AGGREGATE_HISTORY_NOTE };
+  // A filter or a lens can empty the table by itself, so it keeps its own words.
+  return hasFilters || activeLensId !== "all-traces"
+    ? { ...content, note: `${PRIVATE_PROJECTS_COPY.title}. ${AGGREGATE_HISTORY_NOTE}` }
+    : { ...PRIVATE_PROJECTS_COPY, note: AGGREGATE_HISTORY_NOTE };
 }
 
 function lensEmptyContent({
@@ -295,22 +438,58 @@ export function emptyStateActions({
 }
 
 export const EmptyFilterState: React.FC = () => {
+  const { project } = useOrganizationTeamProject();
+  return isAggregateProjectKind(project?.kind) ? (
+    <AggregateEmptyFilterState />
+  ) : (
+    <EmptyFilterStateOf isAggregate={false} leavesOutPrivateProjects={false} />
+  );
+};
+
+function AggregateEmptyFilterState() {
+  const { project, organization } = useOrganizationTeamProject();
+  const leavesOutPrivateProjects = useLeavesOutPrivateProjects({
+    organizationId: organization?.id,
+    projectId: project?.id,
+  });
+  return <EmptyFilterStateOf isAggregate leavesOutPrivateProjects={leavesOutPrivateProjects} />;
+}
+
+function EmptyFilterStateOf({
+  isAggregate,
+  leavesOutPrivateProjects,
+}: {
+  isAggregate: boolean;
+  leavesOutPrivateProjects: boolean;
+}) {
   const clearAll = useExplorerStore((s) => s.clearAll);
   const queryText = useExplorerStore((s) => s.queryText);
   const timeRange = useExplorerStore((s) => s.timeRange);
   const setTimeRange = useExplorerStore((s) => s.setTimeRange);
   const activeLensId = useExplorerStore((s) => s.activeLensId);
   const selectLens = useExplorerStore((s) => s.selectLens);
-  const { project } = useOrganizationTeamProject();
 
   const { instantEval } = useExplorerCounts();
   const isJudging = instantEval !== null;
   const { chips: evalChips } = useInstantEvalRuns();
-  const unjudgedChip = evalChips.find((chip) => chip.runId === null);
+  // Judging a NOT no run can answer only ends in the refusal, so the action is withheld.
+  const hasUnjudgeableEval = useHasUnjudgeableEval();
+  const unjudgedChip = hasUnjudgeableEval
+    ? undefined
+    : evalChips.find((chip) => chip.runId === null);
   const requestSubmit = useSearchSubmitRequestStore((s) => s.requestSubmit);
   const runs = useInstantEvalRunStore((s) => s.runs);
+  const stoppedByUser = useInstantEvalRunStore((s) => s.stoppedByUser);
+  const settled = useInstantEvalRunStore((s) => s.settled);
   const retry = useRetryInstantEval();
   const failed = failedInstantEvalChip({ chips: evalChips, runs });
+  const skipped = skippedEmptyRunOf({ chips: evalChips, runs });
+  const failureShownAbove =
+    bannerInstantEvalChip({ chips: evalChips, state: { runs, stoppedByUser, settled } })?.phase ===
+    "failed";
+  // A failed run, or one that skipped every row, is started again the same way; the
+  // bar's own Retry covers a failure it shows.
+  const retryChipKey = failureShownAbove ? null : (failed?.chip.key ?? skipped?.chip.key ?? null);
 
   const hasFilters = queryText.trim().length > 0;
   const rangeHours = (timeRange.to - timeRange.from) / MS_PER_HOUR;
@@ -320,8 +499,13 @@ export const EmptyFilterState: React.FC = () => {
     rangeHours,
     isJudging,
     hasUnjudgedEval: Boolean(unjudgedChip),
+    hasUnjudgeableEval,
     failedEvalMessage: failed ? instantEvalFailureMessage({ run: failed.run }) : null,
-    isAggregate: isAggregateProjectKind(project?.kind),
+    failureShownAbove,
+    finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs, queryText }),
+    skippedEmptyRun: skipped,
+    isAggregate,
+    leavesOutPrivateProjects,
   });
 
   const actions = emptyStateActions({
@@ -337,9 +521,32 @@ export const EmptyFilterState: React.FC = () => {
       if (!unjudgedChip) return;
       requestSubmit({ text: queryText });
     },
-    retryFailedEval: failed ? () => retry(failed.chip.key) : null,
+    retryFailedEval: retryChipKey === null ? null : () => retry(retryChipKey),
   });
 
+  return (
+    <EmptyFilterStateView
+      content={content}
+      actions={actions}
+      notice={hasFilters && looksLikeEmail(queryText) ? <EmailRedactionNotice /> : null}
+      // Lets the user drop individual predicates of an active filter without retyping the query.
+      footer={hasFilters ? <QueryBreakdownChips /> : null}
+    />
+  );
+}
+
+/** What the empty table shows, given its content and actions; reads no store or API. */
+export function EmptyFilterStateView({
+  content,
+  actions,
+  notice = null,
+  footer = null,
+}: {
+  content: EmptyContent;
+  actions: ReturnType<typeof emptyStateActions>;
+  notice?: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
   return (
     <Flex align="center" justify="center" height="full" paddingX={6} paddingY={12}>
       <Stack gap={5} align="center" textAlign="center" maxWidth="440px">
@@ -351,6 +558,11 @@ export const EmptyFilterState: React.FC = () => {
           <Text textStyle="sm" color="fg.muted" lineHeight="1.6">
             {content.description}
           </Text>
+          {content.link && (
+            <RoutedLink href={content.link.href} textStyle="sm" color="blue.fg">
+              {content.link.label}
+            </RoutedLink>
+          )}
           {content.note && (
             <Text textStyle="xs" color="fg.subtle" lineHeight="1.6">
               {content.note}
@@ -358,7 +570,7 @@ export const EmptyFilterState: React.FC = () => {
           )}
         </Stack>
 
-        {hasFilters && looksLikeEmail(queryText) && <EmailRedactionNotice />}
+        {notice}
 
         {actions.length > 0 && (
           <HStack gap={2} flexWrap="wrap" justify="center">
@@ -376,13 +588,8 @@ export const EmptyFilterState: React.FC = () => {
           </HStack>
         )}
 
-        {/* Query breakdown chips — only render when the empty state is
-            driven by an active filter (otherwise there's nothing to
-            break down). Lets the user drop individual predicates
-            without retyping the whole query, and flags accidental
-            non-ASCII glyphs the parser otherwise renders silently. */}
-        {hasFilters && <QueryBreakdownChips />}
+        {footer}
       </Stack>
     </Flex>
   );
-};
+}

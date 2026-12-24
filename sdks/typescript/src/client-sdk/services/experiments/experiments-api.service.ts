@@ -28,6 +28,8 @@ export interface ExperimentRunStartRequest {
   parameters?: Record<string, string | number | boolean>;
   row_indices?: number[];
   concurrency?: number;
+  /** How many times every dataset row runs against every target, 1 to 5. */
+  repeat?: number;
 }
 
 /**
@@ -40,6 +42,7 @@ export const toRunStartRequest = ({
   parameters,
   rowIndices,
   concurrency,
+  repeat,
 }: {
   data?: Record<string, unknown>[];
   datasetId?: string;
@@ -47,6 +50,7 @@ export const toRunStartRequest = ({
   parameters?: Record<string, string | number | boolean>;
   rowIndices?: number[];
   concurrency?: number;
+  repeat?: number;
 }): ExperimentRunStartRequest | undefined => {
   const body: ExperimentRunStartRequest = {};
   if (data !== undefined) body.data = data;
@@ -55,6 +59,7 @@ export const toRunStartRequest = ({
   if (parameters !== undefined) body.parameters = parameters;
   if (rowIndices !== undefined) body.row_indices = rowIndices;
   if (concurrency !== undefined) body.concurrency = concurrency;
+  if (repeat !== undefined) body.repeat = repeat;
   return Object.keys(body).length > 0 ? body : undefined;
 };
 
@@ -233,6 +238,10 @@ export interface ExperimentRunResultsResponse {
   workflowVersionId?: string | null;
   progress?: number | null;
   total?: number | null;
+  /** How many times the run repeated every dataset row; absent or null ran each once. */
+  repeat?: number | null;
+  /** Resolves the targetId each dataset row and evaluation carries. */
+  targets?: { id: string; name: string }[] | null;
   dataset: ExperimentRunDatasetEntry[];
   evaluations: ExperimentRunEvaluation[];
   timestamps: {
@@ -243,6 +252,39 @@ export interface ExperimentRunResultsResponse {
   };
   /** Absent on servers that predate it; the CLI then derives it from the timestamps. */
   completeness?: ExperimentRunCompleteness;
+}
+
+/** `GET /api/v1/experiments/{experiment}/runs/{runId}/feedback`, asked under experiments:view. */
+export interface ExperimentRunFeedbackResponse {
+  /** Only verdicts on outputs the run still holds, newest first. */
+  feedback: ExperimentResultFeedback[];
+  /** More verdicts exist than the server read; the newest are returned. */
+  isTruncated: boolean;
+}
+
+/**
+ * How far a run's verdicts were read: all of them, only the newest (the server caps a read), or
+ * none because the read failed or the key may not see them.
+ */
+export type ExperimentFeedbackStatus = "complete" | "truncated" | "unavailable";
+
+/** One person's thumb, and comment, on one output of a run. */
+export interface ExperimentResultFeedback {
+  id: string;
+  /** The run row of an output with no trace; a traced output is named by `traceId`. */
+  rowIndex: number;
+  targetId: string;
+  traceId: string | null;
+  verdict: "up" | "down";
+  comment: string | null;
+  /** The label the author gave the output, such as "Wrong tone"; null when none. */
+  category: string | null;
+  /** Null once the author's account is erased. */
+  author: { id: string; name: string | null } | null;
+  /** Epoch milliseconds. */
+  createdAt: number;
+  /** Epoch milliseconds. */
+  updatedAt: number;
 }
 
 /** What is stored of a run against what the run reported; `expected` is null when unreported. */
@@ -334,11 +376,16 @@ export class ExperimentsApiServiceError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "ExperimentsApiServiceError";
   }
 }
+
+/** How long the optional verdicts read may take before the results return without them. */
+const FEEDBACK_READ_TIMEOUT_MS = 15_000;
 
 export class ExperimentsApiService {
   private readonly apiClient: LangwatchApiClient;
@@ -348,27 +395,30 @@ export class ExperimentsApiService {
   }
 
   private handleApiError(operation: string, error: unknown, response?: Response): never {
+    const resolvedStatus = response?.status ?? extractStatusFromResponse(error);
     const message = formatApiErrorForOperation({
       operation: operation,
       error: error,
       options: {
-        status: response?.status ?? extractStatusFromResponse(error),
+        status: resolvedStatus,
       },
     });
-    throw new ExperimentsApiServiceError(message, operation, error);
+    throw new ExperimentsApiServiceError(message, operation, error, resolvedStatus);
   }
 
   private async getUndeclaredEndpoint<T>({
     path,
     operation,
+    signal,
   }: {
     path: string;
     operation: string;
+    signal?: AbortSignal;
   }): Promise<T> {
     type UntypedClient = {
       GET: (
         path: string,
-        init?: { parseAs?: "json" },
+        init?: { parseAs?: "json"; signal?: AbortSignal },
       ) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
     };
 
@@ -376,6 +426,7 @@ export class ExperimentsApiService {
     try {
       result = await (this.apiClient as unknown as UntypedClient).GET(path, {
         parseAs: "json",
+        signal,
       });
     } catch (error) {
       this.handleApiError(operation, error);
@@ -434,12 +485,14 @@ export class ExperimentsApiService {
       parameters?: Record<string, string | number | boolean>;
       concurrency?: number;
       datasetVersion?: number;
+      repeat?: number;
     } = {},
   ): Promise<ExperimentRunStartResponse> {
     const body = toRunStartRequest({
       parameters: options.parameters,
       concurrency: options.concurrency,
       datasetVersion: options.datasetVersion,
+      repeat: options.repeat,
     });
     const { data, error, response } = await this.apiClient.POST("/api/v1/experiments/{slug}/run", {
       params: { path: { slug } },
@@ -691,6 +744,65 @@ export class ExperimentsApiService {
       });
     }
     return body;
+  }
+
+  /**
+   * People's thumbs and comments on the outputs a run still holds. `experiment` is the
+   * experiment's slug or id.
+   */
+  async getRunFeedback({
+    experiment,
+    runId,
+    signal,
+  }: {
+    experiment: string;
+    runId: string;
+    signal?: AbortSignal;
+  }): Promise<ExperimentRunFeedbackResponse> {
+    const path =
+      `/api/v1/experiments/${encodeURIComponent(experiment)}` +
+      `/runs/${encodeURIComponent(runId)}/feedback`;
+    return this.getUndeclaredEndpoint<ExperimentRunFeedbackResponse>({
+      path,
+      operation: `get feedback for run "${runId}"`,
+      signal,
+    });
+  }
+
+  /**
+   * A run's verdicts for its result rows, never failing the read of the results themselves:
+   * a refused, failed or late read (past `timeoutMs`) answers none, marked unavailable.
+   */
+  async readRunFeedback({
+    experiment,
+    runId,
+    timeoutMs = FEEDBACK_READ_TIMEOUT_MS,
+  }: {
+    experiment: string;
+    runId: string;
+    timeoutMs?: number;
+  }): Promise<{ feedback: ExperimentResultFeedback[]; status: ExperimentFeedbackStatus }> {
+    const unavailable = { feedback: [], status: "unavailable" as const };
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<typeof unavailable>((resolve) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        resolve(unavailable);
+      }, timeoutMs);
+    });
+    const read = this.getRunFeedback({ experiment, runId, signal: abort.signal }).then(
+      (answer) => ({
+        feedback: answer.feedback,
+        status: answer.isTruncated ? ("truncated" as const) : ("complete" as const),
+      }),
+      () => unavailable,
+    );
+    try {
+      return await Promise.race([read, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

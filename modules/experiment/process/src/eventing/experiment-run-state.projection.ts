@@ -4,9 +4,14 @@ import {
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
+import { EXPERIMENT_RUN_STATE_PROJECTION_NAME } from "@langwatch/experiment-contract";
 
 import { EXPERIMENT_RUN_PROJECTION_VERSIONS } from "../rules/experiment-run-event-types.rules.ts";
-import { storedRunTargetOf } from "../rules/experiment-run-stored-target.rules.ts";
+import {
+  storedRunRepeatOf,
+  storedRunTargetOf,
+  withRunRepeat,
+} from "../rules/experiment-run-stored-target.rules.ts";
 import type {
   EvaluatorResultEvent,
   ExperimentRunCompletedEvent,
@@ -92,8 +97,11 @@ function mergeTargetsJson(
   for (const t of incoming) {
     byId.set(t.id, storedRunTargetOf(t));
   }
+  const merged = Array.from(byId.values());
+  // The run's repeat survives a later event that restates a target without it.
+  const repeat = Math.max(storedRunRepeatOf(merged), storedRunRepeatOf(existing));
 
-  return JSON.stringify(Array.from(byId.values()));
+  return JSON.stringify(withRunRepeat({ targets: merged, repeat }));
 }
 
 const experimentRunEvents = [
@@ -111,7 +119,7 @@ export class ExperimentRunStateFoldProjection
   extends AbstractFoldProjection<ExperimentRunStateData, typeof experimentRunEvents>
   implements FoldEventHandlers<typeof experimentRunEvents, ExperimentRunStateData>
 {
-  readonly name = "experimentRunState";
+  readonly name = EXPERIMENT_RUN_STATE_PROJECTION_NAME;
   readonly version = EXPERIMENT_RUN_PROJECTION_VERSIONS.RUN_STATE;
   readonly store: FoldProjectionStore<ExperimentRunStateData>;
 
@@ -128,6 +136,18 @@ export class ExperimentRunStateFoldProjection
     store: FoldProjectionStore<ExperimentRunStateData>;
   }): ExperimentRunStateFoldProjection {
     return new ExperimentRunStateFoldProjection(deps);
+  }
+
+  /**
+   * A run's CreatedAt is its earliest event, not when the fold began: a refold from the log
+   * (a deploy replay, a cache miss) starts at the wall clock, which would date and order old runs
+   * as new. Lists, run numbers and the item lookup window all read CreatedAt.
+   */
+  override apply(state: ExperimentRunStateData, event: { type: string }): ExperimentRunStateData {
+    const next = super.apply(state, event);
+    const occurredAt = (event as { occurredAt?: unknown }).occurredAt;
+    if (typeof occurredAt !== "number" || occurredAt >= next.CreatedAt) return next;
+    return { ...next, CreatedAt: occurredAt };
   }
 
   private constructor(deps: { store: FoldProjectionStore<ExperimentRunStateData> }) {
@@ -176,7 +196,10 @@ export class ExperimentRunStateFoldProjection
       ExperimentId: event.data.experimentId,
       WorkflowVersionId: event.data.workflowVersionId ?? null,
       Total: Math.max(state.Total, event.data.total),
-      Targets: mergeTargetsJson(state.Targets, event.data.targets ?? []),
+      Targets: mergeTargetsJson(
+        state.Targets,
+        withRunRepeat({ targets: event.data.targets ?? [], repeat: event.data.plan?.repeat }),
+      ),
       StartedAt: state.StartedAt ?? event.occurredAt,
       Concurrency: event.data.plan?.concurrency ?? state.Concurrency,
     };
@@ -314,7 +337,8 @@ export class ExperimentRunStateFoldProjection
     return {
       ...state,
       FinishedAt: event.data.finishedAt ?? null,
-      StoppedAt: event.data.stoppedAt ?? null,
+      // Once stopped, a later finished-only completion never reads the run as finished.
+      StoppedAt: event.data.stoppedAt ?? state.StoppedAt ?? null,
       ExpectedTargetResults: event.data.expected?.dataset ?? state.ExpectedTargetResults ?? null,
       ExpectedEvaluatorResults:
         event.data.expected?.evaluations ?? state.ExpectedEvaluatorResults ?? null,

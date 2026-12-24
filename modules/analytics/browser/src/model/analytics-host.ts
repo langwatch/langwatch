@@ -1,7 +1,7 @@
 /**
- * What analytics screens ask of their host app. No `pathname` — only two
- * screens still read the address. `setQuery` REPLACES the query rather than
- * merging, since a write here often means certain keys are now gone.
+ * What analytics screens ask of their host app. `pathname()` is only for a
+ * screen that rebuilds the address the reader is on. `setQuery` REPLACES the
+ * query rather than merging, since a write here often means certain keys are now gone.
  */
 
 import { isAggregateProjectKind } from "@langwatch/project-contract";
@@ -70,7 +70,13 @@ export type AnalyticsAlertAuthoring = {
 };
 
 /** One reference riding with a question to Langy, as self-describing text the agent reads. */
-export type AnalyticsLangyContext = { kind: "dashboard"; ref: string; label: string };
+export type AnalyticsLangyContext = {
+  kind: "dashboard";
+  ref: string;
+  label: string;
+  /** What it is apart from its text, so asking about it again lists it once. */
+  key: string;
+};
 
 /** What a Langy draft is about: a board, and a widget on it when the draft names one. */
 export type AnalyticsLangyDraftAbout = { ref: string; itemRef?: string };
@@ -84,6 +90,17 @@ export type AnalyticsLangyAskRequest = {
   /** What the draft is about; left unsent, it is dropped once that leaves the screen. */
   about?: AnalyticsLangyDraftAbout;
   context: readonly AnalyticsLangyContext[];
+  /** Where it was asked (`dashboard:<id>`): the next question there continues the conversation. */
+  askedFrom?: string;
+};
+
+/** A new chat about a board just made: its title, what Langy reads, the questions it offers. */
+export type AnalyticsLangyChatStart = {
+  title: string;
+  intro: string;
+  /** The heading the suggested questions sit under. */
+  topic: string;
+  questions: readonly string[];
 };
 
 /** The release flags an Analytics screen reads; the mount answers each one. */
@@ -105,6 +122,18 @@ export abstract class AnalyticsHostApi {
   abstract hasPermission(permission: string): boolean;
 
   /**
+   * Whether the reader holds `permission` in another project, by that project's own grants:
+   * false until they land, and for a project they hold nothing in. Asking starts the read.
+   */
+  abstract hasPermissionIn({
+    projectId,
+    permission,
+  }: {
+    projectId: string;
+    permission: string;
+  }): boolean;
+
+  /**
    * Whether the grants have arrived: before then `hasPermission` answers
    * `false` for everything.
    */
@@ -115,6 +144,14 @@ export abstract class AnalyticsHostApi {
 
   abstract route(): AnalyticsRouteReading;
 
+  /** The path the reader is on, without query or fragment; empty where the host has none. */
+  abstract pathname(): string;
+
+  /** The drawn address with the mount's last query write that no render has drawn yet. */
+  addressNow(): AnalyticsRouteReading {
+    return this.route();
+  }
+
   /** Replaces the WHOLE query, so a screen can remove a key as well as set one. */
   abstract setQuery(
     next: Readonly<Record<string, string | undefined>>,
@@ -123,6 +160,15 @@ export abstract class AnalyticsHostApi {
 
   /** Sends the reader somewhere else; `replace` leaves no history entry to come back to. */
   abstract navigate(to: string, options?: { replace?: boolean }): void;
+
+  /** Makes another organization the member belongs to theirs, then opens `path` in it. */
+  abstract switchOrganization({
+    organizationSlug,
+    path,
+  }: {
+    organizationSlug: string;
+    path: string;
+  }): void;
 
   /** Opens automation's drawer, which owns alert authoring; analytics never renders it. */
   abstract openAutomationDrawer(request: AnalyticsAlertAuthoring): void;
@@ -139,6 +185,9 @@ export abstract class AnalyticsHostApi {
 
   /** Tells Langy which board (and widget) is on screen; null once none is. */
   abstract showLangy(about: AnalyticsLangyDraftAbout | null): void;
+
+  /** Has Langy start a new chat, keeping the open one in its history; without Langy, nothing. */
+  abstract startLangyChat(start: AnalyticsLangyChatStart): void;
 }
 
 const AnalyticsHostContext = createContext<AnalyticsHostApi | undefined>(void 0);

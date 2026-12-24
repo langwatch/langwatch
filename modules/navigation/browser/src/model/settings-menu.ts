@@ -1,15 +1,18 @@
 /** Settings navigation as data; model not hook, gates belong to host; shell menu, not page menu */
 
 import type { Hosting } from "@langwatch/browser-host/deployment";
+import type { FeatureName } from "@langwatch/design-system/feature-mark";
 import {
   Activity,
   Anvil,
+  BotMessageSquare,
   Archive,
   BadgeCheck,
   Cloud,
   Blocks,
   Brain,
   Bug,
+  Cable,
   Building2,
   Coins,
   CreditCard,
@@ -26,13 +29,16 @@ import {
   RefreshCw,
   ScrollText,
   Settings2,
+  ShieldBan,
   ShieldCheck,
   Sparkles,
   Stethoscope,
   UserCog,
+  UserX,
   UserRound,
   Workflow,
   Vault,
+  Waypoints,
   UserStar,
   UsersRound,
   ShieldUser,
@@ -41,6 +47,7 @@ import {
   Ticket,
   UserSearch,
   BookUser,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -60,13 +67,13 @@ export interface SettingsMenuItem {
    */
   alsoActiveAt?: string[];
   icon: LucideIcon;
+  /** A branded feature: the sidebar draws its mark in place of `icon`, as its pages do. */
+  feature?: FeatureName;
   /**
    * An Enterprise entry offered to a plan that lacks it: the sidebar shows a lock and "Included
    * in Enterprise", and the page opens on its upsell.
    */
   isLocked?: boolean;
-  /** An Enterprise entry on a plan that includes it: the sidebar marks it with the "ENT" chip. */
-  isEnterprise?: boolean;
 }
 
 /** Settings entry active check by path prefix; uses pathname, not router pattern */
@@ -151,6 +158,10 @@ export interface SettingsMenuGates {
   isLiteMember: boolean;
   hasOpsAccess: boolean;
   isPlatformAdmin: boolean;
+  /** `release_braids` answered on; false while it is still loading, so no entry flickers. */
+  braidsEnabled: boolean;
+  /** The organisation already has braids: shown with the flag off so an admin can end them. */
+  braidsPresent?: boolean;
 }
 
 export type EnterprisePlanGate = "included" | "locked" | "pending";
@@ -177,9 +188,7 @@ function enterpriseEntry({
   enterprisePlan: EnterprisePlanGate;
 }): SettingsMenuItem[] {
   if (enterprisePlan === "pending") return [];
-  return [
-    enterprisePlan === "locked" ? { ...item, isLocked: true } : { ...item, isEnterprise: true },
-  ];
+  return [enterprisePlan === "locked" ? { ...item, isLocked: true } : item];
 }
 
 /**
@@ -199,6 +208,7 @@ function youGroup(): SettingsMenuGroup {
 
 function organizationGroup({
   hasPermission,
+  hasOrganizationPermission,
   isSaaS,
   enterprisePlan,
   isLiteMember,
@@ -214,6 +224,8 @@ function organizationGroup({
         href: "/settings",
         isExactMatch: true,
         icon: Settings2,
+        // The organisation's Braids page is organisation-wide, so it lights no Project entry.
+        alsoActiveAt: ["/settings/organization-braids"],
       },
       // Keys sit here rather than in Access, where four enterprise entries
       // came first and left a page most readers use at the bottom of a group
@@ -231,6 +243,10 @@ function organizationGroup({
       // (Alex, 2026-10-11).
       ...(!isLiteMember && hasPermission("sso:view")
         ? [{ label: "Authentication", href: "/settings/authentication", icon: LogIn }]
+        : []),
+      // ADR-203: hostnames the organization points at endpoints staff registered; Cloud only.
+      ...(isSaaS && !isLiteMember && hasOrganizationPermission("organization:manage")
+        ? [{ label: "Private endpoints", href: "/settings/private-endpoints", icon: Cable }]
         : []),
       ...(seesBilling ? [{ label: "Usage", href: "/settings/usage", icon: Gauge }] : []),
       // Every member may upgrade, Lite included: whoever holds the card pays.
@@ -336,6 +352,7 @@ function dataControlsGroup({ hasPermission }: SettingsMenuGates): SettingsMenuGr
         icon: Archive,
       },
       { label: "Data privacy", href: "/settings/data-privacy", icon: EyeOff },
+      { label: "Data deletion", href: "/settings/data-deletion", icon: Trash2 },
       ...(hasPermission("triggers:view")
         ? [
             {
@@ -349,7 +366,12 @@ function dataControlsGroup({ hasPermission }: SettingsMenuGates): SettingsMenuGr
   };
 }
 
-function projectGroup({ isLiteMember }: SettingsMenuGates): SettingsMenuGroup {
+function projectGroup({
+  isLiteMember,
+  enterprisePlan,
+  braidsEnabled,
+  braidsPresent = false,
+}: SettingsMenuGates): SettingsMenuGroup {
   return {
     id: "settings-project",
     label: "Project",
@@ -370,6 +392,17 @@ function projectGroup({ isLiteMember }: SettingsMenuGates): SettingsMenuGroup {
           ]
         : []),
       { label: "Integrations", href: "/settings/integrations", icon: Blocks },
+      ...(!isLiteMember && (braidsEnabled || braidsPresent)
+        ? enterpriseEntry({
+            item: {
+              label: "Braids",
+              href: "/settings/braids",
+              icon: Waypoints,
+              feature: "braids",
+            },
+            enterprisePlan,
+          })
+        : []),
     ],
   };
 }
@@ -415,7 +448,9 @@ function healthGroup(): SettingsMenuGroup {
 function toolsGroup({
   hasCloudOps,
   hosting,
-}: Pick<SettingsMenuGates, "hasCloudOps" | "hosting">): SettingsMenuGroup {
+  isPlatformAdmin,
+  hasAgentAccess,
+}: AdminMenuGates): SettingsMenuGroup {
   return {
     id: "admin-tools",
     label: "Tools",
@@ -424,6 +459,11 @@ function toolsGroup({
       // The cloud's gradual-rollout switch, also on a developer's machine; never self-hosted.
       ...(hasCloudOps || hosting === "local"
         ? [{ label: "Feature flags", href: "/ops/feature-flags", icon: Flag }]
+        : []),
+      // Operators approving their coding agents' access to customers: cloud only, behind the
+      // ops_agent_access_enabled flag, which the page itself answers not found without (ADR-202).
+      ...(hasCloudOps && isPlatformAdmin && hasAgentAccess
+        ? [{ label: "Agent access", href: "/ops/agents", icon: BotMessageSquare }]
         : []),
     ],
   };
@@ -437,6 +477,8 @@ export function instanceGroup(): SettingsMenuGroup {
     items: [
       { label: "Operators", href: "/ops/operators", icon: UserStar },
       { label: "Users", href: "/ops/users", icon: UserCog },
+      { label: "Suspensions", href: "/ops/suspensions", icon: UserX },
+      { label: "Banned email domains", href: "/ops/banned-email-domains", icon: ShieldBan },
       { label: "Organizations", href: "/ops/organizations", icon: Building2 },
       { label: "Projects", href: "/ops/projects", icon: FolderOpen },
       { label: "Single sign-on", href: "/ops/sso-connections", icon: ShieldUser },
@@ -465,11 +507,12 @@ export function cloudAdminGroup(): SettingsMenuGroup {
 export function settingsMenu(gates: SettingsMenuGates): SettingsMenuGroup[] {
   const groups: SettingsMenuGroup[] = [
     youGroup(),
+    // Right under You: from a project, Settings lands on its General page (ADR-098 amendment).
+    projectGroup(gates),
     organizationGroup(gates),
     accessGroup(gates),
     aiInfrastructureGroup(gates),
     dataControlsGroup(gates),
-    projectGroup(gates),
   ];
 
   return groups.filter((group) => group.items.length > 0);
@@ -478,7 +521,10 @@ export function settingsMenu(gates: SettingsMenuGates): SettingsMenuGroup[] {
 export type AdminMenuGates = Pick<
   SettingsMenuGates,
   "hasCloudOps" | "hosting" | "hasOpsAccess" | "isPlatformAdmin"
->;
+> & {
+  /** The `ops_agent_access_enabled` system flag. */
+  hasAgentAccess: boolean;
+};
 
 /** The operator console's menu (/ops): its own sidebar, never appended to Settings. */
 export function adminMenu(gates: AdminMenuGates): SettingsMenuGroup[] {

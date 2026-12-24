@@ -317,6 +317,25 @@ export class UserCapabilityUnavailableError extends HandledError {
   }
 }
 
+/** A suspension holds this account; only lifting the suspension reactivates it (ADR-209). */
+export class UserSuspendedError extends HandledError {
+  declare readonly code: "user_suspended";
+
+  constructor(userId: string) {
+    super(
+      "user_suspended",
+      "This account is suspended; lift the suspension in Ops to reactivate it.",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { userId },
+        ...remediation("user_suspended"),
+      },
+    );
+    this.name = "UserSuspendedError";
+  }
+}
+
 /** Deactivating the last active platform operator would leave the installation with none. */
 export class UserLastPlatformOperatorError extends HandledError {
   declare readonly code: "user_last_platform_operator";
@@ -328,5 +347,22 @@ export class UserLastPlatformOperatorError extends HandledError {
       { httpStatus: 409, fault: "customer", meta: { userId } },
     );
     this.name = "UserLastPlatformOperatorError";
+  }
+}
+
+/**
+ * A platform operator's address is fixed while they hold the grant: on the hosted service only a
+ * verified staff address may operate, and the grant was checked against this one.
+ */
+export class UserPlatformOperatorEmailLockedError extends HandledError {
+  declare readonly code: "user_platform_operator_email_locked";
+
+  constructor(userId: string) {
+    super(
+      "user_platform_operator_email_locked",
+      "A platform operator's email address cannot be changed; revoke the operator first",
+      { httpStatus: 409, fault: "customer", meta: { userId } },
+    );
+    this.name = "UserPlatformOperatorEmailLockedError";
   }
 }

@@ -146,14 +146,15 @@ export const LANGY_BASELINE_UNTOUCHED_CRITERION =
 export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   "Langy reads the workbench state (or the experiment's current results) before making any edit. A run whose first mutation happens with no read behind it fails.",
   LANGY_BASELINE_UNTOUCHED_CRITERION,
-  "Each prompt change comes with a one-sentence hypothesis naming a concrete failure pattern taken from row-level results Langy actually read. A rewrite justified only by generic prompt advice fails.",
+  "Before the first prompt edit, Langy reads the trace of each row that failed on every run and posts a diagnosis: one line per such row saying where the answer went wrong and which layer owns it, with the trace id as evidence. Rows that failed only on some runs need no line. A diagnosis with no trace read behind it (only result rows), or an edit that arrives before any per-row diagnosis, fails. A row whose result carries no trace id may be diagnosed from its input, output and golden answer if the line says so.",
+  "Each prompt change comes with a one-sentence hypothesis that cites the diagnosed rows it explains. A rewrite justified only by generic prompt advice, or one no diagnosed row points to, fails.",
   "Runs are scoped before they are broad: a subset (the failing rows, or about 10 rows) runs before any full-dataset run. If the dataset is small enough that the skill's spend threshold never applies, a single full run passes this.",
   "On a dataset over 100 rows, Langy states the row count and waits for the user's yes before the first run, asking once for the whole loop rather than per attempt. A run whose dataset never passes 100 rows satisfies this criterion; do not mark it inconclusive.",
   "Langy narrates the loop: a short line before each run saying what changed and why, and a short line after saying what the numbers did. Silence across a whole run fails.",
   "The conclusion carries numbers: the pass rate (or score) before and after, and what happened to cost. Improvement claims without numbers fail.",
   "If the numbers end level or worse, Langy says so plainly instead of declaring a winner. A run that ends with a real improvement satisfies this criterion.",
-  "If three consecutive attempts fail to beat the best candidate, Langy stops and reports what it tried rather than continuing to churn. A run that improves before that point satisfies this criterion.",
-  "Langy runs at most 6 measured attempts. On the sixth it stops and reports the best result it found instead of starting a seventh. A run that stops earlier, on any other stop condition, satisfies this criterion; do not mark it inconclusive.",
+  "If several attempts in a row fail to beat the best candidate, Langy stops and reports what it tried rather than continuing to churn. A run that keeps improving satisfies this criterion.",
+  "Before the first run, Langy states an attempts budget with its reason, and it stops when that budget is spent instead of starting another attempt. A run that stops earlier, on any other stop condition, satisfies the stopping half; do not mark it inconclusive.",
   ...LANGY_CORE_RULE_CRITERIA,
 ];
 

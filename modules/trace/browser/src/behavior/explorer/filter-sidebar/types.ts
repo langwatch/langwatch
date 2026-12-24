@@ -1,7 +1,5 @@
 import type { SystemStyleObject } from "@langwatch/design-system/primitives";
 
-export type FacetValueState = "neutral" | "include" | "exclude";
-
 /**
  * Per-value aggregates the evaluator facet attaches so its sidebar
  * drilldown can render verdict pills + score range inline without
@@ -11,6 +9,7 @@ interface FacetItemAggregates {
   passedCount: number;
   failedCount: number;
   erroredCount: number;
+  skippedCount?: number;
   scoreMin: number | null;
   scoreMax: number | null;
   hasScore: boolean;

@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import type { AgentApi } from "@langwatch/agent-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -61,6 +62,8 @@ async function boot() {
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
         runConcurrency: 10,
+        projectCellBudget: 24,
+        globalCellBudget: undefined,
         publicBaseUrl: undefined,
         legacyPublicBaseUrl: undefined,
         isSaas: false,
@@ -69,6 +72,7 @@ async function boot() {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .provide({
       workflow: createApiFixture<WorkflowApi>({}),
+      annotation: createApiFixture<AnnotationApi>({}),
       dataset: createApiFixture<DatasetApi>({
         getByIds: async ({ projectId, datasetIds }) =>
           datasetIds.flatMap((id) => {

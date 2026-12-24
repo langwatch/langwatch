@@ -12,12 +12,16 @@ import "@langwatch/design-system/langy-theme.css";
 import { useLangyOrbProximity } from "../../../../behavior/use-langy-orb-proximity.ts";
 import { useLingeringDodge } from "../../../../behavior/use-lingering-dodge.ts";
 import { LANGY_DODGE_STAGGER_MS } from "../../../../model/langy-panel-layout.ts";
-import { langyLauncherRightOffset } from "../../behavior/logic/langy-launcher-position.ts";
+import {
+  LANGY_LAUNCHER_SIZE_PX,
+  langyLauncherRightOffset,
+} from "../../behavior/logic/langy-launcher-position.ts";
+import { useElementWidth } from "../../behavior/panel/use-element-width.ts";
 import { readSidebarRight, useOpenDrawerEdge } from "../../behavior/panel/use-open-drawer-edge.ts";
 
 /**
- * The FLAG-OFF closed-state opener — a single circular launcher in the bottom-right
- * corner (the Notion-AI model).
+ * The FLAG-OFF closed-state opener: an "Ask Langy" pill in the bottom-right corner that
+ * shrinks to the round Langy mark on phone-width screens.
  */
 export function LangyLauncher({ isOpen, onOpen }: { isOpen: boolean; onOpen: () => void }) {
   const reduceMotion = useReducedMotion();
@@ -25,30 +29,36 @@ export function LangyLauncher({ isOpen, onOpen }: { isOpen: boolean; onOpen: () 
   // the bottom-right launcher would sit on top of it (and the table pager).
   // Dodge to the bottom-LEFT corner while a drawer is open; hop back only a
   // beat after the drawer has left, on the same cadence as the panel's dodge.
-  const { currentDrawer } = useDrawer();
+  const { currentDrawer, inPlaceDrawerOpen } = useDrawer();
   const dodgeLeft = useLingeringDodge({
-    active: !!currentDrawer,
+    active: !!currentDrawer || !!inPlaceDrawerOpen,
     releaseDelayMs: LANGY_DODGE_STAGGER_MS,
     immediate: reduceMotion,
   });
   const measuredEdge = useOpenDrawerEdge({ active: dodgeLeft });
-  const launcherRight = langyLauncherRightOffset({
-    drawerEdge: dodgeLeft ? measuredEdge : null,
-    sidebarRight: measuredEdge === null ? 0 : readSidebarRight(),
-    viewportWidth: window.innerWidth,
-  });
   // The orb leans + glows toward the cursor as it approaches (the one place a Langy
   // surface reacts to the pointer — a hover affordance on the target itself, not
   // ambient chrome). Disabled under reduced motion.
   const { orbRef, glowRef, activate } = useLangyOrbProximity({
     enabled: !reduceMotion && !isOpen,
   });
+  const launcherWidth = useElementWidth({
+    ref: orbRef,
+    active: !isOpen,
+    fallback: LANGY_LAUNCHER_SIZE_PX,
+  });
+  const launcherRight = langyLauncherRightOffset({
+    drawerEdge: dodgeLeft ? measuredEdge : null,
+    sidebarRight: measuredEdge === null ? 0 : readSidebarRight(),
+    viewportWidth: window.innerWidth,
+    launcherWidth,
+  });
   if (isOpen) return null;
   return (
     <Tooltip
       content={
         <HStack gap={2}>
-          <Text>Chat with Langy</Text>
+          <Text>Open with</Text>
           <HStack gap={1}>
             <Kbd>⌘</Kbd>
             <Kbd>I</Kbd>
@@ -69,7 +79,7 @@ export function LangyLauncher({ isOpen, onOpen }: { isOpen: boolean; onOpen: () 
           activate();
           onOpen();
         }}
-        aria-label="Open Langy assistant"
+        aria-label="Ask Langy"
         aria-keyshortcuts="Meta+I Control+I"
         position="fixed"
         bottom="20px"
@@ -79,11 +89,15 @@ export function LangyLauncher({ isOpen, onOpen }: { isOpen: boolean; onOpen: () 
         // Keep modal/dialog layers above Langy. Chakra's modal stack starts at
         // the modal layer, while Langy remains a persistent app companion.
         zIndex={1200}
-        width="46px"
         height="46px"
+        minWidth="46px"
+        paddingInlineStart={{ base: 0, md: "10px" }}
+        paddingInlineEnd={{ base: 0, md: "16px" }}
         borderRadius="full"
-        display="grid"
-        placeItems="center"
+        display="flex"
+        alignItems="center"
+        justifyContent="center"
+        gap="8px"
         background="bg.card"
         borderWidth="1px"
         borderStyle="solid"
@@ -106,6 +120,16 @@ export function LangyLauncher({ isOpen, onOpen }: { isOpen: boolean; onOpen: () 
             positioned + faded imperatively by useLangyOrbProximity. */}
         <span ref={glowRef} className="langy-orb-glow" aria-hidden />
         <LangyMark size={26} />
+        <Text
+          as="span"
+          display={{ base: "none", md: "inline" }}
+          textStyle="sm"
+          fontWeight="medium"
+          color="fg"
+          whiteSpace="nowrap"
+        >
+          Ask Langy
+        </Text>
       </chakra.button>
     </Tooltip>
   );

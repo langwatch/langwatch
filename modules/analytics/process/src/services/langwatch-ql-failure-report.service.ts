@@ -1,6 +1,7 @@
 import type { Logger } from "@langwatch/observability";
 import type { CounterHandle } from "@langwatch/observability/metrics";
 
+import { langWatchQLFailureOutcome } from "../rules/langwatch-ql-run-telemetry.rules.ts";
 import { isCallerRateLimit } from "../rules/lwql-caller-access-refusal.rules.ts";
 import { hashStatement, originOfStatement } from "../rules/lwql-statement-origin.rules.ts";
 import type { LangWatchQLAccessRefusalService } from "./langwatch-ql-access-refusal.service.ts";
@@ -8,8 +9,11 @@ import type { LangWatchQLAccessRefusalService } from "./langwatch-ql-access-refu
 /** One message for every built-in failure, so the log pipeline keys them all to one signature. */
 const BUILT_IN_FAILURE_MESSAGE = "built-in LangWatchQL statement failed";
 
-/** The placement gate's code for a deployment without LangWatchQL: stable state, not a failure. */
-const NOT_PROVISIONED = "lwql_not_provisioned";
+/** What a deployment lacks, LangWatchQL or one dataset: stable state, not a failed statement. */
+const STABLE_STATE_CODES: ReadonlySet<string> = new Set([
+  "lwql_not_provisioned",
+  "lwql_dataset_not_on_server",
+]);
 
 /**
  * The code on the error as it reaches the door: a handled one such as `lwql_invalid_query`
@@ -20,6 +24,12 @@ function errorCodeOf(error: unknown): string {
   return typeof code === "string" || typeof code === "number" ? String(code) : "unknown";
 }
 
+/** Whether no statement failed: the reader cancelled, or the deployment cannot run it. */
+function isNoStatementFailure(error: unknown): boolean {
+  if (langWatchQLFailureOutcome(error) === "aborted") return true;
+  return STABLE_STATE_CODES.has(errorCodeOf(error));
+}
+
 type AccessRefusalReader = Pick<
   LangWatchQLAccessRefusalService,
   "isCallerAccessRefusal" | "isCallerOwnRefusal"
@@ -28,7 +38,7 @@ type AccessRefusalReader = Pick<
 /**
  * Reports a failed LangWatchQL query by who wrote it: a built-in statement is one error line
  * (never its text or values), a user-written one a count; the error code never sets the origin.
- * Skipped: the caller's own access, sent values or query volume, and a not-provisioned deployment.
+ * Skipped: the caller's own access, sent values or query volume, a cancel, a stable refusal.
  * @see specs/lwql/query-origin.feature
  */
 export class LangWatchQLFailureReportService {
@@ -79,7 +89,7 @@ export class LangWatchQLFailureReportService {
     sql: string;
     error: unknown;
   }): void {
-    if (errorCodeOf(error) === NOT_PROVISIONED || isCallerRateLimit({ error })) return;
+    if (isNoStatementFailure(error) || isCallerRateLimit({ error })) return;
     if (this.accessRefusals.isCallerOwnRefusal({ error })) return;
     const origin = originOfStatement({ sql });
     this.failures.inc({ origin }, 1);
@@ -101,7 +111,7 @@ export class LangWatchQLFailureReportService {
     source: string;
     error: unknown;
   }): void {
-    if (errorCodeOf(error) === NOT_PROVISIONED || isCallerRateLimit({ error })) return;
+    if (isNoStatementFailure(error) || isCallerRateLimit({ error })) return;
     if (this.accessRefusals.isCallerAccessRefusal({ error })) return;
     this.failures.inc({ origin: "built_in" }, 1);
     this.logger.error(

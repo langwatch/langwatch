@@ -14,7 +14,7 @@ export const storedObjectTrpcTransport: TrpcRouterDeclaration<
   .procedure("headById")
   .withPermission({
     kind: "permission-any",
-    permissions: ["traces:view", "scenarios:view", "datasets:view"],
+    permissions: ["traces:view", "scenarios:view", "datasets:view", "langy:view"],
   })
   .handle(async ({ app, input, actor }) =>
     app.headById({ projectId: input.projectId, id: input.id }, actor),
@@ -24,17 +24,31 @@ export const storedObjectTrpcTransport: TrpcRouterDeclaration<
   .procedure("getReadUrl")
   .withPermission({
     kind: "permission-any",
-    permissions: ["traces:view", "scenarios:view", "datasets:view"],
+    permissions: ["traces:view", "scenarios:view", "datasets:view", "langy:view"],
   })
   .handle(async ({ app, input, actor }) => app.getReadUrl(input, actor))
 
   .procedure("createUpload")
   .refusedOnAggregate()
   .withPermission("project:update")
-  .handle(async ({ app, input }) => app.createUpload(input))
+  .handle(async ({ app, input, actor }) => {
+    await app.authorizeContentWrite({
+      projectId: input.projectId,
+      requester: { apiKeyId: null, ownerUserId: actor.id },
+    });
+
+    return app.createUpload(input);
+  })
 
   .procedure("confirmUpload")
   .refusedOnAggregate()
   .withPermission("project:update")
-  .handle(async ({ app, input }) => app.confirmUpload(input))
+  .handle(async ({ app, input, actor }) => {
+    await app.authorizeContentWrite({
+      projectId: input.projectId,
+      requester: { apiKeyId: null, ownerUserId: actor.id },
+    });
+
+    return app.confirmUpload(input);
+  })
   .build();

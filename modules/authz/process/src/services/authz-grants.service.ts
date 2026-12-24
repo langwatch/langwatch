@@ -6,9 +6,6 @@
 import type { Actor } from "@langwatch/authorization";
 import {
   AuthzGrantsService as AuthzGrantsServiceContract,
-  GrantValidationError,
-  type GrantEventSource,
-  type AuthzAttachGrantInput,
   type AuthzAttachBindingsInput,
   type AuthzAttachBindingsOutput,
   type AuthzApplyMemberBindingsInput,
@@ -23,7 +20,6 @@ import {
   type AuthzOffboardMemberInput,
   type AuthzOffboardInput,
   type AuthzOffboardOutput,
-  type AuthzReplaceGrantInput,
   type AuthzDirectoryCausedChangesInput,
   type AuthzDirectoryCausedChangesOutput,
   type AuthzRetireDirectoryGrantsInput,
@@ -33,11 +29,8 @@ import {
   type AuthzRevokeBindingsWhereOutput,
   type AuthzRevokeGrantInput,
   type AuthzRevokeResourceGrantsInput,
-  type AuthzScopeRef,
   type AuthzUpdateGrantInput,
   type AuthzUpdateBindingInput,
-  type GrantPrincipal,
-  scopeOrganizationId,
   type AuthzChangeGrantRoleInput,
   type AuthzCreateGrantInput,
   type AuthzGetGrantInput,
@@ -47,21 +40,13 @@ import {
   type GrantPage,
   type GrantRevoked,
 } from "@langwatch/authz-contract";
-import { nowInstant } from "@langwatch/time";
 
 import type { AuthzCompatibilityLedger } from "../app/authz.app.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
-import type {
-  AuthzGrantRepository,
-  BindingPrincipalWhere,
-} from "../repositories/authz-grant.repository.ts";
+import type { AuthzGrantRepository } from "../repositories/authz-grant.repository.ts";
 import type { AuthzManagedGrantRepository } from "../repositories/authz-managed-grant.repository.ts";
-import {
-  RESOURCE_SCOPE_REJECTION,
-  SCOPE_TYPE_FOR_REF,
-  grantLedgerActor,
-  grantWriteRow,
-} from "../rules/grant-write.rules.ts";
+import type { AuthzOrganizationPolicyRepository } from "../repositories/authz-organization-policy.repository.ts";
+import { grantLedgerActor } from "../rules/grant-write.rules.ts";
 import { AuthzDirectoryGrantsService } from "./authz-directory-grants.service.ts";
 import { AuthzGrantGuardsService } from "./authz-grant-guards.service.ts";
 import { AuthzGrantManagementService } from "./authz-grant-management.service.ts";
@@ -74,6 +59,12 @@ import {
   type AuthzMemberOffboardedNotice,
 } from "./authz-member-offboarded-notice.service.ts";
 import { AuthzOffboardingService } from "./authz-offboarding.service.ts";
+import {
+  AuthzRoleGivingService,
+  type AuthzAttachGrantRequest,
+  type AuthzReplaceGrantRequest,
+} from "./authz-role-giving.service.ts";
+import type { ArePersonalProjectsOpen } from "./authz-viewer-right.service.ts";
 
 /**
  * The app-owned effect seams, composed once in the app's runtime (the application AuthZ
@@ -89,19 +80,11 @@ type AuthzGrantsServiceOptions = {
   bindings: AuthzManagedGrantRepository;
   /** The permission side's reads the writer's guards need (escalation, limit, last admin). */
   permissions: AuthzGrantWriterPermissions;
+  arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
   /** Absent where nothing offboards; an unconnected notice refuses loudly when one does. */
   offboarded?: AuthzMemberOffboardedNotice;
-};
-
-type AuthzAttachGrantRequest = Omit<AuthzAttachGrantInput, "actor" | "where"> & {
-  actor: { userId: string } | Actor;
-  where: AuthzScopeRef;
-  source?: GrantEventSource;
-};
-
-type AuthzReplaceGrantRequest = Omit<AuthzReplaceGrantInput, "from" | "to"> & {
-  from: AuthzScopeRef;
-  to: AuthzScopeRef;
+  /** The organisation's settings the offboarding proof's collector reads (ADR-201 §2). */
+  policies: Pick<AuthzOrganizationPolicyRepository, "getPolicy">;
 };
 
 type AuthzOffboardRequest = Omit<AuthzOffboardInput, "actor"> & {
@@ -110,31 +93,35 @@ type AuthzOffboardRequest = Omit<AuthzOffboardInput, "actor"> & {
 
 export class AuthzGrantsService extends AuthzGrantsServiceContract {
   static create(options: AuthzGrantsServiceOptions): AuthzGrantsService {
-    const bindingWriter = AuthzGrantWriterService.create({
-      bindings: options.bindings,
-      ledger: options.ledger,
-      newBindingId: options.newBindingId,
+    const bindingWriter = AuthzGrantWriterService.create(options);
+    const guards = AuthzGrantGuardsService.create({ repository: options.repository });
+    const grantManagement = AuthzGrantManagementService.create({
+      writer: bindingWriter,
       permissions: options.permissions,
     });
 
     return new AuthzGrantsService({
       options,
       bindingWriter,
-      grantManagement: AuthzGrantManagementService.create({
-        writer: bindingWriter,
-        permissions: options.permissions,
+      grantManagement,
+      roleGiving: AuthzRoleGivingService.create({
+        ...options,
+        bindingWriter,
+        guards,
       }),
       offboarding: AuthzOffboardingService.create({
         repository: options.repository,
         offboarded: options.offboarded ?? AuthzMemberOffboardedNoticeService.create(),
+        policies: options.policies,
       }),
-      guards: AuthzGrantGuardsService.create({ repository: options.repository }),
+      guards,
     });
   }
 
   private readonly options: AuthzGrantsServiceOptions;
   private readonly bindingWriter: AuthzGrantWriterService;
   private readonly grantManagement: AuthzGrantManagementService;
+  private readonly roleGiving: AuthzRoleGivingService;
   private readonly offboarding: AuthzOffboardingService;
   private readonly guards: AuthzGrantGuardsService;
   private readonly directoryGrants: AuthzDirectoryGrantsService;
@@ -143,12 +130,14 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     options,
     bindingWriter,
     grantManagement,
+    roleGiving,
     offboarding,
     guards,
   }: {
     options: AuthzGrantsServiceOptions;
     bindingWriter: AuthzGrantWriterService;
     grantManagement: AuthzGrantManagementService;
+    roleGiving: AuthzRoleGivingService;
     offboarding: AuthzOffboardingService;
     guards: AuthzGrantGuardsService;
   }) {
@@ -156,83 +145,20 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     this.options = options;
     this.bindingWriter = bindingWriter;
     this.grantManagement = grantManagement;
+    this.roleGiving = roleGiving;
     this.offboarding = offboarding;
     this.guards = guards;
     this.directoryGrants = AuthzDirectoryGrantsService.create(options);
   }
 
   /** INSERT (who, role, where) — visible on the next check. */
-  async attach({
-    actor,
-    who,
-    role,
-    where,
-    source = "grants-service",
-    expiresAtMs,
-  }: AuthzAttachGrantRequest): Promise<{ bindingId: string }> {
-    if (where.type === "resource") {
-      throw new GrantValidationError(RESOURCE_SCOPE_REJECTION, {
-        kind: where.kind,
-        resourceId: where.id,
-      });
-    }
-
-    AuthzGrantGuardsService.assertExpiryInFuture({
-      expiresAtMs,
-      nowMs: this.nowMs(),
-      meta: { scopeType: where.type, scopeId: where.id },
-    });
-    const organizationId = scopeOrganizationId(where);
-    const { repository } = this.options;
-    await this.guards.assertScopeBelongsToOrganization({ where, organizationId });
-    await this.guards.assertRoleUsable({ role, organizationId });
-
-    const row = grantWriteRow({
-      bindingId: this.options.newBindingId(),
-      principal: this.principalWhere(who),
-      role,
-      where,
-      organizationId,
-      expiresAtMs,
-    });
-    try {
-      await repository.createBinding({
-        row,
-        actor: grantLedgerActor(actor),
-        source,
-      });
-    } catch (error) {
-      AuthzGrantGuardsService.rethrowKnownWriteFailure(error, {
-        scopeType: where.type,
-        scopeId: where.id,
-      });
-    }
-
-    await this.options.epoch.bump({ organizationId });
-
-    return { bindingId: row.bindingId };
+  attach(input: AuthzAttachGrantRequest): Promise<{ bindingId: string }> {
+    return this.roleGiving.attach(input);
   }
 
   /** UPDATE the row's role — visible on the next check. */
-  async update({ actor, bindingId, organizationId, role }: AuthzUpdateGrantInput): Promise<void> {
-    const { repository } = this.options;
-    await this.guards.assertBindingInOrganization({ bindingId, organizationId });
-    await this.guards.assertRoleUsable({ role, organizationId });
-    try {
-      await repository.updateBindingRole({
-        bindingId,
-        organizationId,
-        role: "customRoleId" in role ? "CUSTOM" : role.builtin,
-        customRoleId: "customRoleId" in role ? role.customRoleId : null,
-        actor: grantLedgerActor(actor),
-      });
-    } catch (error) {
-      // A role change can collide with a sibling binding the principal
-      // already holds at the same scope - same knowable failure as attach.
-      AuthzGrantGuardsService.rethrowKnownWriteFailure(error, { bindingId });
-    }
-
-    await this.options.epoch.bump({ organizationId });
+  update(input: AuthzUpdateGrantInput): Promise<void> {
+    return this.roleGiving.update(input);
   }
 
   /** DELETE the row — access gone on the next check. */
@@ -252,67 +178,9 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     await this.options.epoch.bump({ organizationId });
   }
 
-  /**
-   * The REDUCE verb (ADR-092 §3): atomically replace a broad grant with a
-   * narrower one — never a second binding fighting the first. The
-   * repository runs the delete and the create as one transaction.
-   */
-  async replace({
-    actor,
-    who,
-    from,
-    to,
-    role,
-    expiresAtMs,
-  }: AuthzReplaceGrantRequest): Promise<{ bindingId: string }> {
-    if (from.type === "resource" || to.type === "resource") {
-      throw new GrantValidationError(RESOURCE_SCOPE_REJECTION);
-    }
-
-    // Before the source is revoked: an expired replacement would be a removal shaped as an edit.
-    AuthzGrantGuardsService.assertExpiryInFuture({
-      expiresAtMs,
-      nowMs: this.nowMs(),
-      meta: { scopeType: to.type, scopeId: to.id },
-    });
-
-    const organizationId = scopeOrganizationId(from);
-    if (scopeOrganizationId(to) !== organizationId) {
-      throw new GrantValidationError("replace() must stay within one organization");
-    }
-
-    const { repository } = this.options;
-    await this.guards.assertScopeBelongsToOrganization({ where: to, organizationId });
-    await this.guards.assertRoleUsable({ role, organizationId });
-    const row = grantWriteRow({
-      bindingId: this.options.newBindingId(),
-      principal: this.principalWhere(who),
-      role,
-      where: to,
-      organizationId,
-      expiresAtMs,
-    });
-    try {
-      await repository.replaceBinding({
-        deleteWhere: {
-          organizationId,
-          scopeType: SCOPE_TYPE_FOR_REF[from.type],
-          scopeId: from.id,
-          principal: this.principalWhere(who),
-        },
-        create: row,
-        actor: grantLedgerActor(actor),
-      });
-    } catch (error) {
-      AuthzGrantGuardsService.rethrowKnownWriteFailure(error, {
-        scopeType: to.type,
-        scopeId: to.id,
-      });
-    }
-
-    await this.options.epoch.bump({ organizationId });
-
-    return { bindingId: row.bindingId };
+  /** The REDUCE verb (ADR-092 §3); see AuthzRoleGivingService. */
+  replace(input: AuthzReplaceGrantRequest): Promise<{ bindingId: string }> {
+    return this.roleGiving.replace(input);
   }
 
   /**
@@ -345,24 +213,8 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     await this.options.epoch.bump({ organizationId });
   }
 
-  async attachBindings({
-    caller,
-    ...args
-  }: AuthzAttachBindingsInput): Promise<AuthzAttachBindingsOutput> {
-    const nowMs = this.nowMs();
-    for (const binding of args.bindings) {
-      AuthzGrantGuardsService.assertExpiryInFuture({
-        expiresAtMs: binding.expiresAtMs,
-        nowMs,
-        meta: { scopeType: binding.scopeType, scopeId: binding.scopeId },
-      });
-    }
-    await this.bindingWriter.assertBindingsWithinCaller({
-      organizationId: args.organizationId,
-      caller,
-      bindings: args.bindings,
-    });
-    return this.options.ledger.attachBindings(args);
+  attachBindings(args: AuthzAttachBindingsInput): Promise<AuthzAttachBindingsOutput> {
+    return this.roleGiving.attachBindings(args);
   }
 
   async attachResourceGrant(args: AuthzAttachResourceGrantInput): Promise<void> {
@@ -385,9 +237,8 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   revokeSharedProjectGrants: AuthzCompatibilityLedger["revokeSharedProjectGrants"] = (args) =>
     this.options.ledger.revokeSharedProjectGrants(args);
 
-  async changeBindingRole({ caller, ...args }: AuthzChangeBindingRoleInput): Promise<void> {
-    await this.bindingWriter.assertRoleChangeWithinCaller({ ...args, caller });
-    return this.options.ledger.changeBindingRole(args);
+  changeBindingRole(args: AuthzChangeBindingRoleInput): Promise<void> {
+    return this.roleGiving.changeBindingRole(args);
   }
 
   async revokeBindings(args: AuthzRevokeBindingsInput): Promise<void> {
@@ -459,25 +310,5 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
 
   revokeGrant(args: AuthzRevokeGrantByIdInput): Promise<GrantRevoked> {
     return this.grantManagement.revoke(args);
-  }
-
-  private nowMs(): number {
-    return nowInstant().epochMilliseconds;
-  }
-
-  private principalWhere(who: GrantPrincipal): BindingPrincipalWhere {
-    switch (who.type) {
-      case "user":
-        return { userId: who.id };
-      case "group":
-        return { groupId: who.id };
-      case "apiKey":
-        return { apiKeyId: who.id };
-      default: {
-        const unreachable: never = who;
-
-        throw new Error(`unhandled grant principal: ${JSON.stringify(unreachable)}`);
-      }
-    }
   }
 }

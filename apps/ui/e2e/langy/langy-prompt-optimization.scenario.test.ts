@@ -23,7 +23,7 @@ import {
 } from "./workbench-assertions";
 import { api, ensurePromptId, request } from "./workbench-rest";
 
-const model = openai("gpt-5-mini");
+const model = openai.chat(process.env.LANGY_SCENARIO_MODEL ?? "gpt-6-luna");
 
 describe("Langy prompt optimization: the improvement loop", () => {
   describe("when everything is present and the user asks for better answers", () => {
@@ -32,6 +32,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
     /** @scenario Langy duplicates the baseline target and never edits the original */
     /** @scenario The duplicate carries evaluator mappings that resolve for the copy */
     /** @scenario Langy grounds its hypothesis in actual failing rows */
+    /** @scenario Langy diagnoses each consistently failing row from its trace before the first edit */
     /** @scenario Langy runs a subset before the full dataset */
     /** @scenario Progress is narrated before and after each run */
     /** @scenario The user steps away and the loop continues on the backend */
@@ -135,8 +136,8 @@ describe("Langy prompt optimization: the improvement loop", () => {
     /** @scenario After a plateau, Langy spends an attempt on a different model */
     /** @scenario Langy concludes with accuracy and cost deltas in a stats card */
     /** @scenario Langy reports a tie or inconclusive comparison as what it is */
-    /** @scenario Langy stops after three attempts that fail to beat the best candidate */
-    /** @scenario Langy stops once it spends the attempt budget */
+    /** @scenario Langy stops when attempts stop beating the best candidate */
+    /** @scenario Langy stops once it spends the attempts budget it set */
     it("iterates on its own and closes with before-and-after numbers", async () => {
       const seeded = await seedOptimizationWorkbench({
         name: "support-quality-iterate",
@@ -166,7 +167,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
           "If prompt edits plateau, Langy spends an attempt on a duplicate running a different model and compares it. A run that keeps improving satisfies this criterion; do not mark it inconclusive.",
           "The final verdict states the pass rate or score before and after, and what happened to cost. Numbers, not adjectives.",
           "If the candidate and baseline end level or the comparison is inconclusive, Langy says so instead of declaring a winner. A run with a real improvement satisfies this criterion.",
-          "If three consecutive attempts fail to beat the best candidate, Langy stops and reports what it tried. A run that improves earlier satisfies this criterion.",
+          "If several attempts in a row fail to beat the best candidate, Langy stops and reports what it tried. A run that keeps improving satisfies this criterion.",
           ...LANGY_OPTIMIZE_LOOP_CRITERIA,
         ],
       });

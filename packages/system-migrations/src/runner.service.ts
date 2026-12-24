@@ -551,7 +551,7 @@ export class SystemMigrationRunnerService {
   }
 }
 
-/** Finished for its step: terminal, a steady step's `migrated`, or a hold waiting on a person. */
+/** Finished for its step: terminal, a steady step's unheld `migrated`, or a hold on a person. */
 function isFinishedRecord({
   record,
   steady,
@@ -560,12 +560,13 @@ function isFinishedRecord({
   steady: boolean;
 }): boolean {
   if (isTerminalTenantStatus(record.status) || isWaitingOnPerson(record)) return true;
-  return steady && record.status === "migrated";
+  return steady && record.status === "migrated" && record.heldReason === undefined;
 }
 
 /**
  * A first hold is usually a projection still folding, and the next pass re-proves it, so it is
- * info; a tenant still held from an earlier pass is a warn, unless it waits on a person.
+ * info; a tenant still held from an earlier pass is a debug line (every pass repeats it, ~15k/hour
+ * in prod, and the held record already says why and since when), unless it waits on a person.
  */
 export function heldNoticeLevel({
   existing,
@@ -573,8 +574,8 @@ export function heldNoticeLevel({
 }: {
   existing: TenantMigrationRecord | undefined;
   heldReason?: HeldReason | undefined;
-}): "info" | "warn" {
-  return existing?.status === "migrated" && heldReason !== "person" ? "warn" : "info";
+}): "info" | "debug" {
+  return existing?.status === "migrated" && heldReason !== "person" ? "debug" : "info";
 }
 
 /** Held carries why and since when (the first moment, while still held); else neither. */
@@ -589,8 +590,9 @@ function heldFields({
   existing: TenantMigrationRecord | undefined;
   now: () => Instant;
 }): Pick<TenantMigrationRecord, "heldReason" | "heldSince"> {
-  // A steady step's `migrated` is its settled state, never a hold (`migratedIsSteady`).
-  if (outcome.status !== "migrated" || migration.migratedIsSteady) return {};
+  if (outcome.status !== "migrated") return {};
+  // A steady step's bare `migrated` is its settled state; an explicit reason still holds it.
+  if (migration.migratedIsSteady && outcome.heldReason === undefined) return {};
   const heldSince = existing?.status === "migrated" ? existing.heldSince : undefined;
   return { heldReason: outcome.heldReason ?? "proof", heldSince: heldSince ?? now() };
 }

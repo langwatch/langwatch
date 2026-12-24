@@ -1,4 +1,13 @@
 /** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
+import {
+  allReadings,
+  type JsonReading,
+  mayHoldJson,
+  mergeRanges,
+  type ReplaceRule,
+  sourceRange,
+  TextScan,
+} from "./jsonEscapes.ts";
 import { SECRET_MARKER } from "./markers.ts";
 
 /** The placeholder a redacted secret is replaced with. */
@@ -12,6 +21,8 @@ interface ValueRule {
   id: string;
   description: string;
   regex: RegExp;
+  /** How much of the match goes, when not all up to the first quote. */
+  keptLength?: (match: string) => number;
   /** Builds replacement for one match; defaults to full marker. Groups preserve context. */
   render?: (...groups: string[]) => string;
   /** Second-stage test: accepts or rejects a candidate after regex match. */
@@ -285,6 +296,7 @@ const RECORD_ID_PREFIXES = new Set([
   "toolu",
   "asst",
   "file",
+  "storedobject",
   "batch",
   "evt",
   "acct",
@@ -293,11 +305,38 @@ const RECORD_ID_PREFIXES = new Set([
 ]);
 
 /**
+ * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
+ * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
+ * are cut out is short lower case words (a path, `channel_<id>_reply`), so a glued key is redacted.
+ */
+const CHAT_RECORD_ID_PREFIXES = ["agent", "message", "channel", "workspace", "feeditem"];
+const CHAT_RECORD_ID = `(?:${CHAT_RECORD_ID_PREFIXES.join("|")})_000[A-Za-z0-9]{26}`;
+const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
+  `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
+  "g",
+);
+/** Capped so a long lower case run, which could be a lower case key, still goes. */
+const PLAIN_WORD_REGEX = /^[a-z]{1,16}$/;
+
+function isChatRecordIdToken({ token }: { token: string }): boolean {
+  const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
+  if (rest === token) return false;
+  const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
+  return segments.every((segment) => PLAIN_WORD_REGEX.test(segment));
+}
+
+/**
  * Keys published on purpose. PostHog's `phc_` ships in bundles by design, so
  * blanking it protects nothing — the shape rule caught it anyway, the same
  * over-redaction as eating a record id.
  */
 const PUBLIC_KEY_PREFIXES = new Set(["phc"]);
+
+/**
+ * The tail of a stored media reference (`<projectId>/storedobject_<id>`, ending the token) is an
+ * address, not key material, even when the project id has a key's shape. Only that exact shape.
+ */
+const STORED_OBJECT_PATH_TAIL_REGEX = /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}$/;
 
 /** Every prefix that announces something other than a credential. */
 function isNonCredentialPrefix(prefix: string): boolean {
@@ -416,8 +455,23 @@ const CREDENTIAL_KEYWORD =
   String.raw`(?:x[_.\- ]?)?(?:` +
   String.raw`(?:${QUALIFIER_ALTERNATION})[_.\- ]?(?:api[_.\- ]?)?key` +
   String.raw`|(?:${QUALIFIER_ALTERNATION})?[_.\- ]?(?:api[_.\- ]?)?` +
-  String.raw`(?:token|secret|password|passwd|pwd|credentials?|authorization|cookie)` +
+  String.raw`(?:token|secret|password|passwd|passphrase|pwd|credentials?|authorization|cookie)` +
   String.raw`)`;
+
+/**
+ * One character of an assigned value. A bracket ends it only as template syntax: an opener
+ * closed later (`<your-password>`, `getPassword()`, `${TOKEN}`) or a closer ending the run.
+ * `$(` and `${` always end it; a lone `<`, `>` or `]` in a typed password is a symbol.
+ */
+const ASSIGNED_VALUE_PLAIN = "[^\\s\"'`,;<>(){}\\[\\]\\\\]";
+const ASSIGNED_VALUE_RUN_AHEAD = "[^\\s\"'`,;\\\\]{0,64}?";
+const ASSIGNED_VALUE_CHAR = [
+  ASSIGNED_VALUE_PLAIN,
+  ...["<>", "()", "{}", "[]"].map(
+    ([open = "", close = ""]) => `(?<!\\$)\\${open}(?!${ASSIGNED_VALUE_RUN_AHEAD}\\${close})`,
+  ),
+  `[>)}\\]](?=${ASSIGNED_VALUE_PLAIN})`,
+].join("|");
 
 /**
  * A base64 payload after `Basic `, as opposed to the English word that follows
@@ -440,6 +494,8 @@ const VALUE_RULES: ValueRule[] = [
     description: "PEM private key block",
     regex:
       /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+    keptLength: (match) =>
+      QUOTED_KEY_LINES.test(match) ? match.length : keptLengthAtBoundary(match),
   },
   {
     // PuTTY's own private-key format, which carries no PEM armour. The body
@@ -469,14 +525,16 @@ const VALUE_RULES: ValueRule[] = [
     regex: /\b(?:gh[posru]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g,
   },
   {
-    // Provider secret keys share the `sk-` namespace: OpenAI (`sk-proj-...`,
-    // legacy `sk-...`), Anthropic (`sk-ant-...`), LangWatch (`sk-lw-...`), and
-    // others. The body is base64url, so it includes `_` and `-` and has no inner
-    // word boundary; matching the whole token and stopping at the next non-key
-    // char catches modern keys a `[A-Za-z0-9]+\b` rule misses.
+    // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
+    // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
+    // the next non-key char. A key glued to a chat record id by `_` is caught here first, so the id
+    // before it stays readable; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /\bsk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: new RegExp(
+      `(?:\\b|(?<=(?<![A-Za-z0-9])${CHAT_RECORD_ID}_))` + "sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])",
+      "g",
+    ),
   },
   {
     id: "stripe_secret_key",
@@ -572,7 +630,11 @@ const VALUE_RULES: ValueRule[] = [
       `${TOKEN_START}([A-Za-z][A-Za-z0-9]{1,11})[_-]([A-Za-z0-9_+/-]{${SHAPED_TOKEN_MIN_BODY},})${TOKEN_END}`,
       "g",
     ),
-    accept: (groups) => !isNonCredentialPrefix(groups[1] ?? "") && isKeyShapedBody(groups[2] ?? ""),
+    accept: (groups) =>
+      !isNonCredentialPrefix(groups[1] ?? "") &&
+      !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
+      isKeyShapedBody(groups[2] ?? "") &&
+      !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),
   },
   {
@@ -594,12 +656,14 @@ const VALUE_RULES: ValueRule[] = [
     regex: new RegExp(
       `((?:^|[\\W_])(?:${CREDENTIAL_KEYWORD})(?:\\s+[A-Za-z]{1,8}){0,2}["'\`]?` +
         `(?:\\s*[:=]{1,2}\\s*|[ \\t?-]+)["'\`]?)` +
-        `([^\\s"'\`,;<>(){}\\[\\]\\\\]{${CONTEXT_VALUE_MIN_LENGTH},})`,
+        `((?:${ASSIGNED_VALUE_CHAR}){${CONTEXT_VALUE_MIN_LENGTH},})(?=(\\()?)`,
       "gi",
     ),
     accept: (groups) => {
       const introduction = groups[1] ?? "";
       const value = groups[2] ?? "";
+      // A bare identifier followed by `(` is a function call: `password = getPasswordFromVault()`.
+      if (groups[3] && /^[A-Za-z_$][\w$]*$/.test(value)) return false;
       const strict = /[:=]\s*["'`]?$/.test(introduction);
       return strict ? isCredentialValue(value) : isKeyMaterial(value);
     },
@@ -773,6 +837,10 @@ function findGuardedPattern(pattern: string): RegExp | undefined {
  */
 const VALUE_BOUNDARY = /["'`]/;
 
+/** A PEM block whose lines are strings of their own, as in an array or a concatenation. */
+const QUOTED_KEY_LINES =
+  /^-----[^-]+-----(?=[^-]*[A-Za-z0-9+/=]{16})(?:[\s"'`,+A-Za-z0-9/=]|\\[nr"])*-----END /;
+
 /** Length of `match` up to the first structural boundary char (or its full length). */
 function keptLengthAtBoundary(match: string): number {
   const index = match.search(VALUE_BOUNDARY);
@@ -805,7 +873,7 @@ function replacementFor(rule: ValueRule, args: string[]): string | null {
   const full = args[0] ?? "";
   if (rule.accept && !rule.accept(args)) return null;
   if (rule.render) return rule.render(...args);
-  const kept = keptLengthAtBoundary(full);
+  const kept = (rule.keptLength ?? keptLengthAtBoundary)(full);
   if (kept === 0) return null;
   return REPLACEMENT + full.slice(kept);
 }
@@ -871,21 +939,29 @@ const PEM_BEGIN = "-----BEGIN";
 const PEM_END = "-----END";
 
 /**
- * Redacts secrets from one string: built-in rules, then any custom patterns.
- * `skipRuleIds` reaches only the built-ins — a custom pattern is the
- * customer's own decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
+ * Redacts secrets from one string: built-in rules, any custom patterns, then `laterRules`, a
+ * caller's own. `skipRuleIds` reaches only the built-ins: a custom pattern is the customer's own
+ * decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
  */
 export function redactSecretsInText({
   text,
   customPatterns = [],
   skipRuleIds,
+  laterRules = [],
 }: {
   text: string;
   customPatterns?: readonly RegExp[];
   skipRuleIds?: readonly string[];
+  laterRules?: readonly ReplaceRule[];
 }): SecretsRedactionResult {
   if (typeof text !== "string" || text.length === 0) {
     return { text, redactedCount: 0 };
+  }
+  if (mayHoldJson(text) || laterRules.length > 0) {
+    const scan = new TextScan(text);
+    const rules = secretRules({ customPatterns, skipRuleIds });
+    const redactedCount = scan.replace([...rules, ...laterRules]);
+    return { text: scan.redacted(), redactedCount };
   }
   const skipped = toSkipSet(skipRuleIds);
   if (text.length > MAX_SCAN_LENGTH) {
@@ -910,6 +986,46 @@ function toSkipSet(skipRuleIds: readonly string[] | undefined): ReadonlySet<stri
   return new Set(skipRuleIds);
 }
 
+/** The rules of `redactSecretsInText` for a `TextScan`, which reads what JSON escapes stand for. */
+export function secretRules({
+  customPatterns = [],
+  skipRuleIds,
+}: {
+  customPatterns?: readonly RegExp[];
+  skipRuleIds?: readonly string[];
+}): ReplaceRule[] {
+  const skipped = toSkipSet(skipRuleIds);
+  const builtIn = VALUE_RULES.filter((rule) => !skipped?.has(rule.id)).map((rule): ReplaceRule => ({
+    regex: rule.regex,
+    replacementOf: (groups) => replacementFor(rule, groups),
+    mayMatch: rule.precondition,
+    windowsOf: scanWindows,
+  }));
+  const custom = customPatterns.map((regex): ReplaceRule => ({
+    regex,
+    replacementOf: customReplacementFor,
+    windowsOf: scanWindows,
+  }));
+  return [...builtIn, ...custom];
+}
+
+/** The slices of `sliceForScan` as ranges. */
+function scanWindows(view: string): { from: number; to: number }[] {
+  let from = 0;
+  return sliceForScan(view).map((slice) => {
+    const window = { from, to: from + slice.length };
+    from = window.to;
+    return window;
+  });
+}
+
+/** What a custom pattern's match becomes, or null when nothing of it is a value. */
+function customReplacementFor(groups: string[]): string | null {
+  const full = groups[0] ?? "";
+  const kept = keptLengthForCustomPattern(full);
+  return kept === 0 ? null : REPLACEMENT + full.slice(kept);
+}
+
 function redactOneSlice(
   text: string,
   customPatterns: readonly RegExp[],
@@ -931,11 +1047,10 @@ function redactOneSlice(
 
   for (const pattern of customPatterns) {
     result = result.replace(pattern, (...args: string[]) => {
-      const full = args[0] ?? "";
-      const kept = keptLengthForCustomPattern(full);
-      if (kept === 0) return full;
+      const replacement = customReplacementFor(args);
+      if (replacement === null) return args[0] ?? "";
       redactedCount++;
-      return REPLACEMENT + full.slice(kept);
+      return replacement;
     });
   }
 
@@ -970,15 +1085,22 @@ export function detectSecretsInText({
   }
 
   const skipped = toSkipSet(skipRuleIds);
-  const matches: SecretMatch[] = [];
-  for (const rule of VALUE_RULES) {
-    if (skipped?.has(rule.id)) continue;
-    matches.push(...matchesOfRule(rule, text));
-  }
-  for (const pattern of customPatterns) {
-    matches.push(...matchesOfCustomPattern(pattern, text));
-  }
-  return withoutOverlaps(matches);
+  const rules = VALUE_RULES.filter((rule) => !skipped?.has(rule.id));
+  const matchesIn = (readings: readonly JsonReading[]): SecretMatch[] => {
+    const scan = (find: (view: string) => SecretMatch[]): SecretMatch[] =>
+      readings.flatMap((reading) =>
+        find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
+      );
+    return withoutOverlaps([
+      ...rules.flatMap((rule) => scan((view) => matchesOfRule(rule, view))),
+      ...customPatterns.flatMap((regex) => scan((view) => matchesOfCustomPattern(regex, view))),
+    ]);
+  };
+  // Apart, as in redaction: a match in a decoded reading may cover only part of one as written.
+  const readings = allReadings(text);
+  const decoded = matchesIn(readings.filter(({ boundaries }) => boundaries === undefined));
+  const asWritten = matchesIn(readings.filter(({ boundaries }) => boundaries !== undefined));
+  return mergeRanges([...decoded, ...asWritten]);
 }
 
 /** Every span one built-in rule claims in `text`, after its own accept test. */
@@ -1024,7 +1146,8 @@ function ruleDeclines(rule: ValueRule, match: RegExpMatchArray): boolean {
 
 /** How much of a match the rule claims: all of it, or up to the value boundary. */
 function claimedLength(rule: ValueRule, match: RegExpMatchArray): number {
-  return rule.render ? match[0].length : keptLengthAtBoundary(match[0]);
+  if (rule.render) return match[0].length;
+  return (rule.keptLength ?? keptLengthAtBoundary)(match[0]);
 }
 
 /** Every span one caller-supplied pattern claims in `text`. */

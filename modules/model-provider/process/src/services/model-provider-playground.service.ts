@@ -1,10 +1,11 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import type {
-  ModelProviderApi,
-  ModelProviderPlaygroundCompletion,
-  ModelProviderPlaygroundRequest,
-  ModelProviderPlaygroundStatus,
+import {
+  type ModelProviderApi,
+  type ModelProviderPlaygroundCompletion,
+  type ModelProviderPlaygroundRequest,
+  type ModelProviderPlaygroundStatus,
 } from "@langwatch/model-provider-contract";
+import { createLogger } from "@langwatch/observability";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 import {
   AggregateProjectIsReadOnlyError,
@@ -13,8 +14,11 @@ import {
 } from "@langwatch/project-contract";
 import { streamText, type ModelMessage } from "ai";
 
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import { getProjectModelProviders } from "../rules/legacy-model-provider.rules.ts";
 import type { ModelProviderUsageMeteringService } from "./model-provider-usage-metering.service.ts";
+
+const logger = createLogger("langwatch:modelProviders:playground");
 
 type PlaygroundProvider = Readonly<{
   id: string;
@@ -31,6 +35,7 @@ export class ModelProviderPlaygroundService {
   readonly #executionProxyBaseUrl: string;
   readonly #nlpInternalSecret: string | undefined;
   readonly #metering: Pick<ModelProviderUsageMeteringService, "metered"> | undefined;
+  readonly #privateEndpoints: Pick<PrivateModelEndpointService, "headersForProject"> | undefined;
 
   private constructor(options: Parameters<typeof ModelProviderPlaygroundService.create>[0]) {
     this.#modelProviders = options.modelProviders;
@@ -38,6 +43,7 @@ export class ModelProviderPlaygroundService {
     this.#executionProxyBaseUrl = options.executionProxyBaseUrl;
     this.#nlpInternalSecret = options.nlpInternalSecret;
     this.#metering = options.metering;
+    this.#privateEndpoints = options.privateEndpoints;
   }
 
   static create(options: {
@@ -49,6 +55,8 @@ export class ModelProviderPlaygroundService {
     nlpInternalSecret?: string | undefined;
     /** Writes each completion's usage to the spend ledger; absent writes nothing. */
     metering?: Pick<ModelProviderUsageMeteringService, "metered">;
+    /** The project's organization's bound hostnames, sent to nlpgo with the call (ADR-203). */
+    privateEndpoints?: Pick<PrivateModelEndpointService, "headersForProject">;
   }): ModelProviderPlaygroundService {
     return new ModelProviderPlaygroundService(options);
   }
@@ -76,6 +84,7 @@ export class ModelProviderPlaygroundService {
         Object.entries(litellmParams).map(([key, value]) => [`x-litellm-${key}`, value]),
       ),
       ...nlpInternalSecretHeaders({ secret: this.#nlpInternalSecret }),
+      ...(await this.#privateEndpoints?.headersForProject({ projectId: input.projectId })),
     };
     const vercelProvider = createOpenAI({
       apiKey: litellmParams.api_key,
@@ -97,6 +106,17 @@ export class ModelProviderPlaygroundService {
         system: input.systemPrompt?.trim() ? input.systemPrompt : undefined,
         messages: input.messages as ModelMessage[],
         maxRetries: chosen.provider.customKeys ? 1 : 3,
+        // The SDK's default prints the whole error, request included, to the console.
+        // An error event of a stream is the provider's own object: only its type is logged.
+        onError: ({ error }) =>
+          logger.warn(
+            {
+              projectId: input.projectId,
+              model: input.model,
+              error: error instanceof Error ? error : { type: typeof error },
+            },
+            "Playground stream failed",
+          ),
       });
       const response = result.toTextStreamResponse();
 

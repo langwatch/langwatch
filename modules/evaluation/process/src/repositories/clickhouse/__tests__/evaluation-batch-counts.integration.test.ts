@@ -1,0 +1,196 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ * A batch window's counts read from the migrated `evaluation_runs` through the routed member and
+ * its tenant guard: each trace once at its latest run, in one statement for the listed windows.
+ */
+import type { ClickHouseClient } from "@clickhouse/client";
+import {
+  CLICKHOUSE_COLUMNS_QUERY,
+  ClickHouseQueryClient,
+  type QueryDriver,
+  TenantGuard,
+} from "@langwatch/clickhouse-client";
+import { generate } from "@langwatch/ksuid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  deleteSeededTenantRows,
+  startMigratedClickHouse,
+} from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
+import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
+
+const clickHouseUrl =
+  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
+  process.env.TEST_CLICKHOUSE_URL ??
+  process.env.CI_CLICKHOUSE_URL;
+
+const HOUR_MS = 60 * 60 * 1000;
+const suffix = generate("test").toString();
+const tenantId = `test-batch-counts-${suffix}`;
+const otherTenantId = `test-batch-counts-other-${suffix}`;
+const MONITOR = `batch-${suffix}`;
+const OTHER_MONITOR = `batch-other-${suffix}`;
+/** Window ends in the future, so no retention TTL drops the seeded rows. */
+const FIRST_END = Date.parse("2027-02-01T00:00:00.000Z");
+const SECOND_END = Date.parse("2027-02-02T00:00:00.000Z");
+const EMPTY_END = Date.parse("2027-02-03T00:00:00.000Z");
+
+type Seed = {
+  tenant?: string;
+  evaluatorId?: string;
+  traceId: string;
+  periodEndMs: number;
+  status: "processed" | "skipped" | "error";
+  reason?: string | null;
+  evaluationId?: string;
+  /** How long after its window ended the run was written. */
+  afterMs?: number;
+  passed?: boolean;
+  score?: number;
+};
+
+function row(seed: Seed) {
+  const at = new Date(seed.periodEndMs + (seed.afterMs ?? 60_000));
+  return {
+    ProjectionId: `projection-${generate("test").toString()}`,
+    TenantId: seed.tenant ?? tenantId,
+    EvaluationId: seed.evaluationId ?? `eval-${generate("test").toString()}`,
+    Version: "1",
+    EvaluatorId: seed.evaluatorId ?? MONITOR,
+    EvaluatorType: "langevals/test",
+    TraceId: seed.traceId,
+    Status: seed.status,
+    IsGuardrail: 0,
+    ScheduledAt: at,
+    UpdatedAt: at,
+    LastProcessedEventId: `event-${generate("test").toString()}`,
+    Origin: "online",
+    Reason: seed.reason ?? null,
+    Passed: seed.passed === undefined ? null : Number(seed.passed),
+    Score: seed.score ?? null,
+    BatchPeriodEnd: new Date(seed.periodEndMs),
+  };
+}
+
+const SEEDS: Seed[] = [
+  // First window: a trace failed, then sent again under a new evaluation id and judged.
+  { traceId: "trace-a", periodEndMs: FIRST_END, status: "error", evaluationId: `first-${suffix}` },
+  {
+    traceId: "trace-a",
+    periodEndMs: FIRST_END,
+    status: "processed",
+    afterMs: HOUR_MS,
+    passed: true,
+    score: 0.75,
+  },
+  { traceId: "trace-b", periodEndMs: FIRST_END, status: "skipped" },
+  { traceId: "trace-c", periodEndMs: FIRST_END, status: "error" },
+  // Second window: capped by the daily cap.
+  { traceId: "trace-d", periodEndMs: SECOND_END, status: "processed", passed: false, score: 0.25 },
+  { traceId: "trace-h", periodEndMs: SECOND_END, status: "processed", passed: true },
+  {
+    traceId: "trace-e",
+    periodEndMs: SECOND_END,
+    status: "skipped",
+    reason: "daily_cap_reached",
+  },
+  // Never counted: another evaluation's run and another project's run in the same window.
+  { traceId: "trace-f", periodEndMs: FIRST_END, status: "processed", evaluatorId: OTHER_MONITOR },
+  { traceId: "trace-g", periodEndMs: FIRST_END, status: "processed", tenant: otherTenantId },
+];
+
+let clickHouse: ClickHouseClient;
+let statements = 0;
+
+/** The routed member over the migrated server; `hideWindow` answers a list without the column. */
+function repositoryOver({ hideWindow = false }: { hideWindow?: boolean } = {}) {
+  const driver: QueryDriver = {
+    async execute<Row>(request: Parameters<QueryDriver["execute"]>[0]) {
+      const isColumnList = request.sql === CLICKHOUSE_COLUMNS_QUERY;
+      if (!isColumnList) statements++;
+      const result = await clickHouse.query({
+        query: request.sql,
+        format: "JSONEachRow",
+        ...(request.params === undefined ? {} : { query_params: request.params }),
+        ...(request.settings === undefined ? {} : { clickhouse_settings: request.settings }),
+      });
+      const rows = await result.json<Row>();
+      if (!isColumnList || !hideWindow) return { rows };
+      return {
+        rows: rows.filter((column) => (column as { name?: unknown }).name !== "BatchPeriodEnd"),
+      };
+    },
+    async insert() {
+      throw new Error("the counts read never writes");
+    },
+    async command() {
+      throw new Error("the counts read never runs a command");
+    },
+  };
+  const client = new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
+  return ClickHouseOnlineEvaluationResultsRepository.create({
+    resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
+    resolveQueryClient: async () => client,
+  });
+}
+
+describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
+  beforeAll(async () => {
+    clickHouse = await startMigratedClickHouse();
+    await clickHouse.insert({
+      table: "evaluation_runs",
+      values: SEEDS.map(row),
+      format: "JSONEachRow",
+    });
+  }, 180_000);
+
+  afterAll(async () => {
+    if (!clickHouse) return;
+    await deleteSeededTenantRows({ client: clickHouse, tenantId });
+    await deleteSeededTenantRows({ client: clickHouse, tenantId: otherTenantId });
+  });
+
+  /** @scenario "A window's counts are read from evaluation_runs in one statement" */
+  it("counts each trace once at its latest run, a cap skip as capped, in one statement", async () => {
+    statements = 0;
+
+    const counts = await repositoryOver().findBatchCounts({
+      tenantId,
+      monitorId: MONITOR,
+      periodEndsMs: [SECOND_END, EMPTY_END, FIRST_END],
+    });
+
+    expect(counts).toEqual([
+      expect.objectContaining({ judged: 2, capped: 1, skipped: 0, failed: 0 }),
+      null,
+      expect.objectContaining({ judged: 1, capped: 0, skipped: 1, failed: 1 }),
+    ]);
+    expect(statements).toBe(1);
+  });
+
+  /** @scenario "A window's verdicts are read from evaluation_runs with its counts" */
+  it("reads the passes among judged items with a verdict, and their scores", async () => {
+    const counts = await repositoryOver().findBatchCounts({
+      tenantId,
+      monitorId: MONITOR,
+      periodEndsMs: [SECOND_END, FIRST_END],
+    });
+
+    expect(counts).toEqual([
+      expect.objectContaining({ passed: 1, withVerdict: 2, scored: 1, scoreSum: 0.25 }),
+      expect.objectContaining({ passed: 1, withVerdict: 1, scored: 1, scoreSum: 0.75 }),
+    ]);
+  });
+
+  it("reads no counts while the tenant's target lacks the window column", async () => {
+    const counts = await repositoryOver({ hideWindow: true }).findBatchCounts({
+      tenantId,
+      monitorId: MONITOR,
+      periodEndsMs: [FIRST_END],
+    });
+
+    expect(counts).toEqual([null]);
+  });
+});

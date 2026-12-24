@@ -1,0 +1,32 @@
+{
+  "name": "@langwatch/account-suspension-contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Account suspension contract: the one operation that suspends an abusive account and undoes it.",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
+    "test": "vitest run --fsModuleCache"
+  },
+  "dependencies": {
+    "@langwatch/auth-contract": "workspace:*",
+    "@langwatch/handled-error": "workspace:*",
+    "@langwatch/module": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

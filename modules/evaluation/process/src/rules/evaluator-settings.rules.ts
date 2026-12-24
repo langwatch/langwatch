@@ -1,3 +1,4 @@
+import { PII_DETECTION_EVALUATOR, piiEntitySwitchesOf } from "@langwatch/evaluator-contract";
 import type { z } from "zod";
 
 /** The generation parameters an evaluator's judge model may carry: main's whitelist. */
@@ -36,4 +37,20 @@ export function parseDispatchSettings({
 }): Record<string, unknown> | undefined {
   if (!schema) return undefined;
   return { ...pickGenerationParams(settings), ...schema.parse(settings) };
+}
+
+/**
+ * A PII check's saved entity switches read through `piiEntitySwitchesOf` before the schema
+ * parse fills its defaults, so a check saved before the CPF switch keeps Aadhaar on.
+ * @see modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+export function withSavedPiiSwitchesRead({
+  checkType,
+  settings,
+}: {
+  checkType: string;
+  settings: Record<string, unknown>;
+}): Record<string, unknown> {
+  if (checkType !== PII_DETECTION_EVALUATOR || settings.entities === undefined) return settings;
+  return { ...settings, entities: piiEntitySwitchesOf(settings.entities) };
 }

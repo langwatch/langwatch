@@ -134,7 +134,7 @@ func TestAuth0CodeAgent_ClientCredentialsExchange(t *testing.T) {
 	clientSecret := fmt.Sprintf("s3cr3t-must-not-leak-%d", os.Getpid())
 	stubs := newAuth0Stubs(t, clientSecret)
 
-	res, err := newExec(t).Execute(context.Background(),
+	res, err := newExecReaching(t, "127.0.0.1").Execute(context.Background(),
 		auth0Request(stubs, loadAuth0Example(t), clientSecret))
 	require.NoError(t, err)
 	require.Nil(t, res.Error, "expected success, got %+v", res.Error)
@@ -170,7 +170,7 @@ func TestAuth0CodeAgent_RejectedCredentialsFailLoudlyWithoutTheSecret(t *testing
 	stubs := newAuth0Stubs(t, clientSecret)
 	stubs.rejectToken = true
 
-	res, err := newExec(t).Execute(context.Background(),
+	res, err := newExecReaching(t, "127.0.0.1").Execute(context.Background(),
 		auth0Request(stubs, loadAuth0Example(t), clientSecret))
 	require.NoError(t, err)
 
@@ -196,7 +196,7 @@ func TestAuth0CodeAgent_SecretComesFromTheProjectSecretNotABakedInValue(t *testi
 	// credential cannot pass this.
 	for i, clientSecret := range []string{"rotation-value-one", "rotation-value-two"} {
 		stubs := newAuth0Stubs(t, clientSecret)
-		res, err := newExec(t).Execute(context.Background(),
+		res, err := newExecReaching(t, "127.0.0.1").Execute(context.Background(),
 			auth0Request(stubs, loadAuth0Example(t), clientSecret))
 		require.NoError(t, err)
 		require.Nil(t, res.Error, "run %d: %+v", i, res.Error)

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/sdks/go/prompts"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/agentblock"
@@ -31,6 +33,7 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/planner"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/template"
+	"github.com/langwatch/langwatch/services/nlpgo/app/jsonanswer"
 )
 
 // Engine wires the per-block executors together. It's the unit the
@@ -44,6 +47,7 @@ type Engine struct {
 	agentWorkflow    *agentblock.WorkflowRunner
 	langwatchBaseURL string
 	logger           Logger
+	evalRuns         *sync.Map // run id -> *evaluationRun in this process; shared by forRun copies
 }
 
 // Logger is the minimal logger interface the engine needs. Any *zap.Logger
@@ -82,6 +86,7 @@ func New(opts Options) *Engine {
 		agentWorkflow:    opts.AgentWorkflow,
 		langwatchBaseURL: strings.TrimRight(opts.LangWatchBaseURL, "/"),
 		logger:           opts.Logger,
+		evalRuns:         &sync.Map{},
 	}
 }
 
@@ -223,6 +228,21 @@ type NodeError struct {
 	Message   string `json:"message"`
 	Traceback string `json:"traceback,omitempty"`
 	Status    int    `json:"upstream_status,omitempty"`
+
+	// cause and refusal are what the log line states in place of the message,
+	// which can hold what the node was given or what its call answered.
+	cause   string
+	refusal logsafe.Refusal
+}
+
+// causedBy adds to a node error what its log line states of the error behind it.
+func causedBy(err error, ne *NodeError) *NodeError {
+	ne.cause = logsafe.Cause(err)
+	var refuser logsafe.Refuser
+	if errors.As(err, &refuser) {
+		ne.refusal = refuser.LogRefusal()
+	}
+	return ne
 }
 
 // Execute runs the workflow.
@@ -304,7 +324,7 @@ func (e *Engine) runLayer(ctx context.Context, req ExecuteRequest, plan *planner
 			}
 			started := time.Now()
 			outputs, derr := e.dispatch(nodeCtx, req, node, inputs, ns)
-			ns.DurationMS = time.Since(started).Milliseconds()
+			ns.DurationMS = elapsedMS(started)
 			if derr != nil {
 				ns.Status = "error"
 				ns.Error = derr
@@ -480,7 +500,7 @@ func (e *Engine) runIfElse(ctx context.Context, node *dsl.Node, run nodeRun) (ma
 		autoparseInputs(run.inputs, node.Data.Inputs),
 	)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_condition", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "invalid_condition", Message: err.Error()})
 	}
 	return map[string]any{"true": result, "false": !result}, nil
 }
@@ -534,14 +554,33 @@ func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
 			Type:      "code_runner_error",
 			Message:   err.Message,
 			Traceback: err.Traceback,
+			cause:     err.Exit,
 		}
 	default:
 		return &NodeError{
 			Type:      "code_runner_error",
 			Message:   codeBlockMessage(err),
 			Traceback: err.Traceback,
+			cause:     exceptionClass(err.Type),
 		}
 	}
+}
+
+// pythonExceptions are the exception classes a log line names. The class is the
+// customer's to choose, so any other one is not logged.
+var pythonExceptions = []string{
+	"ArithmeticError", "AssertionError", "AttributeError", "ConnectionError", "EOFError", "FileNotFoundError",
+	"ImportError", "IndentationError", "IndexError", "JSONDecodeError", "KeyError", "MemoryError",
+	"ModuleNotFoundError", "NameError", "NotImplementedError", "OSError", "OverflowError", "PermissionError",
+	"RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "SystemExit", "TimeoutError", "TypeError",
+	"UnicodeDecodeError", "UnicodeEncodeError", "ValueError", "ZeroDivisionError",
+}
+
+func exceptionClass(name string) string {
+	if slices.Contains(pythonExceptions, name) {
+		return name
+	}
+	return "another exception class"
 }
 
 // codeBlockMessage leads with the Python exception class when the runner named
@@ -570,7 +609,7 @@ func (e *Engine) runIfElsePython(ctx context.Context, node *dsl.Node, run nodeRu
 		Params:          run.params,
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -602,12 +641,12 @@ func (e *Engine) runEntry(node *dsl.Node, req ExecuteRequest) (map[string]any, *
 	}
 	rows, err := dataset.Materialize(node.Data.Dataset.Inline)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 	}
 	if node.Data.EntrySelection != nil && node.Data.EntrySelection.IsSet() {
 		row, err := dataset.SelectByEntry(rows, node.Data.EntrySelection, nil)
 		if err != nil {
-			return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+			return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 		}
 		return row, nil
 	}
@@ -636,7 +675,7 @@ func (e *Engine) runCode(ctx context.Context, node *dsl.Node, run nodeRun) (map[
 		Timeout:         nodeTimeout(node.Data.Parameters),
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -717,7 +756,7 @@ func (e *Engine) runHTTP(ctx context.Context, node *dsl.Node, inputs map[string]
 			}
 			return nil, &NodeError{Type: "jsonpath_no_match", Message: msg}
 		}
-		return nil, &NodeError{Type: "http_error", Message: msg}
+		return nil, &NodeError{Type: "http_error", Message: msg, cause: logsafe.Cause(err)}
 	}
 	out := make(map[string]any, 1)
 	if res.Output != nil {
@@ -824,7 +863,11 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := &NodeError{Type: "llm_error", Message: err.Error()}
+		ne := causedBy(err, &NodeError{Type: "llm_error", Message: err.Error()})
+		ne.refusal.Model = model
+		if ne.refusal.Provider == "" {
+			ne.refusal.Provider = provider
+		}
 		// Thread the upstream HTTP status through for fault attribution
 		// (4xx = caller's key/credits/request, 5xx = provider failure).
 		// Duck-typed so the engine doesn't import the gateway adapter.
@@ -1009,7 +1052,7 @@ func jsonSchemaForField(f dsl.Field) map[string]any {
 func extractSignatureOutputs(content string, outputs []dsl.Field) (map[string]any, []string) {
 	out := make(map[string]any, len(outputs))
 
-	parsed, ok := recoverJSONObject(content)
+	parsed, ok := jsonanswer.Object(content)
 	if !ok {
 		// The completion wasn't a JSON object even after stripping a
 		// markdown ```json fence and extracting the first balanced {...}.
@@ -1031,32 +1074,6 @@ func extractSignatureOutputs(content string, outputs []dsl.Field) (map[string]an
 		}
 	}
 	return out, warnings
-}
-
-// recoverJSONObject parses an LLM completion into a JSON object, tolerating
-// the markdown ```json fence and surrounding prose that models (notably
-// Anthropic/Claude) emit even when a JSON response_format is requested.
-// Mirrors DSPy's JSONAdapter.parse, which strips the fence and extracts the
-// first balanced object before parsing. Tries, in order: the raw content,
-// the fence-stripped content, then the first balanced {...} object. Without
-// this, a fenced ```json{...}``` completion fails to parse and the whole
-// blob is dumped into the first output field instead of being split across
-// the declared fields.
-func recoverJSONObject(content string) (map[string]any, bool) {
-	candidates := []string{content}
-	if stripped := stripJSONFence(content); stripped != content {
-		candidates = append(candidates, stripped)
-	}
-	if obj, ok := extractFirstJSONObject(content); ok {
-		candidates = append(candidates, obj)
-	}
-	for _, c := range candidates {
-		var parsed map[string]any
-		if err := jsonUnmarshalRaw([]byte(c), &parsed); err == nil && parsed != nil {
-			return parsed, true
-		}
-	}
-	return nil, false
 }
 
 // runEvaluator dispatches an evaluator node to the LangWatch evaluator
@@ -1105,7 +1122,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "evaluator_error", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "evaluator_error", Message: err.Error()})
 	}
 
 	// Surface the full result on the node state for the SSE consumer +
@@ -1114,6 +1131,10 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	out := map[string]any{
 		"status":  res.Status,
 		"details": res.Details,
+	}
+	// The failure's hint names its cause, so a reader never matches the message's text.
+	if res.Status == "error" && res.Hint != "" {
+		out["hint"] = res.Hint
 	}
 	if res.Score != nil {
 		out["score"] = *res.Score
@@ -1135,7 +1156,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	// The evaluator node may declare a subset of its VALUE outputs (e.g. a
 	// workflow that only wires `passed`). Restrict those to the declared
 	// set, but ALWAYS surface the EvaluationResultWithMetadata envelope
-	// (status / details / cost) regardless of what the node declares.
+	// (status / details / hint / cost) regardless of what the node declares.
 	//
 	// The envelope is evaluation metadata, not workflow data: the Studio
 	// result panel, the experiments-v3 SSE consumer (resultMapper reads
@@ -1149,7 +1170,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	if len(declared) == 0 {
 		return out, nil
 	}
-	envelopeKeys := []string{"status", "details", "cost"}
+	envelopeKeys := []string{"status", "details", "hint", "cost"}
 	filtered := make(map[string]any, len(declared)+len(envelopeKeys))
 	for _, name := range envelopeKeys {
 		if v, ok := out[name]; ok {
@@ -1217,7 +1238,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "agent_workflow_error", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "agent_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1303,7 +1324,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "custom_workflow_error", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "custom_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1552,7 +1573,7 @@ func finalize(state *runState, traceID string, started time.Time, ctxErr error) 
 		TraceID:    traceID,
 		Nodes:      state.states,
 		TotalCost:  state.totalCost,
-		DurationMS: time.Since(started).Milliseconds(),
+		DurationMS: elapsedMS(started),
 	}
 	if ctxErr != nil {
 		res.Status = "error"

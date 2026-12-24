@@ -99,6 +99,16 @@ const hasUserBound = (clause: unknown): boolean => {
   return typeof userId === "string" || isNonEmptyStringList(userId);
 };
 
+/** One named owner's personal teams: a non-empty `ownerUserId` beside `isPersonal: true`. */
+const isOwnPersonalTeam = (clause: unknown): boolean => {
+  const ownerUserId = clauseField(clause, "ownerUserId");
+  return (
+    typeof ownerUserId === "string" &&
+    ownerUserId.trim().length > 0 &&
+    clauseField(clause, "isPersonal") === true
+  );
+};
+
 const isOrganizationIdValue = (value: unknown): boolean =>
   typeof value === "string" && value.trim().length > 0;
 
@@ -176,9 +186,22 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   SeatRequest: {
     extraBound: ({ clause, action }) => READ_ACTIONS.has(action) && hasUserBound(clause),
   },
+  OverseerAccessRequest: {},
   OrganizationAccessNotice: {},
   OrganizationSeatLease: {},
-  Team: {},
+  // A member's own sidebar order, read and written by its (userId, organizationId, product) key.
+  DashboardSidebarOrder: {},
+  // A member's own sidebar placements, read and written by their (userId, organizationId) key.
+  DashboardSidebarPlacement: {},
+  // One row per retention scope; read by organizationId, written by row id.
+  RetentionApplyStatus: {},
+  // The GDPR erasure record (ADR-217): read by organizationId, written by row id.
+  TraceErasureRequest: {},
+  // "Which personal teams does this person own" is a READ bounded by the named owner: a personal
+  // team has exactly one. Any other Team query, and every write, still names its organization.
+  Team: {
+    extraBound: ({ clause, action }) => READ_ACTIONS.has(action) && isOwnPersonalTeam(clause),
+  },
   OrganizationInvite: {
     // inviteCode is a globally-unique acceptance token; the invite row it
     // names belongs to exactly one organization. "Is this address invited
@@ -192,6 +215,17 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   // an inline scope) on every call site.
   CustomRole: {},
   Group: {},
+  // ADR-201 §4: a project's braid signing keys; every read and write names its organization.
+  SigningKey: {},
+  // ADR-201 §2: an organization's braid setting, one row keyed by organizationId.
+  AuthzOrganizationPolicy: {},
+  // ADR-201 §1: the braid writes the authz service sent; every read and write names its
+  // organization.
+  AuthzBraidWrite: {},
+  // ADR-203: private model endpoints and their hostname bindings; every read and write names
+  // its organization, or a row id.
+  PrivateModelEndpoint: {},
+  PrivateModelEndpointBinding: {},
   // A request to join one organization (D12), read by organization or row id,
   // plus one READ bounded by subject: "what am I waiting on" spans every
   // organization one named user asked. Writes keyed on userId stay refused.
@@ -241,6 +275,19 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   // cost row, and there is no query shape that wants more than one tenant's.
   DiscoveredPerson: {},
   DiscoveredAgent: {},
+  DiscoveredAgentListing: {},
+  // The governance agent registry and its feed: every read and write names one organization.
+  AgentRegistryEntry: {},
+  AgentRegistryEvent: {},
+  AgentRegistryBaseline: {},
+  // The kill switch: stop plans, AWS connections and stops, each read and written per organization.
+  AgentStopPlanTarget: {},
+  AgentStopPlan: {},
+  GovernanceAwsConnection: {},
+  AgentStop: {},
+  AgentStopClaim: {},
+  AgentStopTargetPriorState: {},
+  AgentRegistrySettings: {},
   IdentityMatch: {},
   // Candidate matches the suggestion job computed (ADR-128 §12). The job
   // rewrites one organization's rows per pass and the review surface reads one
@@ -291,9 +338,44 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   SystemMigrationEnrollment: {
     platformScopeActions: ["findMany", "groupBy"],
   },
+  // Billing's sweep lists the refused seat changes still waiting across organizations; the
+  // writes name the organization.
+  BlockedSeatChange: {
+    platformScopeActions: ["findMany"],
+  },
+  // Billing's prepaid credits (ADR-250): read by organization; a Stripe webhook names only its
+  // checkout session or payment intent, each one organization's own payment.
+  CreditPurchase: {
+    extraBound: ({ clause }) =>
+      typeof clauseField(clause, "stripeCheckoutSessionId") === "string" ||
+      typeof clauseField(clause, "stripePaymentIntentId") === "string",
+  },
+  // Each dispute on a credits purchase (ADR-250 decision 18): a Stripe webhook names only its
+  // payment intent, one organization's own payment.
+  CreditPurchaseDispute: {
+    extraBound: ({ clause }) => typeof clauseField(clause, "stripePaymentIntentId") === "string",
+  },
+  // Auto top-up (ADR-253): the sweep lists paused or in-flight agreements across organizations;
+  // every write names the organization. A webhook reads by its checkout session.
+  CreditAutoTopUpAgreement: {
+    platformScopeActions: ["findMany"],
+    extraBound: ({ clause, action }) =>
+      READ_ACTIONS.has(action) &&
+      typeof clauseField(clause, "stripeCheckoutSessionId") === "string",
+  },
+  // A paid top-up invoice's webhook names only the invoice, one organization's own charge.
+  CreditAutoTopUpAttempt: {
+    extraBound: ({ clause, action }) =>
+      READ_ACTIONS.has(action) && typeof clauseField(clause, "stripeInvoiceId") === "string",
+  },
+  // Billing's failed credits payment emails (ADR-250): each claim is written with its organization.
+  CreditPaymentFailureNotice: {},
   AiToolEntry: {},
   GatewayBudget: {},
   GatewayConnectUpstream: {},
+  // projectId is null for an organization-wide target, so the row is bound by
+  // organizationId, never by projectId.
+  GatewayA2ATarget: {},
   // Per-bucket period boundaries for attributed-user templates. Bound by
   // organizationId, or by the parent budget (org-owned) through budgetId /
   // the compound unique key.
@@ -332,6 +414,10 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   NurturingOrganizationCreated: {
     extraBound: ({ clause, action }) => READ_ACTIONS.has(action) && isTraceWindowEndSweep(clause),
   },
+  // Nurturing's plan copy: one row per organization, by its id.
+  NurturingOrganizationPlan: {},
+  // Nurturing's gateway key copy: a key by its organization and id.
+  NurturingVirtualKey: {},
   // Nurturing's member copy: an organization's rows, or a READ of the named members' other rows.
   NurturingOrganizationMember: {
     extraBound: ({ clause, action }) => READ_ACTIONS.has(action) && hasUserBound(clause),
@@ -347,6 +433,19 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   NurturingTracedProject: {
     extraBound: ({ clause }) => typeof clauseField(clause, "projectId") === "string",
   },
+  // The digest's enrolled cohort, one row per organization keyed by it. The weekly plan reads
+  // the whole list (organization ids only, no customer content); every write names one.
+  DigestCohortOrganization: {
+    platformScopeActions: ["findMany"],
+  },
+  // The digest's weekly folds: a project's week and a person's week within one organization.
+  // Written by the fold's row id, read by organization; the retention sweep across
+  // organizations is raw SQL that says why it skips the tenant check.
+  DigestProjectWeek: {},
+  DigestUserWeek: {},
+  // A person's digest send for one week, stamped with the organization whose week it carried;
+  // claimed by a create naming that organization, read back by its row id.
+  DigestSend: {},
 };
 
 /**
@@ -435,6 +534,11 @@ export const ORG_TENANCY_EXEMPT: readonly string[] = [
   // no customer content: only ids, domains, enums and credential references.
   "SsoConnection",
   "Subscription",
+  // Staff access (ADR-202): platform records about one organization, read across organizations
+  // by the operator console, the gate (by key id) and the expiry sweep. The staff-access module
+  // writes them only; no customer surface reads them.
+  "StaffAccessRequest",
+  "StaffAccessEvent",
 ];
 
 export const ORG_SCOPED_MODEL_NAMES: readonly string[] = Object.keys(ORG_SCOPED_MODELS);

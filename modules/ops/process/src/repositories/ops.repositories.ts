@@ -10,6 +10,7 @@ import type { AnomalyRateTrackerRepository, AnomalyStateRepository } from "./ano
 import type { BlobStoreRepository } from "./blob-store.repository.ts";
 import type { BugReportRateLimitRepository, BugReportRepository } from "./bug-report.repository.ts";
 import type { ClickHouseRoutesRepository } from "./clickhouse.routes.repository.ts";
+import type { ClickHouseServerRepository } from "./clickhouse.server.repository.ts";
 import type { CloudLatestReleaseRepository } from "./cloud-latest-release.repository.ts";
 import type { CloudNoticeRepository } from "./cloud-notice.repository.ts";
 import type { CredentialsResealRepository } from "./credentials-reseal.repository.ts";
@@ -27,6 +28,7 @@ import type { OpsMetricsRepository } from "./ops-metrics.repository.ts";
 import type { OpsMigrationRepository } from "./ops-migration.repository.ts";
 import type { OpsSnapshotRepository } from "./ops-snapshot.repository.ts";
 import type { PipelineDefinitionsRepository } from "./pipeline-definitions.repository.ts";
+import type { ProcessFleetReadingsRepository } from "./process-fleet-readings.repository.ts";
 import type { ProcessManagerPurgeRepository } from "./process-manager-purge.repository.ts";
 import type { ProcessOpsRepository } from "./process-ops.repository.ts";
 import type { QueueRepository } from "./queue.repository.ts";
@@ -90,6 +92,8 @@ export interface OpsRepositories {
   /** One per process: the queue-metrics writer records into it, the detector reads it. */
   readonly rateTracker: AnomalyRateTrackerRepository;
   readonly storageReadings: StorageStatsReadingsRepository;
+  /** The fleet counts the scheduled collector shares for every process's `pm_*` gauges. */
+  readonly processFleetReadings: ProcessFleetReadingsRepository;
   /** The newest release cloud named in the last usage-report reply. */
   readonly cloudLatestRelease: CloudLatestReleaseRepository;
   /** The notices cloud named in the last usage-report reply. */
@@ -98,6 +102,8 @@ export interface OpsRepositories {
   readonly seatSharingChecks: SeatSharingCheckRepository;
   readonly redisHealth: RedisHealthRepository;
   readonly clickhouseHealth: ClickHouseHealthRepository;
+  /** The shared ClickHouse's query log and health, for ops functions (ADR-202). */
+  readonly clickhouseServer: ClickHouseServerRepository;
   readonly events: EventExplorerRepository;
   readonly storageFootprint: StorageFootprintRepository;
   readonly upgradeLedger: UpgradeLedgerRepository;

@@ -1,4 +1,8 @@
-import type { QueueSimulationRunInput, ScenarioApi } from "@langwatch/scenario-contract";
+import type {
+  QueueSimulationRunInput,
+  RunParameterValues,
+  ScenarioApi,
+} from "@langwatch/scenario-contract";
 import { targetKeyOf, type SuiteTarget } from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 /**
@@ -12,9 +16,7 @@ import { SuiteExecutionService } from "../suite-execution.service.ts";
 /** A scenario owner that resolves `resolve`'s values and records every run it is asked to queue. */
 function recordingScenarios(
   queued: QueueSimulationRunInput[],
-  resolve: (
-    values: Record<string, string | number | boolean>,
-  ) => Record<string, string> = () => ({}),
+  resolve: (values: RunParameterValues) => RunParameterValues = () => ({}),
 ): ScenarioApi {
   return createApiFixture<ScenarioApi>({
     resolveRunParametersForScenarios: async ({ scenarios, values }) =>
@@ -24,6 +26,7 @@ function recordingScenarios(
         secretParameters: {},
         scenarioVersion: 1,
       })),
+    assertSimulationRunAllowed: async () => {},
     queueSimulationRun: async (input) => {
       queued.push(input);
     },
@@ -34,11 +37,11 @@ async function executeAgainst(input: {
   scenarioId: string;
   version: number;
   targets: SuiteTarget[];
-  resolve?: (values: Record<string, string | number | boolean>) => Record<string, string>;
+  resolve?: (values: RunParameterValues) => RunParameterValues;
 }): Promise<QueueSimulationRunInput[]> {
   const queued: QueueSimulationRunInput[] = [];
   const service = SuiteExecutionService.create({
-    commands: { startSuiteRun: async () => {} },
+    commands: { startSuiteRun: async () => {}, completeSuiteRunItem: async () => {} },
     scenarios: recordingScenarios(queued, input.resolve),
   });
 

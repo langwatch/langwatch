@@ -13,9 +13,35 @@ import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
   ResourceMetadata,
+  VirtualKeyProviderCredentialKeys,
+  VirtualKeyPurpose,
 } from "@langwatch/gateway-contract";
 
 import type { GatewayPersistenceTransaction } from "./gateway-transaction.repository.ts";
+
+/** A live key a fleet sweep listed: who it is for and where its traces land, nothing secret. */
+export type GatewayRecentlyUsedKey = Readonly<{
+  id: string;
+  organizationId: string;
+  name: string;
+  principalUserId: string | null;
+  traceProjectId: string | null;
+}>;
+
+/** A key's owner, lifecycle and scopes for a staff read: no secret, hash, prefix or config. */
+export type GatewayVirtualKeyOpsRow = Readonly<{
+  id: string;
+  organizationId: string;
+  name: string;
+  status: GatewayVirtualKeyRecord["status"];
+  purpose: VirtualKeyPurpose;
+  createdAt: Instant;
+  revokedAt: Instant | null;
+  disabledAt: Instant | null;
+  principalUserId: string | null;
+  traceProjectId: string | null;
+  scopes: GatewayVirtualKeyScope[];
+}>;
 
 /** A CONNECT key with the license facts licensing wrote onto it. */
 export type GatewayLicensedKey = Readonly<{
@@ -33,6 +59,9 @@ export type CreateGatewayVirtualKeyInput = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId?: string | null;
+  /** Written once, at creation (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   config: unknown;
   externalId?: string | null;
   metadata?: unknown;
@@ -42,7 +71,9 @@ export type CreateGatewayVirtualKeyInput = {
   expiresAt?: Instant | null;
   routingPolicyId?: string | null;
   routingMode?: "FALLBACK_ALL" | "NONE" | "POLICY";
-  purpose?: "LANGY" | "USER" | "CONNECT";
+  purpose?: "LANGY" | "USER" | "CONNECT" | "LANGWATCH_MODELS";
+  /** The key's own provider credential in clear; the repository seals it at rest. */
+  providerCredential?: VirtualKeyProviderCredentialKeys | null;
 };
 
 /**
@@ -62,6 +93,8 @@ export type UpdateGatewayVirtualKeyInput = {
   expiresAt?: Instant | null;
   traceProjectId: string;
   routingMode: "FALLBACK_ALL" | "NONE" | "POLICY";
+  /** Undefined leaves the stored credential alone; a value replaces it; null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialKeys | null;
 };
 
 export type SetGatewayVirtualKeyDisabledInput = {
@@ -99,10 +132,32 @@ export abstract class GatewayVirtualKeyRepository {
     cursor: { createdAt: Instant; id: string } | null;
     externalId?: string;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /** The organization's keys among these ids, product-managed ones included, oldest first. */
+  abstract findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
+  abstract findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]>;
+  /** The keys among these ids in any organization, product-managed ones included, oldest first. */
+  abstract findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]>;
   abstract findAllInOrganization(
     organizationId: string,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every unrevoked key of the organization, product-managed ones too: a suspension's read. */
+  abstract findUnrevokedInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]>;
+  /**
+   * Unrevoked keys in these organizations the person created or holds: a suspension's read. A
+   * product-managed key answers to no person (ADR-210), so it is never one of them.
+   */
+  abstract findUnrevokedOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+  }): Promise<GatewayVirtualKeyRecord[]>;
   /**
    * Live keys held by a person (any person when unnamed), newest first: main's
    * personal-key reads.
@@ -111,6 +166,14 @@ export abstract class GatewayVirtualKeyRepository {
     organizationId?: string;
     principalUserId?: string;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /**
+   * Every organization's active, unrevoked keys of one purpose whose `lastUsedAt` is at or after
+   * `since`, oldest id first: the fleet sweeps' only cross-organization read of the key table.
+   */
+  abstract findLiveUsedSince(input: {
+    purpose: VirtualKeyPurpose;
+    since: Instant;
+  }): Promise<GatewayRecentlyUsedKey[]>;
   abstract findAllForScope(
     scope: GatewayVirtualKeyScope,
     transaction?: GatewayPersistenceTransaction,
@@ -119,6 +182,14 @@ export abstract class GatewayVirtualKeyRepository {
     input: CreateGatewayVirtualKeyInput,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /**
+   * The key's own provider credential opened for the gateway bundle, or null when it has none or
+   * the seal will not open. The only read that returns the secret fields.
+   */
+  abstract findProviderCredentialKeys(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<VirtualKeyProviderCredentialKeys | null>;
   /** Applies an edit and bumps the revision the gateway long-polls on. */
   abstract update(
     input: UpdateGatewayVirtualKeyInput,
@@ -156,8 +227,18 @@ export abstract class GatewayVirtualKeyRepository {
     input: { id: string; organizationId: string; revokedById: string },
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
+  /** Deletes the key's own provider credential and leaves every other column as it is. */
+  abstract clearProviderCredential(
+    input: { id: string; organizationId: string },
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
   abstract setDisabled(
     input: SetGatewayVirtualKeyDisabledInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
+  /** A LANGWATCH_MODELS key made ACTIVE again, revocation and disablement cleared; no other. */
+  abstract reactivateManaged(
+    input: { id: string; organizationId: string },
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
   /**

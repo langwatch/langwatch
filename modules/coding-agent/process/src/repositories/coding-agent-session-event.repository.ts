@@ -20,10 +20,12 @@ export abstract class CodingAgentSessionEventRepository {
     nextCursor: CodingAgentSessionCursor | null;
   }>;
 
+  /** Model-call totals from `fromMs`, and up to `toMs` when a period also closes. */
   abstract sumTokensByModelPerSession(input: {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]>;
 
   /**

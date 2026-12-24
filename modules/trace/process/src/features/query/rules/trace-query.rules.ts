@@ -9,9 +9,11 @@ import {
   type LogicalExpressionToken,
   type ParenthesizedExpressionToken,
   parseTraceQuerySyntax,
+  splitOnQuotes,
   type TagToken,
   type UnaryOperatorToken,
   type TranslationContext,
+  unjudgeableInstantEvalTags,
 } from "@langwatch/trace-contract";
 
 import {
@@ -20,6 +22,7 @@ import {
   type EvaluationScope,
 } from "./trace-query-evaluation-scope.rules.ts";
 import { boundedSubquery, wrapMembership } from "./trace-query-subquery.rules.ts";
+import { hintForUnknownTraceFilterField } from "./trace-query-unknown-field.rules.ts";
 import {
   EVENT_ATTRIBUTE_PREFIX,
   EVENT_ATTRIBUTE_PREFIX_LEGACY,
@@ -43,8 +46,12 @@ const MAX_PARAM_COUNT = 50;
  */
 const MAX_CONTENT_TERMS = 8;
 
-/** Compiles an evaluator and the result conditions bound to it as one evaluation. */
-type EvaluationScopeTranslator = (scope: EvaluationScope, ctx: TranslationContext) => string;
+/** Compiles an evaluator and the results bound to it as one evaluation, or its complement. */
+type EvaluationScopeTranslator = (
+  scope: EvaluationScope,
+  ctx: TranslationContext,
+  negated: boolean,
+) => string;
 
 /**
  * Translates trace filters to ClickHouse SQL with value binding and free text.
@@ -141,12 +148,13 @@ function translateNode({
 
     case "LogicalExpression": {
       const logExpr = node as LogicalExpressionToken;
-      const chain =
-        translateScope && !negated && logExpr.operator.operator !== "OR"
-          ? buildAndChain(logExpr)
-          : null;
-      if (chain && translateScope) return translateAndChain({ chain, ctx, branch, translateScope });
-      const op = logExpr.operator.operator === "OR" ? "OR" : "AND";
+      const isOr = logExpr.operator.operator === "OR";
+      const chain = translateScope && !isOr ? buildAndChain(logExpr) : null;
+      if (chain && translateScope) {
+        return translateAndChain({ chain, negated, ctx, branch, translateScope });
+      }
+      // De Morgan: under a NOT, AND and OR trade places (#9806).
+      const op = isOr !== negated ? "OR" : "AND";
       return `(${branch(logExpr.left, negated)} ${op} ${branch(logExpr.right, negated)})`;
     }
 
@@ -168,16 +176,18 @@ function translateNode({
 
 /**
  * An AND chain read once from its top: the bound evaluator group, if any, as
- * one condition, ANDed with the chain's other operands walked as usual. The
- * operands are folded left, the shape the parser gave the chain.
+ * one condition, ANDed with the chain's other operands walked as usual. Under
+ * a NOT each part is negated and they are ORed, the group kept whole (#9806).
  */
 function translateAndChain({
   chain,
+  negated,
   ctx,
   branch,
   translateScope,
 }: {
   chain: AndChain;
+  negated: boolean;
   ctx: TranslationContext;
   branch: (side: LiqeQuery, sideNegated: boolean) => string;
   translateScope: EvaluationScopeTranslator;
@@ -189,12 +199,13 @@ function translateAndChain({
     throw new FilterTooComplexError({ maxNodes: MAX_FILTER_NODE_COUNT });
   }
   const parts = [
-    ...(chain.scope ? [translateScope(chain.scope, ctx)] : []),
-    ...chain.rest.map((operand) => branch(operand, false)),
+    ...(chain.scope ? [translateScope(chain.scope, ctx, negated)] : []),
+    ...chain.rest.map((operand) => branch(operand, negated)),
   ];
-  const [first = "1 = 1", ...others] = parts;
+  const op = negated ? "OR" : "AND";
+  const [first = negated ? "1 = 0" : "1 = 1", ...others] = parts;
   if (others.length === 0) return `(${first})`;
-  return others.reduce((acc, part) => `(${acc} AND ${part})`, first);
+  return others.reduce((acc, part) => `(${acc} ${op} ${part})`, first);
 }
 
 /** One tag of the `trace_summaries` dialect, its plain fields looked up in `fieldDefs`. */
@@ -234,7 +245,11 @@ export function translateTraceTag({
   const def = fieldDefs.get(fieldName);
 
   if (!def) {
-    throw new FilterFieldUnknownError(fieldName, [...fieldDefs.keys()]);
+    throw new FilterFieldUnknownError(
+      fieldName,
+      [...fieldDefs.keys()],
+      hintForUnknownTraceFilterField({ field: fieldName, knownFields: [...fieldDefs.keys()] }),
+    );
   }
 
   return def.toClickHouse(tag, negated, ctx);
@@ -393,12 +408,16 @@ function translateFreeText({
 }
 
 /**
- * Normalizes query spacing for compatibility with liqe parser.
+ * Normalizes query spacing for compatibility with liqe parser; quoted values keep their spaces.
  */
 export function normalizeQuery(s: string): string {
-  return s
-    .replace(/([)\]])(?=(?:AND|OR|NOT)\b)/gi, "$1 ")
-    .replace(/[ \t]{2,}/g, " ")
+  return splitOnQuotes(s)
+    .map((segment) =>
+      segment.quoted
+        ? segment.text
+        : segment.text.replace(/([)\]])(?=(?:AND|OR|NOT)\b)/gi, "$1 ").replace(/[ \t]{2,}/g, " "),
+    )
+    .join("")
     .trim();
 }
 
@@ -466,6 +485,8 @@ export function translateFilterAst({
   }
 
   if (ast.type === "EmptyExpression") return null;
+  // Read off the tree compiled below, so each eval chip occurrence is checked on its own.
+  if (ctx.evalRuns) ctx.unjudgeableEvalTags = unjudgeableInstantEvalTags(ast);
 
   const sql = translateNode({ node: ast, negated: false, ctx, translateTag, translateScope });
 
@@ -474,4 +495,58 @@ export function translateFilterAst({
   }
 
   return sql;
+}
+
+/** The node a query's outer parentheses wrap, which change nothing at the top. */
+function unwrapParentheses(node: LiqeQuery): LiqeQuery {
+  return node.type === "ParenthesizedExpression"
+    ? unwrapParentheses((node as ParenthesizedExpressionToken).expression)
+    : node;
+}
+
+/**
+ * The query's top-level AND chain compiled one conjunct each, so a caller can write them as a
+ * statement's WHERE conditions; the evaluator group of the chain is one conjunct. Null for an
+ * empty query; the parameters land on `ctx.params` as in `translateFilterAst`.
+ */
+export function translateFilterConjuncts({
+  queryText,
+  ctx,
+  translateTag,
+  translateScope,
+}: {
+  queryText: string;
+  ctx: TranslationContext;
+  translateTag: FieldHandler;
+  translateScope: EvaluationScopeTranslator;
+}): string[] | null {
+  const trimmed = normalizeQuery(queryText);
+  if (!trimmed) return null;
+  let ast: LiqeQuery;
+  try {
+    ast = parseTraceQuerySyntax(trimmed);
+  } catch {
+    throw new FilterParseError("Invalid filter syntax");
+  }
+  if (ast.type === "EmptyExpression") return null;
+  const root = unwrapParentheses(ast);
+  const branch = (node: LiqeQuery): string =>
+    translateNode({ node, negated: false, ctx, translateTag, translateScope });
+  const isChain =
+    root.type === "LogicalExpression" &&
+    (root as LogicalExpressionToken).operator.operator !== "OR";
+  if (!isChain) return [branch(root)];
+  const chain = buildAndChain(root as LogicalExpressionToken);
+  ctx.nodeCount += chain.nodeCount;
+  if (ctx.nodeCount > MAX_FILTER_NODE_COUNT) {
+    throw new FilterTooComplexError({ maxNodes: MAX_FILTER_NODE_COUNT });
+  }
+  const conjuncts = [
+    ...(chain.scope ? [translateScope(chain.scope, ctx, false)] : []),
+    ...chain.rest.map(branch),
+  ];
+  if (Object.keys(ctx.params).length > MAX_PARAM_COUNT) {
+    throw new FilterParseError("Too many filter conditions");
+  }
+  return conjuncts;
 }

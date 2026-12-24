@@ -7,6 +7,8 @@ export type PiiDetectionRequest = Readonly<{
   texts: readonly string[];
   /** Analyzer entity names, any case; each is sent lowercased and switched on. */
   entities: readonly string[];
+  /** The confidence a finding needs to count; the redaction pass's 0.5 when absent. */
+  minThreshold?: number | undefined;
   signal: AbortSignal;
 }>;
 

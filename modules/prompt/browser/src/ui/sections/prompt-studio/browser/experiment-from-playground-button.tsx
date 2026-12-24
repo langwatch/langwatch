@@ -48,7 +48,7 @@ const convertToLocalPromptConfig = (tabData: TabData): LocalPromptConfig | undef
 
   return {
     llm: {
-      model: llm?.model ?? "openai/gpt-4o",
+      model: llm?.model ?? "openai/gpt-6-luna",
       temperature: llm?.temperature ?? undefined,
       maxTokens: llm?.maxTokens ?? undefined,
       litellmParams: filteredLitellmParams,

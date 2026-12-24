@@ -1,9 +1,12 @@
 /**
  * The port interface for the Data Privacy screen; every scope is writable with
- * no plan gate or platform-admin capability.
+ * no plan gate or platform-admin capability. The plan is read only for the
+ * self-hosted PII redaction model, which comes with the Enterprise licence.
  */
 
 import { createContext, useContext } from "react";
+
+import { NOT_SHOWN_CREDITS, type PrivacyStrictCredits } from "./strict-credits.ts";
 
 /** The organization, team and project the address is about. */
 export type PrivacyHostScope = {
@@ -36,6 +39,18 @@ export type PrivacyFailureNotice = {
   id?: string;
 };
 
+/**
+ * Whether the organization holds an Enterprise licence: not answered yet, held, not held, or
+ * unknown (the plan could not be read, or this reader may not read it).
+ */
+export type PrivacyLicence = "loading" | "enterprise" | "none" | "unknown";
+
+/** The currency the organization's subscription is billed in, which Strict's price is quoted in. */
+export type PrivacyBillingCurrency = "USD" | "EUR";
+
+/** The currency as the host reads it: "loading" on the first read, "unknown" when it failed. */
+export type PrivacyBillingCurrencyReading = PrivacyBillingCurrency | "loading" | "unknown";
+
 /** The one thing the screen is handed. */
 export abstract class DataPrivacyHostApi {
   /** The organization, team and project this page is about. */
@@ -52,6 +67,29 @@ export abstract class DataPrivacyHostApi {
   abstract succeeded(notice: PrivacySuccessNotice): void;
 
   abstract failed(failure: PrivacyFailureNotice): void;
+
+  /** The licence the plan names, self-hosted only; on LangWatch Cloud this is "unknown". */
+  abstract licence(): PrivacyLicence;
+
+  /** Whether this reader may activate a licence, so the advert links there. */
+  abstract mayManageLicence(): boolean;
+
+  /** Euros for a euro Growth plan, else dollars; "loading" first, "unknown" if the read failed. */
+  abstract billingCurrency(): PrivacyBillingCurrencyReading;
+
+  /** Reads the plan again, for a save waiting on the currency; settles when the read does. */
+  abstract refreshBillingCurrency(): Promise<void>;
+
+  /** Sends the reader to another page of the application, such as Add credits on Plan & billing. */
+  abstract navigate(to: string): void;
+
+  /** Who pays for Strict, from billing, while prepaid credits are released (ADR-250). */
+  strictCredits(): PrivacyStrictCredits {
+    return NOT_SHOWN_CREDITS;
+  }
+
+  /** Asks billing for the balance again; settles when the read does. */
+  async refreshStrictCredits(): Promise<void> {}
 }
 
 const DataPrivacyHostContext = createContext<DataPrivacyHostApi | undefined>(void 0);

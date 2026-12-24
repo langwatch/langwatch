@@ -1,4 +1,4 @@
-import { nowInstant, toEpochMs } from "@langwatch/time";
+import { nowEpochMs, toEpochMs } from "@langwatch/time";
 /** Typed error to signal if a dispatch failure is retryable (see ADR-027). */
 export class DispatchError extends Error {
   readonly retryable: boolean;
@@ -15,6 +15,11 @@ export class DispatchError extends Error {
    * relays `message` (internals); at most fixed copy naming its kind is set.
    */
   readonly customerMessage?: string;
+  /**
+   * The receiver refused for its rate limit (HTTP 429 or the provider's own
+   * rate-limit code): a wait on its capacity, which spends no delivery attempt.
+   */
+  readonly rateLimited: boolean;
 
   constructor({
     message,
@@ -22,12 +27,14 @@ export class DispatchError extends Error {
     cause,
     retryAfterMs,
     customerMessage,
+    rateLimited = false,
   }: {
     message: string;
     retryable: boolean;
     cause?: unknown;
     retryAfterMs?: number;
     customerMessage?: string;
+    rateLimited?: boolean;
   }) {
     super(message);
     this.name = "DispatchError";
@@ -35,6 +42,7 @@ export class DispatchError extends Error {
     this.cause = cause;
     this.retryAfterMs = retryAfterMs;
     this.customerMessage = customerMessage;
+    this.rateLimited = rateLimited;
   }
 }
 
@@ -46,7 +54,7 @@ export class DispatchError extends Error {
 const MAX_RETRY_AFTER_MS = 60 * 60 * 1000; // 1h
 export function parseRetryAfterMs(
   headerValue: string | null | undefined,
-  now: number = nowInstant().epochMilliseconds,
+  now: number = nowEpochMs(),
 ): number | undefined {
   if (!headerValue) return undefined;
   const trimmed = headerValue.trim();
@@ -128,5 +136,11 @@ export function toDispatchError(
   }
   const status = extractHttpStatus(error);
   const retryable = status === undefined ? true : isRetryableHttpStatus(status);
-  return new DispatchError({ message, retryable, cause: error, customerMessage });
+  return new DispatchError({
+    message,
+    retryable,
+    cause: error,
+    customerMessage,
+    rateLimited: status === 429,
+  });
 }

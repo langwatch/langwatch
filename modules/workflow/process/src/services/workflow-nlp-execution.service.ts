@@ -18,6 +18,7 @@ import {
   type StudioWorkflow,
   type WorkflowRunAnswer,
   WorkflowExecutionFailedError,
+  WorkflowResultTooLargeError,
 } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
@@ -70,6 +71,9 @@ const engineFailureSchema = z.object({
 });
 
 const ENGINE_ERROR_TYPE_MAX = 200;
+
+/** What a Lambda engine reports when the function's answer is over the synchronous response cap. */
+const ENGINE_RESPONSE_TOO_LARGE = "Function.ResponseSizeTooLarge";
 const ENGINE_ERROR_MESSAGE_MAX = 1000;
 
 /**
@@ -130,24 +134,40 @@ export class WorkflowNlpExecutionService {
         event,
         projectId: input.projectId,
         principal: input.principal,
+        ...(input.waitForPendingGrant === undefined
+          ? {}
+          : { waitForPendingGrant: input.waitForPendingGrant }),
       }),
       origin,
       causalityDepth: input.causalityDepth,
       parentTrace: input.parentTrace,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
     });
     if (!response.ok) {
-      logger.error(
+      const failure = await WorkflowNlpExecutionService.engineFailureOf(response);
+      // The function ran and its answer was bigger than a synchronous call carries: the
+      // workflow's own output is the cause, the sender's to shrink, not an engine fault.
+      const isOversizedAnswer = failure.errorType === ENGINE_RESPONSE_TOO_LARGE;
+      logger[isOversizedAnswer ? "warn" : "error"](
         {
           status: response.status,
           statusText: response.statusText,
-          ...(await WorkflowNlpExecutionService.engineFailureOf(response)),
+          ...failure,
           projectId: input.projectId,
           workflowId: input.workflowId,
         },
         "nlpgo execute_sync returned a non-OK response",
       );
 
-      throw new WorkflowExecutionFailedError();
+      throw isOversizedAnswer
+        ? new WorkflowResultTooLargeError()
+        : new WorkflowExecutionFailedError({
+            meta: {
+              upstreamStatus: response.status,
+              ...(failure.errorType === undefined ? {} : { errorType: failure.errorType }),
+            },
+          });
     }
 
     return workflowRunAnswerSchema.parse(await response.json());
@@ -158,7 +178,7 @@ export class WorkflowNlpExecutionService {
    * error's type and message, and without them a 502 "Unhandled" says nothing about the cause.
    * Only those two fields are read, capped; the message only for a runtime error type.
    */
-  private static async engineFailureOf(response: {
+  static async engineFailureOf(response: {
     text(): Promise<string>;
   }): Promise<{ errorType?: string; errorMessage?: string }> {
     let parsed: unknown;

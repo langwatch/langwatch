@@ -84,6 +84,7 @@ A team role applies to one team and, through inheritance, to every project in it
 | `routingPolicies`   | view   | view                         | manage                      |
 | `gatewayGuardrails` | view   | view                         | manage                      |
 | `gatewayCacheRules` | view   | view                         | manage                      |
+| `gatewayA2aTargets` | view   | view                         | manage                      |
 | `gatewayUsage`      | view   | view                         | view                        |
 | `gatewayLogs`       | view   | view                         | view                        |
 
@@ -111,12 +112,15 @@ Each table lists the actions a resource accepts. Resources marked **organization
 
 ### Core
 
-| Resource       | Actions                              | Scope             |
-| -------------- | ------------------------------------ | ----------------- |
-| `organization` | view, manage, delete                 | organization only |
-| `sso`          | view, manage                         | organization only |
-| `team`         | view, manage                         | any               |
-| `project`      | view, create, update, delete, manage | any               |
+| Resource           | Actions                              | Scope             |
+| ------------------ | ------------------------------------ | ----------------- |
+| `organization`     | view, manage, delete                 | organization only |
+| `sso`              | view, manage                         | organization only |
+| `team`             | view, manage                         | any               |
+| `project`          | view, create, update, delete, manage | any               |
+| `personalProjects` | view                                 | organization only |
+
+`personalProjects:view` has rules of its own. See [Looking inside personal projects](#looking-inside-personal-projects).
 
 ### Product
 
@@ -153,6 +157,7 @@ Each table lists the actions a resource accepts. Resources marked **organization
 | `routingPolicies`   | view, manage                                                    | any               |
 | `gatewayGuardrails` | view, attach, detach, manage                                    | any               |
 | `gatewayCacheRules` | view, create, update, delete, manage                            | any               |
+| `gatewayA2aTargets` | view, manage                                                    | any               |
 | `gatewayUsage`      | view                                                            | any               |
 | `gatewayLogs`       | view                                                            | any               |
 | `gatewaySpend`      | view, manage                                                    | organization only |
@@ -211,6 +216,40 @@ organization, team or project scope.
 An organization Admin who also holds a
 custom team role keeps the Admin access.
 
+### Looking inside personal projects
+
+A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team count as its owner, as far as that access allows.
+
+Only the owner changes the settings of a personal project, such as its name and data retention, with overseer access on or off. Rules set on the organization or a team still apply to it. Admins keep budgets, gateway key revocation and erasure requests.
+
+Each personal project sits in a team of its own. An organization admin can set data retention, privacy and model cost rules on that team, and those rules then apply to the project.
+
+An API key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too. Every key reads only what its own permissions allow.
+
+#### Overseer access
+
+An organization can have overseer access, which makes its organization admins the overseers of its personal projects. It is off by default. An organization admin asks for it in **Settings > Users** with **Request overseer access**, and LangWatch turns it on. An organization admin is anyone with the Admin role on the organization, or with `organization:manage`.
+
+With overseer access on:
+
+- Organization admins can look inside personal projects. They cannot change, create, share, run or delete what is inside.
+- An organization admin can name other overseers, by giving them `personalProjects:view`. They can look, and no more than that.
+- An API key looks inside for an overseer only when that person made the key and every key it was made through, and nobody else has rotated any of them.
+- Every other role, access or API key stays refused, as while overseer access is off.
+- Looks by an overseer are recorded in the [audit log](/platform/audit-log). If a look cannot be recorded, a named overseer is refused, and an organization admin can still look.
+
+#### Naming an overseer
+
+`personalProjects:view` lets a person look inside other people's personal projects. It is read only: it does not change, share or run what is inside, and it does not open shared projects. It can be given, and does something, only while overseer access is on.
+
+No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Create a custom role with it, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
+
+`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and every key it was made through, and nobody else has rotated any of them.
+
+Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. A role has this permission from its creation or never: editing a role cannot add or remove it. To change it, create a new role. To take the right from somebody, remove this role from them.
+
+Giving it and taking it away are both in the [audit log](/platform/audit-log).
+
 ## Role assignments
 
 The API calls this a grant (formerly a role binding). In the product, a role
@@ -261,4 +300,4 @@ A group synced from your identity provider through SCIM keeps its name and membe
 
 LangWatch first checks that the caller is an active member of the organization; a disabled member is refused, and API keys skip this check. It then collects every binding on the scope chain of the request, the project, its team and the organization, including bindings held through groups.
 
-Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.
+Any binding that grants the permission allows the request; a narrower binding never cancels a wider one. An organization-scoped Admin binding grants every permission except `personalProjects:view`. At organization scope, every active member holds the Member organization permissions. Organization-only resources need an organization-scoped binding.

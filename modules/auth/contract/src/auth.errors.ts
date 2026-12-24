@@ -4,6 +4,8 @@ import {
   PasskeyCommandRefusedError,
 } from "@langwatch/identity-contract";
 
+import type { PasskeyAssertionRefusalReason } from "./passkey-assertion.ts";
+
 export class AuthValidateRateLimitedError extends HandledError {
   declare readonly code: "auth_validate_rate_limited";
 
@@ -33,12 +35,46 @@ export class AuthUnavailableError extends HandledError {
   }
 }
 
+/**
+ * The door refuses a declaration that spends, mints a credential or sends to a URL while the
+ * caller's account waits on sign-up review (ADR-223 decision 3); everything else stays open.
+ */
+export class AccountUnderReviewError extends HandledError {
+  declare readonly code: "account_under_review";
+
+  constructor() {
+    super("account_under_review", "Your account is being reviewed; this unlocks shortly.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("account_under_review"),
+    });
+    this.name = "AccountUnderReviewError";
+  }
+}
+
 export class NoAddressToConfirmError extends HandledError {
   constructor() {
     super("auth_no_address_to_confirm", "This account has no email address to confirm.", {
       httpStatus: 400,
     });
     this.name = "NoAddressToConfirmError";
+  }
+}
+
+/**
+ * The door refuses a costly, credential-minting or outbound declaration until the address behind
+ * the caller is confirmed (ADR-220); reading stays open, and the UI offers the resend.
+ */
+export class EmailConfirmationRequiredError extends HandledError {
+  declare readonly code: "email_confirmation_required";
+
+  constructor() {
+    super("email_confirmation_required", "Confirm your email address to continue.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("email_confirmation_required"),
+    });
+    this.name = "EmailConfirmationRequiredError";
   }
 }
 
@@ -128,8 +164,15 @@ export class SessionMaxLifetimeTooShortError extends HandledError {
   }
 }
 
-/** The two-field body RFC 8628 device-grant clients parse from every refusal. */
-export type CliDeviceFlowRefusal = Readonly<{ error: string; error_description: string }>;
+/**
+ * The body RFC 8628 device-grant clients parse from every refusal. `client` is set only on an
+ * expired code a known app asked for, so the approval page can send the person back to it.
+ */
+export type CliDeviceFlowRefusal = Readonly<{
+  error: string;
+  error_description: string;
+  client?: string;
+}>;
 
 /**
  * A device-grant refusal at the status the flow names, carrying the RFC 8628
@@ -187,6 +230,75 @@ export class DirectRegistrationUnavailableError extends HandledError {
       fault: "customer",
     });
     this.name = "DirectRegistrationUnavailableError";
+  }
+}
+
+/** A new address's sign-up came without a passed Turnstile challenge (ADR-211). */
+export class SignUpChallengeFailedError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_sign_up_challenge_failed",
+      input.reason === "missing"
+        ? "The sign-up request carried no challenge token."
+        : "The sign-up challenge did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_challenge_failed") },
+    );
+    this.name = "SignUpChallengeFailedError";
+  }
+}
+
+/** Cloudflare could not check a sign-up's Turnstile token, so nothing is sent yet (ADR-211). */
+export class SignUpChallengeUnavailableError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_unavailable";
+
+  constructor() {
+    super(
+      "auth_sign_up_challenge_unavailable",
+      "Sign-up checking is briefly unavailable. Try again shortly.",
+      {
+        httpStatus: 503,
+        fault: "provider",
+        retryable: true,
+        ...remediation("auth_sign_up_challenge_unavailable"),
+      },
+    );
+    this.name = "SignUpChallengeUnavailableError";
+  }
+}
+
+/**
+ * A provider sign-in start, an invitation accepted or invitations sent without a passed
+ * Turnstile check (ADR-211 v5).
+ */
+export class HumanCheckFailedError extends HandledError {
+  declare readonly code: "auth_human_check_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_human_check_failed",
+      input.reason === "missing"
+        ? "The request carried no human check token."
+        : "The human check did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_human_check_failed") },
+    );
+    this.name = "HumanCheckFailedError";
+  }
+}
+
+/** Cloudflare could not check a Turnstile token, so the act it guards did not happen. */
+export class HumanCheckUnavailableError extends HandledError {
+  declare readonly code: "auth_human_check_unavailable";
+
+  constructor() {
+    super("auth_human_check_unavailable", "Checking is briefly unavailable. Try again shortly.", {
+      httpStatus: 503,
+      fault: "provider",
+      retryable: true,
+      ...remediation("auth_human_check_unavailable"),
+    });
+    this.name = "HumanCheckUnavailableError";
   }
 }
 
@@ -272,5 +384,24 @@ export class IdentityPasskeyAlreadyRegisteredError extends PasskeyCommandRefused
       reasons: [new Error(detail)],
     });
     this.name = "IdentityPasskeyAlreadyRegisteredError";
+  }
+}
+
+/**
+ * A passkey signature over one challenge did not prove the person: no such credential, another
+ * person's credential, no user verification, or a signature that does not verify.
+ */
+export class PasskeyAssertionRefusedError extends HandledError {
+  declare readonly code: "passkey_assertion_refused";
+
+  constructor(input: { reason: PasskeyAssertionRefusalReason; detail?: string }) {
+    super("passkey_assertion_refused", "passkey_assertion_refused", {
+      httpStatus: 403,
+      fault: "customer",
+      meta: { reason: input.reason },
+      ...remediation("passkey_assertion_refused"),
+      ...(input.detail ? { reasons: [new Error(input.detail)] } : {}),
+    });
+    this.name = "PasskeyAssertionRefusedError";
   }
 }

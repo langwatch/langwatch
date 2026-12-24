@@ -7,13 +7,14 @@ import { createLogger } from "@langwatch/observability";
 import {
   BillingWebhookSubscriptionRepository,
   type ActivateSubscriptionResult,
-  type CancelledSubscription,
   type SubscriptionMutationResult,
   type SubscriptionWithOrg,
 } from "../billing-webhook-subscription.repository.ts";
 import type {
   BillingSubscriptionRecord,
   BillingSubscriptionRepository,
+  LiveUnlinkedSubscription,
+  SupersededSubscription,
 } from "../subscription.repository.ts";
 
 const logger = createLogger("langwatch:billing:webhook-subscription-adapter");
@@ -80,15 +81,35 @@ export class PrismaBillingWebhookSubscriptionRepository extends BillingWebhookSu
     return this.subscriptions.cancel(input);
   }
 
+  cancelPendingCheckout(input: { id: string }): Promise<BillingSubscriptionRecord[]> {
+    return this.subscriptions.cancelPendingCheckout(input);
+  }
+
   cancelTrialSubscriptions(organizationId: string): Promise<void> {
     return this.subscriptions.cancelTrialSubscriptions(organizationId);
   }
 
-  migrateToSeatEvent(input: {
+  findSupersededBySeatEvent(input: {
     organizationId: string;
     excludeSubscriptionId: string;
-  }): Promise<CancelledSubscription[]> {
-    return this.subscriptions.migrateToSeatEvent(input);
+  }): Promise<SupersededSubscription[]> {
+    return this.subscriptions.findSupersededBySeatEvent(input);
+  }
+
+  findLiveUnlinkedBeside(input: { pendingId: string }): Promise<LiveUnlinkedSubscription[]> {
+    return this.subscriptions.findLiveUnlinkedBeside(input);
+  }
+
+  findLiveLinkedBeside(input: { pendingId: string }): Promise<BillingSubscriptionRecord[]> {
+    return this.subscriptions.findLiveLinkedBeside(input);
+  }
+
+  adoptCheckout(input: {
+    pendingId: string;
+    liveId: string;
+    stripeSubscriptionId: string;
+  }): Promise<void> {
+    return this.subscriptions.adoptCheckout(input);
   }
 
   async updateQuantities(input: {

@@ -8,7 +8,7 @@
       "@langwatch/instant-eval-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts", "./src/__tests__/testing.ts"],
+  "files": ["./src/index.ts"],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -91,6 +91,9 @@
     },
     {
       "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-retention/contract/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

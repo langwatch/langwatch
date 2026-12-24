@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func TestSetGenAIMessages(t *testing.T) {
@@ -49,36 +51,68 @@ func TestSDKAttributes(t *testing.T) {
 	})
 }
 
+func evaluationEventAttrs(t *testing.T, ev sdktrace.Event) map[string]attribute.Value {
+	t.Helper()
+	got := make(map[string]attribute.Value, len(ev.Attributes))
+	for _, kv := range ev.Attributes {
+		got[string(kv.Key)] = kv.Value
+	}
+	return got
+}
+
 func TestRecordEvaluation(t *testing.T) {
-	t.Run("it adds a langwatch.evaluation.custom event with the REST payload", func(t *testing.T) {
+	// @scenario "The Go SDK sends RecordEvaluation as a gen_ai.evaluation.result span event"
+	t.Run("it adds a gen_ai.evaluation.result event with the extension attributes", func(t *testing.T) {
 		stub := recordSpanStub(t, func(s *Span) {
 			s.RecordEvaluation(Evaluation{
-				Name:   "answer relevancy",
-				Passed: Bool(true),
-				Score:  Float64(0.92),
-				Label:  "relevant",
+				Name:    "answer relevancy",
+				Passed:  Bool(true),
+				Score:   Float64(0.92),
+				Label:   "relevant",
+				Details: "it answers the question",
 			})
 		})
 
 		require.Len(t, stub.Events, 1)
 		ev := stub.Events[0]
-		assert.Equal(t, "langwatch.evaluation.custom", ev.Name)
+		assert.Equal(t, "gen_ai.evaluation.result", ev.Name)
 
-		var payload string
-		for _, kv := range ev.Attributes {
-			if kv.Key == "json_encoded_event" {
-				payload = kv.Value.AsString()
-			}
-		}
-		require.NotEmpty(t, payload, "the event must carry json_encoded_event")
+		got := evaluationEventAttrs(t, ev)
+		assert.Equal(t, "answer relevancy", got["gen_ai.evaluation.name"].AsString())
+		assert.InDelta(t, 0.92, got["gen_ai.evaluation.score.value"].AsFloat64(), 1e-9)
+		assert.Equal(t, "relevant", got["gen_ai.evaluation.score.label"].AsString())
+		assert.Equal(t, "it answers the question", got["gen_ai.evaluation.explanation"].AsString())
+		assert.Equal(t, "processed", got["langwatch.evaluation.status"].AsString(), "status defaults to processed")
+		assert.True(t, got["langwatch.evaluation.passed"].AsBool())
+		assert.NotContains(t, got, "langwatch.evaluation.id", "an unset id is left off the event")
+		assert.NotContains(t, got, "error.type")
+	})
 
-		var eval map[string]any
-		require.NoError(t, json.Unmarshal([]byte(payload), &eval))
-		assert.Equal(t, "answer relevancy", eval["name"])
-		assert.Equal(t, "processed", eval["status"], "status defaults to processed")
-		assert.Equal(t, true, eval["passed"])
-		assert.EqualValues(t, 0.92, eval["score"])
-		assert.Equal(t, "relevant", eval["label"])
+	// @scenario "The Go SDK sends a cost and an error on the event"
+	t.Run("it sends a cost and an error", func(t *testing.T) {
+		finishedAt := int64(1_700_000_000_123)
+		stub := recordSpanStub(t, func(s *Span) {
+			s.RecordEvaluation(Evaluation{
+				EvaluationID: "eval_given",
+				Name:         "judge",
+				Status:       EvaluationStatusError,
+				Cost:         &Money{Currency: "USD", Amount: 0.002},
+				Error:        &EvaluationError{HasError: true, Message: "judge timed out", Stacktrace: []string{"a", "b"}},
+				Timestamps:   &EvaluationTimestamps{FinishedAt: &finishedAt},
+			})
+		})
+
+		require.Len(t, stub.Events, 1)
+		ev := stub.Events[0]
+		got := evaluationEventAttrs(t, ev)
+		assert.Equal(t, "eval_given", got["langwatch.evaluation.id"].AsString())
+		assert.Equal(t, "error", got["langwatch.evaluation.status"].AsString())
+		assert.InDelta(t, 0.002, got["langwatch.evaluation.cost.amount"].AsFloat64(), 1e-12)
+		assert.Equal(t, "USD", got["langwatch.evaluation.cost.currency"].AsString())
+		assert.Equal(t, "_OTHER", got["error.type"].AsString())
+		assert.Equal(t, "judge timed out", got["exception.message"].AsString())
+		assert.Equal(t, "a\nb", got["exception.stacktrace"].AsString())
+		assert.Equal(t, finishedAt, ev.Time.UnixMilli(), "the event is timed at FinishedAt")
 	})
 }
 

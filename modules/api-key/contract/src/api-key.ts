@@ -39,6 +39,7 @@ const apiKeySchemaDefinition = z
     description: z.string().nullable(),
     organizationId: z.string().min(1),
     userId: z.string().nullable(),
+    /** Who made it, or whoever else last rotated it: they were given its secret. */
     createdByUserId: z.string().nullable(),
     createdByDeviceLabel: z.string().nullable(),
     /**
@@ -64,6 +65,10 @@ const apiKeySchemaDefinition = z
     isSystemManaged: z.boolean().optional(),
     /** The browser session that minted a docs session key, so its sign-out revokes it. */
     createdByBrowserSessionId: z.string().nullable().optional(),
+    /** The person this key descends from, written once at creation (ADR-210). */
+    lineageUserId: z.string().nullable().optional(),
+    /** The key whose request created this one, else its CLI parent; never cascades (ADR-210). */
+    lineageApiKeyId: z.string().nullable().optional(),
     createdAt: z.date(),
     updatedAt: z.date(),
     grants: z.array(apiKeyBindingSchema),
@@ -72,6 +77,15 @@ const apiKeySchemaDefinition = z
 export interface ApiKeySchema extends Named<typeof apiKeySchemaDefinition> {}
 export const apiKeySchema: ApiKeySchema = apiKeySchemaDefinition;
 export type ApiKey = z.infer<typeof apiKeySchema>;
+
+/** What a credential created on a key's request inherits: that key's person, and the key. */
+export function lineageInheritedFrom({
+  key,
+}: {
+  key: Pick<ApiKey, "id" | "userId" | "lineageUserId">;
+}): Readonly<{ userId: string | null; apiKeyId: string }> {
+  return { userId: key.lineageUserId ?? key.userId, apiKeyId: key.id };
+}
 
 const apiKeyMutationShape = {
   name: z.string().min(1),
@@ -94,6 +108,11 @@ const apiKeyMutationShape = {
    * every key minted outside a CLI session.
    */
   parentApiKeyId: z.string().min(1).nullable().optional(),
+  /**
+   * The key a request came in on, recorded as lineage only (ADR-210): unlike `callerApiKeyId` it
+   * bounds no grant, for a route whose own permission already decided what the new key may hold.
+   */
+  requestingApiKeyId: z.string().min(1).nullable().optional(),
   isSystemManaged: z.boolean().optional(),
   /** The browser session minting a docs session key (ADR-185); null for every other key. */
   createdByBrowserSessionId: z.string().min(1).nullable().optional(),
@@ -147,7 +166,8 @@ const rotateApiKeyInputSchemaDefinition = z
   .object({
     id: z.string().min(1),
     organizationId: z.string().min(1),
-    callerUserId: z.string().min(1).nullable(),
+    /** Always a person: whoever rotates is given the new secret, and the key records it. */
+    callerUserId: z.string().min(1),
     callerIsAdmin: z.boolean(),
   })
   .strict();

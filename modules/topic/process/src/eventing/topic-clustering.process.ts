@@ -59,6 +59,10 @@ export const topicClusteringProcessStateSchema = z.object({
       startedAtMs: z.number().optional(),
       /** The run's OccurredAt upper bound; the watermark once its last page lands. */
       untilMs: z.number().optional(),
+      /** A finished page of this run recorded topics, so later pages merge instead of replace. */
+      topicsRecorded: z.boolean().optional(),
+      /** When the latest page that recorded topics was requested; a later page waits for it. */
+      recordedSinceMs: z.number().optional(),
     })
     .nullable(),
   /** Traces that occurred before this were read by a finished run; incremental runs skip them. */
@@ -78,6 +82,8 @@ const topicClusteringProcessEventViewSchema = z.object({
   hasNextPage: z.boolean(),
   nextSearchAfter: topicClusteringSearchAfterSchema.nullable(),
   skippedReason: z.string().nullable().optional(),
+  topicsCount: z.number().nullable().optional(),
+  subtopicsCount: z.number().nullable().optional(),
 });
 type TopicClusteringProcessEventView = z.infer<typeof topicClusteringProcessEventViewSchema>;
 
@@ -176,6 +182,8 @@ export function buildTopicClusteringProcessEventView(
     hasNextPage: "nextSearchAfter" in event.data && event.data.nextSearchAfter != null,
     nextSearchAfter: "nextSearchAfter" in event.data ? (event.data.nextSearchAfter ?? null) : null,
     skippedReason: "skippedReason" in event.data ? (event.data.skippedReason ?? null) : null,
+    topicsCount: "topicsCount" in event.data ? event.data.topicsCount : null,
+    subtopicsCount: "subtopicsCount" in event.data ? event.data.subtopicsCount : null,
   };
 }
 
@@ -203,6 +211,22 @@ const handleClusteringRequested: EventHandler<
   // request must mint the same runId, or it would start a second run.
   return startRun(base, ctx, { runId: `manual-${ctx.at}`, refMs });
 };
+
+/**
+ * A page that recorded topics was requested at `updatedAtMs`, so its record (any attempt) is
+ * later; a page that recorded nothing carries the earlier mark on.
+ */
+function recordedSinceFields({
+  run,
+  view,
+}: {
+  run: TopicClusteringProcessState["currentRun"];
+  view: TopicClusteringProcessEventView;
+}): { recordedSinceMs?: number } {
+  const pageRecorded = (view.topicsCount ?? 0) + (view.subtopicsCount ?? 0) > 0;
+  const recordedSinceMs = pageRecorded ? run?.updatedAtMs : run?.recordedSinceMs;
+  return recordedSinceMs === undefined ? {} : { recordedSinceMs };
+}
 
 const handleClusteringRunCompleted: EventHandler<
   TopicClusteringProcessState,
@@ -232,6 +256,8 @@ const handleClusteringRunCompleted: EventHandler<
     return settle({ ...base, currentRun: null, clusteredThroughMs }, refMs);
   }
   const nextPage = view.page + 1;
+  const topicsRecorded = (state.currentRun?.topicsRecorded ?? false) || (view.topicsCount ?? 0) > 0;
+  const recordedSince = recordedSinceFields({ run: state.currentRun, view });
   return settle(
     {
       ...base,
@@ -244,6 +270,8 @@ const handleClusteringRunCompleted: EventHandler<
         // stale-run deadline out and no wake could ever reclaim it.
         startedAtMs: state.currentRun?.startedAtMs ?? state.currentRun?.updatedAtMs ?? refMs,
         ...(state.currentRun?.untilMs === undefined ? {} : { untilMs: state.currentRun.untilMs }),
+        topicsRecorded,
+        ...recordedSince,
       },
     },
     refMs,
@@ -252,6 +280,8 @@ const handleClusteringRunCompleted: EventHandler<
         runId: view.runId,
         page: nextPage,
         searchAfter: view.nextSearchAfter,
+        topicsRecorded,
+        ...recordedSince,
         ...(state.currentRun?.untilMs === undefined
           ? {}
           : {

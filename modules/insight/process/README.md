@@ -6,15 +6,15 @@ The server half of [insight](../README.md). The `insight_processing` pipeline, i
 
 ## Installation
 
-`defineProcessModule("insight").withRepositories(insightRepositories).withApi(InsightModule).withTransports(insightTrpcTransport).withEventing(insightEventing).withEventing(insightDailyRunEventing).withTasks(…)`, `src/insight.module.ts:12`.
+`defineProcessModule("insight").withRepositories(insightRepositories).withChannels(insightChannels).withApi(InsightModule).withTransports(insightTrpcTransport, insightRest).provideMiddlewareContext(…).withEventing(insightEventing).withEventing(insightDailyRunEventing).withTasks(…)`, `src/insight.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`InsightApi`)
 
-Each person's own insights in a project. Every operation refuses with `insights_not_enabled` while `release_insights` is off for the project, and an insight another person owns answers `insight_not_found`, exactly as an id no insight has.
+Each person's own insights in a project, and its team insights. Every operation refuses with `insights_not_enabled` while `release_insights` is off; another person's insight answers `insight_not_found`, as an unknown id does. Team reads name no reader (ADR-006, 14 and 15).
 
-Peers call these through the token, declared at `../contract/src/insight.api.ts:22`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/insight.api.ts:38`; nothing else in this package is public.
 
 #### `findInsights`
 
@@ -22,6 +22,14 @@ The reader's own insights in the project, newest first, each with their own stat
 
 ```typescript
 findInsights(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
+```
+
+#### `findTeamInsights`
+
+The project's newest team insights, each with the reader's own state (ADR-006, 1 and 4).
+
+```typescript
+findTeamInsights(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
 ```
 
 #### `fileInsight`
@@ -32,9 +40,17 @@ Files an insight the reader owns; the answer is the entry as their inbox will sh
 fileInsight(input: FileInsightInput & Reader): Promise<InsightEntry>;
 ```
 
+#### `fileTeamInsight`
+
+Files a team insight from a team Langy turn, the project's and nobody's. Its turn source is read from the turn, never from the input; one already filed with that source is renewed. Any bad action refuses it whole with `validation_error`, naming each in `meta.fieldErrors`.
+
+```typescript
+fileTeamInsight(input: FileTeamInsightInput): Promise<InsightRecord>;
+```
+
 #### `markInsightsSeen`
 
-Ids the reader does not own are skipped, like ids no insight has.
+Ids of another person's insights are skipped, like ids no insight has.
 
 ```typescript
 markInsightsSeen(input: { projectId: string; insightIds: readonly string[] } & Reader): Promise<void>;
@@ -56,6 +72,70 @@ archiveInsight(input: { projectId: string; insightId: string } & Reader): Promis
 keepInsight(input: { projectId: string; insightId: string } & Reader): Promise<void>;
 ```
 
+#### `runInsightAction`
+
+A click on a card's action: the stored prompt is posted to Langy as the clicker, once per click id; an empty prompt only marks the insight done. This, comment, postpone and both agent reads also refuse with `insight_actions_not_enabled` while `release_insight_actions` is off.
+
+```typescript
+runInsightAction(input: RunInsightActionInput & Reader & { clicker: InsightClicker }): Promise<InsightActionRun>;
+```
+
+#### `commentOnInsight`
+
+Posts the reader's comment on the insight to Langy as them, once per click id.
+
+```typescript
+commentOnInsight(input: CommentOnInsightInput & Reader & { clicker: InsightClicker }): Promise<InsightCommentSent>;
+```
+
+#### `postponeInsight`
+
+Out of the reader's Inbox and unread count for the chosen days; "Still relevant" undoes it.
+
+```typescript
+postponeInsight(input: PostponeInsightInput & Reader): Promise<void>;
+```
+
+#### `getReactions`
+
+Each member's opened, reacted and acted on the project's team insights the filters match, one entry each. A personal insight, or another project's, is left out like an unknown id.
+
+```typescript
+getReactions(input: GetInsightReactionsInput): Promise<InsightReactions[]>;
+```
+
+#### `getInsightReactions`
+
+One team insight's reactions; a personal or another project's answers `insight_not_found`.
+
+```typescript
+getInsightReactions(input: { projectId: string; insightId: string }): Promise<InsightReactions>;
+```
+
+#### `findBySource`
+
+The project's insights filed from this turn source, kind and ref matched exactly.
+
+```typescript
+findBySource(input: FindInsightsBySourceInput): Promise<InsightRecord[]>;
+```
+
+#### `listInsightsForAgent`
+
+The reader's own insights, for an outside agent reading them by REST or MCP.
+
+```typescript
+listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
+```
+
+#### `getInsightForAgent`
+
+One of the reader's own insights or a team insight, by id, for an outside agent.
+
+```typescript
+getInsightForAgent(input: { projectId: string; insightId: string } & Reader): Promise<InsightEntry>;
+```
+
 #### `requestDailyRun`
 
 Asks for one daily insights run now, for a person on a board. The answer names the request, never a run: the worker starts none for it while a run is in flight for that board.
@@ -64,12 +144,28 @@ Asks for one daily insights run now, for a person on a board. The answer names t
 requestDailyRun(input: RequestInsightDailyRunInput): Promise<{ requestId: string }>;
 ```
 
+#### `runDailyRunNow`
+
+The reader's own Run now: the same request, refused with `validation_error` unless their daily run on the board is on.
+
+```typescript
+runDailyRunNow(input: RequestInsightDailyRunInput): Promise<InsightDailyRunRequested>;
+```
+
 #### `findDailyRuns`
 
 The reader's own runs in the project, one per board, each with how its last run ended.
 
 ```typescript
 findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>;
+```
+
+#### `findDailyRunSettings`
+
+The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that did not end well.
+
+```typescript
+findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;
 ```
 
 #### `getDailyRunSetting`
@@ -106,62 +202,183 @@ findOperatorDailySchedules(input: { limit: number }): Promise<InsightOperatorDai
 
 ## REST transport
 
-None: this module declares no REST family.
+### `insightRest`
+
+|             |                                          |
+| ----------- | ---------------------------------------- |
+| Declared at | `src/transport/insight.rest.ts:30`       |
+| Base URL    | `/api/insights`, twin `/api/v1/insights` |
+| Addressing  | dated                                    |
+| Credential  | project                                  |
+| Versions    | `2026-08-07`                             |
+
+#### `GET /` · `getApiInsights`
+
+List the key owner's own insights in the project, newest first
+
+Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:34`.
+
+Answers at `/api/insights`, `/api/v1/insights`; also, undocumented, `/api/insights/2026-08-07`, `/api/v1/insights/2026-08-07`, `/api/insights/latest`, `/api/v1/insights/latest`.
+
+```typescript
+// Response: insightEntrySchema.array() (inline, src/transport/insight.rest.ts:38)
+```
+
+#### `GET /:insightId` · `getApiInsightsById`
+
+Get one of the key owner's insights, or one of the project's team insights, by its ID
+
+Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:49`.
+
+Answers at `/api/insights/:insightId`, `/api/v1/insights/:insightId`; also, undocumented, `/api/insights/2026-08-07/:insightId`, `/api/v1/insights/2026-08-07/:insightId`, `/api/insights/latest/:insightId`, `/api/v1/insights/latest/:insightId`.
+
+```typescript
+// Params: insightRestParamsSchema, ../contract/src/insight.ts:471
+interface Params {
+  insightId: string;
+}
+type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:346
+```
+
+#### `GET /:insightId/reactions` · `getApiInsightsByIdReactions`
+
+Get each member's reactions to one of the project's team insights
+
+Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:76`.
+
+Answers at `/api/insights/:insightId/reactions`, `/api/v1/insights/:insightId/reactions`; also, undocumented, `/api/insights/2026-08-07/:insightId/reactions`, `/api/v1/insights/2026-08-07/:insightId/reactions`, `/api/insights/latest/:insightId/reactions`, `/api/v1/insights/latest/:insightId/reactions`.
+
+```typescript
+type Params = z.infer<typeof insightRestParamsSchema>; // ../contract/src/insight.ts:471
+type Response = z.infer<typeof insightReactionsSchema>; // ../contract/src/insight.ts:402
+```
 
 ## tRPC transport
 
 ### `insights`
 
-Contract `../contract/src/insight.trpc.ts:28`, router `src/transport/insight.trpc.ts:10`.
+Contract `../contract/src/insight.trpc.ts:39`, router `src/transport/insight.trpc.ts:29`.
 
-| Procedure                         | Kind     | Gate                                        | Input                                 | Output                         |
-| --------------------------------- | -------- | ------------------------------------------- | ------------------------------------- | ------------------------------ |
-| `insights.getAll`                 | query    | Permission `analytics:view`                 | `insightProjectScopeSchema`           | inline                         |
-| `insights.file`                   | mutation | Permission `analytics:view`                 | `fileInsightInputSchema`              | `insightEntrySchema`           |
-| `insights.markSeen`               | mutation | Permission `analytics:view`                 | `markInsightsSeenInputSchema`         | inline                         |
-| `insights.archive`                | mutation | Permission `analytics:view`                 | `insightScopeSchema`                  | inline                         |
-| `insights.keep`                   | mutation | Permission `analytics:view`                 | `insightScopeSchema`                  | inline                         |
-| `insights.getBoardDailyRun`       | query    | Permission `analytics:view`                 | `insightBoardDailyRunScopeSchema`     | `insightDailyRunSettingSchema` |
-| `insights.configureBoardDailyRun` | mutation | Permission `analytics:view or langy:create` | `configureInsightDailyRunInputSchema` | inline                         |
-| `insights.turnOffBoardDailyRun`   | mutation | Permission `analytics:view`                 | `turnOffInsightDailyRunInputSchema`   | inline                         |
+| Procedure                         | Kind     | Gate                                         | Input                                 | Output                           |
+| --------------------------------- | -------- | -------------------------------------------- | ------------------------------------- | -------------------------------- |
+| `insights.getAll`                 | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
+| `insights.getTeam`                | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
+| `insights.file`                   | mutation | Permission `analytics:view`                  | `fileInsightInputSchema`              | `insightEntrySchema`             |
+| `insights.markSeen`               | mutation | Permission `analytics:view`                  | `markInsightsSeenInputSchema`         | inline                           |
+| `insights.archive`                | mutation | Permission `analytics:view`                  | `insightScopeSchema`                  | inline                           |
+| `insights.keep`                   | mutation | Permission `analytics:view`                  | `insightScopeSchema`                  | inline                           |
+| `insights.runAction`              | mutation | Permission `analytics:view and langy:create` | `runInsightActionInputSchema`         | `insightActionRunSchema`         |
+| `insights.comment`                | mutation | Permission `analytics:view and langy:create` | `commentOnInsightInputSchema`         | `insightCommentSentSchema`       |
+| `insights.postpone`               | mutation | Permission `analytics:view`                  | `postponeInsightInputSchema`          | inline                           |
+| `insights.getReactions`           | query    | Permission `analytics:view`                  | `getInsightReactionsInputSchema`      | inline                           |
+| `insights.getBoardDailyRun`       | query    | Permission `analytics:view`                  | `insightBoardDailyRunScopeSchema`     | `insightDailyRunSettingSchema`   |
+| `insights.getDailyRuns`           | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
+| `insights.configureBoardDailyRun` | mutation | Permission `analytics:view and langy:create` | `configureInsightDailyRunInputSchema` | inline                           |
+| `insights.turnOffBoardDailyRun`   | mutation | Permission `analytics:view`                  | `turnOffInsightDailyRunInputSchema`   | inline                           |
+| `insights.runBoardDailyRunNow`    | mutation | Permission `analytics:view and langy:create` | `runInsightDailyRunNowInputSchema`    | `insightDailyRunRequestedSchema` |
 
 ```typescript
 // insights.getAll
-// Input: insightProjectScopeSchema, ../contract/src/insight.ts:122
+// Input: insightProjectScopeSchema, ../contract/src/insight.ts:365
 interface Input {
   projectId: string;
 }
-// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:31)
+// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:42)
+
+// insights.getTeam
+type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:365
+// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:47)
 
 // insights.file
-type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:142
-type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:114
+type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:448
+type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:346
 
 // insights.markSeen
-// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:162
+// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:484
 interface Input {
   projectId: string;
   insightIds: string[];
 }
-// Output: inline, ../contract/src/insight.trpc.ts:39
+// Output: inline, ../contract/src/insight.trpc.ts:55
 type Output = unknown;
 
 // insights.archive
-// Input: insightScopeSchema, ../contract/src/insight.ts:150
+// Input: insightScopeSchema, ../contract/src/insight.ts:465
 interface Input {
   projectId: string;
   insightId: string;
 }
-// Output: inline, ../contract/src/insight.trpc.ts:43
+// Output: inline, ../contract/src/insight.trpc.ts:59
 type Output = unknown;
 
 // insights.keep
-type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:150
-// Output: inline, ../contract/src/insight.trpc.ts:47
+type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:465
+// Output: inline, ../contract/src/insight.trpc.ts:63
 type Output = unknown;
 
+// insights.runAction
+// Input: runInsightActionInputSchema, ../contract/src/insight.ts:506
+interface Input {
+  projectId: string;
+  insightId: string;
+  actionId: string;
+  clickId: string;
+  editedDraft?: string;
+}
+// Output: insightActionRunSchema, ../contract/src/insight.ts:524
+type Output =
+  | {
+      outcome: "sent";
+      status: "started" | "queued";
+      turnId: string;
+      conversationId: string;
+    }
+  | {
+      outcome: "dismissed";
+    };
+
+// insights.comment
+// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:539
+interface Input {
+  projectId: string;
+  insightId: string;
+  clickId: string;
+  text: string;
+}
+// Output: insightCommentSentSchema, ../contract/src/insight.ts:547
+interface Output {
+  status: "started" | "queued";
+  turnId: string;
+  conversationId: string;
+}
+
+// insights.postpone
+// Input: postponeInsightInputSchema, ../contract/src/insight.ts:558
+interface Input {
+  projectId: string;
+  insightId: string;
+  days: 1 | 3 | 7;
+}
+// Output: inline, ../contract/src/insight.trpc.ts:76
+type Output = unknown;
+
+// insights.getReactions
+// Input: getInsightReactionsInputSchema, ../contract/src/insight.ts:415
+interface Input {
+  projectId: string;
+  insightIds?: string[];
+  source?: {
+    kind: "evaluation_investigation";
+    ref: {
+      monitorId: string;
+      idempotencyKey: string;
+    };
+  };
+}
+// Output: insightReactionsSchema.array() (inline, ../contract/src/insight.trpc.ts:81)
+
 // insights.getBoardDailyRun
-// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:234
+// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:327
 interface Input {
   projectId: string;
   board: {
@@ -169,17 +386,29 @@ interface Input {
     id: string;
   };
 }
-type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:196
+type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:277
+
+// insights.getDailyRuns
+type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:365
+// Output: insightBoardDailyRunSchema.array() (inline, ../contract/src/insight.trpc.ts:91)
 
 // insights.configureBoardDailyRun
-type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:247
-// Output: inline, ../contract/src/insight.trpc.ts:56
+type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:340
+// Output: inline, ../contract/src/insight.trpc.ts:95
 type Output = unknown;
 
 // insights.turnOffBoardDailyRun
-type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:259
-// Output: inline, ../contract/src/insight.trpc.ts:60
+type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:352
+// Output: inline, ../contract/src/insight.trpc.ts:99
 type Output = unknown;
+
+// insights.runBoardDailyRunNow
+type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:376
+// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:391
+interface Output {
+  requestId: string;
+  requestedAt: number;
+}
 ```
 
 ## Sockets
@@ -190,36 +419,39 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `insight_daily_run` (aggregate `insight_daily_schedule`)
 
-Declared at `src/eventing/insight-daily-run.pipeline.ts:100`. Events: `INSIGHT_DAILY_RUN_EVENT_SCHEMAS`.
+Declared at `src/eventing/insight-daily-run.pipeline.ts:103`. Events: `INSIGHT_DAILY_RUN_EVENT_SCHEMAS`.
 
-| Kind                | Name                                                                    | Handles                                                                                                   | Declared at                                      |
-| ------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| command             | `configureSchedule`                                                     | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:106` |
-| command             | `turnOffSchedule`                                                       | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:107` |
-| command             | `requestScheduleRearm`                                                  | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:108` |
-| command             | `requestRun`                                                            | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:109` |
-| command             | `recordRunStarted`                                                      | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:110` |
-| command             | `settleRun`                                                             | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:111` |
-| process manager     | `dailyInsightsSchedule`                                                 | intents `runBoard` (outbox)                                                                               | `src/eventing/insight-daily-run.pipeline.ts:133` |
-| process manager     | `dailyInsightsScheduleReconcile`                                        | every 1 h (`INSIGHT_SCHEDULE_RECONCILE_INTERVAL_MS = 60 * 60_000`); intents `reconcileSchedules` (outbox) | `src/eventing/insight-daily-run.pipeline.ts:150` |
-| subscriber          | `dailyRunAudit`                                                         | `lw.insight.daily_schedule.run_settled` from [insight](../README.md)                                      | `src/eventing/insight-daily-run.pipeline.ts:113` |
-| peer subscriber     | `memberRemoved`                                                         | `lw.organization.member_removed` from [organization](../../organization/README.md)                        | `src/eventing/insight-daily-run.pipeline.ts:121` |
-| peer subscriber     | `projectArchived`                                                       | `lw.project.archived` from [project](../../project/README.md)                                             | `src/eventing/insight-daily-run.pipeline.ts:127` |
-| Postgres projection | `≈ createInsightDailyScheduleProjection({ store: deps.scheduleStore })` | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:105` |
+| Kind                | Name                                                                     | Handles                                                                                                   | Declared at                                      |
+| ------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| command             | `configureSchedule`                                                      | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:110` |
+| command             | `turnOffSchedule`                                                        | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:111` |
+| command             | `requestScheduleRearm`                                                   | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:112` |
+| command             | `requestRun`                                                             | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:113` |
+| command             | `recordRunStarted`                                                       | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:115` |
+| command             | `settleRun`                                                              | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:116` |
+| process manager     | `dailyInsightsSchedule`                                                  | intents `runBoard` (outbox)                                                                               | `src/eventing/insight-daily-run.pipeline.ts:138` |
+| process manager     | `dailyInsightsScheduleReconcile`                                         | every 1 h (`INSIGHT_SCHEDULE_RECONCILE_INTERVAL_MS = 60 * 60_000`); intents `reconcileSchedules` (outbox) | `src/eventing/insight-daily-run.pipeline.ts:155` |
+| subscriber          | `dailyRunAudit`                                                          | `lw.insight.daily_schedule.run_settled` from [insight](../README.md)                                      | `src/eventing/insight-daily-run.pipeline.ts:118` |
+| peer subscriber     | `memberRemoved`                                                          | `lw.organization.member_removed` from [organization](../../organization/README.md)                        | `src/eventing/insight-daily-run.pipeline.ts:126` |
+| peer subscriber     | `projectArchived`                                                        | `lw.project.archived` from [project](../../project/README.md)                                             | `src/eventing/insight-daily-run.pipeline.ts:132` |
+| Postgres projection | `≈ createInsightDailyScheduleProjection({ store: deps.scheduleStore })`  | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:108` |
+| Postgres projection | `≈ createInsightRunInFlightProjection({ store: deps.runInFlightStore })` | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:109` |
 
 ### Pipeline `insight_processing` (aggregate `insight`)
 
-Declared at `src/eventing/insight.pipeline.ts:40`. Events: `INSIGHT_EVENT_SCHEMAS`.
+Declared at `src/eventing/insight.pipeline.ts:43`. Events: `INSIGHT_EVENT_SCHEMAS`.
 
 | Kind                | Name                                                           | Handles | Declared at                           |
 | ------------------- | -------------------------------------------------------------- | ------- | ------------------------------------- |
-| command             | `fileInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:47` |
-| command             | `renewInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:48` |
-| command             | `markInsightSeen`                                              | –       | `src/eventing/insight.pipeline.ts:49` |
-| command             | `archiveInsight`                                               | –       | `src/eventing/insight.pipeline.ts:50` |
-| command             | `keepInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:51` |
-| Postgres projection | `≈ createInsightProjection({ store: deps.insightStore })`      | –       | `src/eventing/insight.pipeline.ts:45` |
-| Postgres projection | `≈ createInsightReaderProjection({ store: deps.readerStore })` | –       | `src/eventing/insight.pipeline.ts:46` |
+| command             | `fileInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:50` |
+| command             | `renewInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:51` |
+| command             | `markInsightSeen`                                              | –       | `src/eventing/insight.pipeline.ts:52` |
+| command             | `archiveInsight`                                               | –       | `src/eventing/insight.pipeline.ts:53` |
+| command             | `keepInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:54` |
+| command             | `postponeInsight`                                              | –       | `src/eventing/insight.pipeline.ts:55` |
+| command             | `actOnInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:56` |
+| Postgres projection | `≈ createInsightProjection({ store: deps.insightStore })`      | –       | `src/eventing/insight.pipeline.ts:48` |
+| Postgres projection | `≈ createInsightReaderProjection({ store: deps.readerStore })` | –       | `src/eventing/insight.pipeline.ts:49` |
 
 ### Tasks
 
@@ -231,6 +463,8 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-None: no `static secrets` or `static config` leaf.
+| Kind   | Leaf                 | Environment variable                | Declared at                            |
+| ------ | -------------------- | ----------------------------------- | -------------------------------------- |
+| config | `dailyRunTurnWaitMs` | `INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS` | `../contract/src/insight.config.ts:27` |
 
 <!-- readme:generated:end -->

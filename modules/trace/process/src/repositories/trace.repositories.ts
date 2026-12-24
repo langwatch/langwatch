@@ -1,10 +1,16 @@
 import type { TraceListRepository } from "@langwatch/trace-contract";
 
+import type { TraceBraidReadsRepository } from "../features/braid/repositories/trace-braid-reads.repository.ts";
 import type { TraceEditOverlayRepository } from "../features/edit-overlay/repositories/trace-edit-overlay.repository.ts";
 import type { TraceExportSlotRepository } from "../features/export/repositories/trace-export-slot.repository.ts";
 import type { TraceIngestSourceBillingRepository } from "../features/ingestion/repositories/trace-ingest-source-billing.repository.ts";
+import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
+import type { TraceLabelRepository } from "../features/label/repositories/trace-label.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
+import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
+import type { TraceErasureStorageRepository } from "../features/removal/repositories/trace-erasure-storage.repository.ts";
+import type { TraceRemovalRepository } from "../features/removal/repositories/trace-removal.repository.ts";
 import type { TraceClusteringSampleRepository } from "../features/topic/repositories/trace-clustering-sample.repository.ts";
 import type { TraceTopicNamesReadRepository } from "../features/topic/repositories/trace-topic-names.repository.ts";
 import type { TraceClickHouse } from "./clickhouse/clickhouse.trace-member-client.repository.ts";
@@ -13,6 +19,7 @@ import type { SessionGroupsRepository } from "./session-groups.repository.ts";
 import type { SpanAnalyticsFloorRepository } from "./span-analytics-floor.repository.ts";
 import type { SpanAnalyticsRepository } from "./span-analytics.repository.ts";
 import type { SpanStorageRepository } from "./span-storage.repository.ts";
+import type { TraceAgentTrafficRepository } from "./trace-agent-traffic.repository.ts";
 import type { TraceAnalyticsFoldCacheRepository } from "./trace-analytics-fold-cache.repository.ts";
 import type { TraceAnalyticsProjectionRepository } from "./trace-analytics-projection.repository.ts";
 import type { TraceAnalyticsRollupRepository } from "./trace-analytics-rollup.repository.ts";
@@ -43,8 +50,18 @@ import type { TraceUsageCountRepository } from "./trace-usage-count.repository.t
  */
 export interface TraceRepositories {
   readonly editOverlay: TraceEditOverlayRepository;
+  /** Archive, restore and erasure markers (`trace_removals`) and removal's reads (ADR-217). */
+  readonly removals: TraceRemovalRepository;
+  /** Labels the platform writes on a trace (`trace_labels`), beside the SDK's. */
+  readonly labels: TraceLabelRepository;
+  /** Erases a trace's own rows and events on a GDPR request. */
+  readonly erasureStorage: TraceErasureStorageRepository;
+  /** The erasure requests' folded rows (`TraceErasureRequest`). */
+  readonly erasureRequests: TraceErasureRequestRepository;
   /** Governance's coding-assistant billing fact as trace folded it; read at OTLP ingest. */
   readonly ingestSourceBilling: TraceIngestSourceBillingRepository;
+  /** The ingestion doors' plan-limit refusals per project and day, for staff investigations. */
+  readonly planLimitRefusals: TracePlanLimitRefusalsRepository;
   readonly summaryProjection: TraceSummaryProjectionRepository;
   readonly analyticsProjection: TraceAnalyticsProjectionRepository;
   readonly analyticsRollup: TraceAnalyticsRollupRepository;
@@ -54,6 +71,8 @@ export interface TraceRepositories {
   readonly spanAnalytics: SpanAnalyticsRepository;
   /** The span_analytics replay step's ledger row: where the span widgets' history starts. */
   readonly spanAnalyticsFloor: SpanAnalyticsFloorRepository;
+  /** The managed prompt version replay's ledger row: where LastUsedPromptVersionId is known. */
+  readonly managedPromptVersionLedger: SpanAnalyticsFloorRepository;
   /** The two folds' warm state; without it a fold reads back a lossy row mid-trace. */
   readonly summaryFoldCache: TraceSummaryFoldCacheRepository;
   readonly analyticsFoldCache: TraceAnalyticsFoldCacheRepository;
@@ -61,6 +80,8 @@ export interface TraceRepositories {
   /** The span tree's summary rows, read under the route's proof (ADR-177). */
   readonly spanTree: TraceProjectedReadRepository;
   readonly existence: TraceExistenceRepository;
+  /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
+  readonly braidReads: TraceBraidReadsRepository;
   readonly derivationSpans: TraceDerivationSpanReaderRepository;
   readonly summary: TraceSummaryRepository;
   readonly logRecords: LogRecordStorageRepository;
@@ -81,6 +102,7 @@ export interface TraceRepositories {
   readonly eventPayloads: TracePayloadReaderRepository;
   readonly clusteringSample: TraceClusteringSampleRepository;
   readonly usageCount: TraceUsageCountRepository;
+  readonly agentTraffic: TraceAgentTrafficRepository;
   /** Goose 00103's `idx_updated_at` materialisation, which a background step waits on. */
   readonly indexMaterialisation: TraceIndexMaterialisationRepository;
   readonly modelSpend: TraceModelSpendRepository;

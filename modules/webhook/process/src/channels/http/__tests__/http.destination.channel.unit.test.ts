@@ -1,3 +1,5 @@
+import dns from "node:dns/promises";
+
 import { DispatchError } from "@langwatch/eventing";
 import { Response as FenceResponse } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +10,10 @@ vi.mock("@langwatch/egress", async (importOriginal) => ({
 }));
 
 import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
   createSsrfUrlValidator,
   fetchValidatedDestination,
+  RedirectRefusedError,
   type SsrfValidationResult,
 } from "@langwatch/egress";
 
@@ -199,6 +203,44 @@ describe("sendHttpDestination", () => {
       expect(error.message).toContain("test");
     });
 
+    /** @scenario "A slow receiver is abandoned at the timeout, retryably" */
+    it("keeps a connection failure retryable when the host's own name reads like a refusal", async () => {
+      mockedFetch.mockRejectedValue(
+        new Error(
+          "Connection refused - is the server running at private-metadata.example.com:443?",
+        ),
+      );
+
+      const error = (await sendHttpDestination({
+        url: "https://private-metadata.example.com/hook",
+        body: "{}",
+        contextLabel: "test",
+        validateUrl,
+        tls: { rejectUnauthorized: true },
+      }).catch((err: unknown) => err)) as DispatchError;
+
+      expect(error.retryable).toBe(true);
+    });
+
+    /** @scenario "A send refuses a fenced address before it opens a connection" */
+    it("keeps a refused redirect terminal whatever the host is called", async () => {
+      mockedFetch.mockRejectedValue(
+        new RedirectRefusedError(
+          "Redirects are not followed for this destination — the endpoint must answer directly.",
+        ),
+      );
+
+      const error = (await sendHttpDestination({
+        url: "https://followed/hook",
+        body: "{}",
+        contextLabel: "test",
+        validateUrl,
+        tls: { rejectUnauthorized: true },
+      }).catch((err: unknown) => err)) as DispatchError;
+
+      expect(error.retryable).toBe(false);
+    });
+
     /** @scenario "A send refuses a fenced address before it opens a connection" */
     it.each([
       "URL blocked: resolves to a private IP",
@@ -206,6 +248,7 @@ describe("sendHttpDestination", () => {
       "Redirects are not followed for this destination — the endpoint must answer directly.",
       "Too many redirects (max 10)",
       "This hostname resolves to a private or localhost IP address, which is not allowed for security reasons",
+      EGRESS_DESTINATION_REFUSED_MESSAGE,
     ])(
       "classifies the fence refusal %#, which never becomes valid on retry, as terminal",
       async (message) => {
@@ -220,6 +263,34 @@ describe("sendHttpDestination", () => {
 });
 
 describe("the live HTTP channel over the packaged fence", () => {
+  describe("when the resolver fails to answer for the endpoint's name", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** @scenario "A resolver that fails to answer is not a refusal" */
+    it.each(["hooks.example.com", "private-hooks.example.com"])(
+      "fails retryably for %s, so the delivery is tried again",
+      async (host) => {
+        mockedFetch.mockClear();
+        vi.spyOn(dns, "resolve").mockRejectedValue(
+          Object.assign(new Error(`queryA ETIMEOUT ${host}`), { code: "ETIMEOUT" }),
+        );
+
+        const error = (await HttpDestinationChannel.create({ permitsSelfSignedOptIn: false })
+          .send({
+            url: `https://${host}/spend`,
+            body: "{}",
+            contextLabel: "test",
+            validateUrl: createSsrfUrlValidator({ blockLocal: true, allowedHosts: [] }),
+          })
+          .catch((err: unknown) => err)) as DispatchError;
+
+        expect(error).toBeInstanceOf(DispatchError);
+        expect(error.retryable).toBe(true);
+        expect(mockedFetch).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe("when asked to send to a private address", () => {
     /** @scenario "The live HTTP channel refuses a private address terminally" */
     it("refuses it permanently before any connection", async () => {

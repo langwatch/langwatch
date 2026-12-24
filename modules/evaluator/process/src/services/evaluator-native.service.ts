@@ -2,6 +2,7 @@ import {
   API_KEYS_AND_SECRETS_DETECTION,
   type EvaluatorResultAugmentationInput,
   type NativeEvaluatorExecutionInput,
+  PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import {
@@ -15,7 +16,7 @@ const MAX_DEPTH = 8;
 
 type AugmentKind = "pii" | "secret";
 const AUGMENT_KIND: Record<string, AugmentKind> = {
-  "presidio/pii_detection": "pii",
+  [PII_DETECTION_EVALUATOR]: "pii",
   [API_KEYS_AND_SECRETS_DETECTION]: "secret",
 };
 

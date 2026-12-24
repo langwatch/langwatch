@@ -4,6 +4,7 @@ import {
   ClickHouseColumns,
   ownProjectIdOf,
   tenantScope,
+  withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
 /**
  * Evaluation's `evaluation_runs`, shared with trace for reading (R40, EF-5): each
@@ -28,6 +29,9 @@ import type {
 } from "./clickhouse.trace-member-client.repository.ts";
 import { chNumber, chString } from "./stored-span-row.mapper.ts";
 
+/** An unfenced read hides archived and deleted traces as the fence does (ADR-217 §4). */
+const HIDES_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
+
 const EVALUATION_RUNS_TABLE = "evaluation_runs" as const;
 const RUNS = "runs" as const;
 const TRACE_EVALUATION_COLUMNS_LIGHT = [
@@ -43,8 +47,8 @@ const TRACE_EVALUATION_COLUMNS_LIGHT = [
   "Label",
   "Details",
   "Error",
-  `toUnixTimestamp64Milli(${RUNS}.ScheduledAt) AS ScheduledAt`,
-  `toUnixTimestamp64Milli(${RUNS}.StartedAt) AS StartedAt`,
+  `toUnixTimestamp64Milli(${RUNS}.ScheduledAt) AS ScheduledAtMs`,
+  `toUnixTimestamp64Milli(${RUNS}.StartedAt) AS StartedAtMs`,
   `toUnixTimestamp64Milli(${RUNS}.CompletedAt) AS CompletedAt`,
 ].join(", ");
 const TRACE_EVALUATION_COLUMNS_WITH_INPUTS = `${TRACE_EVALUATION_COLUMNS_LIGHT}, Inputs`;
@@ -57,6 +61,13 @@ const ATTEMPT_COLUMNS = {
   LastAttemptError: "CAST(NULL AS Nullable(String))",
   NextAttemptAt: "CAST(NULL AS Nullable(DateTime64(3)))",
 } as const;
+
+/**
+ * Why a run happened (goose 00141), NULL until the tenant's target has it. Trace views leave out
+ * `audit` runs, a stronger model re-judging a sample: only the review checks read those.
+ */
+const ORIGIN_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } as const;
+const NOT_AUDIT = "ifNull(Origin, '') != 'audit'";
 
 /** The attempt moments in epoch ms, read off the attempt columns' aliases. */
 const ATTEMPT_MOMENTS = [
@@ -92,8 +103,8 @@ const traceEvaluationRowSchema = summaryRowSchema.safeExtend({
   Details: nullableString,
   Error: nullableString,
   Inputs: nullableString.optional(),
-  ScheduledAt: nullableNumber,
-  StartedAt: nullableNumber,
+  ScheduledAtMs: nullableNumber,
+  StartedAtMs: nullableNumber,
   CompletedAt: nullableNumber,
   ...attemptRowShape,
 });
@@ -102,7 +113,7 @@ const runRowSchema = traceEvaluationRowSchema.safeExtend({
   Inputs: nullableString,
   ErrorDetails: nullableString,
   CreatedAt: chNumber,
-  UpdatedAt: chNumber,
+  UpdatedAtMs: chNumber,
   ArchivedAt: nullableNumber,
   CostId: nullableString,
   LastEventOccurredAt: nullableNumber.optional(),
@@ -235,10 +246,10 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
         SELECT EvaluationId, EvaluatorId, EvaluatorType, EvaluatorName, TraceId,
           IsGuardrail, Status, Score, Passed, Label, Details, Inputs, Error, ErrorDetails,
           toUnixTimestamp64Milli(${RUNS}.CreatedAt) AS CreatedAt,
-          toUnixTimestamp64Milli(${RUNS}.UpdatedAt) AS UpdatedAt,
+          toUnixTimestamp64Milli(${RUNS}.UpdatedAt) AS UpdatedAtMs,
           toUnixTimestamp64Milli(${RUNS}.ArchivedAt) AS ArchivedAt,
-          toUnixTimestamp64Milli(${RUNS}.ScheduledAt) AS ScheduledAt,
-          toUnixTimestamp64Milli(${RUNS}.StartedAt) AS StartedAt,
+          toUnixTimestamp64Milli(${RUNS}.ScheduledAt) AS ScheduledAtMs,
+          toUnixTimestamp64Milli(${RUNS}.StartedAt) AS StartedAtMs,
           toUnixTimestamp64Milli(${RUNS}.CompletedAt) AS CompletedAt, CostId, ${input.attempts}, ${ATTEMPT_MOMENTS},
           toUnixTimestamp64Milli(${RUNS}.LastEventOccurredAt) AS LastEventOccurredAt
         FROM ${EVALUATION_RUNS_TABLE} AS ${RUNS}
@@ -266,11 +277,11 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
         error: row.Error,
         errorDetails: row.ErrorDetails,
         createdAt: row.CreatedAt,
-        updatedAt: row.UpdatedAt,
+        updatedAt: row.UpdatedAtMs,
         LastEventOccurredAt: row.LastEventOccurredAt ?? 0,
         archivedAt: row.ArchivedAt,
-        scheduledAt: row.ScheduledAt,
-        startedAt: row.StartedAt,
+        scheduledAt: row.ScheduledAtMs,
+        startedAt: row.StartedAtMs,
         completedAt: row.CompletedAt,
         costId: row.CostId,
         ...attemptFields(row),
@@ -290,15 +301,20 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
     if (input.traceIds.length === 0) return [];
     try {
       const client = this.clickhouse.as(input.authorization, { reads: "traces" });
+      const origin = await this.columnsOf({
+        authorization: input.authorization,
+        columns: ORIGIN_COLUMN,
+      });
       // ID_BOUND_SKIP: evaluation's index, registered by evaluation; moves there with trace-review.
       const result = await client.query({
         query: `
           SELECT TenantId, EvaluationId, EvaluatorId, EvaluatorType, EvaluatorName,
-            TraceId, IsGuardrail, Status, Score, Passed, Label
+            TraceId, IsGuardrail, Status, Score, Passed, Label, ${origin}
           FROM ${EVALUATION_RUNS_TABLE}
           WHERE ${tenantScope("ScheduledAt")}
             AND ScheduledAt >= fromUnixTimestamp64Milli({since:Int64})
             AND TraceId IN ({traceIds:Array(String)})
+            AND ${NOT_AUDIT}
             AND (TenantId, EvaluationId, UpdatedAt) IN (
               SELECT TenantId, EvaluationId, max(UpdatedAt)
               FROM ${EVALUATION_RUNS_TABLE}
@@ -396,19 +412,30 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
   }: {
     authorization: Authorization;
   }): Promise<string> {
+    return this.columnsOf({ authorization, alias: RUNS, columns: ATTEMPT_COLUMNS });
+  }
+
+  /** The late columns the proof's own target answers, the missing ones as their defaults. */
+  private async columnsOf({
+    authorization,
+    alias,
+    columns,
+  }: {
+    authorization: Authorization;
+    alias?: string;
+    columns: Readonly<Record<string, string>>;
+  }): Promise<string> {
+    const input = { table: EVALUATION_RUNS_TABLE, alias, columns };
     const client = await this.resolveClient(
       ownProjectIdOf({ authorization, reads: "traces" }),
     ).catch(() => undefined);
-    if (!client) {
-      return ClickHouseColumns.named({ alias: RUNS, columns: ATTEMPT_COLUMNS });
-    }
-    return this.attemptColumns({ client });
+    return (await client?.select?.(input)) ?? ClickHouseColumns.named(input);
   }
 
   private async ownTenant(tenantId: string) {
     return {
       client: await this.resolveClient(tenantId),
-      tenantPredicate: `${RUNS}.TenantId = {tenantId:String}`,
+      tenantPredicate: `${RUNS}.TenantId = {tenantId:String} AND ${HIDES_REMOVED}`,
       dedupTenantPredicate: "TenantId = {tenantId:String}",
       params: { tenantId },
     };
@@ -452,8 +479,8 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
         error: row.Error,
         ...(row.Inputs === undefined ? {} : { inputs: parseObject(row.Inputs) }),
         timestamps: {
-          scheduledAt: row.ScheduledAt,
-          startedAt: row.StartedAt,
+          scheduledAt: row.ScheduledAtMs,
+          startedAt: row.StartedAtMs,
           completedAt: row.CompletedAt,
         },
         ...attemptFields(row),

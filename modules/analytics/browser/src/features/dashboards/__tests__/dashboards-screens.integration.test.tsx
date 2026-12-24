@@ -5,9 +5,9 @@
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { StubAnalyticsHost, type StubAnalyticsHostOptions } from "../../../testing.tsx";
 import DashboardBoardScreen from "../ui/sections/dashboard-board.screen.tsx";
@@ -22,16 +22,23 @@ const listed = ({
   id,
   name = id,
   createdById = "user-1",
+  myDashboardOfUserId = null,
+  projectId = HOME_BOARD.projectId,
 }: {
   id: string;
   name?: string;
   createdById?: string;
+  myDashboardOfUserId?: string | null;
+  /** Another project's id lists the board as one the organization shares. */
+  projectId?: string;
 }) => ({
   ...HOME_BOARD,
+  projectId,
   id,
   name,
   description: null,
   createdById,
+  myDashboardOfUserId,
   isStarred: false,
   updatedAt: new Date("2026-01-01"),
 });
@@ -65,6 +72,29 @@ function hostOpening({
   });
 }
 
+/** Opens one board on the board screen, with the given boards listed and no widgets. */
+function openBoardAmong({
+  dashboardId,
+  boards,
+}: {
+  dashboardId: string;
+  boards: ReturnType<typeof listed>[];
+}) {
+  renderDashboards({
+    element: <DashboardBoardScreen />,
+    host: hostOpening({ dashboardId, flags: FLAG_ON }),
+    answer: (call) => {
+      if (call.path === "boards.getAll") return Promise.resolve(boards);
+      if (call.path === "boards.listStarred") return Promise.resolve([]);
+      if (call.path === "dashboardWidgets.list") return Promise.resolve([]);
+      return NO_PROCEDURES(call);
+    },
+  });
+}
+
+// Unmounting disposes each chart frame, whose heartbeat timer would otherwise outlive jsdom.
+afterEach(cleanup);
+
 describe("the Dashboards screens", () => {
   describe("given the release_dashboards flag is off for the project", () => {
     describe("when a member opens /[project]/dashboards", () => {
@@ -76,6 +106,16 @@ describe("the Dashboards screens", () => {
         expect(screen.getByRole("heading", NOT_FOUND)).toBeInTheDocument();
         expect(host.navigations).toEqual([]);
       });
+    });
+
+    /** @scenario "AC3j The Dashboards pages show no old-Analytics banner when they do not open" */
+    it("shows no old-Analytics banner", () => {
+      renderDashboards({
+        element: <DashboardBoardScreen />,
+        host: hostOpening({ dashboardId: "board-1", flags: FLAG_OFF }),
+      });
+
+      expect(screen.queryByTestId("old-analytics-banner")).toBeNull();
     });
   });
 
@@ -122,6 +162,7 @@ describe("the Dashboards screens", () => {
         });
 
         expect(await screen.findByRole("heading", NOT_FOUND)).toBeInTheDocument();
+        expect(screen.queryByTestId("old-analytics-banner")).toBeNull();
         expect(refused.container.innerHTML).toBe(flagOffPage);
       });
     });
@@ -138,6 +179,21 @@ describe("the Dashboards screens", () => {
         renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
 
         await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/mine"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
+    describe("when the member renamed their My dashboard and later made a board under that name", () => {
+      /** @scenario "My dashboard can be renamed and stays the member's My dashboard" */
+      it("opens the renamed one, making no board", async () => {
+        const server = boardsServer([
+          listed({ id: "renamed", name: "Team pulse", myDashboardOfUserId: "user-1" }),
+          listed({ id: "later", name: "My dashboard" }),
+        ]);
+        const host = hostOpening({ flags: FLAG_ON });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/renamed"]));
         expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
       });
     });
@@ -171,6 +227,46 @@ describe("the Dashboards screens", () => {
       });
     });
 
+    describe("when a member who may not make boards has no My dashboard", () => {
+      const READER = ["analytics:view", "cost:view", "traces:view"];
+
+      /** @scenario "AC160f A member who cannot make boards lands on a board the project lists" */
+      it("opens the first board the project lists, making none", async () => {
+        const server = boardsServer([listed({ id: "team-1", name: "Weekly review" })]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/team-1"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160e A member who cannot make boards lands on an organization board listed" */
+      it("opens an organization board listed when the project has none of its own", async () => {
+        const server = boardsServer([
+          listed({ id: "org-1", name: "Company costs", projectId: "project-elsewhere" }),
+        ]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/org-1"]));
+        expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160d A member who cannot make boards, in a project with none, lands on a From LangWatch board" */
+      it("opens the first From LangWatch board, making none", async () => {
+        const server = boardsServer([]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() =>
+          expect(host.navigations).toEqual(["/test-project/dashboards/curated/release"]),
+        );
+        expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
     describe("when the member opens one of their own boards", () => {
       it("titles the page with the board's name", async () => {
         renderDashboards({
@@ -191,23 +287,50 @@ describe("the Dashboards screens", () => {
       });
     });
 
-    describe("when the member opens a board", () => {
-      /** @scenario "AC3i The Dashboards pages do not point back to the old Analytics" */
-      it("does not ask if they look for the old Analytics", async () => {
-        renderDashboards({
-          element: <DashboardBoardScreen />,
-          host: hostOpening({ dashboardId: "board-1", flags: FLAG_ON }),
-          answer: (call) => {
-            if (call.path === "boards.getAll") return Promise.resolve([listed({ id: "board-1" })]);
-            if (call.path === "boards.listStarred") return Promise.resolve([]);
-            if (call.path === "dashboardWidgets.list") return Promise.resolve([]);
-            return NO_PROCEDURES(call);
-          },
+    describe("when the member lands on their My dashboard", () => {
+      /** @scenario "AC3i The page Dashboards lands on points back to the old Analytics" */
+      it("asks if they look for the old Analytics and links to it", async () => {
+        openBoardAmong({
+          dashboardId: "mine",
+          boards: [listed({ id: "mine", name: "My dashboard" })],
         });
 
-        expect(await screen.findByRole("heading", { name: "board-1" })).toBeInTheDocument();
-        expect(screen.queryByText(/Looking for the old Analytics/)).toBeNull();
-        expect(screen.queryByRole("link", { name: "Open Analytics" })).toBeNull();
+        expect(await screen.findByTestId("old-analytics-banner")).toHaveTextContent(
+          "Looking for the old Analytics? It is still here.",
+        );
+        expect(screen.getByRole("link", { name: "Open Analytics" })).toHaveAttribute(
+          "href",
+          "/test-project/analytics",
+        );
+      });
+    });
+
+    describe("when the member opens any other board", () => {
+      /** @scenario "AC3t No other Dashboards page shows the old-Analytics banner" */
+      it("shows no old-Analytics banner on a named board", async () => {
+        openBoardAmong({
+          dashboardId: "board-1",
+          boards: [
+            listed({ id: "mine", name: "My dashboard" }),
+            listed({ id: "board-1", name: "Legal ops quality" }),
+          ],
+        });
+
+        expect(
+          await screen.findByRole("heading", { name: "Legal ops quality" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByTestId("old-analytics-banner")).toBeNull();
+      });
+
+      /** @scenario "AC3t No other Dashboards page shows the old-Analytics banner" */
+      it("shows no old-Analytics banner on someone else's My dashboard", async () => {
+        openBoardAmong({
+          dashboardId: "theirs",
+          boards: [listed({ id: "theirs", name: "My dashboard", createdById: "user-2" })],
+        });
+
+        expect(await screen.findByRole("heading", { name: "My dashboard" })).toBeInTheDocument();
+        expect(screen.queryByTestId("old-analytics-banner")).toBeNull();
       });
     });
   });

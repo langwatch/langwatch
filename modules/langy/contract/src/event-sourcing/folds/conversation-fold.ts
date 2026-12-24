@@ -6,6 +6,7 @@ import {
   LANGY_CONVERSATION_EVENT_TYPES,
   LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   LANGY_TITLE_SOURCE,
   type LangyTitleSource,
 } from "../../constants.ts";
@@ -40,6 +41,10 @@ export interface LangyConversationStateData {
   TitleSource: LangyTitleSource;
   /** `interactive` or `run`, set once by the event that started the conversation. */
   Origin: string;
+  /** A `LangyConversationScopeType`; null when none was recorded, so the project decides it. */
+  ScopeType: string | null;
+  /** `team` or `private`; a conversation started without one is private (ADR-232). */
+  Visibility: string;
   Status: string;
   IsShared: boolean;
   SharedAt: number | null;
@@ -60,6 +65,8 @@ export interface LangyConversationStateData {
   /** Per-conversation `runToken` HMAC key. SERVER-ONLY: worker-provisioning path only. */
   RunToken: string | null;
   ArchivedAt: number | null;
+  /** Messages CI started on a pull request since the person last wrote; theirs resets it to 0. */
+  CiFollowUpsInARow: number;
   CreatedAt: number;
   UpdatedAt: number;
   LastEventOccurredAt: number;
@@ -78,6 +85,8 @@ export function initLangyConversationState(): LangyConversationStateFoldState {
     Title: null,
     TitleSource: LANGY_TITLE_SOURCE.DERIVED,
     Origin: LANGY_CONVERSATION_ORIGIN.INTERACTIVE,
+    ScopeType: null,
+    Visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE,
     Status: LANGY_CONVERSATION_STATUS.ACTIVE,
     IsShared: false,
     SharedAt: null,
@@ -91,6 +100,7 @@ export function initLangyConversationState(): LangyConversationStateFoldState {
     PendingHandoffTurnId: null,
     RunToken: null,
     ArchivedAt: null,
+    CiFollowUpsInARow: 0,
   };
 }
 
@@ -194,6 +204,9 @@ function foldConversationStarted<S extends LangyConversationStateFoldState>(
     TitleSource: titleSource,
     // An event stored before origins existed names none, and leaves the origin as it is.
     Origin: event.data.origin ?? state.Origin,
+    // Absent while team Langy is off or before scopes existed: private, scope from the project.
+    ScopeType: event.data.scopeType ?? state.ScopeType,
+    Visibility: event.data.visibility ?? state.Visibility,
     Status: nextStatus(state, LANGY_CONVERSATION_STATUS.ACTIVE),
     LastActivityAt: state.LastActivityAt ?? event.occurredAt,
     // First-writer-wins: the runToken is minted once at creation and never
@@ -236,7 +249,17 @@ function foldMessageRecorded<S extends LangyConversationStateFoldState>(
         : nextStatus(state, state.Status),
     MessageCount: state.MessageCount + 1,
     LastActivityAt: event.occurredAt,
+    CiFollowUpsInARow: nextCiFollowUpsInARow(state, event.data),
   };
+}
+
+/** A message CI started counts one more in a row; one the person wrote starts again from 0. */
+function nextCiFollowUpsInARow(
+  state: LangyConversationStateFoldState,
+  message: Pick<LangyMessageRecordedEventData, "role" | "ciFollowUp">,
+): number {
+  if (message.role !== "user") return state.CiFollowUpsInARow;
+  return message.ciFollowUp ? state.CiFollowUpsInARow + 1 : 0;
 }
 
 function foldAgentResponseFailed<S extends LangyConversationStateFoldState>(

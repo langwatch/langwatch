@@ -230,6 +230,38 @@ Feature: The checkup page of a self-hosted install
     And the row says which input it needs
 
   @unit
+  Scenario: The sign-up screening keys row says whether both gateway keys are set and valid
+    Given organization reports its two sign-up screening gateway keys
+    When an administrator runs the connection checks
+    Then the "Sign-up screening keys" row passes when both keys are valid
+    And it reads not checked when neither key is set and the screening model is off
+    But otherwise it fails naming each key that is refused by the gateway or missing the "sign-up-screening" model, or a sign-up key that is not set, with the minting steps as the fix and the public environment variables page as its docs, even when the other key could not be checked
+    And with no such failure, it reads not checked when the gateway did not answer for a key
+    And with neither, it passes, with a warning that company names get no model answer when only the company key is not set, as the running app only warns of it
+    And on page load it reads not checked, as it asks the gateway
+
+  @unit
+  Scenario: The LangWatch Instant Evals judge row says whether this organization can judge with LangWatch's model, and the one reason it cannot
+    Given instant-eval answers the organization's judge access
+    When the checkup page opens
+    Then the "LangWatch Instant Evals judge" row passes when the judge is available
+    And it reads not checked with an admin's fix in Settings, License when the license does not include the judge
+    And it reads not checked with an admin's fix in Settings, Connect when an admin switched the judge off
+    And it reads not checked, telling the reader to ask whoever runs the install, when the install judges without LangWatch's model
+    And it reads not checked, telling the reader that whoever runs the install turns Connect on, when Connect is switched off for the install, as the Connect row reads it
+    And every reading that is not a pass links the Connect docs
+
+  @unit
+  Scenario: The LangWatch managed models row says whether this organization can use LangWatch's managed models, and the one reason it cannot
+    Given licensing answers the organization's managed models access
+    When the checkup page opens
+    Then the "LangWatch managed models" row passes when managed models are available
+    And it reads not checked with an admin's fix in Settings, License when the license does not include them
+    And it reads not checked with an admin's fix in Settings, Connect when an admin switched them off
+    And it reads not checked, telling the reader that whoever runs the install turns Connect on, when Connect is switched off for the install, as the Connect row reads it
+    And every reading that is not a pass links the Connect docs
+
+  @unit
   Scenario: A gateway that reaches this app by its in-cluster address passes the control plane check
     Given the app's public address is "http://localhost:5560"
     And the app is also reached in the cluster at "http://langwatch-app:5560"
@@ -243,6 +275,19 @@ Feature: The checkup page of a self-hosted install
     And "http://other-app:5560" is none of the addresses this app is reached at
     When the explicit gateway control plane check runs
     Then the gateway control plane row reads fail with code "checkup_gateway_control_plane_mismatch"
+
+  @unit @regression
+  Scenario: The control plane check asks the gateway on its signed internal route
+    Given the app holds the gateway's internal secret
+    When the explicit gateway control plane check runs
+    Then the gateway is asked on "/internal/control-plane" with a request signed by that secret
+
+  @unit
+  Scenario: The control plane check is not checked when the app holds no gateway internal secret
+    Given LW_GATEWAY_INTERNAL_SECRET is not set on the app
+    When the explicit gateway control plane check runs
+    Then the gateway control plane row reads not checked and names LW_GATEWAY_INTERNAL_SECRET
+    And the gateway is not asked
 
   @unit
   Scenario: The chart tells the app the control plane address its gateway dials

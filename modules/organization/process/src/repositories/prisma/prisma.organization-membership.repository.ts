@@ -12,6 +12,7 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
   CannotRemoveSelfAsLastAdminError,
+  BillingOnlyNoTeamAccessError,
   DeveloperSeatNoSharedAccessError,
   LiteMemberViewerOnlyError,
   TeamLastAdminRequiredError,
@@ -26,8 +27,10 @@ import {
   OrganizationSlugTakenError,
   ORGANIZATION_KIND,
   auditImpersonationMetadataSchema,
+  readDirectorySeat,
 } from "@langwatch/organization-contract";
 import type {
+  DirectorySeat,
   FullyLoadedOrganization,
   OrganizationAdmission,
   OrganizationFounding,
@@ -54,6 +57,14 @@ import {
   type DeveloperAdmissionVia,
 } from "../../rules/admission-audit.rules.ts";
 import { auditOriginOf } from "../../rules/audit-origin.rules.ts";
+import {
+  auditLookProjectIds,
+  auditLookProjects,
+  extractAuditRightReceiverId,
+  PERSONAL_PROJECT_LOOK_ACTION,
+  pickAuditTargetName,
+} from "../../rules/audit-personal-project.rules.ts";
+import { extractAuditStaffAccess } from "../../rules/audit-staff-access.rules.ts";
 import {
   isActiveAdmin,
   isAdminDemotion,
@@ -106,6 +117,7 @@ import type {
   UnfinishedSeatAdmission,
   WaitingMember,
 } from "../organization-membership.repository.ts";
+import { RoleVersionMovedError } from "../organization-membership.repository.ts";
 import type { OrganizationSettingsCipher } from "../organization.repository.ts";
 import type { SeatHold, SeatTransition } from "../seat-hold.repository.ts";
 
@@ -314,6 +326,68 @@ async function landedInTime(write: () => Promise<unknown>): Promise<boolean> {
     if (error instanceof AuthzGrantNotConfirmedError) return false;
     throw error;
   }
+}
+
+/** What the role change left on the row: when it wrote, and the department it found. */
+type WrittenMembership = { at: Date; departmentId: string | null };
+
+/**
+ * The row is as the role change left it, or only its department moved since: a department
+ * edit takes no seat lock and moves `updatedAt`, but undoes nothing the change wrote.
+ */
+function untouchedSinceOrDepartmentOnly(
+  written: WrittenMembership,
+): Prisma.OrganizationUserWhereInput {
+  const departmentMoved: Prisma.OrganizationUserWhereInput[] =
+    written.departmentId === null
+      ? [{ departmentId: { not: null } }]
+      : [{ departmentId: null }, { departmentId: { not: written.departmentId } }];
+  return {
+    OR: [{ updatedAt: written.at }, { updatedAt: { gt: written.at }, OR: departmentMoved }],
+  };
+}
+
+/** Puts the row and seat hold back as the role change found them, unless a later write moved on. */
+async function restoreMembershipRow({
+  tx,
+  organizationId,
+  userId,
+  role,
+  previous,
+  seatMoved,
+}: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  userId: string;
+  role: OrganizationUserRole;
+  previous: {
+    role: OrganizationUserRole;
+    billingOnly: boolean;
+    written: WrittenMembership | null;
+    fullSeatSince: Date | null;
+    hold: Prisma.SeatHoldGetPayload<object> | null;
+    seatColumns: { fullSeatSince?: Date | null };
+  };
+  seatMoved: boolean;
+}): Promise<void> {
+  const restored = await tx.organizationUser.updateMany({
+    where: {
+      organizationId,
+      userId,
+      role,
+      billingOnly: false,
+      ...(previous.written ? untouchedSinceOrDepartmentOnly(previous.written) : {}),
+      ...(seatMoved ? { fullSeatSince: previous.seatColumns.fullSeatSince ?? null } : {}),
+    },
+    data: {
+      role: previous.role,
+      billingOnly: previous.billingOnly,
+      ...(seatMoved ? { fullSeatSince: previous.fullSeatSince } : {}),
+    },
+  });
+  if (restored.count === 0 || !seatMoved) return;
+  await tx.seatHold.deleteMany({ where: { organizationId, userId } });
+  if (previous.hold) await tx.seatHold.create({ data: previous.hold });
 }
 
 async function emitScopeBindingPlans({
@@ -705,6 +779,8 @@ async function readMemberSeat({
   const membership = await tx.organizationUser.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
   });
+  // A Billing-only member joins no team (ADR-205); a seat role must be given first.
+  if (membership?.billingOnly) throw new BillingOnlyNoTeamAccessError();
   return membership?.role ?? "no-membership";
 }
 
@@ -857,6 +933,23 @@ async function planBuiltInTeamRole({
   };
 }
 
+/** The organization's own rows, and its members' rows in its projects that name no organization. */
+function auditLogFence({
+  organizationId,
+  userIds,
+  projectIds,
+}: {
+  organizationId: string;
+  userIds: string[];
+  projectIds: string[];
+}): Prisma.AuditLogWhereInput[] {
+  if (userIds.length === 0 || projectIds.length === 0) return [{ organizationId }];
+  return [
+    { organizationId },
+    { organizationId: null, userId: { in: userIds }, projectId: { in: projectIds } },
+  ];
+}
+
 function auditLogWhere({
   fence,
   filters,
@@ -873,6 +966,7 @@ function auditLogWhere({
 
 /** The optional narrowing an audit-log read applies on top of the organization fence. */
 function auditLogFilterConditions({
+  organizationId,
   userId,
   action,
   projectId,
@@ -880,6 +974,7 @@ function auditLogFilterConditions({
   endDate,
   targetKind,
   targetId,
+  lookedInto,
 }: AuditLogFilters): Prisma.AuditLogWhereInput[] {
   const conditions: Prisma.AuditLogWhereInput[] = [];
   if (userId) {
@@ -895,9 +990,19 @@ function auditLogFilterConditions({
     });
   }
 
-  // A project-filtered read holds that project's rows only, never the organization-wide ones.
+  // That project's rows and the looks that covered it among others, never organization-wide rows.
+  // A look names its projects in unindexed JSON, so its arm is bound to the organization's rows.
   if (projectId) {
-    conditions.push({ projectId });
+    conditions.push({
+      OR: [
+        { projectId },
+        {
+          organizationId,
+          action: PERSONAL_PROJECT_LOOK_ACTION,
+          metadata: { path: ["projectIds"], array_contains: [projectId] },
+        },
+      ],
+    });
   }
 
   if (startDate !== undefined || endDate !== undefined) {
@@ -922,7 +1027,80 @@ function auditLogFilterConditions({
       conditions.push({ targetId: targetId });
     }
   }
+
+  // A look over many projects has no project column: its metadata lists them, and their owners.
+  if (lookedInto) {
+    conditions.push({
+      OR: [
+        { metadata: { path: ["projectIds"], array_contains: [lookedInto.projectId] } },
+        { metadata: { path: ["ownerUserIds"], array_contains: [lookedInto.ownerUserId] } },
+      ],
+    });
+  }
   return conditions;
+}
+
+/**
+ * Writes the member's role and moves its role version. With an expected version the update
+ * matches only while the version holds, re-read under the row lock, so a role write committed
+ * meanwhile refuses this one with `RoleVersionMovedError`, naming the paid change it applied.
+ */
+async function writeMembershipRole({
+  tx,
+  input,
+  columns,
+}: {
+  tx: Prisma.TransactionClient;
+  input: UpdateMemberRoleInput;
+  columns: { fullSeatSince?: Date | null };
+}): Promise<{ updatedAt: Date; departmentId: string | null }> {
+  const { organizationId, userId, role, expectedRoleVersion } = input;
+  // Any role change ends Billing only; the new role is metered (ADR-205).
+  const data = {
+    role,
+    billingOnly: false,
+    ...columns,
+    roleVersion: { increment: 1 },
+    lastRoleChangeId: input.roleChangeId ?? null,
+  };
+  const where = { userId_organizationId: { userId, organizationId } };
+  const select = { updatedAt: true, departmentId: true } as const;
+  if (expectedRoleVersion === undefined) {
+    return tx.organizationUser.update({ where, data, select });
+  }
+  // One conditional update: updateMany reads the ids first and drops the version predicate.
+  try {
+    return await tx.organizationUser.update({
+      where: {
+        userId_organizationId: { userId, organizationId },
+        roleVersion: expectedRoleVersion,
+      },
+      data,
+      select,
+    });
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2025") {
+      throw error;
+    }
+    const current = await tx.organizationUser.findUnique({
+      where,
+      select: { lastRoleChangeId: true },
+    });
+    throw new RoleVersionMovedError(userId, current?.lastRoleChangeId ?? null);
+  }
+}
+
+/** True when the conditional update matched its row; false when nothing matched (P2025). */
+async function admittingUpdate(write: Promise<unknown>): Promise<boolean> {
+  try {
+    await write;
+    return true;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 export class PrismaOrganizationMembershipRepository implements OrganizationMembershipRepository {
@@ -1580,6 +1758,18 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     return rows.map((row) => row.userId);
   }
 
+  async findEnabledMemberUserIds({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<string[]> {
+    const rows = await this.prisma.organizationUser.findMany({
+      where: { organizationId, disabledAt: null },
+      select: { userId: true },
+    });
+    return rows.map((row) => row.userId);
+  }
+
   /** Matched on who accepted, not the address: an address can change afterwards. */
   async findInvitedMemberIds({
     organizationId,
@@ -1609,6 +1799,18 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
       },
     });
     return users.map(userFromRecord);
+  }
+
+  async hasConfirmedActiveMember({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const member = await this.prisma.user.findFirst({
+      where: {
+        deactivatedAt: null,
+        emailVerified: true,
+        orgMemberships: { some: { organizationId, disabledAt: null } },
+      },
+      select: { id: true },
+    });
+    return member !== null;
   }
 
   async findMemberUsersIncludingDeactivated({
@@ -1714,11 +1916,35 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         disabledAt: true,
         createdAt: true,
         updatedAt: true,
+        billingOnly: true,
         user: { select: { id: true, name: true, email: true } },
       },
     });
     if (!membership) throw new MemberNotFoundError(userId);
     return memberSummaryFromRecord(membership);
+  }
+
+  async getRoleVersion(params: { organizationId: string; userId: string }): Promise<number> {
+    const { organizationId, userId } = params;
+    const membership = await this.prisma.organizationUser.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { roleVersion: true },
+    });
+    if (!membership) throw new MemberNotFoundError(userId);
+    return membership.roleVersion;
+  }
+
+  async isRoleChangeApplied(params: {
+    organizationId: string;
+    userId: string;
+    changeId: string;
+  }): Promise<boolean> {
+    const { organizationId, userId, changeId } = params;
+    const membership = await this.prisma.organizationUser.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { lastRoleChangeId: true },
+    });
+    return membership?.lastRoleChangeId === changeId;
   }
 
   async findActiveAdministratorIds(params: { organizationId: string }): Promise<string[]> {
@@ -1756,6 +1982,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
           disabledAt: true,
           createdAt: true,
           updatedAt: true,
+          billingOnly: true,
           user: { select: { id: true, name: true, email: true } },
         },
         orderBy: [{ user: { name: "asc" } }, { user: { email: "asc" } }, { userId: "asc" }],
@@ -1833,6 +2060,14 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     return readJoinerRole(organization?.joinerRole);
   }
 
+  async readDirectorySeat({ organizationId }: { organizationId: string }): Promise<DirectorySeat> {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { directorySeat: true },
+    });
+    return readDirectorySeat(organization?.directorySeat);
+  }
+
   async createMembership(input: AdmissionWrite): Promise<OrganizationAdmission> {
     const { organizationId, userId, seat, pending } = input;
     try {
@@ -1869,6 +2104,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         createdAt: true,
         fullSeatSince: true,
         seatPendingSince: true,
+        seatPendingLite: true,
+        billingOnly: true,
         user: { select: { email: true, name: true } },
       },
     });
@@ -1880,8 +2117,10 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         createdAt: fromDate(row.createdAt),
         fullSeatSince: row.fullSeatSince ? fromDate(row.fullSeatSince) : null,
         seatPendingSince: row.seatPendingSince ? fromDate(row.seatPendingSince) : null,
+        seatPendingLite: row.seatPendingLite,
         email: row.user.email,
         name: row.user.name,
+        billingOnly: row.billingOnly,
       },
     ];
   }
@@ -1892,7 +2131,13 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     organizationId: string;
   }): Promise<WaitingMember[]> {
     const rows = await this.prisma.organizationUser.findMany({
-      where: { organizationId, disabledAt: { not: null }, seatPendingSince: { not: null } },
+      // Someone held for a Lite Member seat waits for that seat, never a full one.
+      where: {
+        organizationId,
+        disabledAt: { not: null },
+        seatPendingSince: { not: null },
+        seatPendingLite: false,
+      },
       select: {
         userId: true,
         seatPendingSince: true,
@@ -2158,6 +2403,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
 
   async admitWaitingMember(input: AdmitWaitingMemberInput): Promise<boolean> {
     const { organizationId, userId, pendingAdmissionId, seat } = input;
+    const lite = input.heldFor === "lite";
     return this.prisma.$transaction((tx) =>
       // A held admission's release takes the seat it waited for, its hold's included.
       this.seatChanges.movingMember({
@@ -2167,21 +2413,30 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         cause: "enabled",
         actorUserId: input.actorUserId ?? null,
         write: async () => {
-          const admitted = await tx.organizationUser.updateMany({
-            where: {
-              organizationId,
-              userId,
-              disabledAt: { not: null },
-              seatPendingSince: { not: null },
-            },
-            data: {
-              role: OrganizationUserRole.MEMBER,
-              disabledAt: null,
-              seatPendingSince: null,
-              pendingSsoGrantId: pendingAdmissionId,
-            },
-          });
-          if (admitted.count === 0) return false;
+          // A role write like any other: it moves the role version, so a paid change asked
+          // before it is replaced. One conditional update, so of two admissions one admits.
+          const admitted = await admittingUpdate(
+            tx.organizationUser.update({
+              where: {
+                userId_organizationId: { userId, organizationId },
+                disabledAt: { not: null },
+                seatPendingSince: { not: null },
+                seatPendingLite: lite,
+              },
+              data: {
+                role: lite ? OrganizationUserRole.EXTERNAL : OrganizationUserRole.MEMBER,
+                billingOnly: false,
+                disabledAt: null,
+                seatPendingSince: null,
+                seatPendingLite: false,
+                pendingSsoGrantId: pendingAdmissionId,
+                roleVersion: { increment: 1 },
+                lastRoleChangeId: null,
+              },
+              select: { userId: true },
+            }),
+          );
+          if (!admitted) return false;
           const seatColumns = await applySeatTransition({ tx, organizationId, userId, seat });
           if ("fullSeatSince" in seatColumns) {
             await tx.organizationUser.update({
@@ -2259,6 +2514,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
       });
 
       const seatMoves = input.seat !== undefined && input.seat.kind !== "unchanged";
+      let written: WrittenMembership | null = null;
       const previousHold = seatMoves
         ? await tx.seatHold.findUnique({
             where: { organizationId_userId: { organizationId, userId } },
@@ -2277,10 +2533,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
             userId,
             seat: input.seat,
           });
-          await tx.organizationUser.update({
-            where: { userId_organizationId: { userId, organizationId } },
-            data: { role, ...columns },
-          });
+          const row = await writeMembershipRole({ tx, input, columns });
+          written = { at: row.updatedAt, departmentId: row.departmentId };
           return columns;
         },
       });
@@ -2359,6 +2613,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
 
       return {
         role: currentMember.role,
+        billingOnly: currentMember.billingOnly,
+        written,
         fullSeatSince: currentMember.fullSeatSince,
         hold: previousHold,
         seatColumns,
@@ -2396,8 +2652,9 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
   }
 
   /**
-   * Puts back the role, the seat date and the hold a role change replaced, only while the
-   * membership still stands as that change left it, so a later change is never undone.
+   * Puts back the role, the Billing-only flag, the seat date and the hold a role change
+   * replaced, only while the membership still stands as that change left it, so a later
+   * change is never undone.
    */
   private async restoreRoleAndSeat({
     organizationId,
@@ -2412,13 +2669,15 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     actorUserId: string | null;
     previous: {
       role: OrganizationUserRole;
+      billingOnly: boolean;
+      written: WrittenMembership | null;
       fullSeatSince: Date | null;
       hold: Prisma.SeatHoldGetPayload<object> | null;
       seatColumns: { fullSeatSince?: Date | null };
     };
   }): Promise<void> {
     const seatMoved = "fullSeatSince" in previous.seatColumns;
-    if (previous.role === role && !seatMoved) return;
+    if (previous.role === role && !previous.billingOnly && !seatMoved) return;
     await this.prisma.$transaction(async (tx) => {
       // The seat and its hold go back with the role, so the changes recorded with them are undone.
       await this.seatChanges.movingMember({
@@ -2427,23 +2686,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         userId,
         cause: "role_changed",
         actorUserId,
-        write: async () => {
-          const restored = await tx.organizationUser.updateMany({
-            where: {
-              organizationId,
-              userId,
-              role,
-              ...(seatMoved ? { fullSeatSince: previous.seatColumns.fullSeatSince ?? null } : {}),
-            },
-            data: {
-              role: previous.role,
-              ...(seatMoved ? { fullSeatSince: previous.fullSeatSince } : {}),
-            },
-          });
-          if (restored.count === 0 || !seatMoved) return;
-          await tx.seatHold.deleteMany({ where: { organizationId, userId } });
-          if (previous.hold) await tx.seatHold.create({ data: previous.hold });
-        },
+        write: () =>
+          restoreMembershipRow({ tx, organizationId, userId, role, previous, seatMoved }),
       });
     });
   }
@@ -2494,17 +2738,12 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
       return { auditLogs: [], totalCount: 0 };
     }
 
-    const orgIdConditions: Prisma.AuditLogWhereInput[] = [{ organizationId }];
-
-    if (orgUserIdsList.length > 0 && orgProjectIds.length > 0) {
-      orgIdConditions.push({
-        organizationId: null,
-        userId: { in: orgUserIdsList },
-        projectId: { in: orgProjectIds },
-      });
-    }
-
-    const where = auditLogWhere({ fence: orgIdConditions, filters });
+    const fence = auditLogFence({
+      organizationId,
+      userIds: orgUserIdsList,
+      projectIds: orgProjectIds,
+    });
+    const where = auditLogWhere({ fence, filters });
 
     const [totalCount, rows] = await Promise.all([
       this.prisma.auditLog.count({ where }),
@@ -2529,11 +2768,15 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     );
     const userIds = [
       ...new Set(
-        [...rows.map((r) => r.userId), ...actorIds.values()].filter((id): id is string => !!id),
+        [
+          ...rows.map((r) => r.userId),
+          ...actorIds.values(),
+          ...rows.map(extractAuditRightReceiverId),
+        ].filter((id): id is string => !!id),
       ),
     ];
     const projectIds = [
-      ...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id)),
+      ...new Set(rows.flatMap((r) => (r.projectId ? [r.projectId] : auditLookProjectIds(r)))),
     ];
 
     const [users, projects] = await Promise.all([
@@ -2542,7 +2785,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         select: { id: true, name: true, email: true },
       }),
       this.prisma.project.findMany({
-        where: { id: { in: projectIds } },
+        // A project may have moved to another organization since, and its name is theirs.
+        where: { id: { in: projectIds }, team: { organizationId } },
         select: { id: true, name: true },
       }),
     ]);
@@ -2570,13 +2814,20 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         args: isGateway ? { before: log.before, after: log.after } : log.args,
         user: log.userId ? (userMap.get(log.userId) ?? null) : null,
         project: log.projectId ? (projectMap.get(log.projectId) ?? null) : null,
+        ...auditLookProjects({ row: log, findName: (id) => projectMap.get(id)?.name }),
         source: isGateway ? "gateway" : "platform",
         targetKind: log.targetKind,
         targetId: log.targetId,
+        targetName: pickAuditTargetName({
+          metadata: log.metadata,
+          receiver: userMap.get(extractAuditRightReceiverId(log) ?? ""),
+        }),
         before: log.before,
         after: log.after,
         actorUserId: actorIds.get(log.id) ?? null,
         actorUser: userMap.get(actorIds.get(log.id) ?? "") ?? null,
+        staffAccess:
+          extractAuditStaffAccess({ action: log.action, metadata: log.metadata }) ?? null,
         ...auditOriginOf({
           metadata: log.metadata,
           action: log.action,
@@ -2705,7 +2956,7 @@ async function writeMemberDisabled({
     data: {
       disabledAt: disabled ? new Date() : null,
       // Enabled is admitted: nobody waits on a seat they hold.
-      ...(disabled ? {} : { seatPendingSince: null }),
+      ...(disabled ? {} : { seatPendingSince: null, seatPendingLite: false }),
       ...seatColumns,
     },
   });
@@ -2740,6 +2991,8 @@ type AdmissionWrite = {
   via: DeveloperAdmissionVia;
   seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
   pending: boolean;
+  /** A pending row waits for a Lite Member seat only (admission-seat.ts). */
+  waitsForLite?: boolean;
   /** Where a join request was made, for the Developer admission audit row. */
   origin?: "web" | "cli";
   seatTakenAt?: Instant;
@@ -2776,6 +3029,7 @@ async function writeAdmission({
           role: seat,
           disabledAt: pending ? now : null,
           seatPendingSince: pending ? now : null,
+          seatPendingLite: pending && input.waitsForLite === true,
           fullSeatSince: seatTakenAt ? toDate(seatTakenAt) : null,
           pendingSsoGrantId: seat === "DEVELOPER" || pending ? null : input.pendingAdmissionId,
         },

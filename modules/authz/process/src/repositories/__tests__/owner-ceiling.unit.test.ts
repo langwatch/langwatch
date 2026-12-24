@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AuthzService } from "../../services/authz.service.ts";
 import type { AuthzReadRepository } from "../authz-read.repository.ts";
+import { MemoryAuthzOrganizationPolicyRepository } from "../memory/memory.authz-organization-policy.repository.ts";
 import { StubAuthzEpoch } from "./support/authz-epoch.stub.ts";
 import { StubAuthzListingRepository } from "./support/authz-listing.stub.ts";
 import { StubAuthzManagedGrantRepository } from "./support/authz-managed-grant.stub.ts";
@@ -32,6 +33,7 @@ const projectBinding = (roleKey: CollectedBinding["roleKey"]): CollectedBinding[
 
 function makeAuthz(reader: AuthzReadRepository) {
   return AuthzService.create({
+    policies: MemoryAuthzOrganizationPolicyRepository.create(),
     // These suites exercise the engine path, which is what the absent
     // gate used to default to.
     isOnEngine: async () => true,
@@ -186,7 +188,9 @@ describe("AuthzService and the api-key owner ceiling (ADR-092 §9)", () => {
       const beginPass = vi.fn(() => heads[Math.min(passes++, 1)]!);
       const root = makeReader({
         findApiKeyOwner: vi.fn().mockResolvedValue({ userId: "dave" }),
-        findProjectLineage: vi.fn().mockResolvedValue({ teamId: TEAM, organizationId: ORG }),
+        findProjectLineage: vi
+          .fn()
+          .mockResolvedValue({ teamId: TEAM, organizationId: ORG, isPersonal: false }),
       });
       return { reader: Object.assign(root, { beginPass }), beginPass };
     }
@@ -250,6 +254,7 @@ describe("AuthzService and the api-key owner ceiling (ADR-092 §9)", () => {
           it(`${seam} reads the key and its owner off one pass`, async () => {
             const { reader, beginPass } = cutoverReader();
             const authz = AuthzService.create({
+              policies: MemoryAuthzOrganizationPolicyRepository.create(),
               isOnEngine: async () => true,
               repository: reader,
               listing: new StubAuthzListingRepository(),

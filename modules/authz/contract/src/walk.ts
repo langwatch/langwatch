@@ -12,7 +12,8 @@ import type {
  * Ordered decision steps; ORDER lives in AuthzEngine.decide() (engine.ts).
  * Legacy quirks tagged LEGACY-QUIRK(<stage>) (ADR-092 §2).
  */
-import { bindingGrants, findResourceGrant } from "./matchers.ts";
+import { BRAIDS_MANAGE_PERMISSION, bindingGrants, findResourceGrant } from "./matchers.ts";
+import { findViewerRightBinding, type PersonalProjectAccess } from "./personal-project.ts";
 import { builtinRoleGrants, builtinRolePermissions } from "./roles.ts";
 import type { ScopeChainLink } from "./scope.ts";
 
@@ -31,6 +32,8 @@ export type DecideContext = {
   chain: readonly ScopeChainLink[];
   /** `grants.bindings` filtered to `chain` — the union the walk evaluates. */
   chainBindings: CollectedBinding[];
+  /** What lets the asker inside the personal project at `scope`; null, the rule is silent. */
+  personalProjectAccess: PersonalProjectAccess | null;
   /** The fields every decision carries, whatever the verdict. */
   base: {
     permission: string;
@@ -104,25 +107,45 @@ function principalLacksMembership(grants: CollectedGrants): boolean {
   return grants.principal.type === "user" && !grants.isOrgMember;
 }
 
-/** Bindings walk: union across every binding on the scope chain. */
-export function findBindingsStep({
+function findGrantingBinding({
   grants,
   permission,
   chainBindings,
+}: DecideContext): CollectedBinding | undefined {
+  if (principalLacksMembership(grants)) return;
+  return chainBindings.find((binding) => bindingGrants({ binding, grants, permission }));
+}
+
+/** ADR-272: a person's right answers by itself; a key must hold the permission as well. */
+export function findPersonalProjectRightStep({
+  grants,
+  personalProjectAccess,
   base,
 }: DecideContext): AuthzDecision | undefined {
-  if (principalLacksMembership(grants)) return;
-  for (const binding of chainBindings) {
-    if (bindingGrants({ binding, grants, permission })) {
-      return {
-        ...base,
-        allowed: true,
-        via: "binding",
-        matchedBinding: binding,
-      };
-    }
-  }
-  return;
+  if (personalProjectAccess !== "right" || grants.principal.type !== "user") return;
+  const matchedBinding = findViewerRightBinding(grants);
+  if (!matchedBinding) return;
+  return { ...base, allowed: true, via: "personal-project-right", matchedBinding };
+}
+
+/** Every grant counts, but where a direct grant stands in for the owner of a personal project. */
+function bindingsCounted({
+  chainBindings,
+  personalProjectAccess,
+}: DecideContext): CollectedBinding[] {
+  if (personalProjectAccess !== "direct-grant") return chainBindings;
+  return chainBindings.filter(({ scopeType }) => scopeType !== "ORGANIZATION");
+}
+
+/** Bindings walk: union across every binding on the scope chain. */
+export function findBindingsStep(context: DecideContext): AuthzDecision | undefined {
+  if (context.personalProjectAccess === "closed") return;
+  const matchedBinding = findGrantingBinding({
+    ...context,
+    chainBindings: bindingsCounted(context),
+  });
+  if (!matchedBinding) return;
+  return { ...context.base, allowed: true, via: "binding", matchedBinding };
 }
 
 /** ADR-092 §8 — the resource tier (see findResourceGrant). */
@@ -167,7 +190,8 @@ function unreachedDenialReason({
 }
 
 /** No step granted: name the gate the caller can act on. */
-export function denyStep({ grants, chainBindings, base }: DecideContext): AuthzDecision {
+export function denyStep(context: DecideContext): AuthzDecision {
+  const { grants, personalProjectAccess, base } = context;
   // Checked before everything else: a disabled seat is the reason NO path
   // exists, so reporting the absence it causes ("no membership", "no
   // grant") would name the symptom. On a resource scope this is the only
@@ -176,14 +200,24 @@ export function denyStep({ grants, chainBindings, base }: DecideContext): AuthzD
   if (grants.membershipDisabled) {
     return { ...base, allowed: false, denialReason: "membership-disabled" };
   }
-  const hadAnyPath = grants.isOrgMember || chainBindings.length > 0;
-
+  // Only to someone a grant would have admitted: anyone else is not told the project is personal.
+  if (personalProjectAccess === "closed" && findGrantingBinding(context)) {
+    return { ...base, allowed: false, denialReason: "personal-project-private" };
+  }
+  const hadAnyPath = grants.isOrgMember || context.chainBindings.length > 0;
+  const unreached = unreachedDenialReason({
+    organizationRole: grants.organizationRole,
+    hadAnyPath,
+  });
+  // Name the policy, as the Braids page's banner does, rather than a bare missing grant.
+  const keptToAdmins =
+    unreached === "no-grant" &&
+    base.permission === BRAIDS_MANAGE_PERMISSION &&
+    grants.principal.type === "user" &&
+    grants.braidsOrganizationAdminsOnly === true;
   return {
     ...base,
     allowed: false,
-    denialReason: unreachedDenialReason({
-      organizationRole: grants.organizationRole,
-      hadAnyPath,
-    }),
+    denialReason: keptToAdmins ? "braids-kept-to-organisation-admins" : unreached,
   };
 }

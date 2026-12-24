@@ -6,7 +6,13 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { PROJECT_READER_ROLE_KEY, STORED_PRINCIPAL_KIND } from "@langwatch/authz-contract";
+import {
+  AUTHZ_GRANTS_EVENT_VERSION_LATEST,
+  GRANT_ATTACHED_EVENT_TYPE,
+  GRANT_SOURCE_BRAID,
+  PROJECT_READER_ROLE_KEY,
+  STORED_PRINCIPAL_KIND,
+} from "@langwatch/authz-contract";
 import { createTenantId } from "@langwatch/eventing";
 import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -14,6 +20,8 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
+import { AuthzGrantProjection } from "../../eventing/authz-grant.projection.ts";
+import { AuthzGrantIdentityService } from "../../services/authz-grant-identity.service.ts";
 import type { AuthzRepositories } from "../authz.repositories.ts";
 import { AuthzMemoryStore } from "../memory/authz-memory.store.ts";
 import { MemoryAuthzGrantProjectionRepository } from "../memory/memory.authz-grant-projection.repository.ts";
@@ -344,6 +352,64 @@ function openPerTest(backend: (typeof backends)[number]): () => Promise<LedgerFi
 describe.each(backends)("given the ledger reads on the $name backend", (backend) => {
   const open = openPerTest(backend);
 
+  describe.skipIf(backend.skip)("when a writer resolves a deterministic grant id", () => {
+    const keyFact = (organizationId: string) => ({
+      organizationId,
+      principal: { type: "apiKey" as const, id: "key_legacy" },
+      scope: { type: "ORGANIZATION" as const, id: organizationId },
+      occurredAtMs: T0,
+    });
+    const keyGrant = ({ id, organizationId }: { id: string; organizationId: string }) =>
+      grantRow({
+        id,
+        organizationId,
+        principalType: "API_KEY",
+        principalId: "key_legacy",
+        roleKey: "admin",
+      });
+
+    it("answers a revoked grant's legacy id, so the re-mint folds onto it and access stays ended", async () => {
+      const fixture = await open();
+      const { organizationId, repositories } = fixture;
+      const fact = keyFact(organizationId);
+      const { legacy } = AuthzGrantIdentityService.deriveGrantIdCandidates(fact);
+      const held = keyGrant({ id: legacy, organizationId });
+      await attach(fixture, held);
+      await revoke(fixture, [legacy]);
+
+      const resolved = await AuthzGrantIdentityService.create({
+        grants: repositories.ledgerReads,
+      }).resolveGrantId(fact);
+      await attach(fixture, keyGrant({ id: resolved, organizationId }));
+
+      expect(resolved).toBe(legacy);
+      expect(
+        await repositories.ledgerReads.findLiveGrantsByIdentity({
+          organizationId,
+          identities: [identityOf(held)],
+        }),
+      ).toEqual([]);
+    });
+
+    it("answers v2 for a new grant, then the same id once it is stored", async () => {
+      const fixture = await open();
+      const { organizationId, repositories } = fixture;
+      const fact = keyFact(organizationId);
+      const grantIdentity = AuthzGrantIdentityService.create({ grants: repositories.ledgerReads });
+
+      const first = await grantIdentity.resolveGrantId(fact);
+      await attach(fixture, keyGrant({ id: first, organizationId }));
+      const second = await grantIdentity.resolveGrantId(fact);
+      await attach(fixture, keyGrant({ id: second, organizationId }));
+
+      expect(first).toBe(AuthzGrantIdentityService.deriveGrantIdCandidates(fact).v2);
+      expect(second).toBe(first);
+      expect(
+        await repositories.ledgerReads.findStoredGrantIds({ organizationId, grantIds: [first] }),
+      ).toEqual([first]);
+    });
+  });
+
   describe.skipIf(backend.skip)("when the read-your-writes hold polls the Grant head", () => {
     it("sees a landed grant by id and identity, and nothing of a revoked one", async () => {
       const fixture = await open();
@@ -416,6 +482,61 @@ describe.each(backends)("given the ledger reads on the $name backend", (backend)
       ).toEqual([
         { grantId: windowed.id, memberProjectId: "member_a", condition },
         { grantId: malformed.id, memberProjectId: "member_b", condition: null },
+      ]);
+    });
+
+    /** @scenario "Replaying the grant events rebuilds which braid each change replaced" */
+    it("reads the braid a change replaced from the fold, and none on a braid attached before", async () => {
+      const fixture = await open();
+      const { organizationId, repositories } = fixture;
+      const ownerProjectId = id("project");
+      const readerProjectId = id("project");
+      const projection = AuthzGrantProjection.create(repositories.grantProjection);
+      const replay = (input: { grantId: string; occurredAt: number; replacesGrantId?: string }) =>
+        repositories.grantProjection.append(
+          projection.map({
+            id: `event_${input.grantId}`,
+            aggregateId: input.grantId,
+            aggregateType: "authz_grant",
+            tenantId: createTenantId(organizationId),
+            createdAt: input.occurredAt,
+            occurredAt: input.occurredAt,
+            version: AUTHZ_GRANTS_EVENT_VERSION_LATEST,
+            type: GRANT_ATTACHED_EVENT_TYPE,
+            data: {
+              grantId: input.grantId,
+              principal: { type: "project", id: readerProjectId },
+              roleKey: PROJECT_READER_ROLE_KEY,
+              scope: { type: "PROJECT", id: ownerProjectId },
+              condition: { type: "span", from: "2026-10-01T00:00:00Z" },
+              source: GRANT_SOURCE_BRAID,
+              actor: { type: "user", id: "user_ana" },
+              ...(input.replacesGrantId === undefined
+                ? {}
+                : { replacesGrantId: input.replacesGrantId }),
+            },
+          }),
+          CONTEXT,
+        );
+      const older = id("grant");
+      const changed = id("grant");
+      await replay({ grantId: older, occurredAt: T0 });
+      await replay({ grantId: changed, occurredAt: T0 + 1, replacesGrantId: older });
+
+      const braids = await repositories.ledgerReads.findBraids({
+        organizationId,
+        projectId: readerProjectId,
+      });
+
+      expect(
+        braids.map(({ grantId, replacesGrantId, isReplaced }) => ({
+          grantId,
+          replacesGrantId,
+          isReplaced,
+        })),
+      ).toEqual([
+        { grantId: older, replacesGrantId: null, isReplaced: true },
+        { grantId: changed, replacesGrantId: older, isReplaced: false },
       ]);
     });
 
@@ -542,6 +663,65 @@ describe.each(backends)("given the ledger reads on the $name backend", (backend)
       expect(await ledgerReads.findLiveCustomRole({ roleId: dropped.id })).toBeNull();
     });
   });
+
+  describe.skipIf(backend.skip)(
+    "when the audit trail names an ended grant, its role and a key",
+    () => {
+      /** @scenario PP30 Giving and taking the right each leave a row */
+      it("answers a revoked grant, a deleted role and a revoked key, in their organization alone", async () => {
+        const fixture = await open();
+        const { organizationId, repositories } = fixture;
+        const { ledgerReads } = repositories;
+        const elsewhere = id("org");
+        const role: RoleRowShape = {
+          id: id("role"),
+          organizationId,
+          name: "Reviewer",
+          description: null,
+          permissions: ["traces:view"],
+          kind: "custom",
+          occurredAt: at(T0),
+        };
+        await defineRole(fixture, role);
+        const holder = await fixture.user();
+        const roleKey = `custom:${role.id}`;
+        const grant = grantRow({ organizationId, principalId: holder, roleKey });
+        await attach(fixture, grant);
+        await repositories.grantProjection.append(
+          {
+            kind: "grant.revoke",
+            organizationId,
+            grantId: grant.id,
+            reason: null,
+            occurredAt: at(T0 + 50_000),
+          },
+          CONTEXT,
+        );
+        await repositories.grantProjection.append(
+          { kind: "role.delete", roleId: role.id, occurredAt: at(T0 + 60_000) },
+          CONTEXT,
+        );
+        const apiKeyId = await fixture.apiKey({ userId: holder, revoked: true });
+        const roleIds = [role.id, id("role")];
+
+        expect(await ledgerReads.findStoredGrant({ grantId: grant.id, organizationId })).toEqual({
+          principalType: "USER",
+          principalId: holder,
+          roleKey,
+          scopeType: "ORGANIZATION",
+        });
+        expect(await ledgerReads.findStoredRoles({ roleIds, organizationId })).toEqual([
+          { id: role.id, name: "Reviewer", permissions: ["traces:view"] },
+        ]);
+        expect(await ledgerReads.findApiKeyName({ apiKeyId, organizationId })).toBe(apiKeyId);
+
+        const there = { organizationId: elsewhere };
+        expect(await ledgerReads.findStoredGrant({ grantId: grant.id, ...there })).toBeNull();
+        expect(await ledgerReads.findStoredRoles({ roleIds, ...there })).toEqual([]);
+        expect(await ledgerReads.findApiKeyName({ apiKeyId, ...there })).toBeNull();
+      });
+    },
+  );
 
   describe.skipIf(backend.skip)("when the directory's own grants are asked for", () => {
     it("names only scim organization grants, live for the ids and both orderings for history", async () => {

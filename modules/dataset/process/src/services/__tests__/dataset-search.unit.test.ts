@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDatasetRowSearch,
+  isDatasetRowSearchActive,
   matchesDatasetSearch,
-  measureRowsBytes,
   normalizeDatasetSearch,
+  sortDatasetRecords,
 } from "../../rules/dataset-search.rules.ts";
 
 describe("normalizeDatasetSearch()", () => {
@@ -30,13 +32,13 @@ describe("matchesDatasetSearch()", () => {
   };
 
   it("matches a cell value", () => {
-    expect(matchesDatasetSearch({ entry: entry, search: "manager" })).toBe(true);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "manager" } })).toBe(true);
   });
 
   /** @scenario Search matches regardless of letter case */
   it("matches regardless of letter case", () => {
-    expect(matchesDatasetSearch({ entry: entry, search: "escalation" })).toBe(true);
-    expect(matchesDatasetSearch({ entry: entry, search: "ESCALATION" })).toBe(true);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "escalation" } })).toBe(true);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "ESCALATION" } })).toBe(true);
   });
 
   /** @scenario A word that only appears in a column name matches nothing */
@@ -47,28 +49,28 @@ describe("matchesDatasetSearch()", () => {
     expect(
       matchesDatasetSearch({
         entry: { escalation: "none" },
-        search: "escalation",
+        search: { text: "escalation" },
       }),
     ).toBe(false);
   });
 
   it("matches inside non-string values rather than skipping them", () => {
-    expect(matchesDatasetSearch({ entry: entry, search: "4" })).toBe(true);
-    expect(matchesDatasetSearch({ entry: entry, search: "false" })).toBe(true);
-    expect(matchesDatasetSearch({ entry: entry, search: "email" })).toBe(true);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "4" } })).toBe(true);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "false" } })).toBe(true);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "email" } })).toBe(true);
   });
 
   it("does not match null or missing values", () => {
     expect(
       matchesDatasetSearch({
         entry: { a: null, b: undefined },
-        search: "null",
+        search: { text: "null" },
       }),
     ).toBe(false);
   });
 
   it("reports no match when nothing contains the text", () => {
-    expect(matchesDatasetSearch({ entry: entry, search: "refund" })).toBe(false);
+    expect(matchesDatasetSearch({ entry: entry, search: { text: "refund" } })).toBe(false);
   });
 
   it("survives an entry that is not an object", () => {
@@ -77,53 +79,137 @@ describe("matchesDatasetSearch()", () => {
     // predicate. Ordinary paging tolerates such a row and renders it blank;
     // a search must not fail the WHOLE search over the one row it can't survive.
     expect(() =>
-      matchesDatasetSearch({ entry: null as never, search: "escalation" }),
+      matchesDatasetSearch({ entry: null as never, search: { text: "escalation" } }),
     ).not.toThrow();
-    expect(matchesDatasetSearch({ entry: null as never, search: "escalation" })).toBe(false);
-    expect(matchesDatasetSearch({ entry: undefined as never, search: "escalation" })).toBe(false);
+    expect(matchesDatasetSearch({ entry: null as never, search: { text: "escalation" } })).toBe(
+      false,
+    );
+    expect(
+      matchesDatasetSearch({ entry: undefined as never, search: { text: "escalation" } }),
+    ).toBe(false);
     expect(
       matchesDatasetSearch({
         entry: "escalation" as never,
-        search: "escalation",
+        search: { text: "escalation" },
       }),
     ).toBe(false);
-    expect(matchesDatasetSearch({ entry: 42 as never, search: "4" })).toBe(false);
+    expect(matchesDatasetSearch({ entry: 42 as never, search: { text: "4" } })).toBe(false);
   });
 });
 
-describe("measureRowsBytes()", () => {
-  it("grows with the content of the rows, not their count", () => {
-    // The whole reason the byte limit exists next to the row limit: one wide
-    // row can cost more than many narrow ones, and a count cannot tell them
-    // apart.
-    const oneWideRow = [{ text: "x".repeat(10_000) }];
-    const manyNarrowRows = Array.from({ length: 20 }, () => ({ text: "x" }));
-
-    expect(measureRowsBytes(oneWideRow)).toBeGreaterThan(measureRowsBytes(manyNarrowRows));
+describe("column filters", () => {
+  const entry = { label: "Spam", text: "Please refund me", score: 3, meta: { a: 1 }, empty: null };
+  const filter = (column: string, operator: "contains" | "is", value: string) => ({
+    columnFilters: [{ column, operator, value }],
   });
 
-  it("counts bytes rather than characters", () => {
-    // A running total compared against a byte ceiling has to be in bytes.
-    // `String.length` counts UTF-16 units, so a multi-byte character would be
-    // undercounted and a dataset of them could read past the limit.
-    const measured = measureRowsBytes([{ text: "é€𝄞" }]);
-
-    expect(measured).toBeGreaterThan(JSON.stringify([{ text: "é€𝄞" }]).length);
+  /** @scenario A column filter keeps the rows whose cell contains the text */
+  it("contains ignores case and reads only the named column", () => {
+    expect(matchesDatasetSearch({ entry, search: filter("label", "contains", "spa") })).toBe(true);
+    expect(matchesDatasetSearch({ entry, search: filter("label", "contains", "refund") })).toBe(
+      false,
+    );
   });
 
-  it("reports no rows as no bytes", () => {
-    // A chunk that came back empty cost nothing to hold, and must not push a
-    // scan any closer to a refusal.
-    expect(measureRowsBytes([])).toBe(2); // "[]"
+  /** @scenario A column filter can ask for an exact value */
+  it("is is exact and case-sensitive, and finds empty cells", () => {
+    expect(matchesDatasetSearch({ entry, search: filter("label", "is", "Spam") })).toBe(true);
+    expect(matchesDatasetSearch({ entry, search: filter("label", "is", "spam") })).toBe(false);
+    expect(matchesDatasetSearch({ entry, search: filter("empty", "is", "") })).toBe(true);
+    expect(matchesDatasetSearch({ entry, search: filter("missing", "is", "") })).toBe(true);
+    expect(matchesDatasetSearch({ entry, search: filter("label", "is", "") })).toBe(false);
   });
 
-  it("still reports a cost for rows it cannot serialise", () => {
-    // Unreachable from the scan, which parses its rows out of JSONL. But zero
-    // would make an unmeasurable chunk free and buy passage for every chunk
-    // after it, so the floor is one byte a row rather than nothing.
-    const cyclic: Record<string, unknown> = {};
-    cyclic.self = cyclic;
+  it("reads numbers and JSON as the editor shows them", () => {
+    expect(matchesDatasetSearch({ entry, search: filter("score", "is", "3") })).toBe(true);
+    expect(matchesDatasetSearch({ entry, search: filter("meta", "contains", '"a":1') })).toBe(true);
+  });
 
-    expect(measureRowsBytes([cyclic, cyclic])).toBe(2);
+  it("also matches the indented JSON the grid shows", () => {
+    const nested = { meta: { tier: "pro" } };
+    expect(
+      matchesDatasetSearch({ entry: nested, search: filter("meta", "contains", '"tier": "pro"') }),
+    ).toBe(true);
+    expect(
+      matchesDatasetSearch({ entry: nested, search: filter("meta", "is", '"tier": "pro"') }),
+    ).toBe(false);
+  });
+
+  it("also matches the indented form of JSON text held in a string cell", () => {
+    const entry = { meta: '{"tier":"pro"}' };
+    expect(
+      matchesDatasetSearch({ entry, search: filter("meta", "contains", '"tier": "pro"') }),
+    ).toBe(true);
+  });
+
+  /** @scenario A filter does not match digits that formatting would change */
+  it("does not match digits a number lost when the grid's indentation was computed", () => {
+    // 9007199254740993 is stored as text; re-serialising it would show 9007199254740992.
+    const entry = { meta: '{"n":9007199254740993}' };
+    expect(
+      matchesDatasetSearch({ entry, search: filter("meta", "contains", "9007199254740992") }),
+    ).toBe(false);
+    expect(
+      matchesDatasetSearch({ entry, search: filter("meta", "contains", "9007199254740993") }),
+    ).toBe(true);
+  });
+
+  /** @scenario Column filters and search text narrow together */
+  it("needs every filter and the text to hold", () => {
+    const both = {
+      text: "refund",
+      columnFilters: [
+        { column: "label", operator: "is" as const, value: "Spam" },
+        { column: "score", operator: "contains" as const, value: "3" },
+      ],
+    };
+    expect(matchesDatasetSearch({ entry, search: both })).toBe(true);
+    expect(matchesDatasetSearch({ entry, search: { ...both, text: "nope" } })).toBe(false);
+    expect(
+      matchesDatasetSearch({
+        entry: { ...entry, score: 4 },
+        search: both,
+      }),
+    ).toBe(false);
+  });
+
+  it("skips an unreadable entry", () => {
+    expect(matchesDatasetSearch({ entry: null as never, search: filter("a", "is", "") })).toBe(
+      false,
+    );
+  });
+
+  it("buildDatasetRowSearch drops blanks, keeps is-empty and reports an empty search inactive", () => {
+    const blank = buildDatasetRowSearch({
+      search: "  ",
+      columnFilters: [{ column: "a", operator: "contains", value: "  " }],
+    });
+    expect(isDatasetRowSearchActive(blank)).toBe(false);
+    const empty = buildDatasetRowSearch({
+      columnFilters: [{ column: "a", operator: "is", value: "" }],
+    });
+    expect(empty.columnFilters).toEqual([{ column: "a", operator: "is", value: "" }]);
+    expect(isDatasetRowSearchActive(empty)).toBe(true);
+    expect(
+      buildDatasetRowSearch({
+        search: " x ",
+        columnFilters: [{ column: "a", operator: "contains", value: " y " }],
+      }),
+    ).toEqual({ text: "x", columnFilters: [{ column: "a", operator: "contains", value: "y" }] });
+  });
+});
+
+describe("sortDatasetRecords()", () => {
+  /** @scenario A long run of digits that is not a number sorts as text at once */
+  it("reads integers, decimals and exponents as numbers and a long digit run as text, fast", () => {
+    const digitRun = `${"9".repeat(20_000)}x`;
+    const records = ["b", digitRun, "1.5e3", "42", "-.5"].map((value) => ({ entry: { value } }));
+
+    const started = performance.now();
+    const sorted = sortDatasetRecords({ records, sort: { column: "value", direction: "asc" } });
+    const elapsed = performance.now() - started;
+
+    expect(sorted.map((r) => r.entry.value)).toEqual(["-.5", "42", "1.5e3", digitRun, "b"]);
+    expect(elapsed).toBeLessThan(1_000);
   });
 });

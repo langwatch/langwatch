@@ -19,7 +19,7 @@ const waitingSinceSchema = z
 
 /** Everything this person has asked to join and not yet heard back on. */
 const joinRequestMineSchemaDefinition = waitingSinceSchema
-  .safeExtend({ organizationId: z.string().min(1) })
+  .safeExtend({ organizationId: z.string().min(1), organizationName: z.string() })
   .array();
 export interface JoinRequestMineSchema extends Named<typeof joinRequestMineSchemaDefinition> {}
 export const joinRequestMineSchema: JoinRequestMineSchema = joinRequestMineSchemaDefinition;

@@ -32,6 +32,19 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     Then each metadata column holds its key's value, and '' when the key is absent
 
   @unit
+  Scenario: The fold never inserts a column the database computes
+    Given a trace whose attributes carry metadata keys that goose 00126 made MATERIALIZED columns
+    When the trace_analytics fold writes its row
+    Then the insert names none of the MATERIALIZED columns and names the plain ones
+
+  @integration
+  Scenario: The fold's real insert lets the database compute the metadata columns
+    Given a trace whose attributes carry the nine MATERIALIZED keys and the three plain ones
+    When the trace_analytics fold inserts its row into the migrated table
+    Then the insert succeeds without ILLEGAL_COLUMN
+    And the nine computed columns hold the attribute values and the plain ones hold the fold's
+
+  @unit
   Scenario: The trace fold reads metadata.env when metadata.environment is absent
     Given a trace with metadata.env but no metadata.environment
     When the trace_analytics fold projects it
@@ -98,6 +111,13 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the widget's period starts before the floor
     Then the widget shows "Span data from" and the floor's day
 
+  @integration
+  Scenario: The span data notice sits in the card footer, below a chart body that clips
+    Given a widget that reads span_metrics and a recorded span floor
+    When the widget's period starts before the floor
+    Then the "Span data from" notice is in the card's footer row, after the chart's body
+    And the chart's body clips a chart taller than its room, so the chart never covers the notice
+
   @unit @integration
   Scenario: A span widget whose period starts after the floor shows no notice
     Given a widget that reads span_metrics and a recorded span floor
@@ -124,10 +144,84 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the rewritten queries run
     Then every query returns main's rows
     But the topics table counts the trace's rows, not the trace, in its requests and checks
+    And the stock cost queries of tasks#1125 count the trace's cost once, where main's form added it twice
 
   @integration
   Scenario: A sent outcome whose trace moved into the period counts in the period
     Given a trace that began before the period, whose second trace_metrics row is inside it
     When the outcome and capability-gap queries run
     Then they count the trace by its first row inside the window, so it counts in the period
-    And every other rewritten query returns main's rows
+    And every other rewritten query returns main's rows, but for the stock cost queries of tasks#1125
+    And those date it by its first row, in the period before, so it is out of the period
+
+  @integration
+  Scenario: up-loops returns the gathered form's rows (before ADR-009)
+    Given loops, retries, two calls, a failed last call, unpriced spans, a Langy trace and a loop across midnight
+    And a failed call whose later call has another parent, and another tenant's loops
+    When up-loops daily and steps run in the gathered form, frozen before ADR-009, and in the shipped form under each source list
+    Then both read the spans through their floored twin, as the service sends them
+    And both return the same rows
+    And a tie at rank 3 is broken by step name in both, and an empty week returns no rows from either
+    And neither counts the call under another parent as a retry, nor shows the other tenant's loops
+
+  @integration
+  Scenario: up-loops counts a trace that both loops and retries once in the share
+    Given the same seed, where some traces both loop and retry and one loops on two days
+    And an application trace rooted before the week that loops in it, and one with no trace row that loops
+    When up-loops repeated runs over the seeded week under each source list
+    Then it counts once each trace that looped or retried and is among the period's traces, fewer than daily's looped and retried summed
+    And it leaves out the trace rooted before the week and the one with no trace row, so never more than the period's traces
+
+  @integration
+  Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When up-loops daily and steps run 5 times in the gathered form and 5 times in the shipped form
+    And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
+    Then both forms read the spans through their floored twin
+    And the shipped form answers every run below the cap, each run's peak under it
+    And the gathered form stops at the memory limit on every run
+    And daily's and steps' median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap
+
+  @integration
+  Scenario: up-loops in the shipped form returns the rows the seed expects
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When up-loops daily, steps and repeated run in the shipped form
+    Then they return a row a day, the top 3 steps and repeated's one count
+    And repeated's count is above 0, as every seeded trace loops
+
+  @unit
+  Scenario: The spend comparison keeps exact counts in a shape that bounds its memory
+    Given ck-kpis/spend and cost-verdict/spend, which count conversations in both periods
+    Then neither counts with uniq, uniqExact or any other distinct-count state
+    And each groups by the conversation key, each trace by its first row, then counts the groups of each period
+
+  @integration
+  Scenario: The spend comparison returns main's rows
+    Given a conversation with a trace in each period, one with two traces and a Langy trace, a trace whose anchor moved and one before both periods
+    When the spend comparison runs in main's form, frozen before the rewrite, and in the shipped form under each source list
+    Then both return the same row over each week, an empty one included
+    And a conversation counts once in each period it has a trace in
+
+  @integration
+  Scenario: The rollout checks keep to the windows around the newest change
+    Given a release with checks in both windows, a trace with a row in each, a check with no trace row and one before before_start
+    And a release an hour into its week, with a check just after before_start and one just before it
+    When ship-rollout/checks runs
+    Then it counts the check just after before_start and not the one just before it
+    And a trace with a row in each window counts its check in both, and a check with no trace row counts in neither
+    And a Langy trace's check counts only when the source list names Langy
+    And an empty week returns no checks and no rate
+
+  @integration
+  Scenario: The spend comparison peaks well below its earlier form at production's cap
+    Given 2.5M conversations in each period, under production's 1 GB cap
+    When ck-kpis/spend runs 5 times in main's form and 5 times in the shipped form
+    Then the shipped form answers every run below the cap
+    And each of main's runs answers or stops at the memory limit
+    And its median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
+
+  @integration
+  Scenario: The spend comparison in the shipped form returns the seed's exact counts
+    Given the same seed
+    When ck-kpis/spend runs in the shipped form
+    Then it counts each period's 2.5M conversations and its priced cost exactly

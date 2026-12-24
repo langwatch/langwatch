@@ -59,8 +59,12 @@ function recorder(dir, name) {
   return { path, log };
 }
 
-function launch(launcher, { shim = true, rushRunnable = true, env = {} } = {}) {
+function launch(launcher, { shim = true, rushRunnable = true, env = {}, reuse } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "heavy-launchers-"));
+  if (reuse) {
+    mkdirSync(join(dir, "dev", "nx"), { recursive: true });
+    writeFileSync(join(dir, "dev", "nx", "test-results.mjs"), reuse);
+  }
   mkdirSync(join(dir, "gate", "bin"), { recursive: true });
   if (shim) writeFileSync(join(dir, "gate", "bin", launcher.program), "#!/bin/sh\n");
   const rush = recorder(dir, "rush");
@@ -109,6 +113,26 @@ describe("heavy launchers and rush's gate", () => {
     }
   });
 
+  /** @scenario "The same command after a pass is not run again" */
+  it("vitest: an earlier pass is printed and exits 0, asking neither queue", () => {
+    const { result, rush, haven } = launch(launchers[1], {
+      reuse: `export const planReuse = ({ args }) => ({ passed: args.join(" ") });
+export const reusedMessage = ({ passed }) => "earlier pass of " + passed;`,
+    });
+    assert.deepEqual([result.status, result.stdout], [0, "earlier pass of run probe"]);
+    assert.deepEqual([rush, haven], [undefined, undefined]);
+  });
+
+  /** @scenario "A lookup that fails runs the tests" */
+  it("vitest: a lookup that throws says why and queues the run", () => {
+    const { result, haven } = launch(launchers[1], {
+      shim: false,
+      reuse: `export const planReuse = () => { throw new Error("no git here"); };`,
+    });
+    assert.match(result.stderr, /no git here/);
+    assert.deepEqual(haven.slice(0, 3), ["machine", "slot", "run"]);
+  });
+
   /** @scenario "A run rush already admitted takes no haven slot" */
   it("with-build-slot.sh: a held run asks neither and runs under the caps", () => {
     const helper = {
@@ -136,6 +160,36 @@ describe("heavy launchers and rush's gate", () => {
       assert.equal(rush, undefined, launcher.program);
       assert.equal(haven, undefined, launcher.program);
       assert.notEqual(result.status, null, result.stderr);
+    }
+  });
+
+  /** @scenario "A launcher never hands its run on twice" */
+  it("oxlint: a run haven starts again is not handed back to haven", () => {
+    for (const launcher of [launchers[2]]) {
+      const dir = mkdtempSync(join(tmpdir(), "heavy-launchers-"));
+      const calls = join(dir, "haven.calls");
+      const haven = join(dir, "haven");
+      writeFileSync(
+        haven,
+        `#!/bin/sh\necho call >> '${calls}'\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n`,
+      );
+      chmodSync(haven, 0o755);
+      const result = spawnSync(
+        process.execPath,
+        [...launcher.argv, ...(launcher.sub ?? []), "probe"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          timeout: 30_000,
+          env: { PATH: "/usr/bin:/bin", HOME: dir, RUSH_HOME: dir, HAVEN_BIN: haven },
+        },
+      );
+      assert.notEqual(
+        result.signal,
+        "SIGTERM",
+        `${launcher.program} kept handing its run to haven`,
+      );
+      assert.equal(readFileSync(calls, "utf8").trim(), "call", launcher.program);
     }
   });
 

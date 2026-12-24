@@ -6,7 +6,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { experimentRunCompletenessSchema } from "./experiment-run.ts";
+import { experimentRunCompletenessSchema, resultFeedbackEntrySchema } from "./experiment-run.ts";
 import type { WorkbenchCredential } from "./experiment.api.ts";
 import type { EvaluationV3Event } from "./workbench/execution/types.ts";
 
@@ -77,6 +77,41 @@ const runResultsQuerySchemaDefinition = z.object({
 });
 export interface RunResultsQuerySchema extends Named<typeof runResultsQuerySchemaDefinition> {}
 export const runResultsQuerySchema: RunResultsQuerySchema = runResultsQuerySchemaDefinition;
+
+/** `GET /api/experiments/:experimentSlug/runs/:runId/feedback`: both names are in the path. */
+const runFeedbackParamsSchemaDefinition = z.object({
+  experimentSlug: z.string().min(1).describe("The experiment's slug, or its id"),
+  runId: z.string().min(1).describe("The run whose outputs were rated"),
+});
+export interface RunFeedbackParamsSchema extends Named<typeof runFeedbackParamsSchemaDefinition> {}
+export const runFeedbackParamsSchema: RunFeedbackParamsSchema = runFeedbackParamsSchemaDefinition;
+
+/** One person's thumb, and comment, on one output of a run, as the REST reads return it. */
+const runFeedbackItemSchema = z.object({
+  id: z.string(),
+  rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
+  targetId: resultFeedbackEntrySchema.shape.targetId,
+  traceId: resultFeedbackEntrySchema.shape.traceId,
+  verdict: resultFeedbackEntrySchema.shape.verdict,
+  comment: resultFeedbackEntrySchema.shape.comment,
+  category: resultFeedbackEntrySchema.shape.category,
+  author: resultFeedbackEntrySchema.shape.author,
+  createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
+  updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
+});
+
+const runFeedbackResponseSchemaDefinition = z.object({
+  feedback: z
+    .array(runFeedbackItemSchema)
+    .describe("Only verdicts on outputs this run still holds, newest first"),
+  isTruncated: z.boolean().describe("More verdicts exist than were read; the newest are shown"),
+});
+export interface RunFeedbackResponseSchema extends Named<
+  typeof runFeedbackResponseSchemaDefinition
+> {}
+export const runFeedbackResponseSchema: RunFeedbackResponseSchema =
+  runFeedbackResponseSchemaDefinition;
+export type RunFeedbackResponse = z.infer<typeof runFeedbackResponseSchema>;
 
 const workbenchStateQuerySchemaDefinition = z.object({
   fields: z
@@ -238,6 +273,15 @@ const runListEntrySchema = z.object({
     .nullable()
     .optional()
     .describe("Cells the run executed at once. Null for a run that recorded none."),
+  repeat: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe(
+      "How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.",
+    ),
   summary: runAggregateSummarySchema,
 });
 
@@ -296,7 +340,13 @@ const executionSummarySchemaDefinition = z.object({
         name: z.string(),
         passed: z.number(),
         failed: z.number(),
-        passRate: z.number(),
+        errored: z
+          .number()
+          .optional()
+          .describe("Cells where the evaluator crashed and gave no verdict"),
+        passRate: z
+          .number()
+          .describe("Percentage of verdicts that passed; 0 when passed and failed are both 0"),
         avgScore: z.number().optional(),
       }),
     )
@@ -424,6 +474,15 @@ const runResultsResponseSchemaDefinition = z.object({
     .nullable()
     .optional()
     .describe("Cells the run executed at once. Null for a run that recorded none."),
+  repeat: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe(
+      "How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.",
+    ),
   targets: z
     .array(runTargetSchema)
     .nullable()

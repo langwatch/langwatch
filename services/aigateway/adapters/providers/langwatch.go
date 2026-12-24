@@ -64,6 +64,8 @@ var langWatchPaths = map[domain.RequestType]string{
 	domain.RequestTypeEmbeddings: "/embeddings",
 	domain.RequestTypeResponses:  "/responses",
 	domain.RequestTypeMessages:   "/messages",
+	domain.RequestTypeSystemOne:  "/systemone",
+	domain.RequestTypeDecisions:  "/decisions",
 }
 
 // langWatchDispatch is one call to the LangWatch gateway: the request as it
@@ -90,7 +92,7 @@ type langWatchCall struct {
 func newLangWatchClient(policy customerEndpointPolicy) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
-			DialContext:         policyDialer(policy, 30*time.Second).DialContext,
+			DialContext:         policy.egress.Dialer(30 * time.Second).DialContext,
 			MaxIdleConnsPerHost: 20,
 			IdleConnTimeout:     90 * time.Second,
 			ForceAttemptHTTP2:   true,
@@ -190,7 +192,7 @@ func (r *BifrostRouter) prepareLangWatchCall(
 	if err != nil {
 		return preparedLangWatchCall{}, err
 	}
-	bare := strings.TrimPrefix(call.model, langWatchModelPrefix)
+	bare := langWatchForwardedModel(call.model)
 	body, err := langWatchRequestBody(ctx, call.req.Body, bare)
 	if err != nil {
 		return preparedLangWatchCall{}, err
@@ -205,6 +207,17 @@ func (r *BifrostRouter) prepareLangWatchCall(
 		return preparedLangWatchCall{}, err
 	}
 	return preparedLangWatchCall{request: request, bareModel: bare}, nil
+}
+
+// langWatchForwardedModel is the name a model leaves the install under: a
+// provider's model by its bare name, and LangWatch's own models by their full
+// "langwatch/" name, which is how LangWatch serves them itself (ADR-271 d7).
+func langWatchForwardedModel(model string) string {
+	bare := strings.TrimPrefix(model, langWatchModelPrefix)
+	if domain.IsLangWatchOwnModel(bare) {
+		return langWatchModelPrefix + bare
+	}
+	return bare
 }
 
 // buildLangWatchRequest stamps the license bearer and the instance id on the
@@ -329,18 +342,9 @@ func langWatchUsage(body []byte, status int) domain.Usage {
 	if !usage.Exists() {
 		return domain.Usage{}
 	}
-	in := int(usage.Get("prompt_tokens").Int())
-	out := int(usage.Get("completion_tokens").Int())
-	total := int(usage.Get("total_tokens").Int())
-	if total == 0 {
-		total = in + out
-	}
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      total,
-		CacheReadTokens:  int(usage.Get("prompt_tokens_details.cached_tokens").Int()),
-	}
+	// Chat and embeddings answer prompt/completion tokens; System One and
+	// Decisions answer input/output tokens, as the hosted models door writes them.
+	return openAIUsage(usage)
 }
 
 // logLangWatchCall records what a forwarded call did. The model, the status

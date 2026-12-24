@@ -86,7 +86,7 @@ async function installFromTarball({
   task.output = "extracting";
   // The archive holds a single `opencode` binary at its root; the exact-match
   // filter is what keeps anything else from landing in bin/.
-  tar.x({ sync: true, file: tmp, cwd: binDir, filter: (p: string) => p === "opencode" });
+  tar.extractSync({ file: tmp, cwd: binDir, filter: (p: string) => p === "opencode" });
   rmSync(tmp, { force: true });
 }
 

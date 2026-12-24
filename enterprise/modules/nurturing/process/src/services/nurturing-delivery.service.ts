@@ -7,14 +7,21 @@ import type {
 } from "@langwatch/enterprise-nurturing-contract";
 import type { UsageReportReceivedEventData } from "@langwatch/enterprise-saas-contract";
 import type { GuidedOnboardingTurnFailedEventData } from "@langwatch/langy-contract";
-import { createLogger } from "@langwatch/observability";
+import { nowEpochMs } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { PostHogChannel } from "../channels/posthog.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
-import { fire as fireActivity } from "../rules/nurturing-activity-tracking-service.rules.ts";
-import { fireCodingOrApp, isCodingOrAppSignal } from "../rules/nurturing-coding-delivery.rules.ts";
+import type { NurturingErasedUserRepository } from "../repositories/nurturing-erased-user.repository.ts";
+import type { NurturingOrganizationMemberRepository } from "../repositories/nurturing-organization-member.repository.ts";
+import { isClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
 import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
+import {
+  DELIVERED_WINDOW_SECONDS,
+  deliveredWindowSecondsOf,
+  isConfirmedAfterSend,
+  UNCONFIRMED_WINDOW_SECONDS,
+} from "../rules/nurturing-delivered-window.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
   fireExperimentRan,
@@ -36,42 +43,47 @@ import {
 } from "../rules/nurturing-member-facts.rules.ts";
 import {
   fireInviteAccepted,
+  fireMemberAdmitted,
+  fireMemberRoleChanged,
   fireSsoAutoAdded,
 } from "../rules/nurturing-membership-join-service.rules.ts";
+import {
+  fireEvaluationCompany,
+  fireEvaluationCompleted,
+  fireFirstTraceIntegrated,
+  fireSimulationRunFinished,
+} from "../rules/nurturing-milestone-calls.rules.ts";
 import {
   fireIntegrationMethod,
   fireUsesCodingAgent,
   integrationMethodFor,
 } from "../rules/nurturing-product-interest-service.rules.ts";
 import { firePromptCreated } from "../rules/nurturing-prompt-creation-service.rules.ts";
-import { fireSignup } from "../rules/nurturing-signup-identification-service.rules.ts";
-import { fireSubscriptionSync } from "../rules/nurturing-subscription-sync-service.rules.ts";
+import { customerIoRouteOf } from "../rules/nurturing-scenario-run-cap.rules.ts";
+import {
+  fireSignup,
+  firstNameTraitOf,
+} from "../rules/nurturing-signup-identification-service.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
+import { NurturingClaimedCallsDeliveryService } from "./nurturing-claimed-calls-delivery.service.ts";
+import { NurturingCustomerIoSenderService } from "./nurturing-customer-io-sender.service.ts";
+import { NurturingErasedPeopleService } from "./nurturing-erased-people.service.ts";
+import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
+import type { NurturingGuidedOnboardingBackfillService } from "./nurturing-guided-onboarding-backfill.service.ts";
 import { NurturingJoinedOrganizationService } from "./nurturing-joined-organization.service.ts";
 import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
 import { NurturingOwnCodingDeliveryService } from "./nurturing-own-coding-delivery.service.ts";
+import { NurturingPlanSyncService } from "./nurturing-plan-sync.service.ts";
 import { NurturingPostHogDeliveryService } from "./nurturing-posthog-delivery.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
-const nurturingLogger = createLogger("langwatch:nurturing");
+const { reportFailure } = NurturingFailureReportService;
 
 /** Well under Customer.io's 500KB per batch: one member's identify is a few hundred bytes. */
 const MEMBER_BATCH_SIZE = 100;
 
-/**
- * Where a fire-and-forget lifecycle signal's failure goes. Warn rather than error, and
- * swallowed rather than rethrown: the caller has already done the thing the customer asked
- * for, and a Customer.io outage is not the customer's problem.
- */
-function reportFailure(error: unknown): void {
-  nurturingLogger.warn({ error }, "a lifecycle signal could not be delivered");
-}
-
 /** The same traits for each of these people. */
 type MemberBatch = Readonly<{ userIds: readonly string[]; traits: Partial<CioPersonTraits> }>;
-
-/** How long a delivered signal is remembered against a redelivered source event. */
-const DELIVERED_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
 /**
  * Sends each recorded signal once, as main sent it: Customer.io through the
@@ -90,11 +102,21 @@ export class NurturingDeliveryService {
       users: UserApi;
       /** Who hears an organization's fact, and what a joining person is told of traces. */
       memberFacts: NurturingMemberFactsService;
+      /** Nurturing's member copy: a person is told the plan of their latest organization only. */
+      members: Pick<NurturingOrganizationMemberRepository, "findMembershipsOfUsers">;
+      /** Nurturing's erasure marks: no signal reaches an erased person. */
+      erasedUsers: Pick<NurturingErasedUserRepository, "findErased">;
+      /** A login's guided traits, sent once; absent where the deployment named no Customer.io key. */
+      guidedBackfill?: NurturingGuidedOnboardingBackfillService;
     }>,
     private readonly parts: Readonly<{
       postHogDelivery: NurturingPostHogDeliveryService | undefined;
       ownCodingDelivery: NurturingOwnCodingDeliveryService | undefined;
       joinedOrganization: NurturingJoinedOrganizationService | undefined;
+      claimedCalls: NurturingClaimedCallsDeliveryService | undefined;
+      planSync: NurturingPlanSyncService;
+      erasedPeople: NurturingErasedPeopleService;
+      customerIoSender: NurturingCustomerIoSenderService | undefined;
     }>,
   ) {}
 
@@ -106,23 +128,76 @@ export class NurturingDeliveryService {
         customerIo && NurturingOwnCodingDeliveryService.create({ claims, customerIo }),
       joinedOrganization:
         customerIo && NurturingJoinedOrganizationService.create({ claims, customerIo }),
+      claimedCalls:
+        customerIo && NurturingClaimedCallsDeliveryService.create({ claims, customerIo }),
+      planSync: NurturingPlanSyncService.create({
+        customerIo,
+        admins: deps.memberFacts,
+        members: deps.members,
+      }),
+      erasedPeople: NurturingErasedPeopleService.create(deps.erasedUsers),
+      customerIoSender: customerIo && NurturingCustomerIoSenderService.create(customerIo),
     });
   }
 
-  /** `key` names the signal: its kind and source event. A first session also tells its members. */
-  async deliver({ key, signal }: { key: string; signal: NurturingSignal }): Promise<void> {
-    if (!this.deps.customerIo && !this.deps.posthog) return;
+  /**
+   * `key` names the signal: its kind and source event. A first session also tells its members. No
+   * erased person hears it, however late it lands.
+   */
+  async deliver({ key, signal: named }: { key: string; signal: NurturingSignal }): Promise<void> {
+    const catchUp = named.kind === "subscription_changed" && named.fromCatchUp === true;
+    if (!catchUp && !this.deps.customerIo && !this.deps.posthog) return;
+    // Before any claim: a failed read of the erasure marks fails the delivery, so it retries.
+    const { signal, subjectErased } = await this.parts.erasedPeople.withoutErasedPeople(named);
+    // Before any claim: a catch-up fact must fail, not vanish, when it is not delivered.
+    if (signal.kind === "subscription_changed" && signal.fromCatchUp) {
+      return this.parts.planSync.planCaughtUp(signal);
+    }
+    if (subjectErased) return this.deliverToOthers({ key, signal });
     // Before the delivered claim: a replay it stops must still send a failed joined_organization.
     await this.parts.joinedOrganization?.deliver(signal);
     const deliveredClaim = `nurturing:${key}`;
-    if (!(await this.deps.claims.claim(deliveredClaim, DELIVERED_WINDOW_SECONDS))) return;
+    const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
+    const ttlSeconds = window.kind === "never" ? null : window.seconds;
+    const confirms = isConfirmedAfterSend(signal);
+    const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : ttlSeconds;
+    if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
+    this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
-    this.toCustomerIo(signal);
+    const sent = await this.toCustomerIo({ signal, deliveredClaim, windowSeconds: ttlSeconds });
+    // Unconfirmed when nothing went, so the claim lapses in an hour and a later debit retries.
+    if (confirms && sent) await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
     this.toPostHogSafely(signal);
     await this.identifyCodingAgentMembers(signal);
     await this.parts.ownCodingDelivery?.deliver(signal);
+    await this.deps.guidedBackfill?.deliver(signal);
     if (memberBatch) this.identifyInBatches(memberBatch);
+  }
+
+  /**
+   * A signal about an erased person: nothing is sent to them. An organization's fact is still
+   * recorded and told to its other members, as a coding agent's first session still is.
+   */
+  private async deliverToOthers({
+    key,
+    signal,
+  }: {
+    key: string;
+    signal: NurturingSignal;
+  }): Promise<void> {
+    if (!isMemberFact(signal) && signal.kind !== "coding_agent_first_session") return;
+    const subject = "userId" in signal ? signal.userId : null;
+    const deliveredClaim = `nurturing:${key}`;
+    if (!(await this.deps.claims.claim(deliveredClaim, DELIVERED_WINDOW_SECONDS))) return;
+    if (await this.withinCustomerIoDebounce(signal)) return;
+    const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
+    await this.identifyCodingAgentMembers(signal);
+    if (!memberBatch) return;
+    this.identifyInBatches({
+      ...memberBatch,
+      userIds: memberBatch.userIds.filter((userId) => userId !== subject),
+    });
   }
 
   /**
@@ -186,10 +261,14 @@ export class NurturingDeliveryService {
     }
   }
 
-  /** Langy's failed guided turn: PostHog only, once per source event, never failing the fact. */
+  /**
+   * Langy's failed guided turn: PostHog only, once per source event, never to an erased person.
+   * Only a failed read of the erasure marks fails the fact, before its claim, so it retries.
+   */
   async deliverGuidedTurnFailed(data: GuidedOnboardingTurnFailedEventData): Promise<void> {
     const posthog = this.deps.posthog;
     if (!posthog) return;
+    if (await this.parts.erasedPeople.isErased(data.userId)) return;
     const key = `nurturing:guided_onboarding_turn_failed:${data.sourceEventId}`;
     if (!(await this.deps.claims.claim(key, DELIVERED_WINDOW_SECONDS))) return;
     try {
@@ -241,41 +320,50 @@ export class NurturingDeliveryService {
 
   /** Runs a rule's decision against the configured Customer.io sink, one call at a time. */
   private sendCustomerIoCalls(calls: CioBatchCall[]): void {
-    const nurturing = this.deps.customerIo;
-    if (!nurturing) return;
-    for (const call of calls) {
-      switch (call.type) {
-        case "identify":
-          void nurturing
-            .identifyUser({ userId: call.userId, traits: call.traits })
-            .catch(reportFailure);
-          break;
-        case "track":
-          void nurturing.trackEvent(call).catch(reportFailure);
-          break;
-        case "group":
-          void nurturing
-            .groupUser({ userId: call.userId, groupId: call.groupId, traits: call.traits })
-            .catch(reportFailure);
-          break;
-      }
-    }
+    this.parts.customerIoSender?.send(calls);
   }
 
-  private toCustomerIo(signal: NurturingSignal): void {
-    if (!this.deps.customerIo) return;
-    if (isCodingOrAppSignal(signal)) return this.sendCustomerIoCalls(fireCodingOrApp(signal));
+  /** True when the signal's calls went: a claimed call only once Customer.io took it. */
+  private async toCustomerIo({
+    signal,
+    deliveredClaim,
+    windowSeconds,
+  }: Readonly<{
+    signal: NurturingSignal;
+    deliveredClaim: string;
+    windowSeconds: number | null;
+  }>): Promise<boolean> {
+    if (!this.deps.customerIo) return false;
+    const route = customerIoRouteOf(signal);
+    if (route.kind === "direct") {
+      this.sendCustomerIoCalls(route.calls);
+      return true;
+    }
+    // Each call is claimed on its own; a refused one fails the delivery, so its job retries.
+    if (isClaimedSignal(signal)) {
+      return (
+        (await this.parts.claimedCalls?.deliver({ signal, deliveredClaim, windowSeconds })) ?? false
+      );
+    }
+    await this.toUnclaimedCustomerIo(signal, deliveredClaim);
+    return true;
+  }
+
+  private async toUnclaimedCustomerIo(
+    signal: NurturingSignal,
+    deliveredClaim: string,
+  ): Promise<void> {
     switch (signal.kind) {
       case "scenario_created":
         return this.sendCustomerIoCalls(fireScenarioCreated(signal));
       case "workflow_created":
         return this.sendCustomerIoCalls(fireWorkflowCreated(signal));
       case "first_trace_integrated":
-        return this.firstTraceToCustomerIo(signal);
+        return this.sendCustomerIoCalls(fireFirstTraceIntegrated(signal));
       case "simulation_run_finished":
-        return this.simulationRunFinished(signal);
+        return this.sendCustomerIoCalls(fireSimulationRunFinished(signal));
       case "evaluation_completed":
-        return this.evaluationCompleted(signal);
+        return this.sendCustomerIoCalls(fireEvaluationCompleted(signal));
       case "experiment_ran":
         return this.experimentRan(signal);
       case "prompt_created":
@@ -291,13 +379,15 @@ export class NurturingDeliveryService {
           ...signal,
           callsFor: (traces) => fireInviteAccepted({ signal, traces }),
         });
+      case "member_role_changed":
+        return this.sendCustomerIoCalls(fireMemberRoleChanged(signal));
+      case "member_admitted":
+        return this.sendCustomerIoCalls(fireMemberAdmitted(signal));
       case "sso_auto_added":
         return this.sendWithTraces({
           ...signal,
           callsFor: (traces) => fireSsoAutoAdded({ signal, traces }),
         });
-      case "session_started":
-        return this.sendCustomerIoCalls(fireActivity(signal));
       case "integration_method_chosen":
         return this.sendCustomerIoCalls(
           fireIntegrationMethod({
@@ -310,7 +400,13 @@ export class NurturingDeliveryService {
       case "guided_onboarding_progress":
         return this.sendCustomerIoCalls(fireGuidedOnboardingProgress(signal));
       case "subscription_changed":
-        return this.sendCustomerIoCalls(fireSubscriptionSync(signal));
+        // A failed change gives its claim back and fails the delivery, so the job's retry sends it.
+        return this.parts.planSync.planChanged(signal).catch((error: unknown) =>
+          NurturingClaimReleaseService.create(this.deps.claims).rethrowAfterReleasing({
+            error,
+            keys: [deliveredClaim],
+          }),
+        );
       case "self_hosted_crm":
         return this.selfHostedCrm(signal);
       default:
@@ -327,10 +423,6 @@ export class NurturingDeliveryService {
     for (const role of signal.roles) {
       this.sendCustomerIoCalls(fireTeamMemberInvited({ ...signal, role }));
     }
-  }
-
-  private identify(input: Parameters<NurturingService["identifyUser"]>[0]): void {
-    this.sendCustomerIoCalls([{ type: "identify", ...input }]);
   }
 
   /** A join's calls, with what the person's organizations already know of traces. */
@@ -382,101 +474,13 @@ export class NurturingDeliveryService {
             traits: {
               ...(user?.email ? { email: user.email } : {}),
               ...(user?.name ? { name: user.name } : {}),
+              ...firstNameTraitOf(user?.name),
               createdAt: unixSecondsOf(signal.occurredAt),
             },
           },
         ]),
       )
       .catch(reportFailure);
-  }
-
-  /** Main's trace sync: the first trace's milestone, as the trace metadata subscriber saw it. */
-  private firstTraceToCustomerIo(signal: NurturingSignalOf<"first_trace_integrated">): void {
-    const { userId, projectId, sdkLanguage, sdkFramework } = signal;
-    this.sendCustomerIoCalls([
-      {
-        type: "identify",
-        userId,
-        traits: {
-          has_traces: true,
-          sdk_language: sdkLanguage,
-          sdk_framework: sdkFramework,
-          first_trace_at: unixSecondsOf(signal.occurredAt),
-        },
-      },
-      {
-        type: "track",
-        userId,
-        event: "first_trace_integrated",
-        properties: {
-          sdk_language: sdkLanguage,
-          sdk_framework: sdkFramework,
-          project_id: projectId,
-        },
-      },
-    ]);
-  }
-
-  /** Main's simulation sync: the organization's first run is a milestone, later ones a count. */
-  private simulationRunFinished(signal: NurturingSignalOf<"simulation_run_finished">): void {
-    const { userId, projectId, organizationRunCount } = signal;
-    const at = unixSecondsOf(signal.occurredAt);
-    if (!signal.first) {
-      return this.identify({
-        userId,
-        traits: { simulation_count: organizationRunCount, last_simulation_at: at },
-      });
-    }
-    this.sendCustomerIoCalls([
-      {
-        type: "identify",
-        userId,
-        traits: {
-          has_simulations: true,
-          simulation_count: organizationRunCount,
-          first_simulation_at: at,
-        },
-      },
-      {
-        type: "track",
-        userId,
-        event: "first_simulation_ran",
-        properties: { project_id: projectId },
-      },
-    ]);
-  }
-
-  /** Main's evaluation sync once per batch; `first` picks the milestone, `count` the batch's. */
-  private evaluationCompleted(signal: NurturingSignalOf<"evaluation_completed">): void {
-    const { userId, projectId, organizationEvaluationCount: count } = signal;
-    const at = unixSecondsOf(signal.occurredAt);
-    const calls: CioBatchCall[] = signal.first
-      ? [
-          {
-            type: "identify",
-            userId,
-            traits: { has_evaluations: true, evaluation_count: count, first_evaluation_at: at },
-          },
-          {
-            type: "track",
-            userId,
-            event: "first_evaluation_created",
-            properties: { evaluation_type: signal.evaluatorType, project_id: projectId },
-          },
-        ]
-      : [{ type: "identify", userId, traits: { evaluation_count: count, last_evaluation_at: at } }];
-    calls.push({
-      type: "track",
-      userId,
-      event: "evaluation_ran",
-      properties: {
-        evaluation_id: signal.evaluationId,
-        score: signal.score,
-        passed: signal.passed,
-        count: signal.evaluationsCounted ?? 1,
-      },
-    });
-    this.sendCustomerIoCalls(calls);
   }
 
   /** Main's self-hosted CRM: traits on the organization, then one event per raised signal. */

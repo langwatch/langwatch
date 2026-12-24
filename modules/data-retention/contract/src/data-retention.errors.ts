@@ -1,4 +1,4 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
 
 import type { RetroactiveMutationProgress } from "./data-retention.ts";
 
@@ -46,31 +46,21 @@ export class RetentionNotOnPlanError extends HandledError {
   }
 }
 
-/** The length asked for is under the floor this plan sells. */
-export class RetentionLengthBelowPlanMinimumError extends HandledError {
-  declare readonly code: "data_retention_length_below_plan_minimum";
+/** The length asked for is longer than this plan may keep data. */
+export class RetentionLengthAbovePlanMaximumError extends HandledError {
+  declare readonly code: "data_retention_length_above_plan_maximum";
 
-  constructor(readonly minimumDays: number) {
+  constructor(readonly maximumDays: number) {
     super(
-      "data_retention_length_below_plan_minimum",
-      `Retention must be at least ${minimumDays} days on this plan.`,
-      { httpStatus: 403, meta: { minimumDays } },
+      "data_retention_length_above_plan_maximum",
+      `Retention can be at most ${maximumDays} days on this plan.`,
+      {
+        httpStatus: 403,
+        meta: { maximumDays },
+        ...remediation("data_retention_length_above_plan_maximum"),
+      },
     );
-    this.name = "RetentionLengthBelowPlanMinimumError";
-  }
-}
-
-/** The length asked for is not one of the lengths this plan offers. */
-export class RetentionLengthNotOnPlanError extends HandledError {
-  declare readonly code: "data_retention_length_not_on_plan";
-
-  constructor() {
-    super(
-      "data_retention_length_not_on_plan",
-      "That retention length is not available on this plan.",
-      { httpStatus: 403 },
-    );
-    this.name = "RetentionLengthNotOnPlanError";
+    this.name = "RetentionLengthAbovePlanMaximumError";
   }
 }
 
@@ -88,6 +78,40 @@ export class ScopeWriteForbiddenError extends HandledError {
       { httpStatus: 403, meta: { scopeType, requiredPermission } },
     );
     this.name = "ScopeWriteForbiddenError";
+  }
+}
+
+/**
+ * A length that bills storage on this plan is set through `setBilledForScope`, which asks
+ * `subscription:manage`: a scope admin may not add a charge to the organization's subscription.
+ */
+export class RetentionBilledThroughBillingError extends HandledError {
+  declare readonly code: "data_retention_billed_through_billing";
+
+  constructor(readonly retentionDays: number) {
+    super(
+      "data_retention_billed_through_billing",
+      "Retention that bills storage needs subscription:manage on the organization.",
+      { httpStatus: 403, ...remediation("data_retention_billed_through_billing") },
+    );
+    this.name = "RetentionBilledThroughBillingError";
+  }
+}
+
+/**
+ * The billing write sets only a length that bills storage; any other length goes through the
+ * scope write, which asks the scope's own permission.
+ */
+export class RetentionNotBilledError extends HandledError {
+  declare readonly code: "data_retention_not_billed";
+
+  constructor(readonly retentionDays: number) {
+    super(
+      "data_retention_not_billed",
+      "This retention length does not bill storage; set it on the scope instead.",
+      { httpStatus: 422 },
+    );
+    this.name = "RetentionNotBilledError";
   }
 }
 

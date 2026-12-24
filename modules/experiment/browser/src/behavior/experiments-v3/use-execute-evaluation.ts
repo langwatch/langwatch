@@ -1,7 +1,9 @@
 import { describeError, showErrorToast } from "@langwatch/browser-host/errors";
 import { fetchSSE } from "@langwatch/browser-host/fetch-sse";
+import { useLentHooks } from "@langwatch/browser-host/lent";
 import { toaster } from "@langwatch/browser-host/toaster";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
+import { UpgradeModalToken } from "@langwatch/enterprise-licensing-client";
 import {
   type CellId,
   type EvaluationV3Event,
@@ -11,7 +13,8 @@ import {
   createExecutionCellSet,
 } from "@langwatch/experiment-contract";
 import type { SerializedHandledError } from "@langwatch/handled-error";
-import { useCallback, useMemo, useState } from "react";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -25,13 +28,20 @@ import {
   applyTargetOutput,
 } from "../../model/experiments-v3/execution/results-fold.ts";
 import type { EvaluationsV3Store } from "../../model/experiments-v3/types.ts";
+import { RUN_NOT_ALLOWED_TITLE } from "../../model/experiments-v3/workbench-access.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
+import { readWorkbenchAccess } from "./use-workbench-access.ts";
 
 // ============================================================================
 // Types
 // ============================================================================
 
 export type ExecutionStatus = "idle" | "running" | "stopped" | "completed" | "error";
+
+/** How one `execute` call ended: whether its own stream reached `done`, and the rows it ran. */
+export type ExecutionOutcome = { completed: boolean; rowIndices: number[] };
+
+const NOT_RUN: ExecutionOutcome = { completed: false, rowIndices: [] };
 
 export type UseExecuteEvaluationReturn = {
   /** Current execution status */
@@ -52,7 +62,7 @@ export type UseExecuteEvaluationReturn = {
   execute: (
     scope?: ExecutionScope,
     options?: { onRunStarted?: (runId: string) => void },
-  ) => Promise<void>;
+  ) => Promise<ExecutionOutcome>;
   /** Re-run a single evaluator for a specific cell, using existing target output */
   rerunEvaluator: (rowIndex: number, targetId: string, evaluatorId: string) => Promise<void>;
   /** Run an evaluator on all rows that have existing target outputs */
@@ -275,6 +285,15 @@ const failExecution = ({ err, sink }: { err: unknown; sink: ExecutionSink }): vo
   sink.setIsAborting(false);
 };
 
+/** A role that cannot run evaluations is told so instead of sending a run the server refuses. */
+const toastRunNotAllowed = (): void => {
+  toaster.create({
+    title: RUN_NOT_ALLOWED_TITLE,
+    description: "Ask an organization admin for access.",
+    type: "error",
+  });
+};
+
 const toastCannotExecute = (): void => {
   toaster.create({
     title: "Cannot execute",
@@ -360,6 +379,45 @@ const requestAbort = async ({
   }
 };
 
+/** Opens licensing's restriction modal for a refused Lite Member seat, naming the resource. */
+type OpenLiteMemberRestriction = (request: { resource?: string; permission?: string }) => void;
+
+/**
+ * A run refused because the reader holds a Lite Member seat: licensing's restriction modal
+ * offers Request access, so no red toast follows. Answers whether it was that refusal.
+ */
+const reportLiteMemberRestriction = ({
+  err,
+  openLiteMemberRestriction,
+}: {
+  err: unknown;
+  openLiteMemberRestriction: OpenLiteMemberRestriction | undefined;
+}): boolean => {
+  const handled = readHandledError(err);
+  if (handled?.code !== "lite_member_restricted" || !openLiteMemberRestriction) return false;
+  const { resource, permission } = handled.meta;
+  openLiteMemberRestriction({
+    ...(typeof resource === "string" ? { resource } : {}),
+    ...(typeof permission === "string" ? { permission } : {}),
+  });
+  return true;
+};
+
+/** Follows one stream's own `done` and failures, not the store's shared run status. */
+const trackCompletion = () => {
+  let sawDone = false;
+  let runFailed = false;
+  return {
+    see: (event: EvaluationV3Event): void => {
+      if (event.type === "done") sawDone = true;
+      if (event.type === "error" && (event.rowIndex === undefined || !event.targetId)) {
+        runFailed = true;
+      }
+    },
+    isCompleted: () => sawDone && !runFailed,
+  };
+};
+
 /**
  * Stream one execution's events into the hook and store, then release only
  * this execution's cells, so concurrent executions keep theirs.
@@ -369,13 +427,23 @@ const streamExecution = async ({
   executingCells,
   sink,
   onRunStarted,
+  openLiteMemberRestriction,
+  experimentId,
 }: {
   request: NonNullable<ReturnType<typeof buildExecutionRequest>>["request"];
   executingCells: Set<string>;
   sink: ExecutionSink;
   onRunStarted?: (runId: string) => void;
-}): Promise<void> => {
+  openLiteMemberRestriction?: OpenLiteMemberRestriction;
+  /** The experiment the run was started on. */
+  experimentId: string | undefined;
+}): Promise<{ completed: boolean }> => {
+  // The run goes on at the server after another experiment is opened, but the editor
+  // now holds that one: only a load sets an id, so a different id means a switch.
+  const isOpen = () => useEvaluationsV3Store.getState().experimentId === experimentId;
+  const completion = trackCompletion();
   const release = () => {
+    if (!isOpen()) return;
     useEvaluationsV3Store.setState((state) => ({
       results: resultsAfterRun({ results: state.results, executingCells }),
     }));
@@ -387,22 +455,44 @@ const streamExecution = async ({
       onEvent: (event) => {
         // Before the fold, so a caller waiting on the id hears it as soon as it exists.
         if (event.type === "execution_started") onRunStarted?.(event.runId);
-        applyExecutionEvent(event, sink);
+        completion.see(event);
+        if (isOpen()) applyExecutionEvent(event, sink);
       },
       shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
       timeout: 30_000, // 30s to connect
       chunkTimeout: 300_000, // 5min between events
       onError: (err) => {
-        failExecution({ err, sink });
+        if (isOpen()) failExecution({ err, sink });
         release();
+        if (reportLiteMemberRestriction({ err, openLiteMemberRestriction })) return;
         showErrorToast({ error: err, fallbackTitle: "Couldn't run the evaluation" });
       },
     });
     release();
   } catch (err) {
-    failExecution({ err, sink });
+    if (isOpen()) failExecution({ err, sink });
     release();
   }
+  return { completed: completion.isCompleted() };
+};
+
+/** The project a run starts in, or undefined after toasting why it cannot start. */
+const startableProjectId = ({
+  projectId,
+  hasDataset,
+}: {
+  projectId: string | undefined;
+  hasDataset: boolean;
+}): string | undefined => {
+  if (!projectId || !hasDataset) {
+    toastCannotExecute();
+    return undefined;
+  }
+  if (!readWorkbenchAccess().mayRun) {
+    toastRunNotAllowed();
+    return undefined;
+  }
+  return projectId;
 };
 
 // ============================================================================
@@ -415,6 +505,7 @@ const streamExecution = async ({
  */
 export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
   const { project } = useOrganizationTeamProject();
+  const upgradeModal = useLentHooks(UpgradeModalToken);
   const [status, setStatus] = useState<ExecutionStatus>("idle");
   const [runId, setRunId] = useState<string | null>(null);
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
@@ -466,6 +557,20 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
     [setResults],
   );
 
+  // The status, run id and progress belong to the experiment shown: opening another one
+  // leaves them idle, while the run itself goes on at the server.
+  const shownExperimentId = useRef(experimentId);
+  useEffect(() => {
+    if (shownExperimentId.current === experimentId) return;
+    shownExperimentId.current = experimentId;
+    setStatus("idle");
+    setRunId(null);
+    setProgress({ completed: 0, total: 0 });
+    setTotalCost(0);
+    setError(null);
+    setIsAborting(false);
+  }, [experimentId]);
+
   /**
    * Start execution
    */
@@ -474,10 +579,11 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
       scope: ExecutionScope = { type: "full" },
       options?: { onRunStarted?: (runId: string) => void },
     ) => {
-      if (!project?.id || !activeDataset) {
-        toastCannotExecute();
-        return;
-      }
+      const projectId = startableProjectId({
+        projectId: project?.id,
+        hasDataset: Boolean(activeDataset),
+      });
+      if (projectId === undefined) return NOT_RUN;
 
       // Reset state
       setStatus("running");
@@ -499,13 +605,13 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
           experimentSlug: experimentSlug ?? undefined,
           results: useEvaluationsV3Store.getState().results,
         },
-        projectId: project.id,
+        projectId,
         scope,
         concurrency,
       });
       if (!built) {
         toastCannotExecute();
-        return;
+        return NOT_RUN;
       }
       const { request, executionCells } = built;
       const executingCellsSet = createExecutionCellSet(executionCells);
@@ -515,14 +621,20 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
 
       startRunResults({ scope, executionCells, executingCells: executingCellsSet, setResults });
 
-      await streamExecution({
+      const { completed } = await streamExecution({
         request,
         executingCells: executingCellsSet,
         sink,
+        experimentId: experimentId ?? undefined,
         onRunStarted: options?.onRunStarted,
+        openLiteMemberRestriction: upgradeModal
+          ? (request) => upgradeModal.openLiteMemberRestriction(request)
+          : undefined,
       });
+      return { completed, rowIndices: [...new Set(executionCells.map((c) => c.rowIndex))] };
     },
     [
+      upgradeModal,
       project?.id,
       activeDataset,
       datasets,
@@ -572,6 +684,11 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
       const targetOutput = state.results.targetOutputs[targetId]?.[rowIndex];
       const traceId = state.results.targetMetadata[targetId]?.[rowIndex]?.traceId;
 
+      // A role that cannot run leaves the existing result alone.
+      if (!readWorkbenchAccess().mayRun) {
+        toastRunNotAllowed();
+        return;
+      }
       // Immediately set the evaluator result to "running" for UI feedback
       writeEvaluatorResult({ rowIndex, targetId, evaluatorId, result: { status: "running" } });
 

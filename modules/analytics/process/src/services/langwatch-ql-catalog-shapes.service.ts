@@ -9,6 +9,9 @@ import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { isAccessHeld, type LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
 import { heldLwqlGates, type LwqlGate } from "../rules/lwql-gate.rules.ts";
 import type { LangWatchQLViewDedup } from "../rules/lwql-view-dedup-shape.rules.ts";
+import type { LangWatchQLViewJoin } from "../rules/lwql-view-join-shape.rules.ts";
+
+export type { LangWatchQLFilledJoin } from "../rules/lwql-view-join-shape.rules.ts";
 
 /**
  * What a column's numbers are measured in.
@@ -71,47 +74,6 @@ export interface LangWatchQLViewColumn {
 }
 
 /**
- * A second physical table a view joins, so one view renders from two sources.
- * The tenant boundary covers both: the joined table is a source table too, so a
- * row policy is created on it. Only a ClickHouse-resident view may declare one.
- */
-interface LangWatchQLViewJoin {
-  /** The joined table, in the same source database as the primary. */
-  readonly table: string;
-  /** Alias the view body gives the joined table, used in {@link on}. */
-  readonly alias: string;
-  /**
-   * The `ON` predicate, as SQL over the primary alias and {@link alias}.
-   * Assembled as text: reference only those two aliases and validated
-   * identifiers, never a caller-supplied value.
-   */
-  readonly on: string;
-  /** Join kind. `INNER` when absent. */
-  readonly kind?: "INNER" | "LEFT";
-  /**
-   * Columns of {@link table} the view reads, granted on that table. Must
-   * include every column {@link on} and the joined expressions read.
-   */
-  readonly sourceColumns: readonly string[];
-  /**
-   * Columns referenced only by {@link on}, split by table so each is granted
-   * where it lives. `ON` reaches both tables and a bare name exists on both, so
-   * the sides are named rather than parsed out of the SQL.
-   */
-  readonly onSourceColumns?: {
-    /** Columns of the primary {@link LangWatchQLViewDefinition.sourceTable}. */
-    readonly primary?: readonly string[];
-    /** Columns of the joined {@link table}. */
-    readonly joined?: readonly string[];
-  };
-  /**
-   * The joined table's column holding the owning project, when it is not the
-   * default `TenantId`, so its row policy filters the column it carries.
-   */
-  readonly tenantColumn?: string;
-}
-
-/**
  * How a PostgreSQL-resident dataset reaches the LangWatchQL ClickHouse schema.
  * @see ../provisioning.ts — the approved view, the engine table and the role
  * @see ../views.ts — the LangWatchQL view and its tenant predicate
@@ -142,6 +104,14 @@ export interface LangWatchQLPostgresMapping {
    * view's WHERE clause because the reader role sees only that view.
    */
   readonly rowFilter?: string;
+  /** SQL over the base alias the approved view exposes a column as, keyed by exposed name. */
+  readonly columnExpressions?: Readonly<Record<string, string>>;
+  /**
+   * Exposed columns naming one source row, set when {@link tenantPath} repeats that row once per
+   * project of its team or organization. The LangWatchQL view keeps one copy per these columns,
+   * so a read over several of those projects counts the row once (tasks#1212).
+   */
+  readonly entityKeyColumns?: readonly string[];
 }
 
 /**

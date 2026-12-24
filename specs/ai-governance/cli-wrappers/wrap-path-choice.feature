@@ -126,6 +126,19 @@ Feature: CLI wrapper asks the user which path to run when both are allowed
       Then the wrapper classifies the failure as an expired session
       And a `tool_disabled` policy error is NOT classified as one
 
+    # A 403 is missing access, never a lapsed session (tasks#1132).
+    @unit
+    Scenario: A 403 never offers a fresh login
+      Given the ingestion-key mint is refused with 403, with any code but membership_ended
+      Then the wrapper does NOT classify the failure as an expired session
+      And it does not offer to log in again
+
+    # The seat is gone, so the login is over and signing in again is the way on (tasks#1132).
+    @unit
+    Scenario: A mint refused because the membership ended offers a fresh login
+      Given the ingestion-key mint is refused with 403 coded membership_ended
+      Then the wrapper classifies the failure as an expired session
+
     @unit
     Scenario: On a TTY the wrapper offers the login and stays on direct OTLP
       Given tool_mode.codex is "ingestion"
@@ -195,7 +208,7 @@ Feature: CLI wrapper asks the user which path to run when both are allowed
     assistant by publishing that tool's coding-assistant tile (with the gateway
     path on). Once enabled, the wrapper routes a virtual key through the org's
     CONFIGURED provider credentials - it does NOT require a model_provider
-    catalog tile (those gate only the /me one-click mint-your-own-VK surface).
+    catalog tile (those gate only the /coding-agents one-click mint-your-own-VK surface).
 
     @unit
     Scenario: Gateway works from a configured credential without a provider tile

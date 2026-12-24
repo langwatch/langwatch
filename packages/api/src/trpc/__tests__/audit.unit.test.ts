@@ -6,8 +6,7 @@
 import { HandledError } from "@langwatch/handled-error";
 import { context as otelContext, propagation, trace } from "@opentelemetry/api";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
-import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
-import { StackContextManager } from "@opentelemetry/sdk-trace-web";
+import { TracerProvider, StackContextManager } from "@opentelemetry/sdk-trace";
 import { TRPCError } from "@trpc/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -104,6 +103,30 @@ describe("redactAuditArgs", () => {
 
         expect(JSON.stringify(redacted)).not.toContain("sk-");
         expect(redacted.extraHeaders).toEqual(["[redacted]", "[redacted]", "[redacted]"]);
+      });
+
+      // Header names say nothing about the value: vendor keys travel under any name.
+      /** @scenario "A credential typed as a header is never persisted either" */
+      it("redacts every A2A target header value whatever the header is called", () => {
+        const redacted = redactAuditArgs({
+          action: "gatewayA2aTargets.update",
+          input: {
+            id: "t1",
+            upstreamHeaders: {
+              "x-functions-key": "FUNCKEY-PLAINTEXT",
+              "Ocp-Apim-Subscription-Key": "APIM-PLAINTEXT",
+              "X-Auth": "XAUTH-PLAINTEXT",
+            },
+          },
+        }) as Record<string, unknown>;
+
+        expect(JSON.stringify(redacted)).not.toContain("PLAINTEXT");
+        expect(redacted.upstreamHeaders).toEqual({
+          "x-functions-key": "[redacted]",
+          "Ocp-Apim-Subscription-Key": "[redacted]",
+          "X-Auth": "[redacted]",
+        });
+        expect(redacted.id).toBe("t1");
       });
 
       /** A passthrough object, so its contents cannot be assumed harmless. */
@@ -369,6 +392,44 @@ describe("redactAuditArgs", () => {
       });
     });
   });
+
+  describe("given staff registering a private endpoint for an organization", () => {
+    describe("when the change is recorded in that organization's audit trail", () => {
+      /** @scenario "The organization's audit trail hides an endpoint's addresses and port" */
+      it("keeps the endpoint's name but not its addresses or port", () => {
+        for (const action of ["privateModelEndpoint.register", "privateModelEndpoint.update"]) {
+          const redacted = redactAuditArgs({
+            input: {
+              organizationId: "org_acme",
+              name: "Inference",
+              addresses: ["10.20.1.21", "10.20.2.34"],
+              port: 443,
+            },
+            action,
+          }) as Record<string, unknown>;
+
+          expect(JSON.stringify(redacted)).not.toContain("10.20.");
+          expect(redacted).toMatchObject({
+            organizationId: "org_acme",
+            name: "Inference",
+            port: "[redacted]",
+          });
+        }
+      });
+
+      it("hides addresses sent as one string, as a rejected call's raw input may hold them", () => {
+        for (const action of ["privateModelEndpoint.register", "privateModelEndpoint.update"]) {
+          const redacted = redactAuditArgs({
+            input: { organizationId: "org_acme", addresses: "10.20.1.21,10.20.2.34", port: 443 },
+            action,
+          }) as Record<string, unknown>;
+
+          expect(JSON.stringify(redacted)).not.toContain("10.20.");
+          expect(redacted.addresses).toBe("[redacted]");
+        }
+      });
+    });
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -397,6 +458,10 @@ const NAMESPACE_KINDS: [string, string][] = [
   ["license.upload", "license"],
   ["llmModelCost.createOrUpdate", "llm_model_cost"],
   ["modelProvider.codexSignInPoll", "model_provider"],
+  ["privateModelEndpoint.register", "private_model_endpoint"],
+  ["privateModelEndpoint.bind", "private_model_endpoint_binding"],
+  ["privateModelEndpoint.rebind", "private_model_endpoint_binding"],
+  ["privateModelEndpoint.unbind", "private_model_endpoint_binding"],
   ["scimToken.generate", "scim_token"],
   ["subscription.create", "subscription"],
   ["webhookEndpoints.create", "webhook_endpoint"],
@@ -1167,7 +1232,7 @@ describe("callerTraceContext", () => {
      */
     it("keeps the local span as the parent instead of re-extracting", () => {
       otelContext.setGlobalContextManager(new StackContextManager().enable());
-      const provider = new BasicTracerProvider();
+      const provider = new TracerProvider();
       const httpSpan = provider.getTracer("test").startSpan("POST /api");
 
       try {
@@ -1184,6 +1249,33 @@ describe("callerTraceContext", () => {
         httpSpan.end();
         otelContext.disable();
       }
+    });
+  });
+});
+
+describe("given a Models Playground run in the audit trail", () => {
+  /** @scenario "A run's text never reaches the audit trail" */
+  it("keeps the project, model and mode but not the text, question or what to check", () => {
+    const redacted = redactAuditArgs({
+      input: {
+        projectId: "project-1",
+        model: "langwatch/evals-preview",
+        mode: "judge",
+        text: "Hi, I'm Ada Lovelace, reach me at ada@example.com",
+        question: "Does it share an email?",
+        criteria: "Never share an email address.",
+      },
+      action: "langwatchModelsPlayground.run",
+    }) as Record<string, unknown>;
+
+    expect(JSON.stringify(redacted)).not.toContain("Ada");
+    expect(redacted).toEqual({
+      projectId: "project-1",
+      model: "langwatch/evals-preview",
+      mode: "judge",
+      text: "[redacted]",
+      question: "[redacted]",
+      criteria: "[redacted]",
     });
   });
 });

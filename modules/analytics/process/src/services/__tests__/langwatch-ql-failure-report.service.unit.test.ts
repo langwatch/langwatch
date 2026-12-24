@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  LangWatchQLDatasetNotOnServerError,
   LangWatchQLGranularityTooFineError,
   LangWatchQLInvalidQueryError,
   LangWatchQLNotPermittedError,
@@ -445,19 +446,17 @@ describe("given the caller's own parameter values are refused on the workbench p
 
 describe("given the placement gate refuses a deployment", () => {
   /** @scenario "A not-provisioned refusal is neither reported nor counted" */
-  it("writes no line and raises no count for not-provisioned on either path", () => {
+  it.each([
+    ["not provisioned", new LangWatchQLNotProvisionedError()],
+    [
+      "a dataset the server does not hold",
+      new LangWatchQLDatasetNotOnServerError({ dataset: "annotations" }),
+    ],
+  ])("writes no line and raises no count for %s on either path", (_case, error) => {
     const { lines, service } = reporter();
 
-    service.reportFailure({
-      projectId: "project-1",
-      sql: STOCK_SQL,
-      error: new LangWatchQLNotProvisionedError(),
-    });
-    service.reportBuiltInFailure({
-      projectId: "project-1",
-      source: "traces",
-      error: new LangWatchQLNotProvisionedError(),
-    });
+    service.reportFailure({ projectId: "project-1", sql: STOCK_SQL, error });
+    service.reportBuiltInFailure({ projectId: "project-1", source: "traces", error });
 
     expect(lines.filter((line) => line.level === 50)).toHaveLength(0);
     expect(meter.valueOf(FAILURE_METRIC)).toBe(0);
@@ -497,6 +496,20 @@ describe("given the placement gate refuses a deployment", () => {
 
     expect(lines.filter((line) => line.level === 50)).toHaveLength(0);
     expect(meter.valueOf(FAILURE_METRIC, { origin: "user_written" })).toBe(1);
+  });
+});
+
+describe("given the reader cancels a run", () => {
+  /** @scenario "A cancelled run is neither reported nor counted" */
+  it("writes no line and raises no count on either path", () => {
+    const { lines, service } = reporter();
+    const error = new DOMException("The query was cancelled", "AbortError");
+
+    service.reportFailure({ projectId: "project-1", sql: STOCK_SQL, error });
+    service.reportBuiltInFailure({ projectId: "project-1", source: "traces", error });
+
+    expect(lines.filter((line) => line.level === 50)).toHaveLength(0);
+    expect(meter.valueOf(FAILURE_METRIC)).toBe(0);
   });
 });
 

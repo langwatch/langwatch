@@ -53,6 +53,11 @@ const mocks = vi.hoisted(() => ({
   mockGetByIdData: null as SimulationSuite | null,
 }));
 
+// The judge picker asks the judge preview flag; off in this suite.
+vi.mock("@langwatch/feature-flag-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
 vi.mock("../../../../behavior/scenario-api.ts", () => ({
   api: {
     agents: {
@@ -371,6 +376,171 @@ describe("<SuiteFormDrawer/>", () => {
 
         expect(screen.getByText("Edit run plan")).toBeInTheDocument();
       });
+    });
+  });
+
+  describe("given a run plan saved with a judge trace wait", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig({
+        traceQuietPeriodMs: 12_000,
+        traceWaitTimeoutMs: null,
+      });
+    });
+
+    /** @scenario "The judge settings show the trace wait inputs in seconds" */
+    it("opens the advanced judge settings on the stored values, in seconds", () => {
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      expect((screen.getByLabelText("Quiet period") as HTMLInputElement).value).toBe("12");
+      const wait = screen.getByLabelText("Max trace wait") as HTMLInputElement;
+      expect(wait.value).toBe("");
+      expect(wait.placeholder).toBe("30");
+    });
+
+    describe("when the max trace wait is set to 90 seconds and saved", () => {
+      it("sends both settings in milliseconds", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        await user.type(screen.getByLabelText("Max trace wait"), "90");
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        expect(mocks.mockUpdateMutate).toHaveBeenCalledTimes(1);
+        const payload = mocks.mockUpdateMutate.mock.calls[0]![0];
+        expect(payload.traceQuietPeriodMs).toBe(12_000);
+        expect(payload.traceWaitTimeoutMs).toBe(90_000);
+      });
+    });
+
+    describe("when the quiet period is cleared and saved", () => {
+      it("sends it as unset", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        await user.clear(screen.getByLabelText("Quiet period"));
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        const payload = mocks.mockUpdateMutate.mock.calls[0]![0];
+        expect(payload.traceQuietPeriodMs).toBeNull();
+        expect(payload.traceWaitTimeoutMs).toBeNull();
+      });
+    });
+
+    describe("when the quiet period is out of range", () => {
+      it("refuses the save and says why under the input", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        const quiet = screen.getByLabelText("Quiet period");
+        await user.clear(quiet);
+        await user.type(quiet, "61");
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        expect(mocks.mockUpdateMutate).not.toHaveBeenCalled();
+        expect(
+          screen.getByText("Quiet period must be between 0 and 60 seconds"),
+        ).toBeInTheDocument();
+      });
+    });
+  });
+
+  describe("given a run plan that runs everything at once", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig();
+    });
+
+    describe("when a max parallel runs is typed and saved", () => {
+      /** @scenario "The run plan form sets the most runs in flight" */
+      it("explains the field and sends the number on with the plan", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        await user.click(screen.getByText("Execution options"));
+        const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+        expect(field).toHaveValue(null);
+        expect(field).toHaveAccessibleDescription(
+          "Leave empty to run every scenario at once. 1 runs them one at a time, for scenarios that share test data.",
+        );
+
+        await user.type(field, "2");
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        expect(mocks.mockUpdateMutate).toHaveBeenCalledTimes(1);
+        expect(mocks.mockUpdateMutate.mock.calls[0]![0].maxParallel).toBe(2);
+      });
+    });
+  });
+
+  describe("given a run plan saved to run one at a time", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig({ maxParallel: 1 });
+    });
+
+    /** @scenario "The run plan form sets the most runs in flight" */
+    it("opens on the stored limit", async () => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      await user.click(screen.getByText("Execution options"));
+
+      expect(screen.getByRole("spinbutton", { name: "Max parallel runs" })).toHaveValue(1);
+    });
+
+    describe("when the field is cleared and saved", () => {
+      /** @scenario "The run plan form sets the most runs in flight" */
+      it("sends no limit", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<SuiteFormDrawer />);
+
+        await user.click(screen.getByText("Execution options"));
+        await user.clear(screen.getByRole("spinbutton", { name: "Max parallel runs" }));
+        await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+        expect(mocks.mockUpdateMutate).toHaveBeenCalledTimes(1);
+        expect(mocks.mockUpdateMutate.mock.calls[0]![0].maxParallel).toBeNull();
+      });
+    });
+  });
+
+  describe("given a run plan saved to run one at a time and a limit typed that is not a whole number", () => {
+    beforeEach(() => {
+      mocks.mockDrawerParams = { suiteId: "suite_1" };
+      mocks.mockGetByIdData = makeSuiteConfig({ maxParallel: 1 });
+    });
+
+    /** @scenario "A max parallel runs that is not a whole number holds the save" */
+    it.each(["0", "-1", "1.5"])("refuses %s and says why under the field", async (typed) => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      await user.click(screen.getByText("Execution options"));
+      const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+      await user.clear(field);
+      await user.type(field, typed);
+      await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+      expect(mocks.mockUpdateMutate).not.toHaveBeenCalled();
+      expect(field).toHaveValue(Number(typed));
+      expect(field).toHaveAccessibleDescription(
+        "Enter a whole number from 1 to 100, or leave it empty",
+      );
+    });
+
+    /** @scenario "A max parallel runs that is not a whole number holds the save" */
+    it("holds Run now the same way", async () => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<SuiteFormDrawer />);
+
+      await user.click(screen.getByText("Execution options"));
+      const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+      await user.clear(field);
+      await user.type(field, "0");
+      await user.click(screen.getByRole("button", { name: /Run now/i }));
+
+      expect(mocks.mockUpdateMutate).not.toHaveBeenCalled();
     });
   });
 

@@ -1,6 +1,5 @@
 import {
   DEFAULT_WEBHOOK_CONTENT_TYPE,
-  InvalidActionParamsError,
   type WebhookActionParams,
 } from "@langwatch/automation-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
@@ -12,6 +11,7 @@ import {
 import { z } from "zod";
 
 import type { TriggerSecretSeal } from "../repositories/trigger.repository.ts";
+import { assertKeptWebhookSecretsStayWithTheirDestination } from "../rules/webhook-kept-secrets.rules.ts";
 
 export type AutomationWebhookStoredParams = {
   url: string;
@@ -158,10 +158,7 @@ export class AutomationWebhookSecretsService extends AutomationWebhookProvider {
     existing?: WebhookStoredActionParams | null;
     triggers: TriggerSecretSeal;
   }): WebhookStoredActionParams {
-    AutomationWebhookSecretsService.assertKeptSecretsStayWithTheirDestination({
-      incoming,
-      existing,
-    });
+    assertKeptWebhookSecretsStayWithTheirDestination({ incoming, existing });
     const saved = existing
       ? AutomationWebhookSecretsService.decryptHeaders(existing, triggers)
       : {};
@@ -181,30 +178,6 @@ export class AutomationWebhookSecretsService extends AutomationWebhookProvider {
         : {}),
       ...AutomationWebhookSecretsService.persistSigningSecret({ incoming, existing, triggers }),
     };
-  }
-
-  /** A saved header value or signing secret authenticates against the URL it was
-   *  issued for, so a changed URL has to arrive with fresh values. */
-  private static assertKeptSecretsStayWithTheirDestination({
-    incoming,
-    existing,
-  }: {
-    incoming: WebhookActionParams;
-    existing?: WebhookStoredActionParams | null;
-  }): void {
-    if (existing?.url === incoming.url) return;
-    if (Object.values(incoming.headers).includes(WEBHOOK_HEADER_VALUE_KEPT)) {
-      throw new InvalidActionParamsError(
-        "Re-enter webhook header values after changing the destination URL.",
-        "url",
-      );
-    }
-    if (incoming.signingSecret === WEBHOOK_HEADER_VALUE_KEPT) {
-      throw new InvalidActionParamsError(
-        "Re-enter the signing secret after changing the destination URL.",
-        "signingSecret",
-      );
-    }
   }
 
   private static keepRotationWindow(

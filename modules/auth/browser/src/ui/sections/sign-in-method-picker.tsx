@@ -1,15 +1,19 @@
 import "../../model/ambient.d.ts";
 import { Alert, Badge, Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type { SignInMethod } from "@langwatch/identity-contract";
+import { looksLikeSsoConnectionId, type SignInMethod } from "@langwatch/identity-contract";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+import { useProviderSignInChallenge } from "../../behavior/provider-sign-in-challenge.ts";
+import { watchHandOff } from "../../behavior/watch-hand-off.ts";
 import { signInMethodActionLabel } from "../../model/method-labels.ts";
 import { methodsWorthOffering, rankMethodsForBrowser } from "../../model/method-ranking.ts";
 import { readPasskeyOnThisDevice } from "../../model/passkey-on-this-device.ts";
 
 import "../elements/auth-front-door.css";
 import { signInRoutingReasonCopy } from "../../model/routing-reason-copy.ts";
+import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
+import { HumanCheckWidget } from "../elements/human-check-widget.tsx";
 import { MethodButton } from "../elements/method-button.tsx";
 import { SignInMethodIcon } from "../elements/sign-in-method-icon.tsx";
 import { PasskeySignInButton } from "./passkey-sign-in-button.tsx";
@@ -38,7 +42,7 @@ export function SignInMethodPicker({
   showGuidance?: boolean;
   /** The method this browser last got in with, badged where it appears. */
   lastUsedMethodId?: string | null;
-  onFederatedMethodChosen: (method: SignInMethod) => void;
+  onFederatedMethodChosen: FederatedMethodChosen;
   renderLocalMethod?: (method: SignInMethod) => ReactNode;
   /** Where a completed ceremony lands. The passkey seat dials for itself. */
   callbackUrl?: string;
@@ -67,9 +71,11 @@ export function SignInMethodPicker({
   // shared store — sign-in and sign-up never render two pickers at once, so
   // there is nothing for a wider scope to buy.
   const [passkeyIsBusy, setPasskeyIsBusy] = useState(false);
+  const federated = useFederatedChoice({ methods: ordered, onChosen: onFederatedMethodChosen });
 
   return (
     <VStack width="full" align="stretch" gap={3} data-testid="method-picker">
+      {federated.notice}
       {guidance ? (
         <Alert.Root status="info" size="sm">
           <Alert.Indicator />
@@ -91,7 +97,7 @@ export function SignInMethodPicker({
           key={`${method.kind}:${method.id}:${method.connectionId ?? ""}`}
           method={method}
           isLastUsed={lastUsedMethodId === method.id}
-          onFederatedMethodChosen={onFederatedMethodChosen}
+          onFederatedMethodChosen={federated.choose}
           renderLocalMethod={renderLocalMethod}
           callbackUrl={callbackUrl}
           onPasskeyError={onPasskeyError}
@@ -136,12 +142,13 @@ export function AlternativeMethods({
 }: {
   methodSet: readonly SignInMethod[];
   lastUsedMethodId?: string | null;
-  onFederatedMethodChosen: (method: SignInMethod) => void;
+  onFederatedMethodChosen: FederatedMethodChosen;
   callbackUrl?: string;
   /** A refused ceremony, sent to the card's one alert at the top. */
   onPasskeyError: (error: unknown) => void;
 }) {
   const methods = methodSet.filter((method) => method.kind === "federated");
+  const federated = useFederatedChoice({ methods, onChosen: onFederatedMethodChosen });
   // See `SignInMethodPicker`: the same local flag, so a second click here
   // cannot start a competing WebAuthn prompt while one is already running.
   const [passkeyIsBusy, setPasskeyIsBusy] = useState(false);
@@ -149,6 +156,7 @@ export function AlternativeMethods({
 
   return (
     <VStack width="full" align="stretch" gap={3} data-testid="alternative-methods">
+      {federated.notice}
       {/* First in the rail, and above the providers, because it is the only
           way in that asks for NOTHING — no address here, none at the step
           this rail sits under, and no second screen at the provider's end.
@@ -171,13 +179,54 @@ export function AlternativeMethods({
               key={method.id}
               method={method}
               isLastUsed={lastUsedMethodId === method.id}
-              onChosen={onFederatedMethodChosen}
+              onChosen={federated.choose}
             />
           ))}
         </VStack>
       </StandsBackWhileBusy>
     </VStack>
   );
+}
+
+/** A federated button's press; a hand-off answers whether its start was refused. */
+type FederatedMethodChosen = (
+  method: SignInMethod,
+) => Promise<{ ok?: boolean; code?: string; status?: number } | undefined> | void;
+
+/**
+ * The picker's provider presses: each start's refusal said above the buttons, and the invisible
+ * human check every social or OAuth start takes a fresh token from (ADR-211 v5). Organization
+ * SSO connections take none, so a rail of only those mounts no check.
+ */
+function useFederatedChoice({
+  methods,
+  onChosen,
+}: {
+  methods: readonly SignInMethod[];
+  onChosen: FederatedMethodChosen;
+}): { choose: (method: SignInMethod) => void; notice: ReactNode } {
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const startsProviderSignIn = methods.some(
+    (method) => method.kind === "federated" && !looksLikeSsoConnectionId(method.id),
+  );
+  return {
+    choose: (method) => watchHandOff({ handOff: onChosen(method), setRefusal }),
+    notice: (
+      <>
+        <HandledErrorAlert
+          description={refusal ?? undefined}
+          fallbackTitle="Could not start log-in"
+          testId="federated-sign-in-refused"
+        />
+        {startsProviderSignIn ? <ProviderSignInChallenge /> : null}
+      </>
+    ),
+  };
+}
+
+/** The invisible check provider buttons take their tokens from, while it is on the page. */
+export function ProviderSignInChallenge() {
+  return <HumanCheckWidget widget={useProviderSignInChallenge()} />;
 }
 
 /**

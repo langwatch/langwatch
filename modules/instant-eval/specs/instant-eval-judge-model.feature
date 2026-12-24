@@ -14,7 +14,9 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
     $1 check already exist and are reused. The spend row lands in the ledger the meter reads.
   - The judge runs on LangWatch cloud only, with LangWatch's key.
   - A judge call from an organization the meter does not bill may spend one dollar in total.
-    Calls admitted together may run it slightly past, and every one of them is recorded.
+    Each call holds its worst-case price against what is left before anything is sent, in the
+    store the runs' holds use, so calls in flight together never run it past (revised 2026-12-14).
+    A charge holds until the spend row that counts it releases it (revised 2026-12-15).
     Instant Evals runs and judged queries keep today's free-plan rule in wave 1.
 
   Rule: A judge with Instant Evals as its model is answered by Instant Evals
@@ -172,6 +174,29 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And Instant Evals is not called
 
     @unit
+    Scenario: A decision judge reads the conversation its prompt names
+      Given a conversation-level decision judge whose prompt reads "Read {{conversation}}."
+      And the statement selects the conversation's transcript as conversation
+      When the conversation is evaluated
+      Then Instant Evals is asked about the transcript as a section named Conversation
+      And the question points at "the conversation below" instead of the raw braces
+
+    @unit
+    Scenario: A decision judge never skips a conversation that has text
+      Given a conversation-level decision judge of any result type
+      And its prompt may or may not name the conversation
+      When a conversation whose transcript has text is evaluated
+      Then Instant Evals is asked about the transcript
+      And the result is never skipped as nothing to judge
+
+    @unit
+    Scenario: A decision judge whose named variable is empty is skipped
+      Given a decision judge whose prompt reads "Read {{conversation}}."
+      And the conversation's transcript came back blank
+      When the conversation is evaluated
+      Then the result is skipped as nothing to judge
+
+    @unit
     Scenario Outline: A refused judge is an error with the reason
       Given <refusal>
       When a trace is evaluated by a judge on Instant Evals
@@ -191,17 +216,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the reported error text names the <code> code
 
       Examples:
-        | code                  |
-        | free budget exhausted |
-        | project unknown       |
+        | code            |
+        | project unknown |
+
+    @unit
+    Scenario: A free budget refusal is reported as its own cause with the way to upgrade
+      Given a judge result that is an error with the free budget exhausted code
+      When the evaluation's outcome is reported
+      Then the reported error says the free Instant Evals budget is used up and how to upgrade
+      And it is filed under evaluator_free_evals_used_up
 
     @integration
-    Scenario: A refused monitor evaluation is stored as an error naming its code
+    Scenario: A refused monitor evaluation is stored as an error naming its cause
       Given a monitor whose judge is on Instant Evals
       And an organization whose free budget is spent
       When the monitor evaluates a trace
       Then the stored evaluation is an error
-      And its error text names the free budget exhausted code
+      And its error is filed under evaluator_free_evals_used_up
 
     @unit
     Scenario: Off LangWatch cloud a judge call is not configured
@@ -264,6 +295,13 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When the result is mapped
       Then the result's cost is that price in USD
 
+    @unit @regression
+    Scenario: A judge call billed before it skipped keeps that price as the evaluation's cost
+      Given a routed judge call whose first leg was paid and whose next leg failed
+      When the result is mapped
+      Then the result is an error or a skip that still carries the billed price in USD
+      And the evaluation and the guardrail check each write a cost row with that price
+
     @unit
     Scenario: A judge call that used no tokens records nothing
       Given a judge call the classifier skipped
@@ -300,6 +338,85 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Given a judge call whose caller cancels after the classifier answered
       When it finishes
       Then one spend row is recorded
+
+    @unit @regression
+    Scenario: A judge call whose spend append fails once is recorded on retry, once
+      Given a judge call the classifier answered
+      And appending its priced fact fails once
+      When it finishes
+      Then the fact is appended again under the same request id
+      And the call answers its verdict and price
+
+    @unit @regression
+    Scenario: A judge call whose spend cannot be recorded fails, never reporting a cost
+      Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox was never sent the fact, because its pipeline is not connected
+      When the judge answers
+      Then the append is tried three times under one request id, each within 500 ms
+      And the call fails with instant_eval_spend_not_recorded, which a queued evaluation retries
+      And the fact that could not be recorded is logged whole, with its request id
+
+    @unit @regression
+    Scenario: A judge call whose outbox write is rejected keeps its verdict, since the row may be stored
+      Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox write is rejected after it may have reached the database
+      When the judge answers
+      Then the verdict and its price are returned, since the worker bills a row that was stored
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed fact is logged whole, with its request id
+
+    @unit @regression
+    Scenario: A judge call whose spend append may have landed keeps its verdict, charged once
+      Given a judge call whose every spend append fails after the queue may have stored it
+      And the outbox does not keep the fact, or does not answer in time
+      When the judge answers
+      Then the verdict and its price are returned, since the row can still land under its request id
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed price is logged with its request id
+
+    @unit @regression
+    Scenario: A judge call's priced fact that cannot be appended lands once the queue is back
+      Given the queue refuses every append of a judge call's priced fact for hours
+      When the judge answers
+      Then the verdict is returned and the fact is kept in the outbox under its request id
+      And the worker sends it again with a growing wait while the queue stays down
+      And once the queue is back the call is charged exactly once
+
+    @unit @regression
+    Scenario: A judge call's priced fact the worker can never send ends dead, after waits that grow
+      Given the queue refuses every append of a judge call's priced fact, and the call kept it
+      When the worker sends it on the provider-usage schedule
+      Then each attempt is one send, and the wait before the next attempt grows
+      And after 21 attempts the fact is dead in the outbox, not recorded and not deleted
+
+    @unit @regression
+    Scenario: A run's or judged query's spend that cannot be appended lands once the queue is back
+      Given a run or a judged query whose spend append the queue refuses
+      When its spend is recorded
+      Then the fact is kept in the outbox under its own request id
+      And once the queue is back it is recorded once
+
+    @unit
+    Scenario: A run's or judged query's spend neither store takes is logged whole
+      Given a run or a judged query whose spend append the queue refuses
+      And the outbox refuses to keep the fact too
+      When its spend is recorded
+      Then the whole fact and both errors are logged at error, so it can be recorded by hand
+      And the append's own error is thrown, so a run's finish retries under the same request id
+
+    @unit @regression
+    Scenario: A judge call's priced fact that lands late and is sent again is charged once
+      Given every append of a judge call's fact outlasts its deadline, so the fact is kept in the outbox
+      And those appends then reach the queue and the call is charged
+      When the worker sends the kept fact too
+      Then one fact is stored and the charge does not change
+
+    @unit
+    Scenario: The daily prune clears the judge's recorded facts from the outbox and keeps the failed ones
+      Given one kept fact that was recorded and one that ended dead, both over two days old
+      When the daily prune runs
+      Then the recorded one's row is deleted
+      And the dead one stays for an operator to send again
 
     @unit
     Scenario: A guardrail check writes one cost row
@@ -357,13 +474,15 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a run records $0.50 and a judged query records $0.25 through the Instant Evals judge
       Then the judge's spend for it is $0.75
 
+    # Runs no longer read the ledger for the free budget; they read the judge's spend total
+    # (instant-eval-billing.feature, "The spend is the judge's spend total for the organization").
     @integration
-    Scenario: Judge spend in the ledger counts against a run
+    Scenario: Judge spend reaches the ledger once per call
       Given a free organization whose judge calls were priced at $1.00 in total
-      And the gateway wrote their spend rows from the judge's priced events
-      When an Instant Evals run starts
+      And the gateway wrote their spend rows from the judge's priced events, one of them twice
+      When the ledger is read
       Then the ledger rows carry the Instant Evals request type under the judged project
-      And the run is refused with the free budget exhausted error
+      And its Instant Evals total is $1.00, each call counted once
 
     @unit
     Scenario Outline: Runs and judged queries record spend under the organization Instant Evals resolves
@@ -384,11 +503,111 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then one spend row of $0.05 is recorded
 
     @unit
-    Scenario: Two judge calls that arrive together just under one dollar are both answered
-      Given a free organization one millionth of a dollar under one dollar
-      When two judge calls, each priced more than one millionth of a dollar, arrive together
-      Then both are classified
-      And both spend rows are recorded
+    Scenario: A free organization's judge call holds its worst case before anything is sent
+      Given a free organization with room left in its dollar
+      When a judge call arrives, with a route or without
+      Then its worst-case price is held against what is left, beside every other live hold of the organization, before any model is called
+      And a routed call holds each send's worst case before that send goes out
+      And a send that cost less than its worst case gives the difference back at once
+      And a verdict one send gave is kept when another send could not be held
+      And a send whose caller stopped while its hold was being taken is not sent and gives the hold back
+      And once answered, the hold is set to the price the call was charged, before its priced fact is sent
+
+    @unit
+    Scenario: A burst of judge calls never takes a free organization past one dollar
+      Given a free organization with room for three calls' worst cases
+      When twenty judge calls arrive together, Instant or Evals
+      Then three are answered and seventeen are refused with the free budget exhausted error
+      And a refused call sends nothing to any model
+      And the organization's spend stays within one dollar
+
+    @unit
+    Scenario: A judge call that fails or bills nothing releases its hold
+      Given a free organization's judge call that holds its worst case
+      When the call throws, or is skipped and billed nothing
+      Then its hold is released, so the next call fits again
+      And a call stopped after paid legs lowers its hold to what those legs were charged
+
+    @unit
+    Scenario: A judge call still out keeps its hold alive
+      Given a free organization's judge call whose classifier retries or waits for its rate
+      When the call is still out after several minutes
+      Then it renews its hold well inside the hold's lifetime, without checking the room again
+      And it stops renewing once the call ends
+
+    @unit
+    Scenario: A charged call's hold stands until its spend row counts the charge
+      Given a free organization's judge call that was charged
+      When the call ends
+      Then its hold stands for the whole charge, even one billed past the room it had
+      And a charge past what the call held is logged at error, naming both
+      And the spend row that counts the charge releases it, however late that row lands
+      And nothing the call does after it ends puts the hold back
+      And only a charge whose spend row never lands lets the hold lapse, after a day
+
+    # Runs and judged queries read the judge's spend total, not the gateway ledger: the judge's row
+    # lands first and releases the hold, so the ledger would miss the charge between (ADR-174 d8).
+    @unit
+    Scenario: The judge answers its spend total to the runs' free budget
+      Given a free organization whose judge call's spend row has landed
+      When Instant Evals asks the judge for the organization's spend total
+      Then the total counts that row at once, in integer nano USD
+
+    @unit
+    Scenario: A spend row that lands while a call is out counts in the call's next send
+      Given a free organization's judge call admitted before another call's spend row landed
+      When that row lands, releasing the hold that stood for it, and the call holds its next send
+      Then the landed charge counts against the call's room, though the spend it read did not have it
+      And a call admitted after the row counts it once, in the spend it read
+
+    @unit
+    Scenario: A run's hold stands until the judge's spend row counts the run
+      Given a free organization's run or judged query whose spend was recorded through the judge
+      When the judge's spend row for it lands
+      Then the hold the record names is released then, and not before
+
+    @unit
+    Scenario: A scenario judgement holds each send's worst case before it goes out
+      Given a free organization's scenario judgement, from a scenario run or the judge preview chat
+      When its decision sends, its shared verdict call or its turn decision go out
+      Then each holds its worst case first, beside every other live hold of the organization
+      And a send that does not fit is not sent, and a judgement that could send nothing is refused with the free budget exhausted error
+      And a judgement whose paid sends gave no verdict is not refused: it answers unavailable and its charge stands as its hold
+      And the judgement's charge stands as its hold until its spend row lands
+
+    @unit
+    Scenario: A judge call's hold lapses when its process dies
+      Given a judge call that holds its worst case and whose process dies
+      When the hold's lifetime has passed
+      Then the hold is gone and a later call fits again
+
+    @unit
+    Scenario: A usage-billed organization or an own decision model takes no hold
+      Given an organization the meter bills, or a call answered by the organization's own decision model
+      When the call is judged
+      Then the hold store is never read or written
+
+    @unit
+    Scenario: A hold store that cannot be reached refuses a free organization's call
+      Given a free organization and a hold store that cannot be reached
+      When a judge call arrives
+      Then no model is called, nothing is charged, and the call fails as not answered
+      And a store that does not answer is waited on for a few seconds at most, and a verdict an earlier send gave is kept
+
+    @integration
+    Scenario: A posted total the store lost refuses the calls admitted before the loss
+      Given a free organization's judge call admitted against the posted total, before or after any spend row landed
+      When the store loses that total, and later rows or readings start it again
+      Then the call's next send is not sent and the call fails as not answered, never as a spent budget
+      And a call admitted after the loss counts only what was posted since its own reading
+
+    @integration
+    Scenario: Judge calls and runs share one hold store on a real Redis
+      Given a real Redis and a free organization whose run already holds part of the room
+      When twenty judge call holds are asked for at once
+      Then only as many are held as fit beside the run's hold
+      And a released or lapsed hold makes room again
+      And a landed spend row releases its hold and counts in every call admitted before it
 
     @unit
     Scenario: A paid organization refused by the free budget is not told to upgrade
@@ -544,6 +763,11 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
 
   Rule: The picker offers Instant Evals only when the server releases the project
 
+    # "Instant Evals" in the picker is LangWatch's hosted model, saved as langwatch/instant-evals
+    # and named by the judge router flag, which the picker reads: "LangWatch Evals (preview)" where it is on,
+    # "LangWatch Instant (preview)" where it is off. Only Boolean, Score and Category judges are offered it.
+    # Naming scenarios: specs/model-providers/instant-evals-decision-model.feature.
+
     @integration
     Scenario: The judge model picker shows Instant Evals when released
       Given a project the server releases Instant Evals for
@@ -584,8 +808,9 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
 
   Rule: A judge may pick its own decision model when the organization has the flag
 
-    # ADR-182. The server weighs the flag and the provider keys and answers with the models the
-    # project may pick, so no flag is read in the browser and nothing offered would fail to run.
+    # ADR-182. The server weighs the own-model flag and the provider keys and answers with the
+    # models the project may pick, so nothing offered would fail to run. The browser reads only
+    # the judge router flag, to name LangWatch's hosted model.
 
     @integration
     Scenario: The judge model picker offers the project's own decision models

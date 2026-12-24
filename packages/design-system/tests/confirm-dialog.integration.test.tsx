@@ -164,6 +164,20 @@ function Rows({
   );
 }
 
+/** Opens a row's confirmation the way a person does: answering only once the dialog holds focus,
+ * since its focus trap, which hands focus back on close, arms a frame after it opens. */
+async function openConfirmationFor({
+  user,
+  row,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  row: string;
+}) {
+  await user.click(screen.getByRole("button", { name: row }));
+  const dialog = await screen.findByRole("alertdialog");
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+}
+
 describe("ConfirmDialog focus and exit", () => {
   /** @scenario Closing a confirmation hands focus to the element the caller names */
   it("returns focus to the named row on cancel, calling the exit callback once", async () => {
@@ -171,8 +185,8 @@ describe("ConfirmDialog focus and exit", () => {
     const onExitComplete = vi.fn<() => void>();
     renderWithDesignSystem(<Rows onExitComplete={onExitComplete} />);
 
-    await user.click(screen.getByRole("button", { name: "beta" }));
-    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await openConfirmationFor({ user, row: "beta" });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "beta" })),
@@ -189,8 +203,8 @@ describe("ConfirmDialog focus and exit", () => {
       <Rows onExitComplete={onExitComplete} onConfirmed={() => events.push("confirmed")} />,
     );
 
-    await user.click(screen.getByRole("button", { name: "alpha" }));
-    await user.click(await screen.findByRole("button", { name: "Delete row" }));
+    await openConfirmationFor({ user, row: "alpha" });
+    await user.click(screen.getByRole("button", { name: "Delete row" }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByRole("button", { name: "alpha" })).toBeNull();
@@ -205,8 +219,8 @@ describe("ConfirmDialog focus and exit", () => {
     const user = userEvent.setup();
     renderWithDesignSystem(<Rows initial={["alpha"]} />);
 
-    await user.click(screen.getByRole("button", { name: "alpha" }));
-    await user.click(await screen.findByRole("button", { name: "Delete row" }));
+    await openConfirmationFor({ user, row: "alpha" });
+    await user.click(screen.getByRole("button", { name: "Delete row" }));
 
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "New row" })),

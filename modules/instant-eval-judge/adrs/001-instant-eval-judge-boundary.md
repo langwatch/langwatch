@@ -32,7 +32,7 @@ reasons, the classifier limits and wire format, the token estimates, the pricing
 Evals request type the ledger rows carry, the $1 free budget, the two judge errors, the config
 slice and the priced event's schema. There is no transport.
 
-`InstantEvalJudgeApi` has three methods:
+`InstantEvalJudgeApi` has these methods:
 
 - `judge` is the metered call. In order, it refuses a project it has not learned
   (`instant_eval_project_unknown`), refuses off LangWatch cloud (`classifier_not_configured`),
@@ -44,8 +44,20 @@ slice and the priced event's schema. There is no transport.
   its cost and the input tokens that cost covers (`routedInputTokens`). A call without one takes
   the single hosted classifier call.
 - `queryHoldPricing` returns the rate a judged query is held at: the dearest input rate any backend
-  the route table can reach, never below the classifier rate, at the one markup. It is computed
-  once at boot. It is a best-effort hold, not a hard cap on a routed query (ADR-190 decision 7).
+  a search or LLM-judge route can reach (a scenario-only backend is left out), never below the
+  classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
+  (ADR-190 decision 7). A routed query is held at its cost ceiling, which every routed send
+  holds its worst case against before it is sent (ADR-190 decision 13).
+- `routedSearchCall` answers whether a call of yes or no questions really routes with the search
+  route, and the most it can cost us (the sum of the worst case of every send its plan may make).
+  Callers send the route only on `routed`, so a table whose search slots reach only the hosted
+  classifier never has a kept classifier answer named as a routed one (ADR-190 decision 14). A
+  free organization's call with the search route holds that worst case, at the markup, before
+  anything is sent; when it does not fit, the call runs unrouted under the classifier's own hold.
+- `judgeScenario` is the metered scenario judge call (ADR-002), behind the same checks as `judge`:
+  a verdict routes each criterion as its own `scenario_judge` question, and a turn decision is the
+  judge's own call on the table's `scenarioDecision` backend. Each paid verdict and turn decision
+  is one priced fact under `langwatch-judge-preview`; one that billed no tokens records none.
 - `classify` is the unmetered call Instant Evals uses for its own runs and queries, which keep their
   own spend rule in wave 1.
 - `isClassifierConfigured` tells Instant Evals whether LangWatch's key is set, so it can choose this
@@ -92,9 +104,11 @@ subscribers fold project's created fact and billing's usage-billing fact into th
 
 The pipeline `instant_eval_judge_spend` (aggregate per organization) has one command,
 `recordSpendPriced`, which appends `lw.instant_eval_judge.spend_priced` keyed by organization and
-request id. Its own subscriber writes the spend row from it. Gateway's peer subscriber writes the
-ledger row from the same fact (ADR-174 decision 13), so the two never disagree on a price. Gateway
-reads only this contract, so the request type lives here rather than in Instant Evals' contract.
+request id. A fact the queue does not take waits in the pipeline's outbox, which sends it again
+(ADR-250 decision 10). Its own subscriber writes the spend row from it. Gateway's peer subscriber
+writes the ledger row from the same fact (ADR-174 decision 13), so the two never disagree on a
+price. Gateway reads only this contract, so the request type lives here rather than in Instant
+Evals' contract.
 A fact whose project has no team is logged and dropped; one gateway cannot write yet is retried.
 
 The cloud classifier is an HTTP channel built only when the key is set, wrapped in a Redis token
@@ -102,13 +116,16 @@ bucket per project and one for the deployment. The module owns and closes it.
 
 The router adds two outbound HTTP channels, each built only when its key is set: the hosted
 decisions endpoint (`http.instant-eval-hosted-decisions.channel.ts`) and an LLM judge channel for
-Anthropic and OpenAI (`http.instant-eval-llm-judge.channel.ts`). The module owns and closes them.
-The leaf now has four upstreams. It still calls no peer Api.
+Anthropic, OpenAI and Gemini (`http.instant-eval-llm-judge.channel.ts`). The module owns and closes
+them. The leaf now has five upstreams. It still calls no peer Api.
 
 Pricing has two rules. An unrouted judgement is priced from its input tokens at the classifier's
-rate, under the model `jev`. A routed judgement is priced from the summed cost of its calls at
-the same markup, under the model `langwatch-judge` and the rate version
-`instant_eval_judge_router@<version>x<markup>`. A judgement that carries a cost, including 0, is a
+rate, under the model `langwatch/instant-preview` (older rows carry `langwatch-instant-preview`,
+`langwatch-evals-preview` or `jev`). A routed judgement is
+priced from the summed cost of its calls at the same markup, under the model `langwatch-judge`
+and the rate version
+`instant_eval_judge_router@<version>x<markup>`. A call that names a `spendModel` (the gateway's
+LangWatch models door, with the public id it was called on) is recorded under it, routed or not. A judgement that carries a cost, including 0, is a
 routed one. It also carries `routedInputTokens`, the input tokens its cost covers; a page or run
 costs its routed cost plus its other input tokens at the classifier's rate, so a run that mixes
 routed and unrouted calls is billed correctly. The flag `release_instant_evals_judge_router` gates routing per organization.
@@ -128,11 +145,48 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
 - `INSTANT_EVAL_JUDGE_ROUTES` (JSON, optional): the route table. Unset, every slot asks the hosted
   classifier alone.
 - `INSTANT_EVAL_JUDGE_PRICING` (JSON, optional): per-backend input and output prices, with an
-  optional long-context tier and a version. A backend a route can reach with no price refuses boot.
+  optional long-context tier and a version. A backend a route can reach with no price, or with
+  nothing on this install to call it, is logged at error and switched off; it never refuses start.
   Unset, the hosted classifier is priced at its published rate.
-- `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY` and
-  `INSTANT_EVAL_OPENAI_API_KEY` (secrets, optional): LangWatch's keys for the router's decision
-  model, Anthropic and OpenAI legs.
+- Either variable set to a value that is not JSON or that its schema refuses never refuses start
+  (ADR-190 decision 17): an error is logged once under `routes_malformed` or `pricing_malformed`,
+  naming the variable and the parse reason but never the value, and both are set aside, so the
+  judge runs unrouted as if neither were set.
+- `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
+  `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):
+  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs. Each one
+  unset falls back to the platform's own key for its provider: `OPENAI_API_KEY` for Decisions and
+  OpenAI, `ANTHROPIC_API_KEY` for Anthropic, `GEMINI_API_KEY` for Gemini. Its own name wins when set.
+
+  - The fallback applies where `isLangWatchJudgeHost` is true: LangWatch Cloud, and also a
+    development checkout (`NODE_ENV=development`). On a checkout, a developer's own `OPENAI_API_KEY`
+    (and the Anthropic and Gemini ones) feeds the legs whenever a route table is set locally. A
+    self-hosted production install builds no leg, even with the platform keys set.
+  - Before a route table is set on Cloud, confirm the platform OpenAI key can call the Decisions
+    endpoint. The fallback means the Decisions leg is always built there, so the boot check "no
+    decisions key or channel on this install" can no longer catch a platform key without Decisions
+    access. Each Decisions call then fails (`classifier_failed`) and fails over to the next backend
+    in the table, usually an LLM: slower and dearer for the customer. Setting
+    `INSTANT_EVAL_DECISIONS_API_KEY` to a key that has access restores the separate key.
+  - Trade-off: the legs share rate limits with model-provider's and evaluations' platform calls, and
+    the provider invoices no longer separate judge spend from the rest.
+
+Added by ADR-190 decision 15, read on the same hosts:
+
+- `INSTANT_EVAL_GATEWAY_BASE_URL` (https only, optional) and `INSTANT_EVAL_GATEWAY_API_KEY`
+  (secret, optional): when both are set, the decisions, OpenAI, Anthropic and Gemini legs call the
+  LangWatch gateway with this one virtual key instead of the four provider keys. The classifier
+  leg is untouched. **The gateway config never blocks startup.** Only one set (`half_set`), an
+  origin that is not https (`base_url_not_https`) or a host that does not run the judge
+  (`not_a_judging_host`) is logged at error and keeps the gateway legs shut, never falling back
+  to the provider keys.
+- **Mint the key with `traceContent: structural`**, its own budget and one credential per provider.
+  The gateway otherwise copies every judged text and verdict into the key's trace project. The judge
+  checks the key when the process starts (never while it is constructing) and once a minute, never
+  refusing start: while it is not structural (`key_not_structural`) or unreadable
+  (`key_unreadable`), an error is logged and the legs skip; they open once a read finds it structural.
+- Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
+  is internal only and nothing bills from it. Rollback: unset both settings.
 
 ## Errors
 
@@ -142,7 +196,9 @@ them (ADR-174 decision 7).
 
 ## Contracts and validation
 
-The question schemas are Zod. The scenarios under `specs/` are bound by the contract's unit tests.
+The question schemas are Zod. A score question may name its levels (`levels`, added for the
+router's gate, ADR-190 decision 11); its score is then a level index, so its range must be 0 to
+the last index, and the wire refuses any other range before a call. The scenarios under `specs/` are bound by the contract's unit tests.
 The process half binds the fold, judge call and spend scenarios of Instant Evals' judge model
 spec, and the classifier scenarios moved with the client. Its repository
 contract test runs every case against memory and Postgres.

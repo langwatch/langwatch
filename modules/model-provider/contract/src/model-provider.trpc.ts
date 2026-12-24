@@ -6,7 +6,10 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
-import { modelProviderListEntrySchema } from "./model-provider-list-entry.ts";
+import {
+  modelProviderListEntrySchema,
+  modelProviderSavedEntrySchema,
+} from "./model-provider-list-entry.ts";
 import {
   decisionModelsForScopesTrpcInputSchema,
   modelDefaultConfigDeleteTrpcInputSchema,
@@ -80,7 +83,7 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
 
   .mutation("update")
   .withInput(modelProviderUpdateTrpcInputSchema)
-  .withOutput(modelProviderListEntrySchema)
+  .withOutput(modelProviderSavedEntrySchema)
 
   .mutation("delete")
   .withInput(modelProviderDeleteTrpcInputSchema)
@@ -95,7 +98,7 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
   .withInput(modelProviderTestConnectionTrpcInputSchema)
   .withOutput(modelProviderCredentialVerdictSchema)
 
-  /** Codex step 1: request a device code. Nothing stored; round-trips via the client. */
+  /** Codex step 1: the project's one live device code, bound to the caller (ADR-002). */
   .mutation("codexSignInStart")
   .withInput(modelProviderProjectTrpcInputSchema)
   .withOutput(modelProviderCodexSignInStartSchema)

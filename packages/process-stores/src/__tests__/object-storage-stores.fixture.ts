@@ -12,6 +12,7 @@ export type ObjectStorageSettings = StoresConfig["objectStorage"];
 
 export const noObjectStorage: ObjectStorageSettings = {
   backend: undefined,
+  uploads: undefined,
   localRoot: undefined,
   s3: { bucket: undefined, endpoint: undefined, region: undefined },
   azure: {
@@ -44,8 +45,11 @@ export async function openObjectStorage(options: {
     queueConcurrency: undefined,
     queueTenantCap: undefined,
     queueGlobalBudget: undefined,
+    queueTenantBacklogBound: undefined,
+    outboxDatabasePressure: { mode: "off", floorMs: 2 },
     clickhouseStatementLaneReserveShare: undefined,
     clickhousePasswordFile: undefined,
+    clickhouseShadowSampleRate: 0,
     clickhousePool: {
       override: undefined,
       replicas: undefined,

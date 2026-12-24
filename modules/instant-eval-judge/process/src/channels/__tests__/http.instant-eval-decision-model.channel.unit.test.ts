@@ -4,9 +4,12 @@
  * @see specs/model-providers/instant-evals-decision-model.feature
  */
 
-import type {
-  InstantEvalOwnDecisionModel,
-  InstantEvalQuestion,
+import {
+  estimateJudgedTextTokens,
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
+  instantEvalTextBudget,
+  type InstantEvalOwnDecisionModel,
+  type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -137,6 +140,39 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the model is Gemini's", () => {
+    /** @scenario "A Gemini decision model is sent to Gemini with the key in Google's own header" */
+    it("sends the key in x-goog-api-key and never as a bearer token", async () => {
+      const geminiOrigin = "https://generativelanguage.googleapis.com";
+      const geminiPath = "/v1beta/decisions";
+      let headers: Record<string, string> = {};
+      agent
+        .get(geminiOrigin)
+        .intercept({ path: geminiPath, method: "POST" })
+        .reply(200, (request) => {
+          headers = request.headers as Record<string, string>;
+          return { answers: { annoyed: { type: "noul", noul: 0.7, confidence: 0.7 } } };
+        });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: {
+          model: "gemini/decisions:gemini-decision-1",
+          wire: "gemini_decisions",
+          providerModel: "gemini-decision-1",
+          endpoint: `${geminiOrigin}${geminiPath}`,
+          authHeader: "goog_api_key",
+          apiKey: "gemini-key",
+        },
+      });
+
+      expect(headers["x-goog-api-key"]).toBe("gemini-key");
+      expect(headers.authorization).toBeUndefined();
+      expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.7 }]);
+    });
+  });
+
   describe("when the provider redirects elsewhere", () => {
     /** @scenario "An Azure key is never sent to a host outside Azure" */
     it("does not follow the redirect, so the key never leaves for the new host", async () => {
@@ -208,6 +244,123 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the AI gateway meters the model and answers 429", () => {
+    /** @scenario "A decision model the AI gateway meters is sent once and writes no spend row of its own" */
+    it("sends once and skips as classifier_rate_limited", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(429, {}, { headers: { "retry-after": "1" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 402, the key's budget spent", () => {
+    /** @scenario "A gateway-metered decision model whose key budget is spent is skipped as rate limited" */
+    it("sends once and skips as classifier_rate_limited, not as a refused key", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(402, { error: { type: "budget_exceeded", message: "budget exceeded" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
+  describe("when the AI gateway relays the provider's own 402", () => {
+    /** @scenario "A gateway-metered decision model whose key budget is spent is skipped as rate limited" */
+    it("skips as classifier_key_invalid, so the caller reports it", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(402, { error: { type: "insufficient_credit", message: "top up" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_key_invalid");
+    });
+  });
+
+  describe("when the caller passes its trace context", () => {
+    const TRACE = {
+      traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+      metadata: { screening_door: "email" },
+    };
+
+    function headersOfEveryCall(decisionModel: InstantEvalOwnDecisionModel) {
+      const seen: Record<string, string>[] = [];
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply((request) => {
+          seen.push(Object.fromEntries(Object.entries(request.headers as Record<string, string>)));
+          return { statusCode: 429, data: {} };
+        })
+        .persist();
+      return channel()
+        .classify({ text: "I am fed up", questions: [QUESTION], decisionModel })
+        .then(() => seen);
+    }
+
+    /** @scenario "A gateway-metered decision model sends its caller's trace context to the gateway" */
+    it("sends the traceparent and the metadata to a gateway-metered model, once", async () => {
+      const seen = await headersOfEveryCall({
+        ...MODEL,
+        meteredBy: "gateway",
+        gatewayTrace: TRACE,
+      });
+
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.traceparent).toBe(TRACE.traceparent);
+      expect(JSON.parse(seen[0]?.["x-langwatch-metadata"] ?? "null")).toEqual(TRACE.metadata);
+    });
+
+    /** @scenario "A gateway-metered decision model sends its caller's trace context to the gateway" */
+    it("never sends either header to a customer's own model", async () => {
+      const seen = await headersOfEveryCall({ ...MODEL, gatewayTrace: TRACE });
+
+      expect(seen.length).toBeGreaterThan(0);
+      for (const headers of seen) {
+        expect(headers).not.toHaveProperty("traceparent");
+        expect(headers).not.toHaveProperty("x-langwatch-metadata");
+      }
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 404", () => {
+    /** @scenario "A gateway-metered decision model's 404 is a failure, not a model the account lacks" */
+    it("skips as classifier_failed, not as classifier_not_configured", async () => {
+      agent.get(ORIGIN).intercept({ path: PATH, method: "POST" }).reply(404, {});
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_failed");
+    });
+  });
+
   describe("when the provider is down on every attempt", () => {
     /** @scenario "A provider outage is retried, then named as unavailable" */
     it("retries, then skips as classifier_provider_unavailable", async () => {
@@ -217,6 +370,44 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
 
       expect(judgement.skippedReason).toBe("classifier_provider_unavailable");
       expect(waits).toHaveLength(2);
+    });
+  });
+
+  describe("when the transcript runs past 64k tokens", () => {
+    /** @scenario "A transcript past 64k tokens is cut to fit and judged, never skipped for its length" */
+    it("sends it once, cut within the budget with both ends kept, and reads the verdict", async () => {
+      const turns = Array.from(
+        { length: 4_000 },
+        (_, turn) => `Customer: Where is order ${turn}?\nAgent: It ships on Wednesday.`,
+      );
+      const text = ["FIRST TURN", ...turns, "LAST REPLY: the replacement is free"].join("\n\n");
+      expect(estimateJudgedTextTokens({ text })).toBeGreaterThan(64_000);
+      const sent: string[] = [];
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, (request) => {
+          sent.push((JSON.parse(request.body as string) as { state: string }).state);
+          return { answers: { annoyed: { type: "noul", noul: 0.1 } } };
+        });
+
+      const judgement = await channel().classify({
+        text,
+        questions: [QUESTION],
+        decisionModel: MODEL,
+      });
+
+      expect(judgement.skippedReason).toBeUndefined();
+      expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.1 }]);
+      expect(judgement.isTextTruncated).toBe(true);
+      expect(sent).toHaveLength(1);
+      const budget = instantEvalTextBudget({ questions: [QUESTION] });
+      const bytes = new TextEncoder().encode(sent[0]).length;
+      expect(bytes).toBeLessThanOrEqual(
+        budget * INSTANT_EVAL_CLASSIFIER_LIMITS.transcriptFitBytesPerInputToken,
+      );
+      expect(sent[0]!.startsWith("FIRST TURN")).toBe(true);
+      expect(sent[0]!.endsWith("LAST REPLY: the replacement is free")).toBe(true);
     });
   });
 

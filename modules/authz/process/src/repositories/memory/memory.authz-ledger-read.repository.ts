@@ -1,5 +1,10 @@
 import { grantConditionSchema } from "@langwatch/authorization";
-import { type AuthzSharedProjectGrant, OffboardIncompleteError } from "@langwatch/authz-contract";
+import {
+  type AuthzSharedProjectGrant,
+  GRANT_SOURCE_BRAID,
+  OffboardIncompleteError,
+  PROJECT_READER_ROLE_KEY,
+} from "@langwatch/authz-contract";
 import { isFullMember } from "@langwatch/entitlement-contract";
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
@@ -8,7 +13,10 @@ import {
   AuthzLedgerReadRepository,
   type LedgerDirectoryGrantRow,
   type LedgerGrantIdentity,
+  type LedgerBraidRow,
   type LedgerRoleDefinition,
+  type LedgerStoredGrant,
+  type LedgerStoredRole,
 } from "../authz-ledger-read.repository.ts";
 import type { AuthzReadRepository } from "../authz-read.repository.ts";
 import { NOT_A_BRAID, sharedProjectReadsOf } from "../eventing/eventing.authz-read.mapper.ts";
@@ -185,10 +193,101 @@ export class MemoryAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
       .toSorted((a, b) => a.memberProjectId.localeCompare(b.memberProjectId));
   }
 
+  async findBraids({
+    organizationId,
+    projectId,
+    grantId,
+    includeRevoked = false,
+  }: {
+    organizationId: string;
+    projectId?: string;
+    grantId?: string;
+    includeRevoked?: boolean;
+  }): Promise<LedgerBraidRow[]> {
+    const replaced = this.memory.replacedGrantIds({ organizationId });
+    return this.memory.grants
+      .filter(
+        (row) =>
+          row.organizationId === organizationId &&
+          row.source === GRANT_SOURCE_BRAID &&
+          row.roleKey === PROJECT_READER_ROLE_KEY &&
+          row.scopeType === "PROJECT" &&
+          (includeRevoked || row.revokedAt === null) &&
+          (grantId === undefined || row.id === grantId) &&
+          (projectId === undefined || row.principalId === projectId || row.scopeId === projectId),
+      )
+      .toSorted((a, b) => msOf(a.occurredAt) - msOf(b.occurredAt))
+      .map((row) => ({
+        grantId: row.id,
+        ownerProjectId: row.scopeId,
+        readerProjectId: row.principalId ?? "",
+        condition: grantConditionSchema.safeParse(row.condition).data ?? null,
+        expiresAt: row.expiresAt,
+        createdByUserId: row.createdByUserId,
+        occurredAt: row.occurredAt,
+        revokedReason: row.revokedReason ?? null,
+        isLive: row.revokedAt === null,
+        replacesGrantId: row.replacesGrantId ?? null,
+        isReplaced: replaced.has(row.id),
+      }));
+  }
+
   async findLiveGrantIds({ where }: { where: AuthzGrantFilter }): Promise<string[]> {
     return this.liveGrants()
       .filter((row) => matchesFilter({ row, where }))
       .map((row) => row.id);
+  }
+
+  async findStoredGrantIds({
+    organizationId,
+    grantIds,
+  }: {
+    organizationId: string;
+    grantIds: readonly string[];
+  }): Promise<string[]> {
+    return this.memory.grants
+      .filter((row) => row.organizationId === organizationId && grantIds.includes(row.id))
+      .map((row) => row.id);
+  }
+
+  async findStoredGrant({
+    grantId,
+    organizationId,
+  }: {
+    grantId: string;
+    organizationId: string;
+  }): Promise<LedgerStoredGrant | null> {
+    const row = this.memory.grants.find(
+      (grant) => grant.id === grantId && grant.organizationId === organizationId,
+    );
+    if (!row) return null;
+    const { principalType, principalId, roleKey, scopeType } = row;
+    return { principalType, principalId, roleKey, scopeType };
+  }
+
+  async findStoredRoles({
+    roleIds,
+    organizationId,
+  }: {
+    roleIds: readonly string[];
+    organizationId: string;
+  }): Promise<LedgerStoredRole[]> {
+    return this.memory.roleHeads
+      .filter((row) => row.organizationId === organizationId && roleIds.includes(row.id))
+      .map((row) => ({ id: row.id, name: row.name, permissions: [...row.permissions] }));
+  }
+
+  async findApiKeyName({
+    apiKeyId,
+    organizationId,
+  }: {
+    apiKeyId: string;
+    organizationId: string;
+  }): Promise<string | null> {
+    const row = this.memory.apiKeys.find(
+      (key) => key.id === apiKeyId && key.organizationId === organizationId,
+    );
+    return row?.name ?? null;
   }
 
   async findLiveRole({

@@ -100,6 +100,25 @@ Feature: Dashboards telemetry: product events and query telemetry
     When the app loads with no project in scope
     Then analytics unregisters projectId straight away
 
+  # Retired in S6 by "Telemetry: boards made, moved or pinned outside a project name their owning project" in modules/dashboard/specs/dashboards-telemetry.feature.
+  @integration
+  Scenario: Telemetry: a board made or unpinned from Gateway or Coding agents names its project
+    Given the Dashboards section in Gateway or Coding agents works in the project "Shop"
+    When I make a dashboard from it, or pin or unpin one there
+    Then "dashboards.created.dashboard" and "dashboards.favourited.dashboard" go out
+    And each goes out with the registered projectId set to "Shop", not the page's project
+    And the page's projectId is registered again straight after
+
+  # Boards now have a home product (ADR-002, amended; dashboards-organization-area.feature).
+  @integration @unimplemented
+  Scenario: Telemetry: boards made, moved or pinned outside a project name their owning project
+    Given "Dashboards in every product" is on
+    When I make a board in the create dialog, move one, move a widget, or pin or unpin one, in the library or in a product section
+    Then "dashboards.created.dashboard", "dashboards.moved.dashboard", "dashboards.moved.widget" or "dashboards.favourited.dashboard" goes out
+    And each carries projectId set to the board's owning project (none for a personal board), and the home product
+    And the page's own projectId, or none on an org-level page, is registered again straight after
+    # Evidence: the captured events from analyticssim
+
   # ---------------------------------------------------------------------------
   # Engagement events: what a member does on a board after opening it
   # Sources: the owner's review of the telemetry PR, the "PR 1" rows of the event table in
@@ -173,12 +192,99 @@ Feature: Dashboards telemetry: product events and query telemetry
     Then a "LangWatchQL failed" log line carries the caller, the queryHash and the error code
     And lwql_queries_total counts it with outcome set to that error code
 
+  # Owner asked whether we can see if, how and when customer dashboards fail; which project is enough.
+  @unit
+  Scenario: Telemetry: a failed query is logged at its fault's level with the projects it ran over
+    When a LangWatchQL query is refused or fails
+    Then its "LangWatchQL failed" line is a warning when the customer's query is at fault, such as one over its memory limit
+    And it is an error when the platform is at fault, such as a timeout or an unavailable database, or when no module handled the throw
+    And it stays at info when the caller hung up
+    And it carries projectIds, as a list: the projects its scope resolved to, or, for a run refused before its scope resolved, the project it came from, then any project it named, each once
+    And it never carries the SQL text or the error's message
+
+  # Owner: a failure in the browser should not happen, so when one does it is reported as a real error.
+  @integration
+  Scenario: Telemetry: a chart or a board header action that crashes while drawing is reported as an exception
+    Given a chart, an action a peer lends the board header, or a widget's sandboxed frame, throws while drawing
+    And a chart's runtime may instead reject its embed, fail a run, or throw while its specification is built
+    When its error boundary, the frame's error panel or the chart's failed state catches the crash
+    Then the crash goes to PostHog once as an exception, not as a product event
+    And it carries the surface "lwql_chart", "lwql_chart_embed" or "dashboard_widget_frame" with the board's and widget's ids where it has them, or "board_header_action" with the lender and the board
+    And a frame whose own libraries (React, Recharts or the compiler) did not load reports under "dashboard_widget_frame_load", with the board's and widget's ids
+    And the exception carries the trace and span ids active where it was caught, when there is one
+    And its message and stack have tokens, emails and long encoded runs masked, and are cut short past a limit
+    And a frame or a chart that hits the same failure again while mounted reports it once
+    And only the crash's first line is sent, cut to 200 characters at a word boundary, and a repeat of the same first line is sent once
+    And a chart whose specification asked to load a resource reports nothing, since the loader refusing it is the specification's own doing
+    And a frame refusing the widget's own source (a compile error, no default export, a failed import) or the widget's own console error reports nothing
+    And it carries no query text and no SQL
+    And a widget query the server refused is not reported here, since its "LangWatchQL failed" line already counts it
+
+  @integration
+  Scenario: Telemetry: a widget that keeps crashing with new messages stops reporting after five
+    Given a widget's sandboxed frame throws while drawing, with a different first line each time
+    When it has been reported five times while mounted
+    Then the sixth and later distinct crashes send no exception
+    And a crash already reported in that mount still sends nothing more
+
   @unit
   Scenario: Telemetry: query metrics carry only low-cardinality labels
     When a LangWatchQL query runs
-    Then lwql_queries_total counts it by caller and outcome
+    Then lwql_queries_total counts it by caller, outcome and target
     And lwql_query_duration_seconds and lwql_rows_read record it by caller
     And no metric label carries a project, dashboard or widget id
+
+  @unit
+  Scenario: Telemetry: each caller's memory-limit count starts at zero
+    Given a process that has run no LangWatchQL query yet
+    When its query telemetry starts
+    Then lwql_queries_total has a query_memory_exceeded series at 0 for every caller and for unnamed, on each target
+    And the first query over its memory limit raises its caller's series on its target to 1, never a series of its own
+
+  # langwatch/tasks#1187 AC10: a daily count of failed widget runs by widget, without searching logs.
+  @unit
+  Scenario: Telemetry: a dashboard widget's failed runs are counted by stock widget and outcome
+    Given a dashboard widget built from a stock catalogue widget
+    When its LangWatchQL run is refused or fails
+    Then lwql_dashboard_widget_failures_total counts it with template set to the stock widget's id and outcome set to the error code
+    And its labels are template and outcome only
+    And the card's dashboardId and widgetId stay on its "LangWatchQL failed" line, for drill-down
+
+  @unit
+  Scenario: Telemetry: a widget not built from a stock widget counts its failures as custom
+    Given a dashboard widget with no templateId, or a templateId the catalogue does not know
+    When its LangWatchQL run fails
+    Then lwql_dashboard_widget_failures_total counts it with template "custom"
+    And no text the browser sent becomes a label value unless it is a stock widget's id
+
+  @unit
+  Scenario: Telemetry: a cancelled widget run, or another caller's failure, is no widget failure
+    When a dashboard widget's run is cancelled because the reader left
+    And a run from the workbench, the REST API, Langy or any other caller fails
+    Then lwql_dashboard_widget_failures_total does not count it
+    And lwql_queries_total still counts it under its caller and outcome
+
+  @unit
+  Scenario: Telemetry: each stock widget's memory-limit failure series starts at 0
+    Given a process that has run no LangWatchQL query yet
+    When its query telemetry starts
+    Then lwql_dashboard_widget_failures_total has a query_memory_exceeded series at 0 for every stock widget and for custom
+    And it writes no other widget-failure series
+
+  @unit
+  Scenario: Telemetry: the server's stock widget ids match the catalogue
+    Given the copy of the stock widget ids the analytics server labels widget failures by
+    Then it equals the catalogue's widgets that have code, in catalogue order
+
+  # Owner: the ClickHouse memory alert subtracts LangWatchQL's own memory refusals on the shared
+  # server only; a private server's never reach its count (langwatch/tasks#1439).
+  @unit
+  Scenario: Telemetry: a query is counted by the ClickHouse it ran on
+    When a LangWatchQL query is answered, refused or fails
+    Then lwql_queries_total labels it target "private" when its route chose an organisation's own ClickHouse
+    And target "shared" when its route chose the shared ClickHouse, or it was refused before a route was chosen
+    And a query over its memory limit on an organisation's own ClickHouse is counted under "private", never "shared"
+    And target takes no other value, never an organisation or project id
 
   @integration
   Scenario: Telemetry: a From LangWatch board's widgets count as dashboard widgets

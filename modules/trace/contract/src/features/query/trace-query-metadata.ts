@@ -27,6 +27,15 @@ export interface SearchFieldMeta {
 
 export type FacetState = "neutral" | "include" | "exclude";
 
+/** A sidebar row: a term a group makes optional is grouped, signed as in the query (#9810). */
+export type FacetDisplayState = FacetState | "grouped-include" | "grouped-exclude";
+
+export function isGroupedState(
+  state: FacetDisplayState,
+): state is "grouped-include" | "grouped-exclude" {
+  return state === "grouped-include" || state === "grouped-exclude";
+}
+
 export const SEARCH_FIELDS: Readonly<Record<string, SearchFieldMeta>> = {
   origin: {
     label: "Origin",
@@ -367,6 +376,12 @@ export const SEARCH_FIELDS: Readonly<Record<string, SearchFieldMeta>> = {
     hasSidebar: true,
     facetField: "evaluatorLabel",
     valueType: "categorical",
+    group: "eval",
+  },
+  evaluatorRunAt: {
+    label: "Evaluator run time (epoch ms)",
+    hasSidebar: false,
+    valueType: "range",
     group: "eval",
   },
   traceId: {

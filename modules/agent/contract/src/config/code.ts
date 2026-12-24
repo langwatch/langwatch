@@ -2,6 +2,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { agentInputBindingSchema, fieldSchema } from "../fields.ts";
+import { agentRunParametersSchema } from "./run-parameters.ts";
 
 const baseAgentConfigSchemaDefinition = z.object({
   _library_ref: z.string().optional(),
@@ -13,6 +14,12 @@ const baseAgentConfigSchemaDefinition = z.object({
   outputs: z.array(fieldSchema).optional(),
   isCustom: z.boolean().optional(),
   behave_as: z.literal("evaluator").optional(),
+  /** The run parameters the agent declares; `parameters` above is the node's own settings. */
+  runParameters: agentRunParametersSchema
+    .optional()
+    .describe(
+      "The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it.",
+    ),
 });
 export interface BaseAgentConfigSchema extends Named<typeof baseAgentConfigSchemaDefinition> {}
 export const baseAgentConfigSchema: BaseAgentConfigSchema = baseAgentConfigSchemaDefinition;

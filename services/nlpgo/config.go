@@ -7,11 +7,13 @@ package nlpgo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/config"
+	gatewaydomain "github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
 
@@ -25,6 +27,9 @@ type Config struct {
 	BlockLocalHTTPCalls           bool   `env:"BLOCK_LOCAL_HTTP_CALLS"`
 	RequireHTTPSCustomerEndpoints bool   `env:"REQUIRE_HTTPS_CUSTOM_ENDPOINTS"`
 	AllowedProxyHosts             string `env:"ALLOWED_PROXY_HOSTS"`
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
 	// InternalSecret is the secret shared with the LangWatch app. When set,
 	// every /go/* route requires it in the X-LangWatch-NLP-Secret header, so
 	// nothing but the app can reach the engine. When empty those routes stay
@@ -34,13 +39,21 @@ type Config struct {
 	// Spelled without the NLPGO_ prefix because the app reads the same
 	// variable, and in docker compose both read one .env file. One name, one
 	// value, no way for the two sides to disagree.
-	InternalSecret string        `env:"LANGWATCH_NLP_INTERNAL_SECRET"`
-	Server         config.Server `env:"SERVER"`
-	Log            clog.Config   `env:"LOG"`
-	OTel           config.OTel   `env:"OTEL"`
+	InternalSecret string `env:"LANGWATCH_NLP_INTERNAL_SECRET"`
+	// PrivateEndpointsVerifyKey lists the Ed25519 public keys, comma-separated,
+	// the app's signed private endpoint bindings are checked with (ADR-203).
+	// Empty refuses every request that carries bindings. Public keys, so they
+	// may sit in any environment, including a per-project NLP Lambda's.
+	PrivateEndpointsVerifyKey string        `env:"LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY"`
+	Server                    config.Server `env:"SERVER"`
+	Log                       clog.Config   `env:"LOG"`
+	OTel                      config.OTel   `env:"OTEL"`
 
 	// LangWatchEndpoint is where customer studio traces route (see configureNLPGoOTel).
 	LangWatchEndpoint string `env:"LANGWATCH_ENDPOINT"`
+	// ModelCatalogDir is where the image copies LangWatch's model catalog. Empty
+	// reads the checkout's (a development run).
+	ModelCatalogDir string `env:"LANGWATCH_MODEL_CATALOG_DIR"`
 	// SpanSync swaps the per-tenant batch processor for a synchronous one so
 	// integration tests can assert on persisted spans (nlpgo-eval-trace-id-roundtrip).
 	// Production leaves it off: batching keeps the hot path off collector RTT.
@@ -98,9 +111,6 @@ type EngineConfig struct {
 	// set the unprefixed SANDBOX_PYTHON instead, which resolveSandboxPython
 	// accepts as a fallback.
 	SandboxPython string `env:"SANDBOX_PYTHON"`
-	// CodeBlockAllowVisibleProcess — run code blocks where the platform refuses
-	// to hide the engine's /proc files. Honored only on AWS Lambda (cmd/root.go).
-	CodeBlockAllowVisibleProcess bool `env:"CODE_BLOCK_ALLOW_VISIBLE_PROCESS"`
 	// LangWatchBaseURL — base URL for evaluator + agent-workflow callbacks.
 	// In production this is the public LangWatch app URL (eg.
 	// https://app.langwatch.ai); in dev it's typically http://host.docker.internal:5560
@@ -177,12 +187,34 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	// configured", or the engine starts demanding a secret nothing can
 	// present and refuses every request the app makes.
 	cfg.InternalSecret = strings.TrimSpace(cfg.InternalSecret)
+	cfg.PrivateEndpointsVerifyKey = strings.TrimSpace(cfg.PrivateEndpointsVerifyKey)
+	if _, err := gatewaydomain.ParsePrivateEndpointsVerifyKeys(cfg.PrivateEndpointsVerifyKey); err != nil {
+		return Config{}, fmt.Errorf("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY: %w", err)
+	}
 	cfg.OTel.SampleRatioSet = os.Getenv("OTEL_SAMPLE_RATIO") != ""
 	if err := cfg.OTel.Resolve(); err != nil {
+		return Config{}, err
+	}
+	if err := validateHostedEgress(cfg); err != nil {
 		return Config{}, err
 	}
 	if err := config.Validate(ctx, cfg); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// validateHostedEgress refuses a deployed environment that leaves the outbound
+// address fence open, as the AI gateway's validateHostedEgressSecurity does: a
+// missing BLOCK_LOCAL_HTTP_CALLS must not open the private network to workflow
+// HTTP calls. Local and test runs, the set staged_payload.go reads, keep the default.
+func validateHostedEgress(cfg Config) error {
+	switch strings.ToLower(strings.TrimSpace(cfg.Environment)) {
+	case "", "local", "development", "test":
+		return nil
+	}
+	if !cfg.BlockLocalHTTPCalls {
+		return fmt.Errorf("a deployed NLP service (ENVIRONMENT=%q) requires BLOCK_LOCAL_HTTP_CALLS=true", cfg.Environment)
+	}
+	return nil
 }

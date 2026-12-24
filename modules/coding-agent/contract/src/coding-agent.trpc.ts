@@ -11,12 +11,15 @@ import {
   codingAgentTrpcProjectScopeSchema,
   codingAgentTrpcPullRequestDetailInputSchema,
   codingAgentTrpcRecentSessionsInputSchema,
+  codingAgentTrpcSessionScopeSchema,
+  codingAgentTrpcSessionsListInputSchema,
   codingAgentTrpcTraceScopeSchema,
   codingAgentTrpcUsageTotalsInputSchema,
 } from "./coding-agent-trpc.schemas.ts";
 import {
   codingAgentPersonalPullRequestUsageWithConnectionSchema,
   codingAgentPullRequestDetailSchema,
+  codingAgentSessionLastTurnSchema,
   codingAgentSessionListRowSchema,
   codingAgentSessionSchema,
   codingAgentUsageTotalsSchema,
@@ -37,7 +40,7 @@ export const codingAgentTrpc = defineTrpcContract("codingAgents")
   // The Sessions screen's display projection: the columns the table shows,
   // with the organization's pull-request mapping joined onto the page.
   .query("sessionsList")
-  .withInput(codingAgentTrpcProjectScopeSchema)
+  .withInput(codingAgentTrpcSessionsListInputSchema)
   .withOutput(codingAgentSessionListRowSchema.array())
 
   // The pull requests, the branches whose pull request is not mapped yet, and
@@ -57,6 +60,12 @@ export const codingAgentTrpc = defineTrpcContract("codingAgents")
   .query("session")
   .withInput(codingAgentTrpcTraceScopeSchema.omit({ occurredAtMs: true }))
   .withOutput(codingAgentSessionSchema.nullable())
+
+  // The session's most recent stored trace, found through its own trace map, so a
+  // launcher thread naming the trace's conversation still opens the replay.
+  .query("lastTurn")
+  .withInput(codingAgentTrpcSessionScopeSchema)
+  .withOutput(codingAgentSessionLastTurnSchema.nullable())
 
   // One trace's transcript through the viewer's redactions. Main: `traces.codingAgentTranscript`.
   .query("transcript")

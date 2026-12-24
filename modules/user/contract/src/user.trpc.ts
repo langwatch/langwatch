@@ -8,6 +8,7 @@ import { userAvatarRestParamsSchema } from "./user-rest.schemas.ts";
 import {
   userApiBudgetIncreaseRequestedSchema,
   userApiHasPasswordSchema,
+  userApiHeldBackSignInMethodsSchema,
   userApiHomePagePickerStateSchema,
   userApiIsAdminSchema,
   userApiLinkedAccountsSchema,
@@ -28,6 +29,7 @@ import {
 } from "./user.schemas.ts";
 import {
   userAccountInfoSchema,
+  userNotificationPreferenceSavedSchema,
   userNotificationPreferenceSchema,
   userSecureAccountOfferSchema,
   userAvatarResultSchema,
@@ -59,7 +61,7 @@ export const userTrpc = defineTrpcContract("user")
 
   .mutation("setNotificationPreference")
   .withInput(userApiSetNotificationPreferenceInputSchema)
-  .withOutput(userNotificationPreferenceSchema)
+  .withOutput(userNotificationPreferenceSavedSchema)
 
   // Whether to render admin-only surfaces. NOT an authorization gate: every
   // operator route asks the same question again on the server.
@@ -81,6 +83,10 @@ export const userTrpc = defineTrpcContract("user")
   .query("getLinkedAccounts")
   .withInput(userApiEmptyInputSchema)
   .withOutput(userApiLinkedAccountsSchema)
+
+  .query("getHeldBackSignInMethods")
+  .withInput(userApiEmptyInputSchema)
+  .withOutput(userApiHeldBackSignInMethodsSchema)
 
   .query("secureAccountNudge")
   .withInput(userApiEmptyInputSchema)

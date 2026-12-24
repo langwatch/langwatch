@@ -1,4 +1,5 @@
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { Drop } from "liquidjs";
 
 import type { AlertType } from "../trigger.ts";
 
@@ -37,8 +38,12 @@ export interface TemplateProjectVars {
 }
 
 export interface TemplateDigestVars {
-  /** Number of matches in this dispatch. 1 for immediate, N for a digest. */
+  /** Matches in this dispatch, unlisted ones included. 1 for immediate, N for a digest. */
   count: number;
+  /** Matches past the automation's daily ceiling: counted here, never listed in `matches`. */
+  unlisted: number;
+  /** Where the unlisted matches can be looked at; null when nothing is unlisted. */
+  tracesUrl: string | null;
   /** ISO-8601 window bounds for a digest; null for an immediate dispatch. */
   windowStart: string | null;
   windowEnd: string | null;
@@ -109,9 +114,9 @@ export interface GraphAlertTemplateContext {
   /** ISO-8601 timestamp the evaluator considered to be "now". */
   occurredAt: string;
   /** Same enum the evaluator carries (`real-time` / `heartbeat-absence`
-   *  / `heartbeat-resolve`). Surfaced so a custom template can branch on
-   *  it if needed. */
-  reason: "real-time" | "heartbeat-absence" | "heartbeat-resolve";
+   *  / `heartbeat-resolve` / `scheduled-check` for a query's value).
+   *  Surfaced so a custom template can branch on it if needed. */
+  reason: "real-time" | "heartbeat-absence" | "heartbeat-resolve" | "scheduled-check";
   /** The metric's recent numeric history (chronological, oldest first) —
    *  the buckets the evaluator read around the alert window. Templates can
    *  iterate this to render their own representation (a table, an ASCII
@@ -274,12 +279,15 @@ export function buildGraphAlertTemplateContext({
     name: string;
     alertType: "INFO" | "WARNING" | "CRITICAL" | null;
   };
-  graph: { id: string; name: string };
+  /** `url` links an alert with no graph to the page it watches; a graph links to the graph. */
+  graph: { id: string; name: string; url?: string };
   metric: { label: string; seriesName: string };
   condition: {
     operator: string;
     threshold: number;
     timePeriodMinutes: number;
+    /** Names the period when it is not a rolling one, e.g. a batch's own window. */
+    periodLabel?: string;
   };
   currentValue: number;
   occurredAt: Instant;
@@ -295,11 +303,13 @@ export function buildGraphAlertTemplateContext({
   baseHost: string;
 }): GraphAlertTemplateContext {
   const projectUrl = `${baseHost}/${project.slug}`;
-  const baseGraphUrl = matchUrl({
-    baseHost,
-    projectSlug: project.slug,
-    graphId: graph.id,
-  });
+  const baseGraphUrl =
+    graph.url ??
+    matchUrl({
+      baseHost,
+      projectSlug: project.slug,
+      graphId: graph.id,
+    });
   const graphUrl = window
     ? `${baseGraphUrl}?startDate=${encodeURIComponent(toDate(window.start).toISOString())}&endDate=${encodeURIComponent(toDate(window.end).toISOString())}`
     : baseGraphUrl;
@@ -334,7 +344,7 @@ export function buildGraphAlertTemplateContext({
       operatorLabel: operatorLabel(condition.operator),
       threshold: condition.threshold,
       timePeriodMinutes: condition.timePeriodMinutes,
-      timePeriodLabel: timePeriodLabel(condition.timePeriodMinutes),
+      timePeriodLabel: condition.periodLabel ?? timePeriodLabel(condition.timePeriodMinutes),
     },
     currentValue,
     occurredAt: toDate(occurredAt).toISOString(),
@@ -417,6 +427,51 @@ export function buildExampleGraphAlertTemplateContext({
 }
 
 /**
+ * Metadata whose custom names were hidden, as a template reads it: a name that is not shown
+ * prints the marker, at any depth. Listed or printed whole, it is the plain value.
+ */
+class HiddenContentDrop extends Drop {
+  readonly #marker: string;
+  readonly #shown: Readonly<Record<string, unknown>> | undefined;
+
+  constructor({ marker, shown }: { marker: string; shown?: Readonly<Record<string, unknown>> }) {
+    super();
+    this.#marker = marker;
+    this.#shown = shown;
+  }
+
+  /** Liquid's read of any name: the shown value, else the marker, which can be read into again. */
+  override liquidMethodMissing(key: string | number): unknown {
+    const shown = this.#shown;
+    if (shown && Object.hasOwn(shown, key) && shown[key] !== this.#marker) return shown[key];
+    if (shown && key === "size") return Object.keys(shown).length;
+    return new HiddenContentDrop({ marker: this.#marker });
+  }
+
+  /** What Liquid prints, compares and loops over. */
+  valueOf(): unknown {
+    return this.#shown ?? this.#marker;
+  }
+
+  /** What the `json` filter writes. */
+  toJSON(): unknown {
+    return this.valueOf();
+  }
+}
+
+/** A match's metadata for a template; the marker as a name says custom names were hidden. */
+function templateMetadata({
+  metadata,
+  marker,
+}: {
+  metadata: Record<string, unknown>;
+  marker: string | undefined;
+}): Record<string, unknown> {
+  if (marker === undefined || !Object.hasOwn(metadata, marker)) return metadata;
+  return new HiddenContentDrop({ marker, shown: metadata });
+}
+
+/**
  * Maps dispatch-layer match data into the template variable contract.
  * `baseHost` is injected (not read from env here) so the renderer stays pure
  * and testable.
@@ -427,6 +482,9 @@ export function buildTemplateContext({
   baseHost,
   matches,
   window,
+  unlisted = 0,
+  unlistedTracesUrl,
+  hiddenTextMarker,
 }: {
   /** Caller-supplied trigger vars *without* `editUrl` — we derive it here
    *  from `baseHost` + project slug + trigger id so the template author
@@ -440,6 +498,12 @@ export function buildTemplateContext({
   baseHost: string;
   matches: TemplateMatchInput[];
   window?: { start?: Instant | null; end?: Instant | null };
+  /** How many more matched past the daily ceiling; they are counted, never listed. */
+  unlisted?: number;
+  /** The traces page filtered to what the trigger matched; absent, the page unfiltered. */
+  unlistedTracesUrl?: string;
+  /** What the matches carry in place of hidden text; absent, nothing in them was hidden. */
+  hiddenTextMarker?: string;
 }): TemplateContext {
   const mapped: TemplateMatchVars[] = matches.map((match) => ({
     trace: {
@@ -452,7 +516,7 @@ export function buildTemplateContext({
         traceId: match.traceId,
         graphId: match.graphId,
       }),
-      metadata: match.metadata ?? {},
+      metadata: templateMetadata({ metadata: match.metadata ?? {}, marker: hiddenTextMarker }),
     },
     evaluation: match.evaluation ?? null,
   }));
@@ -471,7 +535,9 @@ export function buildTemplateContext({
       url: projectUrl,
     },
     digest: {
-      count: matches.length,
+      count: matches.length + unlisted,
+      unlisted,
+      tracesUrl: unlisted > 0 ? (unlistedTracesUrl ?? `${projectUrl}/traces`) : null,
       windowStart: window?.start ? toDate(window.start).toISOString() : null,
       windowEnd: window?.end ? toDate(window.end).toISOString() : null,
     },
@@ -632,7 +698,7 @@ export function buildExampleReportTemplateContext({
             traceId: "trace_a1b2c3",
             input: "Summarize the Q3 earnings call.",
             output: "Revenue grew 12% year over year.",
-            model: "gpt-5-mini",
+            model: "gpt-6-luna",
             status: "error",
             costUsd: 0.0241,
             durationMs: 1834,
@@ -641,7 +707,7 @@ export function buildExampleReportTemplateContext({
             traceId: "trace_d4e5f6",
             input: "What is our refund policy for annual plans?",
             output: "Annual plans are refundable within 30 days.",
-            model: "gpt-5-mini",
+            model: "gpt-6-luna",
             status: "ok",
             costUsd: 0.0102,
             durationMs: 920,

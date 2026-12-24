@@ -24,6 +24,28 @@ export interface LwqlClickHouseRows {
     readonly CreatedAt: "DateTime64(3)";
     readonly UpdatedAt: "DateTime64(3)";
   };
+  readonly coding_agent_session_declarations: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly coding_agent_session_declarations_mv: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly TimeUnixMs: "DateTime64(3)";
+    readonly RecordId: "FixedString(64)";
+    readonly EventKind: "LowCardinality(String)";
+    readonly TraceId: "String";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly coding_agent_session_events: {
     readonly TenantId: "String";
     readonly SessionId: "String";
@@ -73,6 +95,29 @@ export interface LwqlClickHouseRows {
     readonly RepositoryName: "LowCardinality(String)";
     readonly Branch: "String";
     readonly AiUnits: "Float64";
+    readonly AccountId: "String";
+    readonly AccountName: "String";
+    readonly AccountSource: "LowCardinality(String)";
+    readonly AccountUsagePercent: "Nullable(Float64)";
+    readonly AccountUsageWindow: "LowCardinality(String)";
+    readonly AccountUsageResetsAt: "Nullable(DateTime64(3))";
+    readonly AccountUsageReadAt: "Nullable(DateTime64(3))";
+    readonly AccountLimitedUntil: "Nullable(DateTime64(3))";
+    readonly Attributes: "Map(LowCardinality(String), String)";
+  };
+  readonly coding_agent_session_events_id_index: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly coding_agent_session_events_id_index_mv: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly coding_agent_sessions: {
     readonly TenantId: "String";
@@ -174,6 +219,21 @@ export interface LwqlClickHouseRows {
     readonly AgentReportedCostUsd: "Float64";
     readonly Auxiliary: "Bool";
     readonly UsageByContext: "Array(Tuple(String, String, String, String, UInt64, UInt64, UInt64, UInt64, Float64))";
+    readonly GitBranchRepositories: "Array(Tuple(String, String, String, String))";
+  };
+  readonly coding_agent_sessions_id_index: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly coding_agent_sessions_id_index_mv: {
+    readonly TenantId: "String";
+    readonly SessionId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly coding_agent_trace_sessions: {
     readonly TenantId: "String";
@@ -181,6 +241,20 @@ export interface LwqlClickHouseRows {
     readonly SessionId: "String";
     readonly OccurredAt: "DateTime64(3)";
     readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly coding_agent_trace_sessions_id_index: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly coding_agent_trace_sessions_id_index_mv: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
   };
   readonly dspy_steps: {
@@ -205,6 +279,94 @@ export interface LwqlClickHouseRows {
     readonly UpdatedAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+  };
+  readonly dspy_steps_id_index: {
+    readonly TenantId: "String";
+    readonly ExperimentId: "String";
+    readonly RunId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly dspy_steps_id_index_mv: {
+    readonly TenantId: "String";
+    readonly ExperimentId: "String";
+    readonly RunId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly eval_results: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly eval_results_by_question: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly eval_results_by_question_mv: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly evaluation_analytics: {
     readonly TenantId: "String";
@@ -234,6 +396,20 @@ export interface LwqlClickHouseRows {
     readonly StartedAt: "UInt64";
     readonly CompletedAt: "UInt64";
     readonly AppliedEventIds: "Array(String)";
+  };
+  readonly evaluation_analytics_id_index: {
+    readonly TenantId: "String";
+    readonly EvaluationId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly evaluation_analytics_id_index_mv: {
+    readonly TenantId: "String";
+    readonly EvaluationId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly evaluation_analytics_rollup: {
     readonly TenantId: "String";
@@ -285,6 +461,49 @@ export interface LwqlClickHouseRows {
     readonly LastEventOccurredAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+    readonly IdLayout: "LowCardinality(Nullable(String))";
+    readonly EvaluatorVersion: "Nullable(UInt32)";
+    readonly Origin: "LowCardinality(Nullable(String))";
+    readonly Engine: "LowCardinality(Nullable(String))";
+    readonly JudgedOn: "LowCardinality(Nullable(String))";
+    readonly Reason: "Nullable(String)";
+    readonly ConversationId: "Nullable(String)";
+    readonly CostUsd: "Nullable(Float64)";
+    readonly JudgeInputTokens: "Nullable(UInt64)";
+    readonly JudgeCacheReadTokens: "Nullable(UInt64)";
+    readonly BatchPeriodEnd: "Nullable(DateTime64(3))";
+  };
+  readonly evaluation_runs_by_trace_id_index: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly RetainAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly evaluation_runs_by_trace_id_index_mv: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly RetainAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly evaluation_runs_id_index: {
+    readonly TenantId: "String";
+    readonly EvaluationId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly RetainAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly evaluation_runs_id_index_mv: {
+    readonly TenantId: "String";
+    readonly EvaluationId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly RetainAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly event_log: {
     readonly TenantId: "String";
@@ -301,6 +520,22 @@ export interface LwqlClickHouseRows {
     readonly EventOccurredAt: "UInt64";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+  };
+  readonly event_log_id_index: {
+    readonly TenantId: "String";
+    readonly AggregateType: "LowCardinality(String)";
+    readonly AggregateId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, UInt64)";
+    readonly ToAt: "SimpleAggregateFunction(max, UInt64)";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly event_log_id_index_mv: {
+    readonly TenantId: "String";
+    readonly AggregateType: "LowCardinality(String)";
+    readonly AggregateId: "String";
+    readonly FromAt: "UInt64";
+    readonly ToAt: "UInt64";
+    readonly _retention_days: "UInt16";
   };
   readonly experiment_run_items: {
     readonly ProjectionId: "String";
@@ -366,6 +601,34 @@ export interface LwqlClickHouseRows {
     readonly ExpectedEvaluatorResults: "Nullable(UInt32)";
     readonly Concurrency: "Nullable(UInt16)";
   };
+  readonly experiment_runs_by_experiment_id_index: {
+    readonly TenantId: "String";
+    readonly ExperimentId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly experiment_runs_by_experiment_id_index_mv: {
+    readonly TenantId: "String";
+    readonly ExperimentId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly experiment_runs_id_index: {
+    readonly TenantId: "String";
+    readonly RunId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly experiment_runs_id_index_mv: {
+    readonly TenantId: "String";
+    readonly RunId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly gateway_budget_ledger_events: {
     readonly TenantId: "String";
     readonly BudgetId: "String";
@@ -389,6 +652,20 @@ export interface LwqlClickHouseRows {
     readonly EventTimestamp: "UInt64";
     readonly ProviderKey: "String";
     readonly AmountNanoUSD: "Int64";
+  };
+  readonly gateway_budget_ledger_events_id_index: {
+    readonly TenantId: "String";
+    readonly GatewayRequestId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly gateway_budget_ledger_events_id_index_mv: {
+    readonly TenantId: "String";
+    readonly GatewayRequestId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly gateway_budget_scope_totals: {
     readonly TenantId: "String";
@@ -464,6 +741,20 @@ export interface LwqlClickHouseRows {
     readonly TokensOutputImage: "UInt64";
     readonly ImageCount: "UInt64";
     readonly WebSearchRequests: "UInt64";
+  };
+  readonly gateway_spend_id_index: {
+    readonly TenantId: "String";
+    readonly GatewayRequestId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly gateway_spend_id_index_mv: {
+    readonly TenantId: "String";
+    readonly GatewayRequestId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly goose_db_version: {
     readonly version_id: "Int64";
@@ -926,6 +1217,48 @@ export interface LwqlClickHouseRows {
     readonly "Criteria.Status": "Array(LowCardinality(String))";
     readonly "Criteria.Reasoning": "Array(String)";
   };
+  readonly simulation_runs_by_batch_run_id_index: {
+    readonly TenantId: "String";
+    readonly BatchRunId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly simulation_runs_by_batch_run_id_index_mv: {
+    readonly TenantId: "String";
+    readonly BatchRunId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly simulation_runs_by_scenario_set_id_index: {
+    readonly TenantId: "String";
+    readonly ScenarioSetId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly simulation_runs_by_scenario_set_id_index_mv: {
+    readonly TenantId: "String";
+    readonly ScenarioSetId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly simulation_runs_id_index: {
+    readonly TenantId: "String";
+    readonly ScenarioRunId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly simulation_runs_id_index_mv: {
+    readonly TenantId: "String";
+    readonly ScenarioRunId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly span_analytics: {
     readonly TenantId: "String";
     readonly TraceId: "String";
@@ -1031,6 +1364,21 @@ export interface LwqlClickHouseRows {
     readonly UpdatedAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+    readonly IdLayout: "LowCardinality(Nullable(String))";
+  };
+  readonly stored_spans_id_index: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly stored_spans_id_index_mv: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly suite_runs: {
     readonly ProjectionId: "String";
@@ -1056,6 +1404,21 @@ export interface LwqlClickHouseRows {
     readonly LastEventOccurredAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
+    readonly HeldBackRuns: "String";
+  };
+  readonly suite_runs_id_index: {
+    readonly TenantId: "String";
+    readonly BatchRunId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly suite_runs_id_index_mv: {
+    readonly TenantId: "String";
+    readonly BatchRunId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly trace_analytics: {
     readonly TenantId: "String";
@@ -1112,6 +1475,22 @@ export interface LwqlClickHouseRows {
     readonly MetadataEnvironment: "String";
     readonly EvaluationOutcomes: "String";
     readonly EvaluationRowsDigest: "String";
+    readonly LastUsedPromptVersionId: "String";
+    readonly AppVersion: "String";
+  };
+  readonly trace_analytics_id_index: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly trace_analytics_id_index_mv: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly trace_analytics_rollup: {
     readonly TenantId: "String";
@@ -1158,6 +1537,26 @@ export interface LwqlClickHouseRows {
     readonly Sign: "Int8";
     readonly Revision: "UInt64";
     readonly _retention_days: "UInt16";
+  };
+  readonly trace_labels: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly Label: "String";
+    readonly Source: "String";
+    readonly Removed: "UInt8";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
+  readonly trace_removals: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly State: "LowCardinality(String)";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly RemovedAt: "DateTime64(3)";
+    readonly RemovedByUserId: "String";
+    readonly EraseAt: "Nullable(DateTime64(3))";
+    readonly RequestId: "String";
+    readonly UpdatedAt: "DateTime64(3)";
   };
   readonly trace_summaries: {
     readonly ProjectionId: "String";
@@ -1211,6 +1610,21 @@ export interface LwqlClickHouseRows {
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
     readonly EarliestSpanStartMs: "UInt64";
+    readonly IdLayout: "LowCardinality(Nullable(String))";
+  };
+  readonly trace_summaries_id_index: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "SimpleAggregateFunction(min, DateTime64(3))";
+    readonly ToAt: "SimpleAggregateFunction(max, DateTime64(3))";
+    readonly _retention_days: "SimpleAggregateFunction(max, UInt16)";
+  };
+  readonly trace_summaries_id_index_mv: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly FromAt: "DateTime64(3)";
+    readonly ToAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
   };
   readonly usage_trace_meter: {
     readonly OrganizationId: "String";

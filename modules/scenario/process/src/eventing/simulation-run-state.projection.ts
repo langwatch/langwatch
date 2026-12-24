@@ -1,3 +1,4 @@
+import { redactedText, redactSecretFragments } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
   type Projection,
@@ -21,6 +22,7 @@ import {
   SimulationRunDeletedEventSchema,
   SimulationRunEvaluatedEventSchema,
   SimulationRunHooksRecordedEventSchema,
+  SimulationRunRedTeamReportRecordedEventSchema,
   SimulationRunFinishedEventSchema,
   SimulationRunMetricsComputedEventSchema,
   SimulationRunQueuedEventSchema,
@@ -37,13 +39,19 @@ import {
   type SimulationRunDeletedEvent,
   type SimulationRunEvaluatedEvent,
   type SimulationRunHooksRecordedEvent,
+  type SimulationRunRedTeamReportRecordedEvent,
   type SimulationRunFinishedEvent,
   type SimulationRunMetricsComputedEvent,
   type SimulationRunQueuedEvent,
   type SimulationRunStartedEvent,
   type SimulationTextMessageEndEvent,
   type SimulationTextMessageStartEvent,
+  RED_TEAM_REPORT_METADATA_KEY,
+  extractRedTeamRunReport,
+  type RedTeamRunReport,
 } from "@langwatch/scenario-contract";
+
+import { withSafeEvaluationErrors } from "../rules/scenario-evaluation-error-text.rules.ts";
 
 const projectionLogger = createLogger("simulationRunState.foldProjection");
 
@@ -92,6 +100,31 @@ function mergeLangwatchNamespace(metadata: string | null, fields: Record<string,
   return JSON.stringify({
     ...current,
     langwatch: { ...langwatch, ...fields },
+  });
+}
+
+/**
+ * The stored metadata with the started event's fields added where missing; the stored
+ * values win, one level into `langwatch` too.
+ */
+function withStartedMetadata({
+  stored,
+  started,
+}: {
+  stored: string;
+  started: Record<string, unknown> | undefined;
+}): string {
+  if (!started) return stored;
+  const current = parseMetadataObject(stored);
+  const { secretParameters: _secretParameters, ...rest } = started;
+  const langwatch = {
+    ...(isRecord(rest.langwatch) ? rest.langwatch : {}),
+    ...(isRecord(current.langwatch) ? current.langwatch : {}),
+  };
+  return JSON.stringify({
+    ...rest,
+    ...current,
+    ...(Object.keys(langwatch).length > 0 ? { langwatch } : {}),
   });
 }
 
@@ -250,6 +283,21 @@ const TERMINAL_STATUSES = new Set([
   "STALLED",
 ]);
 
+/**
+ * A red team run the attacker broke is a failed run, whatever the judge said: the report and the
+ * finished event fold in either order, so both handlers settle the verdict through this.
+ * @see modules/scenario/specs/red-team-scenario.feature
+ */
+function withRedTeamOutcome(state: SimulationRunStateData): SimulationRunStateData {
+  const report = extractRedTeamRunReport(parseMetadataObject(state.Metadata));
+  if (report?.outcome !== "broke") return state;
+  return {
+    ...state,
+    Verdict: state.Verdict === "success" ? "failure" : state.Verdict,
+    Status: state.Status === ScenarioRunStatus.SUCCESS ? ScenarioRunStatus.FAILED : state.Status,
+  };
+}
+
 function isTerminalStatus(status: string): boolean {
   return TERMINAL_STATUSES.has(status);
 }
@@ -305,8 +353,24 @@ const simulationRunEvents = [
   SimulationRunAgentInstanceRecordedEventSchema,
   SimulationRunCutAtLimitRecordedEventSchema,
   SimulationRunHooksRecordedEventSchema,
+  SimulationRunRedTeamReportRecordedEventSchema,
   SimulationRunDeletedEventSchema,
 ] as const;
+
+/** The run's error, an errored run's reasoning and each errored judge's details, redacted. */
+function withErrorTextsRedacted(state: SimulationRunStateData): SimulationRunStateData {
+  return {
+    ...state,
+    Error: redactedText(state.Error),
+    Reasoning:
+      state.Status === ScenarioRunStatus.ERROR ? redactedText(state.Reasoning) : state.Reasoning,
+    Evaluations: state.Evaluations.map((evaluation) =>
+      evaluation.status === "error" && typeof evaluation.details === "string"
+        ? { ...evaluation, details: redactSecretFragments(evaluation.details) }
+        : evaluation,
+    ),
+  };
+}
 
 /**
  * Type-safe fold projection for simulation run state: `implements
@@ -355,6 +419,17 @@ export class SimulationRunStateFoldProjection
    */
   static hasRunDefiningEvent(state: SimulationRunStateData): boolean {
     return state.ScenarioRunId.length > 0;
+  }
+
+  /** The stored metadata with the red team run report written into its `langwatch` namespace. */
+  static withRedTeamReport({
+    metadata,
+    report,
+  }: {
+    metadata: string | null;
+    report: RedTeamRunReport;
+  }): string {
+    return mergeLangwatchNamespace(metadata, { [RED_TEAM_REPORT_METADATA_KEY]: report });
   }
 
   /**
@@ -437,6 +512,14 @@ export class SimulationRunStateFoldProjection
     };
   }
 
+  /**
+   * Every version this fold stores keeps no key text, also when an event folds onto a state
+   * read before the stored-error cleanup redacted it (a cached state carries its old error on).
+   */
+  override apply(state: SimulationRunStateData, event: { type: string }): SimulationRunStateData {
+    return withErrorTextsRedacted(super.apply(state, event));
+  }
+
   handleSimulationRunQueued(
     event: SimulationRunQueuedEvent,
     state: SimulationRunStateData,
@@ -467,7 +550,12 @@ export class SimulationRunStateFoldProjection
       ScenarioSetId: state.ScenarioSetId || event.data.scenarioSetId,
       Name: state.Name ?? event.data.name ?? null,
       Description: state.Description ?? event.data.description ?? null,
-      Metadata: state.Metadata ?? serializeStoredMetadata(event.data.metadata),
+      // The first queued or started event's metadata wins (#7973); before either, only
+      // namespace writes such as hooks are stored, and the started fields fill around them.
+      Metadata:
+        state.ScenarioId || state.Metadata === null
+          ? (state.Metadata ?? serializeStoredMetadata(event.data.metadata))
+          : withStartedMetadata({ stored: state.Metadata, started: event.data.metadata }),
       Status: statusAfter({ state, candidate: "IN_PROGRESS" }),
       StartedAt: event.occurredAt,
     };
@@ -687,25 +775,31 @@ export class SimulationRunStateFoldProjection
         ? event.occurredAt - state.StartedAt
         : null;
 
-    return {
+    return withRedTeamOutcome({
       ...state,
       ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
       Status: settled.status,
       Verdict: settled.verdict,
-      Reasoning: results?.reasoning ?? null,
+      // An errored run's reasoning can quote a provider error; a judged run's is kept as written.
+      Reasoning:
+        settled.status === ScenarioRunStatus.ERROR
+          ? redactedText(results?.reasoning ?? null)
+          : (results?.reasoning ?? null),
       MetCriteria: lists.metCriteria,
       UnmetCriteria: lists.unmetCriteria,
       InconclusiveCriteria: lists.inconclusiveCriteria,
       Criteria: results?.criteria ?? [],
-      Error: results?.error ?? null,
+      Error: redactedText(results?.error ?? null),
       // A scenario run from code sends its evaluations with the finished
       // event. An evaluated event that folded before this one (business time
       // can land it first) already wrote its results, which stay.
-      Evaluations: results?.evaluations ?? state.Evaluations,
+      Evaluations: results?.evaluations
+        ? withSafeEvaluationErrors(results.evaluations)
+        : state.Evaluations,
       // The SDK ingest path never carries it; a supplied value still wins.
       DurationMs: event.data.durationMs ?? derivedDurationMs,
       FinishedAt: event.occurredAt,
-    };
+    });
   }
 
   handleSimulationRunEvaluated(
@@ -721,13 +815,13 @@ export class SimulationRunStateFoldProjection
             verdict: state.Verdict,
           })
         : state.Status;
-    return {
+    return withRedTeamOutcome({
       ...state,
       ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
-      Evaluations: event.data.evaluations,
+      Evaluations: withSafeEvaluationErrors(event.data.evaluations),
       Verdict: verdict ?? state.Verdict,
       Status: gatedStatus({ status: judgeStatus, verdict }),
-    };
+    });
   }
 
   handleSimulationRunMetricsComputed(
@@ -809,6 +903,21 @@ export class SimulationRunStateFoldProjection
       ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
       Metadata: SimulationRunStateFoldProjection.withCutAtLimit(state.Metadata),
     };
+  }
+
+  /** The red team report lands in `langwatch.redTeam`; a broke report fails a passed verdict. */
+  handleSimulationRunRedTeamReportRecorded(
+    event: SimulationRunRedTeamReportRecordedEvent,
+    state: SimulationRunStateData,
+  ): SimulationRunStateData {
+    return withRedTeamOutcome({
+      ...state,
+      ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
+      Metadata: SimulationRunStateFoldProjection.withRedTeamReport({
+        metadata: state.Metadata,
+        report: event.data.report,
+      }),
+    });
   }
 
   /** The hook results land in `langwatch.hooks`; status, verdict and finish time stay. */

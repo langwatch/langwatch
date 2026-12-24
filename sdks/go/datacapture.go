@@ -190,6 +190,8 @@ func stripEventContent(events []sdktrace.Event) []sdktrace.Event {
 			switch {
 			case strings.HasPrefix(string(kv.Key), EventDetailsPrefix):
 				continue
+			case kv.Key == semconv.GenAIEvaluationExplanationKey:
+				continue
 			case kv.Key == AttributeEvaluationPayload:
 				redacted, ok := redactEvaluationPayload(kv.Value.AsString())
 				if !ok {

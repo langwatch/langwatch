@@ -84,6 +84,13 @@ Feature: Annotations list
       And "All time" removes that range
 
     @integration
+    Scenario: A queue page with no range picked reads and marks All time
+      When the period picker of a queue page with no range opens
+      Then the trigger reads "All time"
+      And the open list marks "All time" and no preset
+      And the start and end fields are empty
+
+    @integration
     Scenario: All annotations keeps its independent date range and pages grouped rows
       Then it has no status or "All time" choice
       And it shows one page of grouped annotations at a time

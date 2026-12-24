@@ -119,9 +119,9 @@ describe("SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS half)", () => {
 
     /** @scenario A .local host the allowlist does not name stays refused */
     it("still refuses a .local host the allowlist does not name", async () => {
-      await expect(validate("http://other.corp.local/api")).rejects.toThrow(
-        /cloud provider internal domains/i,
-      );
+      await expect(validate("http://other.corp.local/api")).rejects.toMatchObject({
+        reason: "on_premise_domain",
+      });
     });
   });
 
@@ -131,9 +131,9 @@ describe("SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS half)", () => {
       "refuses %s",
       async (hostname) => {
         const validate = createSsrfUrlValidator({ blockLocal: true, allowedHosts: [hostname] });
-        await expect(validate(`http://${hostname}/`)).rejects.toThrow(
-          /cloud provider internal domains/i,
-        );
+        await expect(validate(`http://${hostname}/`)).rejects.toMatchObject({
+          reason: "cloud_internal_domain",
+        });
       },
     );
 
@@ -150,9 +150,9 @@ describe("SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS half)", () => {
       "metadata.goog.local",
     ])("refuses %s", async (hostname) => {
       const validate = createSsrfUrlValidator({ blockLocal: true, allowedHosts: [hostname] });
-      await expect(validate(`http://${hostname}/`)).rejects.toThrow(
-        /cloud provider internal domains/i,
-      );
+      await expect(validate(`http://${hostname}/`)).rejects.toMatchObject({
+        reason: "cloud_internal_domain",
+      });
     });
   });
 
@@ -162,7 +162,9 @@ describe("SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS half)", () => {
       "refuses %s even with local calls allowed",
       async (hostname) => {
         const validate = createSsrfUrlValidator({ blockLocal: false, allowedHosts: [] });
-        await expect(validate(`http://${hostname}/`)).rejects.toThrow(/metadata/i);
+        await expect(validate(`http://${hostname}/`)).rejects.toMatchObject({
+          reason: "metadata_endpoint",
+        });
       },
     );
 
@@ -172,9 +174,9 @@ describe("SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS half)", () => {
         blockLocal: true,
         allowedHosts: ["169.254.169.254"],
       });
-      await expect(validate("http://169.254.169.254/latest/meta-data/")).rejects.toThrow(
-        /metadata/i,
-      );
+      await expect(validate("http://169.254.169.254/latest/meta-data/")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
     });
   });
 });

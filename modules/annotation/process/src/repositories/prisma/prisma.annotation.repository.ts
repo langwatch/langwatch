@@ -15,7 +15,7 @@ import { PrismaRepository, type PrismaModelClient } from "@langwatch/prisma-clie
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import type { Annotation as AnnotationRow, Prisma } from "@langwatch/prisma-client/generated";
 
-import type { AnnotationRepository } from "../annotation.repository.ts";
+import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
 
 const annotationSelect = {
   id: true,
@@ -122,6 +122,14 @@ export class PrismaAnnotationRepository
 
       throw error;
     }
+  }
+
+  async eraseTraces({ projectId, traceIds }: EraseTracesInput): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const result = await this.prisma.annotation.deleteMany({
+      where: { projectId, traceId: { in: [...traceIds] } },
+    });
+    return result.count;
   }
 
   async delete(input: DeleteAnnotationInput): Promise<Annotation> {

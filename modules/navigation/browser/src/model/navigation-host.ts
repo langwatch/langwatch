@@ -20,6 +20,9 @@ export function showsDevelopmentIndicator(deployment: NavigationDeployment): boo
   return deployment.isDevelopment && deployment.hideDevIndicator !== true;
 }
 
+/** How the reader reached the current address: a new entry, a replaced one, or Back/Forward. */
+export type NavigationHistoryAction = "push" | "replace" | "pop";
+
 /** Command bar when app has one; null is real answer, no palette = no Quick Search entry */
 export type NavigationCommandBar = {
   shortcut: string;
@@ -122,6 +125,11 @@ export abstract class NavigationHost {
   /** Fail-closed flag check, with the pending state kept. */
   abstract featureFlag(flag: ReleaseFlagToken): NavigationFlagReading;
 
+  /** The organisation already has braids, as authz answers it; false while unanswered. */
+  braidsPresent(): boolean {
+    return false;
+  }
+
   /**
    * What the application shows while a navigation decision is still being
    * made — belongs to the host's own chrome (logo, motion budget), the same
@@ -158,6 +166,11 @@ export abstract class NavigationHost {
   /** Router matched pattern; project switcher reads it to drop trailing dynamic segments */
   routePattern(): string | undefined {
     return void 0;
+  }
+
+  /** How the reader reached the address: a replace tells a stored draft from Back (ADR-002). */
+  historyAction(): NavigationHistoryAction {
+    return "push";
   }
 
   /**
@@ -246,11 +259,11 @@ export abstract class NavigationHost {
   }
 
   /**
-   * What a member on none of the organization's teams sees in place of the
-   * body; organization's `teamAccessWaiting` capability, with the shell's own
-   * reload behind "check again". Null keeps the chrome's own refusal.
+   * What a member on none of the organization's teams sees in place of the body (organization's
+   * `teamAccessWaiting`). Null keeps the chrome's own refusal; a project slug refuses an
+   * address naming a project the reader cannot open.
    */
-  teamAccessWaiting(_input: { organizationName: string }): ReactNode {
+  teamAccessWaiting(_input: { organizationName: string; projectSlug?: string }): ReactNode {
     return null;
   }
 

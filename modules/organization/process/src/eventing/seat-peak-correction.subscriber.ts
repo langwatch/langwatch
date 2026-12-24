@@ -47,13 +47,21 @@ type PeerSubscribing = {
 /** authz's ledger projects a binding after its event; the wait lets the read see it. */
 const AFTER_BINDING_PROJECTED_MS = 2_000;
 
-/** A burst of one organization's grant changes is corrected by one read of its seats. */
+/** Outlasts a slow organization-wide read, so a burst never stages a second waiting one. */
+const ORGANIZATION_WIDE_DEDUP_MS = 10 * 60_000;
+
+/**
+ * A burst of one organization's grant changes is corrected by one read of its seats: each kind
+ * of change runs one correction at a time per organization, every event that arrives meanwhile
+ * folds into the one waiting behind it, and each fold moves its start past the projection wait.
+ */
 const organizationWide = {
   delay: AFTER_BINDING_PROJECTED_MS,
+  groupKeyFn: (event: { tenantId: string }) => `seat-peak-view-only-line:${event.tenantId}`,
   deduplication: {
     makeId: (event: { tenantId: string }) => `seat-peak-view-only-line:${event.tenantId}`,
-    ttlMs: 5_000,
-    extend: false,
+    ttlMs: ORGANIZATION_WIDE_DEDUP_MS,
+    extend: true,
   },
 };
 

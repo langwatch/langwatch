@@ -2,11 +2,13 @@ import type { Named } from "@langwatch/module";
 import {
   evaluatorAttachmentsSchema,
   suiteFieldDefinitionsSchema,
+  traceQuietPeriodMsSchema,
+  traceWaitTimeoutMsSchema,
 } from "@langwatch/scenario-contract";
 import { z } from "zod";
 
 import { suiteScopeSchema } from "./suite.scope.ts";
-import { suiteTargetSchema } from "./suite.ts";
+import { maxParallelSchema, suiteTargetSchema } from "./suite.ts";
 
 const suiteDefinitionFieldsSchema = z
   .object({
@@ -20,6 +22,9 @@ const suiteDefinitionFieldsSchema = z
     labels: z.array(z.string()),
     simulatorModel: z.string().nullable().optional(),
     judgeModel: z.string().nullable().optional(),
+    traceQuietPeriodMs: traceQuietPeriodMsSchema.nullable().optional(),
+    traceWaitTimeoutMs: traceWaitTimeoutMsSchema.nullable().optional(),
+    maxParallel: maxParallelSchema.nullable().optional(),
   })
   .strict();
 

@@ -23,11 +23,12 @@ import type {
   Grant,
   GrantRevoked,
 } from "@langwatch/authz-contract";
-import type { Plan } from "@langwatch/entitlement-contract";
+import type { Plan, SeatLimitInfo } from "@langwatch/entitlement-contract";
 import type {
   EnrichedAuditLog,
   groupTrpc,
   licenseEnforcementTrpc,
+  overseerAccessTrpc,
   seatRequestTrpc,
   OrganizationDirectoryCounts,
   OrganizationInvite,
@@ -35,13 +36,19 @@ import type {
   OrganizationInvitedMemberIds,
   OrganizationMemberRecord,
   OrganizationMemberUser,
+  ChangeMemberRoleWithSeatInput,
+  MemberRoleWithSeatResult,
   PendingInvitationsForCaller,
+  PendingSeatRoleChange,
+  SeatRoleChangeOutcome,
   ScopeGraphOrganization,
 } from "@langwatch/organization-contract";
 import type {
   AggregateMemberCandidate,
   AggregateRule,
   PROJECT_KIND,
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
 } from "@langwatch/project-contract";
 
 import type { TeamRoleValue } from "../model/member-role-constraints.ts";
@@ -191,6 +198,8 @@ export type OrganizationInviteReading = {
   inviteCode: string;
   expiration: NonNullable<OrganizationInvite["expiration"]>;
   teamIds: string;
+  /** Billing only: the Billing grant and no seat (ADR-205). */
+  billingOnly?: boolean;
 };
 
 /** A custom role, as the role pickers offer one. */
@@ -219,9 +228,10 @@ export type DepartmentAssignments = {
   projects: DepartmentAssignment[];
 };
 
-/** `licenseEnforcement.*`, `group.*` and `seatRequest.*` derive from organization contracts. */
+/** These namespaces derive from organization contracts; the rest are written out below. */
 export type OrganizationApiMap = ContractApiMap<typeof licenseEnforcementTrpc> &
   ContractApiMap<typeof groupTrpc> &
+  ContractApiMap<typeof overseerAccessTrpc> &
   ContractApiMap<typeof seatRequestTrpc> & {
     organization: {
       /**
@@ -354,6 +364,32 @@ export type OrganizationApiMap = ContractApiMap<typeof licenseEnforcementTrpc> &
           output: { teamsLeftWithoutAdmin?: { id: string; name: string }[] };
         };
       };
+
+      /** A role change that buys its full seat: specs/licensing/role-change-seat.feature */
+      changeMemberRoleWithSeat: {
+        mutation: { input: ChangeMemberRoleWithSeatInput; output: MemberRoleWithSeatResult };
+      };
+
+      /** Applies a change waiting on its seat payment once paid; asking again changes nothing. */
+      completeSeatRoleChange: {
+        mutation: {
+          input: { organizationId: string; changeId: string };
+          output: SeatRoleChangeOutcome;
+        };
+      };
+
+      /** The member's latest change waiting on a seat payment, so a reopened drawer resumes it. */
+      pendingSeatRoleChange: {
+        query: { input: { organizationId: string; userId: string }; output: PendingSeatRoleChange };
+      };
+
+      /** Keeps a seat role change the offer refused for two live subscriptions, for its admin. */
+      recordBlockedRoleChange: {
+        mutation: {
+          input: { organizationId: string; userId: string; role: OrganizationUserRole };
+          output: { recorded: boolean };
+        };
+      };
     };
 
     invite: {
@@ -416,6 +452,8 @@ export type OrganizationApiMap = ContractApiMap<typeof licenseEnforcementTrpc> &
             membersCount: number;
             membersLiteCount: number;
             membersDeveloperCount: number;
+            /** Full and Lite seats used against the plan, as enforcement counts them. */
+            seatLimitInfo?: SeatLimitInfo;
           };
         };
       };
@@ -459,6 +497,11 @@ export type OrganizationApiMap = ContractApiMap<typeof licenseEnforcementTrpc> &
     };
 
     project: {
+      /** What the page of a refused address may say of a personal project (ADR-272). */
+      personalPrivacy: {
+        query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
+      };
+
       /**
        * `teamId`/`newTeamName` are one choice — the server refuses a call
        * that names neither. The answer carries the SLUG, not the id: that is

@@ -1,5 +1,9 @@
 import { isRecord } from "../canonicalGuard.ts";
-import { contentToText, buildToolDefinitionsMessage } from "./claudeCodeContent.ts";
+import {
+  buildToolDefinitionsMessage,
+  contentToText,
+  requestMessageRole,
+} from "./claudeCodeContent.ts";
 
 /** claude appends this marker where it cut an oversized inline body. */
 const CLAUDE_TRUNCATION_MARKER = /\s*\[TRUNCATED - [^\]]*\]\s*$/;
@@ -138,7 +142,7 @@ export class ClaudeCodeTruncatedRequestService {
         continue;
       }
 
-      out.push({ role: typeof role === "string" ? role : "user", content: text });
+      out.push({ role: requestMessageRole({ role, content }), content: text });
     }
 
     return out;
@@ -285,7 +289,8 @@ export class ClaudeCodeTruncatedRequestService {
 
   /**
    * Decode the content of a JSON string cut before its closing quote: drop a
-   * dangling escape (`\` or incomplete `\uXX`), close the quote, parse.
+   * dangling escape (`\` or incomplete `\uXX`), close the quote, parse, then
+   * drop the half of a character the cut left at the end.
    */
   private decodePartialJsonString(content: string): string | null {
     let body = content;
@@ -309,7 +314,13 @@ export class ClaudeCodeTruncatedRequestService {
 
     const parsed = this.safeParse(`"${body}"`);
 
-    return typeof parsed === "string" && parsed.length > 0 ? parsed : null;
+    if (typeof parsed !== "string") {
+      return null;
+    }
+
+    const text = parsed.replace(/[\uD800-\uDBFF]$/, "");
+
+    return text.length > 0 ? text : null;
   }
 
   /**

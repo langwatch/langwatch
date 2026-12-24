@@ -1,4 +1,9 @@
-import { HANDOFF_PROCESS_NAME, type ProcessRef, type ProcessStore } from "@langwatch/eventing";
+import {
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_PROCESS_NAME,
+  type ProcessRef,
+  type ProcessStore,
+} from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type {
   AggregateProcessManager,
@@ -23,8 +28,8 @@ import type { ProcessAuditService } from "./process-audit.service.ts";
  * pending message past due with no lease means delivery is not happening.
  * Thresholds only decide what counts as trouble.
  */
-const OVERDUE_WAKE_MS = 60 * 1000;
-const OVERDUE_PENDING_MS = 5 * 60 * 1000;
+export const OVERDUE_WAKE_MS = 60 * 1000;
+export const OVERDUE_PENDING_MS = 5 * 60 * 1000;
 
 /**
  * Reads the process-manager state machines for a single aggregate: the machine
@@ -97,7 +102,7 @@ export class ManagerExplorerService {
           ...c,
           // The hand-off outbox is hosted by eventing itself, not by a pipeline's process managers.
           pipelineName:
-            c.processName === HANDOFF_PROCESS_NAME
+            c.processName === HANDOFF_PROCESS_NAME || c.processName === COMMAND_HANDOFF_PROCESS_NAME
               ? "(eventing hand-off outbox)"
               : "(not registered)",
           scheduled: false,

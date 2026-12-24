@@ -12,7 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { appSettingsTargetFor, installAppEnv } from "@/cli/utils/governance/app-settings";
 import type * as deviceFlow from "@/cli/utils/governance/device-flow";
-import { logout as serverRevokeLogout } from "@/cli/utils/governance/device-flow";
+import {
+  LogoutUnfinishedError,
+  logout as serverRevokeLogout,
+} from "@/cli/utils/governance/device-flow";
 import {
   buildScopedToolFunction,
   persistBlockToRc,
@@ -119,6 +122,32 @@ describe("logoutCommand", () => {
       expect("env" in claude).toBe(false);
       const rc = fs.readFileSync(rcPath("zsh"), "utf8");
       expect(rc).not.toContain("langwatch gemini begin");
+    });
+  });
+
+  describe("when the session was signed in with a pasted access token", () => {
+    /** @scenario "A session signed in with a pasted access token is revoked too" */
+    it("sends the access token to the server to be revoked, then clears the session", async () => {
+      const cfgPath = process.env.LANGWATCH_CLI_CONFIG!;
+      fs.writeFileSync(cfgPath, JSON.stringify({ access_token: "lw_at_pasted" }, null, 2));
+
+      await logoutCommand({ yes: true });
+
+      expect(serverRevokeLogout).toHaveBeenCalledWith(expect.anything(), undefined, "lw_at_pasted");
+      expect(fs.existsSync(cfgPath)).toBe(false);
+    });
+  });
+
+  describe("when the server could not retire every key yet", () => {
+    /** @scenario "A logout that cannot retire every key keeps the session to try again" */
+    it("keeps the local session so running logout again finishes it", async () => {
+      const cfgPath = process.env.LANGWATCH_CLI_CONFIG!;
+      fs.writeFileSync(cfgPath, JSON.stringify({ access_token: "at", refresh_token: "rt" }));
+      vi.mocked(serverRevokeLogout).mockRejectedValueOnce(new LogoutUnfinishedError("stuck"));
+
+      await logoutCommand({ yes: true });
+
+      expect(fs.existsSync(cfgPath)).toBe(true);
     });
   });
 

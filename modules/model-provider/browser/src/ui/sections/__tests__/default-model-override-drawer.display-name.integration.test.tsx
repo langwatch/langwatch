@@ -48,7 +48,7 @@ vi.mock("@langwatch/design-system/scope-chip-picker", async () => {
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   modelProviderApi: {
-    // Not answered yet: Evals Preview stays offered, as before the read lands.
+    // Not answered yet: LangWatch Instant (preview) stays offered, as before the read lands.
     instantEval: { access: { useQuery: () => ({ data: undefined, isLoading: true }) } },
     useUtils: () => ({ modelProvider: { invalidate: mockInvalidate } }),
     modelProvider: {
@@ -330,8 +330,8 @@ describe("<DefaultModelOverrideDrawer/>", () => {
         renderDrawer();
 
         const box = within(listboxFor("default"));
-        expect(box.getByText("gpt-4o-mini")).toBeInTheDocument();
-        expect(box.getByText("gpt-4o")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-luna")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-sol")).toBeInTheDocument();
         expect(box.getByText(DISPLAY_NAME)).toBeInTheDocument();
       });
 
@@ -340,8 +340,8 @@ describe("<DefaultModelOverrideDrawer/>", () => {
         renderDrawer();
 
         const box = within(listboxFor("default"));
-        expect(box.getByText("gpt-4o-mini")).toBeInTheDocument();
-        expect(box.getByText("gpt-4o")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-luna")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-sol")).toBeInTheDocument();
         expect(box.getByText("Latest")).toBeInTheDocument();
         const { subtitle } = modelPickerOption({
           displayNames: undefined,

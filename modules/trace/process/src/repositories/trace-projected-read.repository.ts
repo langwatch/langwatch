@@ -5,6 +5,7 @@ import type {
   EvaluationTraceSpan,
   SpanTreeCursor,
   SpanTreeNode,
+  TraceMatchSpans,
 } from "@langwatch/trace-contract";
 
 /** A private read record; cost inputs never leave the Trace service. */
@@ -21,6 +22,10 @@ export type TraceSpanPage = {
 export type TraceIngestLagSample = {
   p95LagMs: number;
   sampleCount: number;
+  /** p95 over traces of the longest silence between two span arrivals in one trace. */
+  p95ArrivalGapMs: number | null;
+  /** Traces with two or more spans, the ones an arrival gap is measured on. */
+  arrivalGapSampleCount: number;
 };
 
 /** The single projected Trace persistence boundary. */
@@ -30,6 +35,13 @@ export abstract class TraceProjectedReadRepository {
     traceId: string;
     occurredAtMs?: number;
   }): Promise<EvaluationTraceSpan[]>;
+
+  /** One trace's span names, types and statuses for in-memory filter matching. */
+  abstract findEvaluationMatchSpans(input: {
+    authorization: Authorization;
+    traceId: string;
+    occurredAtMs?: number;
+  }): Promise<TraceMatchSpans>;
 
   abstract findEvaluationEvents(input: {
     authorization: Authorization;

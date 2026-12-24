@@ -5,6 +5,11 @@
 
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type {
+  OrganizationRetention,
+  OrganizationStorageEstimate,
+} from "@langwatch/data-retention-contract";
+import type {
+  creditsTrpc,
   Currency,
   currencyTrpc,
   SubscriptionBillingInterval,
@@ -17,6 +22,7 @@ import type {
   SeatLimitInfo,
   usageLimitsTrpc,
 } from "@langwatch/entitlement-contract";
+import type { inviteTrpc } from "@langwatch/organization-contract";
 
 import type { OrganizationUserRole, PricingModel, TeamUserRole } from "../model/prisma-types.ts";
 
@@ -47,6 +53,8 @@ export type UsageRead = {
 export type OrganizationMemberRead = {
   userId: string;
   role: OrganizationUserRole;
+  /** A Lite membership that pays and takes no seat (ADR-205). */
+  billingOnly?: boolean;
   user: { id: string; name: string | null; email: string | null };
 };
 
@@ -55,12 +63,24 @@ export type PendingInviteRead = {
   id: string;
   email: string;
   role: OrganizationUserRole;
+  billingOnly?: boolean;
   status: string;
   displayStatus: string;
 };
 
-/** Procedures from features not yet split: plan, license, organization, invite. */
+/** Procedures from features not yet split: plan, license, organization, invite, data retention. */
 type BorrowedProcedures = {
+  dataRetention: {
+    /** The organization's stored bytes, for the upgrade dialog's storage estimate. */
+    getOrganizationStorageEstimate: {
+      query: { input: OrganizationScope; output: OrganizationStorageEstimate };
+    };
+    /** The organization's traces retention, for the current plan card. */
+    getOrganizationRetention: {
+      query: { input: OrganizationScope; output: OrganizationRetention };
+    };
+  };
+
   plan: {
     getActivePlan: { query: { input: OrganizationScope; output: ActivePlan } };
   };
@@ -114,10 +134,13 @@ type BorrowedProcedures = {
           billingInterval?: SubscriptionBillingInterval;
           totalSeats: number;
           invites: { email: string; role: OrganizationUserRole }[];
+          retentionDays?: number;
         };
         output: { url: string | null };
       };
     };
+    /** Refuses, writing nothing, invitations a seat is about to be bought for. */
+    checkInvites: ContractApiMap<typeof inviteTrpc>["invite"]["checkInvites"];
     createInvites: {
       mutation: {
         input: OrganizationScope & {
@@ -136,6 +159,7 @@ type BorrowedProcedures = {
 /** Everything this family calls: its namespaces, entitlement's `limits` and the borrowed four. */
 export type BillingApiMap = ContractApiMap<typeof subscriptionTrpc> &
   ContractApiMap<typeof currencyTrpc> &
+  ContractApiMap<typeof creditsTrpc> &
   ContractApiMap<typeof usageLimitsTrpc> &
   BorrowedProcedures;
 

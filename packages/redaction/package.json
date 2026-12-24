@@ -17,9 +17,21 @@
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
     },
+    "./identifier-holdout": {
+      "types": "./dist/identifierHoldout.d.ts",
+      "default": "./src/identifierHoldout.ts"
+    },
+    "./markers": {
+      "types": "./dist/markers.d.ts",
+      "default": "./src/markers.ts"
+    },
     "./pii": {
       "types": "./dist/pii.d.ts",
       "default": "./src/pii.ts"
+    },
+    "./secrets": {
+      "types": "./dist/secrets.d.ts",
+      "default": "./src/secrets.ts"
     }
   },
   "scripts": {
@@ -28,6 +40,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
+    "@langwatch/time": "workspace:*",
     "@noble/hashes": "catalog:",
     "libphonenumber-js": "catalog:"
   },

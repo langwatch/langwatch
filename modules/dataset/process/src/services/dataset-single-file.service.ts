@@ -30,9 +30,11 @@ import type { DatasetSingleFileRepository } from "../repositories/dataset-single
 import type { DatasetRow } from "../repositories/dataset.repository.ts";
 import { mapPreviousColumnsToNewColumns } from "../rules/dataset-chunk-lines.rules.ts";
 import { assertColumnsCurrent } from "../rules/dataset-columns.rules.ts";
+import { withoutHeldIds } from "../rules/dataset-record-ids.rules.ts";
 import {
   matchesDatasetSearch,
   refuseSearchScan,
+  type DatasetRowSearch,
   type DatasetSearchCaps,
 } from "../rules/dataset-search.rules.ts";
 import {
@@ -103,7 +105,7 @@ export class DatasetSingleFileService implements Omit<
     projectId: string;
     page: number;
     limit: number;
-    search: string;
+    search: DatasetRowSearch;
     caps: DatasetSearchCaps;
   }): Promise<DatasetRecordPage> {
     const records = await this.readRecords(input.dataset, input.caps.maxBytes);
@@ -190,9 +192,16 @@ export class DatasetSingleFileService implements Omit<
       id: id ?? this.generateId(),
       entry,
     }));
-    await this.appendRecords({ dataset, records: added });
+    const kept = await this.appendRecords({
+      dataset,
+      records: added,
+      skipExistingIds: input.input.skipExistingIds ?? false,
+    });
     return added.map((record) =>
-      this.toDatasetRecord({ id: record.id, entry: sanitizedEntry(record.entry) }, dataset),
+      this.toDatasetRecord(
+        { id: record.id, entry: kept.get(record.id) ?? sanitizedEntry(record.entry) },
+        dataset,
+      ),
     );
   }
 
@@ -200,16 +209,26 @@ export class DatasetSingleFileService implements Omit<
   async appendRecords(input: {
     dataset: DatasetRef;
     records: readonly { id: string; entry: Record<string, unknown> }[];
-  }): Promise<void> {
+    /** A record whose id the file already holds is kept as stored, not appended again. */
+    skipExistingIds?: boolean;
+  }): Promise<ReadonlyMap<string, Record<string, unknown>>> {
     const { dataset } = input;
     const added = input.records.map((record) => ({
       id: record.id,
       entry: sanitizedEntry(record.entry),
     }));
-    await this.rewrite(dataset, (records, now) => ({
-      records: appendSingleFileRecords({ ...keyOf(dataset), records, added, now }),
-      answer: undefined,
-    }));
+    return this.rewrite(dataset, (records, now) => {
+      const held = input.skipExistingIds ? idsOf(records) : new Set<string>();
+      return {
+        records: appendSingleFileRecords({
+          ...keyOf(dataset),
+          records,
+          added: withoutHeldIds({ entries: added, held }),
+          now,
+        }),
+        answer: keptAsStored({ records, ids: added.map((record) => record.id), held }),
+      };
+    });
   }
 
   async deleteRecords(input: {
@@ -346,4 +365,26 @@ function pageOf(input: {
     data: records.slice((page - 1) * limit, page * limit),
     pagination: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
   };
+}
+
+function idsOf(records: readonly SingleFileRecord[]): ReadonlySet<string> {
+  return new Set(records.flatMap((record) => (record.id === undefined ? [] : [record.id])));
+}
+
+/** The stored entries of the given ids the file already held. */
+function keptAsStored({
+  records,
+  ids,
+  held,
+}: {
+  records: readonly SingleFileRecord[];
+  ids: readonly string[];
+  held: ReadonlySet<string>;
+}): Map<string, Record<string, unknown>> {
+  const wanted = new Set(ids.filter((id) => held.has(id)));
+  return new Map(
+    records.flatMap((record) =>
+      record.id !== undefined && wanted.has(record.id) ? [[record.id, record.entry] as const] : [],
+    ),
+  );
 }

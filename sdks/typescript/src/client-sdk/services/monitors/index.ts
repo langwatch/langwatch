@@ -5,4 +5,12 @@ export {
   type CreateMonitorBody,
   type UpdateMonitorBody,
   type MonitorDeleteResponse,
+  type MonitorEndRule,
+  type MonitorEstimate,
+  type MonitorLevel,
+  type MonitorQueryDefaults,
+  type MonitorQueryDescription,
+  type MonitorQueryFields,
+  type MonitorQueryIssue,
+  type MonitorSchedule,
 } from "./monitors-api.service";

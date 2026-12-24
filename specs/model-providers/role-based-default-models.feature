@@ -52,7 +52,7 @@ Feature: Role-based default models with per-scope overrides
     Then below the providers list I see a "Default Models" section
     And the section renders a table with one row per ModelDefaultConfig the caller can see
     And the table header reads "Scopes / Default / Fast / Embeddings" plus a per-row Edit affordance
-    And above the table I see a scope filter ("All you can see" / "This Team" / "This Project" / "More Scopes ▸")
+    And above the table I see a scope filter ("All you can see" / "Team [team name]" / "Project [project name]" / "More Scopes ▸", names in a badge)
     # The "three effective lines at the top" of the pre-redesign UI is
     # gone; the table itself tells the cascade story. A specific-scope
     # filter pick swaps to the resolved-cascade view (one row per role
@@ -182,10 +182,12 @@ Feature: Role-based default models with per-scope overrides
     # stale open panel, never a failed save.
 
   @integration
-  Scenario: Adding a config for a scope that already has one says it will replace it
+  Scenario: Adding a config for a scope that already has one says what it keeps and what it replaces
     Given the organization already has a config
     When I open the drawer for a new config and pick the organization scope
-    Then a note under the scope picker says the organization's current config will be replaced on save
+    Then a note under the scope picker says the roles picked here replace the organization's current config
+    And it says each role left on Inherit keeps that config's model
+    But when another picked scope has no config, or a saved config is being edited, it says roles left on Inherit come from the wider scopes
 
   @unit
   Scenario: Config cells resolve inherited values only from the row's own scope chain

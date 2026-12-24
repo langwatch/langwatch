@@ -77,6 +77,12 @@ export interface CommandHandler<
   handle: (command: TCommand) => CommandHandlerResult<EventType>;
 
   /**
+   * Optional: handles a coalesced batch of one aggregate's commands in one go, answering each
+   * command's events by position. Without it the framework calls `handle` once per command.
+   */
+  handleBatch?(commands: readonly TCommand[]): Promise<EventType[][]>;
+
+  /**
    * Optional post-store cleanup hook, invoked after events are persisted. See ADR-022.
    */
   cleanupAfterStore?(command: TCommand): Promise<void>;

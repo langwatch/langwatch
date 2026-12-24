@@ -35,6 +35,8 @@ type ScenarioDefinition struct {
 	Labels    []string `json:"labels"`
 	MaxTurns  *int     `json:"maxTurns,omitempty"`
 	MinTurns  *int     `json:"minTurns,omitempty"`
+	// Kind is "standard" or "red_team"; only the Node child plays a red team attacker.
+	Kind string `json:"kind,omitempty"`
 }
 
 // TargetConfig names what the run tests against.
@@ -64,6 +66,8 @@ type SimulationJob struct {
 	Target               TargetConfig              `json:"target"`
 	TraceWaitTimeoutMs   *float64                  `json:"traceWaitTimeoutMs,omitempty"`
 	Script               *ScriptedRun              `json:"script,omitempty"`
+	// PrivateEndpointsHeaders are the signed bindings (ADR-203) for model calls to the engine.
+	PrivateEndpointsHeaders map[string]string `json:"privateEndpointsHeaders,omitempty"`
 }
 
 // AgentTestTurnJob is one "test agent" turn (AgentTestTurnJobSchema).
@@ -75,6 +79,8 @@ type AgentTestTurnJob struct {
 	Message          string                   `json:"message"`
 	TimeoutMs        float64                  `json:"timeoutMs"`
 	NLPTimeouts      targets.NLPTimeouts      `json:"nlpTimeouts"`
+	// PrivateEndpointsHeaders are the signed bindings (ADR-203); only a workflow's direct post sends them.
+	PrivateEndpointsHeaders map[string]string `json:"privateEndpointsHeaders,omitempty"`
 }
 
 // fieldSpec is a key a level of the job must carry.
@@ -137,6 +143,9 @@ func parseSimulation(data []byte, top map[string]json.RawMessage) (*SimulationJo
 
 func (j *SimulationJob) validate() error {
 	var issues []string
+	if j.Scenario.Kind == "red_team" {
+		issues = append(issues, "scenario.kind: red team scenarios run only on the Node scenario child")
+	}
 	if j.Script != nil && (j.Script.Kind != "agent_test" || j.Script.UserMessage == "") {
 		issues = append(issues, "script: expected an agent_test script with a user message")
 	}
@@ -223,16 +232,26 @@ func missingAt(top map[string]json.RawMessage, spec fieldSpec) []string {
 // Run parameter limits (scenario.parameters.ts).
 const (
 	maxRunParameterKeys     = 50
-	maxRunParameterBytes    = 16_384
+	maxRunParameterBytes    = 65_536
 	maxParameterValueLength = 4096
+	// maxValueDepth mirrors MAX_PARAMETER_VALUE_DEPTH: a value's objects and lists, itself counted as one.
+	maxValueDepth = 32
 )
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// reservedNames is the scenario contract's set, refused as a parameter name and as a field
+// name inside a value, so the runner accepts exactly what the platform does.
+var reservedNames = map[string]bool{"__proto__": true, "constructor": true, "prototype": true}
 
 // parseParameters reads the run's resolved values, keeping their order.
 func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return jsjson.NewObject(), nil
+	}
+	if nestsTooDeep(raw) {
+		return nil, errors.New("Validation error: parameters" +
+			fmt.Sprintf(": A parameter value nests at most %d levels of objects and lists", maxValueDepth))
 	}
 	parsed, err := jsjson.Parse(raw)
 	if err != nil {
@@ -246,6 +265,33 @@ func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 		return nil, errors.New("Validation error: parameters" + err.Error())
 	}
 	return obj, nil
+}
+
+// nestsTooDeep reports whether a value in the record nests past maxValueDepth. It counts
+// brackets in one pass, so jsjson's recursive parse never meets an unbounded depth.
+func nestsTooDeep(raw []byte) bool {
+	depth, inString, escaped := 0, false, false
+	for _, c := range raw {
+		switch {
+		case escaped:
+			escaped = false
+		case inString && c == '\\':
+			escaped = true
+		case inString:
+			inString = c != '"'
+		case c == '"':
+			inString = true
+		case c == '{' || c == '[':
+			depth++
+			// The record's own brace is depth 1, so its values start at depth 2.
+			if depth-1 > maxValueDepth {
+				return true
+			}
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return false
 }
 
 func validateParameters(obj *jsjson.Object) error {
@@ -264,8 +310,9 @@ func validateParameters(obj *jsjson.Object) error {
 	return nil
 }
 
+// validateParameter accepts a scalar, or any JSON object or list, which the runner passes on.
 func validateParameter(name string, value any) error {
-	if !parameterName.MatchString(name) || name == "constructor" || name == "prototype" {
+	if !parameterName.MatchString(name) || reservedNames[name] {
 		return fmt.Errorf(".%s: invalid parameter name", name)
 	}
 	switch t := value.(type) {
@@ -276,6 +323,33 @@ func validateParameter(name string, value any) error {
 			return fmt.Errorf(".%s: longer than %d characters", name, maxParameterValueLength)
 		}
 		return nil
+	case *jsjson.Object, []any:
+		if field := reservedFieldIn(t); field != "" {
+			return fmt.Errorf(".%s: A field inside a parameter value cannot be named %s", name, field)
+		}
+		return nil
 	}
-	return fmt.Errorf(".%s: expected a string, number or boolean", name)
+	return fmt.Errorf(".%s: expected a string, number, boolean, object or list", name)
+}
+
+// reservedFieldIn returns the first reserved field name at any depth of a value, or "".
+func reservedFieldIn(value any) string {
+	pending := []any{value}
+	for len(pending) > 0 {
+		node := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		switch t := node.(type) {
+		case *jsjson.Object:
+			for _, k := range t.Keys() {
+				if reservedNames[k] {
+					return k
+				}
+				v, _ := t.Get(k)
+				pending = append(pending, v)
+			}
+		case []any:
+			pending = append(pending, t...)
+		}
+	}
+	return ""
 }

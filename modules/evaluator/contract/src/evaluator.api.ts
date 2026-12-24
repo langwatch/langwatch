@@ -7,7 +7,13 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type {
+  EvaluatorEngineMoveInput,
+  EvaluatorEngineMoveReport,
+} from "./evaluator-engine-move.ts";
+import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
+import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
   AssignEvaluatorLabelInput,
   EvaluatorCaller,
@@ -28,6 +34,11 @@ import type {
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
 import type { SingleEvaluationResult } from "./evaluators.generated.ts";
 
+/** Which workflow version a workflow evaluator's run uses. */
+export type EvaluatorWorkflowRun =
+  | { kind: "pinned"; workflowVersionId: string }
+  | { kind: "published" };
+
 /** One evaluator inside one project. */
 export type EvaluatorScope = Readonly<{ id: string; projectId: string }>;
 
@@ -46,6 +57,12 @@ export type EvaluatorCreateInput = {
   resolved?: { defaultModel?: string | null; embeddingsModel?: string | null };
   /** Authors version 1 and is recorded as the creator. */
   caller?: EvaluatorCaller;
+  /** The judge answers that fail a run (ADR-238); kept on the judge engine. */
+  failOn?: readonly string[] | null;
+  /** A decision model judge's extra questions and reason codes (ADR-240). */
+  decisionAsks?: DecisionAsks | null;
+  /** The shipped template this evaluator is made from (ADR-265); refused when none carries it. */
+  template?: EvaluatorTemplateRef;
 };
 export type EvaluatorUpdateInput = {
   id: string;
@@ -57,6 +74,10 @@ export type EvaluatorUpdateInput = {
   commitMessage?: string;
   /** Authors the appended version and is recorded as the last updater. */
   caller?: EvaluatorCaller;
+  /** The judge answers that fail a run (ADR-238); absent keeps them, null clears them. */
+  failOn?: readonly string[] | null;
+  /** A decision model judge's questions and reason codes (ADR-240); absent keeps, null clears. */
+  decisionAsks?: DecisionAsks | null;
 };
 
 export type NativeEvaluatorExecutionInput = {
@@ -72,6 +93,13 @@ export type EvaluatorResultAugmentationInput = {
   result: SingleEvaluationResult;
 };
 
+/** How many evaluators of one project are saved on one model. */
+export type EvaluatorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  evaluators: number;
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -82,6 +110,10 @@ export interface EvaluatorApi {
   /** Resolves an evaluator by id or slug into what running it needs. */
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution>;
 
+  /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */
@@ -119,8 +151,15 @@ export interface EvaluatorApi {
   /** Recent audit-log history for one evaluator. */
   getHistory(input: EvaluatorLineageScope): Promise<EvaluatorHistoryEntry[]>;
 
-  /** Creates an evaluator, refusing a code evaluator that carries no program. */
+  /**
+   * Creates an evaluator, refusing a code evaluator that carries no program. The plan's
+   * evaluator cap applies to every caller but `system`.
+   */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
+  /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
+  listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
+  /** One shipped template. @throws EvaluatorTemplateNotFoundError when none carries the id. */
+  getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
   /**
    * Creates any kind of evaluator for the public API; a built-in one runs on the
    * project's resolved default and embeddings models.
@@ -132,12 +171,37 @@ export interface EvaluatorApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
   /** Creates an evaluator against models already resolved by the caller. */
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
+  /**
+   * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
+   * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused
+   * when the workflow publishes none, or another version than the one named.
+   */
+  useWorkflowVersion(
+    input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller },
+  ): Promise<Evaluator>;
+  /** Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-269). */
+  followLatestWorkflowVersion(
+    input: EvaluatorScope & { caller?: EvaluatorCaller },
+  ): Promise<Evaluator>;
+  /**
+   * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
+   * the evaluator found by its workflow) recorded at `version` (the latest when absent), read only
+   * when that version ran `workflowId`. `published` when none is recorded.
+   */
+  resolveWorkflowVersion(input: {
+    projectId: string;
+    workflowId: string;
+    evaluatorId?: string;
+    version?: number | null;
+  }): Promise<EvaluatorWorkflowRun>;
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`. */
   archive(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
   /** Archives the evaluator and its workflow, and records `lw.evaluator.deleted`. */
@@ -151,8 +215,11 @@ export interface EvaluatorApi {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel>;
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator>;
+  /**
+   * The evaluator at a label, or the latest when no label is given or it points nowhere (a
+   * monitor's pin). `version` names the version it reads; null when the evaluator has none.
+   */
+  atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;
@@ -189,6 +256,12 @@ export interface EvaluatorApi {
     preconditions: unknown;
     traces: readonly Trace[];
   }): Promise<string[]>;
+  /**
+   * Moves the project's langevals-run evaluators onto LangWatch engines, one system version
+   * each, the latest version's labels following it; level-triggered, so a re-run moves nothing.
+   * System-only: no route exposes it. Dry run writes nothing.
+   */
+  moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport>;
 }
 
 export const EvaluatorApi = moduleApi<EvaluatorApi>()("evaluator");

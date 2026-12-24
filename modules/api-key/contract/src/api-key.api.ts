@@ -4,14 +4,26 @@ import { z } from "zod";
 
 import type { CreateIngestionKeyInput } from "./api-key-rest.schemas.ts";
 import type {
+  DocsSessionAvailability,
   DocsSessionKeyMinted,
   DocsSessionRevoked,
   MintDocsSessionKeyInput,
   RevokeDocsSessionKeysInput,
 } from "./api-key.docs-session.ts";
+import type { ApiKeyFacts, ApiKeyFactsInput } from "./api-key.facts.ts";
 import type { ApiKeyListEntry, NamedApiKeyBinding } from "./api-key.list.ts";
 import type { CliSessionRevocationCause } from "./api-key.revocation-cause.ts";
 import type { MintAgentSandboxKeyInput, MintRunKeyInput } from "./api-key.run-key.ts";
+import type {
+  MintStaffAccessKeyInput,
+  RevokeStaffAccessKeyInput,
+  StaffAccessKeyMinted,
+} from "./api-key.staff-access.ts";
+import type {
+  RevokeForSuspensionInput,
+  RevokeLegacyProjectKeysInput,
+  SuspensionKeysRevoked,
+} from "./api-key.suspension.ts";
 import type {
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
@@ -45,6 +57,17 @@ import type {
   RevokeApiKeyInput,
   UpdateApiKeyInput,
 } from "./api-key.ts";
+import type {
+  BraidSignatureVerdict,
+  CreateSigningKeyInput,
+  FindSigningKeysInput,
+  IssuedSigningKey,
+  ProjectSigning,
+  RevokeSigningKeyInput,
+  RotateSigningKeyInput,
+  SigningKey,
+  VerifyBraidSignatureInput,
+} from "./signing-key.ts";
 
 const apiKeyVisibleProjectsInputSchemaDefinition = z
   .object({
@@ -111,8 +134,37 @@ export type CliSessionKeyRevocation = Readonly<{
   ingestKeysRevoked: number;
 }>;
 
+/** A key for `createHeld`: the create input, named by what holds it, always with an expiry. */
+export type CreateHeldApiKeyInput = {
+  holdKey: string;
+  /** The life a held key must still have to be handed out, as `mintRunKey` reads it. */
+  minRemainingMs?: number;
+  key: CreateApiKeyInput & { expiresAt: NonNullable<CreateApiKeyInput["expiresAt"]> };
+};
+
+/** `ApiKeyApi.revokeSystemManagedKey`: a platform-minted key, named with its organization. */
+const revokeSystemManagedKeyInputSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1), organizationId: z.string().min(1) })
+  .strict();
+export interface RevokeSystemManagedKeyInputSchema extends Named<
+  typeof revokeSystemManagedKeyInputSchemaDefinition
+> {}
+export const revokeSystemManagedKeyInputSchema: RevokeSystemManagedKeyInputSchema =
+  revokeSystemManagedKeyInputSchemaDefinition;
+export type RevokeSystemManagedKeyInput = z.infer<typeof revokeSystemManagedKeyInputSchema>;
+
 export interface ApiKeyApi {
   create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
+  /**
+   * `create` for a caller that is retried: the key is written once per `holdKey`, and a retry
+   * grants that same key again. Throws a retryable `AuthzGrantNotConfirmedError` (with
+   * `retryAfterMs`) until its grants land. `created` marks the call that activated the key.
+   */
+  createHeld(
+    input: CreateHeldApiKeyInput,
+  ): Promise<{ token: string; apiKeyId: string; created: boolean }>;
+  /** Drops a held key's entry, so the next `createHeld` mints; call it when the key is revoked. */
+  releaseHeld(input: { organizationId: string; holdKey: string }): Promise<void>;
   update(input: UpdateApiKeyInput): Promise<ApiKey>;
   /** `update`, answering somebody else's key as not found so the id confirms nothing. */
   updateAsCaller(input: UpdateApiKeyInput): Promise<ApiKey>;
@@ -132,16 +184,40 @@ export interface ApiKeyApi {
    */
   mintAgentSandboxKey(input: MintAgentSandboxKeyInput): Promise<string>;
   /**
-   * A docs session key (ADR-185): the member in one project, for at most five minutes and never
-   * past their browser session or the organization's session ceiling. Refuses an operator acting
-   * as the member and a docs origin this deployment does not register.
+   * A docs session key (ADR-185): the member in one project, read-only or with all they hold, for
+   * the 5 to 60 minutes chosen, never past their browser session or the session ceiling. Refuses
+   * an impersonator, an unregistered docs origin and an organization that turned this off.
    */
   mintDocsSessionKey(input: MintDocsSessionKeyInput): Promise<DocsSessionKeyMinted>;
+  /** Whether the project's organization lets the docs playground connect (the consent page). */
+  getDocsSessionAvailability(input: { projectId: string }): Promise<DocsSessionAvailability>;
   /**
    * Revokes the one docs key named, or every docs key the named browser sessions minted.
    * Idempotent, and silent about any key that is not a live docs session key.
    */
   revokeDocsSessionKeys(input: RevokeDocsSessionKeysInput): Promise<DocsSessionRevoked>;
+  /**
+   * An approved staff agent's key (ADR-202): ownerless, system-managed, restricted to the staff
+   * bags at organization scope, expiring within the hour. Refuses any other permission.
+   */
+  mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
+  /** Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys. */
+  revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+  /**
+   * Revokes a key the platform minted for itself (a Langy session key) and releases its grants.
+   * Answers false for a key already revoked, unknown or not system-managed.
+   */
+  revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
+  /**
+   * Suspension (ADR-209): revokes the person's live keys in every organization and every live
+   * key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
+   */
+  revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked>;
+  /**
+   * Retires the legacy key of each of these projects and forgets its held answer, so it is
+   * refused at once (ADR-209). Answers how many it retired; a rerun answers 0.
+   */
+  revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked>;
   /** Resolves organization-only credentials while keeping refusal classes apart. */
   resolveOrganizationToken(
     input: OrganizationApiKeyResolutionInput,
@@ -150,6 +226,11 @@ export interface ApiKeyApi {
   markUsed(input: ApiKeyIdInput): void;
   list(input: ApiKeyListInput): Promise<ApiKey[]>;
   listAll(input: ApiKeyListAllInput): Promise<ApiKey[]>;
+  /**
+   * Every key of the organization, system, revoked and staff keys included, as ids, kinds, reach
+   * and times only (ADR-202 ops functions). Live keys first, capped at `API_KEY_FACTS_LIMIT`.
+   */
+  findKeyFactsForOrganization(input: ApiKeyFactsInput): Promise<ApiKeyFacts[]>;
   /**
    * The keys a credential may list: a member's own, or every key in the
    * organization for a service key that holds `organization:manage`.
@@ -208,6 +289,11 @@ export interface ApiKeyApi {
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
+    /**
+     * The person's live grants cap the key on every request instead of at mint, so a
+     * whole-organization login key follows their access as it changes (ADR-212).
+     */
+    followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
   revokeCliLoginKeysForDevice(input: {
     userId: string;
@@ -323,6 +409,18 @@ export interface ApiKeyApi {
     input: { organizationId: string },
     by: ApiKeyManagementCaller,
   ): Promise<ApiKeyUser[]>;
+  /** ADR-201 §4: a project's braid signing keys with their last 24 hours; never a secret. */
+  findSigningKeys(input: FindSigningKeysInput): Promise<SigningKey[]>;
+  /** Whether a project signs its calls, for the braid dialog of whoever braids into it. */
+  findProjectSigning(input: FindSigningKeysInput): Promise<ProjectSigning>;
+  /** Issues a signing key; the answer is the only place its secret is ever returned. */
+  createSigningKey(input: CreateSigningKeyInput): Promise<IssuedSigningKey>;
+  /** Issues a replacement; the old key keeps verifying for `SIGNING_KEY_ROTATION_OVERLAP_MS`. */
+  rotateSigningKey(input: RotateSigningKeyInput): Promise<IssuedSigningKey>;
+  /** Ends a key at once, bounded by the lookup cache (`SIGNING_KEY_LOOKUP_CACHE_MS`). */
+  revokeSigningKey(input: RevokeSigningKeyInput): Promise<SigningKey>;
+  /** Span admission's check of one `langwatch.signature`; the secret never leaves this module. */
+  verifyBraidSignature(input: VerifyBraidSignatureInput): Promise<BraidSignatureVerdict>;
 }
 
 export const ApiKeyApi = moduleApi<ApiKeyApi>()("api-key");

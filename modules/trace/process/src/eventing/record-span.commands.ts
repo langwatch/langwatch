@@ -11,6 +11,7 @@ import {
   instrumentationScopeSchema,
   resourceSchema,
   spanSchema,
+  type OtlpInstrumentationScope,
   type OtlpResource,
   type OtlpSpan,
 } from "@langwatch/otlp/trace-request";
@@ -29,19 +30,44 @@ import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 import { z } from "zod";
 
+import {
+  attributesWithVerifiedMarks,
+  type VerifiedEntry,
+} from "../features/span/rules/span-verified-mark.rules.ts";
 import { clonePayload } from "../rules/payload-clone.rules.ts";
+
+const nestedValueSchema = z.union([
+  z.object({
+    kvlistValue: z.object({ values: z.array(z.object({ key: z.string(), value: z.unknown() })) }),
+  }),
+  z.object({ arrayValue: z.object({ values: z.array(z.unknown()) }) }),
+]);
+
+/** An OTLP map's or array's children, keyed as normalisation flattens them; none for a scalar. */
+function nestedValuesOf(value: unknown): { key: string; value: unknown }[] {
+  const parsed = nestedValueSchema.safeParse(value);
+  if (!parsed.success) return [];
+  if ("kvlistValue" in parsed.data) return parsed.data.kvlistValue.values;
+  return parsed.data.arrayValue.values.map((child, index) => ({
+    key: String(index),
+    value: child,
+  }));
+}
 import {
   capOversizedAttributes,
   MAX_RECORDED_ATTRIBUTE_VALUE_BYTES,
 } from "../rules/trace-attribute-cap.rules.ts";
 
+/** One span of a batch to redact in place, at the level its ingest resolved. */
+export type TraceSpanToRedact = {
+  span: OtlpSpan;
+  resource: OtlpResource | null;
+  piiRedactionLevel: PIIRedactionLevel;
+};
+
+/** Redacts one tenant's spans in place: a coalesced batch of one trace arrives as one call. */
 export interface TraceSpanPiiRedaction {
-  redact(input: {
-    span: OtlpSpan;
-    resource: OtlpResource | null;
-    piiRedactionLevel: PIIRedactionLevel;
-    tenantId: TenantId;
-  }): Promise<void>;
+  redact(input: { spans: TraceSpanToRedact[]; tenantId: TenantId }): Promise<void>;
 }
 
 export interface TraceSpanCostEnrichment {
@@ -58,7 +84,19 @@ type TraceSpanContentDropResult = {
 };
 
 export interface TraceSpanContentDrop {
-  drop(span: OtlpSpan, projectId: string): Promise<TraceSpanContentDropResult>;
+  drop(input: {
+    span: OtlpSpan;
+    instrumentationScope: OtlpInstrumentationScope | null;
+    projectId: string;
+  }): Promise<TraceSpanContentDropResult>;
+}
+
+/**
+ * ADR-201 §4: the entries a span's signature verifies, with their signed values; never rejects,
+ * empty when unverified. Reads the span before its first await, so later steps may change it.
+ */
+export interface TraceSpanSignatureVerification {
+  verifiedEntries(input: { span: OtlpSpan; projectId: string }): Promise<VerifiedEntry[]>;
 }
 
 export type TraceSpanSpoolIdentity = {
@@ -103,12 +141,25 @@ export const RECORD_SPAN_DEDUPLICATION = {
   replace: true,
 } as const;
 
+/** A span past its reading and capping, waiting for redaction and enrichment. */
+type PreparedSpan = {
+  command: Command<RecordSpanCommandData>;
+  tenantId: TenantId;
+  commandData: RecordSpanCommandData;
+  span: OtlpSpan;
+  resource: OtlpResource | null;
+  piiRedactionLevel: PIIRedactionLevel;
+  verifiedEntries: Promise<VerifiedEntry[]>;
+};
+
 export type RecordSpanCommandOptions = {
   piiRedaction: TraceSpanPiiRedaction;
   costEnrichment: TraceSpanCostEnrichment;
   tokenEstimation: TraceSpanTokenEstimation;
   contentDrop: TraceSpanContentDrop;
   spool?: TraceSpanSpool;
+  /** Absent, no span is marked verified: the safe direction (ADR-201 §4, no forged mark). */
+  signatures?: TraceSpanSignatureVerification;
 };
 
 /** Turns one prepared raw span into Trace's one durable aggregate event. */
@@ -123,7 +174,8 @@ export class EventingRecordSpanAdapter implements CommandHandler<
   );
 
   private static readonly RESERVED_ATTRIBUTE_PREFIX = "langwatch.reserved.";
-  private static readonly RESERVED_ATTRIBUTE_PASSTHROUGH = new Set([
+  /** Never holds the verified prefix: only verification at ingest writes a mark (ADR-201 §4). */
+  static readonly RESERVED_ATTRIBUTE_PASSTHROUGH: ReadonlySet<string> = new Set([
     "langwatch.reserved.causality_depth",
     "langwatch.reserved.skip_token_accumulation",
   ]);
@@ -138,17 +190,27 @@ export class EventingRecordSpanAdapter implements CommandHandler<
   }
 
   async handle(command: Command<RecordSpanCommandData>): Promise<SpanReceivedEvent[]> {
+    const [events] = await this.handleBatch([command]);
+    return events ?? [];
+  }
+
+  /** A coalesced batch of one trace's spans: their PII redaction goes out as one call. */
+  async handleBatch(
+    commands: readonly Command<RecordSpanCommandData>[],
+  ): Promise<SpanReceivedEvent[][]> {
+    const [first] = commands;
     return this.tracer.withActiveSpan(
       "EventingRecordSpanAdapter.handle",
       {
         kind: SpanKind.INTERNAL,
         attributes: {
-          "command.type": command.type,
-          "command.aggregate_id": command.aggregateId,
-          "tenant.id": command.tenantId,
+          "command.type": first?.type ?? RECORD_SPAN_COMMAND_TYPE,
+          "command.aggregate_id": first?.aggregateId ?? "",
+          "tenant.id": first?.tenantId ?? "",
+          "command.count": commands.length,
         },
       },
-      async () => this.record(command),
+      async () => this.recordAll(commands),
     );
   }
 
@@ -193,10 +255,26 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     return `${payload.tenantId}:${payload.span.traceId}:${payload.span.spanId}`;
   }
 
-  private async record(command: Command<RecordSpanCommandData>): Promise<SpanReceivedEvent[]> {
+  private async recordAll(
+    commands: readonly Command<RecordSpanCommandData>[],
+  ): Promise<SpanReceivedEvent[][]> {
+    const prepared: (PreparedSpan | null)[] = [];
+    for (const command of commands) prepared.push(await this.prepare(command));
+    const byTenant = new Map<TenantId, PreparedSpan[]>();
+    for (const each of prepared) {
+      if (each) byTenant.set(each.tenantId, [...(byTenant.get(each.tenantId) ?? []), each]);
+    }
+    for (const spans of byTenant.values()) await this.enrich(spans);
+    const events: SpanReceivedEvent[][] = [];
+    for (const each of prepared) events.push(each ? await this.finish(each) : []);
+    return events;
+  }
+
+  /** The span read, cloned, stripped and capped, with its signature check started. */
+  private async prepare(command: Command<RecordSpanCommandData>): Promise<PreparedSpan | null> {
     const tenantId = createTenantId(command.tenantId);
     const commandData = await this.resolveCommandData(command);
-    if (!commandData) return [];
+    if (!commandData) return null;
     const traceId = commandData.span.traceId;
     const spanId = commandData.span.spanId;
 
@@ -206,22 +284,40 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     const resource = commandData.resource ? clonePayload(commandData.resource) : null;
 
     this.stripReservedAttributes(span, resource);
+    // Read off the stripped span before any later step rewrites a signed value.
+    const verifiedEntries = this.verifiedEntriesOf({ span, projectId: command.tenantId });
     this.capAttributes({ span, resource, tenantId, traceId, spanId });
 
     const piiRedactionLevel = commandData.piiRedactionLevel ?? DEFAULT_PII_REDACTION_LEVEL;
-    const [piiResult, costResult, tokenResult] = await Promise.allSettled([
-      this.options.piiRedaction.redact({ span, resource, piiRedactionLevel, tenantId }),
-      this.options.costEnrichment.enrich(span, command.tenantId),
-      this.options.tokenEstimation.estimate(span, command.tenantId),
+    return { command, tenantId, commandData, span, resource, piiRedactionLevel, verifiedEntries };
+  }
+
+  /** PII redaction for all the tenant's spans at once, beside each span's cost and tokens. */
+  private async enrich(spans: readonly PreparedSpan[]): Promise<void> {
+    const [first] = spans;
+    if (!first) return;
+    const [piiResult, ...enrichments] = await Promise.allSettled([
+      this.options.piiRedaction.redact({
+        spans: spans.map(({ span, resource, piiRedactionLevel }) => ({
+          span,
+          resource,
+          piiRedactionLevel,
+        })),
+        tenantId: first.tenantId,
+      }),
+      ...spans.flatMap(({ span, command }) => [
+        this.options.costEnrichment.enrich(span, command.tenantId),
+        this.options.tokenEstimation.estimate(span, command.tenantId),
+      ]),
     ]);
 
-    this.reportNonCriticalFailure(
-      costResult,
-      "Cost enrichment failed, continuing without cost data",
-    );
-    this.reportNonCriticalFailure(
-      tokenResult,
-      "Token estimation failed, continuing without estimated tokens",
+    enrichments.forEach((result, index) =>
+      this.reportNonCriticalFailure(
+        result,
+        index % 2 === 0
+          ? "Cost enrichment failed, continuing without cost data"
+          : "Token estimation failed, continuing without estimated tokens",
+      ),
     );
     if (piiResult.status === "rejected") {
       this.logger.error(
@@ -232,8 +328,26 @@ export class EventingRecordSpanAdapter implements CommandHandler<
         ? piiResult.reason
         : new Error(String(piiResult.reason));
     }
+  }
 
-    const dropResult = await this.options.contentDrop.drop(span, command.tenantId);
+  /** Content dropped, verified marks set, and the span's one durable event. */
+  private async finish({
+    command,
+    tenantId,
+    commandData,
+    span,
+    resource,
+    piiRedactionLevel,
+    verifiedEntries,
+  }: PreparedSpan): Promise<SpanReceivedEvent[]> {
+    const traceId = commandData.span.traceId;
+    const spanId = commandData.span.spanId;
+
+    const dropResult = await this.options.contentDrop.drop({
+      span,
+      instrumentationScope: commandData.instrumentationScope,
+      projectId: command.tenantId,
+    });
     if (dropResult.droppedCount > 0) {
       this.logger.debug(
         {
@@ -246,6 +360,12 @@ export class EventingRecordSpanAdapter implements CommandHandler<
         "Dropped span content per data-privacy policy",
       );
     }
+
+    // Last, on the span as stored: a signed value redacted, capped or dropped above earns no mark.
+    span.attributes = attributesWithVerifiedMarks({
+      attributes: span.attributes,
+      verified: await verifiedEntries,
+    });
 
     const spanReceivedEvent = EventUtils.createEvent<SpanReceivedEvent>({
       aggregateType: "trace",
@@ -350,20 +470,56 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     );
   }
 
+  /** Started alongside the other enrichments; a failure leaves the span unverified. */
+  private verifiedEntriesOf({
+    span,
+    projectId,
+  }: {
+    span: OtlpSpan;
+    projectId: string;
+  }): Promise<VerifiedEntry[]> {
+    const { signatures } = this.options;
+    if (!signatures) return Promise.resolve([]);
+    return signatures.verifiedEntries({ span, projectId }).catch((error) => {
+      this.logger.warn({ error }, "Signature verification failed, span stays unverified");
+      return [];
+    });
+  }
+
   private reportNonCriticalFailure(result: PromiseSettledResult<void>, message: string): void {
     if (result.status === "rejected") {
       this.logger.warn({ error: result.reason }, message);
     }
   }
 
+  /**
+   * Whether an attribute lands under the reserved prefix once its nested values are flattened to
+   * dotted keys, as normalisation does: a `langwatch` map holding `reserved.verified.k` forges one.
+   */
+  private static reachesReserved({ path, value }: { path: string; value: unknown }): boolean {
+    const prefix = EventingRecordSpanAdapter.RESERVED_ATTRIBUTE_PREFIX;
+    if (path.startsWith(prefix)) {
+      return !EventingRecordSpanAdapter.RESERVED_ATTRIBUTE_PASSTHROUGH.has(path);
+    }
+    if (!prefix.startsWith(`${path}.`)) return false;
+    const children = nestedValuesOf(value);
+    return children.some((child) =>
+      EventingRecordSpanAdapter.reachesReserved({
+        path: `${path}.${child.key}`,
+        value: child.value,
+      }),
+    );
+  }
+
   private stripReservedAttributes(span: OtlpSpan, resource: OtlpResource | null): void {
     const strip = (attributes: OtlpSpan["attributes"]): OtlpSpan["attributes"] =>
       attributes.filter((attribute) => {
         const reserved =
-          attribute.key.startsWith(EventingRecordSpanAdapter.RESERVED_ATTRIBUTE_PREFIX) ||
-          attribute.key === TRUNCATED_ATTRIBUTES_KEY;
-        const allowed = EventingRecordSpanAdapter.RESERVED_ATTRIBUTE_PASSTHROUGH.has(attribute.key);
-        if (!reserved || allowed) {
+          EventingRecordSpanAdapter.reachesReserved({
+            path: attribute.key,
+            value: attribute.value,
+          }) || attribute.key === TRUNCATED_ATTRIBUTES_KEY;
+        if (!reserved) {
           return true;
         }
 

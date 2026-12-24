@@ -212,6 +212,21 @@ Feature: AI Gateway — Virtual Key /config bundle materialisation
     When its first bundle mints the export key
     Then the next /config version token differs, so every pod fetches the bundle carrying it
 
+  Scenario: The trace-export key is replaced when its token cannot be opened
+    Given a trace project whose stored export token was sealed under another encryption key
+    When the /config bundle is materialised
+    Then a new export key is minted and stored over the unreadable one, and the old key is revoked
+    And the warning names the project and the cipher's reason, never the token, and says our encryption key cannot open the token
+    And two bundles materialised at once leave one stored key, the loser's key revoked
+    And the version token still names the stored key without opening its token
+    And a pod that loses the first mint of a project's key revokes the key it minted
+
+  Scenario: A trace-export token the cipher refuses for another reason is never replaced
+    Given the stored trace-export token is refused by the cipher as malformed, not as sealed under another key
+    When the gateway resolves the project's bundle
+    Then the request fails with the cipher's error
+    And no replacement key is minted and no key is revoked
+
   # ============================================================================
   # Revision bumps invalidate auth-cache
   # ============================================================================

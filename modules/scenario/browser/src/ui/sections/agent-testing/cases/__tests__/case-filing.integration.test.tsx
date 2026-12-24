@@ -219,6 +219,7 @@ function scenarioRow(overrides: Record<string, unknown> = {}) {
     name: "Double charge",
     labels: [],
     testSuiteId: REFUNDS.id,
+    situation: "",
     createdAt: new Date("2026-07-06T12:00:00.000Z"),
     lastUpdatedById: null,
     ...overrides,
@@ -316,6 +317,7 @@ describe("the Scenarios tab", () => {
     renderTab();
 
     await user.click(screen.getByTestId("agent-testing-rail-new-suite"));
+    await user.click(await screen.findByTestId("agent-testing-rail-new-blank-suite"));
     await user.type(screen.getByLabelText("Test suite name"), "Billing");
     await user.click(screen.getByTestId("suite-name-confirm"));
 

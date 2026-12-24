@@ -2,6 +2,7 @@ import { createTenantId } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import type { ExperimentRunActivityRecorder } from "../../eventing/experiment-run-activity.subscriber.ts";
 import { ExecuteExperimentCellCommand } from "../../eventing/experiment-run-cell.commands.ts";
 import type { ExperimentRunExecutionEffects } from "../../eventing/experiment-run-execution.process.ts";
 import { createExperimentRunFramesSubscriber } from "../../eventing/experiment-run-frames.subscriber.ts";
@@ -115,6 +116,7 @@ function compose(options: { foldCacheTtlSeconds?: number } = {}) {
     }),
     runExecution: createApiFixture<ExperimentRunExecutionEffects>({}, "runExecution"),
     traceMetricsSync: async () => undefined,
+    runActivity: createApiFixture<ExperimentRunActivityRecorder>({}, "runActivity"),
     runFrames: createExperimentRunFramesSubscriber({
       stream: MemoryExperimentRunEventStreamRepository.create(),
     }),
@@ -224,6 +226,32 @@ describe("ClickHouseExperimentRunProcessingAdapter", () => {
         ProjectionId: "item_1",
         _retention_days: 49,
       });
+    });
+  });
+
+  describe("given a tenant whose experiment retention differs from the platform default", () => {
+    /** @scenario "A run's row keeps its tenant's retention, the same as its items" */
+    it("stamps the run row and its items with the tenant's retention", async () => {
+      const { repository, insert } = compose();
+      const context = {
+        aggregateId: "experiment_1:run_1",
+        tenantId: createTenantId("project_alpha"),
+        retentionPolicy: { experiments: 365 },
+      };
+
+      await repository.stateFoldStore().store(foldedState(), context);
+      await repository.itemStore().append(runItem(), context);
+
+      // A run row stamped with the default would expire before its items and the run would
+      // vanish from the list while its results stay stored.
+      const stamped = insert.mock.calls.map(([request]) => [
+        request.table,
+        (request.values as { _retention_days: number }[])[0]?._retention_days,
+      ]);
+      expect(stamped).toEqual([
+        ["experiment_runs", 365],
+        ["experiment_run_items", 365],
+      ]);
     });
   });
 

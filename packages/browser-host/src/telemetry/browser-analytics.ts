@@ -4,14 +4,19 @@
  * payload below is what react-contextual-analytics sent before it was evicted.
  */
 
+import { isSpanContextValid, trace } from "@opentelemetry/api";
 import type { PostHog } from "posthog-js";
 
 import {
+  isSignUpCompleted,
   UiAnalytics,
   type UiAnalyticsEvent,
   type UiAnalyticsGroup,
   type UiAnalyticsReader,
+  type UiExceptionReport,
 } from "./analytics.ts";
+import { redactCrashError } from "./crash-redaction.ts";
+import { reportLinkedInSignUp, resumeLinkedInSignUp } from "./linkedin-insight.ts";
 
 declare global {
   interface Window {
@@ -45,6 +50,7 @@ type AnalyticsDestination = {
   reset?: () => void;
   register?: (properties: Readonly<Record<string, unknown>>) => void;
   unregister?: (property: string) => void;
+  captureException?: (report: UiExceptionReport) => void;
 };
 
 const CONSOLE_DESTINATION: AnalyticsDestination = {
@@ -68,6 +74,14 @@ const GOOGLE_DESTINATION: AnalyticsDestination = {
       }
     }
     console.warn("gtag is not available");
+  },
+};
+
+/** LinkedIn hears one thing, the sign-up, as an ad conversion; every other event stays here. */
+const LINKEDIN_DESTINATION: AnalyticsDestination = {
+  id: "linkedin",
+  send: (event) => {
+    if (isSignUpCompleted(event)) reportLinkedInSignUp();
   },
 };
 
@@ -95,7 +109,21 @@ function postHogDestination(client: PostHog): AnalyticsDestination {
     reset: () => client.reset(),
     register: (properties) => client.register({ ...properties }),
     unregister: (property) => client.unregister(property),
+    captureException: ({ error, properties }) => {
+      // Trace ids last, so a colliding property cannot rewrite where the crash happened.
+      client.captureException(redactCrashError(error), { ...properties, ...activeTraceContext() });
+    },
   };
+}
+
+/**
+ * The span active where the crash was caught, so a PostHog exception can be followed back to
+ * its trace, and from there into Tempo.
+ */
+function activeTraceContext(): { trace_id: string; span_id: string } | undefined {
+  const spanContext = trace.getActiveSpan()?.spanContext();
+  if (!spanContext || !isSpanContextValid(spanContext)) return void 0;
+  return { trace_id: spanContext.traceId, span_id: spanContext.spanId };
 }
 
 class BrowserUiAnalytics extends UiAnalytics {
@@ -153,6 +181,10 @@ class BrowserUiAnalytics extends UiAnalytics {
     this.#each("unregister", (destination) => destination.unregister?.(property));
   }
 
+  override captureException(report: UiExceptionReport): void {
+    this.#each("captureException", (destination) => destination.captureException?.(report));
+  }
+
   #each(what: string, call: (destination: AnalyticsDestination) => void): void {
     if (typeof window === "undefined") return;
     for (const destination of this.destinations) {
@@ -189,6 +221,14 @@ export function createBrowserUiAnalytics({
   if (isSaaS) {
     if (isGtagReady) destinations.push(GOOGLE_DESTINATION);
     if (posthogClient) destinations.push(postHogDestination(posthogClient));
+    if (!isDevelopment) {
+      destinations.push(LINKEDIN_DESTINATION);
+      try {
+        resumeLinkedInSignUp();
+      } catch {
+        console.error("analytic provider linkedin failed to resume a sign-up");
+      }
+    }
   }
 
   return BrowserUiAnalytics.create(destinations);

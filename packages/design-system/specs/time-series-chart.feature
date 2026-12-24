@@ -24,6 +24,13 @@ Feature: Time series chart
     Then a reading shows that day, the series name and its value in the formatted unit
 
   @integration
+  Scenario: Clicking a moment hands it to the screen
+    Given a drawn chart whose screen opens what sits behind a moment
+    When the reader clicks the third day, or presses its "Open" button from the keyboard
+    Then the screen is told the third moment was picked
+    And a chart whose screen opens nothing offers no such buttons
+
+  @integration
   Scenario: A chart with no points keeps its box and says so
     Given a series with no points
     When the chart is drawn
@@ -36,3 +43,23 @@ Feature: Time series chart
     When the chart is drawn each time
     Then the lone series is drawn in the product orange
     And two series are drawn in the first two chart colours
+
+  @integration
+  Scenario: A marker points at a moment and is read aloud
+    Given a series of seven daily readings and a marker "v8" on the fourth day
+    When the chart is drawn
+    Then a dashed line tagged "v8" is drawn at the fourth day
+    And the description says "v8" starts on the fourth day
+
+  @integration
+  Scenario: Markers on the same point read as one line
+    Given markers "v8" and "v9" both on the fourth day
+    When the chart is drawn
+    Then one dashed line tagged "v8, v9" is drawn at the fourth day
+    And the description names both
+
+  @integration @regression
+  Scenario: The axis labels are small print beside the figures they label
+    Given a chart on a page whose body text is 14px
+    When it draws its axes
+    Then each axis label is 11px, not the page's body size

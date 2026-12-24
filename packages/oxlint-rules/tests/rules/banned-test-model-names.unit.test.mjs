@@ -53,9 +53,9 @@ describe("given a test file", () => {
   });
 
   describe("when a string literal names the allowed model", () => {
-    /** @scenario "A gpt-5-mini literal is allowed" */
+    /** @scenario "A gpt-6-luna literal is allowed" */
     it("reports nothing", () => {
-      expect(report('const model = "gpt-5-mini";')).toEqual([]);
+      expect(report('const model = "gpt-6-luna";')).toEqual([]);
     });
   });
 
@@ -69,9 +69,9 @@ describe("given a test file", () => {
   });
 
   describe("when a bare literal names a banned model", () => {
-    /** @scenario "A banned model literal is rewritten to gpt-5-mini" */
-    it("rewrites the literal to gpt-5-mini", () => {
-      expect(() => fix('const model = "gpt-4o";', 'const model = "gpt-5-mini";')).not.toThrow();
+    /** @scenario "A banned model literal is rewritten to gpt-6-luna" */
+    it("rewrites the literal to gpt-6-luna", () => {
+      expect(() => fix('const model = "gpt-4o";', 'const model = "gpt-6-luna";')).not.toThrow();
     });
   });
 
@@ -81,7 +81,7 @@ describe("given a test file", () => {
       expect(() =>
         fix(
           'const note = "model: gpt-4.1-mini, temp 0";',
-          'const note = "model: gpt-5-mini, temp 0";',
+          'const note = "model: gpt-6-luna, temp 0";',
         ),
       ).not.toThrow();
     });
@@ -96,7 +96,7 @@ describe("given a test file", () => {
       expect(found).toHaveLength(2);
       expect(found.map((entry) => entry.data.name)).toEqual(["gpt-4o", "gpt-4.1-mini"]);
 
-      fix(code, 'const note = "gpt-5-mini then gpt-5-mini";', { errors: 2 });
+      fix(code, 'const note = "gpt-6-luna then gpt-6-luna";', { errors: 2 });
     });
   });
 
@@ -104,7 +104,7 @@ describe("given a test file", () => {
     /** @scenario "A template literal naming a banned model is rewritten" */
     it("rewrites the quasi in place", () => {
       expect(() =>
-        fix("const model = `openai/gpt-4o`;", "const model = `openai/gpt-5-mini`;"),
+        fix("const model = `openai/gpt-4o`;", "const model = `openai/gpt-6-luna`;"),
       ).not.toThrow();
     });
   });
@@ -113,7 +113,7 @@ describe("given a test file", () => {
     /** @scenario "A template literal interpolation next to a banned name is left untouched" */
     it("rewrites only the literal text, not the interpolated expression", () => {
       expect(() =>
-        fix("const model = `${provider}/gpt-4o`;", "const model = `${provider}/gpt-5-mini`;"),
+        fix("const model = `${provider}/gpt-4o`;", "const model = `${provider}/gpt-6-luna`;"),
       ).not.toThrow();
     });
   });
@@ -121,8 +121,8 @@ describe("given a test file", () => {
   describe("when the fixed source is linted again", () => {
     /** @scenario "The rewritten literal reports nothing" */
     it("reports nothing", () => {
-      expect(report('const note = "gpt-5-mini then gpt-5-mini";')).toEqual([]);
-      expect(report("const model = `${provider}/gpt-5-mini`;")).toEqual([]);
+      expect(report('const note = "gpt-6-luna then gpt-6-luna";')).toEqual([]);
+      expect(report("const model = `${provider}/gpt-6-luna`;")).toEqual([]);
     });
   });
 

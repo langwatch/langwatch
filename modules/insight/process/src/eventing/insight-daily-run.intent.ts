@@ -4,16 +4,16 @@
  */
 
 import type { IntentContext } from "@langwatch/eventing";
-import { insightRunBoardSchema, insightRunMaxInsightsSchema } from "@langwatch/insight-contract";
+import {
+  INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
+  INSIGHT_RUN_INSTRUCTIONS_MAX,
+  insightRunBoardSchema,
+  insightRunMaxInsightsSchema,
+  insightRunSinceSchema,
+} from "@langwatch/insight-contract";
 import { z } from "zod";
 
 export const INSIGHT_DAILY_RUN_INTENT = "runBoard" as const;
-
-/** A model call that fails for good is not worth a fourth try. */
-export const INSIGHT_DAILY_RUN_MAX_ATTEMPTS = 3;
-
-/** Longer than a run may wait for Langy, so a slow run is never handed to a second pod. */
-export const INSIGHT_DAILY_RUN_LEASE_MS = 20 * 60_000;
 
 export const runBoardIntentSchema = z.object({
   scheduleId: z.string().min(1),
@@ -23,15 +23,26 @@ export const runBoardIntentSchema = z.object({
   runId: z.string().min(1),
   /** The instant the run is for: its dates and its filings are fixed from it. */
   slot: z.number().int().nonnegative(),
+  /** When the process started the run; absent on a run handed over before runs carried it. */
+  since: insightRunSinceSchema.optional(),
   /** The run this one replaces: it never recorded an outcome, so this run records it first. */
   supersedes: z
-    .object({ runId: z.string().min(1), slot: z.number().int().nonnegative() })
+    .object({
+      runId: z.string().min(1),
+      slot: z.number().int().nonnegative(),
+      since: insightRunSinceSchema.optional(),
+    })
     .optional(),
   /**
    * The scheduled days in a row that ended skipped before this run. Absent on an operator's
    * run, which is no scheduled day, and on a run handed over before the count existed.
    */
   skippedDaysBefore: z.number().int().nonnegative().optional(),
+  /**
+   * The person's writing notes, fixed when the run started, so every attempt writes the same
+   * brief. Absent on a run with none, and on one handed over before runs carried them.
+   */
+  instructions: z.string().min(1).max(INSIGHT_RUN_INSTRUCTIONS_MAX).optional(),
 });
 export type RunBoardIntent = z.infer<typeof runBoardIntentSchema>;
 

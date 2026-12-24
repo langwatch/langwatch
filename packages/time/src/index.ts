@@ -8,6 +8,7 @@ export { Temporal, type Instant, type PlainDateTime, type ZonedDateTime } from "
 export {
   currentTimeZone,
   fromDate,
+  nowEpochMs,
   nowInstant,
   readableDate,
   toDate,
@@ -16,7 +17,7 @@ export {
   type TimeInput,
   type ZoneOptions,
 } from "./zoned.ts";
-export { nextCronFireAt } from "./cron.ts";
+export { cronFireTimesAtOrBefore, nextCronFireAt } from "./cron.ts";
 export { format } from "./format.ts";
 export {
   compareMoments,

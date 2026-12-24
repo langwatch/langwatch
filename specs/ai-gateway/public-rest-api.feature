@@ -396,6 +396,14 @@ Feature: Public REST API — /api/gateway/v1/*
     And unspecified fields (description) are left untouched
     And the key's own budget row reflects the new window
 
+  @integration @rest @regression
+  Scenario: Updating one config section keeps every other section of the key's config
+    Given a key whose config sets a model allowlist, a cache mode, rate limits and tags
+    When I PATCH the key with a config naming only `fallback`
+    Then the response status is 200
+    And the stored config has the new fallback
+    And the model allowlist, cache mode, rate limits and tags are unchanged
+
   @integration @rest @rbac
   Scenario: Re-scoping over REST demands manage at the new scope
     When a legacy project key PATCHes a key's scopes to organization
@@ -430,6 +438,15 @@ Feature: Public REST API — /api/gateway/v1/*
     Then `GET /api/gateway/v1/budgets` returns both, with `spend_available: true`
     And `?scope_type=virtual_key` filters to virtual_key rows only
     And `?scope_type=organization,team` excludes them
+
+  @integration @rest @budgets
+  Scenario: A budget on a LangWatch API key's managed model key cannot be set
+    # The managed key is product-managed (ADR-270, issue #10846): its project,
+    # team and organisation budgets are the ones that cap a LangWatch API key.
+    Given the project's managed model key a LangWatch API key resolves to
+    When I create a virtual_key-scoped budget on it over REST
+    Then the call is refused with status 404 and code "virtual_key_not_found"
+    And no budget is stored
 
   @integration @rest @budgets
   Scenario: The wire enums are lowercase only, with no casing tolerance

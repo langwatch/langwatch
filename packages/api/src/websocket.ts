@@ -18,7 +18,8 @@ import {
 import { WebSocket, WebSocketServer } from "ws";
 import type { z } from "zod";
 
-import { SurfaceUnverifiedError } from "./errors.ts";
+import { OpenSocketAccess } from "./access/open-socket-access.ts";
+import { ProjectInvalidCredentialsError, SurfaceUnverifiedError } from "./errors.ts";
 import type { ApiDoor, RestIdentity } from "./hosting/api-door.ts";
 import type { MiddlewareBinding } from "./hosting/transport-hosts.ts";
 import { ConnectUpgradeRouter, type UpgradeHandler } from "./ports.ts";
@@ -128,6 +129,8 @@ export type WebSocketCaller = Readonly<{
   actor: Actor | null;
   scope: AuthzDeclaredScopeId | null;
   credential: RestResolvedProjectCredential;
+  /** Asked before anything is sent: why the caller is let in no longer, or null while they are. */
+  findRefusal: () => Promise<Error | null>;
 }>;
 
 /** A module's own session key door, asked at upgrade as a REST route behind it asks it (E2). */
@@ -420,20 +423,36 @@ async function admitThroughDoor({
 }): Promise<Admission<WebSocketCaller>> {
   const asked = requestOf(request);
   recordRouteTemplate(asked, `GET ${path}`);
+  const question = {
+    request: asked,
+    permission: door.permission,
+    permissions: [door.permission],
+    ...(door.keyKinds ? { keyKinds: door.keyKinds } : {}),
+    ...(door.legacyKeyScopes ? { legacyKeyScopes: door.legacyKeyScopes } : {}),
+  };
   try {
-    const caller = await identity.authenticate({
-      request: asked,
-      permission: door.permission,
-      permissions: [door.permission],
-      ...(door.keyKinds ? { keyKinds: door.keyKinds } : {}),
-      ...(door.legacyKeyScopes ? { legacyKeyScopes: door.legacyKeyScopes } : {}),
-    });
+    const caller = await identity.authenticate(question);
     const credential = projectCredentialOfRequest(asked);
     // The door is told the admitted kinds; the protocol still refuses one it let through.
     if (door.keyKinds) assertKeyKind({ key: keyCredentialOf(credential), admitted: door.keyKinds });
     caller.markUsed?.();
+    const access = OpenSocketAccess.create({
+      path,
+      askAgain: async () => {
+        const { scope } = await identity.authenticate({ ...question, recheck: true });
+        // A key that names no project may reach another one by now; this socket serves the first.
+        if (scope?.id !== caller.scope?.id) throw new ProjectInvalidCredentialsError();
+      },
+    });
 
-    return { caller: { actor: caller.actor, scope: caller.scope, credential } };
+    return {
+      caller: {
+        actor: caller.actor,
+        scope: caller.scope,
+        credential,
+        findRefusal: () => access.findRefusal(),
+      },
+    };
   } catch (error) {
     return { failure: error instanceof Error ? error : new Error(String(error)) };
   }
@@ -491,6 +510,11 @@ function requestOf(request: IncomingMessage): Request {
   return new Request(new URL(request.url ?? "/", "http://localhost"), { headers });
 }
 
+/** What the upgrade router asks of `RequestTargetScope`, typed here so it loads no policy file. */
+type UpgradeTargetScope = Readonly<{
+  refusesUpgrade(upgrade: { request: IncomingMessage; socket: Duplex }): boolean;
+}>;
+
 /**
  * The process's one upgrade listener, routed by path: every installed module's
  * protocol mounts here, and an upgrade for any other path is answered 404.
@@ -499,6 +523,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   readonly #handlers = new Map<string, UpgradeHandler>();
   readonly #closers: (() => Promise<void>)[] = [];
   #door: RestIdentity | null = null;
+  #targetScope: UpgradeTargetScope | null = null;
 
   static create(): WebSocketHost {
     return new WebSocketHost();
@@ -511,6 +536,13 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   /** The door every doored protocol asks at upgrade; the api process opens it before mounting. */
   withDoor(door: Pick<ApiDoor, "identities">): this {
     this.#door = door.identities.project;
+
+    return this;
+  }
+
+  /** What a raw upgrade target may reach, asked before the path is parsed (ADR-225). */
+  withTargetScope(scope: UpgradeTargetScope): this {
+    this.#targetScope = scope;
 
     return this;
   }
@@ -543,6 +575,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   }
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (this.#targetScope?.refusesUpgrade({ request, socket })) return;
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
     const handler = this.#handlers.get(pathname);
 

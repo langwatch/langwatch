@@ -1,5 +1,5 @@
 import type { Authorization } from "@langwatch/authorization";
-import type { SpanTreeNode, TraceFullRecord } from "@langwatch/trace-contract";
+import type { SpanTreeNode, TraceFullRecord, TraceMatchSpans } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -58,6 +58,10 @@ class FakeTraceRepository extends TraceProjectedReadRepository {
 
   findEvaluationEvents(): Promise<[]> {
     return Promise.resolve([]);
+  }
+
+  findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+    return Promise.resolve({ spans: [], complete: true });
   }
 
   async findIngestLag(): Promise<null> {
@@ -208,6 +212,10 @@ describe("TraceService span-tree read", () => {
             return Promise.resolve([]);
           }
 
+          findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+            return Promise.resolve({ spans: [], complete: true });
+          }
+
           async findIngestLag(): Promise<null> {
             return null;
           }
@@ -262,7 +270,26 @@ describe("TraceService span-tree read", () => {
       }),
     ).resolves.toEqual({
       nodes: [node],
-      nextCursor: { startTimeMs: 10, spanId: "span_1" },
+      nextCursor: { startTimeMs: 10, spanId: "span_1", ownerProjectId: null },
+    });
+  });
+
+  describe("when the page ends on a span braided in from another project", () => {
+    /** @scenario "Two projects holding the same span id show both spans" */
+    it("names that span's owner in the cursor so the next page starts after it", async () => {
+      const page = await service([{ ...node, ownerProjectId: "project_owner" }]).getSpanTreePage({
+        authorization: treeProof,
+        projectId: "project_1",
+        traceId: "trace_1",
+        limit: 1,
+        canSeeCosts: true,
+      });
+
+      expect(page.nextCursor).toEqual({
+        startTimeMs: 10,
+        spanId: "span_1",
+        ownerProjectId: "project_owner",
+      });
     });
   });
 
@@ -299,6 +326,10 @@ describe("TraceService span-tree read", () => {
 
       findEvaluationEvents(): Promise<[]> {
         return Promise.resolve([]);
+      }
+
+      findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+        return Promise.resolve({ spans: [], complete: true });
       }
 
       async findIngestLag(): Promise<null> {

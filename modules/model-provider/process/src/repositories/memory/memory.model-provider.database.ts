@@ -16,6 +16,11 @@ export class MemoryModelProviderDatabase {
   }
 
   readonly providers = new Map<string, ModelProvider>();
+  /** Each row's lineage, written once when the row is created (ADR-210). */
+  readonly lineages = new Map<
+    string,
+    Readonly<{ userId: string | null; apiKeyId: string | null }>
+  >();
   readonly defaults = new Map<string, ModelDefaultConfig>();
   readonly costs = new Map<string, ModelCost>();
 

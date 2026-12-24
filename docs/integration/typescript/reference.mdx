@@ -12,6 +12,12 @@ icon: terminal
 
 Initializes the LangWatch observability system for Node.js environments, enabling data collection and tracing for your LLM application. This is typically the first function you'll call when integrating LangWatch.
 
+<Note>
+langwatch 3.x needs OpenTelemetry JS 3.x (`@opentelemetry/api` 1.10, `@opentelemetry/sdk-trace` 3.x). If your app is still on OpenTelemetry JS 2.x, stay on langwatch 2.x.
+
+On an older `@opentelemetry/api`, a CommonJS app gets an error naming that range, but an ESM app fails at import with `SyntaxError: The requested module '@opentelemetry/api' does not provide an export named 'SeverityNumber'` (or `'createNoopLogger'`): Node links every module before any LangWatch code runs. Both mean the same fix: install `@opentelemetry/api@~1.10.0`.
+</Note>
+
 <CodeGroup>
 ```typescript Basic Setup
 import { setupObservability } from "langwatch/observability/node";
@@ -27,7 +33,6 @@ setupObservability({
 
 ```typescript Advanced Setup
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 
 setupObservability({
   langwatch: {
@@ -50,7 +55,7 @@ setupObservability({
 
 ```typescript Custom Configuration
 import { setupObservability } from "langwatch/observability/node";
-import { SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { type SpanProcessor } from "@opentelemetry/sdk-trace";
 
 const customSpanProcessor: SpanProcessor = /* your custom processor */;
 
@@ -102,6 +107,11 @@ Configuration options for setting up LangWatch observability.
 
 <ResponseField name="spanProcessors" type="Optional<SpanProcessor[]>">
   Custom span processors for advanced trace processing.
+</ResponseField>
+
+<ResponseField name="braids" type="Optional<{ copyEntries: string[] }>">
+  The called side of a braid's signed calls: copies these baggage entries, and
+  `langwatch.signature`, onto every span this service starts. See [Braids](#braids-signed-calls).
 </ResponseField>
 
 <ResponseField name="debug" type="Optional<DebugOptions>">
@@ -230,11 +240,27 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
 <ParamField
   path="withActiveSpan"
-  type="(name: string, fn: (span: LangWatchSpan) => Promise<T> | T) => Promise<T>"
+  type="<A extends unknown[], T>(name: string, fn: (span: LangWatchSpan, ...args: A) => T, ...args: A) => T"
 >
-  Starts a new `LangWatchSpan`, runs the provided async function, and automatically handles error
+  Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
   manually using try/catch/finally blocks.
+
+  From version 3.2.0 (2.7.0 on 2.x), arguments given after `fn` are passed to it and recorded as the span input,
+  and its return value is recorded as the span output, as `dataCapture` allows.
+  Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
+  fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
+  overrides the global setting for one span.
+
+  The 3.1 docs form `withActiveSpan(name, fn, { dataCapture })` still works from JavaScript: when
+  the call has only those three arguments, the object is read as span options and is not passed to
+  `fn`. TypeScript rejects that form, so put the options before `fn`.
+
+  When `fn` declares an argument of that shape, TypeScript accepts the call, but a single trailing
+  plain object whose only key is a valid `dataCapture` is still read as options, and `fn` gets no
+  argument. To pass such an object to `fn`, give the options first:
+  `withActiveSpan(name, {}, fn, { dataCapture: "none" })`. See [Capturing Inputs &
+  Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
 ### `createLangWatchSpan()`
@@ -549,6 +575,35 @@ const processor = new FilterableBatchSpanProcessor(
   Rules to exclude spans from processing.
 </ParamField>
 
+## Braids: signed calls
+
+A braid can require that the calling project really made a call. The calling service signs the
+baggage entries it names with one of its project's signing keys; the called service copies those
+entries and the signature onto its spans, and LangWatch checks the signature at ingest.
+
+```typescript
+import { context } from "@opentelemetry/api";
+import { signBaggage, withSignedBaggage } from "langwatch/observability/node";
+
+// Calling side, inside an active span: the signature covers the current trace.
+await withSignedBaggage(
+  { signingKey: process.env.LANGWATCH_SIGNING_KEY!, entries: { orchestrator: "web" } },
+  () => callTheOtherService(),
+);
+
+// Or build the context yourself.
+const signed = signBaggage({ signingKey, entries: { orchestrator: "web" }, context: context.active() });
+```
+
+Signing uses `node:crypto`, so it lives on the Node entry. On the called side, pass
+`braids: { copyEntries: ["orchestrator"] }` to `setupObservability`, or add
+`new BraidBaggageSpanProcessor({ copyEntries: ["orchestrator"] })` (from `langwatch/observability`) to
+your own tracer provider. Your
+propagator must carry W3C baggage (the default Node setup does).
+
+Signing throws a `BraidSigningError` whose `code` is `malformed_signing_key`, `empty_entries`,
+`invalid_entry_key` (keys match `[A-Za-z0-9._-]{1,128}`), `invalid_entry_value` or `no_active_trace`.
+
 ## LangChain Integration
 
 ### `LangWatchCallbackHandler`
@@ -708,14 +763,14 @@ A console-based logger with configurable log levels and prefixes.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.ConsoleLogger({
+const consoleLogger = new logger.ConsoleLogger({
   level: "info",
   prefix: "MyApp",
 });
 
-logger.info("Application started");
-logger.warn("Deprecated feature used");
-logger.error("An error occurred");
+consoleLogger.info("Application started");
+consoleLogger.warn("Deprecated feature used");
+consoleLogger.error("An error occurred");
 ```
 
 <ParamField path="options" type="ConsoleLoggerOptions" default="{ level: 'warn' }">
@@ -729,7 +784,7 @@ A no-operation logger that discards all log messages.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.NoOpLogger();
+const noOpLogger = new logger.NoOpLogger();
 // All log calls are ignored
 ```
 
@@ -1138,13 +1193,10 @@ setupObservability({
     "service.version": "1.0.0",
     "deployment.environment.name": "production",
   },
-  dataCapture: (context) => {
-    // Don't capture sensitive data in production
-    if (context.environment === "production" && context.operationName.includes("password")) {
-      return "none";
-    }
-    return "all";
-  },
+  // Capture less in production. A span that handles secrets passes { dataCapture: "none" },
+  // which stops automatic capture only: explicit setInput and setOutput still record values,
+  // so pass them sanitised values in such spans, or leave those calls out.
+  dataCapture: process.env.NODE_ENV === "production" ? "output" : "all",
   debug: {
     consoleTracing: true,
     logLevel: "debug",

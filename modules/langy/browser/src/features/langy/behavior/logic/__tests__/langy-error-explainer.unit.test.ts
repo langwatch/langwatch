@@ -29,6 +29,7 @@ describe("KNOWN_LANGY_ERROR_KINDS", () => {
       "langy_agent_at_capacity",
       "langy_agent_session_lost",
       "langy_turn_timeout",
+      "langy_turn_idle",
       "langy_worker_restarting",
       // The manager tried to start a worker and it never came up. This was
       // landing in `unknown` — a failure we can name exactly, shown to the user
@@ -37,6 +38,8 @@ describe("KNOWN_LANGY_ERROR_KINDS", () => {
       // The worker stopped mid-reply and the control plane exhausted its recovery
       // — a FINAL state, not a client auto-retry.
       "langy_worker_stopped",
+      // The worker finished but its answer never reached the control plane.
+      "langy_turn_result_undelivered",
       // The agent itself reported the turn failed (its LLM call was rejected)
       // — the worker is fine, the reply failed. Terminal with a manual retry.
       "langy_agent_errored",
@@ -269,6 +272,58 @@ describe("explainLangyError", () => {
         expect(presentation.kind).toBe("llm_upstream_error");
         expect(presentation.description).toBe(
           "The model provider does not serve this model to this key. Check the model name, or pick a different model.",
+        );
+        expect(presentation.action).toEqual({
+          label: "Configure model",
+          kind: "configure-model",
+        });
+      });
+
+      /** @scenario A missing model behind the gateway's generic provider error still reads as a missing model */
+      it("reads the gateway's generic provider error on a 404 as a model to check", () => {
+        const presentation = explainLangyError(
+          domain({
+            code: "langy_agent_errored",
+            reasons: [
+              {
+                kind: "llm_upstream_error",
+                meta: { http_status: 404, provider: "openai-url", body_kind: "json" },
+                reasons: [{ kind: "provider_error" }, { kind: "upstream_not_found" }],
+              },
+            ],
+          }),
+        );
+
+        expect(presentation.description).toBe(
+          "The model provider does not serve this model to this key. Check the model name, or pick a different model.",
+        );
+        expect(presentation.action).toEqual({
+          label: "Configure model",
+          kind: "configure-model",
+        });
+      });
+
+      it("says a model Bedrock retired was retired, with another model as the way out", () => {
+        const presentation = explainLangyError(
+          domain({
+            code: "langy_agent_errored",
+            reasons: [
+              {
+                kind: "llm_upstream_error",
+                meta: { http_status: 404, provider: "bedrock", body_kind: "json" },
+                reasons: [
+                  { kind: "provider_error" },
+                  { kind: "upstream_not_found" },
+                  { kind: "llm_provider_model_retired" },
+                ],
+              },
+            ],
+          }),
+        );
+
+        expect(presentation.title).toBe("The model provider retired this model");
+        expect(presentation.description).toBe(
+          "The model provider has retired this model and no longer serves it. Pick another model.",
         );
         expect(presentation.action).toEqual({
           label: "Configure model",
@@ -809,6 +864,16 @@ describe("explainLangyError", () => {
           "Langy hit an error while writing this reply. Your message is safe — try again.",
         );
       });
+
+      /** @scenario "A failed reply with no recorded cause does not claim an upstream rejection" */
+      it("offers a retry and claims no upstream rejection", () => {
+        const presentation = explainLangyError(
+          domain({ code: "langy_agent_errored", httpStatus: 502, retryable: true, reasons: [] }),
+        );
+        expect(presentation.kind).toBe("langy_agent_errored");
+        expect(presentation.action).toEqual({ label: "Try again", kind: "retry" });
+        expect(`${presentation.title} ${presentation.description}`).not.toMatch(/upstream/i);
+      });
     });
   });
 
@@ -874,7 +939,7 @@ describe("explainLangyError", () => {
   });
 
   describe("given a turn that ran out of time", () => {
-    it("says it took too long and surfaces the timeout budget as meta", () => {
+    it("says the work so far is kept and asks for a follow-up instead of a rerun", () => {
       const presentation = explainLangyError(
         domain({
           code: "langy_turn_timeout",
@@ -883,9 +948,23 @@ describe("explainLangyError", () => {
         }),
       );
 
-      expect(presentation.title).toBe("That took too long");
-      expect(presentation.action?.kind).toBe("retry");
+      expect(presentation.title).toBe("Langy hit its time limit");
+      expect(presentation.description).toContain("kept");
+      expect(presentation.description).toContain("follow-up");
+      expect(presentation.description).not.toContain("time range");
+      expect(presentation.action).toBeUndefined();
       expect(presentation.meta).toEqual({ timeoutMs: 120_000 });
+    });
+  });
+
+  describe("given a turn the idle watchdog stopped", () => {
+    it("says the reply went quiet, keeps the work so far and asks for a follow-up", () => {
+      const presentation = explainLangyError(domain({ code: "langy_turn_idle", httpStatus: 504 }));
+
+      expect(presentation.title).toBe("Langy stopped responding");
+      expect(presentation.description).toContain("kept");
+      expect(presentation.description).toContain("follow-up");
+      expect(presentation.action).toBeUndefined();
     });
   });
 

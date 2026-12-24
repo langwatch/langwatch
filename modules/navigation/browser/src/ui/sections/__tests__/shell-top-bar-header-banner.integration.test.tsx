@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     ops: { getBadgeCounts: { useQuery: () => ({}) } },
     limits: { getUsage: { useQuery: () => ({}) } },
     user: { getSsoStatus: { useQuery: () => ({}) } },
@@ -62,8 +63,10 @@ describe("the shell top bar under an impersonation", () => {
             activeProductId: null,
             isSettingsRoute: false,
             seatRefusal: null,
+            openBoard: null,
             showDevelopmentIndicator: true,
             isCompactSidebar: false,
+            isSidebarCollapsible: true,
             isMobile: false,
             menuWidth: SHELL_SIDEBAR_WIDTH_EXPANDED,
           }}

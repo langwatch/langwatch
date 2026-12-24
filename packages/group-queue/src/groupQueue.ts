@@ -36,6 +36,7 @@ import type {
   GroupQueueContextMetadata,
   GroupQueueContext,
   GroupQueueFailureClassifier,
+  GroupQueueFailureDecision,
   GroupQueuePolicy,
   GroupQueueRuntimeDefinition,
   JobDelivery,
@@ -52,7 +53,9 @@ import {
   GroupQueueConfigurationError,
   GroupQueueError,
   HandBackGroupQueueError,
+  isRedisOutOfMemory,
   QueueStagingClosedError,
+  TenantBacklogFullError,
 } from "./errors.ts";
 import { runGroupBatch } from "./groupBatchRun.ts";
 import {
@@ -64,6 +67,7 @@ import {
   readJobOverloadAttempts,
   readJobPayloadBytes,
   readJobRoutingMeta,
+  readJobStagedAt,
   withJobAttempt,
 } from "./jobEnvelope.ts";
 import { JobLatencyStats } from "./jobLatencyStats.ts";
@@ -79,8 +83,10 @@ import {
   gqJobsDedupedTotal,
   gqJobsDelayedTotal,
   gqJobsExhaustedTotal,
+  gqJobsLongWaitsTotal,
   gqJobsRetriedTotal,
   gqJobsStagedTotal,
+  gqJobsWaitedTotal,
   gqReadyScoreImplausibleTotal,
   gqRetryAttempt,
   gqRetryBackoffMilliseconds,
@@ -112,8 +118,9 @@ function createBlockingConnection({
   }
   return redisConnection;
 }
-import { nowInstant, Temporal } from "@langwatch/time";
+import { nowEpochMs, nowInstant, Temporal } from "@langwatch/time";
 
+import { plannedWaitOf, waitingSinceField } from "./plannedWait.ts";
 import { fallbackReadyScore, isPlausibleReadyScore, resolveReadyScore } from "./readyScore.ts";
 import { ScriptCallBatcher } from "./scriptCallBatcher.ts";
 import {
@@ -129,12 +136,16 @@ import {
   type GroupRetryRestage,
   GroupStagingScripts,
   type PreflightTargetsState,
+  type StageBatchBound,
   type StageBatchJob,
   type StagedJobOutcome,
   type StageSettling,
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+
+const REDIS_OUT_OF_MEMORY_NEXT =
+  "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
 
 /** Mutable state shared across one dispatch's bisection descent. */
 interface BisectionDispatchState {
@@ -180,7 +191,7 @@ async function withActiveSpan<T>(
 
 export const JOB_RETRY_CONFIG = {
   maxAttempts: 25,
-  /** An overloaded server is not the job's fault: about six more hours at the backoff cap. */
+  /** An overloaded server is not the job's fault: about three more hours, jittered, at the cap. */
   maxOverloadedAttempts: 61,
   backoffBaseMs: 500,
   maxBackoffMs: 600_000,
@@ -204,16 +215,52 @@ export function attemptBudgetOf({
   );
 }
 
+/**
+ * Whether a failed cross-group batch splits to narrow the failure to whole groups. A named delay
+ * (an overloaded server) or a planned wait applies to every group alike, so the batch goes through
+ * the retry or wait path whole; anything else, a permanent refusal included, is narrowed.
+ */
+export function splitsGroupBatch(decision: GroupQueueFailureDecision): boolean {
+  return decision.retryAfterMs === undefined && decision.waiting !== true;
+}
+
+/**
+ * Whether a failed coalesced batch is bisected to isolate its offender. Beyond what a cross-group
+ * batch keeps whole, a non-retryable failure fails the same way at every size.
+ */
+export function bisectsCoalescedBatch(decision: GroupQueueFailureDecision): boolean {
+  return decision.retryable && splitsGroupBatch(decision);
+}
+
 /** Carried in job data only once an overload retry was spent, so other jobs encode unchanged. */
 function overloadAttemptsField(count: number): { __overloadAttempts?: number } {
   return count > 0 ? { __overloadAttempts: count } : {};
 }
 
-export function getBackoffMs(attempt: number): number {
-  return Math.min(
+/**
+ * The wait before the retry after `attempt`, with full jitter: anywhere from zero to the
+ * exponential rung, so the jobs of one failed batch or one overloaded server spread out instead
+ * of retrying in the same instant.
+ */
+export function getBackoffMs(attempt: number, random: () => number = Math.random): number {
+  const rung = Math.min(
     JOB_RETRY_CONFIG.backoffBaseMs * Math.pow(2, attempt - 1),
     JOB_RETRY_CONFIG.maxBackoffMs,
   );
+  return Math.floor(random() * rung);
+}
+
+/**
+ * The longest one job's retries can run: every wait at its full rung, across the overload budget.
+ * For a dedup window that must outlive every re-run of a job; a handler-named delay longer than
+ * its rung (a few seconds, on the first rungs only) is not counted.
+ */
+export function longestRetryChainMs(): number {
+  let total = 0;
+  for (let attempt = 1; attempt < JOB_RETRY_CONFIG.maxOverloadedAttempts; attempt += 1) {
+    total += getBackoffMs(attempt, () => 1);
+  }
+  return total;
 }
 
 /**
@@ -347,6 +394,7 @@ const INTERNAL_FIELDS = [
   "__attempt",
   "__handedBackSince",
   "__overloadAttempts",
+  "__waitingSince",
 ] as const;
 
 /**
@@ -411,6 +459,8 @@ type ClaimedJob<Payload> = {
   jobAttempt: number;
   /** When a worker first handed this job back for want of a handler; absent if none has. */
   handedBackSince: number | undefined;
+  /** When this job's handler first said it was waiting on other work; absent if it never has. */
+  waitingSince: number | undefined;
   /** Retries this job spent on failures that named a retry delay (an overloaded server). */
   overloadAttempts: number;
   jobName: string;
@@ -639,6 +689,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.scripts = new GroupStagingScripts(this.redisConnection, this.queueName, {
       tenantConcurrencyCap: options?.policy?.tenantConcurrencyCap,
       globalConcurrencyBudget: options?.policy?.globalConcurrencyBudget,
+      tenantBacklogBound: options?.policy?.tenantBacklogBound,
       // Every outcome script releases this worker's poison-guard marker in its own step.
       ...(this.deathThreshold > 0 ? { claimMarkerOwner: this.workerId } : {}),
     });
@@ -669,9 +720,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     );
     this.adaptiveSlots = new AdaptiveSlots({
       floor: this.globalConcurrency,
-      busy: () => this.processingQueue.running() + this.processingQueue.length(),
+      // During a backlog a slot waiting on its next claim still has work queued for it.
+      busy: () =>
+        this.dispatcher?.hasBacklog()
+          ? this.adaptiveSlots.current()
+          : this.processingQueue.running() + this.processingQueue.length(),
       onChange: (slots) => {
         this.processingQueue.concurrency = slots;
+        this.dispatcher?.slotsChanged();
       },
     });
     this.processingQueue.saturated = () => {
@@ -698,8 +754,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           ? `${this.dispatchGroupAllowListKey}:candidates`
           : undefined,
         listedGroupsKeys: this.dispatchListed
-          ? () => this.scripts.findOpenGroupLists(nowInstant().epochMilliseconds)
+          ? () => this.scripts.findOpenGroupLists(nowEpochMs())
           : undefined,
+        listedSignalKey: this.dispatchListed ? this.scripts.getListedSignalKey() : undefined,
         groupBatch: () => this.groupBatching(),
         claimGuardWorkerId: () => this.claimGuardWorkerId(),
         workerId: this.workerId,
@@ -750,10 +807,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     return this.contextPort ? this.contextPort.run(metadata, operation) : operation();
   }
 
-  private failureDecision(error: unknown): {
-    retryable: boolean;
-    retryAfterMs?: number;
-  } {
+  private failureDecision(error: unknown): GroupQueueFailureDecision {
     return this.failureClassifier?.classify(error) ?? defaultFailureDecision(error);
   }
 
@@ -762,7 +816,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
    * writes one goes through here, since scanning the ready set later can't work
    * once the bad value has replaced it. `delay` is excluded: a queue decision.
    */
-  private resolveScore(rawScore: unknown, nowMs: number = nowInstant().epochMilliseconds): number {
+  private resolveScore(rawScore: unknown, nowMs: number = nowEpochMs()): number {
     const { score, isRejected } = resolveReadyScore({
       score: rawScore,
       nowMs,
@@ -821,7 +875,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const stagedJobId = this.generateStagedJobId(payload);
     // Not `?? Date.now()`: a score function returning 0 or NaN (a payload with
     // no usable occurrence time) survives `??` and stages the job at the epoch.
-    const score = this.resolveScore(this.score?.(payload));
+    const nowMs = nowEpochMs();
+    const score = this.resolveScore(this.score?.(payload), nowMs);
 
     const span = trace.getActiveSpan();
     if (span) {
@@ -831,6 +886,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const jobDataJson = await this.blobLifecycle.encode({
       jobData: { ...(payload as Record<string, unknown>), __context: contextMetadata },
       groupId,
+      stagedAtMs: nowMs,
     });
     return {
       stagedJobId,
@@ -868,7 +924,11 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const { groupId, stagedJobId, delay } = job;
     await this.registerPreflightGroup(groupId);
 
-    const { isNew } = await this.scripts.stage(job);
+    const { isNew, refused } = await this.scripts.stage({
+      ...job,
+      boundTenantBacklog: options?.exemptFromBacklogBound !== true,
+    });
+    if (refused) throw new TenantBacklogFullError({ queueName: this.queueName, operation: "send" });
     await this.activatePreflightGroup(groupId);
 
     if (isNew) {
@@ -953,7 +1013,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         maxJobs: SEND_EACH_MAX_JOBS,
         maxBytes: SEND_EACH_MAX_BYTES,
       })) {
-        const answers = await this.stageEachBatch(batch);
+        const answers = await this.stageEachBatch(batch, {
+          boundTenantBacklog: options?.exemptFromBacklogBound === true ? "off" : "each",
+        });
         for (const [index, job] of batch.entries()) {
           results[job.position] = answers[index] ?? { status: "staged" };
         }
@@ -972,6 +1034,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
    */
   private async stageEachBatch(
     batch: readonly (StageBatchJob & { delay: number | undefined; payload: Payload })[],
+    { boundTenantBacklog }: { boundTenantBacklog: StageBatchBound },
   ): Promise<QueueSendResult[]> {
     const groupIds = () => [...new Set(batch.map((job) => job.groupId))];
     try {
@@ -981,15 +1044,17 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     let outcomes: StagedJobOutcome[];
     try {
-      ({ outcomes } = await this.scripts.stageBatch(batch));
+      ({ outcomes } = await this.scripts.stageBatch(batch, { boundTenantBacklog }));
       await this.registerPreflightGroups(groupIds);
     } catch (error) {
       return batch.map(() => ({ status: "unknown", error }));
     }
 
-    const staged = batch.filter((_, index) => outcomes[index] !== "deduplicated");
+    const staged = batch.filter(
+      (_, index) => outcomes[index] !== "deduplicated" && outcomes[index] !== "refused",
+    );
     this.recordStagedEach(staged);
-    const dedupedCount = batch.length - staged.length;
+    const dedupedCount = outcomes.filter((outcome) => outcome === "deduplicated").length;
     if (dedupedCount > 0) {
       gqJobsDedupedTotal.inc({ queue_name: this.queueName }, dedupedCount);
     }
@@ -1000,9 +1065,15 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       { queueName: this.queueName, count: batch.length, dedupedCount },
       "Batch of single sends staged",
     );
-    return batch.map((_, index) =>
-      outcomes[index] === "deduplicated" ? { status: "deduplicated" } : { status: "staged" },
-    );
+    return batch.map((_, index): QueueSendResult => {
+      if (outcomes[index] === "deduplicated") return { status: "deduplicated" };
+      if (outcomes[index] !== "refused") return { status: "staged" };
+      const error = new TenantBacklogFullError({
+        queueName: this.queueName,
+        operation: "sendEach",
+      });
+      return { status: "rejected", error };
+    });
   }
 
   /** The metrics and activity `send` records for each newly staged job, per group at once. */
@@ -1080,7 +1151,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       ...capturedContext,
       queueDispatchScopeKey: scopeKeyOf(capturedContext) ?? this.dispatchGroupAllowListKey,
     };
-    const now = nowInstant().epochMilliseconds;
+    const now = nowEpochMs();
 
     const shouldExtend = dedup ? dedup.extend !== false : true;
     const shouldReplace = dedup ? dedup.replace !== false : true;
@@ -1118,6 +1189,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           jobDataJson: await this.blobLifecycle.encode({
             jobData: payloadWithContext,
             groupId,
+            stagedAtMs: now,
           }),
           shouldExtend,
           shouldReplace,
@@ -1131,7 +1203,12 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const stagedGroupIds = () => [...new Set(jobsToStage.map((job) => job.groupId))];
     await this.registerPreflightGroups(stagedGroupIds);
 
-    const { newStagedCount } = await this.scripts.stageBatch(jobsToStage);
+    const { newStagedCount, refused } = await this.scripts.stageBatch(jobsToStage, {
+      boundTenantBacklog: options?.exemptFromBacklogBound === true ? "off" : "whole",
+    });
+    if (refused) {
+      throw new TenantBacklogFullError({ queueName: this.queueName, operation: "sendBatch" });
+    }
     await this.registerPreflightGroups(stagedGroupIds);
 
     const dedupedCount = payloads.length - newStagedCount;
@@ -1598,7 +1675,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           stopHeartbeat: stops.get(job) ?? (() => {}),
           offender: bisections.get(job)?.offender,
         }),
-      splitsOnFailure: (err) => this.failureDecision(err).retryAfterMs === undefined,
+      splitsOnFailure: (err) => splitsGroupBatch(this.failureDecision(err)),
       onSplit: ({ size, splitAt, error }) => {
         if (routingLabels) gqBatchBisectionsTotal.inc(routingLabels);
         span.addEvent("queue.group_batch_bisected", {
@@ -1725,6 +1802,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const attempt = Math.max(jobAttempt, await (groupAttempt ?? this.readGroupAttempt(groupId)));
     const handedBackSince =
       typeof jobData.__handedBackSince === "number" ? jobData.__handedBackSince : undefined;
+    const waitingSince =
+      typeof jobData.__waitingSince === "number" ? jobData.__waitingSince : undefined;
     const overloadAttempts =
       typeof jobData.__overloadAttempts === "number" ? jobData.__overloadAttempts : 0;
     // Checked, not asserted: these become Prometheus label values, and `??`
@@ -1756,6 +1835,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       attempt,
       jobAttempt,
       handedBackSince,
+      waitingSince,
       overloadAttempts,
       jobName,
       routingLabels,
@@ -1792,7 +1872,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     try {
       drainedSiblings = await this.scripts.drainGroupReady({
         groupId,
-        nowMs: nowInstant().epochMilliseconds,
+        nowMs: nowEpochMs(),
         maxJobs: maxBatch - 1,
         maxBytes,
         initialBytes,
@@ -1811,16 +1891,19 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     // Mixed-command groups (ADR-066 pillar 2): a drained sibling can belong to a
     // different job than the dispatched one, so only coalesce siblings whose
-    // `__jobName` matches; restage the rest. Read names via `readJobRoutingMeta`
+    // `__jobType` and `__jobName` match; restage the rest. Read via `readJobRoutingMeta`
     // (null when absent), not the `jobName` local, which defaults to "unknown"
     // and would wrongly match a sibling's null.
     if (drainedSiblings.length > 0) {
-      const dispatchedJobName = readJobRoutingMeta(jobDataJson).jobName;
+      const dispatchedJob = readJobRoutingMeta(jobDataJson);
       const matchingSiblings: DrainedJob[] = [];
       const foreignSiblings: DrainedJob[] = [];
       for (const sibling of drainedSiblings) {
-        const siblingJobName = readJobRoutingMeta(sibling.jobDataJson).jobName;
-        if (siblingJobName === dispatchedJobName) {
+        const siblingJob = readJobRoutingMeta(sibling.jobDataJson);
+        if (
+          siblingJob.jobType === dispatchedJob.jobType &&
+          siblingJob.jobName === dispatchedJob.jobName
+        ) {
           matchingSiblings.push(sibling);
         } else {
           foreignSiblings.push(sibling);
@@ -2062,6 +2145,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       return;
     }
 
+    this.adaptiveSlots.jobCompleted();
+
     // PAST THE POINT OF NO RETURN: the slot is completed, so this needs its own
     // catch — the outer one treats a throw as a FAILED job and would re-stage the
     // drained siblings and retry a job whose slot is already completed,
@@ -2136,6 +2221,20 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const error = err instanceof Error ? err : new Error(String(err));
     const decision = this.failureDecision(err);
     const isRetryable = decision.retryable;
+    // Logged before any Redis write below, which a full Redis refuses too.
+    if (isRedisOutOfMemory(error)) {
+      this.logger.error(
+        {
+          queueName: this.queueName,
+          groupId,
+          stagedJobId: job.stagedJobId,
+          attempt,
+          error,
+          next: REDIS_OUT_OF_MEMORY_NEXT,
+        },
+        "Job failed: Redis is out of memory and refuses writes, so queued work stalls",
+      );
+    }
 
     // The batch stores its fold state only once, at the very end, so a
     // failure means nothing was persisted for the drained siblings.
@@ -2152,7 +2251,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     if (err instanceof HandBackGroupQueueError) {
       const outcome = handBackOutcome({
         handedBackSince: job.handedBackSince,
-        now: nowInstant().epochMilliseconds,
+        now: nowEpochMs(),
       });
       if (outcome.kind === "hand-back") {
         await this.handBackClaimedJob({ job, error, since: outcome.since, stopHeartbeat });
@@ -2170,6 +2269,11 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         },
         "No worker has run this job since it was first handed back; spending its attempts so it surfaces",
       );
+    }
+    // Before the budget: a wait is no failure, so even a spent job waits instead of exhausting.
+    if (decision.retryable && decision.waiting === true) {
+      await this.waitClaimedJob({ job, error, decision, stopHeartbeat });
+      return;
     }
     this.adaptiveSlots.jobFailed();
 
@@ -2297,11 +2401,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           __context: contextMetadata,
           __attempt: attempt + 1,
           ...(job.handedBackSince === undefined ? {} : { __handedBackSince: job.handedBackSince }),
+          // A failed attempt between two waits does not end the wait: it keeps its start.
+          ...waitingSinceField(job.waitingSince),
           ...overloadAttemptsField(
             job.overloadAttempts + (decision.retryAfterMs === undefined ? 0 : 1),
           ),
         },
         groupId,
+        stagedAtMs: readJobStagedAt(jobDataJson) ?? undefined,
       });
     } catch (encodeErr) {
       this.recordDrop({
@@ -2344,7 +2451,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       groupId,
       stagedJobId,
       newStagedJobId,
-      dispatchAfterMs: nowInstant().epochMilliseconds + backoffMs,
+      dispatchAfterMs: nowEpochMs() + backoffMs,
       jobDataJson: retryJobData,
       backoffMs,
       // Written inside the same script as the re-stage: the chain is the only
@@ -2421,62 +2528,24 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     since: number;
     stopHeartbeat: () => void;
   }): Promise<void> {
-    const { groupId, stagedJobId, jobDataJson, claimToken, payload, contextMetadata } = job;
-    const { attempt, jobName } = job;
-    let handBackJobData: string;
-    try {
-      handBackJobData = await this.blobLifecycle.encode({
-        jobData: {
-          ...(payload as Record<string, unknown>),
-          __context: contextMetadata,
-          __attempt: attempt,
-          __handedBackSince: since,
-          ...overloadAttemptsField(job.overloadAttempts),
-        },
-        groupId,
-      });
-    } catch (encodeErr) {
-      this.recordDrop({
-        groupId,
-        stagedJobId,
-        jobDataJson,
-        err: encodeErr,
-        reason: "retry_encode_failed",
-        message: "Hand-back re-encode failed; releasing old lease and discarding job",
-        bodyPreserved: false,
-      });
-      const completed = await this.scripts.complete({
-        groupId,
-        stagedJobId,
-        jobName,
-        dropped: true,
-        claimToken,
-        ...listedCandidatesOf(contextMetadata),
-      });
-      if (completed) await this.blobLifecycle.releaseLease({ values: [jobDataJson], groupId });
-      return;
-    }
-    // Before the re-stage, as on the retry path: a heartbeat tick would overwrite its TTL.
-    stopHeartbeat();
-    const restaged = await this.scripts.retryRestage({
-      groupId,
-      stagedJobId,
-      newStagedJobId: stagedJobId,
-      dispatchAfterMs: nowInstant().epochMilliseconds + HAND_BACK_CONFIG.delayMs,
-      jobDataJson: handBackJobData,
-      backoffMs: HAND_BACK_CONFIG.delayMs,
+    const { groupId, stagedJobId, attempt } = job;
+    const outcome = await this.restageUnspent({
+      job,
+      jobData: {
+        ...(job.payload as Record<string, unknown>),
+        __context: job.contextMetadata,
+        __attempt: attempt,
+        __handedBackSince: since,
+        ...waitingSinceField(job.waitingSince),
+        ...overloadAttemptsField(job.overloadAttempts),
+      },
+      delayMs: HAND_BACK_CONFIG.delayMs,
       attempt,
-      attemptTtlSec: GROUP_ATTEMPT_TTL_SECONDS,
-      claimToken,
       passOver: { workerId: this.workerId, ttlMs: HAND_BACK_CONFIG.passOverMs },
+      stopHeartbeat,
+      dropMessage: "Hand-back re-encode failed; releasing old lease and discarding job",
     });
-    if (restaged) {
-      await this.blobLifecycle.transferLease({
-        newValue: handBackJobData,
-        oldValue: jobDataJson,
-        groupId,
-      });
-    }
+    if (outcome === "dropped") return;
     this.logger.warn(
       {
         queueName: this.queueName,
@@ -2488,6 +2557,143 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       },
       "No handler for this job in this worker; handed it back without using an attempt",
     );
+  }
+
+  /**
+   * Re-stages a job whose handler waits on work still running elsewhere: after the delay it named,
+   * on the job's own attempt, with the group's retry chain, failure streak and audit left alone.
+   * The group is released meanwhile, so its other due jobs run while this one waits.
+   */
+  private async waitClaimedJob({
+    job,
+    error,
+    decision,
+    stopHeartbeat,
+  }: {
+    job: ClaimedJob<Payload>;
+    error: Error;
+    decision: GroupQueueFailureDecision;
+    stopHeartbeat: () => void;
+  }): Promise<void> {
+    const { waitingSince, delayMs, surfaced } = plannedWaitOf({
+      waitingSince: job.waitingSince,
+      retryAfterMs: decision.retryAfterMs,
+      nowMs: nowEpochMs(),
+    });
+    const outcome = await this.restageUnspent({
+      job,
+      jobData: {
+        ...(job.payload as Record<string, unknown>),
+        __context: job.contextMetadata,
+        __attempt: job.jobAttempt,
+        ...waitingSinceField(waitingSince),
+        ...(job.handedBackSince === undefined ? {} : { __handedBackSince: job.handedBackSince }),
+        ...overloadAttemptsField(job.overloadAttempts),
+      },
+      delayMs,
+      releaseGroup: true,
+      stopHeartbeat,
+      dropMessage: "Wait re-encode failed; releasing old lease and discarding job",
+    });
+    if (outcome !== "restaged") return;
+    gqJobsWaitedTotal.inc(job.routingLabels);
+    const fields = {
+      queueName: this.queueName,
+      groupId: job.groupId,
+      stagedJobId: job.stagedJobId,
+      attempt: job.jobAttempt,
+      delayMs,
+      waitingSince,
+      error,
+    };
+    if (!surfaced) {
+      this.logger.debug(fields, "Job waiting on other work, re-staged after its named delay");
+      return;
+    }
+    gqJobsLongWaitsTotal.inc(job.routingLabels);
+    this.logger.warn(
+      fields,
+      "Job still waiting on other work past the surfacing window; it keeps waiting without using an attempt",
+    );
+  }
+
+  /**
+   * Re-stages a claimed job `delayMs` out without spending an attempt. `attempt` is written to the
+   * group's retry chain; absent, the chain is left as it is. Answers "dropped" when the re-encode
+   * failed and the job was discarded, as on the retry path, and "lost" when another worker owns it.
+   */
+  private async restageUnspent({
+    job,
+    jobData,
+    delayMs,
+    attempt,
+    passOver,
+    releaseGroup = false,
+    stopHeartbeat,
+    dropMessage,
+  }: {
+    job: ClaimedJob<Payload>;
+    jobData: Record<string, unknown>;
+    delayMs: number;
+    attempt?: number;
+    passOver?: { workerId: string; ttlMs: number };
+    /** Lets the group's other due jobs run during the delay instead of holding the group. */
+    releaseGroup?: boolean;
+    stopHeartbeat: () => void;
+    dropMessage: string;
+  }): Promise<"restaged" | "lost" | "dropped"> {
+    const { groupId, stagedJobId, jobDataJson, claimToken, contextMetadata, jobName } = job;
+    let restagedJobData: string;
+    try {
+      restagedJobData = await this.blobLifecycle.encode({
+        jobData,
+        groupId,
+        stagedAtMs: readJobStagedAt(jobDataJson) ?? undefined,
+      });
+    } catch (encodeErr) {
+      this.recordDrop({
+        groupId,
+        stagedJobId,
+        jobDataJson,
+        err: encodeErr,
+        reason: "retry_encode_failed",
+        message: dropMessage,
+        bodyPreserved: false,
+      });
+      const completed = await this.scripts.complete({
+        groupId,
+        stagedJobId,
+        jobName,
+        dropped: true,
+        claimToken,
+        ...listedCandidatesOf(contextMetadata),
+      });
+      if (completed) await this.blobLifecycle.releaseLease({ values: [jobDataJson], groupId });
+      return "dropped";
+    }
+    // Before the re-stage, as on the retry path: a heartbeat tick would overwrite its TTL.
+    stopHeartbeat();
+    const restaged = await this.scripts.retryRestage({
+      groupId,
+      stagedJobId,
+      newStagedJobId: stagedJobId,
+      dispatchAfterMs: nowEpochMs() + delayMs,
+      jobDataJson: restagedJobData,
+      backoffMs: delayMs,
+      ...(attempt === undefined ? {} : { attempt }),
+      attemptTtlSec: GROUP_ATTEMPT_TTL_SECONDS,
+      claimToken,
+      ...(passOver === undefined ? {} : { passOver }),
+      ...(releaseGroup ? { releaseGroup } : {}),
+    });
+    if (restaged) {
+      await this.blobLifecycle.transferLease({
+        newValue: restagedJobData,
+        oldValue: jobDataJson,
+        groupId,
+      });
+    }
+    return restaged ? "restaged" : "lost";
   }
 
   /** Out of retries, non-retryable, or quarantined: block the group (or dead-letter) and audit. */
@@ -2567,6 +2773,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       groupId: job.groupId,
       stagedJobId: job.stagedJobId,
       payload: job.payload,
+      claimedJobDataJson: job.jobDataJson,
       originalScore: job.originalScore,
       claimToken: job.claimToken,
       lastError,
@@ -2601,6 +2808,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const freshValue = await this.blobLifecycle.encode({
       jobData: { ...payload, __context: contextMetadata },
       groupId,
+      stagedAtMs: readJobStagedAt(job.jobDataJson) ?? undefined,
     });
     const handlerError = lastError.cause instanceof Error ? lastError.cause : lastError;
     const refusedJobIds: string[] = [];
@@ -2857,15 +3065,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     dispatch: BisectionDispatchState;
     err: unknown;
   }): Promise<void> {
-    // Non-retryable fails the same way at every size. A named retry delay means
-    // the server is overloaded: a split re-runs the work on it at once, so the
-    // whole batch backs off through the retry path instead.
     // A hand-back is no failure: splitting cannot route a job this worker has no handler for.
     if (err instanceof HandBackGroupQueueError) throw err;
-    const decision = this.failureDecision(err);
-    if (!decision.retryable || decision.retryAfterMs !== undefined) {
-      throw err;
-    }
+    if (!bisectsCoalescedBatch(this.failureDecision(err))) throw err;
 
     if (entries.length <= 1) {
       // Smallest attributable unit — report it, then let the existing retry
@@ -3108,6 +3310,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     groupId,
     stagedJobId,
     payload,
+    claimedJobDataJson,
     originalScore,
     claimToken,
     lastError,
@@ -3117,6 +3320,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     groupId: string;
     stagedJobId: string;
     payload: Payload;
+    /** The value as claimed, whose header holds when the job was first staged. */
+    claimedJobDataJson: string;
     originalScore: number;
     claimToken: string;
     lastError: Error | undefined;
@@ -3138,6 +3343,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         __context: contextMetadata,
       },
       groupId,
+      stagedAtMs: readJobStagedAt(claimedJobDataJson) ?? undefined,
     });
 
     // The quarantine breaker wraps the handler error to explain WHY the group
@@ -3403,7 +3609,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     if (attempt >= budget) {
       // The retry ladder is out of rungs — a discard like any other, not
       // recoverable via replay (#5538). Reaching here means every read failed
-      // (~2h27m of sustained unreachability), which says the STORE is down, not
+      // (~1h15m on average of sustained unreachability), which says the STORE is down, not
       // that the blob is gone — so the drop keeps the shared bytes for lazy
       // reclaim while retiring this job's lease.
       await this.dropStagedJob({
@@ -3426,7 +3632,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       groupId,
       stagedJobId,
       newStagedJobId: stagedJobId,
-      dispatchAfterMs: nowInstant().epochMilliseconds + backoffMs,
+      dispatchAfterMs: nowEpochMs() + backoffMs,
       jobDataJson: withJobAttempt({ value: jobDataJson, attempt }),
       backoffMs,
       attempt,
@@ -3615,8 +3821,16 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     timeoutMs: number;
     work: (list?: ListedRun) => Promise<Result>;
   }): Promise<Result> {
+    // The list's key travels in the context: without one no job joins it and the wait sees nothing.
+    if (!this.contextPort) {
+      throw new GroupQueueError({
+        queueName: this.queueName,
+        operation: "runListedWork",
+        message: `Queue ${this.queueName} carries no context, so it cannot tell which jobs ${name} sent and wait for them`,
+      });
+    }
     const listKey = `${this.queueName}:gq:listed:${name}`;
-    await this.scripts.openGroupList({ listKey, nowMs: nowInstant().epochMilliseconds });
+    await this.scripts.openGroupList({ listKey, nowMs: nowEpochMs() });
     try {
       const scope = { ...this.captureContext(), queueDispatchScopeKey: listKey };
       const fault = { operation: "runListedWork", work: `Queue work of ${name}` };
@@ -3658,13 +3872,13 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     maxOutstanding: number;
     signal?: AbortSignal;
   }): Promise<void> {
-    let deadline = nowInstant().epochMilliseconds + timeoutMs;
+    let deadline = nowEpochMs() + timeoutMs;
     let lastLook: number | undefined;
     while (!signal?.aborted) {
-      const lookStartedMs = nowInstant().epochMilliseconds;
+      const lookStartedMs = nowEpochMs();
       const outstanding = await this.scripts.countListedOutstanding(listKey);
       if (outstanding <= maxOutstanding) return;
-      const nowMs = nowInstant().epochMilliseconds;
+      const nowMs = nowEpochMs();
       if (outstanding !== lastLook) {
         lastLook = outstanding;
         deadline = nowMs + timeoutMs;
@@ -3696,16 +3910,16 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     onHeld?: (state: PreflightTargetsState) => void;
     whileDraining?: boolean;
   }): Promise<PreflightTargetsState | undefined> {
-    let deadline = nowInstant().epochMilliseconds + timeoutMs;
+    let deadline = nowEpochMs() + timeoutMs;
     let reportedHeld = false;
     let lastLook = "";
     while (true) {
-      const lookStartedMs = nowInstant().epochMilliseconds;
+      const lookStartedMs = nowEpochMs();
       const state = await this.scripts.inspectPreflightTargets(key);
-      const lookMs = nowInstant().epochMilliseconds - lookStartedMs;
+      const lookMs = nowEpochMs() - lookStartedMs;
       const look = [state.pending, state.active, state.pendingGroups, ...state.pendingGroupIds];
       if (whileDraining && look.join("\n") !== lastLook) {
-        deadline = nowInstant().epochMilliseconds + timeoutMs;
+        deadline = nowEpochMs() + timeoutMs;
         lastLook = look.join("\n");
       }
       if (!reportedHeld && state.heldFromBefore > 0) {
@@ -3715,7 +3929,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       // A blocked group stays blocked until an operator acts: no point waiting it out.
       if (state.blocked > 0) this.assertTargetsSucceeded({ state, fault });
       if (this.targetsHaveSettled({ state, fault })) return undefined;
-      if (nowInstant().epochMilliseconds >= deadline) return state;
+      if (nowEpochMs() >= deadline) return state;
       // Rest at least as long as the look took, so a paged look holds at most half of Redis.
       await new Promise<void>((resolve) => setTimeout(resolve, Math.max(100, lookMs)));
     }

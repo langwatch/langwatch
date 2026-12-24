@@ -139,8 +139,11 @@ describe("buildSlimTimeseriesQuery", () => {
     expect(sql).not.toMatch(/SELECT\s+\*/);
   });
 
-  it("fences both the dedup and the outer read on OccurredAt", () => {
-    expect(sql.match(/\{\{tenantScope:OccurredAt\}\}/g)).toHaveLength(2);
+  it("fences the dedup on OccurredAt and the outer read on the tenant set alone", () => {
+    expect(sql.match(/\{\{tenantScope:OccurredAt\}\}/g)).toHaveLength(1);
+    expect(sql).toMatch(/WHERE \{\{tenantSet\}\}\s+AND \(/);
+    expect(sql).toContain("tupleElement(__latest, 1) AS LatestOccurredAt");
+    expect(sql).toContain("ta.LatestOccurredAt >= {currentStart:DateTime64(3)}");
     expect(sql).not.toMatch(/TenantId\s*=/);
   });
 
@@ -264,6 +267,27 @@ describe("buildEvalSlimTimeseriesQuery percentiles", () => {
     it("uses the bounded-memory t-digest estimator", () => {
       expect(sql).toContain("quantileTDigest(0.9)(");
       expect(sql).not.toContain("quantileExact");
+    });
+  });
+});
+
+describe("buildEvalSlimTimeseriesQuery verdict grouping", () => {
+  describe("when every evaluator is grouped by verdict", () => {
+    const { sql } = buildEvalSlimTimeseriesQuery({
+      projectId: "tenant-eval-slim",
+      ...baseDates,
+      series: [{ metric: "evaluations.evaluation_runs", aggregation: "cardinality" }],
+      groupBy: "evaluations.evaluation_passed",
+      timeScale: 60,
+    });
+
+    /** @scenario "Grouping by verdict on the evaluation slim table keeps result states apart" */
+    it("buckets errored, processing and skipped results before any verdict", () => {
+      const verdict = /multiIf\([^\n]*\)/.exec(sql)?.[0] ?? "";
+      expect(verdict).toContain("'error'");
+      expect(verdict).toContain("'processing'");
+      expect(verdict).toContain("'skipped'");
+      expect(verdict.indexOf("'skipped'")).toBeLessThan(verdict.indexOf("'passed'"));
     });
   });
 });

@@ -38,7 +38,10 @@ export const SettingsPanel = ({ info, onSaved }: { info: Info; onSaved: () => vo
     setSaving(true);
     setError(undefined);
     try {
-      await saveSettings({ settings: { forcedError: Number(forcedError), seed: seed.trim() } });
+      // PUT replaces every setting, so the ones this panel has no field for go back as read.
+      await saveSettings({
+        settings: { ...settings, forcedError: Number(forcedError), seed: seed.trim() },
+      });
       onSaved();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));

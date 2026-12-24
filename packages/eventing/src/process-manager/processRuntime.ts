@@ -1,5 +1,5 @@
 import { createLogger, type Logger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant } from "@langwatch/time";
 
 import type { Event } from "../domain/types.ts";
 import {
@@ -8,6 +8,10 @@ import {
 } from "../pipeline/processManagerDefinition.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
 import { ProcessStateUnreadableError } from "./failureDiagnostic.ts";
+import {
+  DatabasePressureGate,
+  type OutboxDatabasePressureOptions,
+} from "./outbox/databasePressureGate.ts";
 import {
   DEFAULT_LEASE_DURATION_MS,
   type IntentHandler,
@@ -270,6 +274,7 @@ export class ProcessRuntime {
   private readonly store: ProcessStore;
   private readonly logger: Logger;
   private readonly consumersEnabled: boolean;
+  private readonly admission: DatabasePressureGate | undefined;
   /** Whether workers start as they register; a held runtime starts them in `start()`. */
   private running: boolean;
   /** Set by `pause()`: no outbox drain or wake scan starts until `resume()`. */
@@ -286,11 +291,29 @@ export class ProcessRuntime {
     /** Registers without starting anything until `start()`, so none runs before boot ends. */
     held?: boolean;
     logger?: Logger;
+    /** Absent or `off` leaves outbox work unbounded, as does a store with no probe. */
+    databasePressure?: OutboxDatabasePressureOptions;
   }) {
     this.store = options.store;
     this.consumersEnabled = options.consumersEnabled;
     this.running = options.consumersEnabled && options.held !== true;
     this.logger = options.logger ?? defaultLogger;
+    this.admission = this.gateOver(options.databasePressure);
+  }
+
+  /** One gate for the process, shared by every outbox, over the store's own probe (ADR-279). */
+  private gateOver(
+    options: OutboxDatabasePressureOptions | undefined,
+  ): DatabasePressureGate | undefined {
+    const probe = options?.probe ?? this.store.probe?.bind(this.store);
+    if (!options || options.mode === "off" || !probe) return undefined;
+    return new DatabasePressureGate({
+      probe,
+      mode: options.mode,
+      logger: this.logger,
+      ...(options.floorMs === undefined ? {} : { floorMs: options.floorMs }),
+      ...(options.maxLimit === undefined ? {} : { maxLimit: options.maxLimit }),
+    });
   }
 
   /** Starts what a held runtime registered: every outbox, the wake worker and each schedule. */
@@ -384,7 +407,7 @@ export class ProcessRuntime {
     try {
       return await registered.manager.handleEvent({
         envelope,
-        now: nowInstant().epochMilliseconds,
+        now: nowEpochMs(),
       });
     } catch (error) {
       if (error instanceof ProcessStateUnreadableError) {
@@ -421,7 +444,7 @@ export class ProcessRuntime {
 
     const result = await registered.manager.handleSignal({
       signal: params.signal,
-      now: params.now ?? nowInstant().epochMilliseconds,
+      now: params.now ?? nowEpochMs(),
       createIfMissing: params.createIfMissing,
     });
     const insertedIntents = result.outcome === "committed" && result.insertedMessageKeys.length > 0;
@@ -489,6 +512,7 @@ export class ProcessRuntime {
       retryDelayMs: config.outbox?.retryDelayMs,
       concurrency: config.outbox?.concurrency,
       processNames: [config.name],
+      ...(this.admission ? { admission: this.admission } : {}),
     });
     const outboxWorker = new ProcessOutboxWorker({
       dispatcher,
@@ -496,6 +520,7 @@ export class ProcessRuntime {
       name: config.name,
       batchSize: config.outbox?.batchSize,
       stuckDrainTimeoutMs: stuckDrainTimeoutMs(config.outbox?.leaseDurationMs),
+      ...(this.admission ? { admission: this.admission } : {}),
     });
     const registered = { definition, manager, outboxWorker };
     this.managers.set(config.name, registered);
@@ -522,26 +547,40 @@ export class ProcessRuntime {
     if (registered.definition.config.schedule) this.armSchedule({ registered });
   }
 
-  /** Arms once per runtime: a resume restarts the outbox, not the schedule. */
+  /**
+   * Arms once per runtime: a resume restarts the outbox, not the schedule. A wake already armed
+   * within one interval is left alone, so a boot never supersedes or postpones it.
+   */
   private armSchedule({ registered }: { registered: RegisteredProcessManager }): void {
-    const processName = registered.definition.config.name;
+    const config = registered.definition.config;
+    const processName = config.name;
     if (this.armedSchedules.has(processName)) return;
     this.armedSchedules.add(processName);
     const instant = nowInstant();
     const now = instant.epochMilliseconds;
     const day = instant.toString({ fractionalSecondDigits: 3 }).slice(0, 10);
-    void registered.manager
-      .handleEvent({
-        envelope: {
-          eventId: `schedule-arm:${day}`,
-          eventType: SCHEDULE_ARM_EVENT_TYPE,
-          occurredAt: now,
-          tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
-          projectId: SCHEDULED_SINGLETON_PROJECT_ID,
-          processKey: processName,
-          payload: {},
-        },
-        now,
+    const everyMs = config.schedule?.everyMs ?? 0;
+    void this.store
+      .findByRef({
+        ref: { processName, projectId: SCHEDULED_SINGLETON_PROJECT_ID, processKey: processName },
+      })
+      .then((existing) => {
+        const armed = existing?.nextWakeAt;
+        // The clock after the read: a wake another worker re-armed meanwhile counts as armed.
+        const readAt = nowInstant().epochMilliseconds;
+        if (armed !== null && armed !== undefined && armed <= readAt + everyMs) return;
+        return registered.manager.handleEvent({
+          envelope: {
+            eventId: `schedule-arm:${day}`,
+            eventType: SCHEDULE_ARM_EVENT_TYPE,
+            occurredAt: now,
+            tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
+            projectId: SCHEDULED_SINGLETON_PROJECT_ID,
+            processKey: processName,
+            payload: {},
+          },
+          now,
+        });
       })
       .catch((error: unknown) => {
         this.logger.error(

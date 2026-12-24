@@ -1,0 +1,5 @@
+node_modules/
+.env
+# Eval rows never live here: the dataset is only in our LangWatch project (README.md).
+*.private.*
+private/

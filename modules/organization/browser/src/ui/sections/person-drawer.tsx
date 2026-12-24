@@ -10,7 +10,16 @@ import { SettingsSection } from "@langwatch/design-system/settings-section";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { Switch } from "@langwatch/design-system/switch";
 import type { UiPersonDrawerProps } from "@langwatch/organization-contract";
-import { Ban, CreditCard, KeyRound, ShieldCheck, Trash2, Undo2, UserCog } from "lucide-react";
+import {
+  Armchair,
+  Ban,
+  CreditCard,
+  KeyRound,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+  UserCog,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { HandledErrorAlert } from "../../behavior/handled-error-form.tsx";
@@ -21,8 +30,10 @@ import { useMemberDisableAction } from "../../behavior/use-member-disable-action
 import { useMemberProvenance } from "../../behavior/use-member-provenance.ts";
 import { useOrganizationTeamProject } from "../../behavior/use-organization-team-project.ts";
 import { useRequiredSession } from "../../behavior/use-required-session.ts";
+import { useSeatRequests } from "../../behavior/use-seat-requests.ts";
 import { useTwoStepRequirement } from "../../behavior/use-two-step-requirement.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
+import { SeatRequestsTable } from "../blocks/seat-requests-table.tsx";
 import { IdentityChip } from "../elements/identity-row.tsx";
 import { ProvenanceChip, ProvenanceExplanation } from "../elements/member-provenance.tsx";
 import { SecondFactorCell } from "../elements/second-factor-cell.tsx";
@@ -101,7 +112,7 @@ function PersonDetail({
         image={person.user.image}
         badges={
           <>
-            {person.role === "EXTERNAL" ? (
+            {person.role === "EXTERNAL" && !person.billingOnly ? (
               <Badge colorPalette="gray" size="sm">
                 Lite Member
               </Badge>
@@ -129,6 +140,8 @@ function PersonDetail({
           </>
         }
       />
+
+      <PersonSeatRequest organizationId={organizationId} userId={person.userId} />
 
       <SettingsSection title="How they sign in" icon={<KeyRound size={18} />} divided={false}>
         <VStack align="start" gap={4} width="full">
@@ -175,6 +188,7 @@ function PersonDetail({
           organizationId={organizationId}
           userId={person.userId}
           memberRole={person.role}
+          memberBillingOnly={person.billingOnly === true}
           canManage={canManage}
           isCurrentUser={isSelf}
         />
@@ -184,6 +198,7 @@ function PersonDetail({
         organizationId={organizationId}
         userId={person.userId}
         holdsBilling={holdsBilling}
+        billingOnly={person.billingOnly === true}
         loading={billingMembers.isLoading}
       />
 
@@ -199,16 +214,53 @@ function PersonDetail({
   );
 }
 
+/** The person's open request for a full seat, answered here as on the Users page. */
+function PersonSeatRequest({ organizationId, userId }: { organizationId: string; userId: string }) {
+  const host = useOrganizationHost();
+  const canView = host.hasOrganizationPermission("seatRequests:view");
+  const seats = useSeatRequests({
+    organizationId,
+    canView,
+    canManage: host.hasOrganizationPermission("seatRequests:manage"),
+  });
+  const theirs = seats.requests.filter((request) => request.userId === userId);
+  if (!canView || theirs.length === 0) return null;
+
+  return (
+    <SettingsSection
+      title="Waiting for a seat"
+      icon={<Armchair size={18} />}
+      divided={false}
+      data-testid="person-seat-request"
+    >
+      <SeatRequestsTable
+        requests={theirs}
+        seatFree={seats.seatFree}
+        approvalPath={seats.approvalPath}
+        canManage={seats.canManage}
+        answeringId={seats.answeringId}
+        waitingId={seats.waitingId}
+        waitingUrl={seats.waitingUrl}
+        onApprove={seats.approve}
+        onDecline={seats.decline}
+      />
+    </SettingsSection>
+  );
+}
+
 /** Billing sits beside any other role and takes no seat; only an administrator toggles it. */
 function BillingRoleSection({
   organizationId,
   userId,
   holdsBilling,
+  billingOnly,
   loading,
 }: {
   organizationId: string;
   userId: string;
   holdsBilling: boolean;
+  /** Billing is the whole of a Billing-only membership (ADR-205): once held, it stays. */
+  billingOnly: boolean;
   loading: boolean;
 }) {
   const showErrorToast = useShowErrorToast();
@@ -217,6 +269,8 @@ function BillingRoleSection({
     onSuccess: () => void queryClient.authz.listBillingMembers.invalidate(),
     onError: (error) => showErrorToast({ error, fallbackTitle: "Couldn't change Billing" }),
   });
+  // Locked only while held: a Billing-only member missing the grant must stay repairable.
+  const locked = billingOnly && holdsBilling;
 
   return (
     <SettingsSection title="Billing" icon={<CreditCard size={18} />} divided={false}>
@@ -225,7 +279,7 @@ function BillingRoleSection({
           size="sm"
           data-testid="person-billing-switch"
           checked={holdsBilling}
-          disabled={loading || setBilling.isPending}
+          disabled={locked || loading || setBilling.isPending}
           inputProps={{ "aria-label": "Billing role" }}
           onCheckedChange={(event) =>
             setBilling.mutate({ organizationId, userId, holds: event.checked === true })
@@ -233,9 +287,16 @@ function BillingRoleSection({
         >
           <Text fontSize="sm">Pays for the organization</Text>
         </Switch>
-        <Text fontSize="xs" color="fg.muted">
-          Changes the plan and seats, sees invoices, and approves seat requests.
-        </Text>
+        {locked ? (
+          <Text fontSize="xs" color="fg.muted" data-testid="person-billing-locked">
+            Billing only always pays for the organization. To stop them paying, remove them from the
+            organization, or move them to a seat first.
+          </Text>
+        ) : (
+          <Text fontSize="xs" color="fg.muted">
+            Changes the plan and seats, sees invoices, and approves seat requests.
+          </Text>
+        )}
       </VStack>
     </SettingsSection>
   );

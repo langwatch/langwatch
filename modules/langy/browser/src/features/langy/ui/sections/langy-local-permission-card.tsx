@@ -155,11 +155,19 @@ export function LangyLocalPermissionCard({
       background="bg.subtle"
     >
       <VStack align="stretch" gap={2}>
-        <HStack gap={2}>
-          <Box color="fg.muted" display="flex" flexShrink={0}>
+        <HStack gap={2} align="start">
+          <Box color="fg.muted" display="flex" flexShrink={0} paddingTop="1px">
             <Terminal size={14} />
           </Box>
-          <Text textStyle="xs" fontWeight="640" color="fg">
+          <Text
+            textStyle="xs"
+            fontWeight="640"
+            color="fg"
+            whiteSpace="normal"
+            wordBreak="break-word"
+            flexShrink={1}
+            minWidth={0}
+          >
             Langy wants to run on {card.hostname ?? "your machine"} in{" "}
             {card.workspaceName ?? "the folder you shared"}
           </Text>
@@ -272,14 +280,29 @@ function PendingAnswers({
       onFailure(describeError({ error, fallbackTitle: "Could not send your answer" }));
     },
   });
+  // The switch reads the cached folder read, so the choice is written there on the click and
+  // rolled back on a refusal. Without it the switch held its old value until a later refetch.
+  const utils = api.useUtils();
+  const workspaceKey = { projectId, conversationId };
   const setPolicy = api.langy.setLocalPolicy.useMutation({
-    onError: (error) =>
+    onMutate: async ({ skipPermissions: next }) => {
+      await utils.langy.getLocalWorkspace.cancel(workspaceKey);
+      const previous = utils.langy.getLocalWorkspace.getData(workspaceKey);
+      utils.langy.getLocalWorkspace.setData(workspaceKey, (old) =>
+        old ? { ...old, skipPermissions: next } : old,
+      );
+      return { previous };
+    },
+    onError: (error, _input, context) => {
+      if (context?.previous) utils.langy.getLocalWorkspace.setData(workspaceKey, context.previous);
       onFailure(
         describeError({
           error,
           fallbackTitle: "Could not change the permission checks",
         }),
-      ),
+      );
+    },
+    onSettled: () => void utils.langy.getLocalWorkspace.invalidate(workspaceKey),
   });
 
   // The decision travels with the settle: the durable record needs a moment to

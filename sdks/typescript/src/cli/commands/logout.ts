@@ -3,7 +3,11 @@ import * as readline from "node:readline";
 import chalk from "chalk";
 
 import { clearConfig, isLoggedIn, loadConfig } from "@/cli/utils/governance/config";
-import { DeviceFlowError, logout as serverRevokeLogout } from "@/cli/utils/governance/device-flow";
+import {
+  DeviceFlowError,
+  LogoutUnfinishedError,
+  logout as serverRevokeLogout,
+} from "@/cli/utils/governance/device-flow";
 import { scanTelemetryTargets } from "@/cli/utils/governance/telemetry-targets";
 
 export interface LogoutOptions {
@@ -17,27 +21,33 @@ export interface LogoutOptions {
  * Revoke device token, clear config; best-effort local-first.
  * Project key in .env/.LANGWATCH_API_KEY untouched.
  */
-const revokeAndClearSession = async (): Promise<void> => {
+/** False when the server kept the session to finish later; the local login is kept for that. */
+const revokeAndClearSession = async (): Promise<boolean> => {
   const cfg = loadConfig();
   if (!isLoggedIn(cfg)) {
     clearConfig();
-    return;
+    return true;
   }
-  if (cfg.refresh_token) {
-    try {
-      // Send both tokens so the access_token is invalidated immediately,
-      // not just at its 1h expiry.
-      await serverRevokeLogout(
-        { baseUrl: cfg.control_plane_url },
-        cfg.refresh_token,
-        cfg.access_token,
-      );
-    } catch (err) {
-      const msg = err instanceof DeviceFlowError ? err.message : String(err);
-      console.error(chalk.yellow(`warning: server-side revoke failed: ${msg}`));
+  try {
+    // Send every token held so each is invalidated now, not at its expiry.
+    // A `login --token` session has only an access token; it is revoked too.
+    await serverRevokeLogout(
+      { baseUrl: cfg.control_plane_url },
+      cfg.refresh_token,
+      cfg.access_token,
+    );
+  } catch (err) {
+    if (err instanceof LogoutUnfinishedError) {
+      console.error(chalk.yellow("Could not sign out of every organization yet."));
+      console.error(chalk.yellow("You are still logged in. Run `langwatch logout` again."));
+      return false;
     }
+    const msg = err instanceof DeviceFlowError ? err.message : String(err);
+    console.error(chalk.yellow(`warning: server-side revoke failed: ${msg}`));
+    console.error(chalk.yellow("Revoke this device on the devices page in LangWatch to finish."));
   }
   clearConfig();
+  return true;
 };
 
 const confirmProceed = async (question: string): Promise<boolean> => {
@@ -91,8 +101,8 @@ export const logoutCommand = async (options: LogoutOptions = {}): Promise<void> 
   const removed = removeTargets(present);
 
   if (willRevoke) {
-    await revokeAndClearSession();
-    if (loggedIn) removed.push("LangWatch device session");
+    const signedOut = await revokeAndClearSession();
+    if (loggedIn && signedOut) removed.push("LangWatch device session");
   }
 
   printRemoved(removed);

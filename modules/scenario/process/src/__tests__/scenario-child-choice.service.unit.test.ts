@@ -3,6 +3,7 @@
  *
  * @see specs/scenarios/go-scenario-runner-choice.feature
  * @see modules/scenario/specs/scenario-run-hooks.feature
+ * @see modules/scenario/specs/red-team-scenario.feature
  */
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -11,6 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ScenarioChildExecutionSession } from "../app/scenario.app.ts";
 import type {
   ScenarioChildChannel,
+  ScenarioChildJudgeTraceRun,
+  ScenarioChildJudgeTraces,
   ScenarioChildNonceRegistry,
   ScenarioChildRunPool,
   ScenarioGoChildChannel,
@@ -54,6 +57,8 @@ function harness({
   const binaryExists = vi.fn(() => binaryOnDisk);
   const pool = createApiFixture<ScenarioChildRunPool>({}, "Pool");
   const nonces = createApiFixture<ScenarioChildNonceRegistry>({}, "Nonces");
+  const judgeTraces: ScenarioChildJudgeTraces = () =>
+    createApiFixture<ScenarioChildJudgeTraceRun>({}, "Judge traces");
   const choice = ScenarioChildChoiceService.create({
     node: createApiFixture<ScenarioChildChannel>({ start: nodeStart }, "Node child"),
     go: createApiFixture<ScenarioGoChildChannel>({ start: goStart, binaryPath }, "Go runner"),
@@ -61,8 +66,9 @@ function harness({
     binaryExists,
     pool,
     nonces,
+    judgeTraces,
   });
-  return { choice, nodeStart, goStart, isEnabled, binaryExists, pool, nonces };
+  return { choice, nodeStart, goStart, isEnabled, binaryExists, pool, nonces, judgeTraces };
 }
 
 describe("ScenarioChildChoiceService", () => {
@@ -85,7 +91,7 @@ describe("ScenarioChildChoiceService", () => {
   describe("given the project's Go runner flag is on and the binary is on disk", () => {
     /** @scenario "A run starts on the Go runner while the flag is on" */
     it("spawns the Go runner with the same job data and environment", async () => {
-      const { choice, nodeStart, goStart, pool, nonces } = harness({ flag: true });
+      const { choice, nodeStart, goStart, pool, nonces, judgeTraces } = harness({ flag: true });
       const jobData = job("http");
 
       await choice.start({ jobData, environment });
@@ -95,6 +101,7 @@ describe("ScenarioChildChoiceService", () => {
         environment,
         pool,
         nonces,
+        judgeTraces,
         voicePublicUrl: undefined,
       });
       expect(nodeStart).not.toHaveBeenCalled();
@@ -134,6 +141,35 @@ describe("ScenarioChildChoiceService", () => {
 
       expect(goStart).toHaveBeenCalledTimes(1);
       expect(nodeStart).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the flag is on and the run targets a connector agent with only a call block", () => {
+    /** @scenario "A run of a connector agent goes to the Node child" */
+    it("starts the run on the Node child without reading the flag", async () => {
+      const { choice, nodeStart, goStart, isEnabled } = harness({ flag: true });
+
+      await choice.start({ jobData: job("connector"), environment });
+
+      expect(nodeStart).toHaveBeenCalledTimes(1);
+      expect(goStart).not.toHaveBeenCalled();
+      expect(isEnabled).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the flag is on and the run is a red team scenario", () => {
+    /** @scenario "A red team run starts on the Node child whatever the Go runner flag says" */
+    it("starts the run on the Node child without reading the flag", async () => {
+      const { choice, nodeStart, goStart, isEnabled } = harness({ flag: true });
+
+      await choice.start({
+        jobData: job("http"),
+        environment: { ...environment, runsRedTeam: true },
+      });
+
+      expect(nodeStart).toHaveBeenCalledTimes(1);
+      expect(goStart).not.toHaveBeenCalled();
+      expect(isEnabled).not.toHaveBeenCalled();
     });
   });
 

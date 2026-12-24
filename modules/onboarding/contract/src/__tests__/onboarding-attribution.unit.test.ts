@@ -18,6 +18,7 @@ describe("toAttributionProperties", () => {
       utm_term: "utmTerm",
       utm_content: "utmContent",
       referrer: "referrer",
+      website_distinct_id: "websiteDistinctId",
     });
     expect(Object.keys(ATTRIBUTION_FIELD_TO_PROPERTY)).toEqual([...ATTRIBUTION_FIELDS]);
   });

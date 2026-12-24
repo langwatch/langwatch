@@ -290,32 +290,41 @@ export class PrismaGithubPullRequestsRepository extends GithubPullRequestsReposi
       recheckAfter: input.recheckAfter && toDate(input.recheckAfter),
       attempts: input.attempts,
     };
-    await this.prisma.githubBranchPullRequestCheck.upsert({
-      where: {
-        organizationId_repositoryHost_repositoryFullName_headBranch: {
+    const write = () =>
+      this.prisma.githubBranchPullRequestCheck.upsert({
+        where: {
+          organizationId_repositoryHost_repositoryFullName_headBranch: {
+            organizationId: input.organizationId,
+            repositoryHost: PrismaGithubPullRequestsRepository.normalizeHost(input.repositoryHost),
+            repositoryFullName,
+            headBranch: input.headBranch,
+          },
+        },
+        create: {
           organizationId: input.organizationId,
           repositoryHost: PrismaGithubPullRequestsRepository.normalizeHost(input.repositoryHost),
           repositoryFullName,
           headBranch: input.headBranch,
+          ...bookkeeping,
+          lastRequestedAt: toDate(input.lastRequestedAt ?? input.lastCheckedAt),
         },
-      },
-      create: {
-        organizationId: input.organizationId,
-        repositoryHost: PrismaGithubPullRequestsRepository.normalizeHost(input.repositoryHost),
-        repositoryFullName,
-        headBranch: input.headBranch,
-        ...bookkeeping,
-        lastRequestedAt: toDate(input.lastRequestedAt ?? input.lastCheckedAt),
-      },
-      update: input.lastRequestedAt
-        ? { ...bookkeeping, lastRequestedAt: toDate(input.lastRequestedAt) }
-        : bookkeeping,
-    });
+        update: input.lastRequestedAt
+          ? { ...bookkeeping, lastRequestedAt: toDate(input.lastRequestedAt) }
+          : bookkeeping,
+      });
+    try {
+      await write();
+    } catch (error) {
+      // A concurrent first write inserted the row between the upsert's read and its insert.
+      if (!PrismaGithubPullRequestsRepository.isUniqueViolation(error)) throw error;
+      await write();
+    }
   }
 
   /**
    * Atomic claim via INSERT ... ON CONFLICT DO UPDATE WHERE. Raw SQL needed
-   * because Prisma's upsert update is unconditional.
+   * because Prisma's upsert update is unconditional. A branch never answered
+   * counts as not found yet, so the sweep asks again when this lookup fails.
    */
   async claimBranchLookup({
     organizationId,
@@ -357,12 +366,17 @@ export class PrismaGithubPullRequestsRepository extends GithubPullRequestsReposi
       )
       VALUES (
         ${generate(GITHUB_BRANCH_CHECK_KSUID_RESOURCE).toString()}, ${organizationId}, ${host}, ${fullName},
-        ${headBranch}, ${at}::timestamp, 0, NULL,
+        ${headBranch}, ${at}::timestamp, 0, ${at}::timestamp,
         ${leaseUntil}::timestamp, 0, ${at}::timestamp, ${at}::timestamp, ${at}::timestamp
       )
       ON CONFLICT ("organizationId", "repositoryHost", "repositoryFullName", "headBranch")
       DO UPDATE SET
         "recheckAfter" = ${leaseUntil}::timestamp,
+        "notFoundAt" = CASE
+          WHEN "GithubBranchPullRequestCheck"."prCount" = 0
+            AND "GithubBranchPullRequestCheck"."notFoundAt" IS NULL THEN ${at}::timestamp
+          ELSE "GithubBranchPullRequestCheck"."notFoundAt"
+        END,
         "lastRequestedAt" = CASE
           WHEN ${shouldRecordDemand}::boolean THEN ${at}::timestamp
           ELSE "GithubBranchPullRequestCheck"."lastRequestedAt"

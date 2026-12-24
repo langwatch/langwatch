@@ -55,10 +55,12 @@ import {
   settledDeliverPayload,
 } from "../rules/webhook-spend-payload.rules.ts";
 import { WebhookBatchSendService } from "./webhook-batch-send.service.ts";
+import type { WebhookDeliveryErasureService } from "./webhook-delivery-erasure.service.ts";
 import { WebhookDeliveryMaintenanceService } from "./webhook-delivery-maintenance.service.ts";
 import type { WebhookDestinationDispatchService } from "./webhook-destination-dispatch.service.ts";
 import { WebhookEndpointStreamService } from "./webhook-endpoint-stream.service.ts";
 import { WebhookEnvelopeService } from "./webhook-envelope.service.ts";
+import type { WebhookErasedCallerService } from "./webhook-erased-caller.service.ts";
 
 const logger = createLogger("langwatch:webhooks:delivery-process");
 
@@ -97,6 +99,10 @@ export interface WebhookDeliveryProcessDeps {
   }) => Promise<WebhookDispatchResult>;
   /** Resolves the org's active plan for the enterprise gate. */
   getPlan: (organizationId: string) => Promise<{ webhookEndpointsEnabled?: boolean }>;
+  /** Clears the caller of a trace deleted while its delivery waited in a queue. */
+  erasedCallers: Pick<WebhookErasedCallerService, "deliveryWithoutErasedCaller">;
+  /** Clears what that request's own rows and events still say about the caller. */
+  erasure: Pick<WebhookDeliveryErasureService, "eraseRequest">;
   now?: () => number;
 }
 
@@ -191,7 +197,11 @@ export class WebhookDeliveryService {
           }
         })
         .onWake((state, context) => {
-          const target = deriveEndpointFlushTarget(state, context.key);
+          const target = deriveEndpointFlushTarget({
+            state,
+            key: context.key,
+            organizationId: context.projectId,
+          });
           if (!target) {
             return { state };
           }
@@ -252,54 +262,70 @@ export class WebhookDeliveryService {
   }
 
   /**
-   * Level 1: resolve the org's ACTIVE endpoints subscribed to the event's
-   * type and append the envelope to each endpoint's coalescing stream. The
-   * append and any due batches commit atomically per endpoint.
+   * Level 1: append the envelope to the organization's endpoints. A queue that lagged past the
+   * erasure of the trace wrote this request's rows after they were cleared, so they are cleared
+   * here. That goes last: a failure retries this intent, and the appends are idempotent.
    */
   runDeliver(): IntentExecutor<DeliverPayload> {
     return async (payload: DeliverPayload, _context: IntentContext): Promise<void> => {
-      const organizationId = payload.attribution?.organization_id ?? "";
-      if (!organizationId) {
-        logger.warn(
-          {
-            projectId: payload.project_id,
-            gatewayRequestId: payload.gateway_request_id,
-          },
-          "spend outcome arrived without admission attribution; skipping webhook delivery (reconciliation surfaces the row)",
-        );
-
-        return;
-      }
-
-      const plan = await this.deps.getPlan(organizationId);
-      if (plan.webhookEndpointsEnabled !== true) {
-        return;
-      }
-
-      const endpoints = await this.endpointsSubscribedTo({
-        organizationId,
-        status: payload.status,
-      });
-      if (endpoints.length === 0) {
-        return;
-      }
-
-      const row = payloadToRow(payload);
-      const envelope = WebhookEnvelopeService.fromSpendRow(
-        row,
-      ) as SendBatchPayload["envelopes"][number];
-
-      for (const endpoint of endpoints) {
-        await this.stream.flush({
-          organizationId,
-          endpoint,
-          append: envelope,
-          sourceEventId: `deliver:${endpoint.id}:${payload.gateway_request_id}:${payload.status}`,
+      const { delivery, isErased } =
+        await this.deps.erasedCallers.deliveryWithoutErasedCaller(payload);
+      await this.#appendToEndpoints(delivery);
+      if (isErased) {
+        await this.deps.erasure.eraseRequest({
+          projectId: payload.project_id,
+          gatewayRequestId: payload.gateway_request_id,
         });
       }
-
-      await this.runMaintenanceIfDue();
     };
+  }
+
+  /**
+   * Resolves the org's ACTIVE endpoints subscribed to the event's type and appends the envelope
+   * to each one's coalescing stream. The append and any due batches commit atomically per
+   * endpoint.
+   */
+  async #appendToEndpoints(payload: DeliverPayload): Promise<void> {
+    const organizationId = payload.attribution?.organization_id ?? "";
+    if (!organizationId) {
+      logger.warn(
+        {
+          projectId: payload.project_id,
+          gatewayRequestId: payload.gateway_request_id,
+        },
+        "spend outcome arrived without admission attribution; skipping webhook delivery (reconciliation surfaces the row)",
+      );
+
+      return;
+    }
+
+    const plan = await this.deps.getPlan(organizationId);
+    if (plan.webhookEndpointsEnabled !== true) {
+      return;
+    }
+
+    const endpoints = await this.endpointsSubscribedTo({
+      organizationId,
+      status: payload.status,
+    });
+    if (endpoints.length === 0) {
+      return;
+    }
+
+    const envelope = WebhookEnvelopeService.fromSpendRow(
+      payloadToRow(payload),
+    ) as SendBatchPayload["envelopes"][number];
+
+    for (const endpoint of endpoints) {
+      await this.stream.flush({
+        organizationId,
+        endpoint,
+        append: envelope,
+        sourceEventId: `deliver:${endpoint.id}:${payload.gateway_request_id}:${payload.status}`,
+      });
+    }
+
+    await this.runMaintenanceIfDue();
   }
 
   /**

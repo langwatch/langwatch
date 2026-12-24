@@ -10,6 +10,13 @@ const deviceCodeRequestSchemaDefinition = z.object({
    * the ones the approving person holds.
    */
   management: z.boolean().default(false),
+  /**
+   * A known app connecting a project, named on the approval page. A fixed list,
+   * never free text, so no caller can pose as an app it is not. Project grants only.
+   */
+  client: z.enum(["laze"]).optional(),
+  /** The CLI keeps one key per organization, so the approval may reach all of them (ADR-212). */
+  multi_organization: z.boolean().default(false),
 });
 export interface DeviceCodeRequestSchema extends Named<typeof deviceCodeRequestSchemaDefinition> {}
 export const deviceCodeRequestSchema: DeviceCodeRequestSchema = deviceCodeRequestSchemaDefinition;
@@ -41,9 +48,30 @@ const refreshRequestSchemaDefinition = z.object({
 export interface RefreshRequestSchema extends Named<typeof refreshRequestSchemaDefinition> {}
 export const refreshRequestSchema: RefreshRequestSchema = refreshRequestSchemaDefinition;
 
+/**
+ * What a multi-organization login reaches: every organization the person belongs to (and any
+ * they join later), a list of organizations, or a list of projects in any of them (ADR-212).
+ */
+const cliLoginReachSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }),
+  z.object({
+    kind: z.literal("organizations"),
+    organization_ids: z.array(z.string().min(1).max(64)).min(1).max(100),
+  }),
+  z.object({
+    kind: z.literal("projects"),
+    project_ids: z.array(z.string().min(1).max(64)).min(1).max(200),
+  }),
+]);
+export interface CliLoginReachSchema extends Named<typeof cliLoginReachSchemaDefinition> {}
+export const cliLoginReachSchema: CliLoginReachSchema = cliLoginReachSchemaDefinition;
+export type CliLoginReach = z.infer<typeof cliLoginReachSchema>;
+
 const approveRequestSchemaDefinition = z.object({
   user_code: z.string().min(1),
-  organization_id: z.string().min(1),
+  /** The organization the session is anchored in; required unless `reach` is sent. */
+  organization_id: z.string().min(1).optional(),
+  reach: cliLoginReachSchema.optional(),
   project_id: z.string().optional(),
   key_selection: z
     .object({

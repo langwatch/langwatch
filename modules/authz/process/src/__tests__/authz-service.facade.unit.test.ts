@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { StubAuthzListingRepository } from "../repositories/__tests__/support/authz-listing.stub.ts";
 import { StubAuthzManagedGrantRepository } from "../repositories/__tests__/support/authz-managed-grant.stub.ts";
 import { makeReader } from "../repositories/__tests__/support/authz-read.stub.ts";
+import { MemoryAuthzOrganizationPolicyRepository } from "../repositories/memory/memory.authz-organization-policy.repository.ts";
 import { AuthzService } from "../services/authz.service.ts";
 
 const ORG = "org-1";
@@ -14,6 +15,7 @@ function makeService({ listing = new StubAuthzListingRepository(), reader = make
   return {
     listing,
     service: AuthzService.create({
+      policies: MemoryAuthzOrganizationPolicyRepository.create(),
       // These suites exercise the engine path, which is what the absent
       // gate used to default to.
       isOnEngine: async () => true,
@@ -93,6 +95,7 @@ describe("AuthzService portable facade", () => {
         findProjectLineage: vi.fn().mockResolvedValue({
           teamId: TEAM,
           organizationId: ORG,
+          isPersonal: false,
         }),
         findOrganizationMembership: vi.fn().mockResolvedValue({ role: "MEMBER", disabled: true }),
       }),
@@ -117,6 +120,7 @@ describe("AuthzService portable facade", () => {
         findProjectLineage: vi.fn().mockResolvedValue({
           teamId: TEAM,
           organizationId: ORG,
+          isPersonal: false,
         }),
         findApiKeyOwner: vi.fn().mockResolvedValue({ userId: null }),
         findApiKeyBindings: vi.fn().mockResolvedValue([
@@ -161,5 +165,19 @@ describe("AuthzService portable facade", () => {
     expect(listing.findOrganizationBindings).toHaveBeenCalledWith({
       organizationId: ORG,
     });
+  });
+
+  /** @scenario "The role settings list and other callers share the same listing" */
+  it("shares one next listing between the managed list and the plain one", async () => {
+    const { service, listing } = makeService();
+
+    await Promise.all([
+      service.listOrganizationBindings({ organizationId: ORG }),
+      service.listManagedBindingsForOrganization({ organizationId: ORG }),
+      service.listOrganizationBindings({ organizationId: ORG }),
+      service.listManagedBindingsForOrganization({ organizationId: ORG }),
+    ]);
+
+    expect(listing.findOrganizationBindings).toHaveBeenCalledTimes(2);
   });
 });

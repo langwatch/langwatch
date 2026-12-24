@@ -84,7 +84,7 @@ Engineers will ask who can read their sessions, so the answer belongs in the rol
 
 - **Their sessions land in a project only they own.** Teammates see them only in a team project the tool was pinned to. A managed settings file with one ingest key sends every machine to that key's project instead, so say which project in the email.
 - **Admins see spend as numbers.** Cost per person and per team, with no conversation content in it.
-- **Reading a session as an admin is never silent.** It goes through one audited path that shows a banner for the whole visit, and the engineer can read the audit log.
+- **An admin's look into someone's own project is recorded.** The [audit log](/platform/audit-log) keeps who looked, when, and whose project it was. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project) says who can look.
 - **The organization can drop the content entirely.** Set input, output and system instructions to **Drop** in the [data privacy policy](/platform/data-privacy), and LangWatch strips the content before it is stored. Cost and token numbers keep working. See [no-spy mode](/ai-governance/no-spy-mode).
 
 Credentials in prompts or tool output are replaced with `[SECRET]` at ingestion by default. See [Privacy](/coding-agents/privacy).
@@ -103,4 +103,4 @@ LangWatch works per session: it replays what the agent did, shows where the cont
 
 Yes, point the OTLP endpoint at your own instance followed by `/api/otel`. See [Self-hosting](/self-hosting/overview).
 
-Next, run `npx langwatch claude` on your own machine and open [Sessions](https://app.langwatch.ai/me/sessions) to see what your engineers will see, then read [Reduce coding agent cost](/coding-agents/reduce-coding-agent-cost) for what to change once the numbers are in.
+Next, run `npx langwatch claude` on your own machine and open [Sessions](https://app.langwatch.ai/coding-agents/sessions) to see what your engineers will see, then read [Reduce coding agent cost](/coding-agents/reduce-coding-agent-cost) for what to change once the numbers are in.

@@ -20,17 +20,23 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { newRunHistory, storeCell } from "../../__tests__/support/stored-cells.ts";
 import { ExperimentModule, type ExperimentAppDependencies } from "../../app/experiment.app.ts";
 import type { ExperimentRunProcessingPipeline } from "../../eventing/experiment-run-processing.pipeline.ts";
 import { experimentProcessModule } from "../../experiment.module.ts";
 import { ExperimentRunCommandDispatcherService } from "../../features/run/services/experiment-run-command-dispatcher.service.ts";
+import { ExperimentRunConcurrencyService } from "../../features/run/services/experiment-run-concurrency.service.ts";
 import type { WorkflowEvaluationService } from "../../features/workflow/services/experiment-workflow-evaluation.service.ts";
 import type { ExperimentIdLookupRepository } from "../../repositories/experiment-id-lookup.repository.ts";
+import type { ExperimentPeopleRepository } from "../../repositories/experiment-people.repository.ts";
 import type { ExperimentRunStreamMessage } from "../../repositories/experiment-run-event-stream.repository.ts";
 import type { ExperimentRunProgressState } from "../../repositories/experiment-run-fold.repository.ts";
+import { MemoryExperimentResultFeedbackRepository } from "../../repositories/memory/memory.experiment-result-feedback.repository.ts";
+import { MemoryExperimentRunActivityRepository } from "../../repositories/memory/memory.experiment-run-activity.repository.ts";
 import { MemoryExperimentRunEventStreamRepository } from "../../repositories/memory/memory.experiment-run-event-stream.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "../../repositories/memory/memory.experiment-run-fold.repository.ts";
 import { MemoryExperimentRunAbortRepository } from "../../repositories/memory/memory.experiment.repositories.ts";
+import type { StoredResultCell } from "../../rules/experiment-result-feedback-key.rules.ts";
 import { runRefusalsOf } from "../../rules/experiment-run-availability.rules.ts";
 import type { ExperimentAgentOwnershipService } from "../../services/experiment-agent-ownership.service.ts";
 import type {
@@ -38,6 +44,7 @@ import type {
   ExperimentWorkflowDsl,
 } from "../../services/experiment-execution-data.service.ts";
 import { ExperimentFindOrCreateService } from "../../services/experiment-find-or-create.service.ts";
+import { ExperimentResultFeedbackService } from "../../services/experiment-result-feedback.service.ts";
 import type { ExperimentService } from "../../services/experiment.service.ts";
 import {
   experimentV3LegacyRest,
@@ -111,6 +118,10 @@ type Harness = {
   registers?: boolean;
   /** Runs the progress fold already holds. */
   folded?: ExperimentRunProgressState[];
+  /** What a run starts with when it names no concurrency; the fixed default of 10 unless given. */
+  concurrency?: ExperimentRunConcurrencyService;
+  /** The people's verdicts service; absent where a test rates nothing. */
+  resultFeedback?: ExperimentAppDependencies["resultFeedback"];
 };
 
 const processServices: ExecutionDataServices = {
@@ -128,7 +139,8 @@ function runPipeline({
   redis,
   ownership,
   registers,
-}: Required<Pick<Harness, "worker" | "redis" | "ownership" | "registers">>) {
+  concurrency,
+}: Required<Pick<Harness, "worker" | "redis" | "ownership" | "registers" | "concurrency">>) {
   const folds = MemoryExperimentRunFoldRepository.create();
   // The worker folding a run's start, or its refusal, onto the key a poll reads.
   const register = async (run: { tenantId: string; runId: string; experimentId: string }) => {
@@ -176,7 +188,7 @@ function runPipeline({
       publicBaseUrl: "https://app.test",
       services: processServices,
       ownership,
-      concurrency: 10,
+      concurrency,
       refusals: redis
         ? {}
         : runRefusalsOf({
@@ -195,8 +207,13 @@ async function harness({
   worker = () => [],
   registers = true,
   folded: held = [],
+  resultFeedback,
+  concurrency = ExperimentRunConcurrencyService.create({
+    activity: MemoryExperimentRunActivityRepository.create(),
+    config: { runConcurrency: 10, projectCellBudget: 10 },
+  }),
 }: Harness = {}) {
-  const pipeline = runPipeline({ worker, redis, ownership, registers });
+  const pipeline = runPipeline({ worker, redis, ownership, registers, concurrency });
   for (const state of held) await pipeline.folds.writeProgress({ state });
   const experimentService = createApiFixture<ExperimentService>(experiments, "ExperimentService");
   const dependencies: ExperimentAppDependencies = {
@@ -215,6 +232,7 @@ async function harness({
     workbenchObserver: { recordExperimentRan: vi.fn(), reportError: vi.fn() },
     workflowEvaluations: createApiFixture<WorkflowEvaluationService>({}, "workflowEvaluations"),
     runProcessing: pipeline.runProcessing,
+    ...(resultFeedback ? { resultFeedback } : {}),
   };
   const app = ExperimentModule.createForTesting(dependencies);
 
@@ -519,14 +537,51 @@ describe("POST /api/experiments/:slug/run", () => {
   });
 
   describe("when the body names no concurrency", () => {
-    /** @scenario "A run call that names no concurrency uses the deployment's default" */
-    it("plans the run with the deployment's concurrency", async () => {
-      const { request, starts } = await harness({ experiments: found(savedState()), redis: true });
+    /** @scenario "A run call that names no concurrency gets its share of the project cell budget" */
+    it("plans the run with the idle project's whole cell budget, not the fallback", async () => {
+      const { request, starts } = await harness({
+        experiments: found(savedState()),
+        redis: true,
+        concurrency: ExperimentRunConcurrencyService.create({
+          activity: MemoryExperimentRunActivityRepository.create(),
+          config: { runConcurrency: 3, projectCellBudget: 10 },
+        }),
+      });
 
       const response = await request("/checkout-eval/run", runOf("{}"));
 
       expect(response.status).toBe(200);
       expect(starts).toMatchObject([{ plan: { concurrency: 10 } }]);
+    });
+  });
+
+  describe("when the body names no concurrency and the project budget is shared", () => {
+    /** @scenario "The concurrency the default chose is recorded and returned by the run poll" */
+    it("plans, answers and polls the run with its share of the budget", async () => {
+      const activity = MemoryExperimentRunActivityRepository.create();
+      const concurrency = ExperimentRunConcurrencyService.create({
+        activity,
+        config: { runConcurrency: 10, projectCellBudget: 16 },
+      });
+      await concurrency.recordStarted({
+        projectId: PROJECT,
+        runId: "other-run",
+        startedAt: Date.now(),
+      });
+      const { request, starts } = await harness({
+        experiments: { ...found(savedState()), isActive: async () => true },
+        redis: true,
+        registers: false,
+        concurrency,
+      });
+
+      const response = await request("/checkout-eval/run", runOf("{}"));
+      const body = await response.json();
+      const poll = await (await request(`/runs/${body.runId}`)).json();
+
+      expect(starts).toMatchObject([{ plan: { concurrency: 8 } }]);
+      expect(body).toMatchObject({ status: "running", concurrency: 8 });
+      expect(poll).toMatchObject({ runId: body.runId, concurrency: 8 });
     });
   });
 
@@ -543,6 +598,51 @@ describe("POST /api/experiments/:slug/run", () => {
           "/checkout-eval/run",
           runOf(JSON.stringify({ concurrency })),
         );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({
+          code: "experiment_evaluation_input_invalid",
+        });
+        expect(starts).toEqual([]);
+      });
+    }
+  });
+
+  describe("when the body names a repeat of 3", () => {
+    /** @scenario "A run call that names a repeat plans the repeated run and keeps the workbench as it is" */
+    it("plans the run with that repeat and no write-back into the workbench", async () => {
+      const { request, starts } = await harness({ experiments: found(savedState()), redis: true });
+
+      const response = await request("/checkout-eval/run", runOf('{"repeat":3}'));
+
+      expect(response.status).toBe(200);
+      expect(starts).toMatchObject([{ plan: { repeat: 3, persistResults: false } }]);
+    });
+  });
+
+  describe("when the body names a repeat of 1", () => {
+    /** @scenario "A run call with a repeat of 1 runs every row once, as before" */
+    it("plans the run with no repeat, writing back as an unrepeated run does", async () => {
+      const { request, starts } = await harness({ experiments: found(savedState()), redis: true });
+
+      const response = await request("/checkout-eval/run", runOf('{"repeat":1}'));
+
+      expect(response.status).toBe(200);
+      expect(starts).toMatchObject([{ plan: { persistResults: true } }]);
+      expect((starts[0] as { plan: { repeat?: number } }).plan.repeat).toBeUndefined();
+    });
+  });
+
+  describe("when the body names a repeat outside 1 to 5", () => {
+    for (const repeat of [0, 6, 1.5]) {
+      /** @scenario "A run call with a repeat outside 1 to 5 is refused" */
+      it(`refuses ${repeat} with 400 and starts nothing`, async () => {
+        const { request, starts } = await harness({
+          experiments: found(savedState()),
+          redis: true,
+        });
+
+        const response = await request("/checkout-eval/run", runOf(JSON.stringify({ repeat })));
 
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({
@@ -1380,5 +1480,163 @@ describe("/api/evaluations/v3/*, the SDKs' older name for the workbench doors", 
     const alias = await answerOf(await (await harness()).legacyExecute(body));
 
     expect(alias).toEqual(canonical);
+  });
+});
+
+describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
+  const cellOf = (overrides: Partial<StoredResultCell> = {}): StoredResultCell => ({
+    rowIndex: 0,
+    targetId: "target-a",
+    traceId: "trace-1",
+    entry: { question: "Hi" },
+    predicted: { output: "Hello" },
+    ...overrides,
+  });
+
+  /** The real service over the memory twins: runs store cells, one person rates run-0's. */
+  async function ratedHarness({
+    experiments = { getBySlugOrId: async () => ({ id: "experiment-1" }) as Experiment },
+    redis = false,
+  }: { experiments?: Partial<ExperimentService>; redis?: boolean } = {}) {
+    const rows = newRunHistory();
+    await storeCell({
+      rows,
+      runId: "run-0",
+      cell: cellOf(),
+      experimentId: "experiment-1",
+      tenantId: PROJECT,
+    });
+    const experimentService = createApiFixture<ExperimentService>(
+      { getById: async () => ({}) as Experiment, ...experiments },
+      "ExperimentService",
+    );
+    let next = 0;
+    const resultFeedback = ExperimentResultFeedbackService.create({
+      feedback: MemoryExperimentResultFeedbackRepository.create(),
+      runs: rows,
+      experiments: experimentService,
+      people: createApiFixture<ExperimentPeopleRepository>({
+        namesOf: async (ids) => ids.map((id) => ({ id, name: "Ana" })),
+      }),
+      newId: () => `feedback-${++next}`,
+    });
+    await resultFeedback.set(
+      {
+        projectId: PROJECT,
+        experimentId: "experiment-1",
+        runId: "run-0",
+        rowIndex: 0,
+        targetId: "target-a",
+        traceId: "trace-1",
+        verdict: "down",
+        comment: "Too curt",
+        category: "Wrong tone",
+      },
+      { id: "user-2" },
+    );
+    return { rows, ...(await harness({ experiments, resultFeedback, redis })) };
+  }
+
+  /** @scenario "The REST read returns the run's verified verdicts" */
+  it("answers the verdict on an output the run holds", async () => {
+    const { request } = await ratedHarness();
+
+    const response = await request("/checkout-eval/runs/run-0/feedback");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      feedback: [
+        {
+          id: "feedback-1",
+          rowIndex: 0,
+          targetId: "target-a",
+          traceId: "trace-1",
+          verdict: "down",
+          comment: "Too curt",
+          category: "Wrong tone",
+          author: { id: "user-2", name: "Ana" },
+          createdAt: expect.any(Number),
+          updatedAt: expect.any(Number),
+        },
+      ],
+      isTruncated: false,
+    });
+  });
+
+  /** @scenario "The REST read returns the run's verified verdicts" */
+  it("leaves out a verdict on a cell the run replaced or has not stored yet", async () => {
+    const { request, rows } = await ratedHarness();
+    await storeCell({
+      rows,
+      runId: "run-1",
+      cell: cellOf({ traceId: "trace-2", predicted: { output: "New" } }),
+      experimentId: "experiment-1",
+      tenantId: PROJECT,
+      at: 5,
+    });
+
+    const replaced = await (await request("/checkout-eval/runs/run-1/feedback")).json();
+    const notStored = await (await request("/checkout-eval/runs/run-2/feedback")).json();
+
+    expect(replaced).toEqual({ feedback: [], isTruncated: false });
+    expect(notStored).toEqual({ feedback: [], isTruncated: false });
+  });
+
+  /** @scenario "The verdicts are read only where experiments:view is asked" */
+  it("leaves the verdicts off the results read, which asks evaluations:view", async () => {
+    const run = {
+      experimentId: "experiment-1",
+      runId: "run-0",
+      projectId: PROJECT,
+      dataset: [],
+      evaluations: [],
+      timestamps: { createdAt: 1, updatedAt: 2 },
+      completeness: {
+        complete: true,
+        dataset: { received: 0, expected: null },
+        evaluations: { received: 0, expected: null },
+      },
+    };
+    const { request } = await ratedHarness({
+      experiments: {
+        getBySlugOrId: async () => ({ id: "experiment-1" }) as Experiment,
+        findIdBySlug: async () => ({ id: "experiment-1", slug: "checkout-eval" }),
+        findRun: async () => run,
+      },
+      redis: true,
+    });
+
+    const response = await request("/runs/run-0/results?experimentSlug=checkout-eval");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty("feedback");
+  });
+
+  it("answers 404 for an experiment the project does not have", async () => {
+    const { request } = await ratedHarness({
+      experiments: {
+        getBySlugOrId: async () => {
+          throw new NotFoundError("experiment_not_found", { resource: "Experiment", id: "nope" });
+        },
+      },
+    });
+
+    expect((await request("/nope/runs/run-0/feedback")).status).toBe(404);
+  });
+
+  /** @scenario "The REST read returns the run's verified verdicts" */
+  it("looks the experiment up in the key's own project and reads nothing of another's", async () => {
+    const getBySlugOrId = vi.fn(async (input: { projectId: string }) => {
+      if (input.projectId !== "project-of-another-key") {
+        throw new NotFoundError("experiment_not_found", { resource: "Experiment", id: "theirs" });
+      }
+      return { id: "experiment-of-another-key" } as Experiment;
+    });
+    const { request } = await ratedHarness({ experiments: { getBySlugOrId } });
+
+    const response = await request("/theirs/runs/run-0/feedback?projectId=project-of-another-key");
+
+    expect(response.status).toBe(404);
+    expect(getBySlugOrId).toHaveBeenCalledWith({ projectId: PROJECT, slugOrId: "theirs" });
   });
 });

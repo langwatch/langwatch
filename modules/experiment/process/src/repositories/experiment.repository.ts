@@ -1,5 +1,6 @@
 import type {
   Experiment,
+  ExperimentKind,
   ExperimentType,
   ExperimentUsageCount,
   SaveExperimentInput,
@@ -50,6 +51,8 @@ export abstract class ExperimentRepository {
     projectIds: readonly string[];
     since?: number;
   }): Promise<ExperimentUsageCount>;
+  /** Active experiments by id and type, read without their workbench state. */
+  abstract findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
   abstract findLatest(input: { projectId: string }): Promise<Experiment | null>;
   abstract findForWorkflow(input: {
     projectId: string;
@@ -71,6 +74,8 @@ export abstract class ExperimentRepository {
   }): Promise<string[]>;
   abstract findDraftNames(input: { projectId: string }): Promise<{ name: string | null }[]>;
   abstract findAllSlugs(input: { projectId: string }): Promise<string[]>;
+  /** Moves updatedAt on an active experiment, so the list shows it as recently used. */
+  abstract touch(input: { projectId: string; id: string }): Promise<void>;
   abstract saveActive(
     input: SaveExperimentInput & {
       slug: string;

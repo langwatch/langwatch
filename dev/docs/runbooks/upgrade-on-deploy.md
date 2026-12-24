@@ -128,6 +128,26 @@ answers, an admitted worker runs the upgrade again (every minute, slowing to eve
 five while it stays down) and the target catches up with no operator action. A
 failing shared target still fails the run.
 
+Every run also reads each configured ClickHouse target's `goose_db_version`, and
+runs goose alone (no Prisma) on any target missing a step the ledger counts done: a
+private route added since the last upgrade, or a shared `CLICKHOUSE_URL` pointed at
+an empty server, before the reconcilers provision it. The log says
+`caught up ClickHouse target <name>: <why>`, and the same hold and fail rules apply.
+A target goose already brought up but the ledger has no rows for, such as a route
+added in a run that applies a release, gets its done rows written:
+`recorded <n> steps goose already holds on ClickHouse target <name>`.
+
+A failed read is retried once before the target counts as behind. A private read
+gives up after 5 seconds each time; a shared read waits the ClickHouse client's
+default request timeout. A private route that is still unreadable on a current
+installation is therefore held and the run exits 0; before, its reconciler failed the
+run with `reconciler_failed`. Its done target rows reset to `failed` and `pending`,
+and it catches up again once it answers. When `shared` stays unreadable, the run
+still tries goose on it, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default 180) for it to connect. If goose succeeds but the history still cannot be read back,
+the rows stay as they were and a warning says so. If goose fails, the run exits 1
+with `schema_failed`, naming `shared`, goose's error and why it was behind
+(`its goose history could not be read (<error>)`).
+
 ## Reading the console
 
 Every line `pnpm task upgrade` writes names its `phase`, what it is waiting on
@@ -199,18 +219,125 @@ such a rollback, check that every `_pg` table exists in the LangWatchQL database
 has finished rolling, and run the LangWatchQL provisioning again if one is missing. Rolling forward
 to an image with the check repairs them within 5 minutes.
 
+**Coding session interval views.** The blocking step
+`analytics:reprovision-lwql-session-interval-views` starts the upgrade on an
+otherwise current installation. The worker can take jobs as soon as the blocking
+step is done, while the LangWatchQL reconciler still runs. Verify the reconcile
+phase and the interval SQL in `coding_session_events` and
+`coding_session_events__floor` on each serving ClickHouse target. An exit 0 can
+also mean provisioning was skipped or a private target was left behind.
+
+A failed reconciler is recorded on the run after the step is done. A worker
+restart and the failed-step Retry action do not replay this completed step.
+The periodic drift check cannot distinguish the old and new SQL bodies. Keep
+rollback images at or after `74d02a91` so they provision the interval definitions.
+Rolling forward to an image whose step is already done does not repair a view
+rewritten by older code. If a normal deploy has to recover either failure, it
+needs a fresh upgrade trigger or a versioned repair that checks and replaces the
+stale definitions.
+
+**metric_points FINAL views.** The blocking step
+`analytics:reprovision-lwql-metric-points-final` starts the upgrade the same way
+so the reconciler replaces `metric_points` and `metric_points__floor` with their
+`FINAL` definitions (ADR-082, amendment 2026-12-15). Verify both read
+`metric_data_points ... FINAL` on each serving ClickHouse target. The same
+caveats apply. A view an older image rewrites back to `in-tuple` still answers
+correctly, only at its old memory cost, and needs a fresh upgrade trigger to
+return to `FINAL`.
+
+**evaluations__ids twin.** The blocking step
+`analytics:reprovision-lwql-evaluations-ids-twin` starts the upgrade so the reconciler creates the
+keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
+evaluation page pass reads an evaluations subquery as written, at its old memory cost.
+
+**coding_session_events__unjoined twin.** The blocking step
+`analytics:reprovision-lwql-session-events-unjoined-twin` starts the upgrade so the reconciler
+creates `coding_session_events__unjoined` and grants it (analytics ADR 012). Until the twin exists
+and the reader may read it, a statement that reads no `Attributes` is answered with the join, at its
+old cost and after one refused try.
+
+**traces__window twin.** The blocking step
+`analytics:reprovision-lwql-traces-window-twin` starts the upgrade so the reconciler creates the
+`traces__window` twin (analytics ADR 006, amendment 2026-12-23). With `LWQL_ACCESS_MODEL_MODE=sql` the
+reconciler also grants it. In `rendered` mode, the default, the grant comes from the rendered
+ClickHouse access config, which must roll out to every serving replica; retrying the reconciler does
+not add it. Until the twin exists and is granted, a batch online evaluation and its cost estimate
+count and list traces as written: the results are the same, at their old memory cost.
+
+To check it is in use, read it as the restricted LangWatchQL user on each serving ClickHouse target;
+finding the view in `system.tables` as another user does not show the grant:
+
+```sql
+SELECT count() FROM traces__window(
+  lwql_window_from = '2026-01-01 00:00:00', lwql_window_to = '2026-01-02 00:00:00')
+```
+
+A count of 0 is a pass, since no tenant key is set. `ACCESS_DENIED` means the grant is missing, and
+`UNKNOWN_FUNCTION` that the view is.
+
+**conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
+the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
+(analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an
+unknown table, so a conversation-level online evaluation cannot run yet.
+
+**Origin on the conversations view.** The blocking step
+`analytics:reprovision-lwql-conversations-origin` starts the upgrade so the reconciler adds
+`Origin` to `conversations` and `conversations__floor`. Until it runs, a statement that filters
+conversations by origin, as new conversation-level evaluations do, is refused.
+
+**Batch evaluation results.** The blocking step
+`analytics:reprovision-lwql-batch-evaluation-nullable-results` starts the upgrade so the reconciler
+replaces the batch evaluations view with `Score` and `Passed` as nullable. The LangWatchQL check
+compares column names only, so it does not repair a type change. Until the step runs, a row with no
+score or no verdict reads as `0` or `false` in LangWatchQL.
+
 **What the LangWatchQL check repairs.** Every 5 minutes the worker's check creates the app-owned
 objects that are missing (engine tables, views, key map, app functions, approved PostgreSQL views)
 and grants the reader SELECT on an approved view that lacks it. It also replaces a view that lacks
 a column its catalog declares (an extra column is left alone), so a view a deploy left on an older
 definition is repaired within 5 minutes. The comparison is by column name only and a repair rewrites
 the whole view, so during a rollout an older worker can revert a newer deploy's column type,
-expression, dedup or filter change, and the newer worker does not notice. Ship those in two deploys. It never revokes and never creates the reader role, so a
-missing role or a changed column type converges only on a deploy: use Ops > Upgrades Retry. Alert
+expression, dedup or filter change, and the newer worker does not notice. Ship those in two deploys. It never revokes the shared reader and never creates the reader role, so a
+missing role or a changed column type converges only on a deploy: use Ops > Upgrades Retry. It does
+revoke `lwql_scoped_reader`, from every shared view and from any scoped copy that fails the
+scoped-view check. Alert
 on `level=error` with the message "lwql provisioning failed creating ClickHouse objects" or "lwql
 provisioning failed creating PostgreSQL objects". The check runs
 every 5 minutes and logs each failed statement at warn as "lwql reconvergence statement failed",
 which this alert filter does not match.
+
+**Scoped readers (`lwql_scoped_reader`).** Members of this NOLOGIN group read copies of the
+approved views in the schema `lwql_scoped`, under the same names, each carrying the per-reader row
+scope; they never read the shared `lwql_*` views. No older version writes `lwql_scoped`, so a
+rollback's converge leaves the copies scoped and granted. Create the group only once every pod runs
+this version; the next deploy, or within 5 minutes the check, creates the schema, the copies and the
+grants. Give each scoped login `search_path = lwql_scoped`, or have it qualify view names. In SQL
+mode there is no 5-minute PostgreSQL check, so after creating the group use Ops > Upgrades Retry.
+The app role creates `lwql_scoped` and needs CREATE on the database for it; without that the
+deploy logs a warning that the schema is absent and the group reads nothing. To pre-create it, run
+`CREATE SCHEMA lwql_scoped AUTHORIZATION <app role>` and
+`COMMENT ON SCHEMA lwql_scoped IS 'langwatch-lwql-scoped:<app schema>'`: the app writes copies
+only into a `lwql_scoped` whose comment names its own app schema, and otherwise logs a warning.
+
+**Organization roles for scoped logins.** Group membership alone reads zero rows. A copy returns a
+row only when the login reading it is a direct member of `lwql_org_<md5 of the organization id>`,
+for the organization that owns the row's project: the prefix `lwql_org_` and the lowercase hex md5
+of that organization's id as stored in `Team.organizationId`. LangWatch never creates these roles
+and never grants them: the operator creates one NOLOGIN role per organization and grants it to each
+scoped login that may read that organization. The copies look the membership up in
+`pg_auth_members` against `current_user`, so grant the role to the login itself; membership through
+another role does not count. The role carries no privileges, so the login need not inherit it; it
+must inherit `lwql_scoped_reader`, the default. Revoking the role hides that organization's rows
+from the next query on. For example, for one login reading one organization:
+
+```sql
+SELECT 'lwql_org_' || md5('<organization id>');  -- the role name, for example lwql_org_1a2b...
+CREATE ROLE lwql_org_<hash> NOLOGIN;              -- once per organization
+CREATE ROLE <login> LOGIN PASSWORD '<password>';
+GRANT lwql_scoped_reader TO <login>;
+GRANT lwql_org_<hash> TO <login>;                 -- once per organization it may read
+ALTER ROLE <login> SET search_path = lwql_scoped;
+```
 
 During a rolling deploy that adds the PostgreSQL schema to the credential digest, old and new workers may
 rebuild each other's engine tables on each check until the last old worker stops; the old form reads `public`.

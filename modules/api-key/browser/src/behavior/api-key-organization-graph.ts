@@ -31,7 +31,19 @@ type GraphTeam = {
   projects: GraphProject[];
 };
 
-type GraphOrganization = { id: string; name: string; teams: GraphTeam[] };
+type GraphMember = { userId: string; role: string };
+
+type GraphOrganization = {
+  id: string;
+  name: string;
+  slug?: string | null;
+  /** The reader's own membership rows; the server sends no one else's. */
+  members?: GraphMember[] | null;
+  teams: GraphTeam[];
+};
+
+/** The release flag the CLI login approval checks per organization on the server. */
+const GOVERNANCE_FLAG = "release_ui_ai_governance_enabled";
 
 /** The one place this family narrows the borrowed procedure's `unknown` output. */
 function asOrganizationGraph(data: unknown): GraphOrganization[] | undefined {
@@ -82,11 +94,18 @@ export function useApiKeyOrganizationGraph(input: {
   projectId: string | undefined;
 }): ApiKeyOrganizationGraph {
   const { session } = useUiHostServices();
+  const currentUserId = session.currentUser()?.id ?? null;
   const graphQuery = apiKeyApi.organization.getAll.useQuery(
     { isDemo: false },
     { enabled: !!session.currentUser() },
   );
   const graph = asOrganizationGraph(graphQuery.data);
+  const organizationIds = useMemo(() => graph?.map((entry) => entry.id) ?? [], [graph]);
+  const governanceQuery = apiKeyApi.featureFlag.isEnabledForEachOrganization.useQuery(
+    { flag: GOVERNANCE_FLAG, organizationIds },
+    { enabled: organizationIds.length > 0 },
+  );
+  const governanceByOrganization = governanceQuery.data?.enabledByOrganizationId;
 
   return useMemo(() => {
     const organization = graph?.find((candidate) => candidate.id === input.organizationId);
@@ -102,8 +121,11 @@ export function useApiKeyOrganizationGraph(input: {
     const hostOrganizations = graph?.map((entry) => ({
       id: entry.id,
       name: entry.name,
+      slug: entry.slug ?? null,
+      role: entry.members?.find((member) => member.userId === currentUserId)?.role ?? null,
+      governanceEnabled: governanceByOrganization?.[entry.id] ?? null,
       teams: toHostTeams(entry),
     }));
     return { organization, activeProject, availableScopes, hostOrganizations };
-  }, [graph, input.organizationId, input.projectId]);
+  }, [graph, governanceByOrganization, input.organizationId, input.projectId, currentUserId]);
 }

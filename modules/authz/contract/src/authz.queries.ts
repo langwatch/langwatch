@@ -21,6 +21,8 @@ const authzCheckInputSchemaDefinition = z
     principal: authzPrincipalRefSchema,
     permission: authzPermissionSchema,
     scope: authzScopeRefSchema,
+    /** False when the caller shows nothing from inside, or records its look itself (ADR-272). */
+    recordsLook: z.boolean().optional(),
   })
   .strict();
 export interface AuthzCheckInputSchema extends Named<typeof authzCheckInputSchemaDefinition> {}
@@ -90,6 +92,10 @@ const authzCheckByIdsInputSchemaDefinition = authzScopeIdsSchema.safeExtend({
   principal: authzPrincipalRefSchema,
   permission: authzPermissionSchema,
   ceiling: z.boolean().optional(),
+  /** The operator acting as the principal; null when nobody is, left out when not known. */
+  impersonatorId: z.string().nullable().optional(),
+  /** As in `AuthzGetDecisionInput`: an open stream asks again, which records no look. */
+  recheck: z.boolean().optional(),
 });
 export interface AuthzCheckByIdsInputSchema extends Named<
   typeof authzCheckByIdsInputSchemaDefinition
@@ -117,6 +123,10 @@ const authzCanAnyByIdsInputSchemaDefinition = z
     principal: authzPrincipalRefSchema,
     permissions: z.array(authzPermissionSchema).readonly(),
     projectId: z.string(),
+    /** The operator acting as the principal; null when nobody is, left out when not known. */
+    impersonatorId: z.string().nullable().optional(),
+    /** As in `AuthzGetDecisionInput`: an open stream asks again, which records no look. */
+    recheck: z.boolean().optional(),
   })
   .strict();
 export interface AuthzCanAnyByIdsInputSchema extends Named<
@@ -172,6 +182,44 @@ export interface AuthzCanBatchByIdsOutputSchema extends Named<
 export const authzCanBatchByIdsOutputSchema: AuthzCanBatchByIdsOutputSchema =
   authzCanBatchByIdsOutputSchemaDefinition;
 export type AuthzCanBatchByIdsOutput = z.infer<typeof authzCanBatchByIdsOutputSchema>;
+
+const authzFindClosedPersonalProjectsInputSchemaDefinition = z
+  .object({
+    organizationId: z.string(),
+    projectIds: z.array(z.string()).readonly(),
+    /** Who would read; anonymous where nobody in particular asks, and then all are closed. */
+    asker: authzPrincipalRefSchema,
+    /** What would be read. Left out, a key, or a person let in by a grant alone, counts only when
+     *  it carries every view. */
+    permission: authzPermissionSchema.optional(),
+  })
+  .strict();
+export interface AuthzFindClosedPersonalProjectsInputSchema extends Named<
+  typeof authzFindClosedPersonalProjectsInputSchemaDefinition
+> {}
+export const authzFindClosedPersonalProjectsInputSchema: AuthzFindClosedPersonalProjectsInputSchema =
+  authzFindClosedPersonalProjectsInputSchemaDefinition;
+export type AuthzFindClosedPersonalProjectsInput = z.infer<
+  typeof authzFindClosedPersonalProjectsInputSchema
+>;
+
+const authzPersonalProjectLooksInputSchemaDefinition = z
+  .object({
+    organizationId: z.string(),
+    projectIds: z.array(z.string()).readonly(),
+    principal: authzPrincipalRefSchema,
+    /** What the bulk read reads with. */
+    permission: authzPermissionSchema,
+    /** The operator acting as the principal; null when nobody is, left out when not known. */
+    impersonatorId: z.string().nullable().optional(),
+  })
+  .strict();
+export interface AuthzPersonalProjectLooksInputSchema extends Named<
+  typeof authzPersonalProjectLooksInputSchemaDefinition
+> {}
+export const authzPersonalProjectLooksInputSchema: AuthzPersonalProjectLooksInputSchema =
+  authzPersonalProjectLooksInputSchemaDefinition;
+export type AuthzPersonalProjectLooksInput = z.infer<typeof authzPersonalProjectLooksInputSchema>;
 
 const authzCanBatchPermissionsByIdsInputSchemaDefinition = z
   .object({
@@ -286,6 +334,8 @@ const apiKeyPermissionCheckSchemaDefinition = z
     organizationId: z.string(),
     scope: apiKeyPermissionScopeSchema,
     permission: authzPermissionSchema,
+    /** As in `AuthzCheckInput`. */
+    recordsLook: z.boolean().optional(),
   })
   .strict();
 export interface ApiKeyPermissionCheckSchema extends Named<
@@ -670,3 +720,27 @@ export interface AuthzOwnStandingInputSchema extends Named<
 export const authzOwnStandingInputSchema: AuthzOwnStandingInputSchema =
   authzOwnStandingInputSchemaDefinition;
 export type AuthzOwnStandingInput = z.infer<typeof authzOwnStandingInputSchema>;
+
+/** `AuthzApi.getStanding` (ADR-210): one person in one organisation, or the organisation alone. */
+const authzStandingInputSchemaDefinition = z
+  .object({
+    organizationId: z.string().min(1),
+    userId: z.string().min(1).nullable(),
+  })
+  .strict();
+export interface AuthzStandingInputSchema extends Named<
+  typeof authzStandingInputSchemaDefinition
+> {}
+export const authzStandingInputSchema: AuthzStandingInputSchema =
+  authzStandingInputSchemaDefinition;
+export type AuthzStandingInput = z.infer<typeof authzStandingInputSchema>;
+
+/**
+ * `person`: not deactivated or erased, not holding a disabled membership, and not removed from the
+ * organisation (true when no person was asked). `organization`: never had a member, or has one
+ * enabled member who stands; one where nobody stands is suspended for credential creation.
+ */
+const authzStandingSchemaDefinition = z.object({ person: z.boolean(), organization: z.boolean() });
+export interface AuthzStandingSchema extends Named<typeof authzStandingSchemaDefinition> {}
+export const authzStandingSchema: AuthzStandingSchema = authzStandingSchemaDefinition;
+export type AuthzStanding = Readonly<z.infer<typeof authzStandingSchema>>;

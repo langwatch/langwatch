@@ -10,7 +10,9 @@ import {
 import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
+  ClickHouseColumns,
   type ClickHouseQueryClient,
+  keepingArchivedTraces,
   tenantScopeKey,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
@@ -33,7 +35,10 @@ import {
   buildTopDocumentsQuery,
   type TimeseriesQueryInput,
 } from "./clickhouse.aggregation-builder.mapper.ts";
-import { pickAnalyticsTable } from "./clickhouse.analytics-route-table.mapper.ts";
+import {
+  keepsArchivedTraces,
+  pickAnalyticsTable,
+} from "./clickhouse.analytics-route-table.mapper.ts";
 import { buildEvalRollupTimeseriesQuery } from "./clickhouse.eval-rollup-timeseries-query.mapper.ts";
 import { buildEvalSlimTimeseriesQuery } from "./clickhouse.eval-slim-timeseries-query.mapper.ts";
 import { translatingQueryFailures } from "./clickhouse.query-error-translation.mapper.ts";
@@ -98,6 +103,34 @@ function translatingFailures(reader: TimeseriesStatementClient): TimeseriesState
   return { query: (input) => translatingQueryFailures(() => reader.query(input)) };
 }
 
+/**
+ * Reads, and when ClickHouse refuses a late evaluation_runs column the read assumed present (its
+ * column list was unreadable), reads once more without it; any other failure is raised.
+ */
+async function readWithoutMissing<T>({
+  input,
+  read,
+}: {
+  input: TimeseriesQueryInput;
+  read: (input: TimeseriesQueryInput) => Promise<T>;
+}): Promise<T> {
+  try {
+    return await read(input);
+  } catch (error: unknown) {
+    if (
+      input.evaluationOriginColumn === true &&
+      ClickHouseColumns.isMissing({ error, column: "Origin" })
+    ) {
+      return readWithoutMissing({ input: { ...input, evaluationOriginColumn: false }, read });
+    }
+    const conversationMissing =
+      input.evaluationConversationColumn === true &&
+      ClickHouseColumns.isMissing({ error, column: "ConversationId" });
+    if (!conversationMissing) throw error;
+    return readWithoutMissing({ input: { ...input, evaluationConversationColumn: false }, read });
+  }
+}
+
 /** The one ClickHouse persistence implementation for all timeseries tables. */
 export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
   static create(options: {
@@ -106,13 +139,32 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
   }): ClickHouseAnalyticsRepository {
     return new ClickHouseAnalyticsRepository(
       new AuthorizedClickHouse({ resolveClient: () => Promise.resolve(options.clickhouse) }),
+      options.clickhouse,
     );
   }
 
   private readonly logger = createLogger("langwatch:analytics:timeseries-repository");
 
-  private constructor(private readonly authorized: AuthorizedClickHouse) {
+  private constructor(
+    private readonly authorized: AuthorizedClickHouse,
+    private readonly clickhouse: Pick<ClickHouseQueryClient, "columns">,
+  ) {
     super();
+  }
+
+  /** Whether the project's target has this late evaluation_runs column yet (NO-HOLDS). */
+  private async hasEvaluationColumn({
+    projectId,
+    column,
+  }: {
+    projectId: string;
+    column: "Origin" | "ConversationId";
+  }): Promise<boolean> {
+    const missing = "CAST(NULL AS Nullable(String))";
+    const selected = await this.clickhouse
+      .columns({ tenantId: projectId })
+      .select({ table: "evaluation_runs", columns: { [column]: missing } });
+    return !selected.startsWith(missing);
   }
 
   tableFor(input: AnalyticsTimeseriesInput, scope?: AnalyticsTableReadScope): AnalyticsTable {
@@ -145,12 +197,22 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       traceIds: query.input.traceIds,
       negateFilters: query.input.negateFilters,
       excludeOrigins: query.input.excludeOrigins,
+      onlineResultsOnly: query.input.onlineResultsOnly,
+      evaluationOriginColumn: query.input.onlineResultsOnly
+        ? await this.hasEvaluationColumn({ projectId, column: "Origin" })
+        : undefined,
+      latestPerConversation: query.input.latestPerConversation,
+      evaluationConversationColumn:
+        query.input.onlineResultsOnly && query.input.latestPerConversation
+          ? await this.hasEvaluationColumn({ projectId, column: "ConversationId" })
+          : undefined,
+      spanAnalyticsFloor: query.spanAnalyticsFloor ?? null,
     };
-    const built = build(builderInput);
-
-    try {
-      const response = await client.query({
-        query: built.sql,
+    const read = (input: TimeseriesQueryInput) => {
+      const built = build(input);
+      return client.query({
+        // Cost and token sums keep an archived trace's cost in every chart (ADR-217 §4).
+        query: keepsArchivedTraces(query.input) ? keepingArchivedTraces(built.sql) : built.sql,
         query_params: built.params,
         format: "JSONEachRow",
         clickhouse_settings: {
@@ -164,6 +226,11 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
               }),
         },
       });
+    };
+
+    try {
+      // An unreadable column list names the late columns; a target that lacks one reads without it.
+      const response = await readWithoutMissing({ input: builderInput, read });
       const rows = await response.json();
       const result = parseTimeseriesRows({
         rows: Array.isArray(rows) ? rows : [],
@@ -192,6 +259,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       startDate: new Date(input.startDate),
       endDate: new Date(input.endDate),
       filters: input.filters,
+      spanAnalyticsFloor: input.spanAnalyticsFloor ?? null,
     });
     try {
       const result = await client.query({
@@ -203,7 +271,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       const topDocs = (await result.json()) as {
         documentId: string;
         count: string | number;
-        traceId: string;
+        trace_id: string;
         content?: string;
         total: string | number;
       }[];
@@ -213,7 +281,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
         topDocuments: topDocs.map((doc) => ({
           documentId: doc.documentId,
           count: typeof doc.count === "string" ? parseInt(doc.count, 10) : doc.count,
-          traceId: doc.traceId,
+          traceId: doc.trace_id,
           content: doc.content,
         })),
         totalUniqueDocuments: typeof total === "string" ? parseInt(total, 10) : total,
@@ -236,6 +304,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       startDate: new Date(input.startDate),
       endDate: new Date(input.endDate),
       filters: input.filters,
+      spanAnalyticsFloor: input.spanAnalyticsFloor ?? null,
     });
     try {
       const result = await client.query({
@@ -276,6 +345,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       filters: input.filters,
       after: input.after,
       limit: input.limit,
+      spanAnalyticsFloor: input.spanAnalyticsFloor ?? null,
     });
     try {
       const result = await client.query({

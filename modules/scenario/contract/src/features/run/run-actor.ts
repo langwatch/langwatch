@@ -65,3 +65,17 @@ export function deriveRunActor(params: {
     ...(params.apiKeyId ? { apiKeyId: params.apiKeyId } : {}),
   };
 }
+
+/**
+ * Who reported a run's conversation, as the door authenticated them, never read from a payload:
+ * a person, an API key's own row, or a legacy project key, which has no principal. The first two
+ * are `PrincipalRef`'s shape (scenario-grading-reader.feature).
+ */
+const runReporterSchemaDefinition = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("user"), id: z.string().min(1) }),
+  z.object({ type: z.literal("apiKey"), id: z.string().min(1) }),
+  z.object({ type: z.literal("legacyProjectKey") }),
+]);
+export interface RunReporterSchema extends Named<typeof runReporterSchemaDefinition> {}
+export const runReporterSchema: RunReporterSchema = runReporterSchemaDefinition;
+export type RunReporter = z.infer<typeof runReporterSchema>;

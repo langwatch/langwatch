@@ -96,7 +96,7 @@ export function viewDrawerApi() {
         useQuery: (_input: unknown, options?: Options) =>
           s.evaluationFails && options?.enabled
             ? failedQuery()
-            : fakeQuery(s.latestEvaluation, options),
+            : fakeQuery(options?.enabled ? s.latestEvaluation : undefined, options),
       },
       getNextFiring: read(() => s.nextFiring),
       getWebhookDeliveries: read(() => s.webhookDeliveries),
@@ -138,6 +138,31 @@ export const GRAPH_ALERT_ROW = {
     operator: "gt",
     threshold: 100,
     timePeriod: 60,
+  },
+};
+
+export const VALUE_ALERT_ROW = {
+  id: "trigger_1",
+  name: "Refunds: pass rate alert",
+  active: true,
+  action: "SEND_WEBHOOK",
+  customGraphId: null,
+  filters: "{}",
+  filterQuery: null,
+  triggerKind: "ALERT",
+  notificationCadence: "immediate",
+  monitorId: "monitor_1",
+  query:
+    "SELECT countIf(Passed = 1) / countIf(Passed IS NOT NULL) AS value FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed IS NOT NULL",
+  matchPlan: { shape: "value", subject: "evaluations", conditions: [], value: { groupBy: [] } },
+  actionParams: {
+    url: "https://hooks.example.com/in",
+    method: "POST",
+    operator: "lt",
+    threshold: 0.9,
+    timePeriod: 60,
+    minResults: 20,
+    cooldownMinutes: 60,
   },
 };
 

@@ -20,14 +20,34 @@ import {
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { useCopyToClipboard } from "@langwatch/design-system/use-copy-to-clipboard";
 import type { EnrichedAuditLog as StoredEnrichedAuditLog } from "@langwatch/organization-contract";
-import { Check, Copy, Globe, KeyRound, Settings, UserX, VenetianMask } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Globe,
+  KeyRound,
+  LifeBuoy,
+  Lock,
+  Settings,
+  ShieldUser,
+  UserX,
+  VenetianMask,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import {
-  auditActionPhrase,
+  type AuditProject,
+  auditProjects,
+  auditProjectsText,
+} from "../../model/audit-log-projects.ts";
+import {
+  AUDIT_DETAILS_HIDDEN,
+  auditEntryPhrase,
   auditActor,
   auditChangeSummary,
   auditClient,
+  auditTargetLine,
+  auditTargetName,
+  hasAuditActionFailed,
   type AuditActor,
   type AuditRun,
 } from "../../model/audit-log-rows.ts";
@@ -101,7 +121,17 @@ export function AuditLogEntry({
   const log = run.entries[0];
   const count = run.entries.length;
   const actor = auditActor(log);
+  const projects = auditProjects({ log, projectLabel });
+  const projectText = auditProjectsText(projects);
+  const target = auditTargetLine({
+    action: log.action,
+    targetKind: log.targetKind,
+    targetId: log.targetId,
+    targetName: log.targetName,
+    projectName: log.projectId ? projectLabel(log.projectId) : null,
+  });
   const hasDiff = log.before != null || log.after != null;
+  const hasFailed = hasAuditActionFailed(log);
   const detailId = useId();
   const toggle = () => setOpen((current) => (current === "closed" ? "detail" : "closed"));
   const onRowClick = () => {
@@ -115,8 +145,8 @@ export function AuditLogEntry({
         data-testid="audit-log-entry"
         expanded={open !== "closed"}
         onActivate={onRowClick}
-        data-failed={log.error ? "" : void 0}
-        tone={log.error ? "danger" : void 0}
+        data-failed={hasFailed ? "" : void 0}
+        tone={hasFailed ? "danger" : void 0}
       >
         <ListTable.ExpandCell
           expanded={open !== "closed"}
@@ -134,21 +164,36 @@ export function AuditLogEntry({
         </ListTable.Cell>
         <ListTable.Cell>
           <Box display="flex" flexDirection="column" gap="0.5" minWidth={0}>
-            <HStack gap={2} minWidth={0} height="20px">
-              <Text textStyle="label" title={log.action} truncate>
-                {auditActionPhrase(log.action)}
+            <HStack gap={2} minWidth={0} minHeight="20px" align="start">
+              <Text textStyle="label" title={log.action} minWidth={0} overflowWrap="anywhere">
+                {auditEntryPhrase({
+                  action: log.action,
+                  targetKind: log.targetKind,
+                  projectCount: projects.length,
+                })}
               </Text>
-              {log.error && (
+              {hasFailed && (
                 <Badge size="xs" variant="subtle" colorPalette="red" flexShrink={0} height="18px">
                   Failed
                 </Badge>
               )}
             </HStack>
             <HStack gap={2} minWidth={0} height="18px" {...SECONDARY}>
-              {log.targetId && (
+              {target?.kind === "words" && (
+                <Text color="fg.muted" truncate minWidth={0}>
+                  {target.text}
+                </Text>
+              )}
+              {target?.kind === "id" && (
                 <InlineCode variant="neutral" truncate="middle" minWidth={0} {...KEEPS_ROW_CLOSED}>
-                  {log.targetId}
+                  {target.id}
                 </InlineCode>
+              )}
+              {log.detailsHidden && (
+                <HStack gap={1} color="fg.muted" flexShrink={0}>
+                  <Lock size={12} aria-hidden />
+                  <Text>Details hidden</Text>
+                </HStack>
               )}
               {count > 1 && (
                 <Button
@@ -176,9 +221,9 @@ export function AuditLogEntry({
           </Text>
         </ListTable.Cell>
         <ListTable.Cell>
-          {log.projectId ? (
+          {projectText ? (
             <Text textStyle="bodySm" color="fg" truncate>
-              {projectLabel(log.projectId)}
+              {projectText}
             </Text>
           ) : (
             <Text textStyle="bodySm" color="fg.subtle">
@@ -200,7 +245,12 @@ export function AuditLogEntry({
       {open !== "closed" && (
         <ListTable.SpanRow band columns={AUDIT_TABLE_COLUMNS.length} id={detailId}>
           <Box padding={4}>
-            <EntryDetail run={run} actor={actor} focusOccurrences={open === "occurrences"} />
+            <EntryDetail
+              run={run}
+              actor={actor}
+              projects={projects}
+              focusOccurrences={open === "occurrences"}
+            />
           </Box>
         </ListTable.SpanRow>
       )}
@@ -331,6 +381,38 @@ function ActorCell({ actor }: { actor: AuditActor }) {
       />
     );
   }
+  if (actor.kind === "staff") {
+    return (
+      <ActorRow
+        mark={
+          <IconBubble palette="purple">
+            <LifeBuoy size={12} aria-label="LangWatch staff" />
+          </IconBubble>
+        }
+        name={actor.principal}
+        hint="LangWatch staff, through access an operator approved with a passkey"
+        second={
+          actor.approvedBy && (
+            <SecondLine hint={actor.reason}>{`Approved by ${actor.approvedBy}`}</SecondLine>
+          )
+        }
+      />
+    );
+  }
+  if (actor.kind === "operator") {
+    return (
+      <ActorRow
+        mark={
+          <IconBubble palette="orange">
+            <ShieldUser size={12} aria-label="LangWatch operator" />
+          </IconBubble>
+        }
+        name={actor.name}
+        hint={actor.email}
+        second={<SecondLine hint={actor.reason}>LangWatch operator</SecondLine>}
+      />
+    );
+  }
   const { Icon, name, hint } = ICON_ACTORS[actor.kind];
   return (
     <ActorRow
@@ -354,8 +436,35 @@ function actorFacts(actor: AuditActor): string {
   if (actor.kind === "impersonation") {
     return `${actor.operator.email ?? actor.operator.name} as ${actor.subject.email ?? actor.subject.name}`;
   }
+  if (actor.kind === "staff") return actor.principal;
+  if (actor.kind === "operator") return `${actor.email ?? actor.name}, LangWatch operator`;
   if (actor.kind === "unresolved") return `Unknown user (${actor.id})`;
   return ICON_ACTORS[actor.kind].name;
+}
+
+/** Who approved LangWatch access and why, for the rows staff or an operator wrote. */
+function accessFacts(actor: AuditActor): { label: string; value: ReactNode }[] {
+  if (actor.kind !== "staff" && actor.kind !== "operator") return [];
+  return [
+    ...(actor.kind === "staff" && actor.approvedBy
+      ? [{ label: "Approved by", value: <Value>{actor.approvedBy}</Value> }]
+      : []),
+    ...(actor.kind === "staff" && actor.revokedBy
+      ? [{ label: "Revoked by", value: <Value>{actor.revokedBy}</Value> }]
+      : []),
+    ...(actor.reason
+      ? [
+          {
+            label: "Reason",
+            value: (
+              <Text color="fg" whiteSpace="pre-wrap" wordBreak="break-word">
+                {actor.reason}
+              </Text>
+            ),
+          },
+        ]
+      : []),
+  ];
 }
 
 /** A value that truncates with its full text a hover away. */
@@ -364,6 +473,19 @@ function Value({ children, mono }: { children: string; mono?: boolean }) {
     <Text truncate title={children} fontFamily={mono ? "mono" : void 0} color="fg">
       {children}
     </Text>
+  );
+}
+
+/** One name a line, so two of the same name read as two; a long list scrolls in place. */
+function ProjectNames({ projects }: { projects: readonly AuditProject[] }) {
+  return (
+    <Box as="ul" aria-label="Projects" listStyleType="none" maxHeight="180px" overflowY="auto">
+      {projects.map(({ id, name }) => (
+        <Text as="li" key={id} color="fg" overflowWrap="anywhere">
+          {name}
+        </Text>
+      ))}
+    </Box>
   );
 }
 
@@ -381,10 +503,12 @@ function Client({ userAgent }: { userAgent: string | null }) {
 function EntryDetail({
   run,
   actor,
+  projects,
   focusOccurrences,
 }: {
   run: AuditRun<EnrichedAuditLog>;
   actor: AuditActor;
+  projects: readonly AuditProject[];
   focusOccurrences: boolean;
 }) {
   const log = run.entries[0];
@@ -395,6 +519,7 @@ function EntryDetail({
 
   const hasDiff = log.before != null || log.after != null;
   const summary = auditChangeSummary({ before: log.before, after: log.after, limit: 50 });
+  const targetName = auditTargetName(log);
   const facts: { label: string; value: ReactNode }[] = [
     {
       label: "Time",
@@ -405,6 +530,7 @@ function EntryDetail({
       ),
     },
     { label: "Actor", value: <Value>{actorFacts(actor)}</Value> },
+    ...accessFacts(actor),
     { label: "Action", value: <Value mono>{log.action}</Value> },
     { label: "User agent", value: <Client userAgent={log.userAgent} /> },
     {
@@ -412,7 +538,7 @@ function EntryDetail({
       value: log.targetKind && log.targetId && (
         <HStack gap={2} minWidth={0}>
           <Text color="fg" flexShrink={0}>
-            {log.targetKind}
+            {(log.targetKind === "user" && targetName) || log.targetKind}
           </Text>
           <InlineCode variant="neutral" truncate="middle" textStyle="caption" minWidth={0}>
             {log.targetId}
@@ -427,6 +553,7 @@ function EntryDetail({
         </HStack>
       ),
     },
+    { label: "Projects", value: projects.length > 1 ? <ProjectNames projects={projects} /> : null },
     { label: "Operator", value: log.actorUserId && <Value mono>{log.actorUserId}</Value> },
     { label: "Entry id", value: <Value mono>{log.id}</Value> },
   ];
@@ -489,6 +616,15 @@ function EntryDetail({
             {log.error}
           </Text>
         </Box>
+      )}
+
+      {log.detailsHidden && (
+        <HStack gap={2} marginTop={4} color="fg.muted" alignItems="flex-start">
+          <Box flexShrink={0} paddingTop="3px">
+            <Lock size={12} aria-hidden />
+          </Box>
+          <Text>{AUDIT_DETAILS_HIDDEN}</Text>
+        </HStack>
       )}
 
       {hasDiff ? (

@@ -168,9 +168,11 @@ export const mockGetUsage = vi.fn(
       | {
           seatLimitInfo: MockSeatLimitInfo;
           membersCount: number;
+          membersDeveloperCount?: number;
           currentMonthMessagesCount?: number | null;
           messageLimitInfo?: MockMessageLimitInfo;
           usageUnit?: "traces" | "events";
+          activePlan?: { overPlan?: { sinceMs: number; members: number; maxMembers: number } };
         }
       | undefined;
     isLoading: boolean;
@@ -185,6 +187,15 @@ export const mockGetUsage = vi.fn(
 export const mockDetectCurrency = vi.fn(() => ({
   data: { currency: "EUR" as "EUR" | "USD" },
   isLoading: false,
+}));
+
+/** What `checkInvites` answers: nothing, or the refusal a member's address gets. */
+export const mockCheckInvitesMutateAsync = vi.fn(
+  async (_input: unknown): Promise<unknown> => undefined,
+);
+export const mockCheckInvites = vi.fn(() => ({
+  mutateAsync: mockCheckInvitesMutateAsync,
+  isPending: false,
 }));
 
 export const mockCreateInvitesMutate = vi.fn();
@@ -293,4 +304,5 @@ export function resetMocks() {
   mockPreviewDeveloperSeats.mockReturnValue({ data: undefined, isLoading: true, isError: false });
   mockSetDeveloperSeats.mockResolvedValue({ success: true });
   mockCreateInvitesMutateAsync.mockResolvedValue([{ id: "invite-1" }]);
+  mockCheckInvitesMutateAsync.mockResolvedValue(undefined);
 }

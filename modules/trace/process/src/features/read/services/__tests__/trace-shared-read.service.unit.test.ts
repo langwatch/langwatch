@@ -5,6 +5,7 @@ import {
   baseSpanSchema,
   SHARE_MAX_FULL_SPANS,
   TraceNotFoundError,
+  TraceWithheldOverPlanError,
   type Protections,
   type Span,
   type SpanResourceInfo,
@@ -19,14 +20,15 @@ import { TraceSharedReadService } from "../trace-shared-read.service.ts";
 
 const PROJECT_ID = "project-1";
 const TRACE_ID = "trace-1";
+const CAT = "https://pics.test/cat.png";
 
-function summary(): TraceSummaryData {
+function summary(computedInput = "the question"): TraceSummaryData {
   return {
     traceId: TRACE_ID,
     spanCount: 1,
     totalDurationMs: 10,
     computedIOSchemaVersion: "2025-12-18",
-    computedInput: "the question",
+    computedInput,
     computedOutput: "the answer",
     timeToFirstTokenMs: null,
     timeToLastTokenMs: null,
@@ -102,12 +104,15 @@ type Setup = {
   resolved?: ShareWithProject | Error;
   archived?: boolean;
   missingTrace?: boolean;
+  withheldTrace?: boolean;
   spans?: Span[];
   resources?: SpanResourceInfo[];
   cached?: unknown;
   refuseKey?: string;
   canSeeCosts?: boolean;
   visibilityCutoffMs?: number;
+  canSeeCapturedInput?: boolean;
+  computedInput?: string;
 };
 
 function setup(options: Setup = {}) {
@@ -117,10 +122,11 @@ function setup(options: Setup = {}) {
     limitKeys: [] as string[],
     cached: [] as unknown[],
     cutoffs: [] as (number | null | undefined)[],
+    signed: [] as { shareId: string; projectId: string; urls: readonly string[] }[],
   };
   const protections: Protections = {
     canSeeCosts: options.canSeeCosts ?? false,
-    canSeeCapturedInput: true,
+    canSeeCapturedInput: options.canSeeCapturedInput ?? true,
     canSeeCapturedOutput: true,
     visibilityCutoffMs: options.visibilityCutoffMs ?? null,
   };
@@ -128,7 +134,10 @@ function setup(options: Setup = {}) {
     readTraceSummary: async (input) => {
       calls.cutoffs.push(input.visibilityCutoffMs);
       if (options.missingTrace) throw new TraceNotFoundError(TRACE_ID);
-      return summary();
+      if (options.withheldTrace) {
+        throw new TraceWithheldOverPlanError({ traceId: TRACE_ID, members: 13, maxMembers: 2 });
+      }
+      return summary(options.computedInput);
     },
     readSpanSummaries: async () => [],
     readSpans: async (input) => {
@@ -150,6 +159,10 @@ function setup(options: Setup = {}) {
     findCachedPayload: async () => options.cached,
     cachePayload: async ({ payload }) => {
       calls.cached.push(payload);
+    },
+    getPictureAddresses: async (input) => {
+      calls.signed.push(input);
+      return Object.fromEntries(input.urls.map((url) => [url, `/signed/${input.shareId}/${url}`]));
     },
   });
   const service = TraceSharedReadService.create({
@@ -253,6 +266,16 @@ describe("TraceSharedReadService", () => {
         code: "share_link_not_found",
       });
     });
+
+    /** @scenario "A shared link to a withheld trace reads as a missing link" */
+    it("answers a trace withheld over plan like a bad token, without the plan counts", async () => {
+      const { service } = setup({ withheldTrace: true });
+
+      const failure = await service.getSharedTrace(ANONYMOUS).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({ code: "share_link_not_found" });
+      expect(JSON.stringify(failure)).not.toMatch(/maxMembers/);
+    });
   });
 
   describe("when the link resolves", () => {
@@ -349,6 +372,28 @@ describe("TraceSharedReadService", () => {
 
       expect(payload.isSpanDetailTruncated).toBe(true);
       expect(payload.spansFull).toHaveLength(SHARE_MAX_FULL_SPANS);
+    });
+
+    /** @scenario "A shared trace hands its viewer a short-lived signed address for each outside picture" */
+    it("hands a signed proxy address, minted for this share, for each outside address it shows", async () => {
+      const { service, calls } = setup({ computedInput: `look at ![a cat](${CAT})` });
+
+      const payload = await service.getSharedTrace(ANONYMOUS);
+
+      expect(payload.imageProxyUrls).toEqual({ [CAT]: `/signed/share-1/${CAT}` });
+      expect(calls.signed).toEqual([{ shareId: "share-1", projectId: PROJECT_ID, urls: [CAT] }]);
+    });
+
+    /** @scenario "A shared trace hands its viewer a short-lived signed address for each outside picture" */
+    it("signs no address in content the viewer may not see", async () => {
+      const { service } = setup({
+        computedInput: `look at ![a cat](${CAT})`,
+        canSeeCapturedInput: false,
+      });
+
+      const payload = await service.getSharedTrace(ANONYMOUS);
+
+      expect(payload.imageProxyUrls).toEqual({});
     });
 
     it("caches the built payload after authorization", async () => {

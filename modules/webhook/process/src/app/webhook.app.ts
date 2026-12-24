@@ -1,8 +1,10 @@
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type {
+  EventingCommands,
   EventingCommandSender,
   EventingParticipation,
+  OwnEventStore,
   ProcessStore,
   RetentionPolicyResolver,
 } from "@langwatch/eventing";
@@ -17,6 +19,7 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
+import { TraceApi } from "@langwatch/trace-contract";
 import {
   WebhookApi,
   webhookConfig,
@@ -31,6 +34,7 @@ import {
   buildWebhookDeliveryPipeline,
   type WebhookDeliveryDefinition,
 } from "../eventing/webhook-delivery.pipeline.ts";
+import type { WebhookTraceErasurePipeline } from "../eventing/webhook-trace-erasure.pipeline.ts";
 import type { WebhookEndpointRepository } from "../repositories/webhook-endpoint.repository.ts";
 import type { WebhookRepositories } from "../repositories/webhook.repositories.ts";
 import type { WebhookDispatchResult as DeliveryDispatchResult } from "../rules/webhook-delivery-contract.rules.ts";
@@ -40,6 +44,7 @@ import {
   type WebhookEndpointConfiguration,
 } from "../rules/webhook-endpoint-policy.rules.ts";
 import { WebhookAccessService } from "../services/webhook-access.service.ts";
+import { WebhookDeliveryErasureService } from "../services/webhook-delivery-erasure.service.ts";
 import { WebhookDeliveryMaintenanceService } from "../services/webhook-delivery-maintenance.service.ts";
 import { WebhookDeliveryRequestService } from "../services/webhook-delivery-request.service.ts";
 import {
@@ -53,12 +58,15 @@ import { WebhookEndpointRequeueService } from "../services/webhook-endpoint-requ
 import { WebhookEndpointStreamService } from "../services/webhook-endpoint-stream.service.ts";
 import { WebhookEndpointService } from "../services/webhook-endpoint.service.ts";
 import { WebhookEnvelopeService } from "../services/webhook-envelope.service.ts";
+import { WebhookErasedCallerService } from "../services/webhook-erased-caller.service.ts";
 import { WebhookEventsService } from "../services/webhook-events.service.ts";
+import { WebhookGatewayEventRequestService } from "../services/webhook-gateway-event-request.service.ts";
 import { WebhookGovernanceDeliveryService } from "../services/webhook-governance-delivery.service.ts";
 import { WebhookHealthService } from "../services/webhook-health.service.ts";
 import { WebhookRequestService } from "../services/webhook-request.service.ts";
 import { WebhookSpendReplayService } from "../services/webhook-spend-replay.service.ts";
 import { WebhookTestBoundsService } from "../services/webhook-test-bounds.service.ts";
+import { WebhookTraceErasureService } from "../services/webhook-trace-erasure.service.ts";
 import type { WebhookSpendReplayDoorApi } from "../transport/webhook-spend-replay.rest.ts";
 
 /** Synthetic test-fire ids; sent once and never read back by kind. */
@@ -163,6 +171,8 @@ type WebhookDeliveryParts = Readonly<{
   getPlan: WebhookDeliveryProcessDeps["getPlan"];
   dispatch: () => WebhookDeliveryProcessDeps["dispatch"];
   tenantRetention: RetentionPolicyResolver;
+  erasedCallers: WebhookErasedCallerService;
+  erasure: WebhookDeliveryErasureService;
 }>;
 
 export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoorApi {
@@ -175,6 +185,8 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
     projects: ProjectApi,
     /** Each tenant's retention, which the delivery event rows are stamped with. */
     retention: DataRetentionApi,
+    /** Which traces were deleted forever, asked before a delivery of one is kept. */
+    traces: TraceApi,
   };
   static readonly config = webhookConfig;
 
@@ -215,31 +227,41 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
         allowInsecureLocal: input.config.allowInsecureLocalUrls,
       }),
     });
+    const deliveries = WebhookDeliveryErasureService.create({ log: input.repositories.retention });
     app.#delivery = {
       endpoints: input.repositories.endpoints,
       retention: input.repositories.retention,
       getPlan: (organizationId) => entitlement.getActivePlan({ organizationId }),
       dispatch: () => deliver,
+      erasedCallers: WebhookErasedCallerService.create({ traces: input.dependencies.traces }),
+      erasure: deliveries,
       tenantRetention: {
         resolve: (tenantId) =>
           input.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
       },
     };
+    app.#erasure = { deliveries, traces: WebhookTraceErasureService.create({ deliveries }) };
     return app;
   }
 
   #delivery: WebhookDeliveryParts | undefined;
-  #requestSpendDelivery: EventingCommandSender<unknown> | undefined;
-  #requestGovernanceDelivery: EventingCommandSender<unknown> | undefined;
+  #erasure:
+    | Readonly<{ deliveries: WebhookDeliveryErasureService; traces: WebhookTraceErasureService }>
+    | undefined;
+  #gatewayEvents: WebhookGatewayEventRequestService | undefined;
 
   /** webhook_delivery for this role: the worker also hosts the delivery process manager. */
   deliveryPipeline({
     participation,
     processStore,
+    eventStore,
   }: {
     participation: EventingParticipation;
     processStore: ProcessStore;
+    /** The pipeline's own events, which a GDPR erasure deletes. */
+    eventStore?: OwnEventStore | undefined;
   }): WebhookDeliveryDefinition {
+    this.#erasure?.deliveries.bindDeliveryStores({ eventStore, processStore });
     const parts = this.#delivery;
     if (parts) {
       this.#dependencies = {
@@ -249,7 +271,10 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
       };
     }
     const retention = parts?.tenantRetention;
-    if (participation === "produce" || !parts) return buildWebhookDeliveryPipeline({ retention });
+    const erasedCallers = parts?.erasedCallers;
+    if (participation === "produce" || !parts) {
+      return buildWebhookDeliveryPipeline({ retention, erasedCallers });
+    }
     const deps = {
       processStore,
       endpoints: parts.endpoints,
@@ -257,9 +282,12 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
         parts.retention.pruneExpiredIdempotencyReceipts({ now }),
       dispatch: parts.dispatch(),
       getPlan: parts.getPlan,
+      erasedCallers: parts.erasedCallers,
+      erasure: parts.erasure,
     };
     return buildWebhookDeliveryPipeline({
       retention,
+      erasedCallers,
       deliveryProcess: WebhookDeliveryService.create(deps).processManager(),
       governanceProcess: WebhookGovernanceDeliveryService.create(deps).processManager(),
       gatewayEvents: (request) => this.requestGatewayEventDelivery(request),
@@ -271,18 +299,36 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
   }
 
   connectDelivery(commands: Readonly<Record<string, EventingCommandSender<unknown>>>): void {
-    this.#requestSpendDelivery = commands.requestSpendDelivery;
-    this.#requestGovernanceDelivery = commands.requestGovernanceDelivery;
+    const { requestSpendDelivery, requestGovernanceDelivery } = commands;
+    if (!requestSpendDelivery || !requestGovernanceDelivery) return;
+    const parts = this.#delivery;
+    this.#gatewayEvents = WebhookGatewayEventRequestService.create({
+      requestSpendDelivery,
+      requestGovernanceDelivery,
+      ...(parts ? { audience: { endpoints: parts.endpoints, getPlan: parts.getPlan } } : {}),
+    });
   }
 
-  /** Spend keeps its own command, wire and idempotency; a governance fact takes the other. */
+  /** webhook_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): WebhookTraceErasurePipeline {
+    return this.#traceErasure().pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<WebhookTraceErasurePipeline>): void {
+    this.#traceErasure().connect(commands);
+  }
+
+  #traceErasure(): WebhookTraceErasureService {
+    if (!this.#erasure) throw new Error("webhook was composed without its repositories");
+    return this.#erasure.traces;
+  }
+
+  /** Queues a gateway fact; a spend fact no endpoint of its organization listens to is dropped. */
   requestGatewayEventDelivery: WebhookApiContract["requestGatewayEventDelivery"] = async (
     input,
   ) => {
-    const sender = "spend" in input ? this.#requestSpendDelivery : this.#requestGovernanceDelivery;
-    if (!sender) throw new Error("webhook_delivery is not registered in this process");
-    const tenantId = "spend" in input ? input.spend.data.tenantId : input.governance.data.tenantId;
-    await sender.send({ ...input, tenantId });
+    if (!this.#gatewayEvents) throw new Error("webhook_delivery is not registered in this process");
+    await this.#gatewayEvents.request(input);
   };
 
   /** Compatibility construction used by process roots and tests not yet on
@@ -427,11 +473,16 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
 
   get #deliveryRequests(): WebhookDeliveryRequestService {
     const { endpoints, endpointStream } = this.#dependencies;
-    const getPlan = this.#delivery?.getPlan;
-    if (!endpointStream || !getPlan) {
+    const parts = this.#delivery;
+    if (!endpointStream || !parts) {
       throw new Error("webhook requestDelivery needs the process store eventing supplies");
     }
-    return WebhookDeliveryRequestService.create({ endpoints, getPlan, stream: endpointStream });
+    return WebhookDeliveryRequestService.create({
+      endpoints,
+      getPlan: parts.getPlan,
+      stream: endpointStream,
+      erasedCallers: parts.erasedCallers,
+    });
   }
 
   get #requeue(): WebhookEndpointRequeueService {

@@ -6,8 +6,8 @@ import {
   parseSummedNanoUsd,
   PROVIDER_BUCKET_SEPARATOR,
   type GatewayBudgetLedgerStatus,
-  type GatewayBudgetResource,
   type GatewayBudgetWindow,
+  type GatewayLedgerScope,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -20,6 +20,7 @@ import type {
   GatewayBudgetSpendRecord,
   GatewayBudgetSpendRepository,
   LedgerEventRow,
+  ModelSpend,
   PulledUsageRow,
   PulledUsageTotals,
   ScopeSpend,
@@ -226,6 +227,29 @@ export class MemoryGatewayBudgetSpendRepository implements GatewayBudgetSpendRep
       .toSorted((left, right) => (left.scopeId < right.scopeId ? -1 : 1));
   }
 
+  async findModelSpendForTarget({
+    tenantIds,
+    target,
+  }: {
+    tenantIds: string[];
+    target: BudgetSpendTarget & { periodFloorMs: number };
+  }): Promise<ModelSpend[]> {
+    const tenants = new Set(tenantIds);
+    const spentByModel = new Map<string, bigint>();
+    for (const row of this.#successful()) {
+      if (
+        !tenants.has(row.tenantId) ||
+        row.window !== target.window ||
+        !matchesTarget(row, target) ||
+        row.occurredAtMs < target.periodFloorMs
+      ) {
+        continue;
+      }
+      spentByModel.set(row.model, (spentByModel.get(row.model) ?? 0n) + row.amountNanoUsd);
+    }
+    return [...spentByModel.entries()].map(([model, spentNanoUsd]) => ({ model, spentNanoUsd }));
+  }
+
   async recentEventsForBudget(
     tenantIds: string[],
     budgetId: string,
@@ -364,7 +388,7 @@ function spentFromNano(nano: bigint): { spentNanoUsd: number; spentUsd: string }
 }
 
 /** The ledger's spelling of a budget scope. */
-function scopeOf(scope: GatewayBudgetResource["scopeType"]): string {
+function scopeOf(scope: GatewayLedgerScope): string {
   switch (scope) {
     case "ORGANIZATION":
       return "org";
@@ -380,5 +404,7 @@ function scopeOf(scope: GatewayBudgetResource["scopeType"]): string {
       return "group";
     case "ATTRIBUTED_USER":
       return "attributed_user";
+    case "ONLINE_EVALUATION":
+      return "online_evaluation";
   }
 }

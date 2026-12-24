@@ -20,6 +20,7 @@ import {
   NavigationHostProvider,
   type NavigationAccountMenu,
   type NavigationCommandBar,
+  type NavigationHistoryAction,
   type NavigationLangy,
 } from "./model/navigation-host.ts";
 
@@ -35,12 +36,15 @@ export type StubNavigationReadings = {
   currentUser?: NavigationUser;
   organizationRole?: string;
   rememberedProjectSlug?: string;
+  historyAction?: NavigationHistoryAction;
   permissions?: readonly string[];
   /** Held across the organization on top of `permissions`, as the session's own read adds them. */
   organizationPermissions?: readonly string[];
   flags?: Readonly<Record<string, NavigationFlagReading>>;
   waiting?: ReactNode;
   notFound?: ReactNode;
+  /** What organization draws for a member refused a team or a project. */
+  teamAccessWaiting?: (input: { organizationName: string; projectSlug?: string }) => ReactNode;
   pathname?: string;
   search?: string;
   projectParam?: string;
@@ -166,8 +170,16 @@ export class StubNavigationHost extends NavigationHost {
     return this.readings.notFound ?? null;
   }
 
+  override teamAccessWaiting(input: { organizationName: string; projectSlug?: string }): ReactNode {
+    return this.readings.teamAccessWaiting?.(input) ?? null;
+  }
+
   pathname(): string {
     return this.readings.pathname ?? "/";
+  }
+
+  override historyAction(): NavigationHistoryAction {
+    return this.readings.historyAction ?? "push";
   }
 
   search(): string {

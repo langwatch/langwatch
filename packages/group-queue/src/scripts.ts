@@ -1,4 +1,4 @@
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 import type IORedis from "ioredis";
 import type { Cluster } from "ioredis";
 
@@ -652,6 +652,36 @@ local function gqRecoverClaimedJobs(claimedKey, jobsKey, dataKey, totalPendingKe
   redis.call("DEL", claimedKey)
   return recovered
 end
+
+-- The tenant's claimed-groups set (ADR-092), beside the claimed record; nil for an untenanted group.
+local function gqTenantClaimsKey(claimedKey, groupId)
+  local slashPos = string.find(groupId, "/", 1, true)
+  if not slashPos or slashPos == 1 then return nil end
+  local keyPrefix = string.sub(claimedKey, 1, #claimedKey - #groupId - 14)
+  return keyPrefix .. "tenant-claims:" .. string.sub(groupId, 1, slashPos - 1)
+end
+
+-- The list must outlive both keys it stands for: the claimed record and the active key.
+local function gqClaimListTtlMs(activeTtlSec)
+  return math.max(${GROUP_KEY_TTL_MS}, (tonumber(activeTtlSec) or 0) * 1000)
+end
+
+local function gqListClaim(claimedKey, groupId, activeTtlSec)
+  local indexKey = gqTenantClaimsKey(claimedKey, groupId)
+  if not indexKey then return end
+  redis.call("SADD", indexKey, groupId)
+  redis.call("PEXPIRE", indexKey, gqClaimListTtlMs(activeTtlSec))
+end
+
+local function gqKeepClaimListed(claimedKey, groupId, activeTtlSec)
+  local indexKey = gqTenantClaimsKey(claimedKey, groupId)
+  if indexKey then redis.call("PEXPIRE", indexKey, gqClaimListTtlMs(activeTtlSec)) end
+end
+
+local function gqUnlistClaim(claimedKey, groupId)
+  local indexKey = gqTenantClaimsKey(claimedKey, groupId)
+  if indexKey then redis.call("SREM", indexKey, groupId) end
+end
 `;
 
 /**
@@ -781,6 +811,23 @@ local function gqSettledReadyScore(jobsKey, dispatchAfter, nowMs, settleWindowMs
 end
 `;
 
+/**
+ * Whether a job would open a new group for a tenant whose parked groups reached the backlog bound
+ * (specs/tenant-backlog-bound.feature). A group with jobs, a claim or a block is never new, and a
+ * job its live dedup key squashes after dispatch (`squashKey`) opens nothing.
+ */
+const TENANT_BACKLOG_HELPER_LUA = `
+local function opensGroupOverBacklog(keyPrefix, groupId, bound, squashKey)
+  if bound <= 0 then return false end
+  local groupPrefix = keyPrefix .. "group:" .. groupId
+  if redis.call("ZCARD", groupPrefix .. ":jobs") > 0 then return false end
+  if redis.call("EXISTS", groupPrefix .. ":active", groupPrefix .. ":claimed") > 0 then return false end
+  if squashKey and redis.call("EXISTS", squashKey) == 1 then return false end
+  if redis.call("SISMEMBER", keyPrefix .. "blocked", groupId) == 1 then return false end
+  return redis.call("ZCARD", keyPrefix .. "parked:" .. parkTenantOf(groupId)) >= bound
+end
+`;
+
 // Every script's first line declares Redis 7 flags (ARCHITECTURE.md §9): `#!lua` is refused whole
 // at the memory cap, `allow-oom` marks a script that frees memory or must run to drain.
 const STAGE_LUA =
@@ -790,6 +837,7 @@ const STAGE_LUA =
   BLOB_LEASE_HELPER_LUA +
   TTL_HELPER_LUA +
   PARK_HELPER_LUA +
+  TENANT_BACKLOG_HELPER_LUA +
   `
 local groupJobsKey    = KEYS[1]
 local readyKey        = KEYS[2]
@@ -822,8 +870,15 @@ local claimToken     = ARGV[12] or ""
 -- A fresh send's settling window and the batch that ends it early; absent (a restage) settles nothing.
 local settleWindowMs = tonumber(ARGV[13]) or 0
 local settleMaxBatch = tonumber(ARGV[14]) or 1
+-- A fresh send that asks for it: past the tenant's backlog bound a new group is refused whole.
+local backlogBound   = tonumber(ARGV[15]) or 0
 if claimToken ~= "" and redis.call("HGET", claimedKey, "token") ~= claimToken then
   return {-1, ""}
+end
+local survivingDedupKey = nil
+if dedupId ~= "" and dedupTtlMs > 0 and tonumber(ARGV[11]) == 1 then survivingDedupKey = dedupKey end
+if opensGroupOverBacklog(parkKeyPrefixOf(readyKey), groupId, backlogBound, survivingDedupKey) then
+  return {-2, ""}
 end
 if globalBudget > 0 then
   redis.call("ZADD", parkKeyPrefixOf(readyKey) .. "demanding-tenants", nowMs, parkTenantOf(groupId))
@@ -939,6 +994,7 @@ const STAGE_BATCH_LUA =
   BLOB_LEASE_HELPER_LUA +
   TTL_HELPER_LUA +
   PARK_HELPER_LUA +
+  TENANT_BACKLOG_HELPER_LUA +
   `
 local readyKey        = KEYS[1]
 local signalKey       = KEYS[2]
@@ -950,8 +1006,11 @@ local count     = tonumber(ARGV[2])
 -- always last, nowMs just before it. globalBudget>0 enables the dynamic cap, in
 -- which case each enqueued group's tenant is recorded as a live claimant in the
 -- demanding-tenants recency ZSET (see STAGE_LUA for the enqueue-only rationale).
-local globalBudget = tonumber(ARGV[#ARGV]) or 0
-local nowMs        = tonumber(ARGV[#ARGV - 1])
+-- The backlog bound and its mode come last: 0 off, 1 refuses each such job, 2 the whole batch.
+local boundMode    = tonumber(ARGV[#ARGV]) or 0
+local backlogBound = tonumber(ARGV[#ARGV - 1]) or 0
+local globalBudget = tonumber(ARGV[#ARGV - 2]) or 0
+local nowMs        = tonumber(ARGV[#ARGV - 3])
 
 local newStagedCount = 0
 local affectedGroups = {}
@@ -973,7 +1032,28 @@ local function isGroupBlocked(groupId)
   return blockedGroups[groupId]
 end
 
+local refusedJobs = {}
+if boundMode > 0 and backlogBound > 0 then
+  for i = 1, count do
+    local offset = 2 + (i - 1) * 11
+    local groupId = ARGV[offset + 2]
+    local dedupId = ARGV[offset + 4]
+    local survivingDedupKey = nil
+    if dedupId ~= "" and (tonumber(ARGV[offset + 5]) or 0) > 0 and tonumber(ARGV[offset + 9]) == 1 then
+      survivingDedupKey = keyPrefix .. "dedup:" .. dedupId
+    end
+    if opensGroupOverBacklog(keyPrefix, groupId, backlogBound, survivingDedupKey) then
+      if boundMode == 2 then return {-2, {}, {}} end
+      refusedJobs[i] = true
+    end
+  end
+end
+
 for i = 1, count do
+  if refusedJobs[i] then
+    outcomes[i] = 3
+    orphanedValues[i] = ""
+  else
   -- Per-job stride is 11: stagedJobId..shouldReplace (8) + shouldSurviveDispatch
   -- + settleWindowMs + settleMaxBatch. nowMs/globalBudget stay appended once after
   -- the loop and are read end-relative, so they are unaffected by the stride.
@@ -1085,6 +1165,7 @@ for i = 1, count do
     if settleBatches[groupId] == nil or settleMaxBatch < settleBatches[groupId] then
       settleBatches[groupId] = settleMaxBatch
     end
+  end
   end
 end
 
@@ -1491,6 +1572,7 @@ local function scanBatch(effCap, bypassPark, dispatched)
                 redis.call("HSET", claimedKey, "token", claimToken)
               end
               redis.call("PEXPIRE", claimedKey, ${GROUP_KEY_TTL_MS})
+              gqListClaim(claimedKey, groupId, activeTtlSec)
 
               results[#results + 1] = stagedJobId
               results[#results + 1] = groupId
@@ -1745,6 +1827,7 @@ gqReleaseClaimMarker(string.sub(activeKey, 1, #activeKey - 7) .. ":claim", ARGV[
 
 redis.call("DEL", claimedKey)
 redis.call("DEL", activeKey)
+gqUnlistClaim(claimedKey, groupId)
 -- The handed-back job is done with, so no worker that handed it back passes the group over any
 -- longer (#9148). A sibling that ran ahead of it leaves the record.
 local groupKeyPrefix = string.sub(activeKey, 1, #activeKey - 7)
@@ -1844,6 +1927,7 @@ if gqOwnsClaim(claimedKey, activeKey, stagedJobId, claimToken) then
   redis.call("SET", activeKey, stagedJobId, "EX", activeTtlSec)
   if claimToken ~= "" then
     redis.call("PEXPIRE", claimedKey, ${GROUP_KEY_TTL_MS})
+    gqKeepClaimListed(claimedKey, groupId, activeTtlSec)
   end
   -- Keep the pending-sibling jobs/data keys alive while this group is actively
   -- processing: a long-running active job must not let staged siblings expire
@@ -1952,10 +2036,11 @@ if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   end
 end
 
--- 5. Store error info for Skynet visibility
+-- 5. Store error info for Skynet visibility. blockedAt (Redis time) is what the blocked-age
+--    gauge reads; every exit path DELs this hash (specs/blocked-group-age.feature).
 if errorMessage and errorMessage ~= "" then
   local errorKey = keyPrefix .. "group:" .. groupId .. ":error"
-  redis.call("HSET", errorKey, "message", errorMessage, "stack", errorStack or "", "timestamp", tostring(score))
+  redis.call("HSET", errorKey, "message", errorMessage, "stack", errorStack or "", "timestamp", tostring(score), "blockedAt", string.format("%.0f", gqRedisNowMs()))
 end
 
 -- 6. Increment failed counter for Skynet
@@ -2035,6 +2120,8 @@ local attemptTtlSec         = tonumber(ARGV[11])
 -- Static operator soft-cap, as COMPLETE_LUA reads it. 0 = cap disabled.
 local staticCap             = tonumber(ARGV[12]) or 0
 local claimToken            = ARGV[13] or ""
+-- A planned wait releases the group at once instead of holding it for the delay.
+local releaseGroup          = ARGV[17] == "1"
 local claimedKey            = keyPrefix .. "group:" .. groupId .. ":claimed"
 
 -- 1. Validate this worker still owns the claim; the job goes back to jobs below,
@@ -2084,12 +2171,20 @@ refreshGroupKeyTtl(groupJobsKey, groupDataKey, nowMs)
 --    parked-aware write so the invariant holds (an active group entering retry
 --    is never itself parked, so this normally writes straight to ready).
 local readyKey = keyPrefix .. "ready"
-addToReadyOrParked(readyKey, groupId, dispatchAfterMs, false)
+-- A released group comes due with its earliest job, as COMPLETE_LUA re-scores it.
+local readyScore = dispatchAfterMs
+if releaseGroup then
+  local head = redis.call("ZRANGE", groupJobsKey, 0, 0, "WITHSCORES")
+  if #head >= 2 then readyScore = tonumber(head[2]) end
+end
+addToReadyOrParked(readyKey, groupId, readyScore, false)
 
--- 4. Set the active key to the staged-job id with a TTL matching the backoff
---    period. While the key exists the group is locked (preserves FIFO
+-- 4. A retry sets the active key to the staged-job id with a TTL matching the
+--    backoff period. While the key exists the group is locked (preserves FIFO
 --    ordering); when it expires the dispatcher picks up the retry on its next
---    poll.
+--    poll. A wait (releaseGroup) deletes the key instead: the group is free at
+--    once, scored by its earliest job in step 3, so its other due jobs run
+--    first and the waiting job comes due after its delay.
 --
 --    THIS TTL IS WHAT MAKES THE BACKOFF REAL, and nothing here defends it.
 --    A REFRESH from the worker's heartbeat would reset it to the full
@@ -2102,11 +2197,20 @@ addToReadyOrParked(readyKey, groupId, dispatchAfterMs, false)
 --    this script (stopHeartbeat() in groupQueue.ts, ordered ahead of
 --    retryRestage on the same connection). Do not move that call later on the
 --    assumption that this line still guards it.
-redis.call("SET", activeKey, newStagedJobId, "EX", retryTtlSec)
+if releaseGroup then
+  -- A wait holds nothing: the group's other due jobs run while this one waits.
+  redis.call("DEL", activeKey)
+  redis.call("LPUSH", keyPrefix .. "signal", "1")
+  redis.call("LTRIM", keyPrefix .. "signal", 0, 999)
+else
+  redis.call("SET", activeKey, newStagedJobId, "EX", retryTtlSec)
+end
 
 -- 5. A group waiting out its backoff runs nothing, so it frees its tenant slot
---    and unparks into the headroom, exactly as COMPLETE_LUA does. The active key
---    above still locks the group, so its jobs keep their order (ARCHITECTURE §9).
+--    and unparks into the headroom, exactly as COMPLETE_LUA does. For a retry the
+--    active key above still locks the group, so its jobs keep their order
+--    (ARCHITECTURE §9); a released group's next due job takes a slot again at
+--    dispatch, as after a completion.
 if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   local slashPos = string.find(groupId, "/", 1, true)
   if slashPos and slashPos > 1 then
@@ -2201,11 +2305,13 @@ export interface GroupRetryRestage {
   backoffMs: number;
   /** The dispatch's token; without it the active key alone decides ownership, as before. */
   claimToken?: string;
-  /** Recorded on the group's retry chain in the same atomic step. */
-  attempt: number;
+  /** Recorded on the group's retry chain in the same atomic step; absent, the chain is kept. */
+  attempt?: number;
   attemptTtlSec: number;
   /** A hand-back: `workerId` passes the group over for `ttlMs`, or until this job completes. */
   passOver?: { workerId: string; ttlMs: number };
+  /** A planned wait: the group is released at once, so its other due jobs run meanwhile. */
+  releaseGroup?: boolean;
 }
 
 /**
@@ -2308,6 +2414,9 @@ export const DEFAULT_BISECTION_SPLITS_PER_DISPATCH = 32;
  */
 export const DEFAULT_GLOBAL_BUDGET = 0;
 
+/** Parked groups one tenant may hold on a queue before a send opening a new group is refused. */
+export const DEFAULT_TENANT_BACKLOG_BOUND = 20_000;
+
 /**
  * Set holding every active group-queue name. Producers register on
  * construction so the ops dashboard enumerates queues with O(1) SMEMBERS;
@@ -2380,6 +2489,8 @@ local baselineKey = KEYS[5]
 local registrationsKey = KEYS[6]
 local liveKey = KEYS[7]
 local openListsKey = KEYS[8]
+-- Wakes a dispatchListed consumer at once when an open list gets work; its poll stays the fallback.
+local listedSignalKey = KEYS[9]
 local keyPrefix = ARGV[1]
 local ttlSec = tonumber(ARGV[2])
 local scoreBase = tonumber(ARGV[3])
@@ -2409,6 +2520,10 @@ redis.call("EXPIRE", liveKey, ttlSec)
 redis.call("ZADD", openListsKey, "XX", "GT", openUntilMs, targetKey)
 redis.call("LPUSH", signalKey, "1")
 redis.call("LTRIM", signalKey, 0, 999)
+if redis.call("ZSCORE", openListsKey, targetKey) then
+  redis.call("LPUSH", listedSignalKey, "1")
+  redis.call("LTRIM", listedSignalKey, 0, 999)
+end
 return #ARGV - 4
 `;
 const registerPreflightTargetsScript = new CachedLuaScript(REGISTER_PREFLIGHT_TARGETS_LUA);
@@ -2587,6 +2702,9 @@ const drainGroupScript = new CachedLuaScript(DRAIN_GROUP_LUA);
 const completeScript = new CachedLuaScript(COMPLETE_LUA);
 const refreshScript = new CachedLuaScript(REFRESH_LUA);
 const restageAndBlockScript = new CachedLuaScript(RESTAGE_AND_BLOCK_LUA);
+
+/** Stored for an error with no message, so the record (and its `blockedAt`) is still written. */
+export const BLOCKED_WITHOUT_MESSAGE = "The job failed with an error that carried no message";
 const retryRestageScript = new CachedLuaScript(RETRY_RESTAGE_LUA);
 const claimGuardScript = new CachedLuaScript(CLAIM_GUARD_LUA);
 const releaseClaimScript = new CachedLuaScript(RELEASE_CLAIM_LUA);
@@ -2625,28 +2743,29 @@ export async function deleteStrandedGroup({
 }
 
 /** One batched job's staging: squashed by dedup, a new member, or an id already staged, updated. */
-export type StagedJobOutcome = "deduplicated" | "inserted" | "updated";
+export type StagedJobOutcome = "deduplicated" | "inserted" | "updated" | "refused";
 
 const STAGED_JOB_OUTCOMES: Readonly<Record<string, StagedJobOutcome>> = {
   "0": "deduplicated",
   "1": "inserted",
   "2": "updated",
+  "3": "refused",
 };
 
 /**
  * STAGE_BATCH_LUA's reply: [newStagedCount, orphanedValues[], outcomes[]]. A bare integer or a
  * shorter array comes from a stale cached script mid-deploy, and is read as far as it goes.
  */
-function stageBatchReplyOf(result: unknown): {
-  newStagedCount: number;
-  orphanedValues: string[];
-  outcomes: StagedJobOutcome[];
-} {
+function stageBatchReplyOf(result: unknown): StageBatchReply {
   if (!Array.isArray(result)) {
-    return { newStagedCount: Number(result), orphanedValues: [], outcomes: [] };
+    return { newStagedCount: Number(result), orphanedValues: [], outcomes: [], refused: false };
   }
   const [count, orphans, outcomes] = result as [number, unknown, unknown];
+  if (Number(count) === STAGE_REFUSED_OVER_BACKLOG) {
+    return { newStagedCount: 0, orphanedValues: [], outcomes: [], refused: true };
+  }
   return {
+    refused: false,
     newStagedCount: Number(count),
     orphanedValues: Array.isArray(orphans) ? orphans.map((v) => (v == null ? "" : String(v))) : [],
     outcomes: Array.isArray(outcomes)
@@ -2654,6 +2773,26 @@ function stageBatchReplyOf(result: unknown): {
       : [],
   };
 }
+
+/** The stage scripts' answer for a send refused over its tenant's backlog bound. */
+const STAGE_REFUSED_OVER_BACKLOG = -2;
+
+/** `stageBatch`'s answer; `refused` when a whole-batch bound refused it and nothing was staged. */
+export interface StageBatchReply {
+  newStagedCount: number;
+  orphanedValues: string[];
+  outcomes: StagedJobOutcome[];
+  refused: boolean;
+}
+
+/** How a batch meets the backlog bound: off, each job refused alone, or the batch refused whole. */
+export type StageBatchBound = "off" | "each" | "whole";
+
+const STAGE_BATCH_BOUND_MODES: Readonly<Record<StageBatchBound, number>> = {
+  off: 0,
+  each: 1,
+  whole: 2,
+};
 
 /** How long a freshly staged group waits for more jobs, and the batch size that ends the wait. */
 export interface StageSettling {
@@ -2680,6 +2819,7 @@ export class GroupStagingScripts {
   private readonly queueName: string;
   private readonly tenantConcurrencyCap: number;
   private readonly globalConcurrencyBudget: number;
+  private readonly tenantBacklogBound: number;
   private readonly claimMarkerOwner: string;
 
   constructor(
@@ -2688,6 +2828,8 @@ export class GroupStagingScripts {
     policy: {
       tenantConcurrencyCap?: number;
       globalConcurrencyBudget?: number;
+      /** Parked groups a tenant may hold before a send opening a new one is refused; 0 is off. */
+      tenantBacklogBound?: number;
       /** The worker whose poison-guard marker every outcome script releases; absent, none is. */
       claimMarkerOwner?: string;
     } = {},
@@ -2697,6 +2839,7 @@ export class GroupStagingScripts {
     this.keyPrefix = `${queueName}:gq:`;
     this.tenantConcurrencyCap = policy.tenantConcurrencyCap ?? DEFAULT_TENANT_CAP;
     this.globalConcurrencyBudget = policy.globalConcurrencyBudget ?? DEFAULT_GLOBAL_BUDGET;
+    this.tenantBacklogBound = policy.tenantBacklogBound ?? DEFAULT_TENANT_BACKLOG_BOUND;
     this.claimMarkerOwner = policy.claimMarkerOwner ?? "";
   }
 
@@ -2725,6 +2868,7 @@ export class GroupStagingScripts {
     shouldSurviveDispatch = false,
     claimToken = "",
     settle,
+    boundTenantBacklog = false,
   }: {
     stagedJobId: string;
     groupId: string;
@@ -2739,7 +2883,9 @@ export class GroupStagingScripts {
     claimToken?: string;
     /** A fresh send's settling window; a restage omits it and is claimable as before. */
     settle?: StageSettling;
-  }): Promise<{ isNew: boolean; orphanedValue: string; claimLost: boolean }> {
+    /** A fresh send asks for the tenant backlog bound; a restage or redrive never does. */
+    boundTenantBacklog?: boolean;
+  }): Promise<{ isNew: boolean; orphanedValue: string; claimLost: boolean; refused: boolean }> {
     const groupJobsKey = `${this.keyPrefix}group:${groupId}:jobs`;
     const readyKey = `${this.keyPrefix}ready`;
     const signalKey = `${this.keyPrefix}signal`;
@@ -2772,13 +2918,14 @@ export class GroupStagingScripts {
       jobDataJson,
       String(shouldExtend ? 1 : 0),
       String(shouldReplace ? 1 : 0),
-      String(nowInstant().epochMilliseconds),
+      String(nowEpochMs()),
       String(this.globalConcurrencyBudget),
       // ARGV[11] — appended after globalBudget so no existing index shifts.
       String(shouldSurviveDispatch ? 1 : 0),
       claimToken,
       String(settle?.windowMs ?? 0),
       String(settle?.maxBatch ?? 1),
+      String(boundTenantBacklog ? this.tenantBacklogBound : 0),
     );
 
     // STAGE_LUA returns [code, orphanedValue]. Tolerate a bare
@@ -2790,6 +2937,7 @@ export class GroupStagingScripts {
     return {
       isNew: Number(code) === 1,
       claimLost: Number(code) === -1,
+      refused: Number(code) === STAGE_REFUSED_OVER_BACKLOG,
       orphanedValue:
         typeof orphanedValue === "string" || typeof orphanedValue === "number"
           ? String(orphanedValue)
@@ -2802,12 +2950,13 @@ export class GroupStagingScripts {
    * @returns `newStagedCount`, and index-aligned `orphanedValues` of squashed jobs (`""` where
    *   nothing displaced) and `outcomes` (empty from a script that predates them).
    */
-  async stageBatch(jobs: readonly StageBatchJob[]): Promise<{
-    newStagedCount: number;
-    orphanedValues: string[];
-    outcomes: StagedJobOutcome[];
-  }> {
-    if (jobs.length === 0) return { newStagedCount: 0, orphanedValues: [], outcomes: [] };
+  async stageBatch(
+    jobs: readonly StageBatchJob[],
+    { boundTenantBacklog = "off" }: { boundTenantBacklog?: StageBatchBound } = {},
+  ): Promise<StageBatchReply> {
+    if (jobs.length === 0) {
+      return { newStagedCount: 0, orphanedValues: [], outcomes: [], refused: false };
+    }
 
     const readyKey = `${this.keyPrefix}ready`;
     const signalKey = `${this.keyPrefix}signal`;
@@ -2835,8 +2984,10 @@ export class GroupStagingScripts {
     // Appended after all per-job args: nowMs then globalBudget last, so the Lua
     // reads globalBudget as ARGV[#ARGV] and nowMs as ARGV[#ARGV-1] regardless of
     // job count.
-    args.push(String(nowInstant().epochMilliseconds));
+    args.push(String(nowEpochMs()));
     args.push(String(this.globalConcurrencyBudget));
+    args.push(String(this.tenantBacklogBound));
+    args.push(String(STAGE_BATCH_BOUND_MODES[boundTenantBacklog]));
 
     const result = await stageBatchScript.run(
       this.redis,
@@ -3036,7 +3187,7 @@ export class GroupStagingScripts {
         jobName ?? "",
         `${this.keyPrefix}tenant_active_z:`,
         String(this.tenantConcurrencyCap),
-        String(nowInstant().epochMilliseconds),
+        String(nowEpochMs()),
         dropped ? "1" : "",
         claimToken,
         endsRetryChain ? "1" : "",
@@ -3203,7 +3354,7 @@ export class GroupStagingScripts {
         stagedJobId,
         String(activeTtlSec),
         groupId,
-        String(nowInstant().epochMilliseconds),
+        String(nowEpochMs()),
         `${this.keyPrefix}tenant_active_z:`,
         claimToken,
       ],
@@ -3250,7 +3401,8 @@ export class GroupStagingScripts {
       newStagedJobId,
       String(score),
       jobDataJson,
-      errorMessage ?? "",
+      // An empty message would skip the error record, and with it the time the group was blocked.
+      errorMessage || BLOCKED_WITHOUT_MESSAGE,
       errorStack ?? "",
       `${this.keyPrefix}tenant_active_z:`,
       claimToken,
@@ -3291,6 +3443,7 @@ export class GroupStagingScripts {
     attemptTtlSec,
     claimToken = "",
     passOver,
+    releaseGroup = false,
   }: GroupRetryRestage): ScriptCall {
     // TTL = backoff + 2s buffer so the key expires just after the job becomes eligible
     const retryTtlSec = Math.ceil(backoffMs / 1000) + 2;
@@ -3308,14 +3461,15 @@ export class GroupStagingScripts {
         jobDataJson,
         String(retryTtlSec),
         `${this.keyPrefix}tenant_active_z:`,
-        String(nowInstant().epochMilliseconds),
-        String(attempt),
+        String(nowEpochMs()),
+        attempt === undefined ? "" : String(attempt),
         String(attemptTtlSec),
         String(this.tenantConcurrencyCap),
         claimToken,
         this.claimMarkerOwner,
         passOver?.workerId ?? "",
         String(passOver?.ttlMs ?? 0),
+        releaseGroup ? "1" : "",
       ],
     };
   }
@@ -3516,6 +3670,11 @@ export class GroupStagingScripts {
     return `${this.keyPrefix}signal`;
   }
 
+  /** The list a `dispatchListed` consumer blocks on: pushed when an open list gets work. */
+  getListedSignalKey(): string {
+    return `${this.keyPrefix}signal:listed`;
+  }
+
   /**
    * Get the number of groups in the ready set. O(1) via ZCARD.
    */
@@ -3590,7 +3749,7 @@ export class GroupStagingScripts {
     for (let start = 0; start < groupIds.length; start += PREFLIGHT_GROUPS_PER_CALL) {
       await registerPreflightTargetsScript.run(
         this.redis,
-        8,
+        9,
         targetKey,
         `${targetKey}:candidates`,
         this.getSignalKey(),
@@ -3599,10 +3758,11 @@ export class GroupStagingScripts {
         `${targetKey}:registrations`,
         `${targetKey}:live`,
         this.openGroupListsKey(),
+        this.getListedSignalKey(),
         this.keyPrefix,
         String(LISTED_GROUPS_TTL_SEC),
         String(start),
-        String(nowInstant().epochMilliseconds + LISTED_GROUPS_TTL_SEC * 1000),
+        String(nowEpochMs() + LISTED_GROUPS_TTL_SEC * 1000),
         ...groupIds.slice(start, start + PREFLIGHT_GROUPS_PER_CALL),
       );
     }

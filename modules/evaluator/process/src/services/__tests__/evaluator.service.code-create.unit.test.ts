@@ -32,6 +32,8 @@ function unusedRepository(): EvaluatorRepository {
     findByIdOrSlug: notUsedHere,
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
+    countByModel: notUsedHere,
+    findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
     update: notUsedHere,
@@ -45,6 +47,10 @@ function unusedRepository(): EvaluatorRepository {
     removeLabel: notUsedHere,
     findUnversioned: notUsedHere,
     backfillFirstVersion: notUsedHere,
+    findWithWorkflowPins: notUsedHere,
+    findVersionsRunning: notUsedHere,
+    clearWorkflowPins: notUsedHere,
+    appendEngineMove: notUsedHere,
   };
 }
 
@@ -116,6 +122,7 @@ function buildService() {
         record: async () => ({ id: "audit", occurredAt: 0 }),
         listEntityHistory: async () => [],
         findByTargetKind: async () => [],
+        findForOrganization: async () => [],
         hasRecordedSince: async () => false,
       },
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),

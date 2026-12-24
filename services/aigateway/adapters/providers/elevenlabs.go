@@ -42,15 +42,13 @@ const (
 	elevenLabsSTTFileField = "file"
 )
 
-// newElevenLabsAudioClient builds the client for the native audio routes.
-// Redirects are never followed and every resolved address is re-checked
-// against the endpoint policy at dial time, for the reason the mint client
-// gives: the request carries the customer's provider key in a header Go does
-// not strip across hosts. The timeout is the gateway-wide provider ceiling,
-// because synthesis and transcription are real work rather than a mint.
-func newElevenLabsAudioClient(policy customerEndpointPolicy) *http.Client {
+// newHostedProviderClient serves direct calls to a hosted provider (audio
+// routes, Mistral chat stream). Redirects are never followed and each dialed
+// address is re-checked against the endpoint policy, since the request carries
+// the provider key. The timeout is the gateway-wide provider ceiling.
+func newHostedProviderClient(policy customerEndpointPolicy) *http.Client {
 	timeout := ProviderRequestTimeoutSeconds * time.Second
-	dialer := policyDialer(policy, timeout)
+	dialer := policy.egress.Dialer(timeout)
 	return &http.Client{
 		Timeout: timeout,
 		// Kept-alive connections are what keep a streamed call's first byte
@@ -77,7 +75,7 @@ var fallbackElevenLabsAudioClient = func() func(customerEndpointPolicy) *http.Cl
 		client *http.Client
 	)
 	return func(policy customerEndpointPolicy) *http.Client {
-		once.Do(func() { client = newElevenLabsAudioClient(policy) })
+		once.Do(func() { client = newHostedProviderClient(policy) })
 		return client
 	}
 }()

@@ -50,6 +50,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     findCopies: vi.fn().mockResolvedValue([]),
     updateNameAndConfig: vi.fn().mockResolvedValue(undefined),
     latestVersionNumbers: vi.fn().mockResolvedValue(new Map()),
+    findVersion: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   } as EvaluatorRepository;
 }
@@ -57,6 +58,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
 function workflows(overrides: Partial<WorkflowApi> = {}): WorkflowApi {
   return createApiFixture<WorkflowApi>({
     assertInProject: vi.fn().mockResolvedValue(undefined),
+    getById: vi.fn().mockResolvedValue({ id: "w1", publishedId: null }),
     getFields: vi.fn().mockResolvedValue({
       workflowId: "w1",
       workflowName: "Workflow",
@@ -89,6 +91,7 @@ function service(
         record: async () => ({ id: "audit", occurredAt: 0 }),
         listEntityHistory: async () => [],
         findByTargetKind: async () => [],
+        findForOrganization: async () => [],
         hasRecordedSince: async () => false,
       },
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
@@ -208,6 +211,8 @@ describe("EvaluatorService", () => {
       name: "Exact",
       checkType: "langevals/exact_match",
       settings: { case_sensitive: true },
+      version: null,
+      verdictEngine: null,
     });
   });
 
@@ -225,63 +230,22 @@ describe("EvaluatorService", () => {
     ).rejects.toBeInstanceOf(EvaluatorInvalidConfigError);
   });
 
-  it("derives workflow execution inputs from the current saved version", async () => {
-    const getById = vi.fn().mockResolvedValue({
-      id: "w1",
-      projectId: "p1",
-      name: "Workflow",
-      icon: null,
-      description: null,
-      latestVersionId: "v1",
-      currentVersionId: "v1",
-      publishedId: null,
-      publishedById: null,
-      copiedFromWorkflowId: null,
-      isEvaluator: true,
-      isComponent: false,
-      archivedAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      currentVersion: {
-        id: "v1",
-        workflowId: "w1",
-        projectId: "p1",
-        version: "1",
-        autoSaved: false,
-        commitMessage: "initial",
-        authorId: null,
-        parentId: null,
-        dsl: {
-          spec_version: "1.4",
-          version: "1",
-          name: "Workflow",
-          icon: "",
-          description: "",
-          nodes: [
-            {
-              id: "entry",
-              type: "entry",
-              position: { x: 0, y: 0 },
-              data: {
-                name: "Entry",
-                outputs: [{ identifier: "input", type: "str" }],
-              },
-            },
-          ],
-          edges: [],
-          state: {},
-        },
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+  it("derives workflow execution inputs from the workflow version the evaluator runs", async () => {
+    const getFields = vi.fn().mockResolvedValue({
+      workflowId: "w1",
+      workflowName: "Workflow",
+      fields: [{ identifier: "input", type: "str" }],
+      outputFields: [],
     });
     const evaluators = service({
       repository: repository({
         findByIdOrSlug: vi
           .fn()
-          .mockResolvedValue(evaluator({ type: "workflow", workflowId: "w1" })),
+          .mockResolvedValue(
+            evaluator({ type: "workflow", workflowId: "w1", workflowVersionId: "v1" }),
+          ),
       }),
-      workflows: workflows({ getById }),
+      workflows: workflows({ getFields }),
     });
 
     await expect(
@@ -290,11 +254,7 @@ describe("EvaluatorService", () => {
       checkType: "custom/w1",
       requiredFields: ["input"],
     });
-    expect(getById).toHaveBeenCalledWith({
-      id: "w1",
-      projectId: "p1",
-      includeVersion: true,
-    });
+    expect(getFields).toHaveBeenCalledWith({ workflowId: "w1", projectId: "p1", versionId: "v1" });
   });
 
   it("keeps one workflow owned by one evaluator", async () => {
@@ -351,6 +311,21 @@ describe("EvaluatorService", () => {
 
     await expect(
       evaluators.update({ id: "e1", projectId: "p1", data: { workflowId: "w2" } }),
+    ).rejects.toThrow("workflow is not in project");
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a workflow from another project when the update also moves to code", async () => {
+    const update = vi.fn();
+    const evaluators = service({
+      repository: repository({ update }),
+      workflows: workflows({
+        assertInProject: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
+      }),
+    });
+
+    await expect(
+      evaluators.update({ id: "e1", projectId: "p1", data: { type: "code", workflowId: "w2" } }),
     ).rejects.toThrow("workflow is not in project");
     expect(update).not.toHaveBeenCalled();
   });
@@ -507,6 +482,7 @@ describe("EvaluatorService", () => {
     expect(getFields).toHaveBeenCalledWith({
       workflowId: "w1",
       projectId: "p1",
+      versionId: null,
     });
     expect(result?.fields).toEqual([{ identifier: "input", type: "str" }]);
     expect(result?.outputFields).toEqual([{ identifier: "result", type: "float" }]);

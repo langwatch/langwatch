@@ -47,6 +47,10 @@ const VERBATIM_LINES = {
   "the gateway closer":
     "That's it from me. I will leave you to save the key somewhere safe, and let me know if there is anything I can help with.",
   "the governance line": "Let me know if I can help you with anything! You can ask here",
+  "the governance opener":
+    "Hi {firstName}, I am Langy. There are two ways to start.\n\nYou can track your own coding agent right now: one command, and in a minute your personal page shows your sessions, tokens and spend. That is also what each person in your company would see.\n\nOr you can connect a company source, like Claude or OpenAI compliance exports, to see AI spend across teams. We set that one up with you on a short call.",
+  "the booking line":
+    "Pick a time that works for you: [Book 20 minutes](https://cal.com/langwatch/meet-the-langwatch-team)\n\nIn the meantime, you can track your own coding agent with one command: `npx langwatch claude`.",
   "the skipped tour line":
     "No worries! Everything the tour covers is in the menu on the left. I'll be right here when you need me.",
   "the mid-setup line":
@@ -193,7 +197,7 @@ describe("the guided-onboarding skill", () => {
         "a turn whose lines were all said this way ends with no reply text at all",
       );
       expect(rendered).toContain(
-        "The proposal is the one exception: it is the `question` field of its bare question.",
+        "The proposal and the governance opener are the two exceptions: each is the `question` field of its bare question, never said with `say`.",
       );
       // Every verbatim line is introduced by a say instruction, at its moment.
       for (const key of [
@@ -236,16 +240,44 @@ describe("the guided-onboarding skill", () => {
       expect(closingLine).toBeGreaterThan(notify);
     });
 
-    /** @scenario "The governance path ends with one line" */
-    it("closes the governance path with no question and no page opened, then the one line", () => {
+    /** @scenario "The governance path asks how to start, records it, and ends with one line" */
+    it("asks the one start question, records the answer, then closes with the one line", () => {
+      const section = rendered.slice(rendered.indexOf("## governance: Governance"));
+      expect(section).toContain("no page opened, no command on the pages");
+      expect(section).not.toContain("langwatch navigate");
+      expect(section).toContain("Ask with the `question` tool with `bare: true`");
+      expect(section.match(/`question` tool/g)).toHaveLength(1);
+
+      const opener = section.indexOf(VERBATIM_LINES["the governance opener"]);
+      const coding = section.indexOf('1. "Track my coding agent"');
+      const call = section.indexOf('2. "Book a call for the company setup"');
+      const recordCoding = section.indexOf(
+        '`langwatch onboarding start coding` on "Track my coding agent"',
+      );
+      const recordCall = section.indexOf(
+        '`langwatch onboarding start call` on "Book a call for the company setup"',
+      );
+      const close = section.indexOf("langwatch onboarding complete-path governance");
+      const line = section.indexOf(VERBATIM_LINES["the governance line"]);
+      expect(opener).toBeGreaterThan(-1);
+      expect(coding).toBeGreaterThan(opener);
+      expect(call).toBeGreaterThan(coding);
+      expect(recordCoding).toBeGreaterThan(call);
+      expect(recordCall).toBeGreaterThan(call);
+      expect(close).toBeGreaterThan(recordCall);
+      expect(line).toBeGreaterThan(close);
+    });
+
+    /** @scenario "The governance call start is a choice, never a booking" */
+    it("records a call as the choice of one, forbids calling it booked, and hands over the link", () => {
       const section = rendered.slice(rendered.indexOf("## governance: Governance"));
       expect(section).toContain(
-        "this path has no setup of its own: no question, no page opened, no command on the pages",
+        '"call" means the person chose the call, not that a call is booked: nothing books it, so never say or imply that a call is booked, scheduled or confirmed, or that someone will reach out.',
       );
-      expect(section).not.toContain("`question`");
-      expect(section).not.toContain("langwatch navigate");
-      expect(section).toContain(VERBATIM_LINES["the governance line"]);
-      expect(section.indexOf(VERBATIM_LINES["the governance line"])).toBeGreaterThan(
+      expect(section).toContain("The command records the choice and nothing else.");
+      const booking = section.indexOf(VERBATIM_LINES["the booking line"]);
+      expect(booking).toBeGreaterThan(section.indexOf("`langwatch onboarding start call`"));
+      expect(booking).toBeLessThan(
         section.indexOf("langwatch onboarding complete-path governance"),
       );
     });
@@ -601,7 +633,7 @@ describe("the guided-onboarding skill", () => {
       expect(install).toBeGreaterThan(branch);
       expect(tracingItem).toBeGreaterThan(install);
       const how = rendered.indexOf(
-        "1. Install the package, as step 2 of the `tracing` skill says for the language, from the project root, through the project's own package manager. For Python the install is a ladder, not one command, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, when the folder has a `uv.lock`, or when `.venv/pyvenv.cfg` carries a `uv =` line (a virtual environment uv made has no pip in it); otherwise the folder's own interpreter, `.venv/bin/python -m pip install langwatch` when `.venv` exists; and only after those the interpreter's pip, `pip install langwatch`, `pip3 install langwatch`, `python3 -m pip install langwatch`, `python -m pip install langwatch`, stopping at the first that works. The interpreter's pip never runs before the named manager or the folder's own interpreter.",
+        "1. Install the package, as step 2 of the `tracing` skill says for the language, from the project root, through the project's own package manager. For Python the install is a ladder, not one command, and the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, when the folder has a `uv.lock`, or when `.venv/pyvenv.cfg` carries a `uv =` line (a virtual environment uv made has no pip in it); otherwise the folder's own interpreter, `.venv/bin/python -m pip install langwatch` when `.venv` exists; and only after those the interpreter's pip, `python3 -m pip install langwatch`, `python -m pip install langwatch`, stopping at the first that works. The interpreter's pip never runs before the named manager or the folder's own interpreter.",
       );
       const tracingStep = rendered.indexOf("2. `tracing` for the detected framework.");
       expect(how).toBeGreaterThan(-1);
@@ -615,7 +647,7 @@ describe("the guided-onboarding skill", () => {
     /** @scenario "A pip project's manifest gets the package line" */
     it("writes the langwatch line into the requirements file itself, since a pip install writes no manifest", () => {
       expect(rendered).toContain(
-        "`uv add`, `npm install` and the other managers write it themselves; a pip install writes nothing, so for a pip project the manifest is `requirements.txt` (or the file the folder uses, such as `requirements/base.txt`) and you write the line into it yourself: read the version with `python -m pip show langwatch` through the interpreter the install worked with, then add `langwatch==<installed version>`, pinned the way the file pins its other packages, and unpinned when the file pins none of them.",
+        "`uv add`, `npm install` and the other managers write it themselves; a pip install writes nothing, so for a pip project the manifest is `requirements.txt` (or the file the folder uses, such as `requirements/base.txt`) and you write the line into it yourself: read the version with `<interpreter> -m pip show langwatch`, with the interpreter of the rung that worked, then add `langwatch==<installed version>`, pinned the way the file pins its other packages, and unpinned when the file pins none of them.",
       );
       // The commit stages that manifest, whatever the file is called.
       expect(rendered).toContain(
@@ -1052,10 +1084,30 @@ describe("the guided-onboarding skill", () => {
       expect(rendered).toContain(
         "The interpreter's pip never runs before the named manager or the folder's own interpreter.",
       );
+      expect(rendered).toContain(
+        "Bare `pip` and `pip3` are not rungs: when the workspace facts name pip as the package manager, that is the interpreter's pip, `.venv/bin/python -m pip` when `.venv` exists, else `python3 -m pip` then `python -m pip`.",
+      );
       const tracing = renderSkill(listNativeSkills(skillsRoot).find((s) => s.slug === "tracing")!);
       expect(tracing).toContain(
         "the manager the workspace facts name is its first rung: `uv add langwatch` when the facts name uv, the folder has a `uv.lock` or `.venv/pyvenv.cfg` carries a `uv =` line",
       );
+      expect(tracing).toContain(
+        "Bare `pip` and `pip3` are not rungs: when the workspace facts name pip as the package manager, that is the interpreter's `-m pip`, the rungs above.",
+      );
+      const ladderStart = tracing.indexOf("The rungs after it, in order:\n\n");
+      expect(ladderStart).toBeGreaterThan(-1);
+      const rungs = tracing.slice(ladderStart).split("\n\n")[1]!.split("\n");
+      expect(rungs).toEqual([
+        "- Otherwise `.venv/bin/python -m pip install langwatch` when `.venv` exists.",
+        "- Only then `python3 -m pip install langwatch`, `python -m pip install langwatch`.",
+      ]);
+      // Anywhere in either skill, not just the list: a bare rung could be
+      // added in prose. `pip install langwatch --upgrade` is a different
+      // string, so it does not trip this.
+      for (const skill of [rendered, tracing]) {
+        expect(skill).not.toContain("`pip install langwatch`");
+        expect(skill).not.toContain("`pip3 install langwatch`");
+      }
     });
 
     /** @scenario "A missing pip climbs the install ladder before it asks" */
@@ -1104,12 +1156,16 @@ describe("the guided-onboarding skill", () => {
         'Before any code is written against it, check the install carries the API through the interpreter that installed it: `python -c "import langwatch; langwatch.setup; langwatch.connect_agent"` for Python, `node -e "require(\'langwatch\')"` for TypeScript.',
       );
       expect(tracing).toContain("`pip install langwatch --upgrade` cannot help there.");
+      expect(tracing).toContain("through the interpreter of the rung that worked");
+      expect(tracing).toContain("`.venv/bin/python -c` after `.venv/bin/python -m pip`");
+      expect(tracing).toContain("`python3 -c` after `python3 -m pip`");
+      expect(tracing).toContain("`<interpreter> -m pip show langwatch`");
     });
 
     /** @scenario "An installed SDK without the tracing API is an interpreter question, not a stop" */
     it("asks about the interpreter when the installed SDK has no tracing API", () => {
       expect(rendered).toContain(
-        'When the check fails, or the version the show command reads (`python -m pip show langwatch`, `uv pip show langwatch`) is below 1.3.0, the cause is the interpreter, and that is the third unlock question of "When a step fails", asked before any edit.',
+        'When the check fails, or the version the show command reads (`<interpreter> -m pip show langwatch`, `uv pip show langwatch`) is below 1.3.0, the cause is the interpreter, and that is the third unlock question of "When a step fails", asked before any edit.',
       );
       const failed = rendered.indexOf("### When a step fails");
       const section = rendered.slice(failed, rendered.indexOf("## coding: Coding agents"));

@@ -1,19 +1,19 @@
-import crypto from "crypto";
-
+import { dailySlotMinuteOf } from "@langwatch/monitor-contract";
 import { Temporal, toDate } from "@langwatch/time";
 
 export const TOPIC_CLUSTERING_PROCESS_NAME = "topicClustering" as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * The project's stable minute of the UTC day, derived from a sha256 of its
- * id (ADR-051 §"On wake").
- */
+/** The project's stable minute of the UTC day, in milliseconds (ADR-051 §"On wake"). */
 function dailySlotOffsetMs(projectId: string): number {
-  const digest = crypto.createHash("sha256").update(projectId).digest();
-  const minuteOfDay = digest.readUInt32BE(0) % (24 * 60);
-  return minuteOfDay * 60 * 1000;
+  return dailySlotMinuteOf(projectId) * 60 * 1000;
+}
+
+/** The project's daily slot as a five-field cron in UTC, such as `37 14 * * *`. */
+export function dailySlotCron(projectId: string): string {
+  const minuteOfDay = dailySlotMinuteOf(projectId);
+  return `${minuteOfDay % 60} ${Math.floor(minuteOfDay / 60)} * * *`;
 }
 
 /** The next occurrence of the project's daily slot strictly after `afterMs`. */
@@ -57,7 +57,11 @@ export function runWindowFor({
   return { sinceMs: clusteredThroughMs, untilMs: startedAtMs - TOPIC_CLUSTERING_TRACE_SETTLE_MS };
 }
 
-/** A walk that ended unconfigured or gate-skipped clustered nothing, so its window stays open. */
+/** A walk that ended unconfigured, gate-skipped or suspended leaves its window open. */
 export function walkClusteredItsWindow(skippedReason: string | null | undefined): boolean {
-  return skippedReason !== "not_configured" && skippedReason !== "recently_clustered";
+  return (
+    skippedReason !== "not_configured" &&
+    skippedReason !== "recently_clustered" &&
+    skippedReason !== "organization_suspended"
+  );
 }

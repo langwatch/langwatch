@@ -92,7 +92,7 @@ const permissionsSchema = z.array(z.string());
  * Fetched once and shared between getMemberCount and getMembersLiteCount.
  */
 interface MemberClassificationContext {
-  users: { userId: string; role: OrganizationUserRole }[];
+  users: { userId: string; role: OrganizationUserRole; billingOnly: boolean }[];
   customRoleMap: Map<string, string[]>;
   userPermissionsMap: Map<string, string[]>;
   pendingInvites: {
@@ -101,6 +101,7 @@ interface MemberClassificationContext {
     role: OrganizationUserRole;
     email: string;
     teamAssignments: TeamAssignment[] | null;
+    billingOnly: boolean;
   }[];
 }
 
@@ -226,11 +227,13 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
           role: user.role,
           permissions: context.userPermissionsMap.get(user.userId),
           userId: user.userId,
+          billingOnly: user.billingOnly,
         })),
         ...context.pendingInvites.map((invite) => ({
           role: invite.role,
           email: invite.email,
           permissions: this.getInvitePermissions(invite.teamAssignments, context.customRoleMap),
+          billingOnly: invite.billingOnly,
         })),
       ],
       holds,
@@ -251,6 +254,7 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
       userId: user.userId,
       role: user.role,
       permissions: context.userPermissionsMap.get(user.userId),
+      billingOnly: user.billingOnly,
     }));
     const invitations = context.pendingInvites.map((invite) => ({
       ...invite,
@@ -264,6 +268,14 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     ).map((hold) => ({ ...hold, expiresAt: fromDate(hold.heldUntil).epochMilliseconds }));
     const isFull = (holder: { role: OrganizationUserRole; permissions: string[] | undefined }) =>
       classifyMemberType(holder.role, holder.permissions) === "FullMember";
+    const seatOf = (holder: {
+      role: OrganizationUserRole;
+      permissions: string[] | undefined;
+      billingOnly: boolean;
+    }) =>
+      seatKindOf(
+        classifyMemberType(holder.role, holder.permissions, { billingOnly: holder.billingOnly }),
+      );
     return [
       ...countedSeatHolds({ holders: [...members, ...invitations], holds }).map((hold) => ({
         holder: { kind: "hold" as const, userId: hold.userId, expiresAt: hold.expiresAt },
@@ -274,13 +286,17 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
         fullUserIds: new Set(members.filter(isFull).map(({ userId }) => userId)),
         fullInvitations: invitations.filter(isFull),
       }),
-      ...members.map(({ userId, role, permissions }) => ({
-        holder: { kind: "member" as const, userId },
-        seat: seatKindOf(classifyMemberType(role, permissions)),
+      ...members.map((member) => ({
+        holder: { kind: "member" as const, userId: member.userId },
+        seat: seatOf(member),
       })),
-      ...invitations.map(({ id, expiresAt, role, permissions }) => ({
-        holder: { kind: "invitation" as const, inviteId: id, expiresAt },
-        seat: seatKindOf(classifyMemberType(role, permissions)),
+      ...invitations.map((invitation) => ({
+        holder: {
+          kind: "invitation" as const,
+          inviteId: invitation.id,
+          expiresAt: invitation.expiresAt,
+        },
+        seat: seatOf(invitation),
       })),
     ];
   }
@@ -295,18 +311,23 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
   }): Promise<MemberType | null> {
     const user = await this.prisma.organizationUser.findFirst({
       where: { organizationId, userId, ...SEAT_HOLDING_MEMBER },
-      select: { userId: true, role: true },
+      select: { userId: true, role: true, billingOnly: true },
     });
     if (user === null) return null;
     if (user.role !== OrganizationUserRole.EXTERNAL) {
       return classifyMemberType(user.role, undefined);
     }
-    const permissions = await this.getUserPermissionsMap(
-      organizationId,
-      [user],
-      await this.getCustomRoleMap(organizationId),
+    const bindings = await this.getExternalTeamBindings(organizationId, [user]);
+    const permissions = this.getUserPermissionsMap(
+      bindings,
+      await this.getCustomRoleMap(
+        organizationId,
+        bindings.map((binding) => binding.customRoleId),
+      ),
     );
-    return classifyMemberType(user.role, permissions.get(userId));
+    return classifyMemberType(user.role, permissions.get(userId), {
+      billingOnly: user.billingOnly,
+    });
   }
 
   /** The person's live hold, unless they hold a full seat again as a member or by invitation. */
@@ -371,63 +392,82 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
   }): Promise<MemberType | null> {
     const invite = await this.prisma.organizationInvite.findFirst({
       where: { id: inviteId, organizationId, ...seatHoldingInvitation() },
-      select: { role: true, teamAssignments: true },
+      select: { role: true, teamAssignments: true, billingOnly: true },
     });
     if (invite === null) return null;
     const teamAssignments = teamAssignmentsSchema.safeParse(invite.teamAssignments).data ?? null;
     if (teamAssignments === null || teamAssignments.length === 0) {
-      return classifyMemberType(invite.role, undefined);
+      return classifyMemberType(invite.role, undefined, { billingOnly: invite.billingOnly });
     }
     return classifyMemberType(
       invite.role,
-      this.getInvitePermissions(teamAssignments, await this.getCustomRoleMap(organizationId)),
+      this.getInvitePermissions(
+        teamAssignments,
+        await this.getCustomRoleMap(
+          organizationId,
+          teamAssignments.map((assignment) => assignment.customRoleId),
+        ),
+      ),
     );
   }
 
-  /**
-   * Fetches all data needed for member classification.
-   * Shared between getMemberCount and getMembersLiteCount.
-   */
+  /** Every seat holder with the permissions of only the custom roles they reference. */
   private async getMemberClassificationContext(
     organizationId: string,
   ): Promise<MemberClassificationContext> {
     const users = await this.prisma.organizationUser.findMany({
       where: { organizationId, ...SEAT_HOLDING_MEMBER },
-      select: { userId: true, role: true },
+      select: { userId: true, role: true, billingOnly: true },
     });
+    const bindings = await this.getExternalTeamBindings(organizationId, users);
 
-    const customRoleMap = await this.getCustomRoleMap(organizationId);
-    const userPermissionsMap = await this.getUserPermissionsMap(
-      organizationId,
-      users,
-      customRoleMap,
-    );
-
-    const pendingInvites = await this.prisma.organizationInvite.findMany({
+    const invites = await this.prisma.organizationInvite.findMany({
       where: { organizationId, ...seatHoldingInvitation() },
-      select: { id: true, expiration: true, role: true, teamAssignments: true, email: true },
+      select: {
+        id: true,
+        expiration: true,
+        role: true,
+        teamAssignments: true,
+        email: true,
+        billingOnly: true,
+      },
     });
+    const pendingInvites = invites.map((i) => ({
+      id: i.id,
+      expiresAt: i.expiration ? fromDate(i.expiration).epochMilliseconds : null,
+      role: i.role,
+      email: i.email,
+      teamAssignments: teamAssignmentsSchema.safeParse(i.teamAssignments).data ?? null,
+      billingOnly: i.billingOnly,
+    }));
+
+    const customRoleMap = await this.getCustomRoleMap(organizationId, [
+      ...bindings.map((binding) => binding.customRoleId),
+      ...pendingInvites.flatMap((invite) =>
+        (invite.teamAssignments ?? []).map((assignment) => assignment.customRoleId),
+      ),
+    ]);
 
     return {
       users,
       customRoleMap,
-      userPermissionsMap,
-      pendingInvites: pendingInvites.map((i) => ({
-        id: i.id,
-        expiresAt: i.expiration ? fromDate(i.expiration).epochMilliseconds : null,
-        role: i.role,
-        email: i.email,
-        teamAssignments: teamAssignmentsSchema.safeParse(i.teamAssignments).data ?? null,
-      })),
+      userPermissionsMap: this.getUserPermissionsMap(bindings, customRoleMap),
+      pendingInvites,
     };
   }
 
   /**
-   * Gets custom roles and their permissions for an organization.
+   * The permissions of the named custom roles, in this organization only. Never every role of
+   * the organization: one holding an API key role per key has tens of thousands of them.
    */
-  private async getCustomRoleMap(organizationId: string): Promise<Map<string, string[]>> {
+  private async getCustomRoleMap(
+    organizationId: string,
+    customRoleIds: readonly (string | null | undefined)[],
+  ): Promise<Map<string, string[]>> {
+    const ids = [...new Set(customRoleIds.filter((id): id is string => !!id))];
+    if (ids.length === 0) return new Map();
     const customRoles = await this.prisma.customRole.findMany({
-      where: { organizationId },
+      where: { organizationId, id: { in: ids } },
       select: { id: true, permissions: true },
     });
     return new Map(
@@ -435,20 +475,17 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     );
   }
 
-  /**
-   * Builds a map of user ID to their merged permissions from team assignments.
-   */
-  private async getUserPermissionsMap(
+  /** The team bindings of these EXTERNAL members: only theirs a custom role classifies. */
+  private async getExternalTeamBindings(
     organizationId: string,
     users: { userId: string; role: OrganizationUserRole }[],
-    customRoleMap: Map<string, string[]>,
-  ): Promise<Map<string, string[]>> {
+  ): Promise<{ userId: string | null; customRoleId: string | null }[]> {
     const externalUserIds = users
       .filter((u) => u.role === OrganizationUserRole.EXTERNAL)
       .map((u) => u.userId);
 
     if (externalUserIds.length === 0) {
-      return new Map();
+      return [];
     }
 
     const teams = await this.prisma.team.findMany({
@@ -457,20 +494,25 @@ export class PrismaOrganizationSeatRepository extends OrganizationSeatRepository
     });
 
     if (teams.length === 0) {
-      return new Map();
+      return [];
     }
 
-    const teamIds = teams.map((t) => t.id);
-    const bindings = await this.prisma.roleBinding.findMany({
+    return this.prisma.roleBinding.findMany({
       where: {
         organizationId,
         scopeType: RoleBindingScopeType.TEAM,
-        scopeId: { in: teamIds },
+        scopeId: { in: teams.map((t) => t.id) },
         userId: { in: externalUserIds },
       },
       select: { userId: true, customRoleId: true },
     });
+  }
 
+  /** Each member's permissions, merged from the custom roles their team bindings carry. */
+  private getUserPermissionsMap(
+    bindings: { userId: string | null; customRoleId: string | null }[],
+    customRoleMap: Map<string, string[]>,
+  ): Map<string, string[]> {
     const userPermissionsMap = new Map<string, string[]>();
     for (const binding of bindings) {
       if (binding.customRoleId && binding.userId) {

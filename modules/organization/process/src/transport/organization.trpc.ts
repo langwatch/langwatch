@@ -80,6 +80,9 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(OrganizationApi, organizationTrpc)
   .procedure("createAndAssign")
   .withMiddlewareContext(organizationSessionPersonContext)
+  // A new tenant: onboarding founds the first one, another waits for a confirmed address (ADR-220).
+  // No review-hold mark: a company spends nothing; its spending doors carry their own (ADR-223).
+  .createsTenant()
   .noPermission(BEFORE_MEMBERSHIP)
   .handle(async ({ app, input, actor }, person) => {
     const caller = callerOf(actor, person);
@@ -264,12 +267,82 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
     return { success: true as const, teamsLeftWithoutAdmin };
   })
 
+  /** A role change that needs one more full seat: validated, charged, then written; needs both. */
+  .procedure("changeMemberRoleWithSeat")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission(["organization:manage", "subscription:manage"])
+  .handle(({ app, input, actor }, person) =>
+    app.changeMemberRoleWithSeat(input, callerOf(actor, person)),
+  )
+
+  .procedure("completeSeatRoleChange")
+  .withPermission(["organization:manage", "subscription:manage"])
+  .handle(({ app, input }) => app.completeSeatRoleChange(input))
+
+  .procedure("pendingSeatRoleChange")
+  .withPermission("organization:manage")
+  .handle(({ app, input }) => app.pendingSeatRoleChange(input))
+
+  .procedure("recordBlockedRoleChange")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission(["organization:manage", "subscription:manage"])
+  .handle(({ app, input, actor }, person) =>
+    app.recordBlockedRoleChange(input, callerOf(actor, person)),
+  )
+
+  /** A security policy of the organization's, so an administrator's to read and to change. */
+  .procedure("getDirectorySeat")
+  .withPermission("organization:manage")
+  .handle(async ({ app, input }) => {
+    const { directorySeat } = await app.getSettings({ organizationId: input.organizationId });
+    return { organizationId: input.organizationId, directorySeat };
+  })
+
+  .procedure("saveDirectorySeat")
+  .withPermission("organization:manage")
+  .handle(async ({ app, input, actor }) => {
+    await app.updateSettings(
+      { organizationId: input.organizationId, directorySeat: input.directorySeat },
+      { id: actor.id },
+    );
+    return { success: true as const };
+  })
+
+  .procedure("getDocsPlaygroundPolicy")
+  .withPermission("organization:manage")
+  .handle(({ app, input }) => app.getDocsPlaygroundPolicy({ organizationId: input.organizationId }))
+
+  .procedure("saveDocsPlaygroundPolicy")
+  .withPermission("organization:manage")
+  .handle(async ({ app, input, actor }) => {
+    await app.saveDocsPlaygroundPolicy({
+      organizationId: input.organizationId,
+      docsPlaygroundSessionsEnabled: input.docsPlaygroundSessionsEnabled,
+      changedByUserId: actor.id,
+    });
+
+    return { success: true as const };
+  })
+
   .procedure("getAuditLogs")
   .withEntitlement("enterprise", { feature: "AUDIT_LOGS" })
   .withMiddlewareContext(organizationSessionPersonContext)
   .withPermission(AUDIT_LOG_VIEW)
   .handle(({ app, input, actor }, person) =>
-    app.readAuditLogs(input, callerOf(actor, person)).then(auditLogPageOnWire),
+    app
+      .readAuditLogs(input, {
+        ...callerOf(actor, person),
+        impersonatorId: actor.impersonatorId ?? null,
+      })
+      .then(auditLogPageOnWire),
+  )
+
+  // On every plan, and not `auditLog:view`: it shows an owner the looks into their own project.
+  .procedure("getPersonalProjectLooks")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission("organization:view")
+  .handle(({ app, input, actor }, person) =>
+    app.getPersonalProjectLooks(input, callerOf(actor, person)),
   )
   .build();
 
@@ -368,6 +441,7 @@ function memberRecordOnWire(
     updatedAt: toDate(member.updatedAt),
     departmentId: member.departmentId,
     disabledAt: member.disabledAt && toDate(member.disabledAt),
+    billingOnly: member.billingOnly ?? false,
     user: {
       id: member.user.id,
       name: member.user.name,
@@ -393,6 +467,7 @@ function memberDirectoryOnWire(
       updatedAt: toDate(member.updatedAt),
       departmentId: member.departmentId,
       disabledAt: member.disabledAt && toDate(member.disabledAt),
+      billingOnly: member.billingOnly ?? false,
       seatPendingSince: member.seatPendingSince ? toDate(member.seatPendingSince) : null,
       user: {
         id: member.user.id,

@@ -6,7 +6,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import { LANGY_CONVERSATION_ORIGINS } from "../../constants.ts";
+import {
+  LANGY_CONVERSATION_ORIGINS,
+  LANGY_CONVERSATION_SCOPE_TYPES,
+  LANGY_CONVERSATION_VISIBILITIES,
+} from "../../constants.ts";
 import {
   langyJsonValueSchema,
   langyMessagePartSchema,
@@ -32,6 +36,10 @@ const langyConversationStartedEventDataSchemaDefinition = z.object({
   runToken: z.string().nullable().optional(),
   /** Absent on a conversation started before origins existed, which reads as interactive. */
   origin: z.enum(LANGY_CONVERSATION_ORIGINS).optional(),
+  /** Absent while team Langy is off and before scopes existed: derived from the project. */
+  scopeType: z.enum(LANGY_CONVERSATION_SCOPE_TYPES).optional(),
+  /** Absent while team Langy is off and before scopes existed, which reads as private. */
+  visibility: z.enum(LANGY_CONVERSATION_VISIBILITIES).optional(),
 });
 export interface LangyConversationStartedEventDataSchema extends Named<
   typeof langyConversationStartedEventDataSchemaDefinition
@@ -72,13 +80,23 @@ export type LangyConversationForkedEventData = z.infer<
  */
 const langyMessageRecordedEventDataSchemaDefinition = z.object({
   conversationId: z.string(),
-  /** Owner of the conversation. Set from the first message only. */
+  /** Who sent this message, kept as its author; the first sender owns the conversation. */
   userId: z.string(),
   messageId: z.string(),
   role: langyMessageRoleSchema,
   parts: z.array(langyMessagePartSchema).default([]),
   /** Derived from the first user message; operational state keeps the first non-empty. */
   title: z.string().nullable().optional(),
+  /** Set when CI on this pull request commit started the turn, not the person. */
+  ciFollowUp: z
+    .object({
+      repositoryFullName: z.string(),
+      prNumber: z.number().int().positive(),
+      headSha: z.string(),
+    })
+    .optional(),
+  /** Set when an API key started the turn; absent from the app and on older events. */
+  startedByApiKeyId: z.string().optional(),
 });
 export interface LangyMessageRecordedEventDataSchema extends Named<
   typeof langyMessageRecordedEventDataSchemaDefinition

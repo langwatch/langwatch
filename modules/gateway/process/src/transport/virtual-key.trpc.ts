@@ -94,7 +94,7 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
     )
 
     .procedure("create")
-    .mintsCredential("virtualKeys:create")
+    .mintsCredential()
     .withMiddlewareContext(gatewaySessionContext)
     .serviceAuthorized({
       reason: `${RESOLVER_AUTHORIZED}; manage on every requested scope, and every scope anchored to this organization, both before the key is minted`,
@@ -126,6 +126,7 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
         config: input.config,
         actorUserId: actor.id,
         revealOnce: input.revealOnce === true,
+        requestedBy: { apiKeyId: null, userId: actor.id },
       });
 
       // The one moment the plaintext key exists on the wire.
@@ -154,6 +155,9 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
         scopes: input.scopes,
         traceProjectId: input.traceProjectId,
         guardrailAttachments: input.config?.guardrailAttachments,
+        routingPolicyId: input.routingPolicyId,
+        routingMode: input.routingMode,
+        config: input.config,
       });
       const updated = await app.updateVirtualKey({
         id: input.id,
@@ -174,7 +178,7 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
     })
 
     .procedure("rotate")
-    .mintsCredential("virtualKeys:rotate")
+    .mintsCredential()
     .withMiddlewareContext(gatewaySessionContext)
     .serviceAuthorized({
       reason: `${RESOLVER_AUTHORIZED}; rotate on one of the key's existing scopes`,

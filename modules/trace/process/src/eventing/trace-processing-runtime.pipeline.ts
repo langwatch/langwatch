@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EventingParticipation, FoldReadAuthorizer } from "@langwatch/eventing";
@@ -14,6 +15,7 @@ import type { TraceBlobStoreService } from "../features/media/services/trace-blo
 import { TraceMediaReferenceService } from "../features/media/services/trace-media-reference.service.ts";
 import { leanForProjection } from "../features/projection/rules/trace-projection-lean.rules.ts";
 import { OtlpSpanCostEnrichmentService } from "../features/span/services/span-cost-enrichment.service.ts";
+import { SpanSignatureVerificationService } from "../features/span/services/span-signature-verification.service.ts";
 import { OtlpSpanTokenEstimationService } from "../features/span/services/span-token-estimation.service.ts";
 import { TraceSpanNormalizationAdapterService } from "../features/span/services/trace-span-normalization-adapter.service.ts";
 import type { TraceRepositories } from "../repositories/trace.repositories.ts";
@@ -21,6 +23,7 @@ import type { TraceEvaluationOutcomeService } from "../services/trace-evaluation
 import type { TraceProcessingCommandsService } from "../services/trace-processing-commands.service.ts";
 import {
   createDeferredOriginHandler,
+  deferredOriginAddressesATrace,
   WRITE_COMPACT_ORIGIN_JOBS,
 } from "./deferred-origin.subscriber.ts";
 import {
@@ -55,7 +58,9 @@ import {
 } from "./tracked-event-sync.subscriber.ts";
 
 interface TraceProcessingPeers {
-  dataPrivacy: Pick<DataPrivacyApi, "redactSpan" | "dropSpanContent">;
+  /** Checks a span's braid signature at admission (ADR-201 §4). */
+  apiKeys: Pick<ApiKeyApi, "verifyBraidSignature">;
+  dataPrivacy: Pick<DataPrivacyApi, "redactSpans" | "dropSpanContent">;
   dataRetention: Pick<
     DataRetentionApi,
     "getPlatformDefaultRetentionDays" | "getResolvedForProject"
@@ -64,7 +69,7 @@ interface TraceProcessingPeers {
   modelProviders: Pick<ModelProviderApi, "listCosts">;
   projects: Pick<
     ProjectApi,
-    "findById" | "updateMetadata" | "resolveOrgAdmin" | "findOrganizationId"
+    "findById" | "findIdentity" | "updateMetadata" | "resolveOrgAdmin" | "findOrganizationId"
   >;
 }
 
@@ -103,7 +108,10 @@ export interface TraceProcessingPipelineInput {
   /** Mints the own-only proof the summary and analytics fold stores read back through. */
   authorizeFoldRead: FoldReadAuthorizer;
   /** Records evaluation's COMPLETED and REPORTED as outcomes on their traces (ADR-003). */
-  evaluationOutcomes?: Pick<TraceEvaluationOutcomeService, "recordCompleted" | "recordReported">;
+  evaluationOutcomes?: Pick<
+    TraceEvaluationOutcomeService,
+    "recordCompleted" | "recordReportedBatch"
+  >;
   /** Test-only: overrides `WRITE_COMPACT_ORIGIN_JOBS`; production never passes it. */
   writeCompactOriginJobs?: boolean;
 }
@@ -169,14 +177,18 @@ export class TraceProcessingRuntimeAdapter {
       prepareEventForProjection: (event) => leanForProjection(event),
       recordSpanCommand: EventingRecordSpanAdapter.create({
         piiRedaction: {
-          redact: (input) => peers.dataPrivacy.redactSpan(input),
+          redact: (input) => peers.dataPrivacy.redactSpans(input),
         },
         contentDrop: {
-          drop: (span, projectId) => peers.dataPrivacy.dropSpanContent({ span, projectId }),
+          drop: (input) => peers.dataPrivacy.dropSpanContent(input),
         },
         costEnrichment: this.#costEnrichment(),
         tokenEstimation: this.#tokenEstimation(),
         spool: this.#spool(),
+        signatures: SpanSignatureVerificationService.create({
+          signatures: peers.apiKeys,
+          projects: peers.projects,
+        }),
       }),
       ...(this.input.evaluationOutcomes
         ? { evaluationOutcomes: this.input.evaluationOutcomes }
@@ -218,13 +230,19 @@ export class TraceProcessingRuntimeAdapter {
     const resolveOrigin = createDeferredOriginHandler((data) => commands.resolveOrigin(data));
     return {
       resolveDeferredOrigin: async ({ tenantId, traceId, occurredAtMs }) => {
+        if (!deferredOriginAddressesATrace({ tenantId, traceId })) return;
         const summary = await this.input.findSummary({
           projectId: tenantId,
           traceId,
           occurredAtMs,
         });
         if (summary?.attributes["langwatch.origin"]) return;
-        await resolveOrigin({ id: traceId, tenantId, traceId });
+        await resolveOrigin({
+          id: traceId,
+          tenantId,
+          traceId,
+          ...(summary?.storageAnchorMs ? { traceAnchorMs: summary.storageAnchorMs } : {}),
+        });
       },
       trackedEventSync: createTrackedEventSyncHandler({
         recordTrackedEvent: this.input.recordTrackedEvent,

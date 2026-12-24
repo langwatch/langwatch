@@ -29,8 +29,8 @@ const state: {
 vi.mock("~/utils/compat/next-router", () => ({
   useRouter: () => ({
     query: {},
-    asPath: "/me",
-    pathname: "/me",
+    asPath: "/coding-agents",
+    pathname: "/coding-agents",
     push: vi.fn(),
     replace: vi.fn(),
   }),
@@ -63,7 +63,9 @@ vi.mock("~/utils/api", () => ({
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     personalWorkspaceFeatures: { get: { useQuery: () => ({ data: undefined }) } },
+    featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
   },
 }));
 
@@ -85,7 +87,7 @@ function renderLinks() {
   return renderWithDesignSystem(
     <WithStubNavigationHost
       readings={{
-        pathname: "/me",
+        pathname: "/coding-agents",
         currentUserId: "user-1",
         openableTeams: state.organization?.teams ?? [],
       }}
@@ -166,10 +168,10 @@ describe("PersonalSidebarLinks", () => {
       renderLinks();
 
       expect(screen.getByRole("link", { name: "Sessions" }).getAttribute("href")).toBe(
-        "/me/sessions",
+        "/coding-agents/sessions",
       );
       expect(screen.getByRole("link", { name: "Configure" }).getAttribute("href")).toBe(
-        "/me/configure",
+        "/coding-agents/configure",
       );
     });
   });

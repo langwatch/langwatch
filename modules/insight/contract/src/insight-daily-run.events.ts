@@ -3,10 +3,12 @@
  * event names the person and the board, so each can be read, and folded, on its own.
  */
 
+import { KSUID_LAYOUTS } from "@langwatch/ksuid";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import {
+  INSIGHT_RUN_INSTRUCTIONS_MAX,
   insightRunBoardSchema,
   insightRunHourSchema,
   insightRunMaxInsightsSchema,
@@ -21,11 +23,23 @@ const scheduleRefShape = {
   board: insightRunBoardSchema,
 };
 
-/** An operator asked for one run now. */
+/**
+ * The person's writing notes, checked at the door. Absent on an event stored before notes, and
+ * on one whose person wrote none: both read as no notes, with no upcast.
+ */
+const instructionsShape = {
+  instructions: z.string().max(INSIGHT_RUN_INSTRUCTIONS_MAX).nullish(),
+};
+
+/**
+ * A person or an operator asked for one run now. The run takes its notes from here, never
+ * from the row, so every attempt of it writes the same brief.
+ */
 const insightRunRequestedEventDataSchemaDefinition = z.object({
   ...scheduleRefShape,
   requestId: z.string().min(1),
   maxInsights: insightRunMaxInsightsSchema,
+  ...instructionsShape,
 });
 export interface InsightRunRequestedEventDataSchema extends Named<
   typeof insightRunRequestedEventDataSchemaDefinition
@@ -34,11 +48,19 @@ export const insightRunRequestedEventDataSchema: InsightRunRequestedEventDataSch
   insightRunRequestedEventDataSchemaDefinition;
 export type InsightRunRequestedEventData = z.infer<typeof insightRunRequestedEventDataSchema>;
 
+/**
+ * When the schedule's process started the run, epoch milliseconds: the order of its runs
+ * (ADR-004). Optional wherever it rides: a run an older worker carried has none, and is
+ * ordered by its slot, which is never after its start.
+ */
+export const insightRunSinceSchema = z.number().nonnegative();
+
 /** The run passed its gate and Langy took the turn. `slot` is the instant the run is for. */
 const insightRunStartedEventDataSchemaDefinition = z.object({
   ...scheduleRefShape,
   runId: z.string().min(1),
   slot: z.number().int().nonnegative(),
+  since: insightRunSinceSchema.optional(),
   conversationId: z.string().min(1),
   turnId: z.string().min(1),
 });
@@ -57,11 +79,22 @@ const insightRunSettledEventDataSchemaDefinition = z.object({
   ...scheduleRefShape,
   runId: z.string().min(1),
   slot: z.number().int().nonnegative(),
+  since: insightRunSinceSchema.optional(),
   outcome: insightRunOutcomeSchema,
   reason: insightRunReasonSchema.nullable(),
   filedCount: z.number().int().nonnegative(),
+  /**
+   * True when what the run filed could not be read: `filedCount` is then only what is sure. Absent
+   * on an event stored before it, and on every run whose count is known.
+   */
+  isFiledCountUnknown: z.boolean().optional(),
   renewedCount: z.number().int().nonnegative().default(0),
   conversationId: z.string().min(1).nullable(),
+  /**
+   * The run's audit key layout. An event stored before it, or by an older release, has none and
+   * reads as v1-legacy, so its key never changes (#9575).
+   */
+  idLayout: z.enum(KSUID_LAYOUTS).nullish(),
 });
 export interface InsightRunSettledEventDataSchema extends Named<
   typeof insightRunSettledEventDataSchemaDefinition
@@ -80,6 +113,7 @@ const insightScheduleConfiguredEventDataSchemaDefinition = z.object({
   hour: insightRunHourSchema,
   timezone: z.string().min(1).max(64),
   maxInsights: insightRunMaxInsightsSchema,
+  ...instructionsShape,
 });
 export interface InsightScheduleConfiguredEventDataSchema extends Named<
   typeof insightScheduleConfiguredEventDataSchemaDefinition

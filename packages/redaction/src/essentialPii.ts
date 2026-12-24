@@ -1,8 +1,21 @@
+import type { CountryCode } from "libphonenumber-js";
 import { findPhoneNumbersInText } from "libphonenumber-js";
+import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphonenumber-js/max";
 
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
+import {
+  beyondDecoded,
+  type JsonReading,
+  mergeRanges,
+  rangeInView,
+  sourceRange,
+  TextScan,
+} from "./jsonEscapes.ts";
 import { formatPiiMarker } from "./markers.ts";
+import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
+import { aadhaarValid, cpfValid } from "./nationalIds.ts";
+import { scanNationalIds } from "./nationalIdScan.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -15,19 +28,26 @@ const CONTEXT_WINDOW = 50;
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
 
-/** One recognizer hit: the matched text and where it starts. */
+/** One recognizer hit: the matched text and where it starts, its own entity when a scan says. */
 interface RecognizerMatch {
   raw: string;
   index: number;
+  entity?: string;
+  isSelfProving?: boolean;
 }
 
 /** A recognizer finds its hits either with a global regex or with its own linear scan. */
 type RecognizerFinder =
   | { regex: RegExp; scan?: never }
-  | { scan: (text: string) => RecognizerMatch[]; regex?: never };
+  | {
+      scan: (input: { text: string; allowed: ReadonlySet<string> | null }) => RecognizerMatch[];
+      regex?: never;
+    };
 
 type Recognizer = RecognizerFinder & {
   entity: string;
+  /** Every entity a scan's matches may carry, when it reports more than `entity`. */
+  entities?: readonly string[];
   /**
    * A literal the regex cannot match without, checked via `String.includes` before the regex
    * runs to skip its backtracking cost on non-matching text. Getting it wrong silently stops
@@ -111,32 +131,36 @@ function ibanValid(raw: string): boolean {
   return remainder === 1;
 }
 
+/**
+ * An AWS ARN; its `::` empty fields (region, account) look like IPv6 to the IP recognizer. A `=`
+ * or `,` stays in the ARN unless it starts a `key=` pair, so a value after the ARN is still read.
+ */
+const AWS_ARN =
+  /\b(arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{0,12}:)(?:[\w+.@:/-]|[=,](?![\w.-]*=))+/g;
+
+/** Each ARN, with where its structural fields end and its resource (it may hold an IP) starts. */
+type AwsArnRange = ProtectedRange & { headerEnd: number };
+
+function findAwsArnRanges(text: string): AwsArnRange[] {
+  if (!text.includes("arn:aws")) return [];
+  return [...text.matchAll(AWS_ARN)].map((m) => ({
+    start: m.index,
+    headerEnd: m.index + (m[1]?.length ?? 0),
+    end: m.index + m[0].length,
+  }));
+}
+
+/** A false IP match starts in an ARN's empty `::` fields; one in the resource path is real. */
+function isArnFieldMatch(span: Span, arnRanges: readonly AwsArnRange[]): boolean {
+  return arnRanges.some(
+    (arn) => span.start >= arn.start && span.start < arn.headerEnd && span.end <= arn.end,
+  );
+}
+
 function ipv6Plausible(raw: string): boolean {
   if (raw.includes("::")) return true;
   if (/[a-fA-F]/.test(raw)) return true;
   return raw.split(":").length === 8;
-}
-
-/**
- * Validates a Brazilian CPF by its two check digits (mod 11). Rejects repeated-digit
- * sequences (000.000.000-00, 111..., etc.) that pass the arithmetic but are never issued,
- * so a random eleven-digit run isn't mistaken for a taxpayer id.
- */
-function cpfValid(raw: string): boolean {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length !== 11) return false;
-  if (/^(\d)\1{10}$/.test(digits)) return false;
-  const checkDigit = (length: number): number => {
-    let sum = 0;
-    for (let i = 0; i < length; i++) {
-      sum += (digits.charCodeAt(i) - 48) * (length + 1 - i);
-    }
-    const remainder = (sum * 10) % 11;
-    return remainder === 10 ? 0 : remainder;
-  };
-  return (
-    checkDigit(9) === digits.charCodeAt(9) - 48 && checkDigit(10) === digits.charCodeAt(10) - 48
-  );
 }
 
 /** `[A-Za-z0-9._%+-]`, the characters an address's local part may hold; `@` is not one. */
@@ -183,7 +207,7 @@ function findEmailAddresses(text: string): RecognizerMatch[] {
 const RECOGNIZERS: Recognizer[] = [
   {
     entity: "EMAIL_ADDRESS",
-    scan: findEmailAddresses,
+    scan: ({ text }) => findEmailAddresses(text),
     requiresSubstring: "@",
     isSelfProving: true,
   },
@@ -301,6 +325,14 @@ const RECOGNIZERS: Recognizer[] = [
     contextRequired: true,
     contextWords: ["aadhaar", "aadhar", "uidai"],
   },
+  // Aadhaar as printed, in 4-4-4 groups, fires on its Verhoeff check digit without a context
+  // word. Not self-proving: one random number in ten passes Verhoeff, too weak to override the
+  // identifier hold-out. A bare twelve-digit run stays behind the context word above.
+  {
+    entity: "IN_AADHAAR",
+    regex: /(?<!\d[ -])\b[2-9]\d{3}([ -])\d{4}\1\d{4}\b(?![ -]\d)/g,
+    validate: aadhaarValid,
+  },
   // Brazilian CPF: 11 digits, written `123.456.789-09` or bare. The two check
   // digits make it self-validating, so it fires on the checksum alone.
   {
@@ -308,6 +340,13 @@ const RECOGNIZERS: Recognizer[] = [
     regex: /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g,
     validate: cpfValid,
     isSelfProving: true,
+  },
+  // National ID and tax numbers of many countries, found in one pass by their check digits;
+  // each match names its own entity. See nationalIdScan.ts.
+  {
+    entity: "NATIONAL_ID",
+    entities: NATIONAL_ID_SCAN_ENTITIES,
+    scan: scanNationalIds,
   },
 ];
 
@@ -463,17 +502,24 @@ function recognizedSpanFor({
   match,
   text,
   excepted,
+  allowed,
+  isIdentifierShaped,
 }: {
   recognizer: Recognizer;
   match: RecognizerMatch;
   text: string;
   excepted: (span: Span) => boolean;
+  allowed: ReadonlySet<string> | null;
+  isIdentifierShaped: boolean;
 }): Span | null {
   const { raw, index: start } = match;
+  const entity = match.entity ?? recognizer.entity;
+  if (allowed && !allowed.has(entity)) return null;
+  if (isIdentifierShaped && !(match.isSelfProving ?? recognizer.isSelfProving)) return null;
   const span: Span = {
     start,
     end: start + raw.length,
-    entity: recognizer.entity,
+    entity,
   };
   if (!isValidRecognizerMatch({ recognizer, raw, span, text })) return null;
   if (excepted(span)) return null;
@@ -490,13 +536,16 @@ function recognizerRuns({
   allowed,
   isIdentifierShaped,
   text,
+  lowerCased,
 }: {
   recognizer: Recognizer;
   allowed: ReadonlySet<string> | null;
   isIdentifierShaped: boolean;
   text: string;
+  lowerCased: () => string;
 }): boolean {
-  if (allowed && !allowed.has(recognizer.entity)) return false;
+  const entities = recognizer.entities ?? [recognizer.entity];
+  if (allowed && !entities.some((entity) => allowed.has(entity))) return false;
   // A pattern that cannot match without a literal is skipped on text that
   // does not contain it. This only ever removes a scan that would have found
   // nothing, so it cannot change which spans are redacted — provided the
@@ -505,17 +554,43 @@ function recognizerRuns({
   if (recognizer.requiresSubstring !== undefined && !text.includes(recognizer.requiresSubstring)) {
     return false;
   }
-  return !isIdentifierShaped || recognizer.isSelfProving === true;
+  if (recognizer.contextRequired && !mayHoldContextWord(recognizer, lowerCased())) return false;
+  return !isIdentifierShaped || recognizer.isSelfProving === true || !!recognizer.entities;
+}
+
+/**
+ * Whether the text could put one of the recognizer's context words beside a match: every word of
+ * some context phrase occurs in it. A context window joins text only at spaces, so when this is
+ * false no match can pass the context gate, and skipping the sweep changes nothing.
+ */
+function mayHoldContextWord(recognizer: Recognizer, lowerCased: string): boolean {
+  return contextPhraseWordsOf(recognizer).some((words) =>
+    words.every((word) => lowerCased.includes(word)),
+  );
+}
+
+const CONTEXT_PHRASE_WORDS = new Map<Recognizer, readonly (readonly string[])[]>();
+
+/** Each context phrase of a recognizer split into its words, split once per recognizer. */
+function contextPhraseWordsOf(recognizer: Recognizer): readonly (readonly string[])[] {
+  let words = CONTEXT_PHRASE_WORDS.get(recognizer);
+  if (words === undefined) {
+    words = (recognizer.contextWords ?? []).map((phrase) => phrase.split(" "));
+    CONTEXT_PHRASE_WORDS.set(recognizer, words);
+  }
+  return words;
 }
 
 function matchesOf({
   recognizer,
   text,
+  allowed,
 }: {
   recognizer: Recognizer;
   text: string;
-}): RecognizerMatch[] {
-  if (recognizer.scan) return recognizer.scan(text);
+  allowed: ReadonlySet<string> | null;
+}): readonly RecognizerMatch[] {
+  if (recognizer.scan) return recognizer.scan({ text, allowed });
   return Array.from(text.matchAll(recognizer.regex), (match) => ({
     raw: match[0],
     index: match.index,
@@ -539,12 +614,21 @@ function collectRecognizerSpans({
   isIdentifierShaped: boolean;
 }): Span[] {
   const spans: Span[] = [];
+  let lower: string | undefined;
+  const lowerCased = (): string => (lower ??= text.toLowerCase());
   for (const recognizer of RECOGNIZERS) {
-    if (!recognizerRuns({ recognizer, allowed, isIdentifierShaped, text })) {
+    if (!recognizerRuns({ recognizer, allowed, isIdentifierShaped, text, lowerCased })) {
       continue;
     }
-    for (const match of matchesOf({ recognizer, text })) {
-      const span = recognizedSpanFor({ recognizer, match, text, excepted });
+    for (const match of matchesOf({ recognizer, text, allowed })) {
+      const span = recognizedSpanFor({
+        recognizer,
+        match,
+        text,
+        excepted,
+        allowed,
+        isIdentifierShaped,
+      });
       if (span) spans.push(span);
     }
   }
@@ -564,6 +648,289 @@ function collectRecognizerSpans({
  */
 const ENOUGH_DIGITS_FOR_A_NUMBER = /\d(?:[^0-9A-Za-z]{0,4}\d){5}/;
 
+/**
+ * Regions tried for national-format numbers, which the US pass misreads. Europe first, then
+ * the large English and Portuguese markets; order only decides which region claims a span.
+ * `trunkZero`: the region writes every national number with a leading `0`.
+ */
+interface NationalRegion {
+  region: CountryCode;
+  trunkZero: boolean;
+}
+
+const NATIONAL_FORMAT_REGIONS: readonly NationalRegion[] = [
+  { region: "GB", trunkZero: true },
+  { region: "NL", trunkZero: true },
+  { region: "DE", trunkZero: true },
+  { region: "FR", trunkZero: true },
+  { region: "BE", trunkZero: true },
+  { region: "IE", trunkZero: true },
+  { region: "AT", trunkZero: true },
+  { region: "CH", trunkZero: true },
+  { region: "AU", trunkZero: true },
+  { region: "ES", trunkZero: false },
+  { region: "PT", trunkZero: false },
+  { region: "IT", trunkZero: false },
+  { region: "IN", trunkZero: false },
+  { region: "BR", trunkZero: false },
+];
+
+const TRUNK_ZERO_REGIONS = NATIONAL_FORMAT_REGIONS.filter(({ trunkZero }) => trunkZero);
+const NO_TRUNK_REGIONS = NATIONAL_FORMAT_REGIONS.filter(({ trunkZero }) => !trunkZero);
+
+/**
+ * A digit run with phone separators, at most 26 characters. It never starts glued to a word,
+ * `+` or `#`, inside a dotted, dashed or timed number (`2026-09-30`, `12:34:05`) or after a
+ * path or id separator (`v/012`, `ab-012`).
+ */
+const NATIONAL_CANDIDATE = /(?<![\w+#]|\d[-./:,]|[A-Za-z_][-/])\(?\d[\d ()./-]{5,24}\d/g;
+const TRUNK_ZERO_GROUP = /(?:^|[^\d.,])0[1-9]/;
+const LEADS_WITH_TRUNK_ZERO = /^\(?0[1-9]/;
+const LEADS_WITH_AREA_CODE = /^(?:\(?0[1-9]|\(\d{1,5}\))/;
+const SPACED_GROUPS = /\d[ ()/-]+\d/;
+const DOT = /\./g;
+const CONTAINS_DATE = /\d{1,2}([./-])\d{1,2}\1\d{4}|\d{4}([./-])\d{1,2}\2\d{1,2}/;
+const NATIONAL_DIGIT_FLOOR = 7;
+/** The shortest mobile in the regions without a trunk zero (nine digits, ES and PT). */
+const SHORTEST_NO_TRUNK_MOBILE = 9;
+const LONGEST_UNGROUPED_NUMBER = 12;
+const MOBILE_TYPES: ReadonlySet<string> = new Set(["MOBILE", "FIXED_LINE_OR_MOBILE"]);
+/** Shapes trace text holds that parse as numbers: a code ending `-7`, a decimal, a column gap. */
+const NOT_A_PHONE_SHAPE = /\D\d$| {3,}|\. |^[^.]*\.\d{1,2}$|^0\d{3}\.\d{3}\.\d{3}$|^\d{5}-\d{3}$/;
+/** A word that says a phone number follows, in the major languages, or `T:` / `M:` right before. */
+const PHONE_CUE =
+  /(?:\b(?:tel|phone|fone|mobile?|mobiel|m[oó]vil|celular|cell|cellulare|whats ?app|telefo(?:on|n|no|ne)|t[eé]l[eé]phone|telem[oó]vel|handy|gsm|portable|fax|sms|call|ring|bel(?:len)?|ligue|llam[ae]|chiama|anruf\w*|appel\w*)|(?:^|[^A-Za-z])[MT]\s?[.:])/i;
+const PHONE_CUE_WINDOW = 40;
+/** A country code with or without check digits and a bank code: a grouped IBAN or a VAT number. */
+const IBAN_OR_VAT_PREFIX = /\b[A-Z]{2}(?:\d{2} ?(?:[A-Z0-9]{4} ?){0,2})? ?$/;
+const GLUED_AFTER = /^(?:[A-Za-z0-9]|[.,]\d)/;
+
+/** Digit groups split by spaces, dashes, slashes or brackets, or by two dots or more. */
+function isGrouped(raw: string): boolean {
+  return SPACED_GROUPS.test(raw) || (raw.match(DOT)?.length ?? 0) >= 2;
+}
+
+/** Whether a raw match can be a national-format number at all, whatever its type. */
+function isNationalShape(raw: string): boolean {
+  if (raw.includes("+") || raw.startsWith("00")) return false;
+  if (CONTAINS_DATE.test(raw) || NOT_A_PHONE_SHAPE.test(raw)) return false;
+  return isGrouped(raw) || !hasDigitCount(raw, LONGEST_UNGROUPED_NUMBER + 1);
+}
+
+/**
+ * Whether a number parsed in `trunkZero`'s region is written the way that region writes
+ * phones: a trunk-zero region needs its leading `0`; elsewhere a mobile needs an area code in
+ * front, or digit groups and a phone word nearby; a landline needs an area code and groups.
+ */
+function isNationalFormatPhone({
+  raw,
+  type,
+  trunkZero,
+  cued,
+}: {
+  raw: string;
+  type: string | undefined;
+  trunkZero: boolean;
+  cued: () => boolean;
+}): boolean {
+  if (!isNationalShape(raw)) return false;
+  if (trunkZero && !LEADS_WITH_TRUNK_ZERO.test(raw)) return false;
+  const leadsWithAreaCode = LEADS_WITH_AREA_CODE.test(raw);
+  if (type !== undefined && MOBILE_TYPES.has(type)) {
+    return leadsWithAreaCode || (isGrouped(raw) && cued());
+  }
+  return type === "FIXED_LINE" && leadsWithAreaCode && isGrouped(raw);
+}
+
+/** Whether a phone word sits in the few characters before `start`. */
+function hasPhoneCue(text: string, start: number): boolean {
+  return PHONE_CUE.test(text.slice(Math.max(0, start - PHONE_CUE_WINDOW), start));
+}
+
+/**
+ * Whether the text around a national-format match shows it is part of something else: glued
+ * to a letter, a digit or a decimal after it, or the digits of a grouped IBAN or a VAT number.
+ */
+function isPartOfLongerValue(text: string, span: Span): boolean {
+  if (GLUED_AFTER.test(text.slice(span.end, span.end + 2))) return true;
+  return IBAN_OR_VAT_PREFIX.test(text.slice(Math.max(0, span.start - 12), span.start));
+}
+
+/** Counts digits in `candidate`, stopping as soon as it reaches `floor`. */
+function hasDigitCount(candidate: string, floor: number): boolean {
+  let digits = 0;
+  for (let i = 0; i < candidate.length && digits < floor; i++) {
+    const code = candidate.charCodeAt(i);
+    if (code >= 48 && code <= 57) digits++;
+  }
+  return digits >= floor;
+}
+
+/**
+ * The regions worth parsing one window in. A number a trunk-zero region accepts starts with
+ * `0`, and one the others accept is grouped or bracketed, so a window holding neither shape
+ * gets no regions and never reaches the parser.
+ */
+function regionsForCandidate({
+  candidate,
+  cued,
+}: {
+  candidate: string;
+  cued: () => boolean;
+}): readonly NationalRegion[] {
+  if (CONTAINS_DATE.test(candidate)) return [];
+  const trunkGroup = TRUNK_ZERO_GROUP.test(candidate);
+  const groupedOrBracketed =
+    hasDigitCount(candidate, SHORTEST_NO_TRUNK_MOBILE) &&
+    (candidate.includes("(") || (isGrouped(candidate) && (trunkGroup || cued())));
+  if (trunkGroup && groupedOrBracketed) return NATIONAL_FORMAT_REGIONS;
+  if (trunkGroup) return TRUNK_ZERO_REGIONS;
+  if (groupedOrBracketed) return NO_TRUNK_REGIONS;
+  return [];
+}
+
+/**
+ * The national-format numbers one candidate window holds, as spans of `text`. Regions are
+ * tried in order until one claims the whole window, so a number costs a few parses at most.
+ */
+function nationalSpansInCandidate({
+  text,
+  candidate,
+  offset,
+}: {
+  text: string;
+  candidate: string;
+  offset: number;
+}): Span[] {
+  const spans: Span[] = [];
+  const cued = () => hasPhoneCue(text, offset);
+  for (const { region, trunkZero } of regionsForCandidate({ candidate, cued })) {
+    for (const phone of findPhoneNumbersInTextStrict(candidate, { defaultCountry: region })) {
+      const raw = candidate.slice(phone.startsAt, phone.endsAt);
+      const type = phone.number.getType();
+      if (!isNationalFormatPhone({ raw, type, trunkZero, cued })) continue;
+      const span: Span = {
+        start: offset + phone.startsAt,
+        end: offset + phone.endsAt,
+        entity: "PHONE_NUMBER",
+      };
+      if (isPartOfLongerValue(text, span) || insideIdentifierToken(text, span)) continue;
+      spans.push(span);
+    }
+    if (spans.some((span) => span.start === offset && span.end === offset + candidate.length)) {
+      break;
+    }
+  }
+  return spans;
+}
+
+/**
+ * The parts of the window [start, end) that no span in `found` covers, scanning `found`
+ * from `from` (spans in order). A window the US pass claimed in part keeps its remainder.
+ */
+function uncoveredParts({
+  start,
+  end,
+  found,
+  from,
+}: {
+  start: number;
+  end: number;
+  found: readonly Span[];
+  from: number;
+}): { start: number; end: number }[] {
+  const parts: { start: number; end: number }[] = [];
+  let cursor = start;
+  for (let i = from; i < found.length && found[i]!.start < end; i++) {
+    if (found[i]!.start > cursor) parts.push({ start: cursor, end: found[i]!.start });
+    cursor = Math.max(cursor, found[i]!.end);
+  }
+  if (cursor < end) parts.push({ start: cursor, end });
+  return parts;
+}
+
+/** One uncovered part of a candidate window, parsed when it holds enough digits. */
+function collectNationalSpansInPart({
+  text,
+  part,
+  excepted,
+  spans,
+}: {
+  text: string;
+  part: { start: number; end: number };
+  excepted: (span: Span) => boolean;
+  spans: Span[];
+}): void {
+  const candidate = text.slice(part.start, part.end);
+  if (!hasDigitCount(candidate, NATIONAL_DIGIT_FLOOR)) return;
+  for (const span of nationalSpansInCandidate({ text, candidate, offset: part.start })) {
+    if (!excepted(span)) spans.push(span);
+  }
+}
+
+/**
+ * National-format pass over the digit windows, minus what the US pass already found
+ * (`found`, in order), each part parsed only in the regions {@link regionsForCandidate} keeps.
+ */
+function collectNationalFormatPhoneSpans({
+  text,
+  excepted,
+  found,
+  spans,
+}: {
+  text: string;
+  excepted: (span: Span) => boolean;
+  found: readonly Span[];
+  spans: Span[];
+}): void {
+  let next = 0;
+  for (const match of text.matchAll(NATIONAL_CANDIDATE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    while (next < found.length && found[next]!.end <= start) next++;
+    for (const part of uncoveredParts({ start, end, found, from: next })) {
+      collectNationalSpansInPart({ text, part, excepted, spans });
+    }
+  }
+}
+
+/** A number in a table: after a line break or a digit and a tab, before the next. */
+const NUMBER_CELL = /(?<=[\r\n]|[\d\]]\t)[\d+ .()-]+(?=[\r\n]|\t[\d+[])/g;
+
+/**
+ * The text with every part between backslashes, and every cell of a table, that is too short of
+ * digits for a number blanked: no number runs over them, and the phone library is slow.
+ */
+function withoutPhonelessParts(text: string): string {
+  const blanked = (part: string): string =>
+    ENOUGH_DIGITS_FOR_A_NUMBER.test(part) ? part : " ".repeat(part.length);
+  const written = text.includes("\\") ? text.replace(/[^\\]+/g, blanked) : text;
+  return written.replace(NUMBER_CELL, blanked);
+}
+
+/** International numbers (`+31 ...`, `011 ...`) and US numbers written without a country code. */
+function collectInternationalOrUsPhoneSpans({
+  text,
+  excepted,
+  spans,
+}: {
+  text: string;
+  excepted: (span: Span) => boolean;
+  spans: Span[];
+}): void {
+  const searched = withoutPhonelessParts(text);
+  for (const phone of findPhoneNumbersInText(searched, { defaultCountry: "US" })) {
+    const span: Span = {
+      start: phone.startsAt,
+      end: phone.endsAt,
+      entity: "PHONE_NUMBER",
+    };
+    if (insideIdentifierToken(text, span)) continue;
+    if (excepted(span)) continue;
+    spans.push(span);
+  }
+}
+
 function collectPhoneSpans({
   text,
   allowed,
@@ -580,18 +947,8 @@ function collectPhoneSpans({
   if (!ENOUGH_DIGITS_FOR_A_NUMBER.test(text)) return [];
   const spans: Span[] = [];
   try {
-    for (const phone of findPhoneNumbersInText(text, {
-      defaultCountry: "US",
-    })) {
-      const span: Span = {
-        start: phone.startsAt,
-        end: phone.endsAt,
-        entity: "PHONE_NUMBER",
-      };
-      if (insideIdentifierToken(text, span)) continue;
-      if (excepted(span)) continue;
-      spans.push(span);
-    }
+    collectInternationalOrUsPhoneSpans({ text, excepted, spans });
+    collectNationalFormatPhoneSpans({ text, excepted, found: [...spans], spans });
   } catch {
     // Defensive: never let phone parsing break ingestion. Whatever the
     // detector produced before it gave up is still a real answer.
@@ -633,37 +990,270 @@ function collectCandidateSpans({
   ];
 }
 
+/** A second number of a list, which the phone library reads as an extension of the first. */
+const NEXT_IN_LIST = /\s*[,;]\s*\d+$/;
+/** The start of a number with a tab or a line break after it, where the phone library stops. */
+const COUNTRY_CODE_BEFORE = /\+\d[\d\s]{0,6}$/;
+/** Fewest digits of a phone number with its area code. */
+const FEWEST_PHONE_DIGITS = 9;
+/** Digit groups from the start of a text on, no more than a phone number holds. */
+const PHONE_GROUPS = /^\+?[\d ().-]{0,24}\d(?![\dA-Za-z])/;
+
 /**
- * Rebuilds `text` with every maskable span replaced by its typed marker. `spans` must
- * already be exception-shielded and merged for overlaps; a kept span can still overlap a
- * protected one, so each is split against `protectedRanges` first to preserve excepted text.
+ * A phone number in decoded text with its country code and without the number after it. A short
+ * one with more digits right after it is read again by itself: what stands before a number can
+ * make the library stop early.
  */
-function maskSpans({
+function wholePhone(view: string, span: Span): Span {
+  if (span.entity !== "PHONE_NUMBER") return span;
+  const code = COUNTRY_CODE_BEFORE.exec(view.slice(Math.max(0, span.start - 8), span.start));
+  const next = NEXT_IN_LIST.exec(view.slice(span.start, span.end));
+  const start = span.start - (code?.[0].length ?? 0);
+  const end = span.end - (next?.[0].length ?? 0);
+  const digits = view.slice(span.start, end).replaceAll(/\D/g, "").length;
+  if (digits >= FEWEST_PHONE_DIGITS || !/^ \d/.test(view.slice(end, end + 2))) {
+    return { ...span, start, end };
+  }
+  const groups = PHONE_GROUPS.exec(view.slice(span.start, span.start + 32))?.[0] ?? "";
+  const options = { allowed: null, excepted: () => false, isIdentifierShaped: false };
+  const whole = collectPhoneSpans({ text: groups, ...options }).find((phone) => phone.start === 0);
+  return { ...span, start, end: Math.max(end, span.start + (whole?.end ?? 0)) };
+}
+
+/** A card or an IBAN in groups that a tab, a line break or a hyphen may split. */
+const CARD_IN_GROUPS = /\b(?=(\d{4}(\r\n|[\s-])(?:\d{4}\2\d{4}\2\d{4}|\d{6}\2\d{5})(?!\d)))\d/g;
+const IBAN_IN_GROUPS =
+  /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s-])?[A-Z0-9]{4}){2,7}(?:(?:\r\n|[\s-])?[A-Z0-9]{1,3})?(?![A-Z0-9])/g;
+const LAST_GROUP = /[\s-]+[A-Z0-9]*$/;
+
+/**
+ * The cards and IBANs written in groups, which their check digits prove. Four groups inside an
+ * IBAN that pass the card check are no card.
+ */
+function valuesInGroups(view: string): Span[] {
+  const ibans = ibansInGroups(view);
+  const cards: Span[] = [];
+  let next = 0;
+  for (const { 1: raw, index: start } of view.matchAll(CARD_IN_GROUPS)) {
+    if (raw === undefined || !creditCardValid(raw)) continue;
+    const end = start + raw.length;
+    while (next < ibans.length && ibans[next]!.end < end) next++;
+    if (next < ibans.length && ibans[next]!.start <= start) continue;
+    cards.push({ start, end, entity: "CREDIT_CARD" });
+  }
+  return [...cards, ...ibans];
+}
+
+function ibansInGroups(view: string): Span[] {
+  const spans: Span[] = [];
+  for (const { 0: match, index: start } of view.matchAll(IBAN_IN_GROUPS)) {
+    let raw = match;
+    while (raw.length > 0 && !ibanValid(raw.replaceAll("-", ""))) {
+      raw = LAST_GROUP.test(raw) ? raw.replace(LAST_GROUP, "") : "";
+    }
+    if (raw.length > 0) spans.push({ start, end: start + raw.length, entity: "IBAN_CODE" });
+  }
+  return spans;
+}
+
+/** A credential whose last digits start a number that goes on after it, or the other way round. */
+const DIGITS_AT_END = /[^\d\s+]\d{2,}$/;
+const DIGITS_AT_START = /^\d+[^\d\s]/;
+const GROUP_AFTER = /^[ ().-]{1,3}\d/;
+/** The first digit of a short word after a number, which the phone library reads with it. */
+const DIGIT_OF_NEXT_WORD = /(?<= )\d(?=\d?[A-Za-z]\w{1,8}\b)/g;
+const GROUP_BEFORE = /\d[ ().-]{1,3}$/;
+
+/**
+ * The text before any mask, for the values a credential cuts in two. A bar parts the digits at
+ * either end of a credential from its other characters where a number goes on beside it, and
+ * lines no credential is on keep no digits, so the detectors skip them.
+ */
+function viewAroundCuts(view: string, cuts: readonly { start: number; end: number }[]): string {
+  const parts: string[] = [];
+  let from = 0;
+  const bar = (index: number): void => {
+    if (index < from) return;
+    parts.push(view.slice(from, index), "|");
+    from = index + 1;
+  };
+  for (const { start, end } of cuts) {
+    const value = view.slice(start, end);
+    const first = DIGITS_AT_START.exec(value);
+    const last = DIGITS_AT_END.exec(value.slice(-24));
+    const before = view.slice(Math.max(0, start - 4), start);
+    if (first && GROUP_BEFORE.test(before)) bar(start + first[0].length - 1);
+    if (last && GROUP_AFTER.test(view.slice(end, end + 4))) bar(end - last[0].length);
+  }
+  parts.push(view.slice(from));
+  let next = 0;
+  return parts.join("").replaceAll(/[^\r\n]+/g, (line, index: number) => {
+    while (next < cuts.length && cuts[next]!.end <= index) next++;
+    const isCut = next < cuts.length && cuts[next]!.start < index + line.length;
+    return line.replaceAll(isCut ? DIGIT_OF_NEXT_WORD : /\d/g, "|");
+  });
+}
+
+/** Whether a span overlaps one of the ranges, which are in order and apart. */
+function overlapsOneOf(span: ProtectedRange, ranges: readonly ProtectedRange[]): boolean {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (ranges[middle]!.end <= span.start) low = middle + 1;
+    else high = middle;
+  }
+  return low < ranges.length && ranges[low]!.start < span.end;
+}
+
+interface DetectorOptions {
+  allowed: ReadonlySet<string> | null;
+  exceptPatterns: readonly RegExp[];
+  isIdentifierShaped: boolean;
+}
+
+/** What also stands between the numbers of a table, so a value over it counts only when cut. */
+const COLUMNS = /[\t\r\n]/;
+
+/**
+ * What only the decoded text before any mask shows: values a credential cuts, from their label
+ * too, and cards and IBANs in groups. No address: it may be the end of a password.
+ */
+function valuesBeforeMasks({
+  scan,
+  options,
+}: {
+  scan: TextScan;
+  options: DetectorOptions;
+}): Span[] {
+  const { allowed, exceptPatterns } = options;
+  const cuts = mergeRanges([...scan.edits, ...scan.editsAsWritten]);
+  return scan.unmasked.flatMap((reading) => {
+    const { view } = reading;
+    const cutsInView = cuts.map((cut) => rangeInView(reading, cut));
+    const isCut = (span: Span): boolean => overlapsOneOf(span, cutsInView);
+    const grouped = valuesInGroups(view).filter((span) => {
+      const raw = view.slice(span.start, span.end);
+      if (allowed && !allowed.has(span.entity)) return false;
+      const spellings = [raw, raw.replaceAll(/\s+/g, " ")];
+      if (spellings.some((value) => matchesPiiException(value, exceptPatterns))) return false;
+      return !COLUMNS.test(raw) || isCut(span);
+    });
+    const text = cuts.length === 0 ? "" : viewAroundCuts(view, cutsInView);
+    const numbers = keptSpansOf({ text, ...options, protectedRanges: [] })
+      .filter(({ entity }) => entity !== "EMAIL_ADDRESS")
+      .filter((span) => span.entity !== "PHONE_NUMBER" || isCut(span))
+      .map((span) => wholePhone(view, span));
+    return [...numbers, ...grouped].map((span) => ({ ...span, ...sourceRange(reading, span) }));
+  });
+}
+
+/**
+ * The spans to mask in the text as sent: those of every reading of it with the credentials masked,
+ * the text as written included, and the values a credential cuts. An exception found in one
+ * reading holds for the others, so excepted text is kept in all of them.
+ */
+function spansAsSent({
+  scan,
+  allowed,
+  exceptPatterns = [],
+  isIdentifierShaped,
+}: {
+  scan: TextScan;
+  allowed: ReadonlySet<string> | null;
+  exceptPatterns: readonly RegExp[] | undefined;
+  isIdentifierShaped: boolean;
+}): Span[] {
+  const options: DetectorOptions = { allowed, exceptPatterns, isIdentifierShaped };
+  const excepted: ProtectedRange[] = [];
+  const spansIn = (reading: JsonReading): Span[] => {
+    const protectedRanges: ProtectedRange[] = [];
+    const kept = keptSpansOf({ text: reading.view, ...options, protectedRanges });
+    excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
+    if (scan.written.length === 0 || scan.written.includes(reading)) {
+      return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
+    }
+    return kept.map((span) => ({
+      ...span,
+      ...sourceRange(reading, wholePhone(reading.view, span)),
+    }));
+  };
+  const spans = scan.decoded.flatMap(spansIn);
+  const matches = scan.written.flatMap(spansIn);
+  if (scan.written.length > 0) {
+    const kept = mergeRanges(excepted);
+    spans.push(
+      ...valuesBeforeMasks({ scan, options }).filter((span) => !overlapsOneOf(span, kept)),
+    );
+  }
+  const found = [...scan.edits, ...spans, ...excepted];
+  spans.push(...beyondDecoded({ asWritten: scan.asWritten, matches, found }));
+  return mergeRanges(spans).flatMap((span) =>
+    subtractProtectedRanges(span, excepted).map((part) => ({ ...part, entity: span.entity })),
+  );
+}
+
+/**
+ * The candidate spans that survive the AWS ARN carve-out, overlaps merged so the earlier and
+ * longer span wins. Vetoed spans land in `protectedRanges`, as in `collectCandidateSpans`.
+ */
+function keptSpansOf({
   text,
-  spans,
+  allowed,
+  exceptPatterns,
   protectedRanges,
+  isIdentifierShaped,
 }: {
   text: string;
-  spans: readonly Span[];
-  protectedRanges: readonly ProtectedRange[];
-}): PiiRedactionResult {
-  const maskable = spans.flatMap((span) =>
-    subtractProtectedRanges(span, protectedRanges).map((part) => ({
-      ...part,
-      entity: span.entity,
-    })),
+  allowed: ReadonlySet<string> | null;
+  exceptPatterns: readonly RegExp[] | undefined;
+  protectedRanges: ProtectedRange[];
+  isIdentifierShaped: boolean;
+}): Span[] {
+  const spans = collectCandidateSpans({
+    text,
+    allowed,
+    exceptPatterns,
+    protectedRanges,
+    isIdentifierShaped,
+  });
+  const arnRanges = findAwsArnRanges(text);
+  const scannable = spans.filter(
+    (span) => span.entity !== "IP_ADDRESS" || !isArnFieldMatch(span, arnRanges),
   );
-  if (maskable.length === 0) return { text, redactedCount: 0 };
-
-  let result = "";
-  let cursor = 0;
-  for (const span of maskable) {
-    result += text.slice(cursor, span.start) + formatPiiMarker(span.entity);
-    cursor = span.end;
+  scannable.sort((a, b) => a.start - b.start || b.end - a.end);
+  const kept: Span[] = [];
+  let lastEnd = -1;
+  for (const span of scannable) {
+    if (span.start >= lastEnd) {
+      kept.push(span);
+      lastEnd = span.end;
+    }
   }
-  result += text.slice(cursor);
+  return kept;
+}
 
-  return { text: result, redactedCount: maskable.length };
+/** One identifier the native engine found: `[start, end)` in UTF-16 and its entity. */
+export type EssentialPiiFinding = Readonly<{ start: number; end: number; entity: string }>;
+
+/**
+ * Where the native engine finds the given entities in free text (all of them when omitted),
+ * without masking: for a caller that reports findings beside another detector's.
+ */
+export function findEssentialPii({
+  text,
+  entities,
+}: {
+  text: string;
+  entities?: readonly string[];
+}): EssentialPiiFinding[] {
+  if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) return [];
+  return spansAsSent({
+    scan: new TextScan(text),
+    allowed: entities ? new Set(entities) : null,
+    exceptPatterns: undefined,
+    isIdentifierShaped: false,
+  });
 }
 
 /**
@@ -687,28 +1277,36 @@ export function redactEssentialPiiInText({
   if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) {
     return { text, redactedCount: 0 };
   }
+  const scan = new TextScan(text);
+  const options = { entities, exceptPatterns, isAttributeValue, shouldTreatAsIdentifier };
+  const redactedCount = maskEssentialPii({ scan, ...options });
+  return { text: scan.redacted(), redactedCount };
+}
 
-  const protectedRanges: ProtectedRange[] = [];
-  const spans = collectCandidateSpans({
-    text,
+/** `redactEssentialPiiInText` as the last pass of a scan; how many values it added. */
+export function maskEssentialPii({
+  scan,
+  entities,
+  exceptPatterns,
+  isAttributeValue = false,
+  shouldTreatAsIdentifier = false,
+}: {
+  scan: TextScan;
+  entities?: readonly string[];
+  exceptPatterns?: readonly RegExp[];
+  isAttributeValue?: boolean;
+  shouldTreatAsIdentifier?: boolean;
+}): number {
+  const { view } = scan;
+  if (view.length > MAX_SCAN_LENGTH) return 0;
+  const spans = spansAsSent({
+    scan,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns,
-    protectedRanges,
     isIdentifierShaped:
-      isAttributeValue && (shouldTreatAsIdentifier || isIdentifierShapedValue(text)),
+      isAttributeValue && (shouldTreatAsIdentifier || isIdentifierShapedValue(view)),
   });
-  if (spans.length === 0) return { text, redactedCount: 0 };
-
-  // Merge overlaps, preferring earlier-and-longer spans.
-  spans.sort((a, b) => a.start - b.start || b.end - a.end);
-  const kept: Span[] = [];
-  let lastEnd = -1;
-  for (const span of spans) {
-    if (span.start >= lastEnd) {
-      kept.push(span);
-      lastEnd = span.end;
-    }
-  }
-
-  return maskSpans({ text, spans: kept, protectedRanges });
+  return scan.mask(
+    spans.map(({ start, end, entity }) => ({ start, end, marker: formatPiiMarker(entity) })),
+  );
 }

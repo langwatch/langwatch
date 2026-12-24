@@ -7,7 +7,7 @@ Feature: Shared Dataset service
     When a caller creates a dataset for a project with columns and records
     Then the service validates the input with the Dataset contract
     And it returns a portable Dataset value
-    And the records are written through the Dataset record repository
+    And the records are written to object storage
 
   @unit
   Scenario: Dataset names remain unique within a project
@@ -32,8 +32,8 @@ Feature: Shared Dataset service
   @unit
   Scenario: Dataset copy remains a Dataset operation
     When a caller copies a dataset to another project
-    Then the service creates the target through its own repository
-    And it copies records through the Dataset record repository
+    Then the service creates the target in object storage
+    And it reads the source records through the Dataset record repository
     And it does not construct a Dataset Record feature
 
   @unit
@@ -165,6 +165,13 @@ Feature: Shared Dataset service
     When the project's datasets are read
     Then the columns read as name and type and the dataset lists, never a 422 for the whole project
 
+  @unit @regression
+  Scenario: An import refused before its file is read gives the file's connection back
+    Given a dataset import from a stored file
+    When the import is refused before the first byte of the file is read
+    Then the file's byte stream is ended, so it holds no storage connection
+    And the file is opened only once the organization's limits have been read
+
   @integration
   Scenario: A storage migration pages one project's datasets by id, archived ones included
     Given a project holding a live and an archived dataset, and another project holding one
@@ -249,3 +256,74 @@ Feature: Shared Dataset service
     When its records are read, listed or copied
     Then it reads as an empty dataset
     And only a dataset with no chunk count recorded is refused as drift
+
+  @unit
+  Scenario: Records added to a dataset stored in chunks answer with the ids they were stored under
+    Given a new dataset, stored in chunks
+    When records are added without ids
+    Then each record returned carries the id it was stored under
+    And those ids update and delete the stored records
+
+  Rule: A redelivered write that skips existing ids adds each row once
+
+    @unit
+    Scenario: A retried add that skips existing ids keeps one copy of each row in the record table
+      Given a dataset in the record table that already holds rows "rec-a" and "rec-b"
+      When rows "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds
+      Then the dataset holds each row once, "rec-a" and "rec-b" as first stored
+
+    @unit
+    Scenario: A retried add that skips existing ids keeps one copy of each row in chunks
+      Given a dataset stored in chunks that already holds rows "rec-a" and "rec-b"
+      When rows "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds
+      Then the dataset holds each row once, "rec-a" and "rec-b" as first stored
+
+    @unit
+    Scenario: A retried add that skips existing ids keeps one copy of each row in a single legacy file
+      Given a dataset kept as one legacy file that already holds rows "rec-a" and "rec-b"
+      When rows "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds
+      Then the dataset holds each row once, "rec-a" and "rec-b" as first stored
+
+    @unit
+    Scenario: A skipped id another dataset holds stores no row of the write
+      Given row "rec-a" belongs to another dataset in the record table
+      When rows "rec-a" and "rec-n" are added with skipExistingIds
+      Then the write is refused with dataset_record_id_taken and "rec-n" is not stored
+
+    @unit
+    Scenario: A retried add that skips existing ids answers the rows as stored
+      Given a dataset that holds rows "rec-a" and "rec-b", in each storage layout
+      When "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds and new content
+      Then the answer gives "rec-a" and "rec-b" with their first stored content, and "rec-c" as written
+
+    @unit
+    Scenario: A chunked dataset rereads every chunk when an older chunk changed before the lock
+      Given a dataset stored in chunks whose older chunk was rewritten after the scan before the lock
+      When a retried id held only in that rewritten chunk is confirmed under the lock
+      Then the confirm finds it
+
+    @unit
+    Scenario: A chunked dataset rereads every chunk when a chunk could not be read before the lock
+      Given a dataset stored in chunks whose chunk read fails during the scan before the lock
+      When a retried id is added again with skipExistingIds
+      Then the scan gives way and the confirm under the lock still finds the held id
+
+    @unit
+    Scenario: A chunked dataset finds a retried row after other rows were appended
+      Given a dataset stored in chunks that holds "rec-a" and gained rows after it
+      When "rec-a" is added again with skipExistingIds, once the scan before the lock is out of date
+      Then the dataset still holds one "rec-a"
+
+    @integration
+    Scenario: A retried add that skips existing ids raises no unique violation in Postgres
+      Given a dataset in the record table that holds row "rec-a"
+      When rows "rec-a" and "rec-b" are written again with skipExistingIds
+      Then the write succeeds and both rows read back once
+      And without skipExistingIds the same write fails on the unique id
+
+    @integration
+    Scenario: A skipped id another dataset holds refuses the write
+      Given row "rec-a" belongs to another dataset
+      When rows "rec-a" and "rec-b" are written with skipExistingIds
+      Then the write fails with code dataset_record_id_taken
+      And "rec-b" is not written either

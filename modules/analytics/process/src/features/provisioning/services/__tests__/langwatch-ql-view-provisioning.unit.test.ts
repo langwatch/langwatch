@@ -21,10 +21,12 @@ import {
   LangWatchQLViewStatementsService,
   SHIPPED_LWQL_DEDUP,
 } from "../langwatch-ql-view-statements.service.ts";
+import { LangWatchQLViewTwinStatementsService } from "../langwatch-ql-view-twin-statements.service.ts";
 
 const accessModel = LangWatchQLAccessModelService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
+const twinStatements = LangWatchQLViewTwinStatementsService.create();
 const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
 
 /** The views plus the access model's policies and grants, as a SQL-mode boot runs them. */
@@ -180,7 +182,8 @@ const JOIN_RIGHT = {
   sourceColumns: ["TenantId", "Key", "RightVal"],
 } as const;
 
-const joinGrant = `GRANT SELECT(\`TenantId\`, \`Key\`, \`RightVal\`) ON langwatch.join_right TO ${SNAPSHOT_NAMES.restrictedUser}`;
+const joinPrivilege = "SELECT(`TenantId`, `Key`, `RightVal`) ON langwatch.join_right";
+const joinGrant = `GRANT ${joinPrivilege} TO ${SNAPSHOT_NAMES.restrictedUser}`;
 
 describe("given a dataset whose source names its project column project_id", () => {
   describe("when the source tables are derived from the catalog", () => {
@@ -343,7 +346,9 @@ describe("given a catalog view that joins a second table", () => {
     });
 
     it("grants the joined side alongside the primary", () => {
-      expect(statements).toContain(joinGrant);
+      const grant = statements.find((statement) => statement.startsWith("GRANT "));
+      expect(grant).toContain(`${joinPrivilege},\n`);
+      expect(grant).toMatch(/ ON langwatch\.join_left(,|\n)/);
     });
   });
 });
@@ -508,6 +513,64 @@ describe("given the views pinned to latest-in-order", () => {
     expect(sql).toContain(`\n) AS ${LWQL_SOURCE_ALIAS}`);
   });
 
+  /** @scenario "A floored twin of a latest-in-order view reads the source from its bound before LIMIT 1 BY" */
+  it("floors trace_metrics' read of trace_analytics on OccurredAt before LIMIT 1 BY", () => {
+    const view = pickLwqlViewByName("trace_metrics");
+    if (!view) throw new Error("trace_metrics is not in the catalog");
+    const twins = twinStatements.flooredViewStatements({
+      names: NAMES,
+      sourceDatabase: SOURCE_DATABASE,
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+
+    expect(twins).toHaveLength(1);
+    expect(twins[0]).toMatch(/^CREATE OR REPLACE VIEW langwatch\.trace_metrics__floor\n/);
+    expect(twins[0]).toContain(
+      "  FROM langwatch.trace_analytics\n" +
+        "  WHERE `OccurredAt` >= {lwql_floor:DateTime64(3)}\n" +
+        "  ORDER BY ",
+    );
+    expect(render("trace_metrics")).not.toContain("lwql_floor");
+  });
+
+  /** @scenario "A floored twin of a latest-in-order view reads the source from its bound before LIMIT 1 BY" */
+  it("provisions no twin for a latest-in-order view whose dedup declares no floor column", () => {
+    const unfloored: LangWatchQLViewDefinition = {
+      ...PROJECT_ID_VIEW,
+      name: "scratch_versions",
+      sourceTable: "scratch_versions",
+      tenantColumn: "TenantId",
+      dedup: {
+        strategy: "latest-in-order",
+        keyColumns: ["TenantId", "ObjectId"],
+        versionColumn: "UpdatedAt",
+      },
+      columns: [
+        ...PROJECT_ID_VIEW.columns.map((column) => ({
+          ...column,
+          sourceColumns: [column.name],
+        })),
+        {
+          name: "UpdatedAt",
+          type: "DateTime64(3)",
+          description: "When this version was written.",
+          gates: [],
+          sourceColumns: ["UpdatedAt"],
+        },
+      ],
+    };
+
+    expect(
+      twinStatements.flooredViewStatements({
+        names: NAMES,
+        sourceDatabase: SOURCE_DATABASE,
+        view: unfloored,
+        dedup: SHIPPED_LWQL_DEDUP,
+      }),
+    ).toEqual([]);
+  });
+
   it("orders trace_metrics by its whole sort key and breaks a version tie on Version", () => {
     const sql = render("trace_metrics");
 
@@ -537,6 +600,55 @@ describe("given the views pinned to latest-in-order", () => {
   it("keeps FINAL on a view the stock widgets do not read", () => {
     expect(render("spans")).toContain("langwatch.stored_spans AS src FINAL");
   });
+
+  /** @scenario "A spans read bounded below on StartTime merges only the versions from it" */
+  it("floors spans' FINAL read of stored_spans on StartTime in PREWHERE, before the merge", () => {
+    const view = pickLwqlViewByName("spans");
+    if (!view) throw new Error("spans is not in the catalog");
+    const twins = twinStatements.flooredViewStatements({
+      names: NAMES,
+      sourceDatabase: SOURCE_DATABASE,
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+
+    expect(twins).toHaveLength(1);
+    expect(twins[0]).toMatch(/^CREATE OR REPLACE VIEW langwatch\.spans__floor\n/);
+    expect(twins[0]).toContain(
+      `FROM langwatch.stored_spans AS ${LWQL_SOURCE_ALIAS} FINAL\n` +
+        `PREWHERE ${LWQL_SOURCE_ALIAS}.\`StartTime\` >= {lwql_floor:DateTime64(3)}\nWHERE `,
+    );
+    expect(render("spans")).not.toContain("PREWHERE");
+  });
+});
+
+/** Its grain is the whole sort key, so it takes the shipped FINAL (ADR-082, 2026-12-15). */
+describe("given metric_points, whose grain is its source's whole sort key", () => {
+  const view = pickLwqlViewByName("metric_points");
+  if (!view) throw new Error("metric_points is not in the catalog");
+  const input = { names: NAMES, sourceDatabase: SOURCE_DATABASE, view, dedup: SHIPPED_LWQL_DEDUP };
+  const inTuple = "max(`DedupVersion`)";
+
+  /** @scenario "metric_points reads FINAL, and its floored twin floors before the merge" */
+  it("reads metric_data_points with FINAL and no IN subquery", () => {
+    const sql = viewStatements.viewStatement(input);
+
+    expect(sql).toContain(`FROM langwatch.metric_data_points AS ${LWQL_SOURCE_ALIAS} FINAL`);
+    expect(sql).not.toContain(inTuple);
+  });
+
+  /** @scenario "metric_points reads FINAL, and its floored twin floors before the merge" */
+  it("floors its twin's FINAL read on TimeUnixMs in PREWHERE, before the merge", () => {
+    const twins = twinStatements.flooredViewStatements(input);
+
+    expect(twins).toHaveLength(1);
+    expect(twins[0]).toMatch(/^CREATE OR REPLACE VIEW langwatch\.metric_points__floor\n/);
+    expect(twins[0]).toContain(
+      `FROM langwatch.metric_data_points AS ${LWQL_SOURCE_ALIAS} FINAL\n` +
+        `PREWHERE ${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` >= {lwql_floor:DateTime64(3)}`,
+    );
+    expect(twins[0]).not.toContain(inTuple);
+  });
 });
 
 describe("given the views over trace_evaluation_analytics", () => {
@@ -553,7 +665,7 @@ describe("given the views over trace_evaluation_analytics", () => {
       dedup: SHIPPED_LWQL_DEDUP,
     });
   const twins = (view: LangWatchQLViewDefinition) =>
-    viewStatements.flooredViewStatements({
+    twinStatements.flooredViewStatements({
       names: NAMES,
       sourceDatabase: SOURCE_DATABASE,
       view,
@@ -562,6 +674,9 @@ describe("given the views over trace_evaluation_analytics", () => {
   const metrics = viewNamed("trace_evaluation_metrics");
   const checks = viewNamed("trace_evaluation_checks");
   const sign = `${LWQL_SOURCE_ALIAS}.\`Sign\``;
+  // Removed traces leave before the grouping (ADR-217 §4), between the source read and GROUP BY.
+  const removed = `\nWHERE (${LWQL_SOURCE_ALIAS}.\`TenantId\`, ifNull(${LWQL_SOURCE_ALIAS}.\`TraceId\`, '')) NOT IN (`;
+  const grouped = "'restored')\nGROUP BY ";
 
   describe("when trace_evaluation_metrics is rendered", () => {
     const sql = render(metrics);
@@ -581,8 +696,9 @@ describe("given the views over trace_evaluation_analytics", () => {
     /** @scenario "trace_evaluation_metrics keeps each evaluation's live revision without FINAL" */
     it("keeps a group whose signs sum above zero, reading its table with no FINAL", () => {
       expect(sql).toContain(
-        "  FROM langwatch.trace_evaluation_analytics\n" + `) AS ${LWQL_SOURCE_ALIAS}\nGROUP BY `,
+        "  FROM langwatch.trace_evaluation_analytics\n" + `) AS ${LWQL_SOURCE_ALIAS}${removed}`,
       );
+      expect(sql).toContain(grouped);
       expect(sql.endsWith(`\nHAVING sum(${sign}) > 0`)).toBe(true);
       expect(sql).not.toContain("FINAL");
     });
@@ -620,8 +736,9 @@ describe("given the views over trace_evaluation_analytics", () => {
     expect(twin).toContain(
       "  FROM langwatch.trace_evaluation_analytics\n" +
         "  WHERE `OccurredAt` >= {lwql_floor:DateTime64(3)}\n" +
-        `) AS ${LWQL_SOURCE_ALIAS}\nGROUP BY `,
+        `) AS ${LWQL_SOURCE_ALIAS}${removed}`,
     );
+    expect(twin).toContain(grouped);
   });
 
   /** @scenario "A settled view that declares no sign column is refused" */
@@ -642,5 +759,49 @@ describe("given the views over trace_evaluation_analytics", () => {
     const exposed = [metrics, checks].flatMap((view) => view.columns.map(({ name }) => name));
     expect(exposed).not.toContain("Sign");
     expect(exposed).not.toContain("Revision");
+  });
+});
+
+describe("given PostgreSQL-resident views that repeat a row per project", () => {
+  const render = (name: string) => {
+    const view = pickLwqlViewByName(name);
+    if (!view) throw new Error(`${name} is not in the catalog`);
+    return viewStatements.viewStatement({
+      names: NAMES,
+      sourceDatabase: SOURCE_DATABASE,
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+  };
+
+  describe("when an organization-scoped view is rendered", () => {
+    /** @scenario "A fanned-out view keeps one row per entity across the projects read" */
+    it("keeps one row per budget, the lowest project's, after the tenant predicate", () => {
+      const sql = render("gateway_budgets");
+
+      const tenantAt = sql.indexOf("WHERE src.`TenantId` >=");
+      expect(tenantAt).toBeGreaterThan(-1);
+      expect(tenantAt).toBeLessThan(sql.indexOf("\nORDER BY"));
+      expect(sql).toMatch(
+        /\nORDER BY src\.`GatewayBudgetId`, src\.`TenantId`\nLIMIT 1 BY src\.`GatewayBudgetId`$/,
+      );
+    });
+  });
+
+  describe("when a team-scoped view is rendered", () => {
+    /** @scenario "A fanned-out view keeps one row per entity across the projects read" */
+    it("keeps one row per ingestion source", () => {
+      expect(render("ingestion_sources")).toMatch(/\nLIMIT 1 BY src\.`IngestionSourceId`$/);
+    });
+  });
+
+  describe("when a project-scoped view is rendered", () => {
+    /** @scenario "A fanned-out view keeps one row per entity across the projects read" */
+    it("reads its rows with no collapse", () => {
+      const sql = render("topics");
+
+      expect(sql).not.toContain("LIMIT 1 BY");
+      expect(sql).not.toContain("ORDER BY");
+    });
   });
 });

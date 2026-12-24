@@ -7,23 +7,21 @@
 import { Alert, Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
 import { explainAnyError, explainHandledError } from "@langwatch/handled-error/presentation";
 import type { ReactNode } from "react";
+import { type Control, type FieldValues, useFormState } from "react-hook-form";
 
 export { ErrorActions } from "./error-actions.tsx";
 export { resolveErrorCopy, type ResolvedErrorCopy } from "./resolve-error-copy.ts";
 
-/**
- * As much of a react-hook-form as {@link FormServerError} reads — the whole-form
- * slot `applyHandledErrorToForm` writes into.
- */
-type MinimalForm = {
-  /** Not read here — it is what identifies the value as a form at all. */
-  setError: (name: never, error: { type: string; message: string }) => void;
-  formState?: { errors: Record<string, unknown> };
-};
-
 /** Renders whatever `applyHandledErrorToForm` put in the whole-form slot. */
-export function FormServerError({ form }: { form: MinimalForm }) {
-  const root = form.formState?.errors.root as { serverError?: { message?: string } } | undefined;
+export function FormServerError<TFieldValues extends FieldValues>({
+  form,
+}: {
+  form: { control: Control<TFieldValues> };
+}) {
+  // Subscribed, not read off `form`: the form object is stable, so under the React Compiler a
+  // slot reading `form.formState` is never re-rendered and a refusal shows nothing.
+  const { errors } = useFormState({ control: form.control });
+  const root = errors.root as { serverError?: { message?: string } } | undefined;
   const message = root?.serverError?.message;
   if (!message) return null;
   return (

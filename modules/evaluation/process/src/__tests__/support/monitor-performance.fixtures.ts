@@ -90,9 +90,16 @@ export interface SeededEvaluation {
   evaluatorId: string;
   score: number | null;
   passed: number | null;
+  /** The category a classifying evaluator decided on, if it decided one. */
+  label?: string | null;
   status?: string;
   evaluationId?: string;
   updatedAtMs?: number;
+  /** Why the run happened (online, backfill, audit, evaluate); NULL predates the column. */
+  origin?: string | null;
+  isGuardrail?: boolean;
+  /** The conversation a thread-level run judged. */
+  conversationId?: string | null;
 }
 
 const traceSummaryRow = ({
@@ -147,9 +154,13 @@ const evaluationRunRow = ({
     evaluatorId,
     score,
     passed,
+    label = null,
     status = "processed",
     evaluationId = `eval-${generate("test").toString()}`,
     updatedAtMs = scheduledAtMs,
+    origin = null,
+    isGuardrail = false,
+    conversationId = null,
   },
 }: {
   tenantId: string;
@@ -165,7 +176,10 @@ const evaluationRunRow = ({
   Status: status,
   Score: score,
   Passed: passed,
-  Label: null,
+  Label: label,
+  Origin: origin,
+  IsGuardrail: isGuardrail ? 1 : 0,
+  ConversationId: conversationId,
   ScheduledAt: new Date(scheduledAtMs),
   UpdatedAt: new Date(updatedAtMs),
   LastProcessedEventId: `event-${generate("test").toString()}`,

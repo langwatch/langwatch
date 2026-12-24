@@ -13,6 +13,9 @@ import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 export type GuidedOnboardingPath = "llmops" | "coding" | "gateway" | "governance";
 
+/** The start picked on Langy's governance opener; "call" is the choice, never a booking. */
+export type LangyStart = "coding" | "call";
+
 export interface GuidedOnboardingState {
   paths: GuidedOnboardingPath[];
   currentPath?: GuidedOnboardingPath;
@@ -24,6 +27,7 @@ export interface GuidedOnboardingState {
   providerSkippedAt?: string;
   conversationId?: string;
   tourReplays?: number;
+  langyStart?: LangyStart;
 }
 
 export class OnboardingApiError extends Error {
@@ -31,6 +35,8 @@ export class OnboardingApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "OnboardingApiError";
@@ -58,6 +64,14 @@ export class OnboardingApiService {
     );
   }
 
+  recordLangyStart(start: LangyStart): Promise<GuidedOnboardingState> {
+    return this.request<GuidedOnboardingState>(
+      "recordLangyStart",
+      `/api/v1/onboarding/guided/start/${encodeURIComponent(start)}`,
+      { method: "POST" },
+    );
+  }
+
   private async request<T>(operation: string, path: string, options?: RequestInit): Promise<T> {
     const response = await langwatchFetch(`${this.endpoint}${path}`, {
       ...options,
@@ -81,7 +95,7 @@ export class OnboardingApiService {
         options: { status: response.status },
       });
       throwIfHandledError({ operation, error: parsed, status: response.status, message });
-      throw new OnboardingApiError(message, operation, parsed);
+      throw new OnboardingApiError(message, operation, parsed, response.status);
     }
 
     return (await response.json()) as T;

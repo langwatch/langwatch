@@ -1,29 +1,59 @@
 /**
- * A new board in the project in view, at the scope Project, filled and opened: from a
- * template, "Duplicate" or "Duplicate to edit". No procedure copies a board; a failure removes
- * the half-made one.
+ * A new board filled and opened: from a template, a duplicate or a changed From LangWatch board.
+ * Stored in the project in view, or at org level in the store project, Only me unless a copy
+ * keeps its scope (ADR-002). Nothing copies a board; a failure removes the half-made one.
  */
 
+import {
+  type BoardTemplate,
+  type BoardTemplateWidget,
+  pickerWidgets,
+  type WidgetQuestion,
+} from "@langwatch/analytics-catalogue";
 import type { DashboardWidgetSource } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { type UiAnalyticsEvent, useUiAnalytics } from "@langwatch/browser-host/analytics";
+import {
+  DEFAULT_DASHBOARD_HOME_PRODUCT,
+  type DashboardDataFrom,
+  type DashboardHomeProduct,
+  type DashboardProject,
+  type DashboardScope,
+} from "@langwatch/dashboard-contract";
 import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
-import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { pickerWidgets } from "../catalogue/index.ts";
-import { boardCopyWidgets, boardWidgetsOf } from "../model/board-widgets.ts";
+import { type AnalyticsHostApi, useAnalyticsHost } from "../../../model/analytics-host.ts";
+import { personalProjectOf } from "../../../model/analytics-personal-project.ts";
+import {
+  copyScope,
+  keepShownSource,
+  readsShownProject,
+  type ShownSource,
+  shownSource,
+} from "../model/board-copy.ts";
+import { type CopiedDataFrom, copiedDataFrom } from "../model/board-data-from.ts";
+import { boardCopyWidgets, boardWidgetsOf, withoutNamedProjects } from "../model/board-widgets.ts";
 import {
   boardCopyName,
   curatedCopyName,
   dashboardsPath,
+  organizationBoardPath,
   templateBoardName,
 } from "../model/boards.ts";
 import type { CuratedBoard } from "../model/curated-boards.ts";
+import type { CuratedCopySource } from "../model/curated-edits.ts";
 import { dashboardCreated } from "../model/dashboard-usage-events.ts";
-import type { WidgetQuestion } from "../model/widget-questions.ts";
 import { catalogueSource } from "../model/widget-source.ts";
-import type { BoardTemplate, BoardTemplateWidget } from "../templates/index.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
+
+/** What a copy takes from its source as stored now. */
+type Copied = CopiedDataFrom & {
+  scope: DashboardScope;
+  /** The product a copy keeps. */
+  homeProduct: DashboardHomeProduct | undefined;
+  /** What a source never picked reads where it is shown, on a copy stored in another project. */
+  shown?: ShownSource;
+};
 
 /** What a new board is made of; `widgets` is read only once the board is about to be made. */
 type BoardSource = {
@@ -33,10 +63,20 @@ type BoardSource = {
   widgets: () => Promise<readonly BoardTemplateWidget[]>;
   /** Where each new widget says it came from: its catalogue widget, or the copied one's. */
   widgetSource: (widget: BoardTemplateWidget) => DashboardWidgetSource | undefined;
+  /** Read with `widgets`; unset, not a copy, and the board is homed in LLM Ops. */
+  copied?: () => Promise<Copied>;
 };
 
 /** A template's widgets are catalogue widgets, keyed by their catalogue id. */
 const fromCatalogue = (widget: BoardTemplateWidget) => catalogueSource(widget.key);
+
+/** Where a new board opens and what the org-level notice says. */
+type Opening = { dashboardId: string; title: string };
+
+/** The address a new board opens at, given its own and its widgets' ids in the source's order. */
+type Landing = (made: { path: string; widgetIds: readonly string[] }) => string;
+
+const duplicatedAs = (name: string) => `Duplicated as "${name}"`;
 
 /** The board just made and opened, for what follows it, such as a Langy draft. */
 export type CreatedBoard = {
@@ -45,10 +85,168 @@ export type CreatedBoard = {
   widgets: readonly BoardTemplateWidget[];
 };
 
-export function useBoardFromTemplate() {
+type BoardsClient = ReturnType<typeof analyticsApi.useUtils>["client"];
+
+/**
+ * Made with its scope, home and Data from in one write, so a refused one leaves no board. Filling
+ * it takes `analytics:update`: `createAtScope` asks that before the write, and `create` does not.
+ */
+function makeBoard({
+  client,
+  projectId,
+  name,
+  scope,
+  homeProduct,
+  dataFrom,
+}: {
+  client: BoardsClient;
+  projectId: string;
+  name: string;
+  scope: DashboardScope;
+  homeProduct: DashboardHomeProduct | undefined;
+  dataFrom: DashboardDataFrom | undefined;
+}) {
+  // LLM Ops is the server's own default home, so it is left unsaid.
+  const home =
+    homeProduct === void 0 || homeProduct === DEFAULT_DASHBOARD_HOME_PRODUCT ? {} : { homeProduct };
+  const read = dataFrom ? { dataFrom } : {};
+  return client.boards.createAtScope.mutate({ projectId, name, scope, ...home, ...read });
+}
+
+/**
+ * Puts a template's widgets on an empty board at the template's own places: the creates run
+ * together, the layout lands in one write after. Resolves the new widgets' ids in order; a
+ * failure removes the widgets it made, so the board is left as it was.
+ */
+export async function placeTemplateWidgets({
+  client,
+  projectId,
+  dashboardId,
+  widgets,
+  widgetSource = fromCatalogue,
+}: {
+  client: BoardsClient;
+  projectId: string;
+  dashboardId: string;
+  widgets: readonly BoardTemplateWidget[];
+  widgetSource?: BoardSource["widgetSource"];
+}): Promise<string[]> {
+  // Settled, not raced: a refused create still waits for the others, so none is left behind.
+  const settled = await Promise.allSettled(
+    widgets.map(async (widget) => {
+      const { name, definition, layout } = widget;
+      const created = await client.dashboardWidgets.create.mutate({
+        projectId,
+        dashboardId,
+        name,
+        code: definition.code,
+        queries: definition.queries,
+        description: definition.description,
+        prompt: definition.prompt,
+        source: widgetSource(widget),
+      });
+      return { graphId: created.id, ...layout };
+    }),
+  );
+  const layouts = settled.flatMap((each) => (each.status === "fulfilled" ? [each.value] : []));
+  try {
+    const refused = settled.find((each) => each.status === "rejected");
+    if (refused) throw refused.reason;
+    await client.dashboardWidgets.batchUpdateLayouts.mutate({ projectId, layouts });
+    return layouts.map(({ graphId }) => graphId);
+  } catch (error) {
+    await Promise.all(
+      layouts.map(({ graphId }) =>
+        client.dashboardWidgets.delete.mutate({ projectId, id: graphId }).catch(() => void 0),
+      ),
+    );
+    throw error;
+  }
+}
+
+/** Removes a half-made board; best effort, as a leftover stays listed and can be deleted. */
+async function discard({
+  client,
+  projectId,
+  dashboardId,
+}: {
+  client: BoardsClient;
+  projectId: string;
+  dashboardId: string | undefined;
+}) {
+  if (dashboardId === void 0) return;
+  await client.boards.delete.mutate({ projectId, dashboardId }).catch(() => void 0);
+}
+
+/** A board made at the organization level stays in Dashboards, a Project one included. */
+function openingPath({
+  atOrganization,
+  projectSlug,
+  dashboardId,
+}: {
+  atOrganization: boolean;
+  projectSlug: string;
+  dashboardId: string;
+}) {
+  if (!atOrganization) return dashboardsPath({ projectSlug, dashboardId });
+  return organizationBoardPath({ dashboardId });
+}
+
+/**
+ * What a duplicate takes from its source, read as stored now: a listed row may be old, and a star
+ * row lists no Data from and no product. A switched copy is Only me: to anyone else it would open
+ * unreadable.
+ */
+async function readCopied({
+  client,
+  host,
+  dashboardId,
+  readFrom,
+  storedIn,
+  atOrganization,
+}: {
+  client: BoardsClient;
+  host: AnalyticsHostApi;
+  dashboardId: string;
+  readFrom: string;
+  storedIn: string;
+  atOrganization: boolean;
+}): Promise<Copied> {
+  const stored = await client.boards.getById.query({ projectId: readFrom, dashboardId });
+  const { homeProduct } = stored;
+  const userId = host.userId();
+  const read = copiedDataFrom({ dataFrom: stored.dataFrom, userId });
+  const kept = copyScope({ source: stored, atOrganization, storedIn });
+  const copied = { ...read, homeProduct, scope: read.isSwitched ? "PRIVATE" : kept } as const;
+  if (read.dataFrom || readFrom === storedIn || !readsShownProject(homeProduct)) return copied;
+  const graph = await client.organization.getScopeGraph.query({});
+  const organizationId = host.organizationId();
+  const personalProjectId = personalProjectOf({ graph, organizationId, userId });
+  return { ...copied, shown: shownSource({ projectId: readFrom, personalProjectId, userId }) };
+}
+
+/**
+ * Reads a source's widgets, and what a copy takes from it. Switched to the copier's own data,
+ * the widgets name no projects.
+ */
+async function readSource(source: BoardSource) {
+  const [stored, copied] = await Promise.all([source.widgets(), source.copied?.()]);
+  const kept = { scope: copied?.scope, homeProduct: copied?.homeProduct };
+  if (copied?.shown) {
+    return { ...kept, ...keepShownSource({ widgets: stored, shown: copied.shown }) };
+  }
+  const widgets = copied?.isSwitched ? withoutNamedProjects(stored) : stored;
+  return { ...kept, widgets, dataFrom: copied?.dataFrom };
+}
+
+/** `atOrganization`: made from an org-level page, stored in `storeProject`; none, nothing made. */
+export function useBoardFromTemplate({
+  atOrganization = false,
+  storeProject,
+}: { atOrganization?: boolean; storeProject?: DashboardProject } = {}) {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
-  const project = host.project();
+  const project = atOrganization ? storeProject : host.project();
   const projectId = project?.id ?? "";
   const projectSlug = project?.slug ?? "";
   const utils = analyticsApi.useUtils();
@@ -67,24 +265,16 @@ export function useBoardFromTemplate() {
     dashboardId: string;
   }) => {
     await client.boards.update.mutate({ projectId, dashboardId, description });
-    // Independent rows, so the creates run together; the layout lands in one write after.
-    const layouts = await Promise.all(
-      widgets.map(async (widget) => {
-        const { name, definition, layout } = widget;
-        const created = await client.dashboardWidgets.create.mutate({
-          projectId,
-          dashboardId,
-          name,
-          code: definition.code,
-          queries: definition.queries,
-          description: definition.description,
-          prompt: definition.prompt,
-          source: widgetSource(widget),
-        });
-        return { graphId: created.id, ...layout };
-      }),
-    );
-    await client.dashboardWidgets.batchUpdateLayouts.mutate({ projectId, layouts });
+    return placeTemplateWidgets({ client, projectId, dashboardId, widgets, widgetSource });
+  };
+
+  /**
+   * Opens the new board where it lives; an org-level one says so first, as it opens elsewhere.
+   * One made at the organization level stays at `/dashboards/<id>` (ADR-002, decision 4).
+   */
+  const open = ({ dashboardId, title, at }: Opening & { at: (path: string) => string }) => {
+    if (atOrganization) host.succeeded({ title });
+    host.navigate(at(openingPath({ atOrganization, projectSlug, dashboardId })));
   };
 
   const createFrom = async ({
@@ -92,29 +282,34 @@ export function useBoardFromTemplate() {
     existingNames,
     fallbackTitle,
     made,
+    titled = (name) => `Created "${name}"`,
+    landing = ({ path }) => path,
   }: {
     source: BoardSource;
     existingNames: readonly string[];
     fallbackTitle: string;
     /** The product event a board made this way sends, once every widget has landed. */
     made: UiAnalyticsEvent;
+    /** What the org-level notice says once the board is made, given its name. */
+    titled?: (name: string) => string;
+    landing?: Landing;
   }): Promise<CreatedBoard | undefined> => {
-    if (creatingId !== void 0) return void 0;
+    if (creatingId !== void 0 || projectId === "") return void 0;
     setCreatingId(source.id);
     const refresh = () =>
       Promise.all([
         utils.boards.getAll.invalidate({ projectId }),
+        utils.boards.listInOrganization.invalidate(),
         utils.dashboardWidgets.list.invalidate({ projectId }),
       ]);
     let dashboardId: string | undefined;
     try {
-      const widgets = await source.widgets();
-      const board = await client.boards.create.mutate({
-        projectId,
-        name: templateBoardName({ templateName: source.name, existingNames }),
-      });
+      const { widgets, dataFrom, homeProduct, scope: kept } = await readSource(source);
+      const scope = kept ?? (atOrganization ? "PRIVATE" : "PROJECT");
+      const name = templateBoardName({ templateName: source.name, existingNames });
+      const board = await makeBoard({ client, projectId, name, scope, homeProduct, dataFrom });
       dashboardId = board.id;
-      await fill({
+      const widgetIds = await fill({
         description: source.description,
         widgets,
         widgetSource: source.widgetSource,
@@ -123,15 +318,15 @@ export function useBoardFromTemplate() {
       analytics.track(made);
       // Re-read first, so the new board is listed by the time its address opens.
       await refresh();
-      host.navigate(dashboardsPath({ projectSlug, dashboardId }));
+      open({
+        dashboardId,
+        title: titled(board.name),
+        at: (path) => landing({ path, widgetIds }),
+      });
       return { id: board.id, name: board.name, widgets };
     } catch (error) {
       host.failed({ error, fallbackTitle });
-      if (dashboardId !== void 0) {
-        await client.boards.delete.mutate({ projectId, dashboardId }).catch(() => {
-          // Best effort: a leftover board stays listed and can be deleted by hand.
-        });
-      }
+      await discard({ client, projectId, dashboardId });
       await refresh();
       return void 0;
     } finally {
@@ -158,25 +353,42 @@ export function useBoardFromTemplate() {
     });
 
   /**
-   * Copies the board and every widget on it as "<name> copy", then opens the copy. The widgets
-   * are read by board, so one another project owns is copied from where it is stored.
+   * Copies the board, its Data from and its widgets as "<name> copy" and opens it. `readFrom`: the
+   * project showing the source, where not the store. `asMine`: a copy switched to that Data from.
    */
   const duplicateBoard = ({
     board,
     existingNames,
+    readFrom = projectId,
+    asMine,
   }: {
-    board: Pick<SavedBoard, "id" | "name" | "description">;
+    board: Pick<SavedBoard, "id" | "name" | "description"> & {
+      homeProduct?: DashboardHomeProduct;
+    };
     existingNames: readonly string[];
+    readFrom?: string;
+    asMine?: { dataFrom: DashboardDataFrom };
   }) =>
     createFrom({
       source: {
         id: board.id,
         name: boardCopyName(board.name),
         description: board.description,
+        copied: async () =>
+          asMine
+            ? { ...asMine, isSwitched: true, scope: "PRIVATE", homeProduct: board.homeProduct }
+            : readCopied({
+                client,
+                host,
+                dashboardId: board.id,
+                readFrom,
+                storedIn: projectId,
+                atOrganization,
+              }),
         widgetSource: ({ definition }) => definition.source,
         widgets: async () => {
           const stored = await utils.dashboardWidgets.list.fetch({
-            projectId,
+            projectId: readFrom,
             dashboardId: board.id,
           });
           return boardCopyWidgets(boardWidgetsOf({ widgets: stored, dashboardId: board.id }));
@@ -185,6 +397,7 @@ export function useBoardFromTemplate() {
       existingNames,
       fallbackTitle: "Couldn't duplicate the dashboard",
       made: dashboardCreated({ createdFrom: "duplicate" }),
+      titled: duplicatedAs,
     });
 
   /** "Duplicate to edit": the From LangWatch board's built widgets as "<name> (copy)". */
@@ -206,6 +419,34 @@ export function useBoardFromTemplate() {
       existingNames,
       fallbackTitle: "Couldn't duplicate the dashboard",
       made: dashboardCreated({ createdFrom: "duplicate_curated", templateId: board.templateId }),
+      titled: duplicatedAs,
+    });
+
+  /**
+   * A From LangWatch board the member chose to change: their own board under its name, with the
+   * change already in `board`, opened where `landing` says so the change can go on there.
+   */
+  const modifyCurated = ({
+    board,
+    existingNames,
+    landing,
+  }: {
+    board: CuratedCopySource;
+    existingNames: readonly string[];
+    landing: Landing;
+  }) =>
+    createFrom({
+      source: {
+        id: board.templateId,
+        name: board.name,
+        description: board.job,
+        widgets: () => Promise.resolve([...board.widgets]),
+        widgetSource: fromCatalogue,
+      },
+      existingNames,
+      fallbackTitle: "Couldn't make your copy of the dashboard",
+      made: dashboardCreated({ createdFrom: "duplicate_curated", templateId: board.templateId }),
+      landing,
     });
 
   /** A From LangWatch board's picked widget as a board of its own, named after the widget. */
@@ -236,5 +477,12 @@ export function useBoardFromTemplate() {
     return created !== void 0;
   };
 
-  return { creatingId, createFromTemplate, duplicateBoard, duplicateCurated, createWithWidget };
+  return {
+    creatingId,
+    createFromTemplate,
+    duplicateBoard,
+    duplicateCurated,
+    modifyCurated,
+    createWithWidget,
+  };
 }

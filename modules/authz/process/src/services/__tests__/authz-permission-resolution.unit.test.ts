@@ -10,6 +10,7 @@ import type {
   AuthzReadRepository,
   OrganizationRole,
 } from "../../repositories/authz-read.repository.ts";
+import { MemoryAuthzOrganizationPolicyRepository } from "../../repositories/memory/memory.authz-organization-policy.repository.ts";
 import { AuthzService } from "../authz.service.ts";
 
 const ORG = "org-1";
@@ -39,6 +40,7 @@ function authzFor({
   projectKnown = true,
   demoProjectId,
 }: World = {}): AuthzService {
+  const sharedProject = { teamId: TEAM, organizationId: ORG, isPersonal: false };
   const overrides: Partial<AuthzReadRepository> = {
     findOrganizationMembership: vi
       .fn()
@@ -46,12 +48,11 @@ function authzFor({
     findUserBindings: vi.fn().mockResolvedValue(bindings),
     findGroupBindings: vi.fn().mockResolvedValue(groupBindings),
     findCustomRolePermissions: vi.fn().mockResolvedValue(customRoles),
-    findProjectLineage: vi
-      .fn()
-      .mockResolvedValue(projectKnown ? { teamId: TEAM, organizationId: ORG } : null),
-    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+    findProjectLineage: vi.fn().mockResolvedValue(projectKnown ? sharedProject : null),
+    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
   };
   return AuthzService.create({
+    policies: MemoryAuthzOrganizationPolicyRepository.create(),
     isOnEngine: async () => true,
     repository: makeReader(overrides),
     listing: new StubAuthzListingRepository(),

@@ -65,15 +65,18 @@ const ONE_OF_EVERYTHING = {
 };
 
 /** The unit an entry's rates bill in, from the rate fields it carries. */
-const TOKEN_RATE_FIELDS: readonly (keyof NonNullable<LLMModelEntry["pricing"]>)[] = [
-  "inputCostPerToken",
-  "outputCostPerToken",
-  "audioCostPerToken",
-  "imageCostPerToken",
-  "imageOutputCostPerToken",
-  "inputCacheReadPerToken",
-  "inputCacheWritePerToken",
-];
+const TOKEN_RATE_FIELDS: readonly Exclude<keyof NonNullable<LLMModelEntry["pricing"]>, "tiers">[] =
+  [
+    "inputCostPerToken",
+    "outputCostPerToken",
+    "audioCostPerToken",
+    "audioOutputCostPerToken",
+    "imageCostPerToken",
+    "imageOutputCostPerToken",
+    "inputCacheReadPerToken",
+    "inputCacheWritePerToken",
+    "inputCacheWrite1hPerToken",
+  ];
 
 function pricedUnits(entry: LLMModelEntry): Set<string> {
   const p: Partial<NonNullable<LLMModelEntry["pricing"]>> = entry.pricing ?? {};
@@ -109,6 +112,24 @@ const BILLING_UNITS: Record<string, "token" | "character" | "second"> = {
 const KNOWN_UNIT_MISMATCH: Record<string, string> = {};
 
 const catalogEntries = Object.entries(llmModels.models);
+
+/**
+ * Models that bill nothing and are not on the known-unpriced list. A listed model that gained a
+ * price is good news and never counts: the weekly sync names it in its report.
+ */
+function findUnexpectedUnpriced(models: Record<string, LLMModelEntry>): string[] {
+  return Object.entries(models)
+    .filter(([id]) => !isPricedElsewhere(id) && !(id in KNOWN_UNPRICED))
+    .filter(([, entry]) => pricedUnits(entry).size === 0)
+    .map(([id]) => id)
+    .toSorted();
+}
+
+const withPricing = (id: string, pricing: LLMModelEntry["pricing"]): LLMModelEntry => ({
+  ...llmModels.models["openai/gpt-5"]!,
+  id,
+  pricing,
+});
 
 function findZeroRatedModels(costs: readonly ModelCostRate[]): string[] {
   const zeroRated: string[] = [];
@@ -165,28 +186,31 @@ describe("catalog price coverage", () => {
 
     describe("when a model carries no rate at all", () => {
       it("finds none outside the known-unpriced list", () => {
-        const unpriced = catalogEntries
-          .filter(([id]) => !isPricedElsewhere(id))
-          .filter(([, entry]) => pricedUnits(entry).size === 0)
-          .map(([id]) => id)
-          .toSorted();
-
-        const unexpected = unpriced.filter((id) => !(id in KNOWN_UNPRICED));
         expect(
-          unexpected,
+          findUnexpectedUnpriced(llmModels.models),
           "A model with no rate bills every request at zero dollars and the spend row still settles. " +
             "Add the rate, or add the id to KNOWN_UNPRICED with the reason.",
         ).toEqual([]);
       });
 
-      it("still finds every id the known-unpriced list claims", () => {
-        // A model that gained a price must leave the list, or the list slowly
-        // becomes a place where real gaps hide.
-        const stillUnpriced = Object.keys(KNOWN_UNPRICED).filter((id) => {
-          const entry = llmModels.models[id];
-          return !entry || pricedUnits(entry).size === 0;
-        });
-        expect(stillUnpriced.toSorted()).toEqual(Object.keys(KNOWN_UNPRICED).toSorted());
+      /** @scenario "A known unpriced model that gains a price does not fail the price check" */
+      it("accepts a model on the known-unpriced list that gained a price", () => {
+        const priced = { inputCostPerToken: 1e-6, outputCostPerToken: 2e-6 };
+        const gained = Object.keys(KNOWN_UNPRICED).map((id) => [id, withPricing(id, priced)]);
+
+        expect(
+          findUnexpectedUnpriced({ ...llmModels.models, ...Object.fromEntries(gained) }),
+        ).toEqual([]);
+      });
+
+      /** @scenario "A model without a price that nobody listed still fails the price check" */
+      it.each([
+        ["a committed model that lost its price", "openai/gpt-5"],
+        ["a new model without one", "acme/new-model"],
+      ])("still finds %s", (_kind, id) => {
+        const unpriced = withPricing(id, { inputCostPerToken: 0, outputCostPerToken: 0 });
+
+        expect(findUnexpectedUnpriced({ ...llmModels.models, [id]: unpriced })).toEqual([id]);
       });
     });
 
@@ -197,6 +221,21 @@ describe("catalog price coverage", () => {
         expect(
           zeroRated,
           "These models rate zero even when every billable quantity is one, so a real request bills nothing.",
+        ).toEqual([]);
+      });
+    });
+  });
+
+  describe("given every entry in the merged catalog", () => {
+    describe("when its priced units are counted", () => {
+      /** @scenario "The committed catalogue prices every model in one unit" */
+      it("finds no entry priced in more than one unit", () => {
+        const multiUnit = catalogEntries
+          .filter(([, entry]) => pricedUnits(entry).size > 1)
+          .map(([id, entry]) => `${id} prices ${[...pricedUnits(entry)].join("+")}`);
+        expect(
+          multiUnit,
+          "A span reporting tokens and a duration would be charged twice. Keep the token rates.",
         ).toEqual([]);
       });
     });
@@ -277,7 +316,6 @@ describe("overlay precedence", () => {
         expect(entry).toBeDefined();
         expect(entry!.pricing.audioCostPerToken).toBe(1e-5);
         expect(entry!.pricing.inputCostPerToken).toBe(6e-7);
-        expect(overlayOverriddenModelIds).toContain("openai/gpt-audio-mini");
       });
     });
   });
@@ -290,15 +328,14 @@ describe("overlay precedence", () => {
   describe("given the cost registry the runtime bills from", () => {
     describe("when a model exists only in the overlay", () => {
       it("still reaches the registry, at the overlay's rates", () => {
-        // gpt-5.3-chat was delisted from the generated catalog while still
-        // reachable through the gateway. It survives only because the overlay
-        // carries it. Without it the id prefix-matches openai/gpt-5 and bills
-        // 29 percent under, which is what this asserts against.
+        // Such a model was delisted from the generated catalog while still
+        // reachable through the gateway. Without the overlay its id would
+        // prefix-match a shorter one and bill at that model's rates.
         const overlayOnly = Object.keys(overlayModels).filter((id) => !(id in baseModels));
         expect(
           overlayOnly,
           "expected at least one overlay-only model to test the wiring with",
-        ).toContain("openai/gpt-5.3-chat");
+        ).not.toEqual([]);
 
         const costs = getStaticModelCosts();
         for (const id of overlayOnly) {

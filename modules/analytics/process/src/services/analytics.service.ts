@@ -31,26 +31,33 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { TenantStatementLimiter } from "@langwatch/limiter";
 import { nowInstant } from "@langwatch/time";
+import {
+  filtersReadSpanType,
+  type SpanAnalyticsFloor,
+  type TraceRemovalReadsApi,
+} from "@langwatch/trace-contract";
 import { context, SpanStatusCode, trace } from "@opentelemetry/api";
 import { z } from "zod";
 
 import type { AnalyticsEvaluationRepository } from "../repositories/analytics-persistence.repository.ts";
+import type { AnalyticsTraceRemovalHoldRepository } from "../repositories/analytics-trace-removal-hold.repository.ts";
 import type {
   AnalyticsRepository,
   AnalyticsTimeseriesQuery,
 } from "../repositories/analytics.repository.ts";
+import { timeseriesReadsSpanType } from "../rules/span-type-reads.rules.ts";
+import {
+  AnalyticsAnswerCacheService,
+  type AnalyticsAnswers,
+  type AnalyticsCacheTerms,
+} from "./analytics-answer-cache.service.ts";
 import { AnalyticsTenantQueueService } from "./analytics-tenant-queue.service.ts";
 import { AnalyticsTimeseriesRequestService } from "./analytics-timeseries-request.service.ts";
 import type { LoggingAnalyticsTripwireService } from "./analytics-tripwire.service.ts";
 import { LWQL_TENANT_CAPABILITY_MAX_PROJECTS } from "./langwatch-ql-capability.service.ts";
+import type { SpanAnalyticsFloorReadService } from "./span-analytics-floor-read.service.ts";
 
-const TIMESERIES_CACHE_TTL_MS = 30_000;
 const TIMESERIES_READ_CODE_PATH = "analytics.AnalyticsService.getTimeseries";
-
-type CacheEntry = {
-  readonly expiresAt: number;
-  readonly result: AnalyticsTimeseriesResult;
-};
 
 function sortedObjectKeys(_key: string, value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
@@ -88,6 +95,12 @@ type AnalyticsServiceDeps = {
   tripwire?: LoggingAnalyticsTripwireService;
   /** The most members one aggregate read may span; LangWatchQL's cap when unset. */
   maxMembers?: number | undefined;
+  /** Where span_analytics is complete; absent, span types are read from stored_spans. */
+  spanAnalyticsFloor?: SpanAnalyticsFloorReadService | undefined;
+  /** Which read projects hold a removed trace; absent, the rollups stay eligible. */
+  removedTraceHolders?: TraceRemovalReadsApi | undefined;
+  /** Projects a removal just voided the cached answers of; absent, an answer lives its TTL. */
+  traceRemovalHolds?: AnalyticsTraceRemovalHoldRepository | undefined;
 };
 
 /** A cost-gated read's proof, refused when forged or expired before any read. */
@@ -106,7 +119,11 @@ export class AnalyticsService {
   private readonly timeseriesRequest = AnalyticsTimeseriesRequestService.create();
   private readonly authz: Pick<AuthzApi, "authorizeInternal">;
   private readonly tripwire?: LoggingAnalyticsTripwireService;
-  private readonly cache = new Map<string, CacheEntry>();
+  private readonly spanAnalyticsFloor: SpanAnalyticsFloorReadService | undefined;
+  private readonly seriesAnswers: AnalyticsAnswers<AnalyticsTimeseriesResult> = new Map();
+  private readonly removedTraceHolders: TraceRemovalReadsApi | undefined;
+  private readonly removedHolderAnswers: AnalyticsAnswers<boolean> = new Map();
+  private readonly answerCache: AnalyticsAnswerCacheService;
 
   private constructor(deps: AnalyticsServiceDeps) {
     this.repository = deps.repository;
@@ -117,6 +134,21 @@ export class AnalyticsService {
     });
     this.authz = deps.authz;
     this.tripwire = deps.tripwire;
+    this.spanAnalyticsFloor = deps.spanAnalyticsFloor;
+    this.removedTraceHolders = deps.removedTraceHolders;
+    this.answerCache = AnalyticsAnswerCacheService.create({ holds: deps.traceRemovalHolds });
+  }
+
+  /** Voids every replica's cached answers for a project whose traces were removed or restored. */
+  async holdRemovedTraceAnswers({ projectId }: { projectId: string }): Promise<void> {
+    await this.answerCache.hold({ projectId });
+  }
+
+  /** The span_analytics floor field a read naming a span type carries; none for any other read. */
+  private async floorFieldFor(
+    needed: boolean,
+  ): Promise<{ spanAnalyticsFloor?: SpanAnalyticsFloor }> {
+    return this.spanAnalyticsFloor ? this.spanAnalyticsFloor.floorFieldFor(needed) : {};
   }
 
   private readonly tracer = trace.getTracer("langwatch.analytics.service");
@@ -134,6 +166,7 @@ export class AnalyticsService {
       try {
         const parsed = analyticsTimeseriesInputSchema.parse(input);
         this.timeseriesRequest.refuseDisallowedAggregations(parsed);
+        this.timeseriesRequest.refuseUnapplicableFilters(parsed);
         // Checked before the cache, so an expired or forged proof is refused even on a repeat.
         const authorization = usableAuthorization({
           authorization:
@@ -147,22 +180,20 @@ export class AnalyticsService {
           maxResultRows: options?.maxResultRows ?? null,
           scope: readScopeKeyOf(authorization, "analytics:view"),
         });
-        const cached = this.cache.get(cacheKey);
-        if (cached && cached.expiresAt > nowInstant().epochMilliseconds) {
-          return cached.result;
-        }
-
-        this.cache.delete(cacheKey);
-        const result = await this.readTimeseries(parsed, {
-          authorization,
-          maxResultRows: options?.maxResultRows,
+        const terms = await this.answerCache.termsFor({
+          projectIds: projectIdsReadBy(authorization, "analytics:view"),
         });
-        this.cache.set(cacheKey, {
-          result,
-          expiresAt: nowInstant().epochMilliseconds + TIMESERIES_CACHE_TTL_MS,
+        return await this.answerCache.answer({
+          answers: this.seriesAnswers,
+          key: cacheKey,
+          terms,
+          read: () =>
+            this.readTimeseries(parsed, {
+              authorization,
+              maxResultRows: options?.maxResultRows,
+              terms,
+            }),
         });
-
-        return result;
       } catch (error) {
         span.recordException(error instanceof Error ? error : String(error));
         span.setStatus({ code: SpanStatusCode.ERROR });
@@ -184,20 +215,52 @@ export class AnalyticsService {
     });
   }
 
+  /**
+   * Whether a read project holds an archived or deleted trace. Cached only where removals can be
+   * checked, so a series kept a few seconds is never read by an answer already as old.
+   */
+  private async holdsRemovedTraces({
+    authorization,
+    terms,
+  }: {
+    authorization: Authorization;
+    terms: AnalyticsCacheTerms;
+  }): Promise<boolean> {
+    const removed = this.removedTraceHolders;
+    const projectIds = projectIdsReadBy(authorization, "analytics:view").toSorted();
+    if (removed === undefined || projectIds.length === 0) return false;
+    const read = async () =>
+      (await removed.findProjectsHoldingRemovedTraces({ projectIds })).length > 0;
+    if (!terms.checked) return read();
+    const key = projectIds.join(",");
+    return this.answerCache.answer({ answers: this.removedHolderAnswers, key, terms, read });
+  }
+
   private async readTimeseries(
     parsed: AnalyticsTimeseriesInput,
-    options: { authorization: Authorization; maxResultRows: number | undefined },
+    options: {
+      authorization: Authorization;
+      maxResultRows: number | undefined;
+      terms: AnalyticsCacheTerms;
+    },
   ): Promise<AnalyticsTimeseriesResult> {
     const { input: routedInput, ...window } = this.timeseriesRequest.windowOf(parsed);
     // The tripwire is asked of one project's reads; a proof spanning members is left out of it.
     const readsOneProject = projectIdsReadBy(options.authorization, "analytics:view").length === 1;
-    const table = this.repository.tableFor(routedInput, { readsMembers: !readsOneProject });
+    const table = this.repository.tableFor(routedInput, {
+      readsMembers: !readsOneProject,
+      holdsRemovedTraces: await this.holdsRemovedTraces({
+        authorization: options.authorization,
+        terms: options.terms,
+      }),
+    });
     const query = {
       table,
       authorization: options.authorization,
       input: routedInput,
       ...window,
       maxResultRows: options.maxResultRows,
+      ...(await this.floorFieldFor(timeseriesReadsSpanType(routedInput))),
     };
     if (
       table === "trace_summaries" ||
@@ -244,6 +307,7 @@ export class AnalyticsService {
       startDate: input.startDate,
       endDate: input.endDate,
       filters: input.filters,
+      ...(await this.floorFieldFor(filtersReadSpanType(input.filters))),
     };
     const span = this.tracer.startSpan("AnalyticsService.getFeedbacks", {
       attributes: { "tenant.id": parsed.projectId },
@@ -296,6 +360,7 @@ export class AnalyticsService {
           filters: input.filters,
           after: page.data.cursor?.after,
           limit,
+          ...(await this.floorFieldFor(filtersReadSpanType(input.filters))),
         });
         span.setAttribute("event.count", read.rows.length);
         const events = read.rows.map((row) => row.event);
@@ -324,6 +389,7 @@ export class AnalyticsService {
       startDate: input.startDate,
       endDate: input.endDate,
       filters: input.filters,
+      ...(await this.floorFieldFor(filtersReadSpanType(input.filters))),
     };
     const span = this.tracer.startSpan("AnalyticsService.getTopUsedDocuments", {
       attributes: { "tenant.id": parsed.projectId },

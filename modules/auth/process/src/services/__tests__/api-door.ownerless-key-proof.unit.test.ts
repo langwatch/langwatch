@@ -13,7 +13,7 @@ import {
   defineRestRouter,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
 } from "@langwatch/api/rest";
-import { internalActor, sealAuthorization } from "@langwatch/authorization";
+import { internalActor, ProjectNotFoundError, sealAuthorization } from "@langwatch/authorization";
 import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { moduleApi } from "@langwatch/module";
@@ -49,10 +49,15 @@ function projectKey(apiKeyId: string): Extract<ResolvedApiKeyCredential, { type:
   };
 }
 
+/** A project deleted after its key resolved: the key's answer still names it, authz does not. */
+const DELETED_PROJECT = { ...PROJECT, id: "project-deleted" };
+
 /** Main's legacy key is its project; a project-bound key resolves only at its own project. */
 const tokens = new Map<string, ResolvedApiKeyCredential>([
   ["sk-lw-legacy", { type: "legacyProjectKey", project: PROJECT }],
   ["sk-lw-ownerless", projectKey("key-ownerless")],
+  ["sk-lw-legacy-deleted", { type: "legacyProjectKey", project: DELETED_PROJECT }],
+  ["sk-lw-ownerless-deleted", { ...projectKey("key-deleted"), project: DELETED_PROJECT }],
   ["sk-lw-unattended-run", { ...projectKey("key-run"), isUnattendedRunKey: true }],
 ]);
 
@@ -60,7 +65,7 @@ const refuseEverything = () => Promise.reject(new Error("this read asks nothing 
 
 type Internal = Parameters<AuthzApi["authorizeInternal"]>[0];
 
-function world() {
+function world({ authorize = refuseEverything }: Partial<Pick<AuthzApi, "authorize">> = {}) {
   const internal: Internal[] = [];
   const getScope: AuthzApi["getScope"] = async (ids) => {
     if (ids.projectId === "project-1") {
@@ -76,7 +81,8 @@ function world() {
       getOrgProjects: () => Promise.resolve([]),
       findResolvedToken: ({ token, projectId }: ApiKeyTokenResolutionInput) => {
         const resolved = tokens.get(token) ?? null;
-        const elsewhere = resolved?.type === "apiKey" && projectId && projectId !== PROJECT.id;
+        const elsewhere =
+          resolved?.type === "apiKey" && projectId && projectId !== resolved.project.id;
         return Promise.resolve(elsewhere ? null : resolved);
       },
       resolveOrganizationToken: () =>
@@ -90,15 +96,17 @@ function world() {
       hasProjectPermission: refuseEverything,
       getApiKeyProjectDecision: refuseEverything,
       listApiKeyBindings: refuseEverything,
+      findClosedPersonalProjects: async () => new Set(),
       getDecision: refuseEverything,
       getProjectAnyDecision: refuseEverything,
       checkScopeLineage: async () => ({ kind: "consistent" }),
       getSessionVersion: refuseEverything,
       getScope,
       can: refuseEverything,
-      authorize: refuseEverything,
+      authorize,
       authorizeInternal: async (input) => {
         internal.push(input);
+        if (input.projectId === DELETED_PROJECT.id) throw new ProjectNotFoundError(input.projectId);
         return sealAuthorization({
           actor: input.actor,
           principal: { type: "internal", codePath: OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH },
@@ -115,7 +123,12 @@ function world() {
       getSettings: refuseEverything,
       getOrganizationIdByTeamId: refuseEverything,
       findPersonalTeamOwners: refuseEverything,
+      holdsConfirmedMember: refuseEverything,
+      isUnderReview: refuseEverything,
+      isOrganizationUnderReview: refuseEverything,
     },
+    users: { findById: refuseEverything },
+    mail: { getMailDelivery: refuseEverything },
     entitlements: { getActivePlan: refuseEverything },
     auditLog: { record: refuseEverything },
   };
@@ -229,6 +242,51 @@ describe("a trace search with a key created on main", () => {
       expect(internal).toEqual([]);
       expect(ran).toEqual([]);
     });
+  });
+
+  describe("given a key whose project was deleted after the key resolved", () => {
+    /** @scenario "A key whose project was deleted is refused as an invalid credential" */
+    it.each([
+      ["a legacy project key", { "x-auth-token": "sk-lw-legacy-deleted" }],
+      [
+        "an API key no person owns",
+        { authorization: "Bearer sk-lw-ownerless-deleted", "x-project-id": "project-deleted" },
+      ],
+    ])("refuses %s as an invalid credential, and nothing is read", async (_, headers) => {
+      const { response, ran } = await search(headers);
+
+      expect(response.status).toBe(401);
+      expect(await response.text()).toContain("invalid_credentials");
+      expect(ran).toEqual([]);
+    });
+  });
+});
+
+describe("the door's proof for a person whose key made the request", () => {
+  it("asks in the person's name and hands the key along, so both are judged", async () => {
+    const asked: Parameters<AuthzApi["authorize"]>[0][] = [];
+    const { door } = world({
+      authorize: (input) => {
+        asked.push(input);
+        return refuseEverything();
+      },
+    });
+    const mint = (key: { apiKeyId?: string }) =>
+      door.authz.authorization({
+        actor: { type: "user", id: "ada" },
+        permission: "traces:view",
+        projectId: "project-1",
+        purpose: { kind: "route", route: "trace.search" },
+        ...key,
+      });
+
+    await expect(mint({ apiKeyId: "key-ada" })).rejects.toThrow("asks nothing of it");
+    await expect(mint({})).rejects.toThrow("asks nothing of it");
+
+    expect(asked.map(({ principal, proof }) => ({ principal, key: proof?.apiKeyId }))).toEqual([
+      { principal: { type: "user", id: "ada" }, key: "key-ada" },
+      { principal: { type: "user", id: "ada" }, key: undefined },
+    ]);
   });
 });
 

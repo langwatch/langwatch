@@ -1,10 +1,13 @@
 import { mintRunToken, signFrame } from "@langwatch/langy-process/streaming/langy-frame-auth";
 /** LangyTurnRelayAdapter succeeds runTurn's streaming role as a SECURITY boundary: verifies
  * frames, pins to turn, dedups replays, and fans to live buffer + durable event log. */
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it, vi } from "vitest";
 
+import type { LangyWorker } from "../../../channels/langy-worker.channel.ts";
 import type { LangyResourceLinkLookup } from "../../langy-live-turn.repository.ts";
+import { RedisLangyEffectRepository } from "../redis.langy-effect.repository.ts";
 import { LangyTurnHandoffRedisRepository } from "../redis.langy-turn-handoff.repository.ts";
 import {
   type LangyRelayBuffer,
@@ -1097,6 +1100,7 @@ describe("LangyTurnRelayAdapter", () => {
       });
     });
 
+    /** @scenario "A handoff with no revival record left keeps the next-message resume" */
     it("ends the stream and persists the resume token on a handoff (ADR-048)", async () => {
       const { relay, buffer, conversations } = makeRelay();
       const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
@@ -1260,7 +1264,19 @@ describe("LangyTurnRelayAdapter", () => {
 });
 
 /** A relay over the live handoff row, the way the process composes it. */
-async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) {
+async function relayOverParkedHandoff({
+  parkedUnder,
+  keyRole = "person",
+  conversationRunToken = null,
+  parkHandoffResumeToken,
+  logger,
+}: {
+  parkedUnder: string;
+  keyRole?: "person" | "team";
+  conversationRunToken?: string | null;
+  parkHandoffResumeToken?: () => Promise<boolean>;
+  logger?: { warn(o: unknown, m: string): void };
+}) {
   const handoff = LangyTurnHandoffRedisRepository.create({ redis: memoryRedisDouble() });
   await handoff.stash({
     projectId: parkedUnder,
@@ -1274,20 +1290,25 @@ async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) 
       langwatchEndpoint: "https://langwatch.example",
       gatewayBaseUrl: "https://gateway.example/v1",
       organizationId: "organization-1",
+      langwatchApiKey: "worker-session-key",
+      langwatchApiKeyId: "apikey_worker",
+      langwatchKeyRole: keyRole,
     },
     runToken: RUN_TOKEN,
-    permitReserved: false,
   });
   const buffer = fakeBuffer();
+  const conversations = fakeConversations(conversationRunToken);
   const relay = RedisLangyTurnRelayRepository.create({
-    conversations: fakeConversations(null),
+    conversations,
     buffer,
     reserveFrameNonce: async () => true,
     handoff,
+    ...(parkHandoffResumeToken ? { parkHandoffResumeToken } : {}),
+    ...(logger ? { logger } : {}),
     resourceLinks: fakeResourceLinks(),
     baseHost: "https://app.langwatch.ai",
   });
-  return { relay, buffer };
+  return { relay, buffer, handoff, conversations };
 }
 
 describe("LangyTurnRelayAdapter", () => {
@@ -1313,6 +1334,253 @@ describe("LangyTurnRelayAdapter", () => {
       expect(out).toEqual({ status: "rejected", reason: "no-run-token" });
       expect(buffer.appendChunk).not.toHaveBeenCalled();
       expect(relay.pinnedTurn).toBeNull();
+    });
+  });
+});
+
+describe("LangyTurnRelayAdapter", () => {
+  describe("given a running turn whose handoff is still parked", () => {
+    describe("when the worker hands the turn off with a resume token on shutdown", () => {
+      /** @scenario "A worker that checkpoints on shutdown leaves the same turn running" */
+      it("writes the token into the handoff and leaves the turn running", async () => {
+        const { relay, buffer, handoff, conversations } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({ kind: "hit", handoff: { resumeToken: "opaque-resume" } });
+        expect(buffer.markEnd).not.toHaveBeenCalled();
+        expect(buffer.appendStatus).toHaveBeenCalledWith(
+          expect.objectContaining({ status: "Reconnecting to the agent…" }),
+        );
+        expect(conversations.recordTurnHandoff).not.toHaveBeenCalled();
+        expect(conversations.ingestAgentTurnResult).not.toHaveBeenCalled();
+      });
+
+      it("drops the worker's session key, which the exiting worker revokes", async () => {
+        const { relay, handoff } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+        });
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        if (parked.kind !== "hit") throw new Error("handoff vanished");
+        expect(parked.handoff.credentials.langwatchApiKey).toBeUndefined();
+        expect(parked.handoff.credentials.langwatchApiKeyId).toBeUndefined();
+      });
+
+      it("ends the stream and keeps the token for the next message when parking fails", async () => {
+        const { relay, buffer, conversations } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+          parkHandoffResumeToken: async () => {
+            throw new Error("redis is down");
+          },
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        expect(buffer.markEnd).toHaveBeenCalledOnce();
+        expect(conversations.recordTurnHandoff).toHaveBeenCalledWith(
+          expect.objectContaining({ token: "opaque-resume" }),
+        );
+      });
+
+      it("never parks the token into a handoff from another project", async () => {
+        const { relay, buffer, handoff, conversations } = await relayOverParkedHandoff({
+          parkedUnder: "proj-other",
+          conversationRunToken: RUN_TOKEN,
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({ kind: "hit", handoff: { projectId: "proj-other" } });
+        expect(parked.kind === "hit" && parked.handoff.resumeToken).toBeFalsy();
+        expect(buffer.markEnd).toHaveBeenCalledOnce();
+        expect(conversations.recordTurnHandoff).toHaveBeenCalledWith(
+          expect.objectContaining({ token: "opaque-resume" }),
+        );
+      });
+
+      it("keeps a team key, which no worker revokes", async () => {
+        const { relay, handoff } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+          keyRole: "team",
+        });
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({
+          kind: "hit",
+          handoff: { credentials: { langwatchApiKey: "worker-session-key" } },
+        });
+      });
+    });
+  });
+});
+
+/** The turn's relay and the outbox's dispatch, joined over the one handoff store they share. */
+async function relayAndOutboxDispatch() {
+  const logger = { warn: vi.fn<(o: unknown, m: string) => void>() };
+  const { relay, handoff, conversations } = await relayOverParkedHandoff({
+    parkedUnder: IDENTITY.projectId,
+    logger,
+  });
+  const dispatch = vi.fn<LangyWorker["dispatch"]>(async () => "accepted");
+  const { workerDispatch } = RedisLangyEffectRepository.create({
+    handoffStore: handoff,
+    worker: createApiFixture<LangyWorker>({ dispatch }, "worker"),
+    mintSessionKey: vi.fn(),
+    revokeSessionKey: vi.fn(),
+    isSessionKeyRetired: async () => false,
+    titleGenerator: vi.fn(),
+    saveTitle: vi.fn(),
+    failTurn: { failTurn: vi.fn() },
+    markError: vi.fn(),
+  });
+  const dispatchAgain = ({ turnId = IDENTITY.turnId }: { turnId?: string } = {}) =>
+    workerDispatch.dispatchTurn({
+      projectId: IDENTITY.projectId,
+      conversationId: IDENTITY.conversationId,
+      turnId,
+      resumeFromTurnId: null,
+    });
+  return { relay, handoff, conversations, logger, dispatch, dispatchAgain };
+}
+
+describe("LangyTurnRelayAdapter", () => {
+  describe("given a turn whose dispatch is still queued in the outbox", () => {
+    describe("when the turn finished before that copy is delivered", () => {
+      /** @scenario "A finished turn delivered again does not run a second time" */
+      it("does not send the turn to a worker again", async () => {
+        const { relay, dispatch, dispatchAgain } = await relayAndOutboxDispatch();
+
+        await relay.handle(frame({ type: "final", text: "the answer" }));
+        await dispatchAgain();
+
+        expect(dispatch).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "The next turn still runs after the previous one finished" */
+      it("still sends the conversation's next turn", async () => {
+        const { relay, handoff, dispatch, dispatchAgain } = await relayAndOutboxDispatch();
+        const parked = await handoff.read(IDENTITY);
+        if (parked.kind !== "hit") throw new Error("handoff vanished");
+
+        await relay.handle(frame({ type: "final", text: "the answer" }));
+        await handoff.stash({ ...parked.handoff, turnId: "turn-2" });
+        await dispatchAgain({ turnId: "turn-2" });
+
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ turnId: "turn-2" }),
+        );
+      });
+    });
+
+    describe("when the turn ended in an error before that copy is delivered", () => {
+      /** @scenario "A failed turn delivered again does not run a second time" */
+      it("does not send the turn to a worker again", async () => {
+        const { relay, dispatch, dispatchAgain } = await relayAndOutboxDispatch();
+
+        await relay.handle(frame({ type: "error", error: "agent error", code: "worker_stopped" }));
+        await dispatchAgain();
+
+        expect(dispatch).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when recording how the turn ended fails", () => {
+      /** @scenario "A turn whose ending could not be recorded can still be delivered again" */
+      it.each([
+        { ending: "answer", payload: { type: "final", text: "the answer" } },
+        { ending: "error", payload: { type: "error", error: "agent error" } },
+      ])("sends the turn to a worker again after an unrecorded $ending", async ({ payload }) => {
+        const { relay, conversations, dispatch, dispatchAgain } = await relayAndOutboxDispatch();
+        conversations.ingestAgentTurnResult.mockRejectedValueOnce(new Error("store is down"));
+
+        await expect(relay.handle(frame(payload))).rejects.toThrow("store is down");
+        await dispatchAgain();
+
+        expect(dispatch).toHaveBeenCalledOnce();
+      });
+    });
+
+    describe("when the worker handed the turn off with a resume token", () => {
+      /** @scenario "A handed-over turn still resumes when it is delivered again" */
+      it("revives the turn from the token", async () => {
+        const { relay, dispatch, dispatchAgain } = await relayAndOutboxDispatch();
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+        await dispatchAgain();
+
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ intent: "revive", resumeToken: "opaque-resume" }),
+        );
+      });
+    });
+
+    describe("when the turn is waiting on a person", () => {
+      /** @scenario "A turn waiting on a person is not taken for finished" */
+      it("sends the turn to a worker again", async () => {
+        const { relay, dispatch, dispatchAgain } = await relayAndOutboxDispatch();
+
+        // A wait has no frame of its own: the relay sees an open local call and heartbeats.
+        await relay.handle(
+          frame({
+            type: "tool",
+            id: "call-1",
+            name: "bash",
+            phase: "start",
+            input: { command: "ls" },
+            local: true,
+          }),
+        );
+        await relay.handle(frame({ type: "heartbeat" }));
+        await dispatchAgain();
+
+        expect(dispatch).toHaveBeenCalledOnce();
+      });
+    });
+
+    describe("when the finished mark cannot be written", () => {
+      /** @scenario "A finished mark that cannot be written never costs the answer" */
+      it.each([
+        { ending: "answer", payload: { type: "final", text: "the answer" }, status: "completed" },
+        { ending: "error", payload: { type: "error", error: "agent error" }, status: "failed" },
+      ])("records the $ending, logs it and answers terminal", async ({ payload, status }) => {
+        const { relay, handoff, conversations, logger } = await relayAndOutboxDispatch();
+        vi.spyOn(handoff, "markStopped").mockRejectedValue(new Error("redis is down"));
+
+        const out = await relay.handle(frame(payload));
+
+        expect(out).toEqual({ status: "terminal" });
+        expect(conversations.ingestAgentTurnResult).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ status }),
+        );
+        expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ turnId: IDENTITY.turnId, error: "redis is down" }),
+          expect.stringContaining("could not mark the turn finished"),
+        );
+      });
     });
   });
 });

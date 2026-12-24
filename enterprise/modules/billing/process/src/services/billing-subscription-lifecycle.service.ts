@@ -29,15 +29,14 @@ import type {
 import type { BillingSubscriptionRecord } from "../repositories/subscription.repository.ts";
 import { BestEffortService } from "./best-effort.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import type { OverPlanService } from "./over-plan.service.ts";
 import type { SubscriptionItemCalculatorService } from "./subscription-item-calculator.service.ts";
+import { TieredPlanRetirementService } from "./tiered-plan-retirement.service.ts";
 
 const logger = createLogger("langwatch:billing:subscriptionLifecycle");
 
 /** Stripe reads its own writes eventually; a webhook can arrive before the write settles. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
-
-const waitForStripeConsistency = () =>
-  new Promise((resolve) => setTimeout(resolve, STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS));
 
 type BillingSubscriptionLifecycleOptions = {
   subscriptionRepository: BillingWebhookSubscriptionRepository;
@@ -54,6 +53,10 @@ type BillingSubscriptionLifecycleOptions = {
     BillingLifecycleAnnouncerService,
     "subscriptionActivated" | "subscriptionCancelled" | "pricingModelChanged"
   >;
+  /** Marks an organization that cancels into Free with too many members; absent, none is marked. */
+  overPlan?: Pick<OverPlanService, "downgraded">;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
 };
 
 /** What a subscription activation asks licensing about a trial's licence, and its removal. */
@@ -71,9 +74,14 @@ export class BillingSubscriptionLifecycleService {
   private readonly itemCalculator: BillingSubscriptionLifecycleOptions["itemCalculator"];
   private readonly host: BillingWebhookHost;
   private readonly announcer: BillingSubscriptionLifecycleOptions["announcer"];
+  private readonly overPlan: BillingSubscriptionLifecycleOptions["overPlan"];
   private readonly bestEffort = BestEffortService.create();
+  private readonly retirement: TieredPlanRetirementService;
+  private readonly stripeConsistencyDelayMs: number;
 
   private constructor(options: BillingSubscriptionLifecycleOptions) {
+    this.stripeConsistencyDelayMs =
+      options.stripeConsistencyDelayMs ?? STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS;
     this.subscriptionRepository = options.subscriptionRepository;
     this.organizationRepository = options.organizationRepository;
     this.licenses = options.licenses;
@@ -81,6 +89,17 @@ export class BillingSubscriptionLifecycleService {
     this.itemCalculator = options.itemCalculator;
     this.host = options.host;
     this.announcer = options.announcer;
+    this.overPlan = options.overPlan;
+    this.retirement = TieredPlanRetirementService.create({
+      subscriptions: options.subscriptionRepository,
+      organizations: options.organizationRepository,
+      stripeSubscriptions: options.stripeSubscriptions,
+      ...(options.announcer ? { announcer: options.announcer } : {}),
+    });
+  }
+
+  private waitForStripeConsistency(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.stripeConsistencyDelayMs));
   }
 
   async handleSubscriptionDeleted({
@@ -88,7 +107,7 @@ export class BillingSubscriptionLifecycleService {
   }: {
     stripeSubscriptionId: string;
   }): Promise<void> {
-    await waitForStripeConsistency();
+    await this.waitForStripeConsistency();
 
     const existingSubscription =
       await this.subscriptionRepository.findByStripeId(stripeSubscriptionId);
@@ -116,6 +135,7 @@ export class BillingSubscriptionLifecycleService {
     await this.announcer?.subscriptionCancelled({
       organizationId: existingSubscription.organizationId,
     });
+    await this.markIfOverPlan(existingSubscription);
 
     await this.bestEffort.run({
       label: "cancellation notification",
@@ -144,7 +164,7 @@ export class BillingSubscriptionLifecycleService {
   }: {
     subscription: Stripe.Subscription;
   }): Promise<void> {
-    await waitForStripeConsistency();
+    await this.waitForStripeConsistency();
 
     const existingSubForUpdate = await this.subscriptionRepository.findByStripeId(subscription.id);
 
@@ -157,8 +177,19 @@ export class BillingSubscriptionLifecycleService {
       return;
     }
 
-    if (subscription.status !== "active" || subscription.ended_at) {
+    // Past due and unpaid keep the paid plan while payment recovery runs (ADR-002).
+    const isInRecovery = subscription.status === "past_due" || subscription.status === "unpaid";
+    if ((subscription.status !== "active" && !isInRecovery) || subscription.ended_at) {
       await this.cancelSubscriptionRecord(existingSubForUpdate);
+
+      return;
+    }
+
+    if (isInRecovery) {
+      logger.info(
+        { stripeSubscriptionId: subscription.id, status: subscription.status },
+        "[stripeWebhook] Subscription in payment recovery; plan kept",
+      );
 
       return;
     }
@@ -177,6 +208,24 @@ export class BillingSubscriptionLifecycleService {
   private async cancelSubscriptionRecord(existing: BillingSubscriptionRecord): Promise<void> {
     await this.subscriptionRepository.cancel({ id: existing.id });
     await this.announcer?.subscriptionCancelled({ organizationId: existing.organizationId });
+    await this.markIfOverPlan(existing);
+  }
+
+  /** A cancellation into Free with too many members withholds new traces; nobody is removed. */
+  private async markIfOverPlan(cancelled: BillingSubscriptionRecord): Promise<void> {
+    const overPlan = this.overPlan;
+    if (!overPlan) return;
+    await this.bestEffort.run({
+      label: "over-plan mark",
+      context: { organizationId: cancelled.organizationId },
+      effect: () =>
+        overPlan.downgraded({
+          organizationId: cancelled.organizationId,
+          subscriptionId: cancelled.id,
+          since: nowInstant(),
+          reason: "cancelled",
+        }),
+    });
   }
 
   /** Reconciles the seat and event quantities Stripe now reports, and notifies on activation. */
@@ -203,11 +252,12 @@ export class BillingSubscriptionLifecycleService {
     const updatedSubscription = quantitiesResult.subscription;
 
     await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription updated to active");
-    if (!shouldNotify) {
-      return;
+    if (shouldNotify) {
+      await this.announceSubscriptionStarted(updatedSubscription);
     }
-
-    await this.announceSubscriptionStarted(updatedSubscription);
+    if (isGrowthSeatEventPlan(updatedSubscription.plan)) {
+      await this.retirement.retire({ seat: updatedSubscription });
+    }
   }
 
   /**
@@ -234,6 +284,7 @@ export class BillingSubscriptionLifecycleService {
       organizationId: subscription.organizationId,
       subscriptionId: subscription.id,
       plan: subscription.plan,
+      ...(subscription.maxRetentionDays ? { retentionDays: subscription.maxRetentionDays } : {}),
     });
   }
 
@@ -307,11 +358,14 @@ export class BillingSubscriptionLifecycleService {
   async syncInvoicePaymentSuccess({
     subscriptionId,
     throwOnMissing = false,
+    startsPlan = false,
   }: {
     subscriptionId: string;
     throwOnMissing?: boolean;
+    /** The provider subscription was just linked: the plan starts even on a row already ACTIVE. */
+    startsPlan?: boolean;
   }): Promise<void> {
-    await waitForStripeConsistency();
+    await this.waitForStripeConsistency();
 
     const previousSubscription = await this.subscriptionRepository.findByStripeId(subscriptionId);
 
@@ -341,15 +395,15 @@ export class BillingSubscriptionLifecycleService {
       return;
     }
     const updatedSubscription = activationResult.subscription;
+    const firstActivation = previousSubscription.status !== SubscriptionStatus.ACTIVE;
 
-    if (previousSubscription.status !== SubscriptionStatus.ACTIVE) {
+    if (startsPlan || firstActivation) {
       await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription activated");
-
-      if (isGrowthSeatEventPlan(updatedSubscription.plan)) {
-        await this.migrateToSeatEventPlan(updatedSubscription);
-      }
-
       await this.announceSubscriptionStarted(updatedSubscription);
+    }
+    // Every paid Growth invoice checks, so the order Stripe's messages arrive in cannot skip it.
+    if (isGrowthSeatEventPlan(updatedSubscription.plan)) {
+      await this.retirement.retire({ seat: updatedSubscription });
     }
   }
 
@@ -395,39 +449,6 @@ export class BillingSubscriptionLifecycleService {
       );
 
       return false;
-    }
-  }
-
-  /** Retires the plans this seat-event subscription supersedes, once the records agree. */
-  private async migrateToSeatEventPlan(updated: SubscriptionWithOrg): Promise<void> {
-    // Organization sets the pricing model from the fact; a refused fact fails before any row moves.
-    await this.announcer?.pricingModelChanged({
-      organizationId: updated.organizationId,
-      pricingModel: "SEAT_EVENT",
-    });
-    const oldSubscriptions = await this.subscriptionRepository.migrateToSeatEvent({
-      organizationId: updated.organizationId,
-      excludeSubscriptionId: updated.id,
-    });
-
-    // Cancel in Stripe after the records are consistent, outside the transaction.
-    for (const oldSub of oldSubscriptions) {
-      if (!oldSub.stripeSubscriptionId) {
-        continue;
-      }
-
-      try {
-        await this.stripeSubscriptions.cancelSubscription({
-          subscriptionId: oldSub.stripeSubscriptionId,
-          prorate: true,
-        });
-      } catch (err) {
-        logger.error(
-          { stripeSubscriptionId: oldSub.stripeSubscriptionId, err },
-          "[stripeWebhook] CRITICAL: Failed to cancel old Stripe subscription during " +
-            "upgrade. Manual intervention required.",
-        );
-      }
     }
   }
 

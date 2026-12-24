@@ -10,6 +10,7 @@ import {
  * `experiment_run_processing` as a deployment without Redis composes it: the run-state fold
  * reads ClickHouse uncached, and the cell command and execution manager ride with it.
  */
+import type { EventSubscriberDefinition } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -21,6 +22,7 @@ import { ClickHouseExperimentRunProcessingRepository } from "../../repositories/
 import { ClickHouseExperimentSession } from "../../repositories/clickhouse/clickhouse.experiment-session.store.ts";
 import { MemoryExperimentRunEventStreamRepository } from "../../repositories/memory/memory.experiment-run-event-stream.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "../../repositories/memory/memory.experiment-run-fold.repository.ts";
+import type { ExperimentRunActivityRecorder } from "../experiment-run-activity.subscriber.ts";
 import { ExecuteExperimentCellCommand } from "../experiment-run-cell.commands.ts";
 import { completeRun, executeCell, failLostCell } from "../experiment-run-execution.intent.ts";
 import { createExperimentRunFramesSubscriber } from "../experiment-run-frames.subscriber.ts";
@@ -77,6 +79,7 @@ function build() {
       }),
     },
     traceMetricsSync: async () => undefined,
+    runActivity: createApiFixture<ExperimentRunActivityRecorder>({}, "runActivity"),
     runFrames: createExperimentRunFramesSubscriber({
       stream: MemoryExperimentRunEventStreamRepository.create(),
     }),
@@ -150,6 +153,26 @@ describe("experiment_run_processing's alias of main's trace metrics lane", () =>
           eventTypes: [SPAN_RECEIVED_EVENT_TYPE],
         },
       ]);
+    });
+  });
+});
+
+describe("experiment's trace metrics lane on a spent job", () => {
+  describe("when the pipeline registers it", () => {
+    /** @scenario "Each order-free trace subscriber declares that a spent job is dead-lettered" */
+    it("dead-letters a spent job instead of blocking the trace", () => {
+      const lanes = new Map<string, EventSubscriberDefinition>();
+      for (const projection of build().pipeline.globalProjections ?? []) {
+        projection.register(
+          createApiFixture<Parameters<typeof projection.register>[0]>({
+            registerEventSubscriber: (subscriber) => void lanes.set(subscriber.name, subscriber),
+          }),
+        );
+      }
+
+      expect(
+        lanes.get("experiment_run_processing.traceSpanMetricsSync")?.options?.onExhausted,
+      ).toBe("dead-letter");
     });
   });
 });

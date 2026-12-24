@@ -8,6 +8,7 @@ export {
   type ObjectDigest,
   type ObjectStorage,
   type ObjectStorageDestination,
+  type ObjectUploadRoute,
   type RateLimitDecision,
   type RateLimiter,
   type StoresMemberSource,
@@ -20,7 +21,13 @@ export {
   type ProcessMemberSource,
 } from "./create-members.ts";
 export type { ProcessConfig } from "./config.ts";
-export { aesEncryption, resolvedSecrets, systemClock } from "./config-members.ts";
+export {
+  aesEncryption,
+  isSealedUnderAnotherKey,
+  resolvedSecrets,
+  SealedUnderAnotherKeyError,
+  systemClock,
+} from "./config-members.ts";
 export { redisRateLimiter } from "./redis-members.ts";
 export { memoryStores, type MemoryStores } from "./memory-stores.ts";
 export { memorySessionState } from "./memory-session-state.ts";
@@ -42,6 +49,14 @@ export {
   ConsumerPipelines,
 } from "./pipeline-selection.ts";
 export { openStores } from "./open-stores.ts";
-export { clickhouseRoutesOf } from "./clickhouse-routes.ts";
+export {
+  clickhouseRouteFamilyOf,
+  clickhouseRoutesOf,
+  READER_ROUTE_ENV_PREFIX,
+  WRITER_ROUTE_ENV_PREFIX,
+} from "./clickhouse-routes.ts";
+/** The private families' one name split, for a module family named as the routes are. */
+export { privateRouteNameOf } from "@langwatch/clickhouse-client";
 export { OverloadedRefusal, StatementBoundTelemetry } from "./clickhouse-member.ts";
+export { PrivateDataplaneUnavailableError } from "./private-dataplane-refusal.ts";
 export { memoryObjectStorage } from "./object-storage-memory.ts";
