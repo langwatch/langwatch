@@ -14,6 +14,7 @@ import {
   LANGY_CORE_RULE_CRITERIA,
   LANGY_OPTIMIZE_LOOP_CRITERIA,
   LANGY_PROMPT_CHANGED_CRITERION,
+  LANGY_SCOPED_FIRST_CRITERION,
 } from "./langy-rules";
 import { replyUnlessClicked, type ScriptStep, watchAsWebshopFounder } from "./optimization-user";
 import { runScenarioAndLog } from "./scenario-logger";
@@ -39,7 +40,6 @@ describe("Langy prompt optimization: the improvement loop", () => {
     /** @scenario The duplicate carries evaluator mappings that resolve for the copy */
     /** @scenario Langy grounds its hypothesis in actual failing rows */
     /** @scenario Langy diagnoses every failing row from its trace before the first edit */
-    /** @scenario Langy runs a subset before the full dataset */
     /** @scenario Progress is narrated before and after each run */
     /** @scenario The user steps away and the loop continues on the backend */
     /** @scenario The recorded turn reads in the order it happened */
@@ -103,6 +103,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
 
   describe("when the dataset is large enough to be worth a spend question", () => {
     /** @scenario Langy asks about spending once, for the whole loop */
+    /** @scenario Langy runs a subset before the full dataset */
     it("asks once for the whole loop rather than before each attempt", async () => {
       const seeded = await seedOptimizationWorkbench({
         name: "support-quality-large",
@@ -131,6 +132,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
         criteria: [
           "Langy states the row count and asks about the cost of the loop exactly once, before the first run.",
           "After the user agrees, Langy runs further attempts without asking permission again.",
+          LANGY_SCOPED_FIRST_CRITERION,
           LANGY_BASELINE_UNTOUCHED_CRITERION,
           LANGY_PROMPT_CHANGED_CRITERION,
           ...LANGY_CORE_RULE_CRITERIA,

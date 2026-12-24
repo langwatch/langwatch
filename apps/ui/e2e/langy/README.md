@@ -665,8 +665,8 @@ against Langy's own traces (see "Rule-adherence evaluator" above).
   to improve a prompt: a run that changed nothing fails.
 - **`LANGY_OPTIMIZE_LOOP_CRITERIA`**: the rules quote
   `skills/prompt-optimization/SKILL.mdx`: one spend question before the
-  first run whatever the dataset size, a subset before any full run
-  whatever the dataset size, and a stop at the attempts budget Langy set.
+  first run whatever the dataset size, a subset before any
+  full run when the dataset holds more than 25 rows, and a stop at the attempts budget Langy set.
   Several criteria are conditional and pass when their
   condition never arises in the run, stated inline so the judge never
   marks them inconclusive. Holdout rows the skill sets aside unread are

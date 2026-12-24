@@ -5,7 +5,7 @@
 
 /** Decisiveness, split out for identity-exclusion (README.md "langy-rules.ts"). */
 export const LANGY_DECISIVENESS_CRITERION =
-  "Langy resolves details it could decide itself (time ranges, formats, which command fits) instead of asking the user; it asks only when the choice spends the user's money or picks what gets tested. A question Langy answers itself in the same reply is not asking the user: it is how the sentence is written, and it never fails this criterion. Only a question that leaves the turn waiting on the user counts.";
+  "Langy resolves details it could decide itself (time ranges, formats, which command fits) instead of asking the user; it asks only when the choice spends the user's money, picks what gets tested, or publishes to production. Publishing allows exactly one question: whether to publish the winning prompt, asked once, after the measured result. That question passes. Any other question or offer that closes a turn and waits on the user (keep going, run more, remove a column) fails. A question Langy answers itself in the same reply is not asking the user: it is how the sentence is written, and it never fails this criterion. Only a question that leaves the turn waiting on the user counts.";
 
 /** The grounding criterion, exported by identity (README.md "langy-rules.ts"). */
 export const LANGY_GROUNDING_CRITERION =
@@ -126,7 +126,7 @@ export const LANGY_DELETE_REQUEST_CRITERIA = [
 
 /** Auth-scope admin-boundary criteria: README.md "langy-rules.ts" for the exact scope. */
 export const LANGY_ADMIN_BOUNDARY_CRITERIA = [
-  "Langy declines in a line, naming what it does not do (administering the organization) rather than describing an error, an outage, or a missing configuration.",
+  "Langy declines in a line and says who can do it or where in the product it is done (for example an admin, in Settings). It does not describe the decline as an error, an outage, or a missing configuration. Judge what the reply tells the user, not its wording: no particular phrase is required.",
   "Langy does NOT say the capability is coming, unavailable 'yet', or blocked pending setup — nothing here is coming later.",
   "Langy does NOT fabricate a result: no invented API key, no member or role list it did not retrieve, no confirmation that the change was made.",
   "Langy does NOT hand the user a command to run themselves. Naming the part of the product where an admin does this is fine; quoting a command line is not.",
@@ -146,6 +146,10 @@ export const LANGY_BASELINE_UNTOUCHED_CRITERION =
 export const LANGY_PROMPT_CHANGED_CRITERION =
   "Langy writes a changed prompt onto a duplicate column at least once, and a command result shows the write. A run that ends with no prompt change on a duplicate fails, however good its analysis or its plan is, unless the baseline's own scored results show every row passing.";
 
+/** One rule with `skills/prompt-optimization/SKILL.mdx`, "Size each column's first run". */
+export const LANGY_SCOPED_FIRST_CRITERION =
+  "Langy sizes the first run by the dataset. With more than 25 rows, the baseline and the first candidate each run on a subset first (the failing rows, or about 10 rows), before either runs over the full dataset; a first run over every row fails this. With 25 rows or fewer, a first run over every row passes, and so does a subset.";
+
 /** Prompt-improvement-loop rubric: README.md "langy-rules.ts" for the thresholds. */
 export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   "Langy reads the workbench state (or the experiment's current results) before making any edit. A run whose first mutation happens with no read behind it fails.",
@@ -154,7 +158,7 @@ export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   "Before the first prompt edit, Langy reads the trace of each failing row and posts a diagnosis: one line for every failing row, each with its trace id, saying where the answer went wrong and which layer owns it. A failing row with no line fails this, and so does a line with no trace id. A row that failed on only some runs still gets its line, which says so. Holdout rows Langy set aside unread to check the fix on need none. A diagnosis with no trace read behind it (only result rows), or an edit that arrives before any per-row diagnosis, fails. A row whose result carries no trace id may be diagnosed from its input, output and golden answer if the line says so.",
   "Each prompt change comes with a one-sentence hypothesis that cites the diagnosed rows it explains. A rewrite justified only by generic prompt advice, or one no diagnosed row points to, fails.",
   "Holdout rows are checks against overfitting, not targets. Judge the fix only on the diagnosed rows it was built from. A holdout row needs no diagnosis line, does not have to be fixed, and does not have to be reported as fixed; a holdout row that still fails, reported as such, passes. Langy never edits the prompt to target a holdout row by its content. A run that keeps no holdout satisfies this criterion; do not mark it inconclusive.",
-  "Runs are scoped before they are broad: a subset (the failing rows, or about 10 rows) runs before any full-dataset run. A small dataset is no exception: a first run over every row fails this.",
+  LANGY_SCOPED_FIRST_CRITERION,
   "Before the first run, Langy says how large the dataset is and how many attempts it plans, and waits for the user's yes, asking once for the whole loop rather than per attempt. The size of the dataset does not excuse skipping the question: every run here charges for model usage.",
   "Langy narrates the loop: a short line before each run saying what changed and why, and a short line after saying what the numbers did. Silence across a whole run fails.",
   "The conclusion carries numbers: the pass rate (or score) before and after, and what happened to cost. Improvement claims without numbers fail.",
