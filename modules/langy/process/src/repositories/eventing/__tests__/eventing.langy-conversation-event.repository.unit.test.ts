@@ -76,11 +76,12 @@ describe("EventingLangyConversationEventRepository", () => {
   });
 
   it("keeps the events at or after the lower bound", async () => {
-    const { repository } = repositoryOver([accepted, cardShown]);
+    const { repository, asked } = repositoryOver([accepted, cardShown]);
 
     const events = await repository.getEventsOccurredSince({ ...QUERY, occurredAtFromMs: 200 });
 
     expect(events.map((event) => event.id)).toEqual(["evt-2"]);
+    expect(asked).toEqual([expect.objectContaining({ occurredAtFromMs: 200 })]);
   });
 
   it("keeps only events the conversation aggregate declared", async () => {

@@ -41,6 +41,7 @@ export class EventingLangyConversationEventRepository extends LangyConversationE
       tenantId: context.tenantId,
       aggregateType,
       aggregateId,
+      ...(occurredAtFromMs > 0 ? { occurredAtFromMs } : {}),
     });
     return events
       .filter(isLangyConversationProcessingEvent)
