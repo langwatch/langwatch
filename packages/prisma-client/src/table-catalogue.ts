@@ -29,6 +29,7 @@ export const prismaTableCatalogue = {
   "OrganizationUser": "OrganizationUser",
   "SeatHold": "SeatHold",
   "SeatRequest": "SeatRequest",
+  "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
@@ -692,6 +693,13 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "OverseerAccessRequest": [
+    "organizationId",
+    "requestedByUserId",
+    "reason",
+    "requestedAt",
+    "staffNotifiedAt"
+  ],
   "OrganizationSeatLease": [
     "organizationId",
     "holder",
@@ -1174,6 +1182,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "autoPausedAt",
     "autoPausedReason",
+    "autoPausedCause",
     "evaluatorLabel",
     "createdById",
     "updatedById",
@@ -1185,6 +1194,7 @@ export const prismaModelFieldCatalogue = {
     "matchPlan",
     "systemCreated",
     "batchStartsAt",
+    "evaluatorSince",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
@@ -1419,7 +1429,10 @@ export const prismaModelFieldCatalogue = {
     "ownerUserId",
     "findingKey",
     "actions",
-    "draft"
+    "draft",
+    "audience",
+    "turnSource",
+    "turnSourceKey"
   ],
   "InsightReaderProjection": [
     "id",
@@ -1430,6 +1443,10 @@ export const prismaModelFieldCatalogue = {
     "archivedAt",
     "keptAt",
     "postponedUntil",
+    "postponedAt",
+    "actedAt",
+    "actionKind",
+    "actionId",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -1569,6 +1586,7 @@ export const prismaModelFieldCatalogue = {
     "active",
     "pausedReason",
     "pausedAt",
+    "savedById",
     "message",
     "deleted",
     "alertType",
@@ -1932,6 +1950,7 @@ export const prismaModelFieldCatalogue = {
     "MessageId",
     "Role",
     "Parts",
+    "UserId",
     "SourceEventId",
     "OccurredAt",
     "AcceptedAt",
@@ -4277,6 +4296,7 @@ export const prismaRelationCatalogue = {
   },
   "SeatHold": {},
   "SeatRequest": {},
+  "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
   "OrganizationAccessNotice": {},
   "Team": {

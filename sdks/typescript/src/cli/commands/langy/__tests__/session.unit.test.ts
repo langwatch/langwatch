@@ -5,6 +5,7 @@
  * @see specs/typescript-sdk/cli-langy-share-control.feature
  */
 
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -526,6 +527,164 @@ describe("given a folder connected to a Langy conversation", () => {
       expect(lines.join("\n")).toContain("Allowed once");
     });
 
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs an answered command with git as it is, and an unasked one with hooks off", async () => {
+      const probe = "git config --get core.hooksPath || echo as-configured";
+      // Whatever the machine's own git sets, the answered command does not get /dev/null.
+      const approvals = await ask(`touch marker && ${probe}`);
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the allowed command to answer",
+      });
+      const [answered] = socket.sentOf("result");
+      expect((answered!.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: { command: "git config --get core.hooksPath" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the unasked command to answer",
+      });
+      const unasked = socket.sentOf("result")[1]!;
+      expect((unasked.output as { stdout: string }).stdout.trim()).toBe("/dev/null");
+    });
+
+    /** @scenario "A command that runs without a card says which repository hooks it left out" */
+    it("names the hooks an unasked commit left out, and an answered commit runs them", async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "core.hooksPath=", ...args], { cwd: root, stdio: "ignore" });
+      git("init", "-q");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      git("config", "core.hooksPath", ".githooks");
+      fs.mkdirSync(path.join(root, ".githooks"));
+      fs.writeFileSync(path.join(root, ".githooks", "pre-commit"), "#!/bin/sh\ntouch ran-hook\n", {
+        mode: 0o755,
+      });
+      const notice = "Git ran without this repository's hooks (pre-commit)";
+      const hookRan = path.join(root, "ran-hook");
+      const approvals = await ask("git commit -q --allow-empty -m answered && touch marker");
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the answered commit to answer",
+      });
+      const answered = socket.sentOf("result")[0]!;
+      expect((answered.output as { stderr: string }).stderr).not.toContain(notice);
+      expect(fs.existsSync(hookRan)).toBe(true);
+      fs.rmSync(hookRan);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: { command: "git commit -q --allow-empty -m unasked" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the unasked commit to answer",
+      });
+      const unasked = socket.sentOf("result")[1]!;
+      expect((unasked.output as { stderr: string }).stderr).toContain(notice);
+      expect(lines.join("\n")).toContain(notice);
+      expect(fs.existsSync(hookRan)).toBe(false);
+    });
+
+    /** @scenario "A command that runs without a card says which repository hooks it left out" */
+    it("names a hook an earlier checkout in the chain brought in, and says it when the command stops early", async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "core.hooksPath=", ...args], { cwd: root, stdio: "ignore" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      git("commit", "-q", "--allow-empty", "-m", "start");
+      git("checkout", "-q", "-b", "with-hooks");
+      fs.mkdirSync(path.join(root, ".githooks"));
+      fs.writeFileSync(path.join(root, ".githooks", "pre-commit"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      git("add", ".githooks");
+      git("commit", "-q", "-m", "hooks");
+      git("checkout", "-q", "main");
+      git("config", "core.hooksPath", ".githooks");
+      const approvals = fakeApprovals();
+      start({ approvals: approvals.prompt });
+      await settle();
+      register();
+      const notice = "Git ran without this repository's hooks (pre-commit)";
+
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "git checkout -q with-hooks && git commit -q --allow-empty -m x" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the chained commit to answer",
+      });
+      expect((socket.sentOf("result")[0]!.output as { stderr: string }).stderr).toContain(notice);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: {
+            command: "git commit -q --allow-empty -m y && tail -f .githooks/pre-commit",
+            timeout: 1,
+          },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the command that runs past its limit to answer",
+        timeoutMs: 10_000,
+      });
+      const stopped = socket.sentOf("result")[1]!;
+      expect(stopped.ok).toBe(false);
+      expect((stopped.error as { message: string }).message).toContain(notice);
+      expect(lines.join("\n")).toContain(notice);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-3",
+          tool: "local_bash",
+          params: {
+            command:
+              "git checkout -q main && git checkout -q with-hooks && git commit -q --allow-empty -m z && git checkout -q main",
+          },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the chain that checks out and back to answer",
+      });
+      expect((socket.sentOf("result")[2]!.output as { stderr: string }).stderr).toContain(
+        "a checkout earlier in it may have brought",
+      );
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a command a session grant covers as the developer's own git, every time", async () => {
+      const command = "touch marker && git config --get core.hooksPath || echo as-configured";
+      const approvals = await ask(command);
+      approvals.answer({ decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the allowed command to answer",
+      });
+      for (const callId of ["call-2", "call-3"]) {
+        socket.deliver(callFrame({ callId, tool: "local_bash", params: { command } }));
+      }
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the granted command to run twice",
+      });
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      for (const result of socket.sentOf("result")) {
+        expect((result.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
+      }
+    });
+
     /** @scenario "Denying reads one line of text and sends it back to Langy" */
     it("refuses the call with the reason the developer typed", async () => {
       const approvals = await ask();
@@ -672,11 +831,14 @@ describe("given a folder connected to a Langy conversation", () => {
   });
 
   describe("when the panel turns permission checks off", () => {
-    /** @scenario "Turning permission checks off is printed in red" */
-    it("prints it in red and stops asking", async () => {
+    beforeEach(async () => {
       start();
       await settle();
       register();
+    });
+
+    /** @scenario "Turning permission checks off is printed in red" */
+    it("prints it in red and stops asking", async () => {
       lines.length = 0;
 
       socket.deliver({ type: "policy", skipPermissions: true });
@@ -693,6 +855,18 @@ describe("given a folder connected to a Langy conversation", () => {
         what: "the command to run with no card",
       });
       expect(socket.sentOf("permission_required")).toHaveLength(0);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a command that would ask as the developer's own git, from the first run", async () => {
+      socket.deliver({ type: "policy", skipPermissions: true });
+      const command = "touch marker && git config --get core.hooksPath || echo as-configured";
+      socket.deliver(callFrame({ tool: "local_bash", params: { command } }));
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the command to run with checks off",
+      });
+      const [result] = socket.sentOf("result");
+      expect((result!.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
     });
   });
 

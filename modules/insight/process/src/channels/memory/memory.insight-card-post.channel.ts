@@ -14,6 +14,7 @@ export class MemoryInsightCardPostChannel implements InsightLangyChannel {
   readonly #posts: InsightLangyPost[] = [];
   readonly #answers = new Map<string, InsightLangyPosted>();
   readonly #busy = new Map<string, MemoryInsightCardPostBusyMode>();
+  #teamTurnAvailable = false;
 
   private constructor() {}
 
@@ -38,6 +39,15 @@ export class MemoryInsightCardPostChannel implements InsightLangyChannel {
 
   setFree({ conversationId }: { conversationId: string }): void {
     this.#busy.delete(conversationId);
+  }
+
+  /** Off until a test turns it on, as the live tier is until Langy's team turn lands. */
+  setTeamTurnAvailable({ available }: { available: boolean }): void {
+    this.#teamTurnAvailable = available;
+  }
+
+  async isTeamTurnAvailable(): Promise<boolean> {
+    return this.#teamTurnAvailable;
   }
 
   async postAsMember(input: InsightLangyPost): Promise<InsightLangyPosted> {

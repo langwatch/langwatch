@@ -106,6 +106,15 @@ export interface ModelProviderWriteRequest {
   readonly providerConfig?: Record<string, unknown> | null;
 }
 
+/** A new row a key adds in its organization; `scopes` left out means the whole organization. */
+export interface ModelProviderCreateRequest extends Omit<
+  ModelProviderWriteRequest,
+  "id" | "projectId" | "organizationId"
+> {
+  readonly organizationId: string;
+  readonly requestedBy: ModelProviderRequester;
+}
+
 export interface ModelProviderDeleteRequest {
   readonly id?: string;
   readonly projectId?: string;
@@ -204,6 +213,13 @@ export interface ModelCostPreviewRequest {
   readonly cacheCreationCostPerToken?: number;
   readonly cacheCreation1hCostPerToken?: number;
 }
+/** How many default model configs of one organization name one model. */
+export type ModelDefaultModelCount = Readonly<{
+  model: string;
+  organizationId: string;
+  configs: number;
+}>;
+
 /**
  * What the install-wide usage report reads here (ADR-156, section 10): the
  * providers configured, by name only (never a key, endpoint or deployment),
@@ -326,6 +342,8 @@ export interface ModelProviderApi {
   upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
   ): Promise<ModelProviderSave>;
+  /** Adds a row a key asks for, never writing over one the organization already holds. */
+  createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave>;
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void>;
   /**
    * Probes a credential the caller supplied, after checking they may write
@@ -339,6 +357,7 @@ export interface ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict>;
   /** Starts the project's one live device sign-in, bound to `by` (ADR-002). */
   startCodexDeviceSignIn(
@@ -447,6 +466,8 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Default model configs that name one of the models, across every organization. */
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
   /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**

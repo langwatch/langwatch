@@ -28,9 +28,11 @@ export type LlmJudgeContent = { input: string; output: string; contexts: string[
 /** The content cut to the budget with the tokens left out, or why nothing fits. */
 export type LlmJudgeFittedContent =
   | { kind: "fitted"; content: LlmJudgeContent; omittedTokens: number; budget: number }
-  | { kind: "skip"; details: string };
+  | { kind: "skip"; details: string; reason: "evaluator_input_too_large" };
 
-type Field = { key: "input" | "output" | "contexts"; tokens: number };
+type FieldKey = "input" | "output" | "contexts";
+/** `tokens` counts every place the field is sent in: `uses` times its text. */
+type Field = { key: FieldKey; tokens: number; uses: number };
 
 /**
  * The judge's token budget: the evaluator's max tokens (the default when unset or 0), capped by
@@ -60,15 +62,24 @@ function contextsTokensOf(contexts: readonly string[]): number {
   return contexts.reduce((sum, context) => sum + contextTokensOf(context), 0);
 }
 
-function fieldsOf(content: LlmJudgeContent): Field[] {
+function fieldsOf({
+  content,
+  usesOf,
+}: {
+  content: LlmJudgeContent;
+  usesOf: (key: FieldKey) => number;
+}): Field[] {
   const fields: Field[] = [];
+  const add = ({ key, tokens }: { key: FieldKey; tokens: number }) => {
+    const uses = Math.max(1, usesOf(key));
+    fields.push({ key, uses, tokens: (tokens + FIELD_OVERHEAD_TOKENS) * uses });
+  };
   for (const key of ["input", "output"] as const) {
     const text = content[key];
-    if (text) fields.push({ key, tokens: estimateTokensFromBytes(text) + FIELD_OVERHEAD_TOKENS });
+    if (text) add({ key, tokens: estimateTokensFromBytes(text) });
   }
   if (content.contexts.length > 0) {
-    const tokens = contextsTokensOf(content.contexts) + FIELD_OVERHEAD_TOKENS;
-    fields.push({ key: "contexts", tokens });
+    add({ key: "contexts", tokens: contextsTokensOf(content.contexts) });
   }
   return fields.toSorted((a, b) => a.tokens - b.tokens);
 }
@@ -128,25 +139,31 @@ export function fitContexts({ contexts, budget }: { contexts: string[]; budget: 
   return { contexts: [...head, marker, ...tail], omitted };
 }
 
-/** The content fitted next to the reserved prompt text inside the judge's token budget. */
+/**
+ * The content fitted next to the reserved prompt text inside the judge's token budget. A field the
+ * template names in several places is sent in each, so its share is split between them.
+ */
 export function llmJudgeFittedContentOf({
   content,
   budget,
   reservedTexts,
+  usesOf = () => 1,
 }: {
   content: LlmJudgeContent;
   budget: number;
   reservedTexts: readonly string[];
+  /** How many times the template names a field; one it does not name is sent once. */
+  usesOf?: (key: FieldKey) => number;
 }): LlmJudgeFittedContent {
   const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
-  const fields = fieldsOf(content);
+  const fields = fieldsOf({ content, usesOf });
   const total = fields.reduce((sum, field) => sum + field.tokens, 0);
   if (reserved + total <= budget) return { kind: "fitted", content, omittedTokens: 0, budget };
 
   const room = Math.floor((budget - reserved) * (1 - TOKEN_COUNT_SLACK));
   if (room < MIN_CONTENT_TOKENS) {
     const details = `The evaluator prompt takes ${reserved} tokens, which leaves no room for the content within the maximum of ${budget} tokens.`;
-    return { kind: "skip", details };
+    return { kind: "skip", details, reason: "evaluator_input_too_large" };
   }
 
   const fitted: LlmJudgeContent = { ...content };
@@ -158,7 +175,7 @@ export function llmJudgeFittedContentOf({
       remaining -= field.tokens;
       return;
     }
-    const maxTokens = share - FIELD_OVERHEAD_TOKENS;
+    const maxTokens = Math.floor(share / field.uses) - FIELD_OVERHEAD_TOKENS;
     if (field.key === "contexts") {
       const cut = fitContexts({ contexts: content.contexts, budget: maxTokens });
       fitted.contexts = cut.contexts;

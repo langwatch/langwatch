@@ -127,6 +127,9 @@
                 "pages": [
                   "agent-testing/scenarios",
                   "agent-testing/test-suites",
+                  "agent-testing/designing-a-suite",
+                  "agent-testing/check-the-world",
+                  "agent-testing/build-a-scenario-suite",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
                   "agent-testing/setup-and-teardown-hooks"
@@ -229,7 +232,8 @@
                 "group": "Online Evaluation",
                 "pages": [
                   "evaluations/online-evaluation/overview",
-                  "evaluations/online-evaluation/setup-monitors"
+                  "evaluations/online-evaluation/setup-monitors",
+                  "evaluations/online-evaluation/cli-and-mcp"
                 ]
               },
               {
@@ -1351,8 +1355,11 @@
             "pages": [
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
+              "api-reference/monitors/get-the-default-query",
               "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
+              "api-reference/monitors/check-a-query",
+              "api-reference/monitors/count-what-a-query-matches",
               "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
               "api-reference/monitors/update-monitors",
@@ -1658,7 +1665,8 @@
               "api-reference/model-providers/list-model-providers",
               "api-reference/model-providers/list-organization",
               "api-reference/model-providers/update-model-providers",
-              "api-reference/model-providers/update-organization"
+              "api-reference/model-providers/update-organization",
+              "api-reference/model-providers/create-organization"
             ]
           },
           {

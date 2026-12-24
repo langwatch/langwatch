@@ -735,6 +735,26 @@ describe("salvageTruncatedRequestBody (claude's 60KB inline cap)", () => {
     expect(out.some((m) => m.content === "hi")).toBe(true);
   });
 
+  /** @scenario "A cut through an emoji leaves no half character in the recovered text" */
+  it.each([
+    ["between the two escapes", "\\ud83d"],
+    ["inside the second escape", "\\ud83d\\ude0"],
+    ["between the raw halves", "\ud83d"],
+  ])("drops the half emoji when the cut lands %s", (_where, half) => {
+    const raw = `{"messages":[{"role":"user","content":"q"}],"system":"Kept 😀 then ${half}`;
+    const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;
+    const system = out.find((m) => m.role === "system")!;
+    expect(system.content.split("\n\n")[0]).toBe("Kept 😀 then ");
+  });
+
+  /** @scenario "A cut through an emoji leaves no half character in the recovered text" */
+  it("keeps a whole emoji the cut landed right after", () => {
+    const raw = '{"messages":[{"role":"user","content":"q"}],"system":"Kept \\ud83d\\ude00';
+    const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;
+    const system = out.find((m) => m.role === "system")!;
+    expect(system.content.split("\n\n")[0]).toBe("Kept 😀");
+  });
+
   it("recovers a partial STRING system value cut mid-escape", () => {
     const raw = '{"messages":[{"role":"user","content":"q"}],"system":"Line one\\nLine two\\';
     const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;

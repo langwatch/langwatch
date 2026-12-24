@@ -242,6 +242,7 @@ describe("buildDigestWeekProps()", () => {
         commits: 4,
         pullRequests: 2,
         topRepository: { name: "acme/api" },
+        sessionsAtLeast: false,
         totalsAtLeast: false,
         url: feedLink(),
       });
@@ -272,6 +273,17 @@ describe("buildDigestWeekProps()", () => {
       expect(codingRowOf(propsFor({ week: codingWeek(capped) }))).toMatchObject({
         tokens: 2,
         totalsAtLeast: true,
+      });
+    });
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("marks the session count as a floor, apart from the totals, when sessions passed the cap", () => {
+      const capped = userFold({ sessionOverflow: 1 });
+
+      expect(codingRowOf(propsFor({ week: codingWeek(capped) }))).toMatchObject({
+        sessions: 5,
+        sessionsAtLeast: true,
+        totalsAtLeast: false,
       });
     });
   });

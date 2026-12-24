@@ -2,7 +2,9 @@
 import {
   APP_PAGE_OPENED_EVENT_TYPE,
   appPageOpenedEventDataSchema,
+  SESSION_RENEWED_EVENT_TYPE,
   SESSION_STARTED_EVENT_TYPE,
+  sessionRenewedEventDataSchema,
   sessionStartedEventDataSchema,
   SIGNED_UP_EVENT_TYPE,
   signedUpEventDataSchema,
@@ -173,6 +175,7 @@ import {
   scenarioCreatedSignal,
   scenarioRunActiveDaySignal,
   scenarioRunSucceededSignal,
+  sessionRenewedSignal,
   sessionStartedSignal,
   signedUpSignal,
   ssoAutoAddedSignal,
@@ -503,6 +506,14 @@ export function buildNurturingPipeline(deps: {
           return deliverSignal(signal);
         },
       })
+      .withPeerSubscriber("sessionRenewed", {
+        eventType: SESSION_RENEWED_EVENT_TYPE,
+        data: sessionRenewedEventDataSchema,
+        handle: (data, { aggregateId }) => {
+          const signal = sessionRenewedSignal({ data, aggregateId });
+          return deliverSignal(signal);
+        },
+      })
       .withPeerSubscriber("ssoAutoAdded", {
         eventType: SSO_AUTO_ADDED_EVENT_TYPE,
         data: ssoAutoAddedEventDataSchema,
@@ -772,7 +783,7 @@ async function tellOnlineEvaluationCapped({
   };
   deliverSignal: (signal: NurturingSignal) => Promise<void>;
 }): Promise<void> {
-  // The budget's own notice tells the organization; a second message would repeat it.
+  // This message is about the daily cap. A budget has its own crossing fact and webhook event.
   if (data.budget) return;
   const organizationId = await deps.projectOrganization(data.projectId);
   if (organizationId === null) return;

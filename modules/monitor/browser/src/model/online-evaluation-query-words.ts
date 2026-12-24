@@ -4,9 +4,14 @@
  * the parse itself comes from monitor.describeQuery. ADR-235.
  */
 import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
-import type { MonitorConditionKind, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import {
+  MONITOR_DEFAULT_VARIABLES,
+  printMonitorQuery,
+  type MonitorConditionKind,
+  type MonitorMatchPlan,
+} from "@langwatch/monitor-contract";
 
-import { isPeriodCondition, periodConditionsOf } from "./online-evaluation-batch.ts";
+import { isPeriodCondition } from "./online-evaluation-batch.ts";
 
 /** One top-level AND condition of the WHERE, as source text, with its vocabulary kind. */
 export type QueryCondition = Readonly<{ text: string; kind: MonitorConditionKind }>;
@@ -251,7 +256,7 @@ const NUMBER = String.raw`(-?\d+(?:\.\d+)?)`;
 const PRINTED_ESCAPES = /^(?:[^\\]|\\[\\'])*$/;
 
 /** Reads a ClickHouse string literal's body back to its value. */
-function unquote(body: string): string {
+export function unquote(body: string): string {
   return body.replace(/\\(.)/g, "$1");
 }
 
@@ -840,37 +845,24 @@ function printLines({
   isBatch: boolean;
   wrap: (text: string) => string;
 }) {
-  const isConversation = level === "conversation";
-  const selections = [
-    "TraceId",
-    ...(isConversation ? ["ConversationId"] : []),
-    ...parts.variables.map((variable) => `${variable.expression} AS ${variable.name}`),
-  ];
-  const view = isConversation ? "conversations" : "traces";
-  const lines = [`SELECT ${selections.join(",\n  ")}`, `FROM ${view}`];
-  const conditions = [
-    ...(isBatch ? periodConditionsOf(level) : []),
-    ...parts.conditions.map((condition) => wrap(condition.text)),
-  ];
-  conditions.forEach((text, index) => {
-    lines.push(`${index === 0 ? "WHERE" : "  AND"} ${text}`);
+  return printMonitorQuery({
+    item: level,
+    variables: parts.variables,
+    conditions: parts.conditions.map((condition) => wrap(condition.text)),
+    isBatch,
   });
-  return lines.join("\n");
 }
 
 /** What a new online evaluation reads before anyone edits it: its live application's traces. */
 export const DEFAULT_QUERY_PARTS: QueryParts = {
   conditions: [applicationTrafficOf("trace")],
-  variables: [
-    { name: "input", expression: "CapturedInput" },
-    { name: "output", expression: "CapturedOutput" },
-  ],
+  variables: MONITOR_DEFAULT_VARIABLES.trace,
 };
 
 /** What a new conversation-level evaluation reads: the whole conversation. */
 export const DEFAULT_CONVERSATION_QUERY_PARTS: QueryParts = {
   conditions: [applicationTrafficOf("conversation")],
-  variables: [{ name: "conversation", expression: "conversation(ConversationId)" }],
+  variables: MONITOR_DEFAULT_VARIABLES.conversation,
 };
 
 export function defaultPartsFor(level: EditorLevel): QueryParts {

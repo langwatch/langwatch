@@ -251,6 +251,19 @@ const strEq = (error: HandledErrorShape, key: string, expected: string): boolean
   str(error, key, "") === expected;
 
 /**
+ * No permission to ask for: overseer access opens a look and never a change (ADR-272). Some changes
+ * are refused on a view permission, so that text says who can change things too.
+ */
+const personalProjectPrivate = (error: HandledErrorShape): string => {
+  const permission = str(error, "permission", "");
+  return permission === "" || permission.endsWith(":view")
+    ? "This personal project belongs to someone else, and what is inside is private to them. Only its owner can change things here. To look inside, an organization admin can request overseer access in Settings."
+    : "This personal project belongs to someone else. Only its owner can change things here.";
+};
+const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
+  strEq(error, "denialReason", "personal-project-private");
+
+/**
  * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
@@ -273,6 +286,40 @@ const describeMissingModel = (error: HandledErrorShape): string =>
 const num = (error: HandledErrorShape, key: string, fallback: number): number => {
   const value = error.meta[key];
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+};
+
+const VIEW_PERSONAL_PROJECTS = "personalProjects:view";
+
+/**
+ * What a refused role lacks. Looking inside personal projects is told apart (ADR-272): an admin
+ * gives it without holding it, once overseer access is on for the organization.
+ */
+const missingPermissions = (
+  error: HandledErrorShape,
+): { ownLack: string[]; viewingIsOff: boolean } => {
+  const missing = error.meta.missingPermissions;
+  return {
+    ownLack: strList(error, "missingPermissions").filter((name) => name !== VIEW_PERSONAL_PROJECTS),
+    viewingIsOff: Array.isArray(missing) && missing.includes(VIEW_PERSONAL_PROJECTS),
+  };
+};
+
+/** A headline for a role refused over nothing but looking inside personal projects. */
+const titleWhenOnlyViewingIsOff =
+  (title: string) =>
+  (error: HandledErrorShape): string | undefined => {
+    const { ownLack, viewingIsOff } = missingPermissions(error);
+    return viewingIsOff && ownLack.length === 0 ? title : undefined;
+  };
+
+/**
+ * How many times a role is assigned. The two counts are two records of the same assignments, so
+ * the larger one stands; undefined when neither arrived.
+ */
+const roleAssignments = (error: HandledErrorShape): string | undefined => {
+  const count = Math.max(num(error, "userCount", 0), num(error, "bindingCount", 0));
+  if (count === 0) return undefined;
+  return `${count} role ${count === 1 ? "assignment" : "assignments"}`;
 };
 
 /**
@@ -849,7 +896,11 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
@@ -894,13 +945,18 @@ const presentations = {
     describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
   },
   insight_conversation_missing: {
-    title: "This insight has no Langy conversation to send to",
-    describe: () => "Nothing was sent. Ask Langy about it in a new conversation instead.",
+    title: "This can't be sent to Langy from here",
+    describe: () =>
+      "Nothing was sent. This insight has no Langy conversation to add to. Open Langy and ask about it in a new conversation instead.",
   },
   insight_personal_key_required: {
     title: "Insights need an API key that belongs to a person",
     describe: () =>
       "Each person reads only their own insights. Use an API key you created for yourself.",
+  },
+  insight_team_turn_unavailable: {
+    title: "The team's Langy can't answer this card yet",
+    describe: () => "Nothing was sent. Mark it done or postpone it, or ask Langy in your own chat.",
   },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
@@ -985,6 +1041,12 @@ const presentations = {
   clickhouse_overloaded: {
     title: "Too much running at once",
     describe: () => "We paused this one to keep the rest responsive. Try again.",
+  },
+  clickhouse_system_identity_absent: {
+    // fault: platform. A read-only process was asked to write or to read across tenants:
+    // a deployment wiring defect, never the customer's.
+    title: "This could not be completed right now",
+    describe: () => "We're on it. Try again in a moment.",
   },
   client_outdated: {
     // fault: customer. A tab left open across an upgrade still speaks the
@@ -2276,6 +2338,34 @@ const presentations = {
     describe: () =>
       "Every personal workspace keeps its own project. Archive a team project instead.",
   },
+  personal_project_right_in_person_only: {
+    title: "This permission is given in person",
+    describe: () =>
+      "Looking inside other people's personal projects can only be given by an organization admin who is signed in as themselves, not by an API key.",
+  },
+  personal_project_right_people_only: {
+    title: "This role can only be given to a person",
+    describe: () =>
+      "It lets its holder look inside other people's personal projects, so it goes to one person by name, on the whole organization. Pick a role without that permission for a group, an API key, a team or a project.",
+  },
+  personal_project_look_not_recorded: {
+    title: "We couldn't open this personal project",
+    describe: () =>
+      "Every look inside someone else's personal project is recorded, and the record could not be written just now. Try again in a moment.",
+  },
+  personal_project_key_owner_only: {
+    title: "Only its owner can rotate this key",
+    describe: () => "You can revoke it.",
+  },
+  personal_project_gateway_key_owner_only: {
+    title: "Only its owner can point this key elsewhere",
+    describe: () => "You can still rename it, change its budget, and enable or disable it.",
+  },
+  personal_project_model_settings_owner_only: {
+    title: "Only its owner can change these model settings",
+    describe: () =>
+      "They belong to someone's personal project. Change them on a project or team you share instead.",
+  },
   personal_workspace_pending: {
     title: "Your personal workspace is still being set up",
     describe: () => "Try again in a moment.",
@@ -2347,7 +2437,11 @@ const presentations = {
   },
   custom_role_in_use: {
     title: "This role is still in use",
-    describe: () => "Remove its member assignments and role bindings first, then delete it.",
+    describe: (error) => {
+      const held = roleAssignments(error);
+      const inUse = held ? `It has ${held}.` : "Somebody still has it.";
+      return `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
+    },
   },
   custom_role_id_required: {
     title: "Pick the custom role to use",
@@ -3146,11 +3240,16 @@ const presentations = {
   },
   role_exceeds_caller_permissions: {
     title: "You cannot give a role more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("Overseer access isn't on"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `You do not hold these permissions yourself: ${missing.join(", ")}.`
-        : "You can only add permissions you hold yourself.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      const viewing =
+        "A role can look inside personal projects only while overseer access is on for your organization. An organization admin can request it in Settings.";
+      if (ownLack.length === 0) {
+        return viewingIsOff ? viewing : "You can only add permissions you hold yourself.";
+      }
+      const lack = `You do not hold these permissions yourself: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   role_is_built_in: {
@@ -3330,6 +3429,7 @@ const presentations = {
       if (str(error, "denialReason", "") === "braids-kept-to-organisation-admins") {
         return "Your organisation keeps braids to its admins, so only they can create, change or remove them. Ask an organisation admin.";
       }
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}" on this project.`
@@ -3359,6 +3459,7 @@ const presentations = {
     // cause; this copy is what everyone else reads.
     title: "You don't have access to this",
     describe: (error) => {
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}".`
@@ -3367,11 +3468,19 @@ const presentations = {
   },
   grant_exceeds_caller_permissions: {
     title: "You cannot grant more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("This role can't be given here"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `This role includes permissions you do not hold at that scope: ${missing.join(", ")}.`
-        : "This role includes permissions you do not hold at that scope.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      // True at every door: one that takes no person refuses it with overseer access on too.
+      const viewing =
+        "It looks inside other people's personal projects, so it needs overseer access. An organization admin can request that in Settings. Once it is on, an admin can give the role to a person, on the whole organization.";
+      if (ownLack.length === 0) {
+        return viewingIsOff
+          ? viewing
+          : "This role includes permissions you do not hold at that scope.";
+      }
+      const lack = `This role includes permissions you do not hold at that scope: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   grant_limit_reached: {
@@ -3420,8 +3529,10 @@ const presentations = {
     // that can't hold them. The wire meta varies per rejection, so the copy
     // stays general; the admin UI narrates specifics inline (stage D).
     title: "That role change isn't valid",
-    describe: () =>
-      "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
+    describe: (error) =>
+      strEq(error, "reason", "viewer-right-fixed")
+        ? "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them."
+        : "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
   },
   health_check_failed: {
     // Raised by /api/health/* probes when the canary work they exercise
@@ -3487,6 +3598,20 @@ const presentations = {
     title: "The service isn't configured correctly",
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
+  },
+  online_evaluation_backtest_column_missing: {
+    title: "A column is missing",
+    describe: () =>
+      "The dataset has no column with that name. Pick the columns again and run the backtest.",
+  },
+  online_evaluation_backtest_dataset_not_found: {
+    title: "Dataset not found",
+    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
+  },
+  online_evaluation_backtest_topics_unsupported: {
+    title: "Topics cannot be backtested on past traces",
+    describe: () =>
+      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
@@ -5106,6 +5231,11 @@ const presentations = {
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
   },
+  models_playground_not_enabled: {
+    title: "The Playground isn't on for this organisation yet",
+    describe: () =>
+      "It opens once LangWatch models and prepaid credits are switched on, on LangWatch cloud. Nothing was charged.",
+  },
   pii_credits_required: {
     title: "PII calls need prepaid credits",
     describe: () =>
@@ -5764,6 +5894,10 @@ const presentations = {
   report_schedule_missing: {
     title: "This report has no schedule",
     describe: () => "Edit it and pick when it should be sent, then resume it.",
+  },
+  report_held_for_owner: {
+    title: "This report is held",
+    describe: () => "Nothing was sent. It goes out again once the project's owner saves it.",
   },
   report_channel_unsupported: {
     title: "A report cannot be delivered that way",
@@ -7953,9 +8087,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

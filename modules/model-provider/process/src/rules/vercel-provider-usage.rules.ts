@@ -12,7 +12,7 @@ export type ProviderStreamPart =
     : never;
 
 /** The token quantities a chat call reports, as the ledger names them. */
-type ChatCallQuantities = Required<
+export type ChatCallQuantities = Required<
   Pick<
     GatewayProviderUsage["usage"],
     | "input_tokens"

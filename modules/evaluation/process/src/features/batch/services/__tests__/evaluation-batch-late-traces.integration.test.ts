@@ -10,9 +10,11 @@ import type {
   LangWatchQLProtections,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -162,6 +164,10 @@ describe.skipIf(!clickHouseUrl)("a trace that arrives after its batch window ran
       lateTraces,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       analytics,
       budgets: { check: async () => ({ kind: "may_run" }) },
       costs: { recordCost: async () => "cost" },

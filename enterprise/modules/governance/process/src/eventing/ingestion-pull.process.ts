@@ -7,6 +7,7 @@ import {
   ingestionPullDisabledEventSchema,
   ingestionPullRunCompletedEventSchema,
   ingestionPullRunFailedEventSchema,
+  ingestionPullRunSkippedEventSchema,
   ingestionPullAgentsListingRequestedEventSchema,
   ingestionPullAgentsListedEventSchema,
   ingestionPullAgentsListingRefusedEventSchema,
@@ -167,6 +168,15 @@ export class IngestionPullProcess {
         })
         .on(ingestionPullRunFailedEventSchema, (state, data, context) =>
           this.runFailed({ state, data, context }),
+        )
+        .on(ingestionPullRunSkippedEventSchema, (state, data, context) =>
+          this.settle({
+            state: {
+              ...state,
+              currentRun: state.currentRun?.runId === data.runId ? null : state.currentRun,
+            },
+            after: this.schedulingReference(context),
+          }),
         )
         .on(ingestionPullAgentsListingRequestedEventSchema, (state, data, context) =>
           this.listingRequested({

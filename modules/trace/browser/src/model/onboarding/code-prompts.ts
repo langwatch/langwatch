@@ -135,9 +135,9 @@ Do not configure production monitors or guardrails. If the request concerns live
 
 export const PROMPT_ONLINE_EVALUATIONS = `Set Up Online Evaluations and Guardrails
 
-Use LangWatch online evaluations to score live traces or threads asynchronously. Use guardrails only when an evaluator must synchronously stop or replace unsafe traffic.
+Use LangWatch online evaluations to score live traces or conversations asynchronously. Use guardrails only when an evaluator must synchronously stop or replace unsafe traffic.
 
-Inspect existing evaluators and monitors first. Read the current documentation with \`langwatch docs evaluations/online-evaluation/overview\`, \`langwatch docs evaluations/online-evaluation/setup-monitors\`, and the relevant guardrail guide. Discover the installed CLI flags with \`langwatch monitor create --help\`, create the real monitor or guardrail, and verify the saved configuration and real behavior.
+Inspect existing evaluators and monitors first. Read the current documentation with \`langwatch docs evaluations/online-evaluation/overview\`, \`langwatch docs evaluations/online-evaluation/cli-and-mcp\`, and the relevant guardrail guide. Discover the installed CLI flags with \`langwatch monitor create --help\`, check the query with \`langwatch monitor check-query\`, create the real monitor or guardrail, and verify the saved configuration and real behavior.
 
 Do not create a batch experiment. If the request concerns a dataset, benchmark, comparison, or CI gate, use the experiments skill instead.`;
 

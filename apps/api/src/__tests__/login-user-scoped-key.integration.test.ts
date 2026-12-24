@@ -97,6 +97,14 @@ describe.skipIf(!stores)("given a person who signs in with langwatch login", () 
       body: JSON.stringify({ user_code: grant.user_code, organization_id: organizationId }),
     });
     if (approved.status !== 200) throw new Error(`approve answered ${approved.status}`);
+    // Approval asks for the person's own project and the worker creates it; a CLI polls later.
+    await waitFor(async () =>
+      Boolean(
+        await prisma.project.findFirst({
+          where: { isPersonal: true, ownerUserId: person.userId, team: { organizationId } },
+        }),
+      ),
+    );
     const exchanged = await api.fetch("/api/auth/cli/exchange", {
       method: "POST",
       headers: json,

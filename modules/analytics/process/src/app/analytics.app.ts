@@ -111,6 +111,8 @@ import {
 import { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
 import { LangWatchQLProductionProvisioningService } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
 import type { LwqlAppOwnedDrift } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import type { AnalyticsAttributeKeysRepository } from "../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
+import { LangWatchQLUnseenAttributesService } from "../features/unseen-attributes/services/langwatch-ql-unseen-attributes.service.ts";
 import type { AnalyticsRecencyRepository } from "../repositories/analytics-recency.repository.ts";
 import type {
   AnalyticsRepositories,
@@ -128,6 +130,7 @@ import type {
   LangWatchQLRouter,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
+import type { ClickHouseAdminStatements } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import {
   filterFieldRequiresKey,
   filterFieldRequiresSubkey,
@@ -301,8 +304,11 @@ interface AnalyticsAppDependencies {
   appFunctionStore: LangWatchQLAppFunctionStoreRepository;
   /** The newest slim-table row per source, which the graph-alert heartbeat reads. */
   recency: AnalyticsRecencyRepository;
+  attributeKeys: AnalyticsAttributeKeysRepository;
   /** The access model's owner probe and convergence; no-ops where LangWatchQL is unavailable. */
   lwqlProvisioning: LwqlProvisioningOperations;
+  /** The gate every LangWatchQL run passes; the worker stores the access model answer with it. */
+  lwqlPlacement: LangWatchQLPlacementGateService;
   /** A new project's key-map row, written on project's created event; no-op without LangWatchQL. */
   lwqlKeyMap: LwqlKeyMapService;
   /** Pushes a pushed-mode organisation's key map to its own ClickHouse (ADR-200). */
@@ -356,6 +362,12 @@ const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   fillProjectKeys: () => Promise.resolve({ inserted: 0, blankKeys: 0 }),
 };
 
+/** The admin seam with statements to send: what provisioning and the key map write through. */
+type LangWatchQlAdminWithStatements = Extract<
+  LangWatchQlSupply["admin"],
+  { statements: ClickHouseAdminStatements }
+>;
+
 /** The gate's provisioning read: who owns the access model on the admin target (ADR-200). */
 function lwqlAccessModelProbe({
   admin,
@@ -363,10 +375,12 @@ function lwqlAccessModelProbe({
 }: {
   admin: LangWatchQlSupply["admin"];
   connection: LangWatchQLConnection | null;
-}): { configured: boolean; probeOwner(): Promise<LwqlAccessModelOwner> } {
+}): { configured: boolean; probeOwner: (() => Promise<LwqlAccessModelOwner>) | null } {
   if (!admin.configured || !connection) {
     return { configured: false, probeOwner: () => Promise.resolve("none") };
   }
+  // A reader-only process holds no system credential: the worker's stored answer decides.
+  if (admin.statements === null) return { configured: true, probeOwner: null };
   const names = LangWatchQLProductionProvisioningService.create().names({ connection });
   const repository = ClickHouseLangWatchQLProvisioningRepository.create({
     statements: admin.statements,
@@ -410,7 +424,7 @@ function lwqlProvisioningOperations({
   settings,
   projectKeys,
 }: {
-  admin: Extract<LangWatchQlSupply["admin"], { configured: true }>;
+  admin: LangWatchQlAdminWithStatements;
   postgres: Extract<LangWatchQlSupply["postgres"], { configured: true }>;
   database: LangWatchQlSupply["database"];
   connection: LangWatchQLConnection;
@@ -747,7 +761,7 @@ export class AnalyticsModule
           }
         : null;
     const lwqlProvisioning =
-      admin.configured && postgres.configured && connection
+      admin.configured && admin.statements !== null && postgres.configured && connection
         ? lwqlProvisioningOperations({
             admin,
             postgres,
@@ -783,21 +797,22 @@ export class AnalyticsModule
           keyMapModeOf: keyMapModeOfOrganisation,
         })
       : null;
+    const lwqlPlacement = LangWatchQLPlacementGateService.create({
+      placement: setup.repositories.lwqlPlacement,
+      target: lwqlTargetOf({ connection }),
+      accessModel: lwqlAccessModelProbe({ admin, connection }),
+      privateAccessModel: lwqlPrivateAccessModelProbe({
+        router,
+        keyMapModeOf: keyMapModeOfOrganisation,
+        projects: setup.dependencies.projects,
+      }),
+      answers: setup.repositories.lwqlAccessModelAnswer,
+      conflicts: setup.repositories.lwqlKeyMapConflicts,
+      keyMapModeOf: keyMapModeOfOrganisation,
+    });
     const langWatchQL = LangWatchQLServiceClass.create({
       executor: router,
-      placement: LangWatchQLPlacementGateService.create({
-        placement: setup.repositories.lwqlPlacement,
-        target: lwqlTargetOf({ connection }),
-        accessModel: lwqlAccessModelProbe({ admin, connection }),
-        privateAccessModel: lwqlPrivateAccessModelProbe({
-          router,
-          keyMapModeOf: keyMapModeOfOrganisation,
-          projects: setup.dependencies.projects,
-        }),
-        answers: setup.repositories.lwqlAccessModelAnswer,
-        conflicts: setup.repositories.lwqlKeyMapConflicts,
-        keyMapModeOf: keyMapModeOfOrganisation,
-      }),
+      placement: lwqlPlacement,
       database: connection?.database ?? DEFAULT_LWQL_DATABASE,
       hydration,
       judging: setup.channels.judge,
@@ -829,10 +844,12 @@ export class AnalyticsModule
         traces: setup.dependencies.traces,
         appFunctionStore: setup.repositories.appFunctionStore,
         recency: setup.repositories.recency,
+        attributeKeys: setup.repositories.attributeKeys,
         lwqlProvisioning,
+        lwqlPlacement,
         lwqlKeyMap: LwqlKeyMapService.create({
           projects: setup.dependencies.projects,
-          ...(admin.configured && connection
+          ...(admin.configured && admin.statements !== null && connection
             ? {
                 target: {
                   connection,
@@ -940,6 +957,11 @@ export class AnalyticsModule
   /** Who owns the LangWatchQL access model now; the reconvergence watch probes this. */
   probeLwqlAccessModelOwner(): Promise<LwqlAccessModelOwner> {
     return this.#dependencies.lwqlProvisioning.probeOwner();
+  }
+
+  /** Stores the access model's answer for every gate in the fleet; the reconvergence check asks. */
+  refreshLwqlAccessModelAnswer(): Promise<void> {
+    return this.#dependencies.lwqlPlacement.refreshAccessModelAnswer();
   }
 
   /** Re-provisions the access model once a config store released it (SQL mode only). */
@@ -1093,6 +1115,7 @@ export class AnalyticsModule
     readonly source: AnalyticsMetricSource;
     readonly since: Instant;
     readonly excludeOrigins?: readonly string[];
+    readonly excludeConversationIds?: readonly string[];
   }): Promise<Instant[]> {
     return this.#dependencies.recency.findLastOccurredAt(input);
   }
@@ -1469,6 +1492,17 @@ export class AnalyticsModule
     });
   }
 
+  /** Literal attribute keys a statement reads that no recent row carries; empty on any doubt. */
+  findLangWatchQLUnseenAttributes(input: {
+    projectId: string;
+    sql: string;
+    since: Instant;
+  }): Promise<string[]> {
+    return LangWatchQLUnseenAttributesService.create({
+      attributeKeys: this.#dependencies.attributeKeys,
+    }).findUnseen(input);
+  }
+
   validateLangWatchQLForRun(
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement> {
@@ -1530,6 +1564,11 @@ export class AnalyticsModule
   /** The keys one execution of this plan may hydrate, the lowest cap winning. */
   langWatchQLKeyCapFor(input: { appFunctions: readonly LangWatchQLAppFunctionCall[] }): number {
     return lwqlHydrationKeyCap(input.appFunctions);
+  }
+
+  /** Whether a statement names an eval function; see {@link statementMightCallEvalFunction}. */
+  mightJudgeLangWatchQL({ sql }: { sql: string }): boolean {
+    return statementMightCallEvalFunction(sql);
   }
 
   /** Whether the Workbench is open to this project: rollout first, then a provisioned identity. */

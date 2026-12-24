@@ -3,7 +3,7 @@
  * prompt module's version diff draws (copied from modules/prompt/browser prompt-version-diff.ts):
  * prose compared word by word, single settings as before and after. Pure.
  */
-import { judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
+import { isMessagesJudge, judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
 import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
 export type VersionChangeStatus = "added" | "removed" | "changed";
@@ -29,6 +29,7 @@ export type EvaluatorVersionSnapshot = Readonly<{
 }>;
 
 const RESULT_LABELS = { pass_fail: "Pass or fail", score: "Score", category: "Category" } as const;
+const ROLE_LABELS = { system: "System", user: "User", assistant: "Assistant" } as const;
 const ENGINE_LABELS = {
   llm_judge: "LLM judge",
   decision: "Decision model",
@@ -67,6 +68,14 @@ function withPiiFields(
   return fields;
 }
 
+/** The prompt as compared: a messages judge's messages each under its role. */
+function promptFieldText(judge: JudgeDraft): string {
+  if (!isMessagesJudge(judge)) return judge.prompt;
+  return judge.messages
+    .map(({ role, content }) => `${ROLE_LABELS[role]}:\n${content}`)
+    .join("\n\n");
+}
+
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
 function fieldsOf(
   judge: JudgeDraft,
@@ -91,7 +100,7 @@ function fieldsOf(
     text: judge.engine === "decision" ? judge.decisionModel : judge.llmModel,
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
-  fields.set("prompt", { label: "Prompt", kind: "text", text: judge.prompt });
+  fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });
   if (judge.resultType === "category") {
     fields.set("answers", {
       label: "Answers",

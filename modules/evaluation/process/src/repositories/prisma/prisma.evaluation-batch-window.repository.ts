@@ -12,7 +12,14 @@ import {
   type EvaluationBatchWindowRepository,
 } from "../evaluation-batch-window.repository.ts";
 
-const STATUSES: readonly BatchWindowStatus[] = ["running", "judged", "capped", "limited", "failed"];
+const STATUSES: readonly BatchWindowStatus[] = [
+  "running",
+  "judged",
+  "capped",
+  "limited",
+  "failed",
+  "crashed",
+];
 
 function statusOf(value: string): BatchWindowStatus {
   return STATUSES.find((status) => status === value) ?? "failed";
@@ -163,9 +170,13 @@ export class PrismaEvaluationBatchWindowRepository
   async reclaimCrashed({
     periodStartMs,
     nowMs,
-    error,
+    crashError,
     ...key
-  }: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string }): Promise<boolean> {
+  }: BatchWindowKey & {
+    periodStartMs: number;
+    nowMs: number;
+    crashError: string;
+  }): Promise<boolean> {
     const claimed = await this.database.$executeRaw`
       UPDATE "OnlineEvaluationBatchWindow"
       SET "status" = 'running', "periodStart" = ${new Date(periodStartMs)},
@@ -175,8 +186,7 @@ export class PrismaEvaluationBatchWindowRepository
       WHERE "projectId" = ${key.projectId}
         AND "monitorId" = ${key.monitorId}
         AND "periodEnd" = ${new Date(key.periodEndMs)}
-        AND "status" = 'failed'
-        AND "error" = ${error}
+        AND ("status" = 'crashed' OR ("status" = 'failed' AND "error" = ${crashError}))
     `;
     return claimed === 1;
   }
@@ -205,7 +215,7 @@ export class PrismaEvaluationBatchWindowRepository
     if (monitorIds.length === 0) return;
     await this.database.$executeRaw`
       UPDATE "OnlineEvaluationBatchWindow"
-      SET "status" = 'failed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
+      SET "status" = 'crashed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
       WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
         AND "status" = 'running'
         AND "startedAt" < ${new Date(beforeMs)}

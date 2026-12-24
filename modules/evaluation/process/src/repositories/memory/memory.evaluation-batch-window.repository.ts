@@ -91,11 +91,16 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
   async reclaimCrashed({
     periodStartMs,
     nowMs,
-    error,
+    crashError,
     ...key
-  }: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string }): Promise<boolean> {
+  }: BatchWindowKey & {
+    periodStartMs: number;
+    nowMs: number;
+    crashError: string;
+  }): Promise<boolean> {
     const row = this.#rows.get(keyOf(key));
-    if (row?.status !== "failed" || row.error !== error) return false;
+    const storedBefore = row?.status === "failed" && row.error === crashError;
+    if (!row || (row.status !== "crashed" && !storedBefore)) return false;
     this.#reported.delete(keyOf(key));
     this.#lateItems.delete(keyOf(key));
     this.#rows.set(keyOf(key), {
@@ -130,7 +135,7 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     for (const [id, row] of this.#rows) {
       if (!monitorIds.includes(row.monitorId)) continue;
       if (row.status !== "running" || row.startedAtMs >= beforeMs) continue;
-      this.#rows.set(id, { ...row, status: "failed", error, finishedAtMs: nowMs });
+      this.#rows.set(id, { ...row, status: "crashed", error, finishedAtMs: nowMs });
     }
   }
 

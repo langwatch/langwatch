@@ -8,7 +8,9 @@ import {
   LangWatchQLRateLimitedError,
   type LangWatchQLTextHydrationInput,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { LateArrival, LateArrivalsInput, TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,7 +44,7 @@ describe("a batch evaluation's late traces", () => {
   let late: string[];
   /** What the read answers, when not every late trace is in the last window. */
   let arrivals: LateArrival[] | undefined;
-  let alreadyJudged: string[];
+  let alreadyJudged: ReadonlySet<string>;
   let judgedConversations: string[];
   /** Traces the evaluation's query does not match. */
   let leftOut: string[];
@@ -97,10 +99,7 @@ describe("a batch evaluation's late traces", () => {
         },
       }),
       results: {
-        findBatchTraceIds: async ({ traceIds }) => {
-          const known = new Set(alreadyJudged);
-          return traceIds.filter((id) => known.has(id));
-        },
+        findBatchTraceIds: async ({ traceIds }) => traceIds.filter((id) => alreadyJudged.has(id)),
         findBatchConversationIds: async ({ conversationIds }) =>
           conversationIds.filter((id) => judgedConversations.includes(id)),
       },
@@ -151,7 +150,7 @@ describe("a batch evaluation's late traces", () => {
     windows = MemoryEvaluationBatchWindowRepository.create();
     late = ["trace-late"];
     arrivals = undefined;
-    alreadyJudged = [];
+    alreadyJudged = new Set();
     judgedConversations = [];
     leftOut = [];
     conversationsOf = {};
@@ -181,7 +180,7 @@ describe("a batch evaluation's late traces", () => {
     it("reads and sends only the traces without a result in the window", async () => {
       await record();
       late = ["trace-known", "trace-late"];
-      alreadyJudged = ["trace-known"];
+      alreadyJudged = new Set(["trace-known"]);
 
       await judge();
 
@@ -192,7 +191,7 @@ describe("a batch evaluation's late traces", () => {
     /** @scenario "A late trace that its window already judged is not judged again" */
     it("reads no page when every late trace has a result", async () => {
       await record();
-      alreadyJudged = late;
+      alreadyJudged = new Set(late);
 
       await judge();
 
@@ -218,7 +217,7 @@ describe("a batch evaluation's late traces", () => {
     /** @scenario "A late trace is found behind many that are not sent" */
     it("judges the late trace behind the judged ones and the ones the query leaves out", async () => {
       await record({ count: 9_998 });
-      alreadyJudged = ["judged-1", "judged-2", "judged-3"];
+      alreadyJudged = new Set(["judged-1", "judged-2", "judged-3"]);
       leftOut = ["left-out-1", "left-out-2"];
       late = [...alreadyJudged, ...leftOut, "trace-late"];
 
@@ -299,10 +298,11 @@ describe("a batch evaluation's late traces", () => {
       const first = WINDOW_END - DAY_MS;
       await record({ endMs: first });
       await record();
-      alreadyJudged = Array.from({ length: 99_999 }, (_, index) => `known-${index}`);
+      const known = Array.from({ length: 99_999 }, (_, index) => `known-${index}`);
+      alreadyJudged = new Set(known);
       arrivals = [
         { traceId: "trace-first", windowEndMs: first },
-        ...alreadyJudged.map((traceId) => ({ traceId, windowEndMs: WINDOW_END })),
+        ...known.map((traceId) => ({ traceId, windowEndMs: WINDOW_END })),
       ];
 
       await judge();
@@ -416,6 +416,12 @@ describe("a batch evaluation's late traces", () => {
         windows,
         flag: { isOnStrictly: async () => true },
         monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+        projects: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization-1",
+        }),
+        authz: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
+        }),
         analytics: createApiFixture<AnalyticsApi>({
           resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
           resolveProjectProtections: async () => PROTECTIONS,
