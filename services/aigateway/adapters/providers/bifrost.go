@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -31,8 +33,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/pkg/ssrf"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
@@ -1360,7 +1364,8 @@ func (r *BifrostRouter) responseFromBifrostError(
 			zap.String("model", berr.ExtraFields.RoutingInfo.Model),
 			zap.Int("prompt_tokens", raw.usage.PromptTokens),
 			zap.Int("completion_tokens", raw.usage.CompletionTokens),
-			zap.Error(raw.parseFailure))
+			zap.Int("body_length", len(raw.body)),
+			zap.String("cause", schemaMismatch(raw.parseFailure)))
 	}
 	return &domain.Response{
 		Body:       raw.body,
@@ -1368,6 +1373,16 @@ func (r *BifrostRouter) responseFromBifrostError(
 		Usage:      raw.usage,
 		Headers:    forwardableUpstreamHeaders(bifrostResponseHeaders(bfCtx)),
 	}, true
+}
+
+// schemaMismatch names the field that did not fit and never the value, which
+// can be the model's answer.
+func schemaMismatch(err error) string {
+	var mismatch *json.UnmarshalTypeError
+	if errors.As(err, &mismatch) && logsafe.Code(mismatch.Field) != "" {
+		return "field " + mismatch.Field + " is not a " + mismatch.Type.String()
+	}
+	return logsafe.Cause(err)
 }
 
 // usageFromRawJSON reads the usage block off a provider body the engine could
@@ -2841,11 +2856,26 @@ type bifrostLogger struct {
 	logger *zap.Logger
 }
 
-func (l *bifrostLogger) Debug(msg string, args ...any)              { l.logger.Debug(fmt.Sprintf(msg, args...)) }
-func (l *bifrostLogger) Info(msg string, args ...any)               { l.logger.Info(fmt.Sprintf(msg, args...)) }
-func (l *bifrostLogger) Warn(msg string, args ...any)               { l.logger.Warn(fmt.Sprintf(msg, args...)) }
-func (l *bifrostLogger) Error(msg string, args ...any)              { l.logger.Error(fmt.Sprintf(msg, args...)) }
-func (l *bifrostLogger) Fatal(msg string, args ...any)              { l.logger.Fatal(fmt.Sprintf(msg, args...)) }
+func (l *bifrostLogger) Debug(msg string, args ...any) { l.write(zapcore.DebugLevel, msg, args) }
+func (l *bifrostLogger) Info(msg string, args ...any)  { l.write(zapcore.InfoLevel, msg, args) }
+func (l *bifrostLogger) Warn(msg string, args ...any)  { l.write(zapcore.WarnLevel, msg, args) }
+func (l *bifrostLogger) Error(msg string, args ...any) { l.write(zapcore.ErrorLevel, msg, args) }
+func (l *bifrostLogger) Fatal(msg string, args ...any) { l.write(zapcore.FatalLevel, msg, args) }
+
+// write states where Bifrost logged and never what: its messages quote the
+// provider's answers, and most reach us already formatted.
+func (l *bifrostLogger) write(level zapcore.Level, msg string, args []any) {
+	entry := l.logger.Check(level, "bifrost_log")
+	if entry == nil {
+		return
+	}
+	at := ""
+	if _, file, line, ok := runtime.Caller(2); ok {
+		at = fmt.Sprintf("%s:%d", path.Join(path.Base(path.Dir(file)), path.Base(file)), line)
+	}
+	entry.Write(zap.String("bifrost_source", at), zap.Int("message_length", len(msg)), zap.Int("message_args", len(args)))
+}
+
 func (l *bifrostLogger) SetLevel(_ bfschemas.LogLevel)              {}
 func (l *bifrostLogger) SetOutputType(_ bfschemas.LoggerOutputType) {}
 func (l *bifrostLogger) LogHTTPRequest(_ bfschemas.LogLevel, _ string) bfschemas.LogEventBuilder {
