@@ -254,6 +254,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And no answer can be marked as a fail
 
   @unit
+  Scenario: A saved judge switched to a score starts on 1 to 5
+    Given a saved pass or fail judge
+    When the member picks the result type "Score"
+    Then the range reads from 1 to 5, as its default prompt says
+    But a score judge saved without a range reads 0 to 1, which it runs on
+
+  @unit
   Scenario: Changing the result type and back keeps the marks and the reasons
     Given a category judge with escalated marked as a fail and the reason wrong_order_status
     When the member picks Score and then Category again
