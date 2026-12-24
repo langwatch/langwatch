@@ -573,7 +573,7 @@ describe("given a widget on a board", () => {
     const READER_STEP = "Pick a shorter time range.";
     const MEMORY_READER_STEP = "A shorter time range may help.";
     const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
-    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+    const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
     const OVER_DATA = "Nothing is broken. This widget had to read more data than LangWatch allows.";
 
     /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
@@ -613,7 +613,7 @@ describe("given a widget on a board", () => {
     });
 
     /** @scenario "An editable widget that fails on time says its query ran too long" */
-    it("tells an editable card its query took longer than the 60 s a widget may take", async () => {
+    it("tells an editable card its query took longer than a widget may take", async () => {
       const run = frameRuns(() => Promise.reject(TIMED_OUT));
       render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
       await run();
@@ -684,7 +684,7 @@ describe("given a widget on a board", () => {
     /** @scenario "A failed limit card carries short words beside the full words" */
     it.each([
       [OUT_OF_MEMORY, `${OVER_MEMORY} ${MEMORY_READER_STEP}`, "Hit the memory limit."],
-      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took longer than 60 s."],
+      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took too long."],
       [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`, "Read too much data."],
     ])("holds hidden short words beside the full ones for %#", async (error, full, short) => {
       const run = frameRuns(() => Promise.reject(error));

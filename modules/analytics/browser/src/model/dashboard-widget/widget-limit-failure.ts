@@ -6,7 +6,6 @@
 
 import { timeRangeRequiredViolationsOf } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
-import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
 /** Who reads the card, which decides whether the limit is theirs to fix. */
 export type WidgetLimitAudience =
@@ -31,17 +30,16 @@ export interface WidgetLimitWords {
 }
 
 const NOTHING_BROKEN = "Nothing is broken.";
-const TIME_LIMIT_SECONDS = DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds;
 
 /** What happened, per limit; the editor preview prints it too. */
 const REASON: Readonly<Record<string, string>> = {
-  query_timeout: `This widget took longer than the ${TIME_LIMIT_SECONDS} s LangWatch allows.`,
+  query_timeout: "This widget took longer than LangWatch allows.",
   query_memory_exceeded: "This widget needed more memory than LangWatch allows.",
   query_scan_limit_exceeded: "This widget had to read more data than LangWatch allows.",
 };
 
 const SHORT_MESSAGE: Readonly<Record<string, string>> = {
-  query_timeout: `Took longer than ${TIME_LIMIT_SECONDS} s.`,
+  query_timeout: "Took too long.",
   query_memory_exceeded: "Hit the memory limit.",
   query_scan_limit_exceeded: "Read too much data.",
 };

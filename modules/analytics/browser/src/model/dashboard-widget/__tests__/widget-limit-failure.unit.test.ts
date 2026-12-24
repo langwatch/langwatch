@@ -44,7 +44,7 @@ describe("editorLimitError", () => {
       code: "query_timeout",
       title: "Couldn't load",
       message:
-        "This widget took longer than the 60 s LangWatch allows. " +
+        "This widget took longer than LangWatch allows. " +
         "Pick a shorter time range or add a filter.",
     });
   });
@@ -127,18 +127,18 @@ describe("widgetLimitWords", () => {
     widgetLimitWords({ code, audience });
 
   describe("when the query runs out of time", () => {
-    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+    const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
 
     /** @scenario "A widget whose query runs out of time says it took longer than 60 seconds" */
-    it("says nothing is broken, names the 60 s limit and the step for each reader", () => {
+    it("says nothing is broken, names the time limit and the step for each reader", () => {
       expect(words("query_timeout", CAN_EDIT)).toEqual({
         message: `${OVER_TIME} ${EDITOR_STEP}`,
-        shortMessage: "Took longer than 60 s.",
+        shortMessage: "Took too long.",
       });
       expect(words("query_timeout", CANNOT_EDIT)).toEqual({
         message: `${OVER_TIME} ${READER_STEP}`,
         note: ASK,
-        shortMessage: "Took longer than 60 s.",
+        shortMessage: "Took too long.",
         shortNote: "Ask someone to edit it.",
       });
       expect(words("query_timeout", BUILT_IN)).toEqual({ message: `${OVER_TIME} ${READER_STEP}` });
