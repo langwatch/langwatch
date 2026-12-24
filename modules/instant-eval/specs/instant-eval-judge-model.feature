@@ -383,6 +383,13 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And once the queue is back the call is charged exactly once
 
     @unit @regression
+    Scenario: A judge call's priced fact the worker can never send ends dead, after waits that grow
+      Given the queue refuses every append of a judge call's priced fact, and the call kept it
+      When the worker sends it on the provider-usage schedule
+      Then each attempt is one send, and the wait before the next attempt grows
+      And after 21 attempts the fact is dead in the outbox, not recorded and not deleted
+
+    @unit @regression
     Scenario: A run's or judged query's spend that cannot be appended lands once the queue is back
       Given a run or a judged query whose spend append the queue refuses
       When its spend is recorded

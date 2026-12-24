@@ -14,7 +14,10 @@ import type { Logger } from "@langwatch/observability";
 /** A priced fact is appended up to three times, with these waits between, as PII spend is. */
 export const INSTANT_EVAL_SPEND_APPEND_RETRY_WAITS_MS = [100, 200] as const;
 
-/** How long one append may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
+/**
+ * How long one append may take before it is abandoned. A call waits at most 3 × this + 300 ms on
+ * the queue, then up to the hand-off's 5 s on the outbox when the queue took nothing.
+ */
 export const INSTANT_EVAL_SPEND_APPEND_DEADLINE_MS = 500;
 
 /** Where a priced fact waits when the queue did not take it: one row per request id. */

@@ -20,7 +20,10 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 /** A priced fact is written up to three times, with these waits between (ADR-250 decision 10). */
 const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
 
-/** How long one write may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
+/**
+ * How long one write may take before it is abandoned. A call waits at most 3 × this + 300 ms on
+ * the queue, then up to the hand-off's 5 s on the outbox when the queue took nothing.
+ */
 const WRITE_DEADLINE_MS = 500;
 
 /** Where a priced fact waits when the queue did not take it: one row per request id. */
@@ -65,6 +68,11 @@ type PiiRedactionSpendOutcome = Readonly<{ billed: boolean; mayLand: boolean }>;
 
 function errorNameOf(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
+}
+
+/** A store's own words for its failure; a priced fact carries no text, so none can be in them. */
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function loggedFieldsOf({
@@ -196,7 +204,11 @@ export class PiiRedactionSpendService {
     error: unknown;
     mayLand: boolean;
   }): Promise<PiiRedactionSpendOutcome> {
-    const fields = { ...loggedFieldsOf(fact), errorName: errorNameOf(error) };
+    const fields = {
+      ...loggedFieldsOf(fact),
+      errorName: errorNameOf(error),
+      errorMessage: errorMessageOf(error),
+    };
     try {
       await withinDeadline({
         write: this.deps.outbox.keep({ fact }),
@@ -206,7 +218,12 @@ export class PiiRedactionSpendService {
       return { billed: true, mayLand: false };
     } catch (outboxError) {
       this.deps.log.error(
-        { ...fields, outboxErrorName: errorNameOf(outboxError), fact },
+        {
+          ...fields,
+          outboxErrorName: errorNameOf(outboxError),
+          outboxErrorMessage: errorMessageOf(outboxError),
+          fact,
+        },
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
       return {

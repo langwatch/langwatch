@@ -17,6 +17,8 @@ import {
   EventSourcing,
   type EventSourcingOptions,
   OutboxDispatcherService,
+  type OutboxMessageRecord,
+  type ProcessRef,
   type ProcessStore,
 } from "@langwatch/eventing";
 import { EventStoreMemory, SteppedQueue } from "@langwatch/eventing/testing";
@@ -174,8 +176,18 @@ function outboxClock({
         ...(config.outbox?.retryDelayMs ? { retryDelayMs: config.outbox.retryDelayMs } : {}),
       }),
   );
+  // Remembers where each kept fact went, so a case can read its outbox message back.
+  const kept: ProcessRef[] = [];
+  const append = processStore.appendIntents.bind(processStore);
+  processStore.appendIntents = (input) => {
+    kept.push(input.ref);
+    return append(input);
+  };
   let clock = Date.now();
   return {
+    /** The outbox message of every fact a call kept, as the store holds it now. */
+    keptMessages: async (): Promise<OutboxMessageRecord[]> =>
+      (await Promise.all(kept.map((ref) => processStore.findMessagesByRef({ ref })))).flat(),
     drainOutbox: async ({ passes = 1, everyMs = 31 * 60_000 } = {}): Promise<void> => {
       for (let pass = 0; pass < passes; pass += 1) {
         clock += everyMs;

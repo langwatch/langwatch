@@ -126,6 +126,13 @@ Feature: A PII redaction model call is priced per character, written to the spen
       And once the queue is back the fact is recorded exactly once, at its price
 
     @unit @regression
+    Scenario: A priced fact the worker can never send ends dead, after waits that grow
+      Given the queue refuses every write of a priced fact, and a call kept it in the outbox
+      When the worker sends it on the provider-usage schedule
+      Then each attempt is one send, and the wait before the next attempt grows
+      And after 21 attempts the fact is dead in the outbox, not recorded and not deleted
+
+    @unit @regression
     Scenario: A priced fact that lands late and is sent again is recorded once
       Given every write of a priced fact outlasts its deadline, so the fact is kept in the outbox
       And those writes then reach the queue and the fact is recorded
