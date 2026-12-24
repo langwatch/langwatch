@@ -189,12 +189,17 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	client.Timeout = 0
 	if transport, ok := client.Transport.(*http.Transport); ok {
 		transport.ResponseHeaderTimeout = ProviderRequestTimeoutSeconds * time.Second
+		transport.TLSHandshakeTimeout = mistralTLSHandshakeTimeout
 		if proxy, err := url.Parse(outboundDebugProxy()); err == nil && proxy.Host != "" {
 			transport.Proxy = http.ProxyURL(proxy)
 		}
 	}
 	return client
 }
+
+// mistralTLSHandshakeTimeout bounds a host that accepts the connection but
+// never completes TLS, as the a2a proxy bounds its upstreams.
+const mistralTLSHandshakeTimeout = 10 * time.Second
 
 // mistralStreamRequest builds the outbound request from Bifrost's own OpenAI
 // conversion, so parameter handling matches the non-streaming call.

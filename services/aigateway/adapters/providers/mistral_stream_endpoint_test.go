@@ -3,12 +3,14 @@ package providers
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -170,5 +172,40 @@ func TestDispatchStream_MistralBoundBaseURLIsNeverResolved(t *testing.T) {
 			assert.Equal(t, "/v1/chat/completions", seen[before].path)
 			assert.Zero(t, resolvedBound.Load(), "the bound hostname is never looked up in DNS")
 		})
+	}
+}
+
+// A host that accepts the connection but never completes TLS ends the stream
+// open with an error instead of holding the caller.
+func TestDispatchStream_MistralBaseURLBoundsTheTLSHandshake(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+	router := newTestRouter(t)
+	transport, ok := router.mistralClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.Equal(t, mistralTLSHandshakeTimeout, transport.TLSHandshakeTimeout)
+	transport.TLSHandshakeTimeout = 100 * time.Millisecond
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k", Extra: map[string]string{"base_url": "https://" + listener.Addr().String() + "/v1"}}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := router.DispatchStream(context.Background(), mistralStreamRequest(), cred)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("a silent TLS handshake must end the stream open")
 	}
 }
