@@ -249,6 +249,20 @@ the folder.
   git does, every time: one allowed once, one a session grant covers, and every
   command while permission checks are off, a plain `git commit` included. `safe.bareRepository` needs git 2.38 or later and
   `GIT_CONFIG_COUNT` git 2.31; older git ignores them.
+- **A command without a card does not go through the folder's own stand-ins**
+  (`folder-programs.ts`). It finds its programs outside the folder, so
+  `node_modules/.bin` on the PATH is left out; a version or `which` of a program
+  the folder provides asks, and so does the version of `pnpm`, `yarn` and
+  `cargo`, which the folder chooses. A wildcard is followed
+  through the folder before it runs, and asks when a match leaves it. A read
+  after a git step that changes the working tree on the same line asks, since the
+  path was checked against the files before that step. Git asks when the top of
+  the folder is itself laid out as a bare repository, whatever the git version.
+- **Reads that could show a file the secret rule covers ask:** `diff` and
+  `git diff` over two folders, `diff -r` and `-N`, `git diff --no-index`,
+  `git add -f`, `git stash -a`, and `git show <rev>:<path>` of a secret file.
+  The message file of `git commit -F` is judged the same way. `printf` runs only
+  with a written format that prints, and `date` only when it reads.
 - **A command that ran without a card says which hooks it left out.** When a
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in
   `skipped-hooks.ts`, from githooks(5)) and the repository has that hook

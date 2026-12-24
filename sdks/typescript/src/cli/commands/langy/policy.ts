@@ -12,6 +12,7 @@ import type {
   LocalCallErrorCode,
   LocalToolCall,
 } from "../../../agent/local-control-protocol";
+import { folderAnswers, type FolderAnswers } from "./folder-programs";
 import { isPlainCommand, outputCopyAt } from "./plain-command";
 
 /** What the CLI does with one call. */
@@ -48,6 +49,8 @@ export interface PolicyInput {
   isDirectory?: (target: string) => boolean;
   /** Whether a directory is a git directory (HEAD, objects, refs), for a write inside one. */
   isGitDirectory?: (directory: string) => boolean;
+  /** What the folder can stand in for. The default reads the disk. */
+  folder?: FolderAnswers;
   /** The user's home directory, for a path written with a leading tilde. */
   homedir?: string;
 }
@@ -280,7 +283,7 @@ const GIT_DIFF_OPTIONS = `--stat --shortstat --numstat --dirstat --summary --nam
   --full-index --abbrev --find-renames -M? --find-copies --find-copies-harder --break-rewrites -B?
   --irreversible-delete -D --renames --rename-empty --no-ext-diff --no-textconv --diff-filter= -R --src-prefix= --dst-prefix=
   --prefix --default-prefix --line-prefix= --submodule --ignore-submodules --check
-  --ws-error-highlight= -z --merge-base --cached --staged --no-index --indent-heuristic
+  --ws-error-highlight= -z --merge-base --cached --staged --indent-heuristic
   --stat-width= --stat-name-width= --stat-count= --stat-graph-width= -l= --pickaxe-all
   --pickaxe-regex -S= -G= --find-object= --full-diff`;
 
@@ -428,7 +431,7 @@ export const GIT_SUBCOMMAND_OPTIONS: ReadonlyMap<string, GitOptionSet> = new Map
   ],
   [
     "add",
-    gitOptions(`-A --all -u --update -N --intent-to-add -f --force -n --dry-run -v
+    gitOptions(`-A --all -u --update -N --intent-to-add -n --dry-run -v
     --verbose --ignore-errors --ignore-missing --ignore-removal --sparse --chmod=`),
   ],
   [
@@ -465,8 +468,8 @@ export const GIT_SUBCOMMAND_OPTIONS: ReadonlyMap<string, GitOptionSet> = new Map
   ["clean", gitOptions("-n --dry-run -f --force -d -x -X -q --quiet -e= --exclude=")],
   [
     "stash",
-    gitOptions(`-m= --message= -u --include-untracked -a --all -k --keep-index -q --quiet
-    --staged -S --index ${GIT_DIFF_OPTIONS}`),
+    gitOptions(`-m= --message= -u --include-untracked -k --keep-index -q --quiet
+    --staged -S --index`),
   ],
   ["merge", gitOptions(GIT_MERGE_OPTIONS)],
   ["cherry-pick", gitOptions(GIT_PICK_OPTIONS)],
@@ -1118,19 +1121,19 @@ export const READ_ONLY_GH_ARGUMENTS: readonly (readonly string[])[] = [
   ["version"],
 ];
 
-/** Toolchains that may answer their version and nothing else. */
+/**
+ * Toolchains that may answer their version and nothing else. `pnpm`, `yarn`
+ * and `cargo` ask, since the folder chooses which version of them answers.
+ */
 export const VERSION_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   "node",
   "python",
   "python3",
-  "pnpm",
   "npm",
-  "yarn",
   "bun",
   "uv",
   "pip",
   "go",
-  "cargo",
   "git",
 ]);
 
@@ -1304,12 +1307,11 @@ const READ_ONLY_COMMAND_RULES: ReadonlyMap<
   [
     "diff",
     {
-      options: gitOptions(`-q -s -c -u -e -n -y -p -t -T -r -N -i -E -Z -b -w -B -a -d -C= -U=
+      options: gitOptions(`-q -s -c -u -e -n -y -p -t -T -i -E -Z -b -w -B -a -d -C= -U=
         -W= -F= -x= -I= --brief --report-identical-files --context --unified --ed --normal
         --rcs --side-by-side --width= --left-column --suppress-common-lines --show-c-function
         --show-function-line= --label= --expand-tabs --initial-tab --tabsize=
-        --suppress-blank-empty --recursive --no-dereference --new-file
-        --unidirectional-new-file --exclude= --strip-trailing-cr --ignore-case
+        --suppress-blank-empty --no-dereference --exclude= --strip-trailing-cr --ignore-case
         --ignore-tab-expansion --ignore-trailing-space --ignore-space-change
         --ignore-all-space --ignore-blank-lines --ignore-matching-lines= --text --minimal
         --speed-large-files --color --palette= ${HELP}`),
@@ -2011,6 +2013,8 @@ const isEnvironmentAssignment = (token: string): boolean => /^[A-Za-z_][A-Za-z0-
 
 /** What deciding a command needs to know about the folder beyond its words. */
 export interface CommandContext {
+  /** What the folder makes of a part that would otherwise run without a card, or null. */
+  folderEffect?: (part: CommandPart) => CommandEffect | null;
   /** Whether a path, relative to the folder, is a directory. */
   isDirectory: (relative: string) => boolean;
   /** Whether a word names a path in a git directory, as the file tools judge a write. */
@@ -2085,11 +2089,31 @@ function isReadOnlyPart({
   if (name === "env") return isReadOnlyEnv(part);
 
   if (TEXT_ONLY_COMMANDS.has(name)) return true;
-  // `printf -v` assigns a variable; any other first word is the format, as text.
-  if (name === "printf") return !(args[0] ?? "").startsWith("-v");
+  if (name === "printf") return printsItsFormat(part);
+  // `date 01021530` sets the clock; only a `+` format is a word it reads.
+  if (name === "date" && setsTheClock(args)) return false;
   const rule = READ_ONLY_COMMAND_RULES.get(name);
   if (rule === undefined) return false;
   return commandRuleAllows({ args, ...rule });
+}
+
+/** A `printf` format made of text and of conversions that print a value. */
+const PRINTING_FORMAT = /^(?!-v)(?:[^%]|%%|%[-+ #0-9.*]*[sdiouxXeEfFgGcbq])*$/;
+
+/** True when a `printf` only prints, and its format is written in the command. */
+function printsItsFormat({ tokens, quoted }: CommandPart): boolean {
+  const at = tokens[1] === "--" ? 2 : 1;
+  const format = tokens[at];
+  if (format === undefined) return false;
+  if (quoted[at] !== true && /[*?[]/.test(format)) return false;
+  return PRINTING_FORMAT.test(format);
+}
+
+function setsTheClock(args: string[]): boolean {
+  const rule = READ_ONLY_COMMAND_RULES.get("date");
+  if (rule === undefined) return true;
+  const { operands } = readGitOptions({ rest: args, options: rule.options });
+  return operands.some((operand) => !operand.startsWith("+"));
 }
 
 function commandRuleAllows({
@@ -2278,6 +2302,9 @@ export type CommandEffect =
   | "writes_git_directory"
   | "wildcard_option"
   | "unnamed_option"
+  | "compares_folders"
+  | "follows_outside_link"
+  | "reads_changed_file"
   | "runs_program";
 
 /** The clause each class contributes to the reason sentence. */
@@ -2299,6 +2326,9 @@ const EFFECT_CLAUSES: Record<CommandEffect, string> = {
     "writes in the git directory, where git keeps the settings and hooks it runs",
   wildcard_option: "uses a wildcard the shell could turn into an option",
   unnamed_option: "uses an option that is not on the list that runs without asking",
+  compares_folders: "compares whole folders, which may hold secrets",
+  follows_outside_link: "uses a wildcard that can lead outside this folder",
+  reads_changed_file: "reads a file that git may replace earlier on the same line",
   runs_program: "runs a program that is not read-only",
 };
 
@@ -2319,6 +2349,9 @@ const EFFECT_ORDER: readonly CommandEffect[] = [
   "installs_packages",
   "reaches_network",
   "reads_environment",
+  "compares_folders",
+  "follows_outside_link",
+  "reads_changed_file",
   "runs_checks",
   "runs_program",
 ];
@@ -2436,6 +2469,8 @@ export function effectOf({
 
   if (readsEnvironment(part.tokens)) return "reads_environment";
 
+  const folderEffect = context.folderEffect?.(part) ?? null;
+  if (folderEffect !== null) return folderEffect;
   if (wildcardCouldBeAnOption(part)) return "wildcard_option";
   if (name === "git") return gitEffectOf({ args, verb, context });
   if (hasUnnamedOption({ name, args })) return "unnamed_option";
@@ -2798,6 +2833,108 @@ function refusalOf({
   return null;
 }
 
+/** Git subcommands that change the working tree, so a later step may read another file. */
+export const TREE_CHANGING_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  "checkout",
+  "switch",
+  "reset",
+  "merge",
+  "pull",
+  "rebase",
+  "stash",
+  "restore",
+  "cherry-pick",
+  "revert",
+]);
+
+/** The words of the command a part runs, without the `env` in front of it. */
+function commandWords(part: CommandPart): string[] {
+  if (part.tokens[0] !== "env") return part.tokens;
+  return part.tokens.slice(envCommandStart(part.tokens) ?? part.tokens.length);
+}
+
+/** True for `git checkout main`, not for `git checkout -b new`, which keeps the files. */
+function changesTheTree(part: CommandPart): boolean {
+  const [name, ...args] = commandWords(part);
+  if (name !== "git") return false;
+  const { subcommand, rest } = readGitCommandLine(args);
+  if (subcommand === undefined || !TREE_CHANGING_GIT_SUBCOMMANDS.has(subcommand)) return false;
+  return !(rest.length === 2 && /^-[bc]$/.test(rest[0]!));
+}
+
+/** True when `diff` or `git diff` is given folders, whose files it then prints. */
+function comparesFolders({
+  words: [name, ...args],
+  isDirectory,
+}: {
+  words: string[];
+  isDirectory: (relative: string) => boolean;
+}): boolean {
+  if (name !== "diff" && name !== "git") return false;
+  const { subcommand, rest } = readGitCommandLine(args);
+  if (name === "git" && subcommand !== "diff") return false;
+  const operands = (name === "git" ? rest : args).filter((word) => !word.startsWith("-"));
+  const mayBeFolder = (word: string) => isDirectory(word) || (name === "diff" && isWildcard(word));
+  return operands.length === 2 && operands.every(mayBeFolder);
+}
+
+/**
+ * What the folder makes of each part of a command: a program it holds, a
+ * repository laid out at its top, a link a wildcard follows out of it, or a
+ * file an earlier step of the line replaces. Null when it makes nothing of it.
+ */
+function folderEffectOf({
+  parts,
+  folder,
+  isDirectory,
+  topIsGitDirectory,
+}: {
+  parts: CommandPart[];
+  folder: FolderAnswers;
+  isDirectory: (relative: string) => boolean;
+  topIsGitDirectory: boolean;
+}): (part: CommandPart) => CommandEffect | null {
+  const firstChange = parts.findIndex(changesTheTree);
+  return (part) => {
+    const words = commandWords(part);
+    const [name = "", ...args] = words;
+    if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
+    if (comparesFolders({ words, isDirectory })) return "compares_folders";
+    if (answersForAProgram({ name, args }).some(folder.providesProgram)) return "runs_program";
+    const paths = readsFiles(name) ? pathTokensOf(part) : messageFilesOf(part);
+    const isAfterChange = firstChange !== -1 && parts.indexOf(part) > firstChange;
+    return effectOfReading({ paths, folder, isAfterChange });
+  };
+}
+
+const isWildcard = (word: string): boolean => /[*?[]/.test(word);
+
+/** True for a read-only command that prints files, not the words it is given. */
+function readsFiles(name: string): boolean {
+  return READ_ONLY_COMMANDS.has(name) && !TEXT_PRINTING_COMMANDS.has(name);
+}
+
+/** What reading these paths could do beyond printing files of the folder as they are now. */
+function effectOfReading({
+  paths,
+  folder,
+  isAfterChange,
+}: {
+  paths: string[];
+  folder: FolderAnswers;
+  isAfterChange: boolean;
+}): CommandEffect | null {
+  const wildcards = paths.filter(isWildcard);
+  if (wildcards.some(folder.wildcardLeaves)) return "follows_outside_link";
+  return isAfterChange && paths.length > 0 ? "reads_changed_file" : null;
+}
+
+/** The programs a `which` or a version command answers about. */
+function answersForAProgram({ name, args }: { name: string; args: string[] }): string[] {
+  if (name === "which") return args;
+  return name !== "git" && VERSION_ONLY_COMMANDS.has(name) ? [name] : [];
+}
+
 const PLAIN_GRAMMAR_REASON =
   "This uses shell syntax outside the plain forms that run without asking, so it is not run without an answer.";
 
@@ -2820,6 +2957,7 @@ function decideBash({
   realpath = defaultRealpath,
   isDirectory = defaultIsDirectory,
   isGitDirectory = defaultIsGitDirectory,
+  folder = folderAnswers(root),
   homedir,
 }: {
   command: string;
@@ -2828,12 +2966,22 @@ function decideBash({
   realpath?: (value: string) => string;
   isDirectory?: (target: string) => boolean;
   isGitDirectory?: (directory: string) => boolean;
+  folder?: FolderAnswers;
   homedir?: string;
 }): PolicyDecision {
   const parsed = parseCommand(command);
   const rootReal = realpath(root);
+  const isFolderDirectory = (relative: string): boolean =>
+    isDirectory(path.resolve(root, relative));
+  const folderEffect = folderEffectOf({
+    parts: parsed.parts,
+    folder,
+    isDirectory: isFolderDirectory,
+    topIsGitDirectory: isGitDirectory(rootReal),
+  });
   const context: CommandContext = {
-    isDirectory: (relative) => isDirectory(path.resolve(root, relative)),
+    folderEffect,
+    isDirectory: isFolderDirectory,
     isGitPath: (word) => {
       const { resolved } = resolvePathInsideRoot({ target: word, root, realpath, homedir });
       return isUnderGitDirectory({ target: word, resolved, rootReal, isGitDirectory });
@@ -2859,7 +3007,10 @@ function decideBash({
   // A part that names a file which may hold secrets never runs on its own, so
   // the shell asks for the same answer a read of that file asks for.
   const runsOnItsOwn = (part: CommandPart): boolean =>
-    !unknowable && runsWithoutACard({ part, context }) && secretFileRead(part) === null;
+    !unknowable &&
+    runsWithoutACard({ part, context }) &&
+    folderEffect(part) === null &&
+    secretFileRead(part) === null;
 
   const segments: CommandSegment[] = parsed.parts.map((part) => ({
     command: part.text,
@@ -3179,9 +3330,18 @@ function gitMessageFile({ part, index }: { part: CommandPart; index: number }): 
   const { subcommand } = readGitCommandLine(part.tokens.slice(1));
   if (subcommand === undefined || !GIT_MESSAGE_FILE_SUBCOMMANDS.has(subcommand)) return undefined;
   const token = part.tokens[index]!;
-  if (token === "-F" || token === "--file") return part.tokens[index + 1];
+  // `-F` may end a bundle, as in `-aF message.txt`.
+  if (/^-[A-Za-z]*F$/.test(token) || token === "--file") return part.tokens[index + 1];
   const joined = /^(?:-F|--file=)(.+)$/.exec(token);
   return joined?.[1];
+}
+
+/** Every message file a git command names. */
+function messageFilesOf(part: CommandPart): string[] {
+  return part.tokens.flatMap((_, index) => {
+    const file = index === 0 ? undefined : gitMessageFile({ part, index });
+    return file === undefined || file === "-" ? [] : [file];
+  });
 }
 
 /** File names a wildcard is measured against, for the secret-file rule. */
@@ -3223,6 +3383,15 @@ function globCouldMatchSecret(name: string): boolean {
   return SECRET_FILE_SAMPLES.some((sample) => expansion.test(sample));
 }
 
+/** The secret file a `<revision>:<path>` word names, e.g. `HEAD:.env`, or null. */
+function secretGitObject(tokens: string[]): string | null {
+  const paths = tokens
+    .filter((token) => token.includes(":"))
+    .map((token) => token.slice(token.lastIndexOf(":") + 1));
+  const secret = paths.find((target) => target !== "" && isSecretPath(target));
+  return secret === undefined ? null : path.basename(secret);
+}
+
 /**
  * The name of a file that may hold secrets this command part would read, or
  * null when it names none. A wildcard asks too, since what it stands for is
@@ -3234,14 +3403,17 @@ export function secretFileRead(part: CommandPart): string | null {
   // as the prefix of a branch and not as a wildcard over the folder.
   const name = part.tokens[0] ?? "";
   const ownVocabulary = VOCABULARY_COMMANDS.has(name);
+  const object = commandWords(part)[0] === "git" ? secretGitObject(part.tokens) : null;
+  if (object !== null) return object;
   // What `echo` and `printf` are given is text they print, so the only file
   // they touch is the one a redirect sends the text to.
   const candidates = TEXT_PRINTING_COMMANDS.has(name)
     ? part.tokens.filter((_, index) => part.redirectTarget[index] === true)
     : pathTokensOf(part);
+  const messageFiles = messageFilesOf(part);
   for (const token of candidates) {
     if (isSecretPath(token)) return path.basename(token);
-    if (!ownVocabulary) {
+    if (!ownVocabulary || messageFiles.includes(token)) {
       const baseName = path.basename(token);
       if (globCouldMatchSecret(baseName)) {
         return baseName;
@@ -3285,6 +3457,7 @@ export function decide({
   realpath,
   isDirectory,
   isGitDirectory,
+  folder,
   homedir,
 }: PolicyInput): PolicyDecision {
   const decision =
@@ -3296,6 +3469,7 @@ export function decide({
           realpath,
           isDirectory,
           isGitDirectory,
+          folder,
           homedir,
         })
       : decideFileTool({ call, root, realpath, isGitDirectory, homedir });

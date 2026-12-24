@@ -10,12 +10,14 @@ import * as path from "node:path";
 
 import type { BashOutput } from "../../../agent/local-control-protocol";
 import { commandEnvironment } from "./executor";
+import { pathOutsideFolder } from "./folder-programs";
 import {
   envCommandStart,
   gitOptionsFor,
   parseCommand,
   readGitCommandLine,
   readGitOptions,
+  TREE_CHANGING_GIT_SUBCOMMANDS,
 } from "./policy";
 
 const COMMIT_HOOKS = ["prepare-commit-msg", "commit-msg", "post-commit"];
@@ -222,20 +224,6 @@ interface GitRun {
   hooks: readonly string[];
 }
 
-/** Subcommands that change the working tree, and so can bring in hooks kept there. */
-const TREE_CHANGING: ReadonlySet<string> = new Set([
-  "checkout",
-  "switch",
-  "reset",
-  "merge",
-  "pull",
-  "rebase",
-  "stash",
-  "restore",
-  "cherry-pick",
-  "revert",
-]);
-
 /** Each git part of the command that can start a hook, with the folder git runs in. */
 function gitRunsWithHooks({ command, root }: { command: string; root: string }): GitRun[] {
   const runs: GitRun[] = [];
@@ -258,14 +246,22 @@ function isWrittenHook({ directory, name }: { directory: string; name: string })
 }
 
 /** The hooks folder git reads for `folder`, as the developer's own git does, and where it sits. */
-function hooksFolder(folder: string): { directory: string; inWorkingTree: boolean } | null {
+function hooksFolder({
+  folder,
+  root,
+}: {
+  folder: string;
+  root: string;
+}): { directory: string; inWorkingTree: boolean } | null {
+  const environment = commandEnvironment();
+  environment.PATH = pathOutsideFolder({ value: environment.PATH, root });
   try {
     const [hooksPath = "", gitDir = ""] = execFileSync(
       "git",
       ["rev-parse", "--git-path", "hooks", "--git-dir"],
       {
         cwd: folder,
-        env: commandEnvironment(),
+        env: environment,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 5_000,
@@ -313,13 +309,13 @@ export function skippedHooks({ command, root }: { command: string; root: string 
   let mayHaveMore = false;
   runs.forEach((run, index) => {
     if (run.hooks.length === 0) return;
-    const found = hooksFolder(run.folder);
+    const found = hooksFolder({ folder: run.folder, root });
     if (found === null) return;
     const installed = installedHooks(found.directory);
     for (const hook of run.hooks) if (installed.has(hook)) skipped.add(hook);
     const checkoutBefore = runs
       .slice(0, index)
-      .some((earlier) => TREE_CHANGING.has(earlier.subcommand));
+      .some((earlier) => TREE_CHANGING_GIT_SUBCOMMANDS.has(earlier.subcommand));
     if (checkoutBefore && found.inWorkingTree) mayHaveMore = true;
   });
   const readsSettings = runs.some(

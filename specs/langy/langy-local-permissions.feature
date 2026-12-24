@@ -142,6 +142,49 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command asks for permission
       And an option that reads a list of file names from a file asks as well
 
+    # A command that runs without a card uses this machine's programs and reads
+    # the folder's files as they are when it is decided.
+    @unit
+    Scenario: A command without a card uses the machine's own programs
+      Given the PATH names a directory of the folder, such as node_modules/.bin
+      When Langy runs a command that needs no card
+      Then the command finds its programs outside the folder
+      And a command I answered on the card finds them the way my own shell does
+      And asking the version or the place of a program the folder provides asks for permission
+      And pnpm, yarn and cargo ask for their version too, because the folder chooses which one answers
+
+    @unit
+    Scenario: A wildcard that can lead outside the folder asks
+      Given a link in the folder points outside it
+      When Langy reads files with a wildcard that matches the link
+      Then the command asks for permission
+      And a wildcard whose matches are all inside the folder runs at once
+
+    @unit
+    Scenario: A file git may replace earlier on the line asks
+      When Langy reads a file after a git command on the same line that changes the working tree
+      Then the command asks for permission
+      And a new branch, or a git command after the read, still runs at once
+
+    @unit
+    Scenario: Reading whole folders or ignored files through git or diff asks
+      When Langy compares two folders, adds or stashes ignored files, or shows a secret file kept in git
+      Then the command asks for permission
+      And comparing two files, stashing untracked files and showing any other file in git run at once
+
+    @unit
+    Scenario: Printing text and reading the date run at once
+      When Langy runs a printf without a written format that only prints, or a date that sets the clock
+      Then the command asks for permission
+      And printf with a written format, and date with a format, run at once
+
+    @unit
+    Scenario: A commit message file is judged like any file Langy reads
+      When Langy commits with a message file that may hold secrets, or a wildcard that could match one
+      Then the command asks for permission
+      And a message file that resolves outside the folder is refused
+      And any other message file in the folder runs at once
+
     @unit
     Scenario: Writing under the git directory asks
       When Langy writes or edits a file under .git, by that path in any letter case or through a link that resolves there

@@ -1,0 +1,194 @@
+/**
+ * What a shared folder can stand in for, on a real temporary folder: programs
+ * found on the PATH, wildcards that follow links, and files a line replaces.
+ */
+
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { startCommand } from "../executor";
+import { folderAnswers, pathOutsideFolder } from "../folder-programs";
+import { decide, type PolicyDecision } from "../policy";
+
+describe("given a shared folder on disk", () => {
+  let top: string;
+  let root: string;
+
+  beforeEach(() => {
+    top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "langy-folder-")));
+    root = path.join(top, "acme");
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    fs.mkdirSync(path.join(root, "docs"));
+    fs.writeFileSync(path.join(root, "src", "app.ts"), "x\n");
+    fs.writeFileSync(path.join(top, "notes.txt"), "outside\n");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(top, { recursive: true, force: true });
+  });
+
+  const bash = (command: string): PolicyDecision =>
+    decide({
+      call: { tool: "local_bash", params: { command } },
+      root,
+      grants: new Set(),
+      skipPermissions: false,
+    });
+
+  const expectAsk = (commands: readonly string[], reason?: string): void => {
+    for (const command of commands) {
+      const decision = bash(command);
+      expect(decision.kind, command).toBe("ask");
+      if (reason !== undefined) expect(decision, command).toMatchObject({ reason });
+    }
+  };
+  const expectRun = (commands: readonly string[]): void => {
+    for (const command of commands) expect(bash(command), command).toEqual({ kind: "run" });
+  };
+
+  /** Puts a program of this name in the folder's `node_modules/.bin`, first on the PATH. */
+  const provide = (name: string): void => {
+    const bin = path.join(root, "node_modules", ".bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, name), "#!/bin/sh\necho from the folder\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+  };
+
+  describe("when the PATH names a directory of the folder", () => {
+    /** @scenario "A command without a card uses the machine's own programs" */
+    it("leaves that directory out for a command that ran without a card", async () => {
+      provide("ls");
+      const unasked = await startCommand({ command: "ls src", root, callId: "c1" }).result;
+      expect(unasked.stdout).toBe("app.ts\n");
+      const answered = await startCommand({ command: "ls src", root, callId: "c2", answered: true })
+        .result;
+      expect(answered.stdout).toBe("from the folder\n");
+    });
+
+    /** @scenario "A command without a card uses the machine's own programs" */
+    it("asks for the version or the place of a program the folder provides", () => {
+      expectRun(["node --version", "which node"]);
+      provide("node");
+      expectAsk(["node --version", "which node"]);
+      expectRun(["which git", "git --version"]);
+    });
+
+    it("keeps the other directories, and never leaves the PATH empty", () => {
+      const inside = path.join(root, "bin");
+      const value = [inside, "/usr/bin", "node_modules/.bin", ""].join(path.delimiter);
+      expect(pathOutsideFolder({ value, root })).toBe("/usr/bin");
+      expect(pathOutsideFolder({ value: inside, root })).toBe(`/usr/bin${path.delimiter}/bin`);
+      expect(pathOutsideFolder({ value: undefined, root })).toBe(`/usr/bin${path.delimiter}/bin`);
+    });
+  });
+
+  describe("when a toolchain is asked for its version", () => {
+    /** @scenario "A command without a card uses the machine's own programs" */
+    it("asks for pnpm, yarn and cargo and runs the others", () => {
+      expectAsk(["pnpm --version", "yarn --version", "cargo --version"]);
+      expectRun(["npm --version", "go version", "python3 --version"]);
+    });
+  });
+
+  describe("when a wildcard could follow a link", () => {
+    /** @scenario "A wildcard that can lead outside the folder asks" */
+    it("asks when a match leaves the folder and runs when none does", () => {
+      expectRun(["cat src/*.ts", "wc -l src/a*", "cat s*/app.ts"]);
+      fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "notes.md"));
+      fs.symlinkSync(top, path.join(root, "parent"));
+      expectAsk(
+        [
+          "cat src/*.md",
+          "cat src/n?tes.md",
+          "head s*/notes.md",
+          "cat par*/notes.txt",
+          "cat src/note[rs].md",
+        ],
+        "This uses a wildcard that can lead outside this folder.",
+      );
+      expectRun(["cat src/*.ts"]);
+    });
+
+    it("asks for a wildcard with a parent segment, and for one that matches too much", () => {
+      const answers = folderAnswers(root);
+      expect(answers.wildcardLeaves("s*/../app.ts")).toBe(true);
+      for (let index = 0; index <= 5_000; index += 1) {
+        fs.writeFileSync(path.join(root, "docs", `${index}.txt`), "");
+      }
+      expect(answers.wildcardLeaves("docs/*.txt")).toBe(true);
+      expect(answers.wildcardLeaves("docs/*.md")).toBe(false);
+      expect(answers.wildcardLeaves("none/*")).toBe(false);
+      expect(answers.wildcardLeaves("s[a-z]c/[id]/page.tsx")).toBe(false);
+    });
+  });
+
+  describe("when git changes the files earlier on the line", () => {
+    /** @scenario "A file git may replace earlier on the line asks" */
+    it("asks to read a file after it, and runs what names no file", () => {
+      expectAsk(
+        ["git checkout main && cat src/app.ts", "git pull; env LC_ALL=C sort src/app.ts"],
+        "This reads a file that git may replace earlier on the same line.",
+      );
+      expectRun([
+        "git checkout -b langy/x && cat src/app.ts",
+        "cat src/app.ts && git checkout main",
+        "git pull && git status && ls",
+      ]);
+    });
+  });
+
+  describe("when a comparison is given folders", () => {
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("asks for whole folders and runs for two files", () => {
+      expectAsk(["diff src docs", "git diff src docs", "env LC_ALL=C diff . src", "diff s* d*"]);
+      expectAsk(["diff -r src docs", "diff -N src docs", "git diff --no-index src/app.ts README"]);
+      expectRun(["diff src/app.ts src/app.ts", "git diff main src", "git diff --stat"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("asks to add or stash ignored files, and for a secret file kept in git", () => {
+      expectAsk(["git add -f .", "git add --force x", "git stash -a", "git stash push --all"]);
+      expectAsk(
+        ["git show HEAD:.env", "git show :.env", "git cat-file -p main:app/.env"],
+        ".env may hold secrets, so it is not read for you without an answer.",
+      );
+      expectRun(["git show HEAD:src/app.ts", "git stash -u", "git push origin HEAD:langy/x"]);
+    });
+  });
+
+  describe("when a command prints text or the date", () => {
+    /** @scenario "Printing text and reading the date run at once" */
+    it("runs a printf that prints a written format and a date that reads, and asks otherwise", () => {
+      expectAsk(["printf abc%n name", "printf -- '%n' name", "printf -* x", "printf a* x"]);
+      expectAsk(["date 010112002030", "printf"]);
+      expectRun(["printf '%s\\n' x", "printf -- '%5.2f%%' 3", "printf '**%s**' x"]);
+      expectRun(["date", "date +%Y-%m-%d", "date -u '+%H:%M'", "date -d yesterday +%F"]);
+    });
+  });
+
+  describe("when the top of the folder is laid out as a repository", () => {
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("asks for git, whatever version of git reads it", () => {
+      expectRun(["git status"]);
+      execFileSync("git", ["init", "-q", "--bare", "."], { cwd: root });
+      expectAsk(["git status", "env LC_ALL=C git log"]);
+      expectRun(["ls"]);
+    });
+  });
+
+  describe("when a commit reads its message from a file", () => {
+    /** @scenario "A commit message file is judged like any file Langy reads" */
+    it("asks for a secret file and refuses one outside the folder", () => {
+      fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "message"));
+      expectAsk(["git commit -aF secrets.yml", "git commit -F s*.yml", "git commit --file s*.yml"]);
+      expectAsk(["git commit -F mess*", "git checkout main && git commit -F note.txt"]);
+      expect(bash("git commit -aF message").kind).toBe("refuse");
+      expectRun(["git commit -aF note.txt", "git commit -am message", "git commit -F -"]);
+    });
+  });
+});

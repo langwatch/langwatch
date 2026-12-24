@@ -16,6 +16,7 @@ import {
   type BashOutput,
 } from "../../../agent/local-control-protocol";
 import { LocalCallFailure } from "./errors";
+import { pathOutsideFolder } from "./folder-programs";
 
 /** How long a killed process group has to end before it is killed outright. */
 const KILL_GRACE_MS = 2_000;
@@ -138,10 +139,20 @@ export const UNASKED_GIT_SETTINGS: readonly (readonly [string, string])[] = [
   ["protocol.file.allow", "never"],
 ];
 
-/** The environment of a command: an unasked one carries `UNASKED_GIT_SETTINGS`. */
-export function environmentFor({ answered }: { answered: boolean }): NodeJS.ProcessEnv {
+/**
+ * The environment of a command: an unasked one carries `UNASKED_GIT_SETTINGS`
+ * and finds its programs outside the folder.
+ */
+export function environmentFor({
+  answered,
+  root,
+}: {
+  answered: boolean;
+  root: string;
+}): NodeJS.ProcessEnv {
   const environment = commandEnvironment();
   if (answered) return environment;
+  environment.PATH = pathOutsideFolder({ value: environment.PATH, root });
   environment.GIT_CONFIG_COUNT = String(UNASKED_GIT_SETTINGS.length);
   UNASKED_GIT_SETTINGS.forEach(([key, value], index) => {
     environment[`GIT_CONFIG_KEY_${index}`] = key;
@@ -324,7 +335,7 @@ export function startCommand({
   excludeLogDirFromGit(root);
 
   const startedAt = Date.now();
-  const env = environmentFor({ answered });
+  const env = environmentFor({ answered, root });
   return background
     ? startBackground({ command, root, logPath, startedAt, env })
     : startForeground({ command, root, logPath, startedAt, timeout, env });

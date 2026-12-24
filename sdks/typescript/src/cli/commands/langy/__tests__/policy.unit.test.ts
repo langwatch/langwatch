@@ -102,7 +102,6 @@ describe("given a folder shared with a Langy conversation", () => {
         "git remote",
         "node -v",
         "python3 --version",
-        "pnpm --version",
         "go version",
         "wc -l src/app.py",
         "pwd",
