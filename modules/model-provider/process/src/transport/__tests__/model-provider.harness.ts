@@ -235,6 +235,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     runPlaygroundCompletion: (...args) => app.runPlaygroundCompletion(...args),
     upsert: (...args) => app.upsert(...args),
     upsertUnattributed: (...args) => app.upsertUnattributed(...args),
+    createUnattributed: (...args) => app.createUnattributed(...args),
     delete: (...args) => app.delete(...args),
     validateApiKey: (...args) => app.validateApiKey(...args),
     validateStoredKey: (...args) => app.validateStoredKey(...args),

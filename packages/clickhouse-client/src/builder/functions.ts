@@ -43,6 +43,8 @@ const FLOAT64: Binding = { paramType: "Float64" };
 const UINT32: Binding = { paramType: "UInt32" };
 const BOOL: Binding = { paramType: "Bool" };
 const EPOCH_MS: Binding = { paramType: "Int64", conversion: "fromUnixTimestamp64Milli" };
+/** A DateTime64 of a given scale, so a membership set is built at that scale. */
+const epochMsAt = (precision: number): Binding => ({ ...EPOCH_MS, precision });
 const STRINGS: Binding = { paramType: "Array(String)", element: STRING };
 
 function call<V, T extends string>({
@@ -579,7 +581,7 @@ export const fn = {
     call<Nulled<V, EpochMs>, T>({
       name: "toDateTime64",
       args: [of.node, { kind: "literal", value: constant({ value: precision, min: 0, max: 9 }) }],
-      binding: EPOCH_MS,
+      binding: epochMsAt(precision),
     }),
   formatDateTime: <T extends string>(of: E<Num, T>, format: string, zone?: string) =>
     call<string, T>({
@@ -612,7 +614,7 @@ export const fn = {
     call<EpochMs, never>({
       name: "now64",
       args: [{ kind: "literal", value: constant({ value: precision, min: 0, max: 9 }) }],
-      binding: EPOCH_MS,
+      binding: epochMsAt(precision),
     }),
   currentDatabase: () =>
     call<string, never>({ name: "currentDatabase", args: [], binding: STRING }),

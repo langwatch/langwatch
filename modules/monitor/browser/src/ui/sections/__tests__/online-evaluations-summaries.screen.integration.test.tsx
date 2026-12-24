@@ -76,6 +76,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
           "utils",
         ),
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       monitors: {
         getAllForProject: {
           useQuery: () => ({

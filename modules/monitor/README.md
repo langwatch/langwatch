@@ -18,23 +18,24 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 
 | Kind           | Name                                            | Declared at                                                        |
 | -------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
-| Postgres table | `Monitor`                                       | `process/src/repositories/prisma/prisma.monitor.repository.ts:157` |
+| Postgres table | `Monitor`                                       | `process/src/repositories/prisma/prisma.monitor.repository.ts:150` |
 | Config         | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/monitor.config.ts:5`                                 |
 
 Anything else monitor needs belongs to another module and is reached through its `*Api`.
 
 ## Peers (static dependencies)
 
-| Name            | Token                 | Module                                    |
-| --------------- | --------------------- | ----------------------------------------- |
-| `analytics`     | `AnalyticsApi`        | [analytics](../analytics/README.md)       |
-| `evaluators`    | `EvaluatorApi`        | [evaluator](../evaluator/README.md)       |
-| `featureFlags`  | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md) |
-| `notifications` | `NotificationService` | [notification](../notification/README.md) |
-| `permissions`   | `AuthzApi`            | [authz](../authz/README.md)               |
-| `projects`      | `ProjectApi`          | [project](../project/README.md)           |
-| `users`         | `UserApi`             | [user](../user/README.md)                 |
-| `workflows`     | `WorkflowApi`         | [workflow](../workflow/README.md)         |
+| Name             | Token                 | Module                                        |
+| ---------------- | --------------------- | --------------------------------------------- |
+| `analytics`      | `AnalyticsApi`        | [analytics](../analytics/README.md)           |
+| `evaluators`     | `EvaluatorApi`        | [evaluator](../evaluator/README.md)           |
+| `featureFlags`   | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md)     |
+| `modelProviders` | `ModelProviderApi`    | [model-provider](../model-provider/README.md) |
+| `notifications`  | `NotificationService` | [notification](../notification/README.md)     |
+| `permissions`    | `AuthzApi`            | [authz](../authz/README.md)                   |
+| `projects`       | `ProjectApi`          | [project](../project/README.md)               |
+| `users`          | `UserApi`             | [user](../user/README.md)                     |
+| `workflows`      | `WorkflowApi`         | [workflow](../workflow/README.md)             |
 
 ## Who depends on monitor
 

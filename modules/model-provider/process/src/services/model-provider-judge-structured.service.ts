@@ -91,15 +91,26 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
-/** What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). */
-function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>): {
+/**
+ * What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). The
+ * project's rules ride along, so the spend row is priced by the same lookup as the run (10986).
+ */
+function executionRequestOf({
+  input,
+  projectRates,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  projectRates: readonly ModelCostRate[] | undefined;
+}): {
   projectId: string;
   featureKey: string;
   model?: string;
   preferMessagesDialect?: boolean;
   onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  projectRates?: readonly ModelCostRate[];
 } {
   return {
+    ...(projectRates?.length ? { projectRates } : {}),
     projectId: input.projectId,
     featureKey: input.featureKey,
     ...(input.model === undefined ? {} : { model: input.model }),
@@ -217,6 +228,29 @@ function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire })
   return wire === "asked_tool" ? `${system}\n\n${askedToolInstruction(VERDICT_TOOL)}` : system;
 }
 
+/** What the answered call used and cost, whether or not its verdict is valid. */
+function pricedCallOf({
+  model,
+  answered,
+  projectRates,
+}: {
+  model: string;
+  answered: Pick<JudgeAnswer, "usage"> & { hourWrites: ReturnType<typeof hourCacheWritesOf> };
+  /** Absent when the project's rules could not be read, which leaves the call unpriced. */
+  projectRates: readonly ModelCostRate[] | undefined;
+}): { usage: JudgeUsage; costUsd: number | null } {
+  const usage = judgeUsageOf(answered.usage);
+  if (!projectRates) return { usage, costUsd: null };
+  const cost = judgeCostOf({
+    model,
+    usage,
+    cacheWrite1hTokens: answered.hourWrites,
+    projectRates,
+    catalogueRates: getStaticModelCostRates(),
+  });
+  return { usage, costUsd: cost.priced ? cost.usd : null };
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -254,9 +288,13 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const { handle, model, dialect } = await this.aiCallFailures.wrapAiCall(feature, () =>
-      this.execution.resolveWithModel(executionRequestOf(input)),
+    const rules = await this.projectRates(input.projectId);
+    const resolved = await this.aiCallFailures.wrapAiCall(feature, () =>
+      this.execution.resolveWithModel(
+        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
+      ),
     );
+    const { handle, model, dialect } = resolved;
     const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
       const cacheOption = cacheOptionOf({ input, dialect, model });
@@ -280,7 +318,12 @@ export class ModelProviderJudgeStructuredService {
           : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
-    const { usage, costUsd } = await this.priced({ projectId: input.projectId, model, answered });
+    const { usage, costUsd } = pricedCallOf({
+      model,
+      answered,
+      // The handle hands back only the rules that may price this call: none on a managed provider.
+      projectRates: rules.readable ? resolved.projectRates : undefined,
+    });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
     if (verdict.kind !== "given") {
@@ -300,29 +343,6 @@ export class ModelProviderJudgeStructuredService {
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
     const object = verdict.object as z.infer<Schema>;
     return { object, model, usage, costUsd };
-  }
-
-  /** What the answered call used and cost, whether or not its verdict is valid. */
-  private async priced({
-    projectId,
-    model,
-    answered,
-  }: {
-    projectId: string;
-    model: string;
-    answered: Pick<JudgeAnswer, "usage"> & { hourWrites: ReturnType<typeof hourCacheWritesOf> };
-  }): Promise<{ usage: JudgeUsage; costUsd: number | null }> {
-    const usage = judgeUsageOf(answered.usage);
-    const projectRates = await this.projectRates(projectId);
-    if (!projectRates.readable) return { usage, costUsd: null };
-    const cost = judgeCostOf({
-      model,
-      usage,
-      cacheWrite1hTokens: answered.hourWrites,
-      projectRates: projectRates.rates,
-      catalogueRates: getStaticModelCostRates(),
-    });
-    return { usage, costUsd: cost.priced ? cost.usd : null };
   }
 
   /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */

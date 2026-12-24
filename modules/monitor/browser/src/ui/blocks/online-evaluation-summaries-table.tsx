@@ -21,7 +21,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
-import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
   idleWordsOf,
   judgedWordsOf,
@@ -74,6 +74,8 @@ export type OnlineEvaluationSummariesTableProps = {
   canManage: boolean;
   canViewCost: boolean;
   timeZone: string;
+  /** The organization's plan, which words a pause stored with the free words. */
+  plan: AutoPausedPlan;
   /** Opens an evaluation's details page, from its name or anywhere on its row. */
   onOpen: (href: string) => void;
   onEdit: (monitorId: string) => void;
@@ -247,10 +249,12 @@ function LastRunCell({
 function StatusCell({
   row,
   canManage,
+  plan,
   onToggle,
 }: {
   row: OnlineEvaluationSummaryRow;
   canManage: boolean;
+  plan: AutoPausedPlan;
   onToggle: (monitorId: string) => void;
 }) {
   const toggle = (
@@ -264,11 +268,15 @@ function StatusCell({
     />
   );
   if (!row.autoPausedReason) return toggle;
-  const { badge } = autoPausedWordsOf({ reason: row.autoPausedReason, cause: row.autoPausedCause });
+  const words = autoPausedWordsOf({
+    reason: row.autoPausedReason,
+    cause: row.autoPausedCause,
+    plan,
+  });
   return (
     <VStack align="start" gap={1}>
       {toggle}
-      <Tooltip content={`${badge}: ${row.autoPausedReason}`} showArrow>
+      <Tooltip content={`${words.badge}: ${words.reason}`} showArrow>
         <Badge
           colorPalette="orange"
           variant="subtle"
@@ -331,6 +339,7 @@ function SummaryRow({
   canManage,
   canViewCost,
   timeZone,
+  plan,
   now,
   onOpen,
   onEdit,
@@ -398,7 +407,7 @@ function SummaryRow({
         <LastRunCell row={row} now={now} summariesState={summariesState} />
       </ListTable.Cell>
       <ListTable.Cell>
-        <StatusCell row={row} canManage={canManage} onToggle={onToggle} />
+        <StatusCell row={row} canManage={canManage} plan={plan} onToggle={onToggle} />
       </ListTable.Cell>
       <ListTable.Cell>
         {canManage && (

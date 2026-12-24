@@ -237,7 +237,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
-      modelProvider: { listDecisionModelsForProject: { useQuery: () => answered([]) } },
+      modelProvider: {
+        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        getResolvedDefault: { useQuery: () => answered(null) },
+        listAllForProjectForFrontend: {
+          useQuery: () => answered([{ provider: "openai", enabled: true }]),
+        },
+      },
       instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
       traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
@@ -478,8 +484,8 @@ describe("given a project with the online evaluation editor on", () => {
         "From template: Prompt injection",
       );
       expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
-      expect(screen.getByRole("combobox", { name: "Decision model" })).toHaveValue(
-        LANGWATCH_WRITTEN_MODEL_ID,
+      expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
+        "LangWatch Instant (preview)",
       );
       expect(store.writes).toEqual([]);
 

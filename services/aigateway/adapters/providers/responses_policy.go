@@ -31,7 +31,7 @@ func applyResponsesPolicy(call translatedResponses, bfReq *bfschemas.BifrostResp
 	params := &bfschemas.ChatParameters{Temperature: p.Temperature, TopP: p.TopP, ServiceTier: p.ServiceTier}
 	rc := ruleCtx{
 		body: call.req.Body, params: params, lane: lane, model: target.model, deployed: target.deployed,
-		label: translatedLabel(call), strict: !dropTuningParamsEnabled(call.req.Body),
+		provider: call.provider, label: translatedLabel(call), strict: !dropTuningParamsEnabled(call.req.Body),
 	}
 	var result paramPolicyResult
 	for _, field := range responsesPolicyFields(call.req.Body, lane) {

@@ -68,6 +68,7 @@ beforeEach(async () => {
       window: { days: 7 },
       traces: { perDay: 700, isAtLeast: false },
       matched: { perDay: 200, isAtLeast: true },
+      matchedUnit: "conversation",
       calls: { perDay: 100, isAtLeast: false },
       costPerDayUsd: 0.1,
     }),
@@ -233,8 +234,75 @@ describe("platform_update_monitor", () => {
 
     sent = [];
     const { text } = await call("platform_update_monitor", { id: "monitor_1", query: OWN_QUERY });
-    expect(sent.map((request) => request.body)).toEqual([{ query: OWN_QUERY }]);
+    expect(sent.map((request) => request.route)).toEqual([
+      "GET /api/v1/monitors/monitor_1",
+      "PATCH /api/v1/monitors/monitor_1",
+    ]);
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ query: OWN_QUERY });
     expect(text).toContain(OWN_QUERY);
+  });
+
+  /** @scenario Agent changes the query of a conversation that never ends */
+  it.each([
+    ["conversation", {}, { endRule: DEFAULT_END }],
+    ["thread", { endRule: null, threadIdleTimeout: null }, { endRule: DEFAULT_END }],
+    ["thread", { threadIdleTimeout: 600 }, {}],
+    ["conversation", { endRule: { ...DEFAULT_END, quietMinutes: 5 } }, {}],
+  ])("sends a new query to a saved %s with %j", async (level, fields, added) => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ level, ...fields });
+
+    await call("platform_update_monitor", { id: "monitor_1", query: OWN_QUERY });
+
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ query: OWN_QUERY, ...added });
+  });
+
+  /** @scenario Agent changes the query with a key that may not view evaluations */
+  it.each([{ code: "permission_denied" }, {}])(
+    "names evaluations:view when the monitor cannot be read: %j",
+    async (options) => {
+      answers["GET /api/v1/monitors/monitor_1"] = () => {
+        throw new LangWatchApiError("Forbidden", 403, "", options);
+      };
+
+      const { isError, text } = await call("platform_update_monitor", {
+        id: "monitor_1",
+        query: OWN_QUERY,
+      });
+
+      expect(isError).toBe(true);
+      expect(text).toContain("evaluations:view");
+      expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toBeUndefined();
+    },
+  );
+
+  /** @scenario Agent sends a whole end rule with a query */
+  it("reads no defaults when the end rule is sent", async () => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ level: "conversation" });
+    const change = { query: OWN_QUERY, endRule: DEFAULT_END };
+
+    await call("platform_update_monitor", { id: "monitor_1", ...change });
+
+    expect(bodyOf("GET /api/v1/monitors/defaults")).toBeUndefined();
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual(change);
+  });
+
+  /** @scenario Agent moves to an evaluator whose check type cannot be read */
+  it("refuses another evaluator without a check type, and takes checkType", async () => {
+    answers["GET /api/v1/monitors/defaults"] = () => {
+      throw new LangWatchApiError("Forbidden", 403, "", { code: "permission_denied" });
+    };
+    const move = { id: "monitor_1", evaluatorId: "evaluator_2" };
+
+    const { isError, text } = await call("platform_update_monitor", move);
+    expect(isError).toBe(true);
+    expect(text).toContain("checkType");
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toBeUndefined();
+
+    await call("platform_update_monitor", { ...move, checkType: "ragas/faithfulness" });
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({
+      evaluatorId: "evaluator_2",
+      checkType: "ragas/faithfulness",
+    });
   });
 
   it("reads the check type of another evaluator, and the end rule of a new level", async () => {
@@ -325,10 +393,38 @@ describe("platform_check_monitor_query", () => {
 
     const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
 
-    expect(text).toContain("- Matched: about 3 in 7 days (traces)");
+    expect(text).toContain("- Matched: about 3 in 7 days, counted over");
     expect(text).toContain("- Traces in the project: about 50 a day");
-    expect(text).toContain("- Judged: none in 7 days");
-    expect(text).toContain("- Cost: unknown");
+    expect(text).toContain("- Model calls: none in 7 days");
+    expect(text).toMatch(/^- Cost: unknown$/m);
+  });
+
+  /** @scenario Agent checks a query before saving it */
+  it("names the day and the unit counted, and never answers a small cost as 0.00", async () => {
+    const none = { perDay: 0, isAtLeast: false };
+    const counted = { valid: true, traces: none, matched: none, calls: none };
+    answers["POST /api/v1/monitors/estimate"] = () => ({
+      ...counted,
+      window: { days: 7 },
+      matchedUnit: "conversation",
+      costPerDayUsd: 0.004,
+    });
+    const batch = await check({ level: "batch", evaluatorId: "evaluator_1" });
+    answers["POST /api/v1/monitors/estimate"] = () => ({
+      ...counted,
+      window: { days: 1 },
+      matchedUnit: "trace",
+      costPerDayUsd: 0,
+    });
+    const busy = await check({ evaluatorId: "evaluator_1" });
+
+    expect(batch.text).toContain("- Matched: none in 7 days (conversations)");
+    expect(batch.text).toContain("- Traces in the project: none in the last day");
+    expect(batch.text).toContain("- Cost: under 0.01 USD a day");
+    expect(busy.text).toContain(
+      "- Matched: none in the last day (traces), counted over the last day",
+    );
+    expect(busy.text).toContain("- Cost: about 0.00 USD a day");
   });
 
   it("checks the default query when none is given", async () => {
@@ -340,6 +436,16 @@ describe("platform_check_monitor_query", () => {
       schedule: { timezone: "UTC" },
     });
     expect(text).toContain(DEFAULT_QUERY);
+  });
+
+  /** @scenario Agent checks a query with an evaluator that calls no model */
+  it.each(["code", "query"])("names no model calls for a %s evaluator", async (kind) => {
+    answers["GET /api/v1/monitors/defaults"] = () => defaults({}, { engine: { kind } });
+
+    const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
+
+    expect(text).not.toContain("Model calls");
+    expect(text).toContain("- Cost: about 0.10 USD a day");
   });
 
   /** @scenario Agent checks a query that cannot be saved */
@@ -390,6 +496,21 @@ describe("platform_create_evaluator", () => {
 /** OpenAI models shut down by 14 January 2027. */
 const SHUT_DOWN_MODEL =
   /\b(?:gpt-5(?:-mini|-nano)?|o3|gpt-4o(?:-mini)?|gpt-4\.1(?:-mini|-nano)?)(?![\w.-])/;
+
+describe("the evaluator label of the monitor tools", () => {
+  /** @scenario The tools say what an evaluator label takes */
+  it("offers null on the update only", async () => {
+    const { tools } = await client.listTools();
+    const labelOf = (name: string) =>
+      JSON.stringify(
+        tools.find((tool) => tool.name === name)?.inputSchema.properties?.evaluatorLabel,
+      );
+
+    expect(labelOf("platform_create_monitor")).toContain("Left out runs the latest");
+    expect(labelOf("platform_create_monitor")).not.toContain("null");
+    expect(labelOf("platform_update_monitor")).toContain("null runs the latest");
+  });
+});
 
 describe("the tools' examples", () => {
   /** @scenario The tools' examples name models that still answer */

@@ -10,6 +10,8 @@ A budget is a spend cap in USD on one scope over one window. The gateway checks 
 
 Spend is counted after the provider answers, from the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected and requests that failed at the provider add no cost.
 
+Online evaluation judge calls that run on your own provider credentials count at your own price for the model from **Settings > Model Costs** when one matches, the same price the evaluation shows. A custom price that would make a call cost less than 0 USD is ignored and the catalog price counts.
+
 ## Create a budget
 
 Open **AI Gateway > Budgets** and click **New budget**. The drawer has these fields:

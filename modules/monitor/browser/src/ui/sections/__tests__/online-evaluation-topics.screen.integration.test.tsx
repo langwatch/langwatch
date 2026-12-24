@@ -32,6 +32,7 @@ type TopicsClient = {
   useUtils: () => unknown;
   monitors: { getById: { useQuery: () => unknown }; toggle: { useMutation: () => unknown } };
   experiments: { getAllByProjectId: Query };
+  plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
     listOnlineEvaluationBatches: Query;
@@ -135,6 +136,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         toggle: { useMutation: () => ({ mutate: vi.fn() }) },
       },
       experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       evaluations: {
         getOnlineEvaluationResults: { useQuery: () => answered(RESULTS) },
         listOnlineEvaluationBatches: {

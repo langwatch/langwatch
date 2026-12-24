@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
-/** A registry with memory twins, recording outbox and scripted traces, for the posture tests. */
 import type { AgentApi } from "@langwatch/agent-contract";
+/** A registry with memory twins, recording outbox and scripted traces, for the posture tests. */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { OrganizationAdministrator, OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -85,6 +86,9 @@ export function setup({
   );
   const outbox = new RecordingOutbox();
   const service = AgentRegistryService.create({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     registry,
     discoveredAgents,
     settings,

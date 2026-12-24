@@ -354,7 +354,10 @@ jobs:
         run: |
           set -euo pipefail
           read -ra files <<< "${SUITES}"
-          env -u CI pnpm test "${files[@]}" \
+          # A base whose integration files have a lane of their own runs them there.
+          script=test
+          if jq -e '.scripts["test:integration"]' package.json > /dev/null; then script=test:integration; fi
+          env -u CI pnpm "$script" "${files[@]}" \
             --reporter=default --reporter=json --outputFile.json="${RUNNER_TEMP}/n-minus-one.json"
 
       # The live suites skip themselves when they cannot see the stores, and a

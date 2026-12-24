@@ -98,7 +98,7 @@ Feature: A pass over the traces of a period reads only the traces of that period
 
   @integration
   Scenario: Counting and listing one day of a long history reads that day alone
-    Given a project with 120,000 traces over 60 days
+    Given a project with 12,600 traces over nine weeks
     When a count and a key pass read one day with a condition on an attribute
     Then each reads a small share of what the read as written reads
     And each uses less than half the memory of the read as written

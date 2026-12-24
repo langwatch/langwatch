@@ -1,4 +1,5 @@
 import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
+import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
 import { missingMonitorVariablesOf } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
@@ -89,6 +90,54 @@ describe("monitorEvaluatorReadsOf()", () => {
     ],
   ])("answers the names %s reads and its checkType", (_kind, evaluator, reads) => {
     expect(monitorEvaluatorReadsOf(evaluator)).toEqual(reads);
+  });
+});
+
+/** The evaluators of the catalogue that require no input and take optional ones. */
+const OPTIONAL_ONLY = Object.entries(AVAILABLE_EVALUATORS).filter(
+  ([, { requiredFields, optionalFields }]) =>
+    requiredFields.length === 0 && optionalFields.length > 0,
+);
+
+describe("monitorEvaluatorReadsOf() on an evaluator that requires no input", () => {
+  /** @scenario "A built-in evaluator with only optional inputs reads any one of them" */
+  it("reads any one of its optional inputs", () => {
+    const reads = OPTIONAL_ONLY.map(([evaluatorType, { optionalFields }]) => {
+      const fields = optionalFields.map((identifier) => ({
+        identifier,
+        type: "str",
+        optional: true,
+      }));
+      return monitorEvaluatorReadsOf(evaluatorOf({ config: { evaluatorType }, fields }));
+    });
+    const moderation = reads.find(({ checkType }) => checkType === "openai/moderation");
+
+    expect(moderation).toEqual({
+      checkType: "openai/moderation",
+      variables: ["input", "output"],
+      needsAll: false,
+      engine: { kind: "specialised" },
+    });
+    expect(missingMonitorVariablesOf({ reads: moderation!, selected: ["conversation"] })).toEqual([
+      "input",
+      "output",
+    ]);
+    expect(reads.map(({ checkType }) => checkType)).toEqual(
+      expect.arrayContaining([
+        "azure/content_safety",
+        "langevals/basic",
+        "langevals/similarity",
+        "langevals/valid_format",
+      ]),
+    );
+    for (const { checkType, variables } of reads) expect(variables, checkType).not.toEqual([]);
+  });
+
+  it("reads no name when the evaluator declares none", () => {
+    expect(monitorEvaluatorReadsOf(evaluatorOf({ type: "code" }))).toMatchObject({
+      variables: [],
+      needsAll: true,
+    });
   });
 });
 

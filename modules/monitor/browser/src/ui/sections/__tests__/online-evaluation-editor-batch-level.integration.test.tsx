@@ -172,6 +172,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
         traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
@@ -325,6 +329,7 @@ function estimateMatching(perDay: number) {
     window: { days: 7, start: "2026-12-11T00:00:00Z", end: "2026-12-18T00:00:00Z" },
     traces: daily,
     matched: daily,
+    matchedUnit: "trace",
     calls: daily,
     costPerCallUsd: null,
     costPerDayUsd: null,
@@ -551,8 +556,8 @@ describe("given a new online evaluation", () => {
     expect(wrote("monitors.create")[0]?.query).toContain(TRACE_PERIOD);
   });
 
-  /** @scenario "At batch level the sample control and per-trace follow-up actions are hidden" */
-  it("hides the sample and offers only Send alert", async () => {
+  /** @scenario "At batch level the sample control is hidden" */
+  it("hides the sample", async () => {
     renderNew();
     expect(screen.getByLabelText("Share of matches judged, slider")).toBeInTheDocument();
     await pickBatch();
@@ -561,10 +566,6 @@ describe("given a new online evaluation", () => {
     expect(screen.getByTestId("batch-runs-on")).toHaveTextContent(
       "Every match in the batch, up to 10,000 traces.",
     );
-    const followUps = screen.getByTestId("follow-up-actions");
-    expect(within(followUps).getAllByText("Send alert").length).toBeGreaterThan(0);
-    expect(within(followUps).queryAllByText("Add to dataset")).toEqual([]);
-    expect(within(followUps).queryAllByText("Add a label")).toEqual([]);
   });
 
   /** @scenario "The editor shows the batch limit before saving" */
@@ -597,10 +598,31 @@ describe("given a new online evaluation", () => {
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
       draft: { level: "batch", schedule: hourly, query: expect.stringContaining(TRACE_PERIOD) },
     });
-    expect(await screen.findByText(/^Latest batch, .* matching the filters$/)).toBeTruthy();
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).not.toHaveProperty("window");
+    expect(screen.getByTestId("test-range")).toHaveTextContent("Latest batch");
+    expect(await screen.findByTestId("test-plan")).toHaveTextContent(
+      /\d{2}:\d{2} to .*\d{2}:\d{2}/,
+    );
     expect(screen.getByTestId("test-empty")).toHaveTextContent(
       "No trace in this window matches the query.",
     );
+  });
+
+  /** @scenario "A batch-level draft can be tested on a picked range instead of its latest batch" */
+  it("sends the picked range, and none again for the latest batch", async () => {
+    renderNew();
+    await pause();
+    await pickBatch();
+    await pause();
+    await user().click(screen.getByTestId("test-range"));
+    await user().click(await screen.findByText("Last 7 days"));
+    await waitFor(() =>
+      expect(wrote("preview").at(-1)).toMatchObject({ level: "batch", window: { days: 7 } }),
+    );
+
+    await user().click(screen.getByTestId("test-range"));
+    await user().click(await screen.findByRole("button", { name: "Latest batch" }));
+    await waitFor(() => expect(wrote("preview").at(-1)).not.toHaveProperty("window"));
   });
 });
 

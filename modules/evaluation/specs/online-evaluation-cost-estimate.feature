@@ -118,6 +118,7 @@ Feature: Cost strip for a draft online evaluation
       Then the count reads the conversations view, so a condition on its columns such as TraceCount holds
       And the LastTraceAt window bound the editor writes is left out of the count, never an error
       And the turns and the size of a call are read from the traces of the matched conversations
+      And the answer says which of the two it counted
       And a batch over traces still counts traces
 
     @unit
@@ -155,6 +156,20 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for the estimate
       Then each call is priced at the project's rule, not the catalogue rate
       And a model only the project's rule names is priced, at 0 when the rule says 0
+
+    @unit @regression
+    Scenario: An LLM judge on a provider LangWatch supplies is priced at the catalogue rate
+      Given the judge's model runs on a provider LangWatch supplies to the organization
+      And the project has a cost rule for that model
+      When the viewer asks for the estimate
+      Then each call is priced at the catalogue rate, as the call itself is charged
+      And a model the catalogue does not list is left unpriced, so the daily cap warns
+
+    @unit @regression
+    Scenario: A project cost rule that would price an LLM judge below zero is ignored
+      Given the project has a cost rule for the judge's model that prices a call below 0 USD
+      When the viewer asks for the estimate
+      Then each call is priced at the catalogue rate, as the call itself is charged
 
     @unit
     Scenario: Cost rules that cannot be read leave an LLM judge unpriced
@@ -341,6 +356,12 @@ Feature: Cost strip for a draft online evaluation
       When a draft is sent to POST /api/v1/monitors/estimate
       Then the application is asked for the estimate of the key's project, with the key's credential
       And the answer carries numbers only
+
+    @unit
+    Scenario: An estimate from a server that does not name what it counted still reads
+      Given a valid estimate without the unit matched is counted in
+      When a client reads it with the published schema
+      Then it is accepted, and so is one that names traces or conversations
 
     @integration
     Scenario: The REST estimate answers issues, not an error, for a query it cannot count

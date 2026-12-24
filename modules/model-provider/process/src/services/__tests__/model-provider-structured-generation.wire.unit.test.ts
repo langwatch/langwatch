@@ -80,7 +80,9 @@ async function harness({ model, reply }: { model: string; reply: (body: SentBody
   });
   const { logger, lines } = createTestLogger();
   const service = ModelProviderStructuredGenerationService.create({
-    execution: { resolveWithModel: async () => ({ handle, model, dialect: "chat" }) },
+    execution: {
+      resolveWithModel: async () => ({ handle, model, dialect: "chat", projectRates: [] }),
+    },
     logger,
   });
   const generate = () =>
@@ -252,13 +254,21 @@ describe("structured generation on the wire", () => {
       await expect(generate()).resolves.toEqual(answer);
     });
 
-    it("never takes an object the model only thought about", async () => {
+    it.each([
+      ["whole", `<think>${WRITTEN}</think>Sorry, I can't.`],
+      [
+        "with a marker in a value",
+        '<think>{"answer":{"name":"literal </think>"}}</think>Sorry, I cannot answer.',
+      ],
+      ["after a marker in the words", `<think>I write </think> then ${WRITTEN}</think>Sorry.`],
+      ["and never finished", '<think>{"answer":{"name":"literal </think>"}} or so'],
+    ])("never takes an object the model only thought about, %s", async (_place, content) => {
       const { generate } = await harness({
         model: LLAMA,
         reply: (body) =>
           "tools" in body
             ? refusal("this model does not support tools")
-            : completion({ content: `<think>${WRITTEN}</think>Sorry, I can't.` }, "stop"),
+            : completion({ content }, "stop"),
       });
 
       await expect(generate()).rejects.toThrow("Invalid input");
@@ -274,7 +284,13 @@ describe("structured generation on the wire", () => {
       await generate();
 
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toMatchObject({ errorName: "AI_APICallError", statusCode: 400 });
+      expect(lines[0]).toMatchObject({
+        errorName: "AI_APICallError",
+        statusCode: 400,
+        projectId: "project_1",
+        featureKey: "scenarios.generator",
+        model: LLAMA,
+      });
       const logged = JSON.stringify(lines);
       expect(logged).not.toContain("A refund request");
       expect(logged).not.toContain("You generate scenarios.");

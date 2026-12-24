@@ -97,7 +97,39 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: Check a query that matches less than once a day
     When I check a query that matched three traces in seven days, with a model that has no price
     Then I see the count over the seven days, not a rate of zero a day
-    And the cost is said to be unknown
+    And the cost is said to be unknown, without a reason the answer does not give
+
+  @unit
+  Scenario: Check a query on a project counted over one day
+    When I check a query whose matches are counted over the last day only
+    Then a count of less than one a day is given in the last day
+
+  @unit
+  Scenario: Check a query on a quiet project
+    Given the project's traces a day are counted over the last day, and the matches over seven days
+    When I check a query
+    Then a project without traces that day is said to have none in the last day, not in seven days
+
+  @unit
+  Scenario: Check a query that costs less than a cent a day
+    When I check a query whose cost comes to a fraction of a cent a day
+    Then the cost is said to be under 0.01 USD a day, never 0.00
+
+  @unit
+  Scenario: Check a batch over conversations
+    When I check a batch query that reads FROM conversations
+    Then what it matched is counted as conversations, not traces
+
+  @unit
+  Scenario: Check a query on a platform that does not name what it counted
+    Given my LangWatch does not say whether it counted traces or conversations
+    When I check a query at any level
+    Then I see how much it matched without a unit, since a guess could be wrong
+
+  @unit
+  Scenario: Check a query with an evaluator that calls no model
+    When I check a query with an evaluator that runs code or the query alone
+    Then no model calls are shown, and the cost still is
 
   @unit
   Scenario: Check a query before saving it
@@ -146,6 +178,32 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: Update a monitor to run another evaluator
     When I run "langwatch monitor update" with --evaluator-id
     Then the check type of that evaluator is saved with it
+
+  @unit
+  Scenario: Update to an evaluator whose check type cannot be read is refused
+    Given my LangWatch does not answer what an evaluator reads, or my key may not view it
+    When I run "langwatch monitor update" with --evaluator-id
+    Then nothing changes and the error says to pass --check-type
+    And with --check-type that type is saved with the evaluator
+
+  @unit
+  Scenario: A new query on a conversation that never ends gets the default end rule
+    Given a conversation monitor with no end rule and no idle timeout
+    When I run "langwatch monitor update" with only --query
+    Then the default end rule is saved with the query, so its conversations are judged
+    And a saved end rule or idle timeout is left alone, and a trace monitor gets none
+
+  @unit
+  Scenario: A whole end rule needs no default
+    Given a conversation monitor with no end rule
+    When I run "langwatch monitor update" with --query, --no-ended-attribute, --ends-when and --quiet-minutes
+    Then that end rule is saved, and the defaults are not read
+
+  @unit
+  Scenario: Updating the query with a key that may not view evaluations is refused
+    Given an API key with evaluations:update and without evaluations:view
+    When I run "langwatch monitor update" with --query
+    Then nothing changes and the error names evaluations:view
 
   Scenario: Create a guardrail monitor
     When I run "langwatch monitor create 'Content Filter' --check-type ragas/toxicity --execution-mode AS_GUARDRAIL --sample 0.5"

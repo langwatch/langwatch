@@ -18,6 +18,7 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { CreateModelProviderOptions } from "./commands/model-providers/create";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import type { TryModelOptions } from "./commands/models/models";
@@ -2587,6 +2588,37 @@ function registerModelProviderCommands(program: Command): void {
 
   emitsResult(
     modelProviderCmd
+      .command("create <provider>")
+      .description(
+        "Add a model provider next to any the organization already has (needs organization:manage)",
+      )
+      .requiredOption(
+        "--scope <scope>",
+        "Who can use it: organization, team or project (team and project need --scope-id)",
+      )
+      .option("--scope-id <id>", "The team or project id, with --scope team or --scope project")
+      .option("--name <name>", "Name that tells it apart (default: the provider's own name)")
+      .option("--enabled <boolean>", "Create it enabled (default) or disabled", (v) => v === "true")
+      .option(
+        "--custom-key <NAME=VALUE>",
+        "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
+        (value: string, previous: string[] | undefined) => [...(previous ?? []), value],
+      )
+      .option(
+        "--custom-keys-from-env <names>",
+        "Comma-separated variable names whose values are read from the environment",
+      )
+      .option("--custom-keys-stdin", "Read KEY=value lines from standard input")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (provider: string, options: CreateModelProviderOptions) => {
+      const { createModelProviderCommand: impl } =
+        await import("./commands/model-providers/create.js");
+      return impl(provider, options);
+    },
+  );
+
+  emitsResult(
+    modelProviderCmd
       .command("set <provider>")
       .description("Configure a model provider (e.g. openai, anthropic)")
       .option("--enabled <boolean>", "Enable or disable the provider", (v) => v === "true")
@@ -5086,6 +5118,10 @@ function registerMonitorCommands(program: Command): void {
       .option("--execution-mode <mode>", "Execution mode: ON_MESSAGE, AS_GUARDRAIL, MANUALLY")
       .option("--sample <rate>", "Sampling rate 0.0-1.0")
       .option("--evaluator-id <id>", "Run another saved evaluator")
+      .option(
+        "--check-type <type>",
+        "Check type of the new evaluator; read from the evaluator when left out",
+      )
       .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
       .option("--level <level>", MONITOR_LEVEL_HELP)
       .option("--query <sql>", MONITOR_QUERY_HELP)
