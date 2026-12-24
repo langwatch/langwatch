@@ -169,32 +169,45 @@ the folder.
 
 - **Only a plain command runs without a card.** The whole text must fit a small
   grammar (`plain-command.ts`) that bash cannot read in another way, checked in
-  one pass: words of ordinary characters; a single-quoted string with no `$`,
+  one pass: words of letters, digits and `_./,:=+@%^*?-`, with `~`, `[` and `]`
+  only inside a word; a single-quoted string with no `$`,
   backtick or quote in it (a backslash is kept, for `printf '%s\n'`); a
   double-quoted string with no backslash, `$`, backtick or nested quote; the
   separators `&&`, `||`, `;`, `|` and a newline; the redirects `>`, `>>`, `<`,
-  `2>`, `2>>`, `2>&1`, `>&2`; a backslash before a newline only after a blank;
+  `2>`, `2>>`; an output copy such as `2>&1` or `>&2` that ends at a blank or a
+  separator, read by one function (`outputCopyAt`) that the policy's parse uses
+  too, so the two cannot split it differently; a backslash before a newline only
+  after a blank;
   `@{n}` after a ref; and a here-document only with a plain quoted delimiter
   such as `'EOF'`. Anything else asks, under a session grant too: a variable, a
   brace list, `$'...'`, a tilde that names a user, a `#`, a lone `&`, a
   subshell, `<<<`, an unquoted delimiter. Skip mode still runs it. The rest of
   the rules read the words of a command that fits.
-- **A wildcard runs only where it cannot stand for an option.** `*.ts` and
-  `./*.ts` run; a word that is only a wildcard, starts with `-` or is an empty
-  string joined to one asks for git and for a read-only command with an option
-  that writes or runs a program (`sort`, `uniq`, `diff`, `file`, `tree`,
-  `date`). `wc -l *.ts` and `du -sh *.log` run, as neither has such an option.
+- **A wildcard runs only where it cannot stand for an option.** For git and for
+  a read-only command with an option that writes or runs a program (`sort`,
+  `uniq`, `diff`, `file`, `tree`, `date`), any word that starts with a wildcard
+  asks, as it can match a file named like an option; `./*.ts` runs. `wc -l *.ts`
+  and `du -sh *.log` run, as neither command has such an option.
 - **Options are an exact allow list.** `GIT_SUBCOMMAND_OPTIONS` names, per git
   subcommand, the options that run without a card, and `READ_ONLY_COMMAND_RULES`
   does the same for `ls`, `cat`, `head`, `wc`, `sort`, `du` and the other
   read-only commands; any other option asks, and so does a shortened long
-  option. Git is read the way git reads it: an option takes a value only as
+  option. A `--no-` form runs only when it is on the list itself
+  (`GIT_NEGATED_OPTIONS` for git), and no mode of `git config` has one. A
+  bundle of short options (`-qn`) runs only when every letter is a listed flag;
+  a letter that takes a value may only end it and take the next word
+  (`-am msg`). A value joined to a letter runs for git, which takes all of it,
+  and for a read-only command only with no letter in it (`-n5`, `-t,`), since
+  `tree -L2o` reads the `o` as `-o`. A read-only command takes a number that
+  starts with a dash as a value (`head -n -1`). Git is read the way git reads it: an option takes a value only as
   that subcommand documents, a value that starts with `-` asks, and `git stash`
   is read per verb. Options before the subcommand come from a short list
   (`--no-pager`, `--no-optional-locks`, the pathspec switches); `-c`,
-  `--exec-path` and `--config-env` ask. The grant for a line with unnamed
-  options names the subcommand and the exact set of them, so a grant for one
-  never covers a line that adds another. An allowlist that grows by one line per
+  `--exec-path` and `--config-env` ask. One grant pattern names everything
+  unusual on the line: the destructive form, the exact set of unnamed options,
+  a repository in a folder and a path in the git directory
+  (`git push --force --receive-pack to a folder`), and the card's reason says
+  each of them, so a grant missing one of them asks. An allowlist that grows by one line per
   option was chosen over a list of bad options, which would have to grow with
   every git release.
 - **`git config` runs only when it reads.** Git reads its options only up to
@@ -210,11 +223,13 @@ the folder.
   only for the variables that change how output reads (the language, the time
   zone, colour, the terminal). `env -i`, `--ignore-environment`, `env -` and an
   `env` that unsets a `GIT_` name, in any spelling, ask: they would drop the git
-  settings below. `git commit -F` reads a message file in the folder; one
-  outside it is refused like any other path.
+  settings below. The file `git commit -F` or `--file` names, written any way,
+  is judged as a path: one outside the folder is refused, a secret name asks.
 - **A write under `.git` asks**, in any letter case and through a link that
   resolves there, and so does a write inside a bare repository kept in the
-  folder, and any git command that names such a path (`git mv f .git/x`): git
+  folder, and any git command with an operand that is or lies inside `.git` or
+  such a repository, the target included (`git mv f .git/x`,
+  `git mv -f d/config backup.git`): git
   keeps the settings and hooks it runs in those directories. `.gitattributes`
   keeps running without a card. It names drivers (`diff=`, `filter=`, `merge=`)
   whose commands live only in git config, so on its own it cannot start
@@ -231,8 +246,8 @@ the folder.
   decided would miss one a checkout earlier in the same chain brings in, so they
   are turned off where the command starts, as `tools/thuishaven/app/pr.go` does
   for `worktree add`. A command the developer answered runs the way their own
-  git does, every time: one allowed once, one a session grant covers, and one
-  skip mode runs. `safe.bareRepository` needs git 2.38 or later and
+  git does, every time: one allowed once, one a session grant covers, and every
+  command while permission checks are off, a plain `git commit` included. `safe.bareRepository` needs git 2.38 or later and
   `GIT_CONFIG_COUNT` git 2.31; older git ignores them.
 - **A command that ran without a card says which hooks it left out.** When a
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in

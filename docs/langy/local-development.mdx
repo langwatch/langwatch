@@ -61,7 +61,7 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 | Edit a file, write a new file | No |
 | Run a read-only command (`ls`, `cat`, `wc -l *.ts`, `git status`, `git diff`, `git log`, `node -v`, and similar) with its usual options | No |
 | Run git in the folder (`git add`, `git commit`, `git checkout`, `git branch`, `git fetch`, `git pull`, `git push`, `git merge`, `git rebase`, `git stash`, and similar) with its usual options | No |
-| Run a command with an option that is not on its list, a shortened long option, a variable, a here-string or other shell syntax outside the plain forms | Yes |
+| Run a command with an option that is not on its list, a shortened long option, a variable, a lone `&`, a here-string or other shell syntax outside the plain forms | Yes |
 | Change a git setting (`git config <key> <value>`), or write to a path under `.git` | Yes |
 | Run a git command that throws work away or rewrites history the remote already has (`git push --force`, `git push --delete`, `git reset --hard`, `git clean -fd`, `git checkout -- <path>`, `git restore <path>`, `git branch -D`, `git stash drop`, `git filter-branch`, `git rm -f`, `git config --global`) | Yes |
 | Run any other command (`pnpm test`, `pnpm install`, `rm`) | Yes |

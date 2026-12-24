@@ -106,7 +106,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command asks for permission
       And the reason says what it does is not known before it runs
       And the same text in single quotes, or in a here-document with a plain quoted delimiter, is read as it is written
-      And a wildcard that is a whole word, starts with a dash or follows an empty string asks for git and for a read-only command that has options which write or run a program
+      And a word that starts with a wildcard asks for git and for a read-only command that has options which write or run a program, while ./*.ts runs
       And wc -l *.ts, du -sh *.log and ls *.py still run
 
     # Only a command whose whole text fits a small plain grammar runs without a
@@ -116,16 +116,17 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy runs a command outside the plain forms, such as an unquoted or unusual here-document delimiter, a here-string, a comment, a lone ampersand, a subshell, or a quoted string holding a dollar, a backquote or a nested quote
       Then the command asks for permission, under a session grant too
       And the reason says it uses shell syntax outside the plain forms that run without asking
-      And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, and printf with a leading dash still run
+      And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, an output copy such as 2>&1, brackets or letters outside ASCII inside a path, and printf with a leading dash still run
+      And 2>&1 is read as one redirect, so a session grant never covers a word after it
       And a very long line is decided at once
 
     # Git runs without a card by subcommand and by option: each subcommand names
     # the options it runs with, so an option git adds later asks until it is named.
     @unit
     Scenario: A git option that is not named for its subcommand asks
-      When Langy runs an ordinary git subcommand or a read-only command with an option that is not named for it, a shortened long option, a git option before the subcommand that is not named, or a value starting with a dash where git takes a value
+      When Langy runs an ordinary git subcommand or a read-only command with an option that is not named for it, a shortened long option, a --no- form that is not itself on the list, a bundle of short options with a letter that is not a listed flag, a git option before the subcommand that is not named, or a value starting with a dash where git takes a value
       Then the command asks for permission
-      And the session grant names the subcommand and the exact set of options that are not named, so it does not cover a line that adds another
+      And the session grant names the destructive form, the exact set of options that are not named and a repository in a folder together, and the card says each of them, so a grant missing one of them asks
       And git config reads its options only up to the first operand
       And git commit -F with a file in the folder, git stash list --format and git shortlog -sn still run at once
 
@@ -161,7 +162,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And an ext:: remote is refused
       And a repository kept in a folder of this machine is not reached, whatever name the remote has
       And a command I answered on the card runs the way my own git runs it
-      And so does every run a session grant covers, and every run while permission checks are off
+      And so does every run a session grant covers, and every command while permission checks are off, a plain commit included
       And a command started in the background keeps the hooks turned off
 
     @unit

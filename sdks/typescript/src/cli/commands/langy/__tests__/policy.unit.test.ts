@@ -1327,7 +1327,7 @@ describe("when Langy lists the branches or the tags of the repository", () => {
   /** @scenario "A listing form of a git subcommand that also writes runs" */
   it("runs the listing forms as reads", () => {
     for (const [command, kind] of listings) {
-      expect(bash(command).kind).toBe(kind);
+      expect(bash(command).kind, command).toBe(kind);
     }
     const listed = bash("git branch --list 'langy/*' && pnpm typecheck");
     expect(listed.kind).toBe("ask");
@@ -1511,11 +1511,11 @@ describe("when Langy runs git with an option", () => {
   /** @scenario "A git option that is not named for its subcommand asks" */
   it("asks for an option that is not named for the subcommand", () => {
     const unnamed: [string, string][] = [
-      ["git fetch --upload-pack='true' ./", "git fetch --upload-pack"],
+      ["git fetch --upload-pack='true' ./", "git fetch --upload-pack to a folder"],
       ["git fetch --upload-pack true origin", "git fetch --upload-pack"],
       ["git pull --upload-pack=true origin main", "git pull --upload-pack"],
-      ["git ls-remote --upload-pack=true .", "git ls-remote --upload-pack"],
-      ["git push --receive-pack=true . HEAD:x", "git push --receive-pack"],
+      ["git ls-remote --upload-pack=true .", "git ls-remote --upload-pack to a folder"],
+      ["git push --receive-pack=true . HEAD:x", "git push --receive-pack to a folder"],
       ["git push --exec=true origin", "git push --exec"],
       ["git rebase --exec 'make' origin/main", "git rebase --exec"],
       ["git rebase -x make origin/main", "git rebase -x"],
@@ -1535,8 +1535,8 @@ describe("when Langy runs git with an option", () => {
       expect(decision.kind, command).toBe("ask");
       if (decision.kind !== "ask") continue;
       expect(decision.pattern, command).toBe(pattern);
-      expect(decision.reason, command).toBe(
-        "This uses a git option that is not on the list that runs without asking.",
+      expect(decision.reason, command).toContain(
+        "This uses a git option that is not on the list that runs without asking",
       );
     }
   });
@@ -1924,7 +1924,7 @@ describe("when a read-only command carries an option", () => {
       "file --files-from names",
       "tail --foll README.md",
       "printf -v x y",
-      "head -n -5 README.md",
+      "head -n --follow README.md",
     ]) {
       const decision = bash(command);
       expect(decision.kind, command).toBe("ask");
@@ -2054,5 +2054,201 @@ describe("given a real folder holding a bare repository and a plain directory", 
     expect(onDisk({ tool: "local_bash", params: { command: "git fetch origin" } }).kind).toBe(
       "run",
     );
+  });
+  /** @scenario "Writing under the git directory asks" */
+  it("asks for a git mv onto the bare repository's own folder", () => {
+    const decision = onDisk({
+      tool: "local_bash",
+      params: { command: "git mv -f d/config backup.git" },
+    });
+    expect(decision.kind).toBe("ask");
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("reads a commit message file through a link as the file it reaches", () => {
+    fs.symlinkSync("/etc/hostname", path.join(root, "out"));
+    const decision = onDisk({ tool: "local_bash", params: { command: "git commit -F out" } });
+    expect(decision.kind).toBe("refuse");
+  });
+});
+
+describe("when a line could be read in another way under a grant", () => {
+  /** @scenario "A line is read where bash ends it" */
+  it("reads 2>&1 as one redirect, so a grant does not cover a word after it", () => {
+    expect(parseCommand("git push origin main 2>&1 --force").parts).toHaveLength(1);
+    expect(parseCommand("git push origin main >&2 --force").parts).toHaveLength(1);
+    // What a line split at the `&` would have granted covers none of these.
+    const grants = ["git push", "1 *", "2 *"];
+    for (const command of [
+      "git push origin main 2>&1 --force",
+      "git log 2>&1 --output=f",
+      "cat a 2>&1 .env",
+      "git status 2>&1x",
+    ]) {
+      expect(bash(command, { grants }).kind, command).not.toBe("run");
+    }
+    expect(bash("pnpm test 2>&1", { grants: ["pnpm test"] })).toEqual({
+      kind: "run",
+      answered: true,
+    });
+    expect(bash("git status 2>&1 | head -5")).toEqual({ kind: "run" });
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("names a force push to a folder apart from a force push, in the pattern and the reason", () => {
+    const decision = bash("git push --force ./backup main");
+    expect(decision).toMatchObject({
+      kind: "ask",
+      pattern: "git push --force to a folder",
+      reason: expect.stringContaining("rewrites history"),
+    });
+    const reason = decision.kind === "ask" ? decision.reason : "";
+    expect(reason).toContain("repository");
+    expect(bash("git push --force ./backup main", { grants: ["git push --force"] }).kind).toBe(
+      "ask",
+    );
+    expect(bash("git push --force origin main", { grants: ["git push --force"] })).toEqual({
+      kind: "run",
+      answered: true,
+    });
+  });
+});
+
+describe("when a line names several unusual things at once", () => {
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("names the destructive form, the unnamed options and the folder in one grant", () => {
+    const decision = bash("git push --force --receive-pack=x ./backup main");
+    expect(decision).toMatchObject({
+      kind: "ask",
+      pattern: "git push --force --receive-pack to a folder",
+    });
+    const reason = decision.kind === "ask" ? decision.reason : "";
+    for (const clause of ["not on the list", "rewrites history", "repository"]) {
+      expect(reason, clause).toContain(clause);
+    }
+    for (const grant of [
+      "git push --force",
+      "git push --force --receive-pack",
+      "git push --force to a folder",
+    ]) {
+      expect(
+        bash("git push --force --receive-pack=x ./backup main", { grants: [grant] }).kind,
+        grant,
+      ).toBe("ask");
+    }
+  });
+});
+
+describe("when options are joined into one word", () => {
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("runs a bundle only of listed flags, with a value letter only at its end", () => {
+    for (const command of [
+      'git commit -am "Add tracing"',
+      "git status -uno",
+      "git log -n5",
+      "tree -dL 2",
+      "sort -t, -k2 names.txt",
+      "ls -la",
+    ]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+    for (const command of [
+      'git commit -qma "Add tracing"',
+      "tree -Ld 2",
+      "tree -L2o out.txt",
+      "sort -k2o out names.txt",
+      "ls -lwx",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+  });
+
+  /** @scenario "A git option that is not named for its subcommand asks" */
+  it("runs a --no- form only when it is itself on a list", () => {
+    for (const command of [
+      "git log --no-merges",
+      "git commit --no-verify -m x",
+      "git branch --no-merged main",
+    ]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+    for (const command of [
+      "git commit --no-post-rewrite -m x",
+      "git log --no-output",
+      "sort --no-unique a",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+  });
+});
+
+describe("when git config takes a read mode back", () => {
+  /** @scenario "Setting a git config value asks and reading one runs" */
+  it("asks for every --no- form of a read mode", () => {
+    for (const command of [
+      "git config --get --no-get core.pager ./x",
+      "git config --list --no-list core.fsmonitor x",
+      "git config --get-all --no-get-all core.pager x",
+      "git config --get-regexp --no-get-regexp core.pager x",
+      "git config --get-urlmatch --no-get-urlmatch core.pager x",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+    expect(bash("git config --get core.pager")).toEqual({ kind: "run" });
+  });
+});
+
+describe("when tree joins a letter to an option that takes a value", () => {
+  /** @scenario "A read-only command with an option that runs a program or writes asks" */
+  it("asks unless -L carries only digits and -P and -I take the next word", () => {
+    for (const command of ["tree -L2o out.txt", "tree -Po a out.txt", "tree -Ia"]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+    for (const command of ["tree -L2", "tree -L 2", "tree -P '*.ts'", "tree -I node_modules"]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+  });
+});
+
+describe("when permission checks are off", () => {
+  /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+  it("treats every run as answered, a plain commit too", () => {
+    expect(bash("git commit -m x", { skipPermissions: true })).toEqual({
+      kind: "run",
+      answered: true,
+    });
+    expect(bash("git commit -m x")).toEqual({ kind: "run" });
+  });
+});
+
+describe("when an ordinary read names a usual path or a negative number", () => {
+  /** @scenario "A read-only shell command runs at once" */
+  it("runs brackets inside a path, letters outside ASCII and a number that starts with a dash", () => {
+    for (const command of [
+      "cat app/[id]/page.tsx",
+      "cat é.txt",
+      "head -n -1 a",
+      "date -d '-1 day'",
+      "tail -n -5 log.txt",
+    ]) {
+      expect(bash(command), command).toEqual({ kind: "run" });
+    }
+    expect(bash("git log -n -1").kind).toBe("ask");
+  });
+});
+
+describe("when git commit reads its message from a file named by a bare word", () => {
+  /** @scenario "A secret file asks even for a read" */
+  it("judges the file as a path, for secret names and the folder", () => {
+    for (const command of [
+      "git commit -F secrets.yml",
+      "git commit --file secrets.yml",
+      "git commit --file=.env",
+      "git commit -F.env",
+    ]) {
+      expect(bash(command).kind, command).toBe("ask");
+    }
+    expect(bash("git commit -F msg.txt")).toEqual({ kind: "run" });
+    expect(bash("git commit -F - <<'EOF'\nx\nEOF")).toEqual({ kind: "run" });
   });
 });

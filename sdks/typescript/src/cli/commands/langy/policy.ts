@@ -12,7 +12,7 @@ import type {
   LocalCallErrorCode,
   LocalToolCall,
 } from "../../../agent/local-control-protocol";
-import { isPlainCommand } from "./plain-command";
+import { isPlainCommand, outputCopyAt } from "./plain-command";
 
 /** What the CLI does with one call. */
 export type PolicyDecision =
@@ -229,8 +229,7 @@ type GitOptionKind =
   | "longWithValue"
   | "short"
   | "shortWithValue"
-  | "shortAttached"
-  | "shortStdin";
+  | "shortAttached";
 
 /**
  * The options one git subcommand runs with, no card asked, by kind (see
@@ -244,7 +243,6 @@ type GitOptionSet = Record<GitOptionKind, ReadonlySet<string>> & {
 /** The kind one word of an option spec is, and the name it adds. */
 function gitOptionKind(word: string): { kind: GitOptionKind; name: string } {
   if (/^-\w\?$/.test(word)) return { kind: "shortAttached", name: word[1]! };
-  if (/^-\w=-$/.test(word)) return { kind: "shortStdin", name: word[1]! };
   if (word.endsWith("!") || /=./.test(word)) return { kind: "exact", name: word.replace(/!$/, "") };
   const takesValue = word.endsWith("=");
   const name = takesValue ? word.slice(0, -1) : word;
@@ -253,9 +251,9 @@ function gitOptionKind(word: string): { kind: GitOptionKind; name: string } {
 }
 
 /**
- * Reads `"--stat --format= -n= -u? -F=- --rebase!"`: `=` takes a value, `?` an
- * attached one, `=-` only `-`, and `!` or a written value runs only as written.
- * Every option not written here asks, so one git adds later costs a card.
+ * Reads `"--stat --format= -n= -u? --no-verify --rebase!"`: `=` takes a value, `?`
+ * an attached one, and `!` or a written value runs only as written. Any other
+ * option asks, a `--no-` form included unless it is written here itself.
  */
 function gitOptions(spec: string, { counts = false }: { counts?: boolean } = {}): GitOptionSet {
   const kinds: Record<GitOptionKind, Set<string>> = {
@@ -265,7 +263,6 @@ function gitOptions(spec: string, { counts = false }: { counts?: boolean } = {})
     short: new Set(),
     shortWithValue: new Set(),
     shortAttached: new Set(),
-    shortStdin: new Set(),
   };
   for (const word of spec.split(/\s+/).filter((entry) => entry !== "")) {
     const { kind, name } = gitOptionKind(word);
@@ -374,13 +371,13 @@ export const GIT_SUBCOMMAND_OPTIONS: ReadonlyMap<string, GitOptionSet> = new Map
   [
     "branch",
     gitOptions(`-a --all -r --remotes -v --verbose -l --list --show-current --contains
-    --merged --points-at= --sort= --format= --color --column --abbrev -i --ignore-case
+    --merged --no-contains --no-merged --points-at= --sort= --format= --color --column --abbrev -i --ignore-case
     --omit-empty -d --delete -D -m --move -M -c --copy -f --force -u= --set-upstream-to=
     --unset-upstream -t --track --create-reflog -q --quiet`),
   ],
   [
     "tag",
-    gitOptions(`-l --list -n? --sort= --format= --contains --merged --points-at= --column
+    gitOptions(`-l --list -n? --sort= --format= --contains --merged --no-contains --no-merged --points-at= --column
     --color -i --ignore-case -d --delete -a --annotate -m= --message= -f --force --cleanup=
     --create-reflog --omit-empty`),
   ],
@@ -564,25 +561,32 @@ export function readGitCommandLine(args: string[]): GitCommandLine {
 /** The option a short cluster carries that the set does not name, or null. */
 function unnamedShortOption({
   word,
-  next,
   options,
+  readOnlyCommand,
 }: {
   word: string;
-  next: string | undefined;
   options: GitOptionSet;
+  readOnlyCommand: boolean;
 }): { unnamed: string | null; takesNext: boolean } {
   const letters = word.slice(1);
   if (options.counts && /^\d+$/.test(letters)) return { unnamed: null, takesNext: false };
-  for (let at = 0; at < letters.length; at += 1) {
-    const letter = letters[at]!;
-    const last = at === letters.length - 1;
-    if (options.shortWithValue.has(letter)) return { unnamed: null, takesNext: last };
-    if (options.shortAttached.has(letter)) return { unnamed: null, takesNext: false };
-    const stdin = letters.slice(at + 1) === "-" || (last && next === "-");
-    if (options.shortStdin.has(letter) && stdin) return { unnamed: null, takesNext: last };
-    if (!options.short.has(letter)) return { unnamed: `-${letter}`, takesNext: false };
+  const first = letters[0]!;
+  if (options.shortWithValue.has(first) || options.shortAttached.has(first)) {
+    // Git takes all of a joined value (`-uno`). A read-only command's joined value
+    // runs only with no letter in it (`-n5`, `-t,`): `tree -L2o` reads `o` as `-o`.
+    const joined = letters.slice(1);
+    if (joined === "") return { unnamed: null, takesNext: options.shortWithValue.has(first) };
+    const lettered = readOnlyCommand && /[A-Za-z]/.test(joined);
+    return { unnamed: lettered ? word : null, takesNext: false };
   }
-  return { unnamed: null, takesNext: false };
+  // A bundle (`-qn`) runs only when every letter is a listed flag; a letter that
+  // takes a value may only end it and take the next word (`-am msg`).
+  const flags = letters.slice(0, -1);
+  const last = letters.at(-1)!;
+  const unlisted = flags.split("").find((letter) => !options.short.has(letter));
+  if (unlisted !== undefined) return { unnamed: `-${unlisted}`, takesNext: false };
+  if (options.shortWithValue.has(last)) return { unnamed: null, takesNext: true };
+  return { unnamed: options.short.has(last) ? null : `-${last}`, takesNext: false };
 }
 
 /** The option a long word carries that the set does not name, or null. */
@@ -593,13 +597,8 @@ function unnamedLongOption({ word, options }: { word: string; options: GitOption
   if (options.exact.has(word)) return { unnamed: null, takesNext: false };
   const equalsAt = word.indexOf("=");
   const name = equalsAt === -1 ? word : word.slice(0, equalsAt);
-  // `--no-verify` turns off a named `--verify`; turning a named option off runs too.
-  const positive = name.startsWith("--no-") ? `--${name.slice(5)}` : name;
-  if (options.longWithValue.has(name) || options.longWithValue.has(positive)) {
-    return { unnamed: null, takesNext: equalsAt === -1 && name === positive };
-  }
-  if (options.long.has(name) || options.long.has(positive))
-    return { unnamed: null, takesNext: false };
+  if (options.longWithValue.has(name)) return { unnamed: null, takesNext: equalsAt === -1 };
+  if (options.long.has(name)) return { unnamed: null, takesNext: false };
   return { unnamed: name, takesNext: false };
 }
 
@@ -608,7 +607,19 @@ function unnamedLongOption({ word, options }: { word: string; options: GitOption
  * option it does not name, the operands with every option value taken out,
  * and the options read, one name each (`-qn` is `-q` and `-n`).
  */
-export function readGitOptions({ rest, options }: { rest: string[]; options: GitOptionSet }): {
+export function readGitOptions({
+  rest,
+  options,
+  readOnlyCommand = false,
+}: {
+  rest: string[];
+  options: GitOptionSet;
+  /**
+   * A read-only command: a value such as `-1` or `-1 day` is a number, not an
+   * option, and a value joined to a short option may hold no letter.
+   */
+  readOnlyCommand?: boolean;
+}): {
   unnamed: string | null;
   /** Every option the set does not name, by name, in the order written. */
   unnamedAll: string[];
@@ -628,7 +639,7 @@ export function readGitOptions({ rest, options }: { rest: string[]; options: Git
       operands.push(word);
       continue;
     }
-    const read = readOptionWord({ word, next: rest[index + 1], options });
+    const read = readOptionWord({ word, next: rest[index + 1], options, readOnlyCommand });
     unnamedAll.push(...read.unnamed);
     flags.push(...read.flags);
     if (read.takesNext) index += 1;
@@ -645,19 +656,22 @@ function readOptionWord({
   word,
   next,
   options,
+  readOnlyCommand,
 }: {
   word: string;
   next: string | undefined;
   options: GitOptionSet;
+  readOnlyCommand: boolean;
 }): { unnamed: string[]; flags: string[]; takesNext: boolean } {
   const read = word.startsWith("--")
     ? unnamedLongOption({ word, options })
-    : unnamedShortOption({ word, next, options });
+    : unnamedShortOption({ word, options, readOnlyCommand });
   if (read.unnamed !== null) {
     return { unnamed: [read.unnamed.split("=")[0]!], flags: [], takesNext: false };
   }
   const value = read.takesNext ? next : undefined;
-  const dashValue = value !== undefined && value.startsWith("-") && value !== "-";
+  const number = readOnlyCommand && /^-\d/.test(value ?? "");
+  const dashValue = value !== undefined && value.startsWith("-") && value !== "-" && !number;
   return {
     unnamed: dashValue ? [value.split("=")[0]!] : [],
     flags: optionNames({ word, options }),
@@ -735,6 +749,30 @@ const GIT_STASH_OPTIONS_BY_VERB: ReadonlyMap<string, GitOptionSet> = new Map([
  * `--` and what follows on to `log` and `diff`, so it hides no option there.
  */
 export function gitOptionsFor({ subcommand, rest }: { subcommand: string; rest: string[] }) {
+  const read = gitOptionSetFor({ subcommand, rest });
+  if (read === undefined) return undefined;
+  const long = new Set([...read.options.long, ...GIT_NEGATED_OPTIONS]);
+  return { options: { ...read.options, long }, rest: read.rest };
+}
+
+/**
+ * The `--no-` forms that run with any git subcommand; any other one asks. Each
+ * only turns off a check, a colour, a hint or an automatic step, and none takes
+ * back a mode of `git config`.
+ */
+const GIT_NEGATED_OPTIONS: ReadonlySet<string> = new Set(
+  `--no-verify --no-edit --no-ff --no-commit --no-squash --no-stat --no-log --no-autostash
+  --no-rebase --no-tags --no-prune --no-progress --no-color --no-renames --no-prefix --no-abbrev
+  --no-relative --no-merges --no-decorate --no-walk --no-abbrev-commit --no-notes --no-follow
+  --no-mailmap --no-use-mailmap --no-track --no-guess --no-overlay --no-signoff --no-status
+  --no-gpg-sign --no-ahead-behind --no-column --no-keep-index --no-all --no-ignore-removal
+  --no-thin --no-follow-tags --no-autosquash --no-update-refs --no-rerere-autoupdate
+  --no-indent-heuristic --no-color-moved --no-rename-empty --no-checkout --no-guess-remote`
+    .split(/\s+/)
+    .filter((word) => word !== ""),
+);
+
+function gitOptionSetFor({ subcommand, rest }: { subcommand: string; rest: string[] }) {
   if (subcommand === "stash") {
     const verb = rest.find((word) => !word.startsWith("-"));
     const byVerb = verb === undefined ? undefined : GIT_STASH_OPTIONS_BY_VERB.get(verb);
@@ -804,6 +842,8 @@ function repositoryOperands({
 export interface GitAsking {
   effect: CommandEffect;
   pattern: string;
+  /** Every unusual thing the line does, for the card's reason. */
+  effects: CommandEffect[];
 }
 
 /**
@@ -826,34 +866,27 @@ export function gitAskingForm({
   const read = subcommand === undefined ? undefined : gitOptionsFor({ subcommand, rest });
   const parsed = read === undefined ? undefined : readGitOptions(read);
   const unnamed = [...unnamedGlobals, ...(parsed?.unnamedAll ?? [])];
-  if (unnamed.length > 0) {
-    return { effect: "unnamed_git_option", pattern: gitGrantPattern({ args, unnamed }) };
+  const effects: CommandEffect[] = unnamed.length > 0 ? ["unnamed_git_option"] : [];
+  const labels: string[] = [];
+  if (subcommand !== undefined && parsed !== undefined) {
+    const namesGitPath = rest.some((word) => !word.startsWith("-") && isGitPath(word));
+    if (namesGitPath) {
+      effects.push("writes_git_directory");
+      labels.push("into the git directory");
+    }
+    if (subcommand === "config" && !gitConfigReads({ rest })) effects.push("changes_repository");
+    const repositories = repositoryOperands({ subcommand, rest, operands: parsed.operands });
+    if (repositories.some((word) => namesALocalRepository({ word, isDirectory }))) {
+      effects.push("reaches_local_repository");
+      labels.push("to a folder");
+    }
   }
-  if (subcommand === undefined || parsed === undefined) return null;
-  const namesGitPath = rest.some((word) => !word.startsWith("-") && isGitPath(word));
-  if (namesGitPath) {
-    return { effect: "writes_git_directory", pattern: `git ${subcommand}` };
-  }
-  if (subcommand === "config" && !gitConfigReads({ rest })) {
-    return { effect: "changes_repository", pattern: "git config" };
-  }
-  const repositories = repositoryOperands({ subcommand, rest, operands: parsed.operands });
-  if (repositories.some((word) => namesALocalRepository({ word, isDirectory }))) {
-    return { effect: "reaches_local_repository", pattern: `git ${subcommand}` };
-  }
-  return null;
-}
-
-/**
- * The grant pattern of a git line with options that are not named: the
- * subcommand, its destructive form if any, and the exact set of those options,
- * so a grant for one option never covers a line that adds another.
- */
-function gitGrantPattern({ args, unnamed }: { args: string[]; unnamed: string[] }): string {
-  const { subcommand } = readGitCommandLine(args);
+  if (effects.length === 0) return null;
+  // One pattern names everything unusual on the line, so a grant missing one asks.
   const destructive = gitDestructiveForm(args)?.pattern;
   const base = destructive ?? (subcommand === undefined ? "git" : `git ${subcommand}`);
-  return [base, ...[...new Set(unnamed)].toSorted()].join(" ");
+  const pattern = [base, ...[...new Set(unnamed)].toSorted(), ...labels].join(" ");
+  return { effect: effects[0]!, pattern, effects };
 }
 
 /** A git form that asks: what it does, and the pattern a grant for it carries. */
@@ -1682,6 +1715,7 @@ class CommandScanner {
   }
 
   private stepRedirect(char: string): void {
+    if (this.readDuplication(char)) return;
     if ((char === "<" || char === ">") && this.next === "(") {
       this.hasSubstitution = true;
       this.hasRedirect = true;
@@ -1794,6 +1828,21 @@ class CommandScanner {
     if (char === "$" && EXPANSION_AFTER_DOLLAR.test(after)) this.hasExpansion = true;
   }
 
+  /**
+   * `2>&1` and `>&2` copy one output to another, as one redirect with no target.
+   * When a word character follows at once, bash reads a file name there: unclear.
+   */
+  private readDuplication(char: string): boolean {
+    if (char !== ">" && (this.tokenOpen || !/[0-9]/.test(char))) return false;
+    const copy = outputCopyAt(this.command, this.index);
+    if (copy === null) return false;
+    // Copying one output to another writes no file, so it is not counted as a redirect.
+    this.endToken();
+    this.index += copy.width;
+    if (!copy.clean) this.unclear = true;
+    return true;
+  }
+
   private startRedirect(width: number): void {
     this.hasRedirect = true;
     this.redirectPending = true;
@@ -1891,17 +1940,15 @@ export function grantName(name: string): string {
 export function grantPatternFor({
   tokens,
   quoted = [],
+  context = NO_CONTEXT,
 }: {
   tokens: string[];
   quoted?: boolean[];
+  context?: CommandContext;
 }): string {
   const name = grantName(tokens[0] ?? "");
   if (name === "git") {
-    const asking = gitAskingForm({ args: tokens.slice(1) });
-    const form =
-      asking?.effect === "unnamed_git_option"
-        ? asking
-        : (gitDestructiveForm(tokens.slice(1)) ?? asking);
+    const form = gitGrantForm({ args: tokens.slice(1), context });
     if (form !== null) return form.pattern;
   }
   const argument = tokens[1];
@@ -1916,18 +1963,45 @@ export function grantsAllow({
   tokens,
   quoted,
   grants,
+  context = NO_CONTEXT,
 }: {
   tokens: string[];
   quoted?: boolean[];
   grants: ReadonlySet<string>;
+  context?: CommandContext;
 }): boolean {
   const name = tokens[0];
   if (name === undefined || name === "") return false;
   const pattern = grantPatternFor({
     tokens,
+    context,
     ...(quoted === undefined ? {} : { quoted }),
   });
   return grants.has(pattern) || grants.has(`${grantName(name)} *`);
+}
+
+/**
+ * The git form a card names: the asking form's pattern names the destructive
+ * form, the unnamed options and a repository in a folder together; unnamed
+ * options lead the reason, then the destructive form.
+ */
+function gitGrantForm({
+  args,
+  context,
+}: {
+  args: string[];
+  context: CommandContext;
+}): GitAsking | null {
+  const { isDirectory, isGitPath } = context;
+  const asking = gitAskingForm({ args, isDirectory, ...(isGitPath ? { isGitPath } : {}) });
+  const destructive = gitDestructiveForm(args);
+  if (asking === null)
+    return destructive === null ? null : { ...destructive, effects: [destructive.effect] };
+  if (destructive === null) return asking;
+  const effect = asking.effect === "unnamed_git_option" ? asking.effect : destructive.effect;
+  // A config write the destructive form already names (`--global`) is said once.
+  const more = asking.effects.filter((entry) => entry !== "changes_repository");
+  return { effect, pattern: asking.pattern, effects: [destructive.effect, ...more] };
 }
 
 /** True when the token names a program by its path rather than by its name. */
@@ -2027,7 +2101,7 @@ function commandRuleAllows({
   options: GitOptionSet;
   maxOperands?: number;
 }): boolean {
-  const { unnamed, operands } = readGitOptions({ rest: args, options });
+  const { unnamed, operands } = readGitOptions({ rest: args, options, readOnlyCommand: true });
   if (unnamed !== null) return false;
   // A wildcard could stand for more operands than the cap, the last one written to.
   const wildcard = args.some((argument) => /[*?[]/.test(argument));
@@ -2340,7 +2414,9 @@ function readsEnvironment(tokens: string[]): boolean {
 function hasUnnamedOption({ name, args }: { name: string; args: string[] }): boolean {
   const rule = READ_ONLY_COMMAND_RULES.get(name);
   if (rule === undefined) return false;
-  return readGitOptions({ rest: args, options: rule.options }).unnamed !== null;
+  return (
+    readGitOptions({ rest: args, options: rule.options, readOnlyCommand: true }).unnamed !== null
+  );
 }
 
 /** What one part of a command changes. */
@@ -2382,10 +2458,7 @@ function gitEffectOf({
   verb: string | undefined;
   context: CommandContext;
 }): CommandEffect {
-  const { isDirectory, isGitPath } = context;
-  const asking = gitAskingForm({ args, isDirectory, ...(isGitPath ? { isGitPath } : {}) });
-  const form =
-    asking?.effect === "unnamed_git_option" ? asking : (gitDestructiveForm(args) ?? asking);
+  const form = gitGrantForm({ args, context });
   if (form !== null) return form.effect;
   if (verb !== undefined && GIT_NETWORK_SUBCOMMANDS.has(verb)) {
     return "reaches_network";
@@ -2405,6 +2478,11 @@ export function reasonFor({
   context?: CommandContext;
 }): string {
   const effects = new Set(parts.map((part) => effectOf({ part, context })));
+  for (const part of parts) {
+    const git =
+      part.tokens[0] === "git" ? gitGrantForm({ args: part.tokens.slice(1), context }) : null;
+    for (const effect of git?.effects ?? []) effects.add(effect);
+  }
   const clauses = EFFECT_ORDER.filter((effect) => effects.has(effect)).map(
     (effect) => EFFECT_CLAUSES[effect],
   );
@@ -2632,7 +2710,7 @@ function isUnderGitDirectory({
   const written = hasGitSegment(target);
   const inside = hasGitSegment(path.relative(rootReal, resolved));
   if (written || inside) return true;
-  for (let directory = path.dirname(resolved); ; directory = path.dirname(directory)) {
+  for (let directory = resolved; ; directory = path.dirname(directory)) {
     if (isGitDirectory(directory)) return true;
     if (directory === rootReal || directory === path.dirname(directory)) return false;
   }
@@ -2785,7 +2863,7 @@ function decideBash({
 
   const segments: CommandSegment[] = parsed.parts.map((part) => ({
     command: part.text,
-    pattern: grantPatternFor({ tokens: part.tokens, quoted: part.quoted }),
+    pattern: grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context }),
     readOnly: runsOnItsOwn(part),
   }));
 
@@ -2802,7 +2880,7 @@ function decideBash({
 
   const asking = parsed.parts.filter((part) => !runsOnItsOwn(part));
   const unanswered = asking.filter(
-    (part) => !grantsAllow({ tokens: part.tokens, quoted: part.quoted, grants }),
+    (part) => !grantsAllow({ tokens: part.tokens, quoted: part.quoted, grants, context }),
   );
   if (unanswered.length === 0 && isPlainCommand(command)) {
     return asking.length > 0 ? { kind: "run", answered: true } : { kind: "run" };
@@ -2822,7 +2900,9 @@ function decideBash({
   // a chain that checks and then publishes granted the check's pattern and
   // ran the rest under it.
   const patterns = [
-    ...new Set(asking.map((part) => grantPatternFor({ tokens: part.tokens, quoted: part.quoted }))),
+    ...new Set(
+      asking.map((part) => grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context })),
+    ),
   ];
   const secret = unanswered.map((part) => secretFileRead(part)).find((name) => name !== null);
   return {
@@ -2831,6 +2911,7 @@ function decideBash({
     pattern: grantPatternFor({
       tokens: unanswered[0]!.tokens,
       quoted: unanswered[0]!.quoted,
+      context,
     }),
     patterns,
     reason:
@@ -3045,13 +3126,8 @@ function pathsNamedAt({
   // folder; any other redirect target is judged as the path it names.
   if (part.redirectTarget[index] === true) return token === DISCARD_DEVICE ? named() : named(token);
   if ((token === "cd" || DIRECTORY_FLAGS.has(token)) && next !== undefined) return named(next);
-  const equals = /^(--[A-Za-z0-9-]+)=(.+)$/.exec(token);
-  if (equals) {
-    const value = equals[2]!;
-    const namesPath =
-      DIRECTORY_FLAGS.has(equals[1]!) || isPathCandidate({ name, token: value, afterEndOfOptions });
-    return namesPath ? named(value) : named();
-  }
+  const valuePath = pathOfOptionValue({ part, index, name, afterEndOfOptions });
+  if (valuePath !== undefined) return named(...valuePath);
   if (token === "--") return { paths: [], endsOptions: true };
   if (index === 0) return named();
   // A path attached to a short option, as in `-F/etc/passwd`, is judged as the path it names.
@@ -3059,6 +3135,53 @@ function pathsNamedAt({
   if (attached) return named(attached[1]!);
   if (isTextArgument({ name, token, quoted: part.quoted[index] === true })) return named();
   return isPathCandidate({ name, token, afterEndOfOptions }) ? named(token) : named();
+}
+
+/**
+ * The path an option's value names at `index`: a git message file, or the value
+ * of `--name=value`; an empty list when it names none, undefined when no value.
+ */
+function pathOfOptionValue({
+  part,
+  index,
+  name,
+  afterEndOfOptions,
+}: {
+  part: CommandPart;
+  index: number;
+  name: string;
+  afterEndOfOptions: boolean;
+}): string[] | undefined {
+  const messageFile = index === 0 ? undefined : gitMessageFile({ part, index });
+  if (messageFile !== undefined) return messageFile === "-" ? [] : [messageFile];
+  const equals = /^(--[A-Za-z0-9-]+)=(.+)$/.exec(part.tokens[index]!);
+  if (!equals) return undefined;
+  const value = equals[2]!;
+  const namesPath =
+    DIRECTORY_FLAGS.has(equals[1]!) || isPathCandidate({ name, token: value, afterEndOfOptions });
+  return namesPath ? [value] : [];
+}
+
+/** The git subcommands whose `-F` and `--file` read a message from a file. */
+const GIT_MESSAGE_FILE_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  "commit",
+  "tag",
+  "merge",
+  "notes",
+]);
+
+/**
+ * The message file `-F` or `--file` names at `index` in a git command that reads
+ * one, written any way (`-F f`, `-Ff`, `--file f`, `--file=f`), or undefined.
+ */
+function gitMessageFile({ part, index }: { part: CommandPart; index: number }): string | undefined {
+  if (part.tokens[0] !== "git") return undefined;
+  const { subcommand } = readGitCommandLine(part.tokens.slice(1));
+  if (subcommand === undefined || !GIT_MESSAGE_FILE_SUBCOMMANDS.has(subcommand)) return undefined;
+  const token = part.tokens[index]!;
+  if (token === "-F" || token === "--file") return part.tokens[index + 1];
+  const joined = /^(?:-F|--file=)(.+)$/.exec(token);
+  return joined?.[1];
 }
 
 /** File names a wildcard is measured against, for the secret-file rule. */
@@ -3177,6 +3300,6 @@ export function decide({
         })
       : decideFileTool({ call, root, realpath, isGitDirectory, homedir });
 
-  if (skipPermissions && decision.kind === "ask") return { kind: "run", answered: true };
+  if (skipPermissions && decision.kind !== "refuse") return { kind: "run", answered: true };
   return decision;
 }

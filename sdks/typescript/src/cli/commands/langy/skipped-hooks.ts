@@ -84,8 +84,8 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
   [
     "merge",
     {
-      hooks: [...MERGE_HOOKS, REF_HOOK],
-      addedBy: { "--continue": ["pre-commit"] },
+      hooks: [...MERGE_HOOKS, INDEX_HOOK, REF_HOOK],
+      addedBy: { "--continue": ["pre-commit", "post-commit"] },
       leftOutBy: {
         "--no-verify": NO_COMMIT_CHECKS,
         "--ff-only": ["pre-merge-commit", "prepare-commit-msg", "commit-msg"],
@@ -95,25 +95,28 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
   [
     "pull",
     {
-      hooks: [...MERGE_HOOKS, ...REBASE_HOOKS, REF_HOOK],
+      hooks: [...MERGE_HOOKS, ...REBASE_HOOKS, "post-commit", INDEX_HOOK, REF_HOOK],
       leftOutBy: { "--no-verify": NO_COMMIT_CHECKS, "--dry-run": "all" },
     },
   ],
   [
     "rebase",
     {
-      hooks: [...REBASE_HOOKS, ...COMMIT_HOOKS, REF_HOOK],
+      hooks: [...REBASE_HOOKS, ...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK],
       leftOutBy: { "--no-verify": ["pre-rebase"] },
     },
   ],
   [
     "cherry-pick",
-    { hooks: [...COMMIT_HOOKS, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
+    { hooks: [...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
   ],
-  ["revert", { hooks: [...COMMIT_HOOKS, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } }],
+  [
+    "revert",
+    { hooks: [...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
+  ],
   ["checkout", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
   ["switch", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
-  ["worktree", { hooks: ["post-checkout", REF_HOOK], verbs: new Set(["add"]) }],
+  ["worktree", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK], verbs: new Set(["add"]) }],
   [
     "push",
     {

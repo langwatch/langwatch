@@ -183,6 +183,24 @@ describe("given a repository with hooks installed", () => {
     );
   });
 
+  it("names the index hook of the forms that rewrite the index, and post-commit of a resumed merge", () => {
+    for (const name of ["post-index-change", "post-commit"]) {
+      hook({ file: path.join(root, ".git", "hooks", name) });
+    }
+    for (const command of [
+      "git merge feature",
+      "git cherry-pick abc123",
+      "git revert abc123",
+      "git rebase main",
+      "git pull",
+      "git worktree add ../w",
+    ]) {
+      expect(skippedHooksNotice({ command, root }), command).toContain("post-index-change");
+    }
+    expect(skippedHooksNotice({ command: "git merge --continue", root })).toContain("post-commit");
+    expect(skippedHooksNotice({ command: "git pull --rebase", root })).toContain("post-commit");
+  });
+
   it("reads the hooks of git -C and of git run through env", () => {
     fs.mkdirSync(path.join(root, "sub"));
     git({ root: path.join(root, "sub"), args: ["init", "-q"] });

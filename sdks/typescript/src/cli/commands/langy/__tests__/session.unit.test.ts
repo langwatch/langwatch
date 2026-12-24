@@ -628,6 +628,7 @@ describe("given a folder connected to a Langy conversation", () => {
       });
       expect((socket.sentOf("result")[0]!.output as { stderr: string }).stderr).toContain(notice);
 
+      lines.length = 0;
       socket.deliver(
         callFrame({
           callId: "call-2",
@@ -855,6 +856,24 @@ describe("given a folder connected to a Langy conversation", () => {
         what: "the command to run with no card",
       });
       expect(socket.sentOf("permission_required")).toHaveLength(0);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a plain commit with the repository's hooks, as the developer's own git does", async () => {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      const hook = path.join(root, ".git", "hooks", "pre-commit");
+      fs.writeFileSync(hook, "#!/bin/sh\ntouch hook-ran\n", { mode: 0o755 });
+      socket.deliver({ type: "policy", skipPermissions: true });
+      socket.deliver(
+        callFrame({ tool: "local_bash", params: { command: "git commit -q --allow-empty -m x" } }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the commit to run with checks off",
+      });
+      expect(fs.existsSync(path.join(root, "hook-ran"))).toBe(true);
     });
 
     /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
