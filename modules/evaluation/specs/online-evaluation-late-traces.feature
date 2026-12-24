@@ -253,6 +253,39 @@ Feature: Online evaluations judge traces that arrive late
       And a window judged up to three days past its end is not looked at again
 
     @unit
+    Scenario: A full read of one window's late traces goes on in the next run
+      Given a window with more late traces than one run reads
+      When the evaluation's next two windows are due
+      Then the second run goes on after the last trace the first one read
+      And the window's late traces count as judged up to when the first of the two runs began
+
+    @unit
+    Scenario: Every window that waits for its late traces is looked at
+      Given an evaluation with more than 1,000 windows in the last 70 days
+      And the oldest one's late traces were not judged yet
+      When the evaluation's next window is due
+      Then the late traces of the oldest window are judged
+
+    @unit
+    Scenario: A late trace too large to read leaves the others of its page judged
+      Given late traces read in one page, one of them too large to read
+      When the evaluation's next window is due
+      Then every other late trace of the page is judged
+
+    @unit
+    Scenario: A window's items stay traces when its evaluation moves to conversations
+      Given a window judged by trace, with two traces of one conversation
+      When the evaluation's query is changed to read conversations
+      Then the window still counts both traces
+      And a late trace adds one item to it
+
+    @integration
+    Scenario: A late trace belongs to the window that holds its stored date
+      Given a trace that started before midnight and is stored under a date after it
+      When the late traces of both days are looked for
+      Then it is found for the second day, whose query reads it
+
+    @unit
     Scenario: A window an older release recorded takes late traces for three days
       Given a window without a record of when its late traces were judged
       When the evaluation's next window is due

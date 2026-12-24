@@ -483,8 +483,12 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
             arrayJoin(arrayFilter(
               w -> OccurredMs >= tupleElement(w, 1) AND OccurredMs < tupleElement(w, 2)
                 AND StoredMs >= tupleElement(w, 3) - {writeLagMs:Int64}
-                AND FirstMs >= tupleElement(w, 3) - {queueMs:Int64},
-              arrayZip({starts:Array(Int64)}, {ends:Array(Int64)}, {reads:Array(Int64)})
+                AND FirstMs >= tupleElement(w, 3) - {queueMs:Int64}
+                AND TraceId > tupleElement(w, 4),
+              arrayZip(
+                {starts:Array(Int64)}, {ends:Array(Int64)}, {reads:Array(Int64)},
+                {afters:Array(String)}
+              )
             )) AS ReadWindow
           FROM (
             SELECT
@@ -515,6 +519,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
         starts: windows.map((window) => window.startMs),
         ends: windows.map((window) => window.endMs),
         reads: windows.map((window) => window.readAtMs),
+        afters: windows.map((window) => window.afterTraceId ?? ""),
         fromMs: Math.min(...windows.map((window) => window.startMs)),
         untilMs: Math.max(...windows.map((window) => window.endMs)),
         storedSinceMs: Math.min(...windows.map((window) => window.readAtMs)) - SUMMARY_WRITE_LAG_MS,

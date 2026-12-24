@@ -54,6 +54,8 @@ describe("a batch evaluation's late traces", () => {
   let turnsOf: Record<string, string[]>;
   let asked: LateArrivalsInput[];
   let pages: LangWatchQLTextHydrationInput[];
+  /** A trace whose row alone passes the page's byte limit. */
+  let oversized: string | undefined;
   let isSpent: boolean;
   let failure: Error | undefined;
   let sentRows: Record<string, unknown>[];
@@ -80,10 +82,9 @@ describe("a batch evaluation's late traces", () => {
         : input.traceIds
             .filter((id) => !leftOut.includes(id))
             .map((TraceId) => ({ TraceId, question: "a refund please" }));
-      return {
-        rows: rows.filter(({ TraceId }) => TraceId && input.traceIds.includes(TraceId)),
-        isComplete: true,
-      };
+      const found = rows.filter(({ TraceId }) => TraceId && input.traceIds.includes(TraceId));
+      const cutAt = found.findIndex(({ TraceId }) => TraceId === oversized);
+      return { rows: cutAt < 0 ? found : found.slice(0, cutAt), isComplete: cutAt < 0 };
     },
   });
 
@@ -95,7 +96,11 @@ describe("a batch evaluation's late traces", () => {
         findLateArrivals: async (input) => {
           asked.push(input);
           if (failure) throw failure;
-          return arrivals ?? late.map((traceId) => ({ traceId, windowEndMs: WINDOW_END }));
+          const all = arrivals ?? late.map((traceId) => ({ traceId, windowEndMs: WINDOW_END }));
+          const afterOf = new Map(input.windows.map((read) => [read.endMs, read.afterTraceId]));
+          return all
+            .filter(({ traceId, windowEndMs }) => traceId > (afterOf.get(windowEndMs) ?? ""))
+            .slice(0, input.limit);
         },
       }),
       results: {
@@ -105,13 +110,13 @@ describe("a batch evaluation's late traces", () => {
       },
     });
 
-  const judge = ({ byConversation = false } = {}) =>
+  const judge = ({ byConversation = false, nowMs = NOW } = {}) =>
     lateTraces().judge({
       monitor: buildMonitor({ id: MONITOR, projectId: PROJECT }),
       sql: SQL,
       byConversation,
       latestEndMs: WINDOW_END,
-      nowMs: NOW,
+      nowMs,
       admit: async () => ({
         project: { id: PROJECT, lwqlKey: "batch-key" },
         protections: PROTECTIONS,
@@ -127,9 +132,16 @@ describe("a batch evaluation's late traces", () => {
     status = "judged",
     count = 1,
     endMs = WINDOW_END,
-  }: { status?: BatchWindowStatus; count?: number; endMs?: number } = {}) {
+    byConversation,
+  }: {
+    status?: BatchWindowStatus;
+    count?: number;
+    endMs?: number;
+    byConversation?: boolean;
+  } = {}) {
     const key = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: endMs };
-    await windows.claim({ ...key, periodStartMs: endMs - DAY_MS, nowMs: endMs + MINUTE_MS });
+    const started = { periodStartMs: endMs - DAY_MS, nowMs: endMs + MINUTE_MS };
+    await windows.claim({ ...key, ...started, byConversation });
     if (status === "running") return;
     await windows.finish({
       ...key,
@@ -159,6 +171,7 @@ describe("a batch evaluation's late traces", () => {
     sentRows = [];
     asked = [];
     pages = [];
+    oversized = undefined;
     isSpent = false;
     failure = undefined;
     sent = [];
@@ -173,7 +186,13 @@ describe("a batch evaluation's late traces", () => {
       await judge();
 
       expect(sent).toEqual([{ traceId: "trace-late", periodEndMs: WINDOW_END }]);
-      expect(await recorded()).toEqual({ ...before, matched: 2, sent: 2, lateReadAtMs: NOW });
+      expect(await recorded()).toEqual({
+        ...before,
+        byConversation: false,
+        matched: 2,
+        sent: 2,
+        lateReadAtMs: NOW,
+      });
     });
 
     /** @scenario "A late trace that its window already judged is not judged again" */
@@ -316,6 +335,64 @@ describe("a batch evaluation's late traces", () => {
       expect(earlier?.lateReadAtMs).toBe(NOW);
       expect(second?.lateReadAtMs).toBe(second?.startedAtMs);
     });
+
+    /** @scenario "A full read of one window's late traces goes on in the next run" */
+    it("goes on after the last trace a full read of one window reached", async () => {
+      await record();
+      const known = Array.from({ length: 100_000 }, (_, index) => `known-${100_000 + index}`);
+      alreadyJudged = new Set(known);
+      late = [...known, "trace-late"];
+
+      await judge();
+      expect(sent).toEqual([]);
+      await judge({ nowMs: NOW + DAY_MS });
+
+      const started = WINDOW_END + MINUTE_MS;
+      expect(asked.map(({ windows: [read] }) => [read?.readAtMs, read?.afterTraceId])).toEqual([
+        [started, undefined],
+        [started, known.at(-1)],
+      ]);
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-late"]);
+      expect(await recorded()).toMatchObject({ lateReadAtMs: NOW, lateCursor: null });
+    });
+  });
+
+  describe("when over 1,000 windows ended in the last 70 days", () => {
+    /** @scenario "Every window that waits for its late traces is looked at" */
+    it("judges the late trace of the oldest one", async () => {
+      const ends = Array.from({ length: 1_100 }, (_, index) => WINDOW_END - index * 60 * MINUTE_MS);
+      for (const endMs of ends) await record({ endMs });
+      const oldest = ends.at(-1)!;
+      await windows.markLateRead({
+        projectId: PROJECT,
+        monitorId: MONITOR,
+        periodEndsMs: ends.slice(0, -1),
+        readAtMs: NOW,
+      });
+      arrivals = [{ traceId: "trace-late", windowEndMs: oldest }];
+
+      await judge();
+
+      expect(sent).toEqual([{ traceId: "trace-late", periodEndMs: oldest }]);
+    });
+  });
+
+  describe("when a late trace is too large to read", () => {
+    /** @scenario "A late trace too large to read leaves the others of its page judged" */
+    it("judges the others of its page", async () => {
+      await record();
+      late = ["trace-1", "trace-2", "trace-3", "trace-4", "trace-5"];
+      oversized = "trace-3";
+
+      await judge();
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual([
+        "trace-1",
+        "trace-2",
+        "trace-4",
+        "trace-5",
+      ]);
+    });
   });
 
   describe("when the evaluation is over conversations", () => {
@@ -349,6 +426,19 @@ describe("a batch evaluation's late traces", () => {
 
       expect(sent.map(({ traceId }) => traceId)).toEqual(["last-of-a"]);
       expect(await recorded()).toMatchObject({ matched: 1, sent: 1 });
+    });
+
+    /** @scenario "A window's items stay traces when its evaluation moves to conversations" */
+    it("adds a late trace to a window recorded by trace, its conversation judged or not", async () => {
+      await record({ byConversation: false });
+      late = ["last-of-a"];
+      conversationsOf = { "last-of-a": "a" };
+      latestOf = { a: "last-of-a" };
+      judgedConversations = ["a"];
+
+      await judge({ byConversation: true });
+
+      expect(await recorded()).toMatchObject({ matched: 2, sent: 2, byConversation: false });
     });
   });
 

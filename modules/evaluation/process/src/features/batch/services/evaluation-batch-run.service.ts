@@ -161,7 +161,8 @@ export class EvaluationBatchRunService {
       (late ??= this.judgeLateTraces({ batch, latestEndMs: latest?.periodEndMs, callerOf }));
     for (const window of due) {
       const key = { projectId, monitorId, periodEndMs: window.endMs };
-      if (!(await this.claimWindow({ key, window }))) continue;
+      const { byConversation } = batch;
+      if (!(await this.claimWindow({ key, window, byConversation }))) continue;
       const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
       try {
         await judgeLate();
@@ -210,11 +211,13 @@ export class EvaluationBatchRunService {
   private async claimWindow({
     key,
     window,
+    byConversation,
   }: {
     key: BatchWindowKey;
     window: BatchWindow;
+    byConversation: boolean;
   }): Promise<boolean> {
-    const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now() };
+    const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now(), byConversation };
     if (await this.deps.windows.claim(claim)) return true;
     if (window.owed !== true) return false;
     return this.deps.windows.reclaimCrashed({ ...claim, crashError: BATCH_STALE_REASON });

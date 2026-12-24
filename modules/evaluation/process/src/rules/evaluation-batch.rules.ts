@@ -516,3 +516,14 @@ export function batchFailureReasonOf(error: unknown): string {
     ? error.message
     : BATCH_UNEXPLAINED_REASON;
 }
+
+/** The ends a counts read lists, and which of those windows count conversations. */
+export function batchCountEndsOf(
+  windows: readonly Readonly<{ periodEndMs: number; byConversation: boolean | null }>[],
+): { periodEndsMs: number[]; conversationEndsMs: number[] } {
+  const byConversation = windows.filter((window) => window.byConversation === true);
+  return {
+    periodEndsMs: windows.map((window) => window.periodEndMs),
+    conversationEndsMs: byConversation.map((window) => window.periodEndMs),
+  };
+}

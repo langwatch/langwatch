@@ -2402,6 +2402,11 @@ model OnlineEvaluationBatchWindow {
   lateReadAt  DateTime?
   /// The late traces, or their conversations, that matched and sent already count (ADR-261)
   lateItems   String[]  @default([])
+  /// The last trace a full read of its late traces reached, and when the read began (ADR-261)
+  lateAfterTraceId String?
+  lateSinceAt DateTime?
+  /// Whether its items are conversations; null on an older release's window: traces
+  byConversation Boolean?
 
   @@unique([projectId, monitorId, periodEnd])
   @@index([monitorId, periodEnd])

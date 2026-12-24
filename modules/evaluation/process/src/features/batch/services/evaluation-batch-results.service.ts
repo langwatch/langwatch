@@ -3,13 +3,17 @@ import {
   type OnlineEvaluationBatches,
   type OnlineEvaluationBatchesInput,
 } from "@langwatch/evaluation-contract";
-import { type MonitorApi, readsConversationsView } from "@langwatch/monitor-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import { areBatchResultsGone } from "../../../rules/evaluation-batch-settle.rules.ts";
-import { shownBatchStatusOf, type BatchItemCounts } from "../../../rules/evaluation-batch.rules.ts";
+import {
+  batchCountEndsOf,
+  shownBatchStatusOf,
+  type BatchItemCounts,
+} from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 /** A window none of whose runs has landed yet, or whose runs passed their retention. */
@@ -40,15 +44,12 @@ export class EvaluationBatchResultsService {
     if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
       throw new OnlineEvaluationsEditorNotEnabledError();
     }
-    const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
-    const byConversation = !!monitor.query && readsConversationsView(monitor.query);
+    await this.deps.monitors.getById({ projectId, id: monitorId });
     const windows = await this.deps.windows.findRecent({ projectId, monitorId, limit });
-    const periodEndsMs = windows.map((window) => window.periodEndMs);
     const counts = await this.deps.results.findBatchCounts({
       tenantId: projectId,
       monitorId,
-      periodEndsMs,
-      byConversation,
+      ...batchCountEndsOf(windows),
     });
     const nowMs = this.deps.now?.() ?? nowInstant().epochMilliseconds;
     return {

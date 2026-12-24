@@ -248,8 +248,16 @@ export type LateTraceCountInput = Readonly<{
   until: number;
 }>;
 
-/** One closed window of traces, by when they started, and when it was read; epoch ms. */
-export type ReadTraceWindow = Readonly<{ startMs: number; endMs: number; readAtMs: number }>;
+/**
+ * One closed window of traces, by the date their summary holds, and when it was read; epoch ms.
+ * `afterTraceId` goes on after the last trace an earlier, full answer gave for the window.
+ */
+export type ReadTraceWindow = Readonly<{
+  startMs: number;
+  endMs: number;
+  readAtMs: number;
+  afterTraceId?: string;
+}>;
 
 /** Which windows a late arrival read covers, and the most arrivals it answers with. */
 export type LateArrivalsInput = Readonly<{

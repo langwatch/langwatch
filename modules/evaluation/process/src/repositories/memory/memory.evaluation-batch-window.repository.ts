@@ -1,7 +1,9 @@
 import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
 import {
   BATCH_WINDOWS_ENDING_LIMIT,
+  type BatchLateCursor,
   type BatchLatestEnd,
+  type BatchWindowClaim,
   type BatchWindowKey,
   type BatchWindowRecord,
   type EvaluationBatchWindowRepository,
@@ -52,8 +54,9 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
   async claim({
     periodStartMs,
     nowMs,
+    byConversation,
     ...key
-  }: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean> {
+  }: BatchWindowClaim): Promise<boolean> {
     if (this.#rows.has(keyOf(key))) return false;
     this.#rows.set(keyOf(key), {
       ...key,
@@ -65,6 +68,8 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       startedAtMs: nowMs,
       finishedAtMs: null,
       lateReadAtMs: nowMs,
+      lateCursor: null,
+      byConversation: byConversation ?? null,
     });
     return true;
   }
@@ -92,12 +97,9 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     periodStartMs,
     nowMs,
     crashError,
+    byConversation,
     ...key
-  }: BatchWindowKey & {
-    periodStartMs: number;
-    nowMs: number;
-    crashError: string;
-  }): Promise<boolean> {
+  }: BatchWindowClaim & { crashError: string }): Promise<boolean> {
     const row = this.#rows.get(keyOf(key));
     const storedBefore = row?.status === "failed" && row.error === crashError;
     if (!row || (row.status !== "crashed" && !storedBefore)) return false;
@@ -113,6 +115,8 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       startedAtMs: nowMs,
       finishedAtMs: null,
       lateReadAtMs: nowMs,
+      lateCursor: null,
+      byConversation: byConversation ?? null,
     });
     return true;
   }
@@ -172,7 +176,7 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       .filter((row) => row.projectId === projectId && row.monitorId === monitorId)
       .filter((row) => row.periodEndMs > afterMs)
       .toSorted((left, right) => left.periodEndMs - right.periodEndMs)
-      .slice(-BATCH_WINDOWS_ENDING_LIMIT);
+      .slice(0, BATCH_WINDOWS_ENDING_LIMIT);
   }
 
   async markLateRead({
@@ -189,16 +193,25 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     for (const periodEndMs of periodEndsMs) {
       const id = keyOf({ projectId, monitorId, periodEndMs });
       const row = this.#rows.get(id);
-      if (row) this.#rows.set(id, { ...row, lateReadAtMs: readAtMs });
+      if (row) this.#rows.set(id, { ...row, lateReadAtMs: readAtMs, lateCursor: null });
     }
+  }
+
+  async saveLateCursor({
+    cursor,
+    ...key
+  }: BatchWindowKey & { cursor: BatchLateCursor }): Promise<void> {
+    const row = this.#rows.get(keyOf(key));
+    if (row) this.#rows.set(keyOf(key), { ...row, lateCursor: cursor });
   }
 
   async addLateItems({
     items,
+    byConversation,
     ...key
-  }: BatchWindowKey & { items: readonly string[] }): Promise<number> {
+  }: BatchWindowKey & { items: readonly string[]; byConversation: boolean }): Promise<number> {
     const row = this.#rows.get(keyOf(key));
-    if (!row) return 0;
+    if (!row || items.length === 0) return 0;
     const held = this.#lateItems.get(keyOf(key)) ?? new Set<string>();
     const all = new Set([...held, ...items]);
     const count = all.size - held.size;
@@ -207,6 +220,7 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       ...row,
       matched: row.matched + count,
       sent: row.sent + count,
+      byConversation: row.byConversation ?? byConversation,
     });
     return count;
   }

@@ -135,13 +135,14 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     const runs = this.runs
       .findTenantRuns({ tenantId: input.tenantId })
       .filter((run) => run.evaluatorId === input.monitorId && run.batchPeriodEnd != null);
+    const countsConversations = new Set(input.conversationEndsMs);
     return input.periodEndsMs.map((periodEndMs) => {
       const windowRuns = runs.flatMap((run) =>
         run.batchPeriodEnd === periodEndMs
           ? [
               {
                 item:
-                  (input.byConversation ? run.conversationId : null) ??
+                  (countsConversations.has(periodEndMs) ? run.conversationId : null) ??
                   run.traceId ??
                   run.evaluationId,
                 status: run.status,

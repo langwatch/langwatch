@@ -195,6 +195,6 @@ export type OnlineEvaluationBatchCountsQuery = {
   tenantId: string;
   monitorId: string;
   periodEndsMs: readonly number[];
-  /** Counts a conversation once, at its latest result; absent, each trace once. */
-  byConversation?: boolean;
+  /** The listed windows that count a conversation once; the others count each trace once. */
+  conversationEndsMs?: readonly number[];
 };

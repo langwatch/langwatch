@@ -216,7 +216,7 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
         await repositoryOver().findBatchCounts({
           ...window,
           periodEndsMs: [FOURTH_END],
-          byConversation,
+          conversationEndsMs: byConversation ? [FOURTH_END] : [],
         })
       )[0];
 

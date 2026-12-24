@@ -18,7 +18,10 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { BATCH_STALE_REASON } from "../../rules/evaluation-batch.rules.ts";
-import type { EvaluationBatchWindowRepository } from "../evaluation-batch-window.repository.ts";
+import {
+  BATCH_WINDOWS_ENDING_LIMIT,
+  type EvaluationBatchWindowRepository,
+} from "../evaluation-batch-window.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../memory/memory.evaluation-batch-window.repository.ts";
 import { PrismaEvaluationBatchWindowRepository } from "../prisma/prisma.evaluation-batch-window.repository.ts";
 
@@ -251,11 +254,18 @@ function contractCases(backend: Backend): void {
 
     await backend.repository().markReported({ ...keyOf(END, monitor), nowMs: END + HOUR_MS });
     const add = (items: string[]) =>
-      backend.repository().addLateItems({ ...keyOf(END, monitor), items });
+      backend.repository().addLateItems({
+        ...keyOf(END, monitor),
+        items,
+        byConversation: false,
+      });
 
     expect(await add(["trace-1", "trace-2"])).toBe(2);
 
-    expect(await ending()).toEqual([before[0], { ...before[1], matched: 7, sent: 5 }]);
+    expect(await ending()).toEqual([
+      before[0],
+      { ...before[1], matched: 7, sent: 5, byConversation: false },
+    ]);
     expect(
       await backend.repository().findUnreported({ monitorIds: [monitor], finishedSinceMs: 0 }),
     ).toEqual([]);
@@ -263,6 +273,61 @@ function contractCases(backend: Backend): void {
     expect(await add(["trace-2", "trace-3", "trace-3"])).toBe(1);
     expect(await add([])).toBe(0);
     expect((await ending())[1]).toMatchObject({ matched: 8, sent: 6 });
+  });
+
+  /** @scenario "The memory and Postgres batch window stores add late items alike" */
+  it("keeps where a full late read stopped until the window is marked read", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    await claim(END, monitor);
+    const read = async () => {
+      const input = { projectId: backend.projectId, monitorId: monitor, afterMs: 0 };
+      return (await backend.repository().findEndingAfter(input))[0]!;
+    };
+    const before = await read();
+    expect(before.lateCursor).toBeNull();
+    const cursor = { afterTraceId: "trace-9", sinceMs: END + 5 * HOUR_MS };
+
+    await backend.repository().saveLateCursor({ ...keyOf(END, monitor), cursor });
+    expect(await read()).toEqual({ ...before, lateCursor: cursor });
+
+    await backend.repository().markLateRead({
+      projectId: backend.projectId,
+      monitorId: monitor,
+      periodEndsMs: [END],
+      readAtMs: cursor.sinceMs,
+    });
+    expect(await read()).toEqual({ ...before, lateReadAtMs: cursor.sinceMs });
+  });
+
+  /** @scenario "The memory and Postgres batch window stores add late items alike" */
+  it("keeps the unit a window was claimed with when late items are added", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    const claimAs = { ...keyOf(END, monitor), periodStartMs: END - HOUR_MS, nowMs: END };
+    await backend.repository().claim({ ...claimAs, byConversation: true });
+    const late = { ...keyOf(END, monitor), items: ["conversation-1"], byConversation: false };
+    await backend.repository().addLateItems(late);
+
+    const [window] = await backend
+      .repository()
+      .findRecent({ projectId: backend.projectId, monitorId: monitor, limit: 1 });
+    expect(window).toMatchObject({ byConversation: true, sent: 1 });
+  });
+
+  /** @scenario "The memory and Postgres batch window stores add late items alike" */
+  it("gives the earliest windows first when more end after a time than one read gives", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    const ends = Array.from({ length: BATCH_WINDOWS_ENDING_LIMIT + 1 }, (_, i) => END + i * 1_000);
+    for (let at = 0; at < ends.length; at += 50) {
+      await Promise.all(ends.slice(at, at + 50).map((end) => claim(end, monitor)));
+    }
+    const endingAfter = async (afterMs: number) => {
+      const input = { projectId: backend.projectId, monitorId: monitor, afterMs };
+      return (await backend.repository().findEndingAfter(input)).map((row) => row.periodEndMs);
+    };
+
+    const page = await endingAfter(END - 1);
+    expect(page).toEqual(ends.slice(0, BATCH_WINDOWS_ENDING_LIMIT));
+    expect(await endingAfter(page.at(-1)!)).toEqual(ends.slice(BATCH_WINDOWS_ENDING_LIMIT));
   });
 }
 

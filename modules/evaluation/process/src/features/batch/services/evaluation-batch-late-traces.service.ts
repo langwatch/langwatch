@@ -7,9 +7,10 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { LATE_TRACE_LIMIT_MS, type LateArrival, type TraceApi } from "@langwatch/trace-contract";
 
-import type {
-  BatchWindowRecord,
-  EvaluationBatchWindowRepository,
+import {
+  BATCH_WINDOWS_ENDING_LIMIT,
+  type BatchWindowRecord,
+  type EvaluationBatchWindowRepository,
 } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import {
@@ -42,7 +43,7 @@ const LATE_RETRY_MS = 70 * 24 * 60 * 60 * 1000;
 type EvaluationBatchLateTracesDeps = Readonly<{
   windows: Pick<
     EvaluationBatchWindowRepository,
-    "findEndingAfter" | "addLateItems" | "markLateRead"
+    "findEndingAfter" | "addLateItems" | "markLateRead" | "saveLateCursor"
   >;
   traces: Pick<TraceApi, "findLateArrivals">;
   results: Pick<
@@ -79,7 +80,7 @@ export type LateTracesInput = Readonly<{
 
 /**
  * Each window with its late traces, as far as one read reached: a full read stops in its last
- * window. The next run goes on there, unless the read held that one window alone.
+ * window, after `stoppedAfter`, and the next run goes on there.
  */
 function windowsOf({
   open,
@@ -87,29 +88,20 @@ function windowsOf({
 }: {
   open: readonly BatchWindowRecord[];
   arrivals: readonly LateArrival[];
-}): { window: BatchWindowRecord; late: string[]; isWhole: boolean }[] {
-  const isFull = arrivals.length >= LATE_ARRIVALS_PER_READ;
-  const cutAt = isFull ? arrivals.at(-1)?.windowEndMs : undefined;
-  const isOneWindow = arrivals[0]?.windowEndMs === cutAt;
-  if (cutAt !== undefined && isOneWindow) {
-    const { projectId, monitorId } = open[0]!;
-    logger.warn(
-      { projectId, monitorId, periodEndMs: cutAt },
-      "A batch window has more late traces than one run reads; the rest are left",
-    );
-  }
+}): { window: BatchWindowRecord; late: string[]; stoppedAfter: string | undefined }[] {
+  const last = arrivals.length >= LATE_ARRIVALS_PER_READ ? arrivals.at(-1) : undefined;
   return open
-    .filter(({ periodEndMs }) => cutAt === undefined || periodEndMs <= cutAt)
+    .filter(({ periodEndMs }) => last === undefined || periodEndMs <= last.windowEndMs)
     .map((window) => ({
       window,
       late: arrivals
         .filter(({ windowEndMs }) => windowEndMs === window.periodEndMs)
         .map(({ traceId }) => traceId),
-      isWhole: window.periodEndMs !== cutAt || isOneWindow,
+      stoppedAfter: window.periodEndMs === last?.windowEndMs ? last.traceId : undefined,
     }));
 }
 
-/** What a row counts as: its conversation in an evaluation over conversations, else its trace. */
+/** What a row counts as: its conversation in a window counted by conversation, else its trace. */
 function itemOf({
   row,
   conversations,
@@ -172,19 +164,44 @@ export class EvaluationBatchLateTracesService {
         startMs: window.periodStartMs,
         endMs: window.periodEndMs,
         readAtMs: window.lateReadAtMs ?? window.startedAtMs,
+        ...(window.lateCursor ? { afterTraceId: window.lateCursor.afterTraceId } : {}),
       })),
       limit: LATE_ARRIVALS_PER_READ,
     });
-    const finished: number[] = [];
+    const finished: BatchWindowRecord[] = [];
     try {
-      for (const { window, late, isWhole } of windowsOf({ open, arrivals })) {
+      for (const { window, late, stoppedAfter } of windowsOf({ open, arrivals })) {
         if ((await this.judgeWindow({ input, window, late })) === "spent") return;
-        if (isWhole) finished.push(window.periodEndMs);
+        if (stoppedAfter === undefined) {
+          finished.push(window);
+          continue;
+        }
+        const sinceMs = window.lateCursor?.sinceMs ?? input.nowMs;
+        const cursor = { afterTraceId: stoppedAfter, sinceMs };
+        const { periodEndMs } = window;
+        await this.deps.windows.saveLateCursor({ projectId, monitorId, periodEndMs, cursor });
       }
     } finally {
-      const readAtMs = input.nowMs;
-      const marked = { projectId, monitorId, periodEndsMs: finished, readAtMs };
-      await this.deps.windows.markLateRead(marked);
+      await this.markRead({ input, finished });
+    }
+  }
+
+  /** Marks each window up to when its read began, so what arrived during a long one is read. */
+  private async markRead({
+    input: { monitor, nowMs },
+    finished,
+  }: {
+    input: LateTracesInput;
+    finished: readonly BatchWindowRecord[];
+  }): Promise<void> {
+    const endsByStart = new Map<number, number[]>();
+    for (const { periodEndMs, lateCursor } of finished) {
+      const readAtMs = lateCursor?.sinceMs ?? nowMs;
+      endsByStart.set(readAtMs, [...(endsByStart.get(readAtMs) ?? []), periodEndMs]);
+    }
+    for (const [readAtMs, periodEndsMs] of endsByStart) {
+      const key = { projectId: monitor.projectId, monitorId: monitor.id };
+      await this.deps.windows.markLateRead({ ...key, periodEndsMs, readAtMs });
     }
   }
 
@@ -196,15 +213,23 @@ export class EvaluationBatchLateTracesService {
     monitor,
     latestEndMs,
   }: LateTracesInput): Promise<BatchWindowRecord[]> {
-    const recorded = await this.deps.windows.findEndingAfter({
-      projectId: monitor.projectId,
-      monitorId: monitor.id,
-      afterMs: latestEndMs - LATE_RETRY_MS,
-    });
-    return recorded.filter(({ status, sent, lateReadAtMs, periodEndMs }) => {
+    const isOpen = ({ status, sent, lateReadAtMs, periodEndMs }: BatchWindowRecord): boolean => {
       if (!READ_STATUSES.includes(status) || sent >= BATCH_MAX_ITEMS) return false;
       return (lateReadAtMs ?? latestEndMs) < periodEndMs + LATE_TRACE_LIMIT_MS;
-    });
+    };
+    const open: BatchWindowRecord[] = [];
+    let afterMs: number | undefined = latestEndMs - LATE_RETRY_MS;
+    while (afterMs !== undefined) {
+      const recorded: BatchWindowRecord[] = await this.deps.windows.findEndingAfter({
+        projectId: monitor.projectId,
+        monitorId: monitor.id,
+        afterMs,
+      });
+      open.push(...recorded.filter(isOpen));
+      const isFull = recorded.length >= BATCH_WINDOWS_ENDING_LIMIT;
+      afterMs = isFull ? recorded.at(-1)?.periodEndMs : undefined;
+    }
+    return open;
   }
 
   private async judgeWindow({
@@ -273,8 +298,14 @@ export class EvaluationBatchLateTracesService {
       timeWindow,
     });
     const { projectId, monitorId, periodEndMs } = window;
-    const items = rows.map((row) => itemOf({ row, conversations, byConversation }));
-    const judged = byConversation ? await this.judgedConversations({ window, items }) : new Set();
+    // The window's own unit, which its evaluation may have left since.
+    const countsConversations = window.byConversation ?? byConversation;
+    const items = rows.map((row) =>
+      itemOf({ row, conversations, byConversation: countsConversations }),
+    );
+    const judged = countsConversations
+      ? await this.judgedConversations({ window, items })
+      : new Set();
     let added = 0;
     for (let from = 0; from < rows.length && added < room;) {
       const next = rows.slice(from, from + room - added);
@@ -290,6 +321,7 @@ export class EvaluationBatchLateTracesService {
           monitorId,
           periodEndMs,
           items: sent.filter((item) => !judged.has(item)),
+          byConversation: countsConversations,
         });
       }
       from += next.length;

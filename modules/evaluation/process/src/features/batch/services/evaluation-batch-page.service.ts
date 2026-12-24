@@ -29,6 +29,20 @@ export class BatchWindowHaltedError extends Error {
 
 type BatchRow = Readonly<Record<string, unknown>>;
 
+/** What a cut page reads next: what it left out, in halves when it gave nothing; one alone, none. */
+function nextReadsOf({
+  pending,
+  missing,
+}: {
+  pending: readonly string[];
+  missing: readonly string[];
+}): (readonly string[])[] {
+  if (missing.length < pending.length) return [missing];
+  if (pending.length <= 1) return [];
+  const half = Math.ceil(pending.length / 2);
+  return [pending.slice(half), pending.slice(0, half)];
+}
+
 type EvaluationBatchPageDeps = Readonly<{
   analytics: Pick<AnalyticsApi, "hydrateLangWatchQLTextPage" | "executeLangWatchQL">;
 }>;
@@ -143,7 +157,10 @@ export class EvaluationBatchPageService {
     }
   }
 
-  /** The page's rows; a cut page reads the rows it left out again until none come back. */
+  /**
+   * The page's rows. A cut page reads the rows it left out again, in halves when none came back,
+   * so only an item too large to read alone is left out.
+   */
   private async rowsOf({
     admit,
     passCaller,
@@ -162,8 +179,9 @@ export class EvaluationBatchPageService {
     timeWindow: LangWatchQLTimeWindow;
   }): Promise<BatchRow[]> {
     const byTrace = new Map<string, BatchRow>();
-    let pending = [...traceIds];
-    while (pending.length > 0) {
+    const reads: (readonly string[])[] = [traceIds];
+    for (let pending = reads.pop(); pending !== undefined; pending = reads.pop()) {
+      if (pending.length === 0) continue;
       const conversationIds = conversationIdsOf?.(pending);
       await admit();
       const page = await this.deps.analytics.hydrateLangWatchQLTextPage({
@@ -178,16 +196,16 @@ export class EvaluationBatchPageService {
         const traceId = String(row.TraceId);
         if (!byTrace.has(traceId)) byTrace.set(traceId, row);
       }
-      if (page.isComplete) break;
+      if (page.isComplete) continue;
       const missing = pending.filter((id) => !byTrace.has(id));
-      if (missing.length === pending.length) {
+      const next = nextReadsOf({ pending, missing });
+      if (next.length === 0) {
         logger.warn(
-          { traces: missing.length },
-          "A batch page's rows are too large to read; those items are not judged",
+          { projectId: passCaller.project.id, traceId: pending[0] },
+          "A batch item's row is too large to read; it is not judged",
         );
-        break;
       }
-      pending = missing;
+      reads.push(...next);
     }
     return traceIds.flatMap((id) => [byTrace.get(id)].filter((row) => row !== undefined));
   }

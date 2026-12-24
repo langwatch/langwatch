@@ -323,7 +323,7 @@ const batchCountsSql = (late: string): string => `
     FROM (
       SELECT
         toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
-        if({byConversation:UInt8} = 1 AND ifNull(ConversationId, '') != '',
+        if(PeriodEndMs IN {conversationEndsMs:Array(Int64)} AND ifNull(ConversationId, '') != '',
           concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
         argMax(tuple(Status, Reason, Passed, Score), UpdatedAt) AS Latest
       FROM (
@@ -683,7 +683,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         periodEndsMs: [...input.periodEndsMs],
         earliestRun: clickHouseMomentOf(Math.min(...input.periodEndsMs) - 1),
         capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
-        byConversation: input.byConversation ? 1 : 0,
+        conversationEndsMs: [...(input.conversationEndsMs ?? [])],
       },
     });
     const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));

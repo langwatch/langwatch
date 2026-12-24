@@ -15,13 +15,15 @@ const MONITOR = "monitor-batch";
 const DAY_MS = 86_400_000;
 const END = Date.parse("2026-12-18T00:00:00.000Z");
 
-function harness(input: { flag?: boolean; nowMs?: number } = {}) {
+function harness(input: { flag?: boolean; nowMs?: number; query?: string } = {}) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   const runs = MemoryEvaluationRunRepository.create();
   const service = EvaluationBatchResultsService.create({
     windows,
     results: MemoryOnlineEvaluationResultsRepository.create({ runs }),
-    monitors: createApiFixture<MonitorApi>({ getById: async () => ({ id: MONITOR }) as never }),
+    monitors: createApiFixture<MonitorApi>({
+      getById: async () => ({ id: MONITOR, query: input.query }) as never,
+    }),
     editorFlag: { isOnStrictly: async () => input.flag ?? true },
     now: () => input.nowMs ?? END + 120_000,
   });
@@ -29,6 +31,7 @@ function harness(input: { flag?: boolean; nowMs?: number } = {}) {
   const settle = async (run: {
     evaluationId: string;
     traceId: string;
+    conversationId?: string;
     status: "processed" | "skipped" | "error";
     reason?: string | null;
     updatedAt?: number;
@@ -44,6 +47,7 @@ function harness(input: { flag?: boolean; nowMs?: number } = {}) {
 function runOf(input: {
   evaluationId: string;
   traceId: string;
+  conversationId?: string;
   status: "processed" | "skipped" | "error";
   reason?: string | null;
   periodEndMs: number;
@@ -55,6 +59,7 @@ function runOf(input: {
     evaluatorType: "langevals/llm_boolean",
     evaluatorName: null,
     traceId: input.traceId,
+    conversationId: input.conversationId ?? null,
     isGuardrail: false,
     status: input.status,
     score: null,
@@ -80,10 +85,20 @@ function runOf(input: {
 
 async function ran(
   windows: MemoryEvaluationBatchWindowRepository,
-  input: { endMs: number; status: "judged" | "capped"; matched: number; sent: number },
+  {
+    byConversation,
+    ...input
+  }: {
+    endMs: number;
+    status: "judged" | "capped";
+    matched: number;
+    sent: number;
+    byConversation?: boolean;
+  },
 ) {
   const key = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: input.endMs };
-  await windows.claim({ ...key, periodStartMs: input.endMs - DAY_MS, nowMs: input.endMs });
+  const started = { periodStartMs: input.endMs - DAY_MS, nowMs: input.endMs };
+  await windows.claim({ ...key, ...started, byConversation });
   await windows.finish({ ...key, ...input, error: null, nowMs: input.endMs + 60_000 });
 }
 
@@ -125,6 +140,32 @@ describe("a batch evaluation's windows", () => {
 
     const { batches } = await list(service);
     expect(batches[0]).toMatchObject({ judged: 1, capped: 0, skipped: 0, failed: 0 });
+  });
+
+  /** @scenario "A window's items stay traces when its evaluation moves to conversations" */
+  it("counts each window by the unit it was recorded in, whatever the query reads now", async () => {
+    const { service, windows, settle } = harness({ query: "SELECT TraceId FROM conversations" });
+    const ends = [
+      { endMs: END, byConversation: true },
+      { endMs: END - DAY_MS, byConversation: false },
+      { endMs: END - 2 * DAY_MS },
+    ];
+    for (const end of ends) {
+      await ran(windows, { ...end, status: "judged", matched: 2, sent: 2 });
+      for (const turn of ["1", "2"]) {
+        await settle({
+          evaluationId: `eval-${end.endMs}-${turn}`,
+          traceId: `trace-${turn}`,
+          conversationId: "conversation",
+          status: "processed",
+          periodEndMs: end.endMs,
+        });
+      }
+    }
+
+    const { batches } = await list(service);
+
+    expect(batches.map((batch) => batch.judged)).toEqual([1, 2, 2]);
   });
 
   /** @scenario "A window none of whose runs carries it reads no judged items" */

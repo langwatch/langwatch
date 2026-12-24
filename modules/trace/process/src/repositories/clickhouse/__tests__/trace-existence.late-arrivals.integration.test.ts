@@ -41,6 +41,8 @@ describe.skipIf(!testClickHouseConfigured())("late arrivals (real ClickHouse)", 
   async function store(input: {
     trace: string;
     startedAt: number;
+    /** The date the summary is stored under, when it is not the trace's start. */
+    storedDate?: number;
     storedAt: number;
     arrivedAt?: number | null;
     writtenAt?: number[];
@@ -53,7 +55,7 @@ describe.skipIf(!testClickHouseConfigured())("late arrivals (real ClickHouse)", 
         TenantId: input.tenantId ?? project,
         TraceId: input.trace,
         Version: "v1",
-        OccurredAt: clock(input.startedAt),
+        OccurredAt: clock(input.storedDate ?? input.startedAt),
         EarliestSpanStartMs: input.startedAt,
         FirstSpanArrivedAtMs: input.arrivedAt === undefined ? input.storedAt : input.arrivedAt,
         CreatedAt: clock(input.storedAt),
@@ -130,7 +132,7 @@ describe.skipIf(!testClickHouseConfigured())("late arrivals (real ClickHouse)", 
   });
 
   /** @scenario "The traces that arrived after a window was read are found by when they were stored" */
-  it("finds a trace once in each window that holds its start, at most the asked number", async () => {
+  it("finds a trace once in each window that holds its stored date, at most the asked number", async () => {
     const week: ReadTraceWindow = { ...DAY, startMs: DAY.endMs - 7 * DAY_MS };
     const nextDay: ReadTraceWindow = {
       startMs: DAY.endMs,
@@ -147,6 +149,45 @@ describe.skipIf(!testClickHouseConfigured())("late arrivals (real ClickHouse)", 
       { traceId: "b", windowEndMs: reaching.endMs },
     ]);
     expect(await late([week, reaching], 1)).toHaveLength(1);
+  });
+
+  /** @scenario "A late trace belongs to the window that holds its stored date" */
+  it("finds a trace for the window of its stored date, not of its start", async () => {
+    const next: ReadTraceWindow = {
+      startMs: DAY.endMs,
+      endMs: DAY.endMs + DAY_MS,
+      readAtMs: DAY.endMs + DAY_MS + MINUTE_MS,
+    };
+    await store({
+      trace: "over-midnight",
+      startedAt: DAY.endMs - MINUTE_MS,
+      storedDate: DAY.endMs + MINUTE_MS,
+      storedAt: next.readAtMs + HOUR_MS,
+    });
+
+    expect(await late([DAY, next])).toEqual([
+      { traceId: "over-midnight", windowEndMs: next.endMs },
+    ]);
+  });
+
+  /** @scenario "A full read of one window's late traces goes on in the next run" */
+  it("goes on after a trace in the window that names it, and only there", async () => {
+    const reaching: ReadTraceWindow = { ...DAY, endMs: DAY.endMs + HOUR_MS };
+    for (const trace of ["a", "b", "c"]) {
+      await store({ trace, startedAt: DAY.startMs + HOUR_MS, storedAt: now - DAY_MS });
+    }
+
+    const found = await late([
+      { ...DAY, afterTraceId: "b" },
+      { ...reaching, afterTraceId: "" },
+    ]);
+
+    expect(found.map(({ traceId, windowEndMs }) => [traceId, windowEndMs - DAY.endMs])).toEqual([
+      ["c", 0],
+      ["a", HOUR_MS],
+      ["b", HOUR_MS],
+      ["c", HOUR_MS],
+    ]);
   });
 
   /** @scenario "A late trace of a summary without its first arrival is found by its first write" */
