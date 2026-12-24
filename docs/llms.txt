@@ -556,7 +556,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [POST /v1/chat/completions](https://langwatch.ai/docs/ai-gateway/api/chat-completions.md): OpenAI-compatible chat completions through the LangWatch AI Gateway.
 - [POST /v1/messages](https://langwatch.ai/docs/ai-gateway/api/messages.md): Anthropic-compatible Messages endpoint through the LangWatch AI Gateway.
-- [POST /v1/responses](https://langwatch.ai/docs/ai-gateway/api/responses.md): OpenAI Responses API through the LangWatch AI Gateway, for OpenAI, Azure OpenAI and codex models.
+- [POST /v1/responses](https://langwatch.ai/docs/ai-gateway/api/responses.md): OpenAI Responses API through the LangWatch AI Gateway, for the models of every chat provider.
 - [POST /v1/embeddings](https://langwatch.ai/docs/ai-gateway/api/embeddings.md): OpenAI-compatible embeddings endpoint through the LangWatch AI Gateway.
 - [POST /v1/decisions](https://langwatch.ai/docs/ai-gateway/api/decisions.md): OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 - [POST /v1/systemone](https://langwatch.ai/docs/ai-gateway/api/systemone.md): Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
