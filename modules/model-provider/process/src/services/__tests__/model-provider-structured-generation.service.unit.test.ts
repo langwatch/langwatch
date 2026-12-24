@@ -11,7 +11,10 @@ import { z } from "zod";
 
 const ai = vi.hoisted(() => ({ generateObject: vi.fn() }));
 
-vi.mock("ai", () => ({ generateObject: ai.generateObject }));
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  generateObject: ai.generateObject,
+}));
 
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderStructuredGenerationService } from "../model-provider-structured-generation.service.ts";
@@ -25,7 +28,9 @@ function harness() {
     executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
   });
   const model: LanguageModel = "test-model";
-  const resolve = vi.spyOn(execution, "resolve").mockResolvedValue(model);
+  const resolve = vi
+    .spyOn(execution, "resolveWithModel")
+    .mockResolvedValue({ handle: model, model: "openai/test-model", dialect: "chat" });
   const service = ModelProviderStructuredGenerationService.create({ execution });
 
   return {
@@ -61,6 +66,7 @@ describe("ModelProviderStructuredGenerationService", () => {
     expect(resolve).toHaveBeenCalledWith({
       projectId: "project_1",
       featureKey: "scenarios.generator",
+      sendsJsonSchema: false,
     });
     expect(ai.generateObject).toHaveBeenCalledWith(
       expect.objectContaining({
