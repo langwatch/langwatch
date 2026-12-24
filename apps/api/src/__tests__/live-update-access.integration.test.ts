@@ -121,19 +121,13 @@ describe.skipIf(!liveStoresConfigured)("the live updates the api serves", () => 
   }, 180_000);
 
   afterAll(async () => {
-    try {
-      await operator?.remove();
-    } finally {
-      vi.restoreAllMocks();
-      try {
-        updates?.stop();
-      } finally {
-        redis?.disconnect();
-        await api?.close();
-        await removeSignedUpRows({ prisma, userIds, organizationIds });
-        await database?.close();
-      }
-    }
+    const stopped = await Promise.allSettled([operator?.remove(), (async () => updates?.stop())()]);
+    vi.restoreAllMocks();
+    redis?.disconnect();
+    await api?.close();
+    await removeSignedUpRows({ prisma, userIds, organizationIds });
+    await database?.close();
+    expect(stopped.filter(({ status }) => status === "rejected")).toEqual([]);
   }, 60_000);
 
   it("are read from every module that declares one", () => {
