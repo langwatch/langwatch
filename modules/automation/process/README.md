@@ -222,10 +222,10 @@ copyFollowUpActions(input: AutomationApiCopyFollowUpActionsInput): Promise<{ cop
 
 #### `setAutomationActive`
 
-Pausing and resuming, including the report's calendar entry.
+Pausing and resuming, a report's calendar entry included; a resume checks the query too.
 
 ```typescript
-setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+setAutomationActive(input: AutomationApiToggleTriggerInput, author: AutomationAuthor): Promise<Trigger>;
 ```
 
 #### `deactivateProjectTriggers`
@@ -279,7 +279,7 @@ updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: stri
 Main's public-API pause/resume: `trigger_not_found` on a miss; a resumed report re-syncs.
 
 ```typescript
-setPublicTriggerActive(input: { projectId: string; triggerId: string; active: boolean; }): Promise<PublicTrigger>;
+setPublicTriggerActive(input: { projectId: string; triggerId: string; active: boolean; /** Who a stored query is checked for before it is switched on. */ saver: LangWatchQLStatementSaver; }): Promise<PublicTrigger>;
 ```
 
 #### `deletePublicTrigger`
@@ -630,7 +630,7 @@ type Body = Record<string, unknown>;
 
 Pause an automation. A report stops claiming its schedule.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:355`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:356`.
 
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
@@ -643,7 +643,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Send this automation's message to the destination it is configured with, so you can confirm it arrives. Nothing is recorded as a fire.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:382`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:384`.
 
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
@@ -656,7 +656,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Delete (soft-delete) a trigger
 
-Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:406`.
+Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:408`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
