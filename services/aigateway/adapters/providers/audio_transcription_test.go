@@ -174,7 +174,7 @@ func TestBifrostTranscriptBodyCarriesNoExtraFields(t *testing.T) {
 
 	resp := &bfschemas.BifrostTranscriptionResponse{Text: "Hello there."}
 	resp.ExtraFields.RawResponse = map[string]any{"text": "Hello there."}
-	resp.ExtraFields.Provider = bfschemas.Elevenlabs
+	resp.ExtraFields.RoutingInfo.Provider = bfschemas.Elevenlabs
 
 	body := transcriptionWireBody(resp)
 	assert.NotContains(t, string(body), "extra_fields")

@@ -192,6 +192,12 @@ Feature: Evaluator templates
     Then the failure is passed on as it is, not as ai_call_failed
 
   @unit
+  Scenario: The proposal instructions say which JSON fields to answer with
+    Given a model on OpenAI, which is asked for JSON without the schema
+    When Langy is asked to propose an evaluation
+    Then its instructions ask for a JSON object, its four fields and the three things it can read
+
+  @unit
   Scenario: The proposal instructions copy the shipped templates
     When Langy is asked to propose an evaluation
     Then its instructions carry every shipped yes or no template as an example

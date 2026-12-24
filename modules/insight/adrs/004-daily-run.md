@@ -236,7 +236,14 @@ nobody's seen, done or kept state.
 
 **Every run records an outcome.** `filed`, `nothing`, `failed` or `skipped`, each
 with a reason where one applies. The outcome counts what was filed and what was renewed
-apart; a run that only renewed is `nothing`, since seen again is not news. A failure is thrown for the outbox to retry; the
+apart; a run that only renewed is `nothing`, since seen again is not news. What was filed is
+counted as the outcome is recorded, whatever the end, for a run a newer one replaced too: the
+person's stored insights whose ids the run derives, from any attempt, and the ones this attempt
+just filed, which may not be stored yet, each once. When the stored ones cannot be read, the
+outcome says so (`isFiledCountUnknown`), its `filedCount` is only what is sure, both rows hold no
+count, and no line its person reads claims a number or that nothing was filed. The operator's
+list is the exception: its contract carries the outcome and no count, so such a run that found
+nothing new still reads `nothing` there. A failure is thrown for the outbox to retry; the
 last (fourth) attempt records `failed` first. One run is in flight per person and board. A
 run that recorded no outcome within `INSIGHT_DAILY_RUN_EXPIRY_MS` of its start stops holding
 the board. A request is answered with a request id, never a run id: whether it starts a run
@@ -256,10 +263,15 @@ itself handed on and files nothing. The held key outlives the lease by five minu
 "nothing new" for a run that read the board and found nothing. The Insights inbox shows one
 quiet notice per board whose run is on and whose newest run failed or never finished, gone
 once a later run ends well. The skill ends its answer with no card when its commands fail
-and it read nothing, which the answer check refuses as `bad_output`; an empty card stays a
-quiet day. A run past its expiry with no outcome reads as `lostRun` on the board's read
-until the next run records it as `failed` with `timeout`. A run whose last attempt dies
-before it records anything is not recorded sooner than that: the lost run notice covers it.
+and it read nothing, which the answer check refuses as `bad_output`. An empty card is a
+quiet day unless the turn's own tool calls say otherwise: when it ran queries and none
+succeeded, or ran none and every dashboard read failed, the card is refused as `bad_output`
+too. A widget's definition holds no numbers, so reading one does not make up for failed
+queries. A card with findings is not held to this. A run past its expiry with no outcome
+reads as `lostRun` on the board's read until the next run records it as `failed` with
+`timeout`; until then the board and the inbox say nothing of what it filed. A run whose last
+attempt dies before it records anything is not recorded sooner than that: the lost run notice
+covers it.
 
 **The run's conversation is the person's own.** It shows in their Langy history
 under a title that names the board and the day, with the origin `run`, and it sends
@@ -474,9 +486,49 @@ asks the process of each one with no wake armed to arm itself (`rearm_requested`
 process arms from its own setting, takes the row's only when it never had one, and
 stays off when the person turned it off since. A pass changes no setting.
 
+**A run checks the board itself before it asks Langy.** After the gate it runs each widget's
+stored queries over the run's window, as the person and with no model call. A query that
+fails for everyone until it is changed files a card on its widget. An allowlist of error
+codes decides that, so a limit or an outage files nothing. Nor does a refusal whose every
+reason may be the person's own access: a view or a field they may not see, a wildcard over
+withheld fields, or a reason that cannot be read. A refusal only for a missing time range or a
+UNION part with no limit says what to add, under the same card key as any other refusal. More
+than three newly broken widgets share
+one card for the board. A project that took traces before and none in the window, the runs'
+own included, gets one card too, unless a widget on the board names another project.
+A result with nothing in it is no problem by itself. When
+every query of a widget ran and came back empty, on a project with new traces, the run asks
+which attributes that no trace has had in the 30 days before the window's end empty those
+queries by themselves (`AnalyticsApi.findLangWatchQLUnseenAttributes`), and files a card
+that names them. An attribute does so when a filter requires it, or when nothing but such
+attributes is shown. One that is only excluded, a fallback, or shown beside other data files
+nothing. It does not ask when a query failed or was not run, or reads another project. On a
+board that may read more than the run's own project, by its Data from or its home's default,
+the check files only what is wrong with a query's own text, since its queries run in the run's
+project and that project's data says nothing of the board's. A
+query that could call a judge model, or that takes a value with no default, is not run. One
+with parameters runs with their defaults, which the widget's code may never pass. So a failure
+that a value can cause, one raised as the query runs, files nothing for it, and its empty
+result counts only when a missing attribute empties that same query; otherwise its widget gets
+no card for being empty. The check runs one query at a time and reads for at most a minute.
+It counts against its own limit of 30 queries a minute for each project
+(`rateBudget: "insight_board_check"`), apart from the one Langy and members share, and stops
+at the first refusal for it. Each card has a key that starts with
+`board-check:`, which no key of Langy's can. A problem is not filed while its card is open,
+whenever that card was filed, and is filed again by a later run once that card is done or
+expired. A run carried out again files nothing its earlier attempt filed, even when the
+person has marked that card done. While the card for many widgets is open, no widget gets a
+card of its own. The cards are never renewed and are left out of the brief, and they do not
+count towards the person's maximum. The run's count includes them however it ends, and a run
+that found nothing else is recorded as `filed`. A check that fails is logged, and the run
+goes on.
+
 **A project that took no trace costs no model call.** After the gate and before Langy,
 a run asks the analytics module once for the project's newest trace since the start of
-the run's window (`AnalyticsApi.findLastOccurredAt`). None ends the run as `nothing`
+the run's window (`AnalyticsApi.findLastOccurredAt`). The insight runs' own traces are left
+out, by the conversations Langy says runs started since a day before the window
+(`LangyApi.findRunConversationIds`); a person's chat with Langy counts. If those cannot be
+read, all of Langy's traces are left out. None ends the run as `nothing`
 with the reason `no_new_traces`: Langy is never called. This is an assumption the owner
 may overrule. It is `nothing` and not `skipped`, because a skipped day counts towards
 turning the schedule off (below) and a quiet project is no fault of its person. The
@@ -521,8 +573,8 @@ reached an instance with no setting.
 **Every run leaves an audit line and is counted.** A subscriber on `run_settled`, in
 its own lane, writes one line through `AuditLogApi`: the action
 `insight.dailyRun.settled`, the project, the person the run acted for as its user, the
-schedule as its target, and the run, slot, board, outcome, reason and counts filed and
-renewed as metadata. Its key is an audit id derived from the schedule and the run and
+schedule as its target, and the run, slot, board, outcome, reason and counts filed (null when
+not known) and renewed as metadata. Its key is an audit id derived from the schedule and the run and
 stamped with the run's slot, so a repeat writes the same line. A run skipped at the
 gate settles too, so it has a line. The run itself counts each outcome it records:
 `insight_daily_run_total` by `outcome` and `reason` (`none` without one), and
@@ -549,6 +601,13 @@ contract; insight knows nothing of ops.
   needed no migration. `lastRunRenewed` is written by every outcome since renewal;
   an outcome stored before it reads as none renewed. `InsightProjection` gained the
   nullable `findingKey` (migration `20261012210111`).
+- `isFiledCountUnknown` needed no migration: `lastRunFiled` was nullable, and an outcome with a
+  known count, or stored before the field, has always written one. A worker of an older release
+  drops the field and stores 0 for a run it folds while a deploy rolls out. The board can then say
+  "nothing was filed" of that run until its next run records its end, not only until the deploy is
+  done.
+- A retry counts an earlier attempt's cards as the store holds them. One filed and not yet folded
+  when the retry ends is left out.
 - A brief written before renewal differs from one written after it, so a run in flight
   across that deploy that is retried ends `failed` with `brief_changed`, once. The same
   holds across the deploy that moved the method into the skill, and for a run retried

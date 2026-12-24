@@ -178,12 +178,81 @@ Feature: Evaluation service boundary
     Then both runs read "[redacted]" in place of the key, each on its own instance
 
   @integration
+  Scenario: The stored-error cleanup passes a tenant whose project is gone
+    Given a leaked evaluation run of a tenant whose project no longer exists, so no ClickHouse route reaches it
+    And a leaked evaluation run of a tenant that still exists
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the step finishes, counting and naming the unreachable tenant as skipped
+    And the reachable tenant's run reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: A page of the stored-error cleanup reads one week from where the last page stopped
+    Given a project with evaluation runs in several weeks, each week far larger than a page
+    When the background step "evaluation:redact-stored-evaluator-errors" reads the page after a key in the middle of a week
+    Then ClickHouse reads a small part of that week, and nothing of the other weeks
+    And page after page, every evaluation run of every week is read once
+
+  @integration
+  Scenario: The stored-error cleanup redacts a run's newest version in each week it is stored in
+    Given a leaked evaluation run stored in two weeks, a newer version in the later one
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the newest version of each week reads "[redacted]" in place of the key
+    And a version whose copy would tie with another week's version is left as it is and counted as kept
+
+  @unit
+  Scenario: The stored-error cleanup resumes in the week it stopped in
+    Given a checkpoint naming a tenant, a week and the last key swept in it
+    When the step runs again from its checkpoint
+    Then it sweeps the rest of that week and the tenant's later weeks, and nothing before them
+
+  @unit
+  Scenario: A cleanup half done by an older release sweeps its current tenant again
+    Given a checkpoint of an older release, naming a tenant and a key but no week
+    When the step runs again from its checkpoint
+    Then that tenant is swept from its first week, and rows already redacted are not rewritten
+    And the tenants finished before it are not swept again
+
+  @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked evaluation run with every column filled
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
+  Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
+    Given a leaked evaluation run whose error text is over a megabyte long
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run gets a newer version with "[redacted]" in place of the key and the rest of the text unchanged
+
+  @integration
   Scenario: A run erased while the cleanup rewrites it stays erased
     Given a leaked evaluation run of a trace
     And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it
     When the background step "evaluation:redact-stored-evaluator-errors" runs
     Then the cleanup finds the trace erased once the page is written, and deletes the run
     And no row of that run is left
+
+  @unit
+  Scenario: A cleanup run that fails while writing a page still checks that page for erased traces
+    Given a page of leaked runs, one of a trace erased while the cleanup writes it
+    And the run fails after writing that run's newer version
+    When the step runs again from its checkpoint
+    Then the cleanup finds the trace erased and deletes the run
+
+  @unit
+  Scenario: A cleanup run that fails partway through a page counts the rows it wrote, on retry
+    Given a page of leaked runs whose second rewrite fails after the first was written
+    When the step runs again from its checkpoint
+    Then the report counts both runs as rewritten
+
+  @unit
+  Scenario: The stored-error cleanup keeps the erasure check of a tenant it passes
+    Given a page written for a tenant whose erasure check is pending
+    And no ClickHouse route reaches that tenant any more
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the tenant is counted and named as skipped, and its erasure check is kept
+    And the step fails with "stored_error_erasure_checks_owed" so it stays retryable
+    And a later run whose route reaches the tenant again runs the check and finishes
 
   @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text

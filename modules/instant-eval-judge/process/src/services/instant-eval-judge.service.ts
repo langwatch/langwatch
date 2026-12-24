@@ -44,7 +44,10 @@ import {
   type OwnModelUsageHandOff,
 } from "./instant-eval-judge-own-model-usage.service.ts";
 import type { InstantEvalJudgeRouterService } from "./instant-eval-judge-router.service.ts";
-import { InstantEvalJudgeSpendAppendService } from "./instant-eval-judge-spend-append.service.ts";
+import {
+  InstantEvalJudgeSpendAppendService,
+  type InstantEvalJudgeSpendOutbox,
+} from "./instant-eval-judge-spend-append.service.ts";
 
 const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:judge");
 
@@ -71,6 +74,8 @@ type InstantEvalJudgeServiceDeps = Readonly<{
   isCloud: boolean;
   /** Appends the priced fact; the judge's spend row and gateway's ledger row follow from it. */
   recordSpendPriced: (fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>;
+  /** Keeps a priced fact the queue did not take, for the worker to append later. */
+  spendOutbox: InstantEvalJudgeSpendOutbox;
   mintRequestId: () => string;
   /** A judge call's hold id; its own source, so a hold never takes a spend request id. */
   mintHoldId?: () => string;
@@ -96,6 +101,7 @@ export class InstantEvalJudgeService {
     this.logger = deps.logger ?? defaultLogger;
     this.spendAppend = InstantEvalJudgeSpendAppendService.create({
       recordSpendPriced: deps.recordSpendPriced,
+      outbox: deps.spendOutbox,
       logger: this.logger,
       ...(deps.sleep ? { sleep: deps.sleep } : {}),
     });
@@ -430,7 +436,8 @@ export class InstantEvalJudgeService {
       holdId,
     });
     await beforeRecord?.(priceUsd);
-    await this.record({
+    // The classifier was paid, so a cancelled caller still records.
+    await this.spendAppend.append({
       fact: {
         ...fact,
         ...(billedAs ? { billedAs } : {}),
@@ -444,7 +451,7 @@ export class InstantEvalJudgeService {
   /**
    * A run's or judged query's spend, under the organization its caller resolved: no project
    * placement and no budget is read here, since runs keep their own $1 check (decision 12).
-   * A fact that cannot be stored throws, so a run's finish retries onto the same request id.
+   * A fact neither the queue nor the outbox took throws, so a run's finish retries onto its id.
    */
   async recordSpend({
     organizationId,
@@ -473,7 +480,12 @@ export class InstantEvalJudgeService {
       ...this.pricing(),
       routed: this.priced(pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens })),
     });
-    await this.deps.recordSpendPriced(fact);
+    await this.spendAppend.appendOnce({ fact });
+  }
+
+  /** The worker's side of a fact kept in the outbox: one append; a throw is retried there. */
+  recordKeptSpend(input: { fact: InstantEvalJudgeSpendPricedEventData }): Promise<void> {
+    return this.spendAppend.recordKept(input);
   }
 
   /** A routed spend is priced from its routed cost at the router's prices; none, as before. */
@@ -483,13 +495,5 @@ export class InstantEvalJudgeService {
 
   private pricing(): { pricing?: InstantEvalPricing } {
     return this.deps.pricing ? { pricing: this.deps.pricing } : {};
-  }
-
-  /**
-   * The classifier was paid, so a cancelled caller still records. The call fails only when no
-   * append reached the queue; otherwise it keeps the verdict and logs the unconfirmed price.
-   */
-  private async record({ fact }: { fact: InstantEvalJudgeSpendPricedEventData }): Promise<void> {
-    await this.spendAppend.append({ fact });
   }
 }

@@ -4,15 +4,15 @@
  */
 import type { ModelProviderStructuredGenerationInput } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
-import { asSchema, generateText, type LanguageModel, tool } from "ai";
+import { asSchema, generateObject, generateText, type LanguageModel, tool } from "ai";
 import { z } from "zod";
 
-import { reasoningOffOptionsOf } from "../rules/judge-structured.rules.ts";
 import { askedToolInstruction, judgeVerdictWireOf } from "../rules/judge-verdict-wire.rules.ts";
 import {
   jsonInText,
   refusalFactsOf,
-  refusesForcedTool,
+  refusesJsonFormat,
+  refusesTheTool,
   systemWithSchemaOf,
 } from "../rules/structured-answer.rules.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
@@ -21,7 +21,6 @@ const ANSWER_TOOL = "answer";
 
 type StructuredCall = {
   handle: LanguageModel;
-  model: string;
   input: ModelProviderStructuredGenerationInput;
   /** One deadline for the whole answer, the second attempt included. */
   abortSignal: AbortSignal;
@@ -40,7 +39,6 @@ function answerSchemaOf(schema: z.ZodType) {
 
 async function answerByTool({
   handle,
-  model,
   input,
   abortSignal,
   isForced,
@@ -54,7 +52,6 @@ async function answerByTool({
       [ANSWER_TOOL]: tool({ description: "Give the answer.", inputSchema: answerSchema }),
     },
     toolChoice: isForced ? { type: "tool", toolName: ANSWER_TOOL } : "auto",
-    providerOptions: reasoningOffOptionsOf(model),
     maxRetries: input.maxRetries,
     abortSignal,
   });
@@ -65,23 +62,15 @@ async function answerByTool({
   return { kind: "answered", answer: answerSchema.parse(call?.input).answer };
 }
 
-/**
- * Asked in words only: Claude is refused a JSON response format as well as a forced tool, and
- * OpenAI's strict one refuses the unions and optional fields a feature's schema may hold.
- */
-async function answerByJson({
-  handle,
-  input,
-  abortSignal,
-  maxRetries,
-}: StructuredCall & { maxRetries: number }): Promise<unknown> {
+/** Asked in words only, for a model that takes neither a JSON response format nor the tool. */
+async function answerInWords({ handle, input, abortSignal }: StructuredCall): Promise<unknown> {
   const answerSchema = answerSchemaOf(input.schema);
   const jsonSchema = await asSchema(answerSchema).jsonSchema;
   const result = await generateText({
     model: handle,
     system: systemWithSchemaOf({ system: input.system, jsonSchema }),
     prompt: input.prompt,
-    maxRetries,
+    maxRetries: 0,
     abortSignal,
   });
 
@@ -111,33 +100,50 @@ export class ModelProviderStructuredGenerationService {
     this.#logger = logger;
   }
 
-  /**
-   * A tool call first, forced where the model accepts that; JSON at once from a model known to
-   * refuse tools. One that refuses the tool, or answers in prose, is asked once more for JSON.
-   */
+  /** A JSON response format where the provider takes one, else the answer tool. */
   async generate(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     const { handle, model } = await this.#execution.resolveWithModel({
       projectId: input.projectId,
       featureKey: input.featureKey,
+      sendsJsonSchema: false,
     });
-    const call = { handle, model, input, abortSignal: AbortSignal.timeout(input.timeoutMs) };
-    const wire = judgeVerdictWireOf(model);
-    if (wire === "json_schema") return answerByJson({ ...call, maxRetries: input.maxRetries });
-    const isForced = wire === "forced_tool";
+    const abortSignal = AbortSignal.timeout(input.timeoutMs);
+    if (refusesJsonFormat(model)) {
+      return this.answerWithoutFormat({ handle, input, abortSignal, model });
+    }
+
+    const result = await generateObject({
+      model: handle,
+      schema: input.schema,
+      system: input.system,
+      prompt: input.prompt,
+      maxRetries: input.maxRetries,
+      abortSignal,
+    });
+
+    return input.schema.parse(result.object);
+  }
+
+  /** The tool first; a model that refuses it, or answers in prose, is asked once more in words. */
+  private async answerWithoutFormat({
+    model,
+    ...call
+  }: StructuredCall & { model: string }): Promise<unknown> {
+    const isForced = judgeVerdictWireOf(model) !== "asked_tool";
     const first = await answerByTool({ ...call, isForced }).catch((error: unknown): ToolAttempt => {
-      if (!refusesForcedTool(error)) throw error;
+      if (!refusesTheTool(error)) throw error;
       return { kind: "refused", error };
     });
     if (first.kind === "answered") return first.answer;
     this.#logger.warn(
       {
-        projectId: input.projectId,
-        featureKey: input.featureKey,
+        projectId: call.input.projectId,
+        featureKey: call.input.featureKey,
         model,
         ...(first.kind === "refused" ? refusalFactsOf(first.error) : {}),
       },
       `the model ${first.kind} the answer tool; asking for JSON`,
     );
-    return answerByJson({ ...call, maxRetries: 0 });
+    return answerInWords(call);
   }
 }

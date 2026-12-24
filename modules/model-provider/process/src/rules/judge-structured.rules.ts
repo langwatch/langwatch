@@ -122,9 +122,9 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
 
 /**
  * Reasoning off on an OpenAI model whose entry can turn it off: OpenAI's chat completions refuse
- * function tools, so an answer tool, under any other reasoning effort.
+ * function tools, so the verdict tool, under any other reasoning effort.
  */
-export function reasoningOffOptionsOf(model: string): ProviderOptions {
+function reasoningOffOptionsOf(model: string): ProviderOptions {
   const providerKey = model.split("/")[0] ?? "";
   if (!runsOnOpenAiChat(model)) return {};
   const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
@@ -225,24 +225,33 @@ export type JudgeCost =
   | Readonly<{ priced: true; usd: number }>
   | Readonly<{ priced: false; reason: "no_usage" | "unpriced_model" }>;
 
-/**
- * What the call cost in USD: the project's own rule first, then the catalogue, through the one
- * price cascade spans use.
- */
-export function judgeCostOf({
-  model,
-  usage,
-  projectRates,
-  catalogueRates,
-  cacheWrite1hTokens = 0,
-}: {
+interface JudgeCostRequest {
   model: string;
   usage: JudgeUsage;
   projectRates: readonly ModelCostRate[];
   catalogueRates: readonly ModelCostRate[];
   /** The cache writes that last an hour, priced at that rate (ADR-249). */
   cacheWrite1hTokens?: number;
-}): JudgeCost {
+}
+
+/**
+ * What the call cost in USD: the project's own rule first, then the catalogue, through the one
+ * price cascade spans use. A rule that prices the call below 0 USD is ignored: spend never drops.
+ */
+export function judgeCostOf(request: JudgeCostRequest): JudgeCost {
+  const cost = judgeCostAtRatesOf(request);
+  if (cost.priced && cost.usd < 0) return judgeCostAtRatesOf({ ...request, projectRates: [] });
+  return cost;
+}
+
+/** The call's cost at exactly these rates, a negative project rule included. */
+export function judgeCostAtRatesOf({
+  model,
+  usage,
+  projectRates,
+  catalogueRates,
+  cacheWrite1hTokens = 0,
+}: JudgeCostRequest): JudgeCost {
   const input = {
     attrs: {
       ...customRateAttributesOf({ model, rates: projectRates }),

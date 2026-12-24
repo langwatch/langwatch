@@ -5,15 +5,15 @@
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { asSchema, type LanguageModel, type Tool } from "ai";
+import type { LanguageModel } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-const ai = vi.hoisted(() => ({ generateText: vi.fn() }));
+const ai = vi.hoisted(() => ({ generateObject: vi.fn() }));
 
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  generateText: ai.generateText,
+  generateObject: ai.generateObject,
 }));
 
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
@@ -28,9 +28,12 @@ function harness() {
     executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
   });
   const model: LanguageModel = "test-model";
-  const resolve = vi
-    .spyOn(execution, "resolveWithModel")
-    .mockResolvedValue({ handle: model, model: "acme/test-model", dialect: "chat" });
+  const resolve = vi.spyOn(execution, "resolveWithModel").mockResolvedValue({
+    handle: model,
+    model: "openai/test-model",
+    dialect: "chat",
+    projectRates: [],
+  });
   const service = ModelProviderStructuredGenerationService.create({ execution });
 
   return {
@@ -41,17 +44,15 @@ function harness() {
 }
 
 afterEach(() => {
-  ai.generateText.mockReset();
+  ai.generateObject.mockReset();
   vi.restoreAllMocks();
 });
 
 describe("ModelProviderStructuredGenerationService", () => {
-  it("resolves the project's feature model, forces the answer tool with the timeout, and returns parsed data", async () => {
+  it("resolves the project's feature model, passes the timeout to the SDK, and returns parsed data", async () => {
     const { generate, model, resolve } = harness();
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    ai.generateText.mockResolvedValue({
-      toolCalls: [{ toolName: "answer", input: { answer: { name: "Refund request" } } }],
-    });
+    ai.generateObject.mockResolvedValue({ object: { name: "Refund request" } });
 
     await expect(
       generate({
@@ -68,11 +69,12 @@ describe("ModelProviderStructuredGenerationService", () => {
     expect(resolve).toHaveBeenCalledWith({
       projectId: "project_1",
       featureKey: "scenarios.generator",
+      sendsJsonSchema: false,
     });
-    expect(ai.generateText).toHaveBeenCalledWith(
+    expect(ai.generateObject).toHaveBeenCalledWith(
       expect.objectContaining({
         model,
-        toolChoice: { type: "tool", toolName: "answer" },
+        schema: resultSchema,
         system: "You generate scenarios.",
         prompt: "A refund request",
         maxRetries: 1,
@@ -84,53 +86,7 @@ describe("ModelProviderStructuredGenerationService", () => {
 
   it("refuses an SDK object that does not satisfy the portable schema", async () => {
     const { generate } = harness();
-    ai.generateText.mockResolvedValue({
-      toolCalls: [{ toolName: "answer", input: { answer: { name: 42 } } }],
-    });
-
-    await expect(
-      generate({
-        projectId: "project_1",
-        featureKey: "scenarios.generator",
-        schema: resultSchema,
-        system: "You generate scenarios.",
-        prompt: "A refund request",
-        maxRetries: 1,
-        timeoutMs: 5,
-      }),
-    ).rejects.toBeInstanceOf(z.ZodError);
-  });
-
-  it("sends a union schema inside an object, since providers refuse a tool without a root object", async () => {
-    const { generate } = harness();
-    const unionSchema = z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("search"), phrase: z.string() }),
-      z.object({ kind: z.literal("judge"), question: z.string() }),
-    ]);
-    ai.generateText.mockResolvedValue({
-      toolCalls: [{ toolName: "answer", input: { answer: { kind: "search", phrase: "refund" } } }],
-    });
-
-    await expect(
-      generate({
-        projectId: "project_1",
-        featureKey: "traces.ai-query",
-        schema: unionSchema,
-        system: "You route searches.",
-        prompt: "refunds last week",
-        maxRetries: 1,
-        timeoutMs: 5,
-      }),
-    ).resolves.toEqual({ kind: "search", phrase: "refund" });
-
-    const tools = ai.generateText.mock.calls[0]?.[0]?.tools as Record<string, Tool>;
-    const sent = await asSchema(tools.answer?.inputSchema).jsonSchema;
-    expect(sent).toMatchObject({ type: "object", required: ["answer"] });
-  });
-
-  it("refuses an answer that never came through the tool", async () => {
-    const { generate } = harness();
-    ai.generateText.mockResolvedValue({ toolCalls: [] });
+    ai.generateObject.mockResolvedValue({ object: { name: 42 } });
 
     await expect(
       generate({

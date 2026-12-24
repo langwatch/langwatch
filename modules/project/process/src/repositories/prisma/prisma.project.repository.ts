@@ -748,13 +748,19 @@ export class PrismaProjectRepository
     return project ? mapProjectIdentityRow(project) : null;
   }
 
-  async findNamesByIds(projectIds: string[]): Promise<ProjectIdentity[]> {
+  async findNamesByIds({
+    projectIds,
+    liveOnly,
+  }: {
+    projectIds: string[];
+    liveOnly: boolean;
+  }): Promise<ProjectIdentity[]> {
     if (projectIds.length === 0) {
       return [];
     }
 
     const projects = await this.prisma.project.findMany({
-      where: { id: { in: projectIds } },
+      where: { id: { in: projectIds }, ...(liveOnly ? { archivedAt: null } : {}) },
       select: PROJECT_IDENTITY_SELECT,
     });
 

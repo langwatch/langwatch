@@ -141,6 +141,39 @@ describe("given an insight in the owner's Inbox", () => {
   });
 });
 
+describe("given an insight Langy did not write, so no conversation stands behind it", () => {
+  describe("when the owner sends a comment", () => {
+    /** @scenario "A comment that has no conversation to go to is refused on the card" */
+    it("says on the card why it was not sent and what to do, and keeps the text", async () => {
+      const { answer } = project({
+        entries: [CARD],
+        answers: {
+          "insights.comment": [
+            () => Promise.reject(new UiProcedureRefusal("insight_conversation_missing", 409)),
+          ],
+        },
+      });
+      const { host } = renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: actionsOn(),
+        answer,
+      });
+      const row = await card();
+      await userEvent.click(row.getByRole("button", { name: "Comment" }));
+      const box = row.getByRole("textbox", { name: "Comment to Langy" });
+      await userEvent.type(box, "Why now?");
+
+      await userEvent.click(row.getByRole("button", { name: "Send to Langy" }));
+
+      expect(await row.findByText("This can't be sent to Langy from here")).toBeInTheDocument();
+      expect(row.getByText(/This insight has no Langy conversation to add to/)).toBeInTheDocument();
+      expect(row.getByText(/Open Langy and ask about it/)).toBeInTheDocument();
+      expect(box).toHaveValue("Why now?");
+      expect(host.failures).toEqual([]);
+    });
+  });
+});
+
 describe("given two cards in the Inbox", () => {
   const OTHER = { ...CARD, id: "insight-2", title: "Refunds stalled" };
 

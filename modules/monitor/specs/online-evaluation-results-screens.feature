@@ -159,6 +159,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its last seven days read "All 12 conversations skipped" over "nothing to judge", without a graph
 
     @unit
+    Scenario: A skip reads by the code it was stored with, whatever its text says
+      Given a skip stored with the code "nothing_to_judge" and a sentence that does not name it
+      When the viewer reads it in the list, among the reasons and among the latest results
+      Then each reads "nothing to judge"
+      And a skip whose stored code has no plain words reads by its text
+
+    @unit
     Scenario: A skip for a missing field names the field
       Given an evaluation whose 8 runs this week were all skipped because the traces have no expected output
       When the viewer opens the online evaluations list

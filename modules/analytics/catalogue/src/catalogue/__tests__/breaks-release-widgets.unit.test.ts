@@ -8,11 +8,19 @@ import { describe, expect, it } from "vitest";
 import { TABLE_ROWS } from "../../templates/model/template-widget.ts";
 import { NUMBERS } from "../../templates/model/widget-code-parts.ts";
 import { CATALOGUE_WIDGET_BUILDS } from "../index.ts";
+import { REPEAT_COST_LABEL, REPEAT_SHARE } from "../widgets/breaks-widgets-code.ts";
 
 function buildOf(id: string) {
   const build = CATALOGUE_WIDGET_BUILDS[id];
   if (!build) throw new Error(`no build for ${id}`);
   return { code: build.code.tsx, sql: build.queries };
+}
+
+/** A query's SQL with its whitespace collapsed, so a match does not depend on line breaks. */
+function flatSqlOf({ id, query }: { id: string; query: string }): string {
+  const sql = buildOf(id).sql[query];
+  if (sql === undefined) throw new Error(`no ${query} SQL for ${id}`);
+  return sql.replace(/\s+/g, " ");
 }
 
 describe("given the Where my agent breaks widgets", () => {
@@ -90,7 +98,49 @@ describe("given the Where my agent breaks widgets", () => {
     expect(sql.daily).toContain("HAVING countIf(StatusCode = 2) > 0");
     // Main's LIMIT 10000 per kind kept an arbitrary 10000 repeats; every repeat now counts.
     expect(sql.daily).not.toContain("LIMIT 10000");
-    expect(sql.daily).toContain("sum(uncosted) AS uncosted_spans");
+    // Each trace is counted by a grouping that can spill, never a distinct-count set; the one
+    // gather left is the loop calls' (ADR-004 decision 8), not the repeats' (ADR-009).
+    const daily = flatSqlOf({ id: "up-loops", query: "daily" });
+    const steps = flatSqlOf({ id: "up-loops", query: "steps" });
+    for (const query of [daily, steps]) {
+      expect(query).not.toMatch(/uniq\w*\(/);
+      expect(query.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
+    }
+    expect(daily).toContain("sum(uncosted) AS uncosted_spans");
+  });
+
+  /** @scenario "AC62a Where my agent breaks: a trace that both loops and retries counts once in the share" */
+  it("counts each repeated trace once in the share, by a grouping, not the bars summed", () => {
+    const { code } = buildOf("up-loops");
+    const repeated = flatSqlOf({ id: "up-loops", query: "repeated" });
+    // Rows cannot show how the count is held: a grouping that can spill, never a distinct-count
+    // set, the loop calls' one gather, and the traffic never an IN over every trace (ADR-009).
+    expect(repeated).not.toMatch(/uniq\w*\(/);
+    expect(repeated.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
+    expect(repeated).not.toContain("(TraceId, OccurredAt) IN");
+    expect(code).toContain("repeatShare(repeated, totals)");
+    expect(code).not.toContain("point.looped + point.retried");
+    expect(code).toContain("Your agent did not go in circles in this period.");
+  });
+
+  /** @scenario "AC62a Where my agent breaks: a trace that both loops and retries counts once in the share" */
+  it("states the repeated traces as a count and a share of the period's requests", () => {
+    // oxlint-disable-next-line no-implied-eval
+    const repeatShare = new Function(`${NUMBERS}\n${REPEAT_SHARE}\nreturn repeatShare;`)() as (
+      repeated: { data: Record<string, unknown>[] },
+      totals: { data: Record<string, unknown>[] },
+    ) => { label: string; value: string };
+
+    const totals = { data: [{ traces: "160", cost: 2 }] };
+
+    expect(repeatShare({ data: [{ traces: "40" }] }, totals)).toEqual({
+      label: "Went in circles or retried: 25.0% of requests",
+      value: "40",
+    });
+    expect(repeatShare({ data: [{ traces: 0 }] }, totals)).toEqual({
+      label: "Went in circles or retried: 0.0% of requests",
+      value: "0",
+    });
   });
 
   /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
@@ -108,6 +158,19 @@ describe("given the Where my agent breaks widgets", () => {
     expect(figure).toBe("$0.00, some requests not priced");
     expect(figure).not.toBe("Not priced");
     expect(figure).not.toContain("$0.00+");
+  });
+
+  /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
+  it("drops the share of spend from the repeats' label when there is no spend to divide by", () => {
+    expect(buildOf("up-loops").code).toContain("label={repeatCostLabel(repeatCost, spend)}");
+    // oxlint-disable-next-line no-implied-eval
+    const repeatCostLabel = new Function(
+      `${NUMBERS}\n${REPEAT_COST_LABEL}\nreturn repeatCostLabel;`,
+    )() as (cost: unknown, spend: unknown) => string;
+
+    expect(repeatCostLabel(0, 0)).toBe("Cost of the repeats");
+    expect(repeatCostLabel(1.5, null)).toBe("Cost of the repeats");
+    expect(repeatCostLabel(1, 4)).toBe("Cost of the repeats: 25.0% of spend");
   });
 
   /** @scenario "AC63 Where my agent breaks: tool error rate says how many tool errors the agent recovered" */

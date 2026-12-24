@@ -66,12 +66,16 @@ function examplesOf(templates: readonly EvaluatorTemplate[]): string[] {
   );
 }
 
-/** The instructions the model reads, with the shipped yes or no templates as examples. */
+/**
+ * The instructions the model reads, with the shipped yes or no templates as examples. They name
+ * the answer's fields, since OpenAI is asked for JSON and never sent the schema (ADR-236).
+ */
 export function proposalSystemPrompt(): string {
   const examples = examplesOf(EVALUATOR_TEMPLATES);
   return [
     "You are Langy, LangWatch's assistant. A user describes what good or bad looks like for their AI agent.",
     "Propose one online evaluation that checks it on every trace or conversation.",
+    "The proposal is a JSON object with four text fields: name, question, reads and prompt.",
     "reads: input_output reads {{input}} and {{output}} of one call; whole_trace reads {{trace}}, the",
     "whole trace with its tool calls; conversation reads {{conversation}}, every turn of a conversation.",
     "prompt: start with 'Read {{variable}}.', then 'Answer true if' the bad case, then 'Answer false if'.",

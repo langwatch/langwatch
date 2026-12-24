@@ -7,7 +7,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { createTestLogger } from "@langwatch/test-harness";
+import { allowConsole, createTestLogger } from "@langwatch/test-harness";
 import { APICallError } from "ai";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -18,6 +18,7 @@ import { ModelProviderStructuredGenerationService } from "../model-provider-stru
 type Reply = { status: number; body: unknown };
 type SentBody = Record<string, unknown> & { messages: { role: string; content: string }[] };
 
+const LLAMA = "bedrock/eu.meta.llama3-2-3b-instruct-v1:0";
 const ANSWER = { name: "Refund request" };
 const USAGE = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 
@@ -79,7 +80,9 @@ async function harness({ model, reply }: { model: string; reply: (body: SentBody
   });
   const { logger, lines } = createTestLogger();
   const service = ModelProviderStructuredGenerationService.create({
-    execution: { resolveWithModel: async () => ({ handle, model, dialect: "chat" }) },
+    execution: {
+      resolveWithModel: async () => ({ handle, model, dialect: "chat", projectRates: [] }),
+    },
     logger,
   });
   const generate = () =>
@@ -102,10 +105,40 @@ afterEach(async () => {
 });
 
 describe("structured generation on the wire", () => {
+  describe("when the provider takes a JSON response format", () => {
+    /** @scenario "OpenAI, Gemini and the other providers are asked for JSON" */
+    it.each([
+      "openai/gpt-6-luna",
+      "gemini/gemini-3.5-flash-lite",
+      "azure/gpt-5-mini",
+      "custom/in-house",
+    ])("asks %s for a JSON object, with no tool", async (model) => {
+      // The SDK warns that this handle sends the JSON format without its schema.
+      allowConsole();
+      const { generate, sent } = await harness({
+        model,
+        reply: () => completion({ content: JSON.stringify(ANSWER) }, "stop"),
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toEqual([
+        {
+          model,
+          messages: [
+            { role: "system", content: "You generate scenarios." },
+            { role: "user", content: "A refund request" },
+          ],
+          response_format: { type: "json_object" },
+        },
+      ]);
+    });
+  });
+
   describe("when the model takes a forced tool call", () => {
     /** @scenario "The answer comes back through a forced tool call" */
     it("forces the answer tool and sends no response format", async () => {
-      const { generate, sent } = await harness({ model: "custom/in-house", reply: () => byTool });
+      const { generate, sent } = await harness({ model: LLAMA, reply: () => byTool });
 
       await expect(generate()).resolves.toEqual(ANSWER);
 
@@ -115,27 +148,21 @@ describe("structured generation on the wire", () => {
       expect(sent[0]).not.toHaveProperty("response_format");
     });
 
-    /** @scenario "Claude on Bedrock answers through the tool and is never sent a JSON response format" */
-    it("answers for Claude on Bedrock, which refuses a response format", async () => {
-      const { generate, sent } = await harness({
-        model: "bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-        reply: (body) =>
-          "response_format" in body ? refusal("refusing to drop 'response_format'") : byTool,
-      });
+    /** @scenario "Claude is never sent a JSON response format" */
+    it.each(["anthropic/claude-haiku-5-5", "bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0"])(
+      "answers for %s, which refuses a response format",
+      async (model) => {
+        const { generate, sent } = await harness({
+          model,
+          reply: (body) =>
+            "response_format" in body ? refusal("refusing to drop 'response_format'") : byTool,
+        });
 
-      await expect(generate()).resolves.toEqual(ANSWER);
+        await expect(generate()).resolves.toEqual(ANSWER);
 
-      expect(sent).toHaveLength(1);
-    });
-
-    /** @scenario "An OpenAI reasoning model turns reasoning off for the answer tool" */
-    it("turns reasoning off on an OpenAI reasoning model", async () => {
-      const { generate, sent } = await harness({ model: "openai/gpt-5.2", reply: () => byTool });
-
-      await expect(generate()).resolves.toEqual(ANSWER);
-
-      expect(sent[0]?.reasoning_effort).toBe("none");
-    });
+        expect(sent).toHaveLength(1);
+      },
+    );
   });
 
   describe("when the model refuses a forced tool", () => {
@@ -169,49 +196,14 @@ describe("structured generation on the wire", () => {
     });
   });
 
-  describe("when the model is known to refuse tools", () => {
-    /** @scenario "An OpenAI model that refuses tools while it reasons is asked for JSON at once" */
-    it("sends one call, with the schema in words and no response format", async () => {
-      const { generate, sent, lines } = await harness({
-        model: "openai/gpt-6.2-sol",
-        reply: () => byJson,
-      });
-
-      await expect(generate()).resolves.toEqual(ANSWER);
-
-      expect(sent).toHaveLength(1);
-      expect(sent[0]).not.toHaveProperty("tools");
-      expect(sent[0]).not.toHaveProperty("response_format");
-      const system = sent[0]?.messages.find((message) => message.role === "system")?.content;
-      expect(system).toContain('"required":["name"]');
-      expect(lines).toHaveLength(0);
-    });
-  });
-
   describe("when the provider refuses tools", () => {
-    /** @scenario "A model that refuses tools is asked once more for JSON" */
+    /** @scenario "A model that refuses the tool is asked once more for JSON" */
     it.each([
-      ["Ollama", "registry.ollama.ai/library/gemma3:latest does not support tools", 400],
-      [
-        "vLLM",
-        '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set',
-        400,
-      ],
-      ["llama.cpp", "tools param requires --jinja flag", 500],
-      ["OpenRouter", "No endpoints found that support tool use.", 404],
-      ["Groq", "`tool calling` is not supported with this model", 400],
-      ["DeepSeek", "deepseek-reasoner does not support this tool_choice", 400],
-      ["Bedrock", "This model doesn't support the toolConfig.toolChoice.tool field.", 400],
-      ["Claude 5.5", 'tool_choice: type "tool" and "any" are not supported for this model.', 400],
-      [
-        "GPT-6.2 Sol",
-        "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions. For reasoning across tool turns, check whether /v1/responses supports your model and settings. To use its sampling defaults, omit 'temperature'.",
-        400,
-      ],
-      ["Gemini", "Function calling is not enabled for models/gemma-3-27b-it", 400],
+      ["Llama", "This model doesn't support the toolConfig.toolChoice.tool field.", 400],
+      ["Claude", 'tool_choice: type "tool" and "any" are not supported for this model.', 400],
     ])("asks for JSON after %s's refusal", async (_server, message, status) => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) => ("tools" in body ? refusal(message, status) : byJson),
       });
 
@@ -234,7 +226,7 @@ describe("structured generation on the wire", () => {
       ["two reasoning ends", `<think>I write </think> last</think>${WRITTEN}`],
     ])("reads JSON wrapped in %s", async (_wrapper, content) => {
       const { generate } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) =>
           "tools" in body
             ? refusal("this model does not support tools")
@@ -252,7 +244,7 @@ describe("structured generation on the wire", () => {
     ])("keeps a reasoning marker inside a value, %s", async (_place, before, after) => {
       const answer = { name: "literal </think>" };
       const { generate } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) =>
           "tools" in body
             ? refusal("this model does not support tools")
@@ -262,13 +254,21 @@ describe("structured generation on the wire", () => {
       await expect(generate()).resolves.toEqual(answer);
     });
 
-    it("never takes an object the model only thought about", async () => {
+    it.each([
+      ["whole", `<think>${WRITTEN}</think>Sorry, I can't.`],
+      [
+        "with a marker in a value",
+        '<think>{"answer":{"name":"literal </think>"}}</think>Sorry, I cannot answer.',
+      ],
+      ["after a marker in the words", `<think>I write </think> then ${WRITTEN}</think>Sorry.`],
+      ["and never finished", '<think>{"answer":{"name":"literal </think>"}} or so'],
+    ])("never takes an object the model only thought about, %s", async (_place, content) => {
       const { generate } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) =>
           "tools" in body
             ? refusal("this model does not support tools")
-            : completion({ content: `<think>${WRITTEN}</think>Sorry, I can't.` }, "stop"),
+            : completion({ content }, "stop"),
       });
 
       await expect(generate()).rejects.toThrow("Invalid input");
@@ -277,14 +277,20 @@ describe("structured generation on the wire", () => {
     /** @scenario "A refusal is logged without what the model was sent" */
     it("logs the refusal's status and none of the prompt", async () => {
       const { generate, lines } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) => ("tools" in body ? refusal("this model does not support tools") : byJson),
       });
 
       await generate();
 
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toMatchObject({ errorName: "AI_APICallError", statusCode: 400 });
+      expect(lines[0]).toMatchObject({
+        errorName: "AI_APICallError",
+        statusCode: 400,
+        projectId: "project_1",
+        featureKey: "scenarios.generator",
+        model: LLAMA,
+      });
       const logged = JSON.stringify(lines);
       expect(logged).not.toContain("A refund request");
       expect(logged).not.toContain("You generate scenarios.");
@@ -292,7 +298,7 @@ describe("structured generation on the wire", () => {
 
     it("reads the refusal from an error body the SDK has no shape for", async () => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) =>
           "tools" in body
             ? { status: 400, body: { detail: "this model does not support tools" } }
@@ -307,7 +313,7 @@ describe("structured generation on the wire", () => {
     /** @scenario "The JSON attempt happens once" */
     it("stops after one JSON attempt", async () => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) =>
           "tools" in body
             ? refusal("this model does not support tools")
@@ -324,7 +330,7 @@ describe("structured generation on the wire", () => {
     /** @scenario "A model that answers in prose instead of calling the tool is asked once more for JSON" */
     it("asks for JSON, without tools", async () => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: (body) =>
           "tools" in body ? completion({ content: "Sure! A refund." }, "stop") : byJson,
       });
@@ -338,7 +344,7 @@ describe("structured generation on the wire", () => {
 
     it("stops after one JSON attempt when that is prose too", async () => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: () => completion({ content: "Sure! A refund." }, "stop"),
       });
 
@@ -350,7 +356,7 @@ describe("structured generation on the wire", () => {
     /** @scenario "A reply cut short is not asked again as JSON" */
     it.each(["length", "content_filter"])("keeps the failure for a %s finish", async (finish) => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: () => completion({ content: "Sure! A ref" }, finish),
       });
 
@@ -373,7 +379,7 @@ describe("structured generation on the wire", () => {
       ["an unsupported parameter", "Unsupported parameter: 'temperature' is not supported", 400],
     ])("keeps the failure for %s", async (_reason, message, status) => {
       const { generate, sent } = await harness({
-        model: "custom/in-house",
+        model: LLAMA,
         reply: () => refusal(message, status),
       });
 

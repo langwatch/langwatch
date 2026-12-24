@@ -27,12 +27,13 @@ import {
   AiContentFilteredError,
   type JudgeUsage,
   type ModelProviderApi,
-  modelProviders,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
+import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
+import { judgeProviderNameOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
   llmJudgeRequestOf,
@@ -58,14 +59,6 @@ const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 /** A failed call no cause names; the provider's own words are in the log under its reference. */
 const UNNAMED_FAILURE = "The judge model call failed. Run it again, or pick another model.";
-
-/** The provider of a judge's model as the settings page names it; a custom one is "". */
-function providerNameOf(model: string | undefined): string {
-  const key = model?.split("/")[0] ?? "";
-  return Object.hasOwn(modelProviders, key) && key !== "custom"
-    ? modelProviders[key as keyof typeof modelProviders].name
-    : "";
-}
 
 /** A passing provider failure, retried later by the queue rather than inside the job's slot. */
 function judgeProviderUnavailable({
@@ -112,15 +105,21 @@ function judgeCallFailure({
   queued: boolean;
   projectId: string;
   model: string | undefined;
-}): SingleEvaluationResult {
+}): CausedEvaluationResult {
   if (AiContentFilteredError.is(error)) {
-    const provider = providerNameOf(error.model ?? model);
+    const provider = judgeProviderNameOf(error.model ?? model);
     const text = evaluatorFailureHintOf("evaluator_content_filtered");
     const details = providerErrorTextOf({ provider, text });
-    return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
+    return {
+      status: "error",
+      error_type: "JudgeCallFailed",
+      details,
+      traceback: [],
+      reason: "evaluator_content_filtered",
+    };
   }
   if (!AiCallFailedError.is(error)) throw error;
-  const provider = providerNameOf(error.model ?? model);
+  const provider = judgeProviderNameOf(error.model ?? model);
   const failure = evaluatorFailureOf(error.originalErrorMessage);
   // An empty account answers 429 too, but no retry refills it.
   const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";
@@ -134,7 +133,13 @@ function judgeCallFailure({
   const text = failure.cause === "evaluator_error" ? UNNAMED_FAILURE : failure.hint;
   const named = providerErrorTextOf({ provider, text });
   const details = `${named}${schemaRefusalOf({ failure, error })} (reference ${reference})`;
-  return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
+  return {
+    status: "error",
+    error_type: "JudgeCallFailed",
+    details,
+    traceback: [],
+    reason: failure.cause,
+  };
 }
 
 type EvaluationLlmJudgeDeps = Readonly<{
@@ -320,7 +325,7 @@ export class EvaluationLlmJudgeService {
     queued?: boolean;
     /** The online evaluation the call's spend row names (ADR-275). */
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
-  }): Promise<SingleEvaluationResult> {
+  }): Promise<CausedEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
@@ -329,7 +334,9 @@ export class EvaluationLlmJudgeService {
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,
     });
-    if (request.kind === "skip") return { status: "skipped", details: request.details };
+    if (request.kind === "skip") {
+      return { status: "skipped", details: request.details, reason: request.reason };
+    }
     signal?.throwIfAborted();
     const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
     const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });

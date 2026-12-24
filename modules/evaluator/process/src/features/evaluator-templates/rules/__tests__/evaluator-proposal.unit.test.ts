@@ -6,7 +6,11 @@ import { evaluatorProposalSchema } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { CONVERSATION_QUERY } from "../conversation-templates.rules.ts";
-import { proposalOfDraft, proposalSystemPrompt } from "../evaluator-proposal.rules.ts";
+import {
+  evaluatorProposalDraftSchema,
+  proposalOfDraft,
+  proposalSystemPrompt,
+} from "../evaluator-proposal.rules.ts";
 import { EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
 import { INPUT_OUTPUT_QUERY } from "../trace-templates.rules.ts";
 
@@ -77,6 +81,16 @@ describe("proposalOfDraft() given a prompt naming what its query does not select
 });
 
 describe("proposalSystemPrompt()", () => {
+  /** @scenario "The proposal instructions say which JSON fields to answer with" */
+  it("asks for JSON and names every field and what can be read", () => {
+    const prompt = proposalSystemPrompt();
+    const { shape } = evaluatorProposalDraftSchema;
+
+    expect(prompt).toContain("JSON object with four text fields: name, question, reads and prompt");
+    expect(Object.keys(shape).toSorted()).toEqual(["name", "prompt", "question", "reads"]);
+    for (const reads of shape.reads.options) expect(prompt).toContain(`${reads} reads`);
+  });
+
   /** @scenario "The proposal instructions copy the shipped templates" */
   it("carries every shipped yes or no decision template as an example", () => {
     const prompt = proposalSystemPrompt();

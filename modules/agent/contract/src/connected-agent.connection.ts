@@ -56,9 +56,15 @@ export const agentConnectCredentialsSchema: AgentConnectCredentialsSchema =
 
 export type AgentConnectCredentials = z.infer<typeof agentConnectCredentialsSchema>;
 
+/** Asked before each delivery: the refusal once the caller's access has ended, else null. */
+type FindAgentConnectRefusal = () => Promise<Error | null>;
+
 /** What the socket's door decided: the admitted credentials, or the refusal to frame. */
 const agentConnectAdmissionSchemaDefinition = z.union([
-  z.object({ admitted: agentConnectCredentialsSchema }),
+  z.object({
+    admitted: agentConnectCredentialsSchema,
+    findRefusal: z.custom<FindAgentConnectRefusal>((value) => typeof value === "function"),
+  }),
   z.object({ refused: z.instanceof(Error) }),
 ]);
 export interface AgentConnectAdmissionSchema extends Named<

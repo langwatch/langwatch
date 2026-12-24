@@ -236,6 +236,12 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     hasOrganization: z.boolean(),
   }),
   z.object({
+    /** A member used a session auth renewed: their use of the app, kept as last_active_at. */
+    kind: z.literal("session_renewed"),
+    ...signalSource,
+    userId: id,
+  }),
+  z.object({
     kind: z.literal("integration_method_chosen"),
     ...signalSource,
     userId: id,

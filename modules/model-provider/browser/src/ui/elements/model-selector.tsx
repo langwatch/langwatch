@@ -11,6 +11,7 @@ import {
   Input,
   Skeleton,
   Text,
+  VStack,
 } from "@langwatch/design-system/primitives";
 import { isProviderKey, ProviderIconGlyph } from "@langwatch/design-system/provider-icons";
 import { scrollToListItem, Select } from "@langwatch/design-system/select";
@@ -23,6 +24,7 @@ import {
   findSelectedOptions,
   isServedOnlyAsBuiltIn,
   isShutDownModel,
+  modelShutdownNoticeOf,
   modelSelectionFrom,
   type ModelOption,
   unavailableModelMark,
@@ -37,6 +39,7 @@ import { useEffect, useState } from "react";
 import { LuSettings2 } from "react-icons/lu";
 
 import { api } from "../../behavior/model-provider-api.ts";
+import { ModelShutdownMark, ModelShutdownSentence } from "./model-shutdown-mark.tsx";
 
 export const useModelSelectionOptions = ({
   options,
@@ -87,6 +90,9 @@ export const useModelSelectionOptions = ({
      *  empty-state callout so the user doesn't see a "No models
      *  configured" flash before the data resolves. */
     isLoading: modelProviders.isLoading,
+    /** False while the providers are unread, or their read failed or has no project to ask for:
+     *  a custom model cannot be told from the provider's own then. */
+    areProvidersRead: modelProviders.data !== undefined,
     /** True when the project has zero models of the requested mode
      *  available. Lets callers that render their own trigger (e.g.
      *  LLMConfigField) swap to the empty-state callout instead of
@@ -193,6 +199,7 @@ function UnavailableMark({ mark, size }: { mark: string; size: SelectorSize }) {
 function SelectedModelValue({
   isUnavailable,
   isUnknown,
+  hasShutdownMark,
   label,
   model,
   providerKey,
@@ -202,6 +209,8 @@ function SelectedModelValue({
 }: {
   isUnavailable: boolean;
   isUnknown: boolean;
+  /** Whether the trigger marks a coming shutdown itself, having no line below to say it. */
+  hasShutdownMark: boolean;
   label: string;
   model: string;
   providerKey: string;
@@ -255,6 +264,7 @@ function SelectedModelValue({
           <UnavailableMark mark={unavailableModelMark({ model })} size={size} />
         </Tooltip>
       )}
+      {hasShutdownMark && <ModelShutdownMark model={model} />}
     </HStack>
   );
 }
@@ -270,6 +280,9 @@ function ModelOptionItem({
 }) {
   const isSmall = size === "sm";
   const provider = item.value.split("/")[0] ?? "";
+  const shutdown = item.isCustom
+    ? { isDue: false as const }
+    : modelShutdownNoticeOf({ modelId: item.value });
 
   return (
     <>
@@ -297,6 +310,16 @@ function ModelOptionItem({
           ) : (
             <Box textStyle={isSmall ? "monoSm" : "mono"} paddingY={isSmall ? 0 : "2px"}>
               {item.label}
+              {shutdown.isDue && (
+                <Text
+                  textStyle="caption"
+                  fontFamily="body"
+                  color="orange.fg"
+                  data-testid="model-option-shutdown"
+                >
+                  {shutdown.mark}
+                </Text>
+              )}
             </Box>
           )}
         </HStack>
@@ -443,10 +466,15 @@ export function ModelSelector({
       (isUnknown && isShutDownModel(model)) ||
       !groupedByProvider.some((group) => group.provider === providerKey));
 
+  // A custom model runs on its owner's endpoint, whatever day the provider names.
+  const saysShutdown =
+    !isUnavailable && !selectedItem?.isCustom && modelShutdownNoticeOf({ modelId: model }).isDue;
+
   const selectValueText = (
     <SelectedModelValue
       isUnavailable={isUnavailable}
       isUnknown={isUnknown}
+      hasShutdownMark={saysShutdown && size === "sm"}
       label={selectedItem?.label ?? model}
       model={model}
       providerKey={providerKey}
@@ -480,7 +508,7 @@ export function ModelSelector({
     return <NoModelsConfiguredCallout size={size} forFeatureLabel={forFeatureLabel} />;
   }
 
-  return (
+  const select = (
     <Select.Root
       collection={modelCollection}
       value={[model]}
@@ -556,5 +584,14 @@ export function ModelSelector({
         {showConfigureAction && <ConfigureModelsAction size={size} />}
       </Select.Content>
     </Select.Root>
+  );
+
+  if (!saysShutdown || size === "sm") return select;
+
+  return (
+    <VStack align="stretch" gap={1} width={TRIGGER_WIDTHS[size]} minWidth={0}>
+      {select}
+      <ModelShutdownSentence model={model} />
+    </VStack>
   );
 }

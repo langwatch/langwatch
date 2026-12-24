@@ -90,3 +90,6 @@ export interface MonitorTemplateSpanNamesSchema extends Named<
 export const monitorTemplateSpanNamesSchema: MonitorTemplateSpanNamesSchema =
   monitorTemplateSpanNamesSchemaDefinition;
 export type MonitorTemplateSpanNames = z.infer<typeof monitorTemplateSpanNamesSchema>;
+
+/** The model a judge saved without one runs on; a new judge takes the project's own default. */
+export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";

@@ -1223,7 +1223,7 @@ export class AuthModule implements AuthApiContract {
     return this.#sessions.endBrowserSessionsForIdentifier(input);
   }
 
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void> {
+  revokeAllBrowserSessions(input: { userId: string; exceptSessionId?: string }): Promise<void> {
     return this.#sessions.revokeAllBrowserSessions(input);
   }
 
@@ -1740,6 +1740,12 @@ function composedCheckSignUp(
     });
 }
 
+/** The lifecycle facts Better Auth's ceremonies record. */
+type BetterAuthLifecycle = Pick<
+  AuthLifecycleNoticeService,
+  "signedUp" | "sessionStarted" | "sessionRenewed" | "ssoAutoAdded"
+>;
+
 /** The announcements, over what this process holds: auth's own facts and its error log. */
 export class LoggedBetterAuthAnnouncements extends BetterAuthAnnouncements {
   static create({
@@ -1747,17 +1753,14 @@ export class LoggedBetterAuthAnnouncements extends BetterAuthAnnouncements {
     lifecycle,
   }: {
     logger: Logger;
-    lifecycle: Pick<AuthLifecycleNoticeService, "signedUp" | "sessionStarted" | "ssoAutoAdded">;
+    lifecycle: BetterAuthLifecycle;
   }): LoggedBetterAuthAnnouncements {
     return new LoggedBetterAuthAnnouncements(logger, lifecycle);
   }
 
   private constructor(
     private readonly logger: Logger,
-    private readonly lifecycle: Pick<
-      AuthLifecycleNoticeService,
-      "signedUp" | "sessionStarted" | "ssoAutoAdded"
-    >,
+    private readonly lifecycle: BetterAuthLifecycle,
   ) {
     super();
   }
@@ -1781,6 +1784,10 @@ export class LoggedBetterAuthAnnouncements extends BetterAuthAnnouncements {
 
   sessionNurturing(input: { userId: string }): void {
     this.lifecycle.sessionStarted(input);
+  }
+
+  sessionRenewalNurturing(input: { userId: string }): void {
+    this.lifecycle.sessionRenewed(input);
   }
 }
 
@@ -1834,8 +1841,8 @@ type BuildBetterAuthOptions = Readonly<{
   idTokenIssuerRefusals?: IdTokenIssuerRefusalChannel;
   /** Where each OAuth provider's profile mapping notes the address, for a refused link. */
   oauthProfileEmails?: OAuthProfileEmailChannel;
-  /** Where a sign-up, a session and a domain auto-join are recorded for nurturing. */
-  lifecycle: Pick<AuthLifecycleNoticeService, "signedUp" | "sessionStarted" | "ssoAutoAdded">;
+  /** Where a sign-up, a session minted or renewed and a domain auto-join are recorded. */
+  lifecycle: BetterAuthLifecycle;
   /** Auth's repositories: Better Auth's storage, its session cache and the hooks' rows. */
   repositories: Pick<
     AuthRepositories,

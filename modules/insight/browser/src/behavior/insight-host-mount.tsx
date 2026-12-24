@@ -119,10 +119,11 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
   const enabled = flags.flag(FrontendFlags.release_insights);
   const actionsEnabled = flags.flag(FrontendFlags.release_insight_actions);
   const dashboardsEnabled = flags.flag(FrontendFlags.release_dashboards);
-  const scopeProject = session.snapshot().scope.project;
+  const { project: scopeProject, team: scopeTeam } = session.snapshot().scope;
   const projectId = scopeProject?.id;
   const projectSlug = scopeProject?.slug;
   const projectKind = scopeProject?.kind;
+  const isPersonal = scopeTeam?.isPersonal === true;
 
   const host = useMemo(
     () =>
@@ -133,6 +134,7 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
                 id: projectId,
                 slug: projectSlug,
                 ...(projectKind !== void 0 ? { kind: projectKind } : {}),
+                isPersonal,
               }
             : void 0,
         enabled,
@@ -148,6 +150,7 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
       projectId,
       projectSlug,
       projectKind,
+      isPersonal,
       enabled,
       actionsEnabled,
       dashboardsEnabled,

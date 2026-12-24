@@ -1,14 +1,13 @@
 /**
- * How a structured answer is asked for when the forced tool call is refused (ADR-236).
+ * How a structured answer is asked for where a JSON response format is refused (ADR-236).
  * Spec: specs/model-provider-structured-generation.feature
  */
 import { APICallError, RetryError } from "ai";
 
-/** Names a tool, a tool choice or function calling, in any provider's spelling. */
-const NAMES_TOOLS = /\btools?\b|\btool[\s_-]?(?:choice|call|use|config)|\bfunction[\s_-]?call/i;
-/** Says the thing named is not on offer, or only with another setting. */
-const REFUSES =
-  /\bnot (?:\w+ )?(?:support|enabled|allowed|available|permitted)|n['’]t (?:\w+ )?support|\bunsupported\b|\bno endpoints\b|\brequires?\b|\bonly\b|\bconflicts?\b/i;
+/** Whether the gateway refuses a JSON response format for the model: on Anthropic and Bedrock. */
+export function refusesJsonFormat(model: string): boolean {
+  return model.startsWith("anthropic/") || model.startsWith("bedrock/");
+}
 
 /** The message, and the body for a server whose error shape the SDK cannot read one from. */
 function refusalTextOf(error: APICallError): string {
@@ -27,18 +26,16 @@ export function refusalFactsOf(error: unknown): { errorName?: string; statusCode
   return { errorName: cause.name, statusCode: cause.statusCode };
 }
 
-/**
- * Whether the provider refused the call because the model cannot take tools or a forced choice.
- * Read from its words: servers share neither a status nor a code for it.
- */
-export function refusesForcedTool(error: unknown): boolean {
+/** Whether the model takes no tools or no forced choice, read from the provider's words. */
+export function refusesTheTool(error: unknown): boolean {
   const cause = providerErrorOf(error);
   if (!APICallError.isInstance(cause)) return false;
   return refusalTextOf(cause)
     .split(/(?<=[.!?])\s+/)
-    .some((sentence) => NAMES_TOOLS.test(sentence) && REFUSES.test(sentence));
+    .some((sentence) => /tool/i.test(sentence) && /\bnot support|n['’]t support/i.test(sentence));
 }
 
+const REASONING_START = "<think>";
 const REASONING_END = "</think>";
 
 function parsed(text: string): unknown {
@@ -57,15 +54,18 @@ function objectIn(text: string): unknown {
 /**
  * The object a model wrote, with any reasoning, prose or code fence around it left out; undefined
  * when there is none, which the caller's schema then refuses. A marker inside a value stays, and an
- * object that ends before the marker is the model thinking, never its answer.
+ * object that ends before the last marker is the model thinking, never its answer.
  */
 export function jsonInText(text: string): unknown {
   const reasoningEnd = text.indexOf(REASONING_END);
   if (reasoningEnd === -1) return objectIn(text);
+  const lastEnd = text.lastIndexOf(REASONING_END);
+  if (text.lastIndexOf("}") < lastEnd) return undefined;
+  const beforeObject = text.slice(0, text.indexOf("{"));
   return (
     objectIn(text.slice(reasoningEnd + REASONING_END.length)) ??
-    objectIn(text.slice(text.lastIndexOf(REASONING_END) + REASONING_END.length)) ??
-    (text.lastIndexOf("}") > reasoningEnd ? objectIn(text) : undefined)
+    objectIn(text.slice(lastEnd + REASONING_END.length)) ??
+    (beforeObject.includes(REASONING_START) ? undefined : objectIn(text))
   );
 }
 

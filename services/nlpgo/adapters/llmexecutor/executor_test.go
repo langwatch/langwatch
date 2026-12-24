@@ -1261,7 +1261,8 @@ func TestParseChatCompletionResponse_CachedTokens(t *testing.T) {
 		wantRead  int
 		wantWrite int
 	}{
-		{"gateway read and write", `{"prompt_tokens":10000,"completion_tokens":5,"total_tokens":10005,"prompt_tokens_details":{"cached_read_tokens":9000,"cached_write_tokens":500,"cached_tokens":9500}}`, 9000, 500},
+		{"gateway read and write", `{"prompt_tokens":10000,"completion_tokens":5,"total_tokens":10005,"prompt_tokens_details":{"cached_read_tokens":9000,"cached_write_tokens":500,"cached_tokens":9000,"cache_write_tokens":500}}`, 9000, 500},
+		{"openai cached and written tokens", `{"prompt_tokens":10000,"completion_tokens":5,"total_tokens":10005,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":5000}}`, 4000, 5000},
 		{"openai cached_tokens only", `{"prompt_tokens":10000,"completion_tokens":5,"total_tokens":10005,"prompt_tokens_details":{"cached_tokens":9000}}`, 9000, 0},
 		{"anthropic top-level counts", `{"prompt_tokens":10000,"completion_tokens":5,"total_tokens":10005,"cache_read_input_tokens":7000,"cache_creation_input_tokens":300}`, 7000, 300},
 		{"no cache", `{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}`, 0, 0},

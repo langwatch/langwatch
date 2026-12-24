@@ -5,7 +5,14 @@
  * each starts, over an API fixture shaped like the shipped templates that records what Save sends.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
+import { ModelSelectorToken, type ModelSelectorProps } from "@langwatch/model-provider-client";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -189,6 +196,7 @@ const store = vi.hoisted(() => ({
   /** Set to an empty list to hold Langy's answers; calling an entry gives that answer. */
   heldProposals: undefined as (() => void)[] | undefined,
   monitorCreateFailures: 0,
+  provider: "openai",
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -312,15 +320,60 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
-      modelProvider: { listDecisionModelsForProject: { useQuery: () => answered([]) } },
+      modelProvider: {
+        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        getResolvedDefault: { useQuery: () => answered(null) },
+        listAllForProjectForFrontend: {
+          useQuery: () => answered([{ provider: store.provider, enabled: true }]),
+        },
+      },
       instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
       traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
   };
 });
 
+/** The editor on a template, with model-provider lending its picker as a text box. */
+function renderWithModelSelector(template: string) {
+  function LentSelector(props: ModelSelectorProps) {
+    return (
+      <input
+        aria-label="Judge model"
+        value={props.model}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+    );
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "model-provider",
+        installation: {
+          capabilities: {},
+          lends: [{ token: ModelSelectorToken, load: async () => ({ default: LentSelector }) }],
+        },
+      },
+    ]),
+  };
+  return renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({
+      editorEnabled: true,
+      query: { template },
+      grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+    }),
+  );
+}
+
 beforeEach(() => {
   store.writes = [];
+  store.provider = "openai";
   store.spanNames = [];
   store.evaluators = [];
   store.monitors = [];
@@ -496,8 +549,8 @@ describe("given a project with the online evaluation editor on", () => {
         "From template: Prompt injection",
       );
       expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
-      expect(screen.getByRole("combobox", { name: "Decision model" })).toHaveValue(
-        LANGWATCH_WRITTEN_MODEL_ID,
+      expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
+        "LangWatch Instant (preview)",
       );
       expect(store.writes).toEqual([]);
 
@@ -519,6 +572,25 @@ describe("given a project with the online evaluation editor on", () => {
         query: "SELECT TraceId, CapturedInput AS input FROM traces",
         dailyCapUsd: 1,
         evaluatorId: "evaluator_1",
+      });
+    });
+
+    /** @scenario "A template's LLM judge opens on a model the project can call, which can be changed" */
+    it("shows the project's own model for an LLM judge, and saves the one picked instead", async () => {
+      store.provider = "anthropic";
+      renderWithModelSelector("claims-not-in-sources");
+
+      const model = await screen.findByRole("textbox", { name: "Judge model" });
+      expect((model as HTMLInputElement).value).toMatch(/^anthropic\//);
+      expect(store.writes).toEqual([]);
+
+      fireEvent.change(model, { target: { value: "anthropic/picked-by-the-member" } });
+      await user().click(screen.getByTestId("save-evaluation"));
+
+      await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+      expect(wrote("evaluators.create")[0]).toMatchObject({
+        template: { id: "claims-not-in-sources" },
+        config: { settings: { model: "anthropic/picked-by-the-member" } },
       });
     });
 
@@ -625,20 +697,26 @@ describe("given a member who switches project on Describe it", () => {
   it("drops the searched words, and a proposal answered after the switch opens nowhere", async () => {
     store.proposal = PROPOSAL;
     store.heldProposals = [];
-    const { host, rerender } = renderGallery();
+    const host = new FakeMonitorHost({ editorEnabled: true });
+    const scope = { projectId: "proj-2", projectSlug: "voice-app" };
+    const next = new FakeMonitorHost({ editorEnabled: true, scope });
+    function Switcher() {
+      const [current, setCurrent] = useState(host);
+      return (
+        <MonitorHostProvider value={current}>
+          <button onClick={() => setCurrent(next)}>Switch project</button>
+          <OnlineEvaluationTemplatesScreen />
+        </MonitorHostProvider>
+      );
+    }
+    renderWithMonitorHost(<Switcher />, host);
     await search("refund");
     await user().click(screen.getByRole("button", { name: "Describe it" }));
     expect(screen.getByTestId("describe-text")).toHaveValue("refund");
     await user().click(screen.getByTestId("describe-propose"));
     expect(store.heldProposals).toHaveLength(1);
 
-    const scope = { projectId: "proj-2", projectSlug: "voice-app" };
-    const next = new FakeMonitorHost({ editorEnabled: true, scope });
-    rerender(
-      <MonitorHostProvider value={next}>
-        <OnlineEvaluationTemplatesScreen />
-      </MonitorHostProvider>,
-    );
+    await user().click(screen.getByRole("button", { name: "Switch project" }));
     for (const answer of store.heldProposals) answer();
 
     expect(screen.getByTestId("describe-text")).toHaveValue("");
@@ -822,7 +900,7 @@ describe("given a project with a saved evaluator", () => {
   /** @scenario "A changed judge on a reused evaluator saves a new evaluator" */
   it("creates a new evaluator when the judge is changed before the first save", async () => {
     await openReused();
-    fireEvent.change(screen.getByTestId("judge-prompt"), {
+    fireEvent.change(await screen.findByTestId("judge-prompt"), {
       target: { value: "Read {{output}}. Is it rude?" },
     });
     await user().click(screen.getByTestId("save-evaluation"));
@@ -840,7 +918,7 @@ describe("given a project with a saved evaluator", () => {
     await user().click(screen.getByTestId("save-evaluation"));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
 
-    fireEvent.change(screen.getByTestId("judge-prompt"), {
+    fireEvent.change(await screen.findByTestId("judge-prompt"), {
       target: { value: "Read {{output}}. Is it rude?" },
     });
     await user().click(screen.getByTestId("save-evaluation"));

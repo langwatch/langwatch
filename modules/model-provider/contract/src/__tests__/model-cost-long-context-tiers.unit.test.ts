@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { findModelById } from "../catalog/model-catalog.ts";
 import { getStaticModelCostRates } from "../catalog/static-model-costs.ts";
 import { computeCost, estimateModelCost } from "../model-cost.ts";
 import type { ModelCostRate } from "../model-provider.ts";
@@ -20,6 +21,27 @@ const LONG = {
   cacheWrite1h: 1e-6,
 };
 
+/** A fixed copy of the rule, so a price change in the catalogue does not move these sums. */
+const HAIKU_RATE: ModelCostRate = {
+  model: `anthropic/${HAIKU}`,
+  regex: `^(anthropic/)?${HAIKU}$`,
+  inputCostPerToken: BASE.input,
+  outputCostPerToken: BASE.output,
+  cacheReadCostPerToken: BASE.cacheRead,
+  cacheCreationCostPerToken: BASE.cacheWrite,
+  cacheCreation1hCostPerToken: BASE.cacheWrite1h,
+  tiers: [
+    {
+      promptTokensAbove: 100_000,
+      inputCostPerToken: LONG.input,
+      outputCostPerToken: LONG.output,
+      cacheReadCostPerToken: LONG.cacheRead,
+      cacheCreationCostPerToken: LONG.cacheWrite,
+      cacheCreation1hCostPerToken: LONG.cacheWrite1h,
+    },
+  ],
+};
+
 function priceHaiku(usage: {
   input: number;
   output: number;
@@ -38,7 +60,7 @@ function priceHaiku(usage: {
         "gen_ai.usage.cache_creation_1h.input_tokens": usage.cacheWrite1h ?? 0,
       },
     },
-    getStaticModelCostRates(),
+    [HAIKU_RATE],
   );
 }
 
@@ -58,7 +80,7 @@ function priceUnder(rate: ModelCostRate, usage: { input: number; cacheRead?: num
 }
 
 describe("long-context tiers", () => {
-  describe("given Claude Haiku 5.5 from the committed catalogue", () => {
+  describe("given Claude Haiku 5.5's rates with a long-context tier", () => {
     /** @scenario "A prompt at or under the threshold is priced at the base rates" */
     it("prices a prompt of exactly 100,000 tokens at the base rates", () => {
       const cost = priceHaiku({
@@ -182,21 +204,19 @@ describe("long-context tiers", () => {
 
 describe("the committed catalogue", () => {
   /** @scenario "The committed catalogue prices Claude Haiku 5.5's long context" */
-  it("gives Claude Haiku 5.5 a tier above 100,000 prompt tokens at its published long-context rates", () => {
-    const haiku = getStaticModelCostRates().find(
-      (rate) => rate.model === "anthropic/claude-haiku-5-5",
-    );
+  it("gives Claude Haiku 5.5's cost rule the long-context tier of its entry", () => {
+    const id = "anthropic/claude-haiku-5-5";
+    const [tier] = findModelById(id)[0]?.pricing.tiers ?? [];
+    const haiku = getStaticModelCostRates().find((rate) => rate.model === id);
 
-    expect(haiku?.tiers).toEqual([
-      {
-        promptTokensAbove: 100_000,
-        inputCostPerToken: LONG.input,
-        outputCostPerToken: LONG.output,
-        cacheReadCostPerToken: LONG.cacheRead,
-        cacheCreationCostPerToken: LONG.cacheWrite,
-        cacheCreation1hCostPerToken: LONG.cacheWrite1h,
-        inputAudioCostPerToken: undefined,
-      },
-    ]);
+    expect(tier?.inputCostPerToken).toBeGreaterThan(haiku!.inputCostPerToken!);
+    expect(haiku?.tiers?.[0]).toMatchObject({
+      promptTokensAbove: tier!.promptTokensAbove,
+      inputCostPerToken: tier!.inputCostPerToken,
+      outputCostPerToken: tier!.outputCostPerToken,
+      cacheReadCostPerToken: tier!.inputCacheReadPerToken,
+      cacheCreationCostPerToken: tier!.inputCacheWritePerToken,
+      cacheCreation1hCostPerToken: tier!.inputCacheWrite1hPerToken,
+    });
   });
 });

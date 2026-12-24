@@ -51,18 +51,16 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
 - **Metering.** The handle is the same metered handle every platform call uses, so the call
   reaches the spend ledger with no extra code.
 
-**Amended 2026-12-23.** `generateStructured` (scenario generation, the trace AI query, Describe
-it) picks its first call by the same rule: the answer tool forced, or only asked for on the Claude
-models that refuse a forced one. A model that refuses tools while it reasons is asked for JSON at
-once, in the system turn and with no response format: OpenAI's strict one refuses the unions and
-optional fields a feature's schema may hold. Projects choose any model for these features,
-self-hosted ones included, so when the provider's error says it takes no tools or no forced choice,
-or a finished reply holds no tool call, the service asks once more for JSON in the same words.
-`judgeStructured` has no such second attempt.
+**Amended 2026-12-24.** `generateStructured` (scenario generation, the trace AI query) still asks
+for a JSON response format, except on Anthropic and Bedrock, where the gateway refuses it. There it
+uses an answer tool by the rule above: forced, or only asked for on the Claude models that refuse a
+forced one. A model that refuses the tool, or finishes without calling it, is asked once more for
+JSON in the system turn. `judgeStructured` has no such second attempt.
 
 ## Rationale / Trade-offs
 
-Extending `generateStructured` would change the answer shape for its callers. A separate operation keeps those callers untouched.
+Extending `generateStructured` would change the answer shape for its callers and keep the
+JSON response format that drops the schema. A separate operation keeps those callers untouched.
 
 A forced tool call costs a few tokens for the tool definition and rules out providers that do
 not support tool calling. Every judge model the product offers supports it; the decision model

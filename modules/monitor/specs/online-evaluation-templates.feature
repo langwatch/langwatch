@@ -144,11 +144,31 @@ Feature: Start an online evaluation from templates
     When a member clicks the "Confirmation code matches" card
     Then the editor opens with the template filled in and the span left to pick
 
+  @integration
+  Scenario: A template's LLM judge opens on a model the project can call, which can be changed
+    Given a project whose only model provider is Anthropic
+    When a member clicks the "Claims not in the sources" card, which an LLM judges
+    Then the editor shows an Anthropic model for the judge before anything is turned on
+    And picking another model there is the one the saved evaluator judges with
+
+  @integration
+  Scenario: Turn on judges with a model the project can call
+    Given a project whose only model provider is Anthropic, or Azure with its own deployment
+    When a member turns on "Task resolved", which an LLM judges
+    Then its evaluator names a model of that provider
+
+  @integration
+  Scenario: Turn on asks for a model provider when an LLM judge has none
+    Given a project with no enabled model provider
+    When a member turns on "Prompt injection" and "Task resolved", which an LLM judges
+    Then it is refused with model_not_configured and nothing is created
+    And "Prompt injection" alone turns on, since it calls no model of the project
+
   @unit
   Scenario: No default judge model is one its provider retired
     Given the provider retired openai/gpt-5-mini and openai/gpt-5-nano
-    When a template, the editor or a built-in evaluator picks its default model
-    Then the model is a current one, openai/gpt-6-luna
+    When a project with only OpenAI starts an LLM judge, or a built-in evaluator picks its default
+    Then the model is a current one
 
   @integration
   Scenario: Switching project starts Describe it afresh

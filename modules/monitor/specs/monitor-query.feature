@@ -202,6 +202,12 @@ Feature: An online evaluation is defined by a LangWatchQL query
     When a trace-level monitor is saved with a LIMIT, or with a period parameter
     Then the save is refused with query_has_limit or query_parameter_unbound
 
+  @integration
+  Scenario: The link of a monitor with a query opens its own page
+    When a monitor with a query is read over REST
+    Then its platformUrl opens the monitor's own page, which has its results and Edit
+    And a monitor read without the query fields links to the online evaluation drawer
+
   @unit
   Scenario: The level thread is stored and read as thread
     When a monitor is saved with level "thread"

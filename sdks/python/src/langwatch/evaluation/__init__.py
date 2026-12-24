@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Literal, Optional, Union, cast, TYPE_CHECKIN
 from uuid import UUID
 
 import httpx
+from opentelemetry.trace import format_span_id, format_trace_id
 from tenacity import (
     retry,
     retry_if_exception,
@@ -313,8 +314,8 @@ def _prepare_data(
 
     span_ctx = get_current_span().get_span_context()
     if span_ctx and span_ctx.is_valid:
-        trace_data["trace_id"] = format(span_ctx.trace_id, "x")
-        trace_data["span_id"] = format(span_ctx.span_id, "x")
+        trace_data["trace_id"] = format_trace_id(span_ctx.trace_id)
+        trace_data["span_id"] = format_span_id(span_ctx.span_id)
 
     dataDict: Dict[str, Any] = {
         **trace_data,
@@ -340,7 +341,7 @@ def _prepare_data(
                 None
                 if client and client.disable_sending
                 else (
-                    format(span_ctx.trace_id, "x")
+                    format_trace_id(span_ctx.trace_id)
                     if span_ctx and span_ctx.is_valid
                     else None
                 )
@@ -349,7 +350,7 @@ def _prepare_data(
                 None
                 if client and client.disable_sending
                 else (
-                    format(span_ctx.span_id, "x")
+                    format_span_id(span_ctx.span_id)
                     if span_ctx and span_ctx.is_valid
                     else None
                 )

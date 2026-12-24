@@ -1,13 +1,13 @@
 /**
- * What the Insights inbox says of a board's daily run that filed nothing because it failed or
- * never finished: one quiet sentence per board, gone once a later run ends well. Pure.
+ * What the Insights inbox says of a board's daily run that failed or never finished:
+ * one quiet sentence per board, gone once a later run ends well. Pure.
  * @see modules/insight/specs/insight-daily-run-hardening.feature
  */
 
 import type { InsightBoardDailyRun } from "@langwatch/insight-contract";
 import { differenceInCalendarDays, format } from "@langwatch/time";
 
-import { failureWordsOf, runTimeWords } from "./daily-run.ts";
+import { failureWordsOf, filedSentence, runTimeWords } from "./daily-run.ts";
 
 export type DailyRunNotice = Readonly<{
   /** The board pointer's kind and id, one notice per board. */
@@ -24,18 +24,24 @@ function runOn({ at, now, timezone }: { at: number; now: number; timezone: strin
   return { subject: "The daily run", on: ` on ${format(at, "MMM d", zone)}` };
 }
 
+type Ended = { at: number; happened: string; filedCount: number | null };
+
 /** What went wrong, as "… timed out", and when it last started, for a board that is on. */
-function whatHappened({ setting }: InsightBoardDailyRun): { at: number; happened: string } | null {
-  if (setting.lostRun) return { at: setting.lostRun.startedAt, happened: "never finished" };
+function whatHappened({ setting }: InsightBoardDailyRun): Ended | null {
+  if (setting.lostRun) {
+    // It recorded no outcome, so what it filed is not known.
+    return { at: setting.lostRun.startedAt, happened: "never finished", filedCount: null };
+  }
   const { lastRun } = setting;
   if (lastRun?.outcome !== "failed") return null;
-  return { at: lastRun.at, happened: failureWordsOf(lastRun).happened };
+  const { at, filedCount } = lastRun;
+  return { at, happened: failureWordsOf(lastRun).happened, filedCount };
 }
 
 /**
  * One notice per board whose daily run is on and whose newest run failed or never finished:
  * "Yesterday's daily run for Costs timed out. Nothing was filed; it runs again around 09:00
- * UTC." A run that filed, found nothing new or was skipped says nothing here.
+ * UTC.", without what it filed when that is not known. Any other end says nothing here.
  */
 export function dailyRunNotices({
   runs,
@@ -49,9 +55,11 @@ export function dailyRunNotices({
     const ended = setting.state === "on" ? whatHappened(run) : null;
     if (ended === null) return [];
     const { settings } = setting;
-    const { subject, on } = runOn({ at: ended.at, now, timezone: settings?.timezone ?? "UTC" });
+    const { at, happened, filedCount } = ended;
+    const { subject, on } = runOn({ at, now, timezone: settings?.timezone ?? "UTC" });
     const next = settings ? `it runs again ${runTimeWords(settings)}` : "the next run tries again";
-    const text = `${subject} for ${board.name}${on} ${ended.happened}. Nothing was filed; ${next}.`;
+    const after = filedSentence({ filedCount, next });
+    const text = `${subject} for ${board.name}${on} ${happened}. ${after}.`;
     return [{ key: `${board.kind}:${board.id}`, text }];
   });
 }

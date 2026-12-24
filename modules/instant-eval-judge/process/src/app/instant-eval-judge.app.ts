@@ -1,4 +1,4 @@
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, ProcessStore } from "@langwatch/eventing";
 import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
@@ -53,6 +53,7 @@ import {
   buildInstantEvalJudgeOwnModelSpendPipeline,
   type InstantEvalJudgeOwnModelSpendPipeline,
 } from "../eventing/instant-eval-judge-own-model-spend.pipeline.ts";
+import { OutboxInstantEvalJudgeSpend } from "../eventing/instant-eval-judge-spend.intent.ts";
 import {
   buildInstantEvalJudgeSpendPipeline,
   type InstantEvalJudgeSpendPipeline,
@@ -60,10 +61,14 @@ import {
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
+  routedBackendNamesOf,
   instantEvalJudgeRouteIssuesOf,
   instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
-import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
+import {
+  instantEvalJudgeSearchCallOf,
+  isSearchReachingAnLlm,
+} from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeCompletionService } from "../services/instant-eval-judge-completion.service.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeOwnModelSpendHandOffService } from "../services/instant-eval-judge-own-model-spend-hand-off.service.ts";
@@ -146,14 +151,16 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #routeTable: InstantEvalJudgeRouteTable;
   readonly #routePricing: InstantEvalJudgeRoutePricing;
   readonly #isCloud: boolean;
+  /** A configured table can answer a routed search call on this install. */
+  readonly #isRouterAnswering: boolean;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
+  #spendOutbox: OutboxInstantEvalJudgeSpend | undefined;
   readonly #ownModelSpend: InstantEvalJudgeOwnModelSpendPipeline;
   readonly #ownModelSpendHandOff = InstantEvalJudgeOwnModelSpendHandOffService.create();
 
   private constructor(setup: InstantEvalJudgeSetup) {
-    const { classifier, decisionModels } = setup.channels;
+    const { decisionModels } = setup.channels;
     this.#facts = InstantEvalJudgeFactsService.create({ repositories: setup.repositories });
-    this.#classifier = classifier;
     const limiter = InstantEvalJudgeModule.limiterOf(setup);
     const routePricing = setup.config.judgeRoutePricing ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING;
     const routeTable = InstantEvalJudgeModule.routableTableOf({
@@ -164,6 +171,15 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#routeTable = routeTable;
     this.#routePricing = routePricing;
     this.#isCloud = isLangWatchJudgeHost(setup.config);
+    const isTableConfigured = setup.config.judgeRoutes !== undefined;
+    // A configured table decides alone: the hosted classifier answers only where it names one.
+    const classifier =
+      isTableConfigured && !namesHostedClassifier(routeTable)
+        ? undefined
+        : setup.channels.classifier;
+    this.#classifier = classifier;
+    this.#isRouterAnswering =
+      isTableConfigured && this.#isCloud && isSearchReachingAnLlm({ table: routeTable });
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -196,7 +212,18 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
             "the Instant Evals judge spend pipeline is not connected",
           );
         }
-        await this.#spendCommands.recordSpendPriced.send(fact);
+        // A charge already owed, one group per organization: the backlog bound never refuses it.
+        await this.#spendCommands.recordSpendPriced.send(fact, { exemptFromBacklogBound: true });
+      },
+      spendOutbox: {
+        keep: async (input) => {
+          if (!this.#spendOutbox) {
+            throw new InstantEvalJudgeSpendNotConnectedError(
+              "the Instant Evals judge spend outbox is not connected",
+            );
+          }
+          await this.#spendOutbox.keep(input);
+        },
       },
       mintRequestId: () => generate(INSTANT_EVAL_JUDGE_KSUID_RESOURCE).toString(),
       now: nowInstant,
@@ -312,8 +339,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     });
   }
 
+  /** Whether LangWatch's hosted judge answers here: the hosted classifier or a routed table. */
   async isClassifierConfigured(): Promise<boolean> {
-    return this.#classifier !== undefined;
+    return this.#classifier !== undefined || this.#isRouterAnswering;
   }
 
   async queryHoldPricing(): Promise<InstantEvalPricing> {
@@ -372,7 +400,13 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 
   spendPipeline(): InstantEvalJudgeSpendPipeline {
-    return buildInstantEvalJudgeSpendPipeline({ facts: this.#facts });
+    return buildInstantEvalJudgeSpendPipeline({
+      facts: this.#facts,
+      judge: this.#judge,
+      pruneRecorded: async () => {
+        await this.#spendOutbox?.pruneRecorded();
+      },
+    });
   }
 
   /** The pipeline `instant_eval_judge_own_model_spend` registers: usage the ledger threw on. */
@@ -391,4 +425,20 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   connectSpendCommands(commands: EventingCommands<InstantEvalJudgeSpendPipeline>): void {
     this.#spendCommands = commands;
   }
+
+  /** Binds the outbox that keeps a priced fact the queue did not take (ADR-250 decision 10). */
+  connectSpendOutbox({
+    processStore,
+  }: {
+    processStore: Pick<ProcessStore, "appendIntents" | "deleteDispatchedBefore">;
+  }): void {
+    this.#spendOutbox = OutboxInstantEvalJudgeSpend.create(processStore);
+  }
+}
+
+/** Whether a route, a fallback or the turn decision can reach a hosted classifier backend. */
+function namesHostedClassifier(table: InstantEvalJudgeRouteTable): boolean {
+  return [...routedBackendNamesOf(table)].some(
+    (name) => table.backends[name]?.kind === "jev" && table.backends[name]?.enabled === true,
+  );
 }

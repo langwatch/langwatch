@@ -727,7 +727,8 @@ const EVALUATIONS: UngatedViewDefinition = {
     {
       name: "Reason",
       type: "Nullable(String)",
-      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      description:
+        "Why the run did not pass: the reason code the judge gave for a fail, the cause of an error, or the code of a skip. Null when none was given.",
       sourceColumns: ["Reason"],
       nullIsValue: true,
     },
@@ -2845,6 +2846,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     table: "coding_agent_session_events",
     alias: "declared",
     kind: "LEFT",
+    // One relation row per declaration, each session's intervals `[TimeUnixMs, Until)` disjoint.
+    matchesAtMostOneRow: true,
     select: attributeDeclarationsSql,
     on:
       `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +

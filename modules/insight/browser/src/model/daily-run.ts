@@ -158,27 +158,61 @@ export const OFF_REASON_WORDS: Record<InsightScheduleOffReason, string> = {
   project_archived: "Turned off when this project was archived.",
 };
 
-/** "filed 2 new, seen again 1": what a run did, or why it had nothing to do. */
-function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string {
+/** The parts a line has words for, joined; a part with nothing to say is null. */
+function joined(parts: readonly (string | null)[], separator: string): string {
+  return parts.filter((part) => part !== null).join(separator);
+}
+
+/**
+ * "filed 2 new, seen again 1": what a run did, or why it had nothing to do. Null when the run
+ * could not read what it filed and saw nothing again: then there is nothing sure to say.
+ */
+function ranWords({ filedCount, renewedCount, reason }: InsightLastRun): string | null {
   // The project took no trace, so the run ended before Langy was asked.
   if (reason === "no_new_traces") return "no new traces, so Langy was not asked";
-  const parts = [
-    ...(filedCount > 0 ? [`filed ${filedCount} new`] : []),
-    ...(renewedCount > 0 ? [`seen again ${renewedCount}`] : []),
-  ];
-  return parts.join(", ") || "nothing new";
+  const words = joined(
+    [
+      filedCount === 0 ? null : filedWords({ filedCount }),
+      renewedCount > 0 ? `seen again ${renewedCount}` : null,
+    ],
+    ", ",
+  );
+  if (words !== "") return words;
+  return filedCount === null ? null : "nothing new";
+}
+
+/**
+ * "nothing was filed", or "filed 2 new": a run that failed or was skipped may have filed some
+ * before it ended. Null when what it filed is not known, so no line claims anything of it.
+ */
+function filedWords({ filedCount }: Pick<InsightLastRun, "filedCount">): string | null {
+  if (filedCount === null) return null;
+  return filedCount > 0 ? `filed ${filedCount} new` : "nothing was filed";
+}
+
+/** "Nothing was filed; the next run tries again": a sentence of what it filed and what is next. */
+export function filedSentence({
+  filedCount,
+  next,
+}: Pick<InsightLastRun, "filedCount"> & { next: string }): string {
+  const words = joined([filedWords({ filedCount }), next], "; ");
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 /** Why a run was skipped; a reason the contract does not list says what is sure. */
-function skipWords({ reason }: InsightLastRun): string {
+function skipWords({ reason, filedCount }: InsightLastRun): string {
   const known = INSIGHT_RUN_RECORDED_SKIP_REASONS.find((skipReason) => skipReason === reason);
-  return known ? SKIP_REASON_WORDS[known] : "nothing was filed";
+  if (!known) return filedWords({ filedCount }) ?? "it did not finish";
+  const why = SKIP_REASON_WORDS[known];
+  return filedCount === 0 ? why : joined([why, filedWords({ filedCount })], "; ");
 }
 
-const FAILED_WORDS = "nothing was filed, the next run tries again";
+function failedTail(run: Pick<InsightLastRun, "filedCount">): string {
+  return joined([filedWords(run), "the next run tries again"], ", ");
+}
 
 /**
- * Why a run that reached Langy filed nothing, named for its person: `verb` leads the board's
+ * Why a run that reached Langy failed, named for its person: `verb` leads the board's
  * line, `cause` follows it there, `happened` ends "The run …" wherever one run is told of.
  */
 type FailureWords = Readonly<{ verb: string; cause: string | null; happened: string }>;
@@ -218,7 +252,7 @@ export const FAILURE_WORDS: Record<InsightRunFailureReason, FailureWords> = {
   rate_limited: {
     verb: "Failed",
     cause: "Langy was too busy to take the run",
-    happened: "couldn't start: Langy was too busy",
+    happened: "failed: Langy was too busy to take it",
   },
   error: { verb: "Failed", cause: "the run hit an error", happened: "hit an error" },
 };
@@ -241,13 +275,14 @@ function waitedWords({ at, startedAt }: Pick<InsightLastRun, "at" | "startedAt">
 function failedWords({ lastRun, when }: { lastRun: InsightLastRun; when: string }): string {
   const { verb, cause } = failureWordsOf(lastRun);
   const waited = lastRun.reason === "timeout" ? waitedWords(lastRun) : "";
-  const tail = cause === null ? FAILED_WORDS : `${cause}; ${FAILED_WORDS}`;
+  const tail = cause === null ? failedTail(lastRun) : `${cause}; ${failedTail(lastRun)}`;
   return `${verb} ${when}${waited} · ${tail}`;
 }
 
 /**
  * The line under the schedule for a run that started longer ago than a run may take and
- * recorded nothing: it never finished, and the next run records it.
+ * recorded nothing: it never finished, and the next run records it. It may have filed some, so
+ * the line says nothing of that.
  */
 export function lostRunWords({
   lostRun,
@@ -259,7 +294,7 @@ export function lostRunWords({
   timezone: string;
 }): string {
   const when = runWhen({ at: lostRun.startedAt, now, timezone });
-  return `Started ${when}, never finished · ${FAILED_WORDS}`;
+  return `Started ${when}, never finished · ${failedTail({ filedCount: null })}`;
 }
 
 /**
@@ -280,22 +315,26 @@ export function lastRunWords({
   if (!lastRun) return "No run yet.";
   const when = runWhen({ at: lastRun.at, now, timezone });
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
-    return `Ran ${when} · ${ranWords(lastRun)}`;
+    return joined([`Ran ${when}`, ranWords(lastRun)], " · ");
   }
   if (lastRun.outcome === "failed") return failedWords({ lastRun, when });
-  return `Did not run ${when} · ${skipWords(lastRun)}`;
+  // One that filed something, or may have, ended part of the way or was refused before it started.
+  const verb = lastRun.filedCount === 0 ? "Did not run" : "Ended";
+  return `${verb} ${when} · ${skipWords(lastRun)}`;
 }
 
 /** What a person is told when the run they asked for ended with no conversation to open. */
 export function requestedRunEndWords(lastRun: InsightLastRun): string {
   if (lastRun.outcome === "filed" || lastRun.outcome === "nothing") {
-    return `The run ended: ${ranWords(lastRun)}.`;
+    return `${joined(["The run ended", ranWords(lastRun)], ": ")}.`;
   }
   if (lastRun.outcome === "failed") {
     const { happened } = failureWordsOf(lastRun);
-    return `The run ${happened}. Nothing was filed; the next run tries again.`;
+    const after = filedSentence({ ...lastRun, next: "the next run tries again" });
+    return `The run ${happened}. ${after}.`;
   }
-  return `The run did not start: ${skipWords(lastRun)}.`;
+  const ended = lastRun.filedCount === 0 ? "did not start" : "ended";
+  return `The run ${ended}: ${skipWords(lastRun)}.`;
 }
 
 /**
