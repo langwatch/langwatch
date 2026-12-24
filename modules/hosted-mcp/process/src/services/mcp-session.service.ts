@@ -84,14 +84,17 @@ export class McpSessionService {
     };
   }
 
-  /** Runs `work` with the MCP server configured for this session's key. */
-  runAs<T>(apiKey: string, work: () => Promise<T>): Promise<T> {
+  /** Runs `work` with the MCP server configured for this session's key and project. */
+  runAs<T>(
+    { apiKey, projectId }: { apiKey: string; projectId: string | undefined },
+    work: () => Promise<T>,
+  ): Promise<T> {
     const baseConfig = getConfig();
     logger.debug(
       { hasApiKey: !!apiKey, endpoint: baseConfig.endpoint },
       "Running with session config",
     );
-    return runWithConfig({ ...baseConfig, apiKey, hosted: true }, work);
+    return runWithConfig({ ...baseConfig, apiKey, projectId, hosted: true }, work);
   }
 
   /**
@@ -106,7 +109,7 @@ export class McpSessionService {
     userId: string | undefined;
   }): Promise<void> {
     const signedIn = input.apiKey.startsWith(ACCESS_TOKEN_PREFIX);
-    const server = createMcpServer({ caller: signedIn ? "person" : "apiKey" });
+    const server = createMcpServer({ caller: signedIn ? "person" : "projectKey" });
     if (!signedIn || input.userId !== undefined) {
       this.#collaborators.sessionTools?.registerMcpTools({
         server,
@@ -114,7 +117,7 @@ export class McpSessionService {
         callerUserId: signedIn ? input.userId : undefined,
       });
     }
-    await this.runAs(input.apiKey, () => server.connect(input.transport));
+    await this.runAs(input, () => server.connect(input.transport));
   }
 
   /**

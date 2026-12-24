@@ -60,14 +60,19 @@ describe("given a session this replica holds", () => {
 });
 
 describe("given a tool run for a session", () => {
-  /** @scenario "The hosted MCP's own API calls are counted with client hosted-mcp" */
-  it("runs it with the session's key, marked as the hosted MCP", async () => {
+  /**
+   * @scenario "The hosted MCP's own API calls are counted with client hosted-mcp"
+   * @scenario "A hosted session's tools run against the session's own project"
+   */
+  it("runs it with the session's key and project, marked as the hosted MCP", async () => {
     initConfig({ endpoint: "https://app.langwatch.ai" });
     const { sessions } = heldSession({});
 
-    const config = await sessions.runAs("key-a", async () => tryGetConfig());
+    const config = await sessions.runAs({ apiKey: "key-a", projectId: "project-1" }, async () =>
+      tryGetConfig(),
+    );
 
-    expect(config).toMatchObject({ apiKey: "key-a", hosted: true });
+    expect(config).toMatchObject({ apiKey: "key-a", projectId: "project-1", hosted: true });
   });
 });
 

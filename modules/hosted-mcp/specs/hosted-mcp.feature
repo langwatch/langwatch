@@ -79,6 +79,22 @@ Feature: Hosted MCP answers main's root paths on the api process
     And no template write and no ingestion-key tool is offered, since each needs a signed-in person
 
   @unit
+  Scenario: A hosted session opened with a project key is not offered tools that need another credential
+    Given an MCP session opened on the hosted server with a project's own key
+    When it lists its tools
+    Then the project and API key tools, which take only an organization key, are not offered
+    And platform_list_models, whose gateway takes only an API key, is not offered
+    And platform_list_insights and platform_get_insight, which read a person's insights, are not offered
+    And platform_get_credits and the project's tools are still offered
+    And a local server run with an API key still offers every one of them
+
+  @unit
+  Scenario: A hosted session's tools run against the session's own project
+    Given an MCP session opened on the hosted server for one project
+    When one of its tools runs
+    Then the tool's configuration names that project, so the project-scoped secret tools can run
+
+  @unit
   Scenario: A signed-in session whose person did not resolve is not offered a key's tools
     Given an MCP session opened with a person's access token
     And the person behind the token did not resolve when the session was built
@@ -87,9 +103,10 @@ Feature: Hosted MCP answers main's root paths on the api process
 
   @unit
   Scenario: No MCP session is offered a tool that always fails for it
-    Given one MCP session opened by a signed-in person and one opened with a project API key
-    When each lists its tools and calls every credential-dependent one
-    Then every listed tool is one the session's kind of caller can use
+    Given one MCP session opened by a signed-in person, one with a project's own key and one local
+    When each lists its tools and calls every one of them
+    Then no listed tool reaches a route the API's access policy refuses that kind of caller
+    And every tool left out of a session reaches such a route when a local API key calls it
     And the five ingestion template writes are offered to neither session
 
   @unit

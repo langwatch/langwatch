@@ -82,14 +82,14 @@ const modelSchema = z
   );
 
 /**
- * Who a server's tools run as: an API key, or a person signed in with OAuth, whose access
- * token is capped at one project (dev/docs/ARCHITECTURE.md, the hosted MCP sign-in ruling).
+ * Who a server's tools run as: any API key on a local server, a project's own key on the hosted
+ * server, or a person signed in there with OAuth, whose access token is capped at one project
+ * (dev/docs/ARCHITECTURE.md, the hosted MCP sign-in ruling).
  */
-export type McpCaller = "apiKey" | "person";
+export type McpCaller = "apiKey" | "projectKey" | "person";
 
-/** Tools that act on the whole organization, so a signed-in person is never offered them. */
-export const ORGANIZATION_TOOLS: ReadonlySet<string> = new Set([
-  "platform_get_credits",
+/** Tools whose routes take only an organization API key. */
+const ORGANIZATION_KEY_TOOLS = [
   "platform_list_projects",
   "platform_get_project",
   "platform_create_project",
@@ -98,7 +98,22 @@ export const ORGANIZATION_TOOLS: ReadonlySet<string> = new Set([
   "platform_list_api_keys",
   "platform_create_api_key",
   "platform_revoke_api_key",
-]);
+] as const;
+
+/**
+ * The tools each caller is never offered, because every call of them fails for it: a project key
+ * cannot call the gateway and stands for no person; a person is never offered the credits.
+ */
+export const TOOLS_REFUSED_TO: Readonly<Record<McpCaller, ReadonlySet<string>>> = {
+  apiKey: new Set(),
+  projectKey: new Set([
+    ...ORGANIZATION_KEY_TOOLS,
+    "platform_list_models",
+    "platform_list_insights",
+    "platform_get_insight",
+  ]),
+  person: new Set([...ORGANIZATION_KEY_TOOLS, "platform_get_credits"]),
+};
 
 /**
  * Creates a new McpServer instance with the LangWatch tools its caller can use.
@@ -108,7 +123,8 @@ export const ORGANIZATION_TOOLS: ReadonlySet<string> = new Set([
 export function createMcpServer({ caller = "apiKey" }: { caller?: McpCaller } = {}): McpServer {
   const server = newLangWatchServer();
 
-  registerTools(caller === "person" ? withoutTools(server, ORGANIZATION_TOOLS) : server);
+  const refused = TOOLS_REFUSED_TO[caller];
+  registerTools(refused.size === 0 ? server : withoutTools(server, refused));
 
   return server;
 }

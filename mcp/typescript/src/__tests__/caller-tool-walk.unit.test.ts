@@ -1,14 +1,17 @@
 /**
  * Walks every tool each kind of session is offered and calls it, so no session lists a tool that
- * always fails for it: a person's tools never reach an organization-tier route, a key's never
- * answer that a signed-in person is needed. @see modules/hosted-mcp/specs/hosted-mcp.feature
+ * always fails for it: no tool reaches a route the published access policy refuses its caller,
+ * and every tool left out reaches one. @see modules/hosted-mcp/specs/hosted-mcp.feature
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { initConfig } from "../config.ts";
-import { createMcpServer, type McpCaller, ORGANIZATION_TOOLS } from "../create-mcp-server.ts";
+import { createMcpServer, type McpCaller, TOOLS_REFUSED_TO } from "../create-mcp-server.ts";
 
 const CALL_TIMEOUT_MS = 2_000;
 const PERSON_TOKEN = "lw_at_walk";
@@ -24,6 +27,47 @@ const VALID_INPUTS: Record<string, Record<string, unknown>> = {
   platform_create_project: { newTeamName: "Walked" },
   report_issue: { user_approved: true, summary: "Walked by the tool walk test" },
 };
+
+type Operation = {
+  "x-access-policy"?: { credential?: string[] };
+  responses?: Record<string, { description?: string }>;
+};
+
+/** Routes the API refuses a caller by its kind, from the published access policies. */
+function refusedRoutes(): Record<McpCaller, RegExp[]> {
+  const spec = JSON.parse(
+    readFileSync(
+      resolve(__dirname, "../../../../docs/api-reference/openapiLangWatch.json"),
+      "utf8",
+    ),
+  ) as { paths: Record<string, Record<string, Operation>> };
+  const routes = Object.entries(spec.paths).flatMap(([path, operations]) =>
+    Object.entries(operations).map(([method, operation]) => ({
+      route: new RegExp(`^${method.toUpperCase()} ${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
+      credential: operation["x-access-policy"]?.credential ?? [],
+      refusals: Object.values(operation.responses ?? {}).map((r) => r.description ?? ""),
+    })),
+  );
+  const organizationKeyOnly = routes
+    .filter((r) => r.credential.length === 1 && r.credential[0] === "organization_api_key")
+    .map((r) => r.route);
+  const needsPerson = routes
+    .filter((r) => r.refusals.some((text) => /belongs to no person/.test(text)))
+    .map((r) => r.route);
+  const credits = routes.filter((r) => r.route.test("GET /api/v1/credits")).map((r) => r.route);
+  expect({ organizationKeyOnly, needsPerson, credits }).toMatchObject({
+    organizationKeyOnly: expect.arrayContaining([expect.any(RegExp)]),
+    needsPerson: expect.arrayContaining([expect.any(RegExp)]),
+    credits: [expect.any(RegExp)],
+  });
+  return {
+    apiKey: [],
+    // The gateway's own /v1/models, outside this document, takes only an API key.
+    projectKey: [...organizationKeyOnly, ...needsPerson, /^GET \/v1\/models$/],
+    // A person is capped at the project, so never offered the organization's credits (ADR-280).
+    person: [...organizationKeyOnly, ...credits],
+  };
+}
 
 type JsonSchema = {
   type?: string | string[];
@@ -127,6 +171,15 @@ function expectEveryToolRan(walked: Map<string, Walked>) {
 }
 
 describe("walking every tool a session is offered", () => {
+  const refused = refusedRoutes();
+  const credentials: Record<McpCaller, string> = {
+    apiKey: API_KEY,
+    projectKey: API_KEY,
+    person: PERSON_TOKEN,
+  };
+  const reachedRefused = (caller: McpCaller, tool: Walked) =>
+    tool.requests.filter((request) => refused[caller].some((route) => route.test(request)));
+
   beforeEach(() => {
     vi.stubGlobal("fetch", mockFetch);
     mockFetch.mockClear();
@@ -136,40 +189,35 @@ describe("walking every tool a session is offered", () => {
     vi.unstubAllGlobals();
   });
 
-  /** @scenario "No MCP session is offered a tool that always fails for it" */
-  it("never reaches an organization-tier route from a person's tool", async () => {
-    initConfig({ apiKey: API_KEY, endpoint: ENDPOINT, projectId: PROJECT_ID });
-    const organizationTier = new Set(
-      [...(await walk("apiKey", ORGANIZATION_TOOLS)).values()].flatMap((tool) => tool.requests),
-    );
-    expect(organizationTier.size).toBeGreaterThan(0);
+  for (const caller of ["person", "projectKey", "apiKey"] as const) {
+    describe(`given a session that runs as ${caller}`, () => {
+      /** @scenario "No MCP session is offered a tool that always fails for it" */
+      it("runs every listed tool without reaching a route refused to its caller", async () => {
+        initConfig({ apiKey: credentials[caller], endpoint: ENDPOINT, projectId: PROJECT_ID });
+        const walked = await walk(caller);
+        expect(walked.size).toBeGreaterThan(90);
+        expectEveryToolRan(walked);
+        for (const [name, tool] of walked) {
+          expect({ name, reached: reachedRefused(caller, tool) }).toEqual({ name, reached: [] });
+          expect({
+            name,
+            needsPerson: /AUTH_REQUIRED|OAuth-authenticated|signed-in person/.test(tool.text),
+          }).toEqual({ name, needsPerson: false });
+        }
+      }, 120_000);
 
-    initConfig({ apiKey: PERSON_TOKEN, endpoint: ENDPOINT, projectId: PROJECT_ID });
-    const person = await walk("person");
-    expect(person.size).toBeGreaterThan(90);
-    expectEveryToolRan(person);
-    for (const [name, tool] of person) {
-      expect({ name, reached: tool.requests.filter((r) => organizationTier.has(r)) }).toEqual({
-        name,
-        reached: [],
-      });
-    }
-  }, 120_000);
-
-  /** @scenario "No MCP session is offered a tool that always fails for it" */
-  it("never answers a key's call with a need for a signed-in person", async () => {
-    initConfig({ apiKey: API_KEY, endpoint: ENDPOINT, projectId: PROJECT_ID });
-    const key = await walk("apiKey");
-    expect(key.size).toBeGreaterThan(90);
-    expectEveryToolRan(key);
-    for (const [name, tool] of key) {
-      expect({
-        name,
-        needsPerson: /AUTH_REQUIRED|OAuth-authenticated|signed-in person/.test(tool.text),
-      }).toEqual({
-        name,
-        needsPerson: false,
-      });
-    }
-  }, 120_000);
+      /** @scenario "No MCP session is offered a tool that always fails for it" */
+      it("leaves out only tools that reach a route refused to its caller", async () => {
+        initConfig({ apiKey: API_KEY, endpoint: ENDPOINT, projectId: PROJECT_ID });
+        const leftOut = await walk("apiKey", TOOLS_REFUSED_TO[caller]);
+        expect(leftOut.size).toBe(TOOLS_REFUSED_TO[caller].size);
+        for (const [name, tool] of leftOut) {
+          expect({ name, refused: reachedRefused(caller, tool).length > 0 }).toEqual({
+            name,
+            refused: true,
+          });
+        }
+      }, 60_000);
+    });
+  }
 });

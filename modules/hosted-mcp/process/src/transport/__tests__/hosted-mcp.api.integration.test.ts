@@ -1664,9 +1664,11 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
       // Documentation tools
       expect(toolNames).toContain("fetch_langwatch_docs");
       expect(toolNames).toContain("fetch_scenario_docs");
-      // An API key session keeps the organization's tools
+      // A project key keeps the credits, never the tools that need another credential
       expect(toolNames).toContain("platform_get_credits");
-      expect(toolNames).toContain("platform_list_projects");
+      expect(toolNames).not.toContain("platform_list_projects");
+      expect(toolNames).not.toContain("platform_list_models");
+      expect(toolNames).not.toContain("platform_list_insights");
     });
   });
 

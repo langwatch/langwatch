@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 
-import { createMcpServer, type McpCaller, ORGANIZATION_TOOLS } from "../create-mcp-server.ts";
+import { createMcpServer, type McpCaller, TOOLS_REFUSED_TO } from "../create-mcp-server.ts";
 
 async function offeredTo(caller: McpCaller): Promise<string[]> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -44,12 +44,36 @@ describe("the tools a session offers", () => {
     });
   });
 
-  describe("given an API key", () => {
+  describe("given a project's own key on the hosted server", () => {
+    /** @scenario "A hosted session opened with a project key is not offered tools that need another credential" */
+    it("offers no organization key tool, no models list and no personal insight, and still the credits", async () => {
+      const offered = await offeredTo("projectKey");
+
+      for (const name of [
+        "platform_list_projects",
+        "platform_create_api_key",
+        "platform_list_models",
+        "platform_list_insights",
+        "platform_get_insight",
+      ]) {
+        expect(offered).not.toContain(name);
+      }
+      expect(offered).toContain("platform_get_credits");
+      expect(offered).toContain("platform_get_insight_reactions");
+      expect(offered).toContain("platform_list_secrets");
+    });
+  });
+
+  describe("given an API key on a local server", () => {
     it("offers every tool, the organization's included", async () => {
       const offered = await offeredTo("apiKey");
 
-      for (const name of ORGANIZATION_TOOLS) expect(offered).toContain(name);
-      expect(offered.length - (await offeredTo("person")).length).toBe(ORGANIZATION_TOOLS.size);
+      for (const caller of ["person", "projectKey"] as const) {
+        for (const name of TOOLS_REFUSED_TO[caller]) expect(offered).toContain(name);
+        expect(offered.length - (await offeredTo(caller)).length).toBe(
+          TOOLS_REFUSED_TO[caller].size,
+        );
+      }
     });
   });
 });
