@@ -121,6 +121,17 @@ Feature: Online Evaluation Monitor CLI Commands
     Then what it matched is counted as conversations, not traces
 
   @unit
+  Scenario: Check a query on a platform that does not name what it counted
+    Given my LangWatch does not say whether it counted traces or conversations
+    When I check a query at any level
+    Then I see how much it matched without a unit, since a guess could be wrong
+
+  @unit
+  Scenario: Check a query with an evaluator that calls no model
+    When I check a query with an evaluator that runs code or the query alone
+    Then no model calls are shown, and the cost still is
+
+  @unit
   Scenario: Check a query before saving it
     When I run "langwatch monitor check-query" with a query and an evaluator
     Then I see the names it gives the evaluator and about how many traces a day it matched
@@ -181,6 +192,18 @@ Feature: Online Evaluation Monitor CLI Commands
     When I run "langwatch monitor update" with only --query
     Then the default end rule is saved with the query, so its conversations are judged
     And a saved end rule or idle timeout is left alone, and a trace monitor gets none
+
+  @unit
+  Scenario: A whole end rule needs no default
+    Given a conversation monitor with no end rule
+    When I run "langwatch monitor update" with --query, --no-ended-attribute, --ends-when and --quiet-minutes
+    Then that end rule is saved, and the defaults are not read
+
+  @unit
+  Scenario: Updating the query with a key that may not view evaluations is refused
+    Given an API key with evaluations:update and without evaluations:view
+    When I run "langwatch monitor update" with --query
+    Then nothing changes and the error names evaluations:view
 
   Scenario: Create a guardrail monitor
     When I run "langwatch monitor create 'Content Filter' --check-type ragas/toxicity --execution-mode AS_GUARDRAIL --sample 0.5"

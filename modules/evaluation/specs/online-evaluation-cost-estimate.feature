@@ -357,6 +357,12 @@ Feature: Cost strip for a draft online evaluation
       Then the application is asked for the estimate of the key's project, with the key's credential
       And the answer carries numbers only
 
+    @unit
+    Scenario: An estimate from a server that does not name what it counted still reads
+      Given a valid estimate without the unit matched is counted in
+      When a client reads it with the published schema
+      Then it is accepted, and so is one that names traces or conversations
+
     @integration
     Scenario: The REST estimate answers issues, not an error, for a query it cannot count
       When a draft whose query does not parse is sent to POST /api/v1/monitors/estimate
