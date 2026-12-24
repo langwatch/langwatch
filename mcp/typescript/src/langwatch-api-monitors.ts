@@ -89,6 +89,8 @@ export type MonitorEstimate =
       window: { days: number };
       traces: MonitorDailyFigure;
       matched: MonitorDailyFigure;
+      /** What `matched` counts; absent from an older LangWatch. */
+      matchedUnit?: "trace" | "conversation";
       calls: MonitorDailyFigure;
       costPerDayUsd: number | null;
     }

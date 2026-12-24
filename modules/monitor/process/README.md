@@ -362,11 +362,11 @@ Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:193`.
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
 ```typescript
-// Params: monitorRestIdParamsSchema, ../contract/src/monitor-rest.schemas.ts:58
+// Params: monitorRestIdParamsSchema, ../contract/src/monitor-rest.schemas.ts:62
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:179
+type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:183
 ```
 
 #### `POST /` · `postApiMonitors`
@@ -378,8 +378,8 @@ Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:214`
 Answers at `/api/monitors`, `/api/v1/monitors`; also, undocumented, `/api/monitors/2026-08-07`, `/api/v1/monitors/2026-08-07`, `/api/monitors/latest`, `/api/v1/monitors/latest`.
 
 ```typescript
-type Body = z.infer<typeof monitorRestCreateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:205
-type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:179
+type Body = z.infer<typeof monitorRestCreateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:209
+type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:183
 ```
 
 #### `PATCH /:id` · `patchApiMonitorsById`
@@ -391,9 +391,9 @@ Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:256`
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:58
-type Body = z.infer<typeof monitorRestUpdateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:229
-type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:179
+type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:62
+type Body = z.infer<typeof monitorRestUpdateInputSchema>; // ../contract/src/monitor-rest.schemas.ts:239
+type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/monitor-rest.schemas.ts:183
 ```
 
 #### `POST /:id/toggle` · `postApiMonitorsByIdToggle`
@@ -405,12 +405,12 @@ Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:283`
 Answers at `/api/monitors/:id/toggle`, `/api/v1/monitors/:id/toggle`; also, undocumented, `/api/monitors/2026-08-07/:id/toggle`, `/api/v1/monitors/2026-08-07/:id/toggle`, `/api/monitors/latest/:id/toggle`, `/api/v1/monitors/latest/:id/toggle`.
 
 ```typescript
-type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:58
-// Body: monitorRestToggleInputSchema, ../contract/src/monitor-rest.schemas.ts:236
+type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:62
+// Body: monitorRestToggleInputSchema, ../contract/src/monitor-rest.schemas.ts:246
 interface Body {
   enabled: boolean;
 }
-// Response: monitorRestToggledSchema, ../contract/src/monitor-rest.schemas.ts:242
+// Response: monitorRestToggledSchema, ../contract/src/monitor-rest.schemas.ts:252
 interface Response {
   id: string;
   enabled: boolean;
@@ -426,8 +426,8 @@ Permission `evaluations:delete`. Declared at `src/transport/monitor.rest.ts:303`
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:58
-// Response: monitorRestDeletedSchema, ../contract/src/monitor-rest.schemas.ts:248
+type Params = z.infer<typeof monitorRestIdParamsSchema>; // ../contract/src/monitor-rest.schemas.ts:62
+// Response: monitorRestDeletedSchema, ../contract/src/monitor-rest.schemas.ts:258
 interface Response {
   id: string;
   deleted: boolean;

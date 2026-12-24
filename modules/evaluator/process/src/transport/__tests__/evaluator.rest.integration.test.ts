@@ -130,6 +130,13 @@ const post = (hono: MountedFamily, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+const put = (hono: MountedFamily, body: unknown) =>
+  request(hono, "/api/evaluators/evaluator_1", {
+    method: "PUT",
+    headers: jsonHeaders,
+    body: JSON.stringify(body),
+  });
+
 describe("the evaluators REST family", () => {
   describe("given the dated addressing every route inherits", () => {
     it("answers at the bare path, the dated path and latest alike", async () => {
@@ -637,6 +644,24 @@ describe("the evaluators REST family", () => {
       );
     });
 
+    /** @scenario "The REST API refuses an empty list of failing answers" */
+    it("answers 422 on failOn for an empty list, on a create and on an update", async () => {
+      const { hono, mocks } = buildApi();
+
+      for (const response of [
+        await post(hono, { ...judge, failOn: [] }),
+        await put(hono, { failOn: [] }),
+      ]) {
+        expect(response.status).toBe(422);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "validation_error",
+          meta: { fields: ["failOn"] },
+        });
+      }
+      expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
+
     /** @scenario "The REST read shows the answers that fail a judge" */
     it("answers the saved failing answers, and null where there are none", async () => {
       const engine = { kind: "llm_judge" as const, resultType: "category" as const };
@@ -707,6 +732,34 @@ describe("the evaluators REST family", () => {
         meta: { fields: ["config.settings"] },
       });
       expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The REST update refuses a deterministic setting it does not know" */
+    it("answers the create's 422 on an update, and saves a valid one", async () => {
+      const stored = {
+        ...evaluator,
+        config: {
+          evaluatorType: "langwatch/query",
+          settings: { resultType: "matched", column: "is_long" },
+        },
+      };
+      const { hono, mocks } = buildApi({ findById: vi.fn(async () => stored) });
+
+      const refused = await put(hono, { config: { settings: { colum: "is_long" } } });
+      expect(refused.status).toBe(422);
+      await expect(refused.json()).resolves.toMatchObject({
+        code: "validation_error",
+        meta: { fields: ["config.settings"] },
+      });
+      expect(mocks.update).not.toHaveBeenCalled();
+
+      const settings = { resultType: "matched", column: "is_short", failOnMatch: true };
+      expect((await put(hono, { config: { settings } })).status).toBe(200);
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { config: { evaluatorType: "langwatch/query", settings } },
+        }),
+      );
     });
   });
 

@@ -43,6 +43,25 @@ Feature: MCP online evaluation tools
     Then only what was sent changes
 
   @unit
+  Scenario: Agent changes the query of a conversation that never ends
+    Given a conversation evaluation with no end rule and no idle timeout
+    When the agent calls platform_update_monitor with only a query
+    Then the default end rule is saved with it, so its conversations are judged
+    And a saved end rule or idle timeout is left alone
+
+  @unit
+  Scenario: Agent moves to an evaluator whose check type cannot be read
+    Given the platform does not answer what an evaluator reads
+    When the agent calls platform_update_monitor with an evaluatorId
+    Then it is refused and nothing changes
+    And with checkType that type is saved with the evaluator
+
+  @unit
+  Scenario: The tools say what an evaluator label takes
+    When the agent lists the tools
+    Then only the update tool says null runs the latest version, since create takes no null
+
+  @unit
   Scenario: Agent moves an online evaluation to another level
     When the agent calls platform_update_monitor with another level
     Then a queried conversation without a saved end rule gets the default one, and a saved one is kept
@@ -54,7 +73,10 @@ Feature: MCP online evaluation tools
     When the agent calls platform_check_monitor_query with a level, a query and an evaluatorId
     Then the answer has the variables, how much matched a day and the cost
     And a query that matches less than once a day is answered as a count over the window
-    And a cost with no price is said to be unknown
+    And a cost with no price is said to be unknown, without a reason
+    And a cost under a cent a day is said to be under 0.01 USD, never 0.00
+    And the project's traces, counted over one day, are never said to be counted over seven
+    And a batch over conversations is counted in conversations
     And nothing is saved
 
   @unit

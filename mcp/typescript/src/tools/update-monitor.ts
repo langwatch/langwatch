@@ -3,9 +3,11 @@ import {
   updateMonitor,
   type MonitorEndRule,
   type MonitorSchedule,
+  type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
 import {
   isConversationLevel,
+  monitorToolError,
   monitorToolText,
   type MonitorToolResult,
   readMonitorDefaults,
@@ -19,6 +21,7 @@ export type UpdateMonitorParams = {
   executionMode?: string;
   sample?: number;
   evaluatorId?: string;
+  checkType?: string;
   evaluatorLabel?: string | null;
   level?: string;
   query?: string;
@@ -27,42 +30,50 @@ export type UpdateMonitorParams = {
   dailyCapUsd?: number | null;
 };
 
-/**
- * What a new level changes besides itself: the default end rule where a queried conversation has
- * none saved, and a saved end rule or schedule cleared where the level takes none.
- */
-async function levelFields(
-  params: UpdateMonitorParams,
-): Promise<{ needsEndRule: boolean; cleared: { endRule?: null; schedule?: null } }> {
-  const { level, endRule, schedule } = params;
-  if (level === undefined) return { needsEndRule: false, cleared: {} };
-  const saved = await getMonitor(params.id);
-  const isConversation = isConversationLevel(level);
-  const isQueried = Boolean(params.query ?? saved.query);
+/** Whether a conversation evaluation would be saved with a query and no end, so never judged. */
+function needsEndRule(params: UpdateMonitorParams, saved: MonitorSummary): boolean {
+  const { level, query, endRule } = params;
+  if (endRule !== undefined || saved.endRule) return false;
+  // A new level drops the saved idle timeout; a new query alone keeps it.
+  if (level === undefined && saved.threadIdleTimeout) return false;
+  return isConversationLevel(level ?? saved.level) && Boolean(query ?? saved.query);
+}
+
+/** A saved end rule or schedule is cleared where a new level takes none. */
+function clearedFields(
+  { level, endRule, schedule }: UpdateMonitorParams,
+  saved: MonitorSummary,
+): { endRule?: null; schedule?: null } {
+  if (level === undefined) return {};
+  const clearsEnd = !isConversationLevel(level) && endRule === undefined && saved.endRule;
+  const clearsSchedule = level !== "batch" && schedule === undefined && saved.schedule;
   return {
-    needsEndRule: isConversation && isQueried && endRule === undefined && !saved.endRule,
-    cleared: {
-      ...(!isConversation && endRule === undefined && saved.endRule ? { endRule: null } : {}),
-      ...(level !== "batch" && schedule === undefined && saved.schedule ? { schedule: null } : {}),
-    },
+    ...(clearsEnd ? { endRule: null } : {}),
+    ...(clearsSchedule ? { schedule: null } : {}),
   };
 }
 
 /** Handles the platform_update_monitor MCP tool: only what is sent changes. */
 export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<MonitorToolResult> {
-  const { needsEndRule, cleared } = await levelFields(params);
+  const { evaluatorId, level, query } = params;
+  const saved =
+    level !== undefined || query !== undefined ? await getMonitor(params.id) : undefined;
+  const needsEnd = saved !== undefined && needsEndRule(params, saved);
   const defaults =
-    params.evaluatorId !== undefined || needsEndRule
-      ? await readMonitorDefaults({
-          level: params.level ?? "trace",
-          evaluatorId: params.evaluatorId,
-        })
+    evaluatorId !== undefined || needsEnd
+      ? await readMonitorDefaults({ level: level ?? saved?.level ?? "trace", evaluatorId })
       : null;
-  const checkType = params.evaluatorId === undefined ? undefined : defaults?.evaluator?.checkType;
-  const endRule = needsEndRule ? defaults?.endRule : undefined;
+  const readCheckType = evaluatorId === undefined ? undefined : defaults?.evaluator?.checkType;
+  const checkType = params.checkType ?? readCheckType;
+  if (evaluatorId !== undefined && checkType === undefined) {
+    return monitorToolError(
+      "checkType is needed on this LangWatch: it could not be read from the evaluator.",
+    );
+  }
+  const endRule = needsEnd ? defaults?.endRule : undefined;
   const monitor = await updateMonitor({
     ...params,
-    ...cleared,
+    ...(saved ? clearedFields(params, saved) : {}),
     ...(checkType ? { checkType } : {}),
     ...(endRule ? { endRule } : {}),
   });
