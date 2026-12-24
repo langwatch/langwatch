@@ -1,0 +1,72 @@
+/** @see modules/staff-access/specs/staff-access-functions-platform.feature */
+import { describe, expect, it } from "vitest";
+
+import { cleanedUpgradeText, findDatabaseCodes } from "../staff-access-upgrade-text.rules.ts";
+
+const TENANT = "project_0003BmtPDMbTUvJsyhs8xkBn2q6cE";
+const messageOf = (text: string) => cleanedUpgradeText({ text }).message;
+
+describe("cleanedUpgradeText", () => {
+  /** @scenario "An upgrade error's own wording is kept and everything else withheld" */
+  it.each([
+    `Erasure checks of stored error copies wait on tenants no route reaches (${TENANT}); retry the step once they route again.`,
+    "The step failed and its checkpoint could not be saved",
+    "the run passed its 15-minute deadline; it resumes from its checkpoint",
+    "HTTP request URI invalid or too long",
+    "Database temporarily unavailable",
+    "Too many queries in flight",
+    `failed on private:${TENANT}, shared`,
+    "Transaction already closed: The timeout for this transaction was 5000 ms",
+    "The operation was aborted due to timeout",
+  ])("keeps our wording whole: %s", (text) => {
+    expect(cleanedUpgradeText({ text })).toEqual({ message: text, withheldWords: 0 });
+  });
+
+  /** @scenario "An upgrade error's own wording is kept and everything else withheld" */
+  it.each([
+    [
+      `Stored row run_abc of tenant ${TENANT} changed on every rewrite`,
+      `Stored row … of tenant ${TENANT} changed on every rewrite`,
+    ],
+    [`tenant "${TENANT}" has no known organisation`, `tenant ${TENANT} has no known organisation`],
+    [
+      "Cannot parse input: expected ',' before: 'Jane Doe owes 500 rows'",
+      "Cannot parse input: expected …",
+    ],
+    ["value 'name of the user' is invalid", "value … is invalid"],
+    ["Cannot insert row for Jane Doe: SELECT name FROM users", "Cannot insert row for …"],
+    ["error at jane@example.com, phone 5550123", "error at …"],
+    ["connect ECONNREFUSED 10.0.12.4:5432", "connect ECONNREFUSED …"],
+    [
+      'duplicate key value violates unique constraint "User_email_key" DETAIL: Key (email)=(jane@example.com) already exists.',
+      "duplicate key value violates unique constraint …",
+    ],
+    ["Unknown setting token=abcd", "Unknown setting …"],
+  ])("withholds what it does not know: %s", (text, message) => {
+    expect(messageOf(text)).toBe(message);
+  });
+
+  it("counts the words it leaves out, and cuts a long text", () => {
+    expect(cleanedUpgradeText({ text: "Jane Doe timeout" }).withheldWords).toBe(2);
+    const long = messageOf("the step failed ".repeat(200));
+    expect(long.length).toBeLessThanOrEqual(400);
+    expect(long.endsWith(" …")).toBe(true);
+  });
+});
+
+describe("findDatabaseCodes", () => {
+  /** @scenario "An upgrade error names its database code" */
+  it.each([
+    [
+      "Code: 241. DB::Exception: too large. (MEMORY_LIMIT_EXCEEDED)",
+      ["clickhouse_241", "clickhouse_MEMORY_LIMIT_EXCEEDED"],
+    ],
+    ["Memory limit exceeded (JANE_DOE)", []],
+    ["Transaction expired. P2028", ["prisma_P2028"]],
+    ["Raw query failed. Code: `40001`. Message: `ERROR`", ["postgres_40001"]],
+    ["Code: JANES", []],
+    ["Database temporarily unavailable", []],
+  ])("reads %s", (text, codes) => {
+    expect(findDatabaseCodes({ text })).toEqual(codes);
+  });
+});

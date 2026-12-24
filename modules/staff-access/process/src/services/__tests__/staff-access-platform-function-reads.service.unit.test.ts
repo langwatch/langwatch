@@ -37,7 +37,7 @@ function readsOver({
   return StaffAccessPlatformFunctionReadsService.create({
     ops: platformPeers.ops(state),
     langy: platformPeers.mirror(state),
-    projects: createApiFixture({}),
+    projects: platformPeers.projectNames(state),
     dataRetention: platformPeers.dataRetention(),
     traces: createApiFixture({}),
     evaluations: {
@@ -283,6 +283,26 @@ describe("the platform ops function reads", () => {
 
       expect(answered.items[0]?.failedTenants).toBe(10_000);
       expect(answered.items[0]?.tenantScanComplete).toBe(false);
+    });
+  });
+
+  describe("when a step parked more tenants than one call names or scans", () => {
+    /** @scenario "upgrade.steps caps the tenants it names and says when a scan stopped" */
+    it("names 20 among all steps and 200 of one, and says what it left out", async () => {
+      const call = async (parkedTenants: number, input: { stepId?: string }) => {
+        const reads = readsOver({ parkedTenants });
+        const answered = await reads["upgrade.steps"]({ input, organizationId: "", at: AT });
+        return answered.items.find((item) => item.stepId === "dataset:move-records")?.tenants;
+      };
+
+      const amongAll = await call(300, {});
+      const alone = await call(300, { stepId: "dataset:move-records" });
+      const tooMany = await call(10_001, {});
+
+      expect(amongAll).toMatchObject({ parked: 300, truncated: true, scanComplete: true });
+      expect(amongAll?.items).toHaveLength(20);
+      expect(alone?.items).toHaveLength(200);
+      expect(tooMany).toMatchObject({ parked: 10_000, scanComplete: false });
     });
   });
 

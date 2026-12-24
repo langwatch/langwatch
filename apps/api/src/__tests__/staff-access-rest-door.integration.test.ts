@@ -89,6 +89,7 @@ async function provisionLangWatchQL({ clickHouseUrl }: { clickHouseUrl: string }
 
 const answerSchema = z.looseObject({ code: z.string().optional() });
 const createdSchema = z.object({ requestId: z.string() });
+const redeemedOpsSchema = z.object({ opsToken: z.string() });
 const redeemedSchema = z.object({ apiKey: z.string(), organizationId: z.string() });
 
 describe.skipIf(!stores)("given staff access keys on the live api", () => {
@@ -232,6 +233,45 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
     const { apiKey, organizationId } = redeemedSchema.parse(redeemed.json);
     expect(organizationId).toBe(acme.id);
     return { apiKey, requestId, requesterKey };
+  }
+
+  /** An `ops:read` session on the platform naming its functions, redeemed for its ops token. */
+  async function redeemedOpsToken({ functions }: { functions: string[] }) {
+    const requesterKey = await enrolledRequester();
+    const asked = await call({
+      path: "/api/staff-access/requests",
+      method: "POST",
+      bearer: requesterKey,
+      body: {
+        scopes: ["ops:read"],
+        functions,
+        reason: REASON,
+        codeChallenge: CHALLENGE,
+        codeChallengeMethod: "S256",
+        machine: "olivia-macbook",
+      },
+    });
+    expect(asked.status, asked.text).toBe(200);
+    const { requestId } = createdSchema.parse(asked.json);
+    requestIds.push(requestId);
+    await prisma.staffAccessRequest.update({
+      where: { id: requestId },
+      data: {
+        status: "approved",
+        approvedAt: new Date(),
+        approvalCredentialId: "credential1",
+        approvalSignature: "c2lnbmVk",
+        signedHash: "approved-in-test",
+      },
+    });
+    const redeemed = await call({
+      path: `/api/staff-access/requests/${requestId}/redeem`,
+      method: "POST",
+      bearer: requesterKey,
+      body: { codeVerifier: VERIFIER },
+    });
+    expect(redeemed.status, redeemed.text).toBe(200);
+    return { opsToken: redeemedOpsSchema.parse(redeemed.json).opsToken, requestId };
   }
 
   const traceSearch = ({ bearer, projectId }: { bearer: string; projectId: string }) =>
@@ -811,6 +851,56 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
         readSecrets: { status: 403, code: "api_key_permission_denied" },
       });
       expect(await prisma.apiKey.count({ where: { organizationId: acme.id } })).toBe(keysBefore);
+    });
+  });
+
+  describe("when a platform session names upgrade.steps and a step failed with no code", () => {
+    /** @scenario "upgrade.steps reads the real ledger through the installed door" */
+    it("answers the step's cleaned error over the wire, and leaves a trail row", async () => {
+      const stepId = `test:staff-access-${ns}`;
+      const error =
+        "Code: 241. DB::Exception: Memory limit (total) exceeded: while reading 'Jane Doe called'";
+      await prisma.$executeRaw`
+        INSERT INTO "_langwatch_upgrade_step"
+          ("id", "kind", "mode", "status", "attempt", "last_error", "report", "updated_at")
+        VALUES (${stepId}, 'data', 'background', 'failed', 3, ${error},
+          ${JSON.stringify({ rowsSeen: 12, afterKey: "row_of_jane" })}::jsonb, now())`;
+      try {
+        const { opsToken, requestId } = await redeemedOpsToken({ functions: ["upgrade.steps"] });
+
+        const answered = await call({
+          path: "/api/staff-access/functions/upgrade.steps",
+          method: "POST",
+          bearer: opsToken,
+          body: { input: { stepId } },
+        });
+
+        expect(answered.status, answered.text).toBe(200);
+        const { output } = z
+          .object({ output: z.object({ items: z.array(z.looseObject({})) }) })
+          .parse(answered.json);
+        expect(output.items).toEqual([
+          expect.objectContaining({
+            stepId,
+            state: "failed",
+            attempt: 3,
+            checkpointCounts: { rowsSeen: 12 },
+            error: expect.objectContaining({
+              code: "other",
+              databaseCodes: ["clickhouse_241"],
+              message: "Code: 241. DB::Exception: Memory limit (total) exceeded: while reading …",
+            }),
+          }),
+        ]);
+        expect(answered.text).not.toContain("Jane");
+        expect(answered.text).not.toContain("row_of_jane");
+        const trail = await prisma.staffAccessEvent.findMany({ where: { requestId } });
+        expect(trail.map(({ path, status }) => ({ path, status }))).toEqual([
+          { path: "/api/staff-access/functions/upgrade.steps", status: 200 },
+        ]);
+      } finally {
+        await prisma.$executeRaw`DELETE FROM "_langwatch_upgrade_step" WHERE "id" = ${stepId}`;
+      }
     });
   });
 });

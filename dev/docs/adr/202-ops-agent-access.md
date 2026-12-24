@@ -399,3 +399,36 @@ their own organization. Every ops function read, and the only test path, `POST
   side; what it may change is decided by the owning module's operation.
 - Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
   scope (ADR-222), not with a write function.
+
+## Amendment 2026-12-23: a failure's wording from a closed list
+
+**Status:** Accepted
+
+### Context
+
+`upgrade.step_failures` answers an error code and never the text. The ledger stores only an
+error's message, so most database failures read as `other`, and finding the cause took the
+Upgrades page or the database. The text cannot leave as stored: a database error can quote a
+statement or a row.
+
+### Decision
+
+- **`upgrade.steps`** answers every step of the upgrade ledger, through ops' own `*Api`, with
+  `ops:read`: its state, attempts, times, checkpoint counts, error, failed schema targets, and the
+  tenants it held, parked or skipped.
+- **The message is rebuilt from a closed list of words**, not masked: the words our steps and the
+  databases use to explain a failure, our registered error codes and classes, tenant ids, and
+  counts next to a unit. Any other word reads as an ellipsis and is counted in `withheldWords`.
+  Quoted stretches of several words, and everything from a statement or a quoted row on, are
+  withheld whole.
+- **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
+  `postgres_40001`.
+- **A checkpoint is answered as numbers.** A report's top-level whole numbers and the lengths of its
+  lists leave; row keys, cursors and nested values do not.
+
+### Consequences
+
+- A step whose error uses a word outside the list answers a message with a gap. Adding the word is a
+  one-line change to `staff-access-upgrade-text.rules.ts`.
+- Table and column names are withheld, since a step's id already says what it works on.
+- `upgrade.step_failures` is unchanged.

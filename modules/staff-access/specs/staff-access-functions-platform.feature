@@ -5,7 +5,8 @@ Feature: Platform ops functions
   how old traces were when evaluation alerts fired, whether the TriggerSent prune keeps up, how
   often Strict PII redaction fell back to Presidio, and how public bug reports were screened. The org function org.retention reads one
   approved organization.
-  Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
+  Outputs carry ids, counts, states, codes and times only, and upgrade.steps a failure's wording
+  from a closed list of words. ADR-202, amendments 2026-11-25 and 2026-12-23.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -87,6 +88,75 @@ Feature: Platform ops functions
     Given a step that parked 30 tenants
     When it is answered
     Then failedTenants is 30 and at most 20 tenant ids are listed
+
+  @integration
+  Scenario: upgrade.steps answers every upgrade step as the Upgrades page lists it
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    And the ledger holds a failed step, a waiting step and a done step
+    When the agent calls "upgrade.steps"
+    Then each step carries its kind, mode, state, attempt, times and the numbers of its checkpoint
+    And no description, log line, row key or cursor
+
+  @integration
+  Scenario: upgrade.steps explains a failure recorded as other
+    Given a step whose failure has the error code "other"
+    And its text is the database's own, quoting a statement and a customer's row
+    When the agent calls "upgrade.steps" for the failed steps
+    Then the error carries the database code and the wording that names the cause
+    And the statement and the row's contents read as an ellipsis
+
+  @integration
+  Scenario: upgrade.steps narrows to one step and one state
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    When the agent calls "upgrade.steps" for one step id, or for one state
+    Then it answers only that step, or only the steps in that state
+
+  @integration
+  Scenario: upgrade.steps names the tenants a step held, parked or skipped
+    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some
+    When the agent calls "upgrade.steps"
+    Then each named tenant carries its id, its organization, its state and its row counts
+    And a parked tenant carries its error, cleaned as a step's is
+
+  @integration
+  Scenario: upgrade.steps answers the schema targets a step failed on
+    Given a step whose failure has the error code "targets_failed"
+    When the agent calls "upgrade.steps" for it
+    Then each failed target carries its name and its own cleaned error
+
+  @integration
+  Scenario: upgrade.steps refuses a step nothing holds
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    When the agent calls "upgrade.steps" for a step neither the ledger nor the image holds
+    Then it is refused with "upgrade_not_found"
+
+  @integration
+  Scenario: upgrade.steps reads the real ledger through the installed door
+    Given a failed step in the upgrade ledger whose error has no code
+    And a redeemed "ops:read" session on a live api naming "upgrade.steps"
+    When the agent posts to "/api/staff-access/functions/upgrade.steps" for that step
+    Then it is answered 200 with the step's cleaned error and database code
+    And the call leaves one trail row
+
+  @unit
+  Scenario: upgrade.steps caps the tenants it names and says when a scan stopped
+    Given a step that parked more tenants than one call names, or than one call scans
+    When it is answered among all steps, then alone
+    Then it names 20 tenants, then 200, and says more exist
+    And past 10,000 rows it says the scan is incomplete
+
+  @unit
+  Scenario: An upgrade error's own wording is kept and everything else withheld
+    Given the errors our upgrade steps raise, and database errors quoting rows and statements
+    When they are cleaned
+    Then our wording, tenant ids and counted units are kept
+    And names, addresses, quoted values, long numbers and statements read as an ellipsis
+
+  @unit
+  Scenario: An upgrade error names its database code
+    Given errors of ClickHouse, Prisma and Postgres
+    When their codes are read
+    Then each code the text names is answered with its engine, and a text with none answers none
 
   @integration
   Scenario: org.retention answers retention days and traces per month for each project

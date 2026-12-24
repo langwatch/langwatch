@@ -46,6 +46,7 @@ import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluato
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 import { StaffAccessOnlineEvaluationReadsService } from "./staff-access-online-evaluation-reads.service.ts";
 import { StaffAccessPiiUsageReadsService } from "./staff-access-pii-usage-reads.service.ts";
+import { StaffAccessUpgradeReadsService } from "./staff-access-upgrade-reads.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -53,6 +54,7 @@ type PlatformReadsDeps = Readonly<{
     | "getUpgradeStatus"
     | "findServingProcesses"
     | "listUpgradeSteps"
+    | "getUpgradeStep"
     | "listUpgradeTenants"
     | "summarizeBugReportScreening"
   >;
@@ -99,9 +101,11 @@ export class StaffAccessPlatformFunctionReadsService {
   ) {
     const piiUsageReads = StaffAccessPiiUsageReadsService.create(deps);
     const onlineEvaluationReads = StaffAccessOnlineEvaluationReadsService.create(deps);
+    const upgradeReads = StaffAccessUpgradeReadsService.create(deps);
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
+      "upgrade.steps": (call) => upgradeReads.steps(call),
       "org.retention": (call) => this.retention(call),
       "evaluators.platform_usage": (call) => this.evaluatorProjects.platformUsage(call),
       "evaluators.version_coverage": (call) => onlineEvaluationReads.versionCoverage(call),

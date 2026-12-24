@@ -26,6 +26,7 @@ import type {
   EvaluatorVersionCoverageCount,
 } from "@langwatch/evaluation-contract";
 import type { GatewayApi, GatewayPiiRedactionSpendDay } from "@langwatch/gateway-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -34,17 +35,29 @@ import type {
   OpsServingProcess,
   OpsUpgradeStatus,
   OpsUpgradeStep,
+  OpsUpgradeStepDetail,
+  OpsUpgradeTenantPage,
 } from "@langwatch/ops-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+/** The upgrade reader's refusal of an unknown step, as ops passes it on. */
+class StepNotFoundError extends HandledError {}
+
 const STARTED = Date.parse("2026-11-01T08:00:00Z");
 const SEEN = Date.parse("2026-11-02T09:59:00Z");
+
+type UpgradeTenantRow = OpsUpgradeTenantPage["items"][number];
 
 export type PlatformPeerState = {
   mirrorProjectId: string | null;
   parkedTenants: number;
+  /** Steps the ledger holds beside the failed, the waiting and the done one. */
+  upgradeSteps: OpsUpgradeStep[];
+  /** Tenant rows beside the parked ones. */
+  upgradeTenants: UpgradeTenantRow[];
+  upgradeTargets: Record<string, OpsUpgradeStepDetail["targets"]>;
   usageAsks: { since: number; until: number }[];
   /** The project ids each Langy turn-outcome read asked for. */
   langyProjectAsks: string[][];
@@ -231,6 +244,9 @@ export function platformPeerState(): PlatformPeerState {
   return {
     mirrorProjectId: "project_langy_mirror",
     parkedTenants: 3,
+    upgradeSteps: [],
+    upgradeTenants: [],
+    upgradeTargets: {},
     usageAsks: [],
     langyProjectAsks: [],
     typeRuns: { [PII_TYPE]: piiTypeRuns() },
@@ -356,7 +372,7 @@ function bugReportScreening(): BugReportScreeningSummary {
   };
 }
 
-function failedStep(): OpsUpgradeStep {
+export function failedStep(): OpsUpgradeStep {
   return {
     id: "trace:backfill-costs",
     kind: "data",
@@ -465,13 +481,30 @@ function serving(): OpsServingProcess[] {
   ];
 }
 
-const tenantRow = (index: number) => ({
+const upgradeStepsOf = (state: PlatformPeerState): OpsUpgradeStep[] => [
+  failedStep(),
+  waitingStep(),
+  doneStep(),
+  ...state.upgradeSteps,
+];
+
+const tenantRow = (index: number): UpgradeTenantRow => ({
   migrationName: "dataset:move-records",
   tenantId: `project_parked_${String(index).padStart(2, "0")}`,
   status: "parked" as const,
   report: { error: "row too large for ACME" },
   updatedAt: new Date(Date.parse("2026-11-02T09:20:00Z") - index * 60_000),
 });
+
+let parkedRows: UpgradeTenantRow[] = [];
+
+/** The first `count` parked rows, built once: a read walks them a page at a time. */
+function parkedRowsOf(count: number): UpgradeTenantRow[] {
+  if (parkedRows.length !== count) {
+    parkedRows = Array.from({ length: count }, (_, index) => tenantRow(index));
+  }
+  return parkedRows;
+}
 
 function monitor(overrides: Partial<Monitor>): Monitor {
   return {
@@ -523,6 +556,7 @@ export const platformPeers = {
     | "getUpgradeStatus"
     | "findServingProcesses"
     | "listUpgradeSteps"
+    | "getUpgradeStep"
     | "listUpgradeTenants"
     | "summarizeBugReportScreening"
   > => ({
@@ -533,15 +567,20 @@ export const platformPeers = {
     getUpgradeStatus: async () => status(),
     findServingProcesses: async () => serving(),
     listUpgradeSteps: async ({ status: wanted }) => ({
-      items: [failedStep(), waitingStep(), doneStep()].filter(
-        (step) => wanted === undefined || step.status === wanted,
-      ),
+      items: upgradeStepsOf(state).filter((step) => wanted === undefined || step.status === wanted),
       cursor: null,
     }),
-    listUpgradeTenants: async ({ step, state: wanted, cursor, limit = 50 }) => {
-      const rows = Array.from({ length: state.parkedTenants }, (_, index) => tenantRow(index))
+    getUpgradeStep: async ({ id }) => {
+      const step = upgradeStepsOf(state).find((each) => each.id === id);
+      if (!step)
+        throw new StepNotFoundError("upgrade_not_found", "No such step", { httpStatus: 404 });
+      return { ...step, logTail: [], targets: state.upgradeTargets[id] ?? [] };
+    },
+    listUpgradeTenants: async ({ step, state: wanted, heldOnly, cursor, limit = 50 }) => {
+      const rows = [...parkedRowsOf(state.parkedTenants), ...state.upgradeTenants]
         .filter((row) => step === undefined || row.migrationName === step)
-        .filter((row) => wanted === undefined || row.status === wanted);
+        .filter((row) => wanted === undefined || row.status === wanted)
+        .filter((row) => !heldOnly || row.heldReason !== undefined);
       const offset = cursor ? Number(cursor) : 0;
       const next = offset + limit;
       return {
