@@ -227,6 +227,10 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Trace tests.");
   }
 
+  createUnattributed(): Promise<never> {
+    throw new Error("Not used by Trace tests.");
+  }
+
   validateStoredKey(): Promise<ModelProviderCredentialVerdict> {
     return Promise.resolve({
       outcome: "unchecked",

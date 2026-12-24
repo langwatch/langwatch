@@ -65,7 +65,7 @@ describe("given a key belonging to a project", () => {
         kind: "application",
         enabled: ["legacy_project_key_scope_enforced"],
       }).resolveLiveProjectByApiKey({ apiKey: "sk-1" }),
-    ).resolves.toEqual({ kind: "ingestion_only" });
+    ).resolves.toEqual({ kind: "ingestion_only", personalProject: false });
   });
 
   /** @scenario "PP13 A closed personal project's legacy project key only sends" */
@@ -75,7 +75,7 @@ describe("given a key belonging to a project", () => {
       lookupFor({ kind: "application", isPersonal: true }).resolveLiveProjectByApiKey({
         apiKey: "sk-1",
       }),
-    ).resolves.toEqual({ kind: "ingestion_only" });
+    ).resolves.toEqual({ kind: "ingestion_only", personalProject: true });
   });
 
   /** @scenario "The hosted MCP admits an unenforced project's legacy key and logs it" */

@@ -113,6 +113,22 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And once they have expired the project leaves the list
 
   @integration
+  Scenario: A suspended organization's micro-batch judges nothing until the suspension is lifted
+    Given nobody in the organization of a project with queued traces stands
+    When the project's micro-batch runs
+    Then nothing is judged and the queued traces are kept until the queue expires
+    When the suspension is lifted before then and the micro-batch runs
+    Then the queued traces are judged
+
+  @unit
+  Scenario: A micro-batch waits a tick when the organization's standing cannot be read
+    Given the standing of the organization of a project with queued traces cannot be read
+    When the project's micro-batch runs
+    Then the run ends without failing, nothing is judged and the queued traces are kept
+    When the standing can be read on the next tick
+    Then the queued traces are judged
+
+  @integration
   Scenario: A pass reads at most 1,000 traces and a run drains up to 10 passes
     Given 1,500 queued traces the statement matches
     When the project's micro-batch runs

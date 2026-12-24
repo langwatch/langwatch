@@ -269,14 +269,20 @@ organizationId, userId }) -> { virtualKeyIds }`, with the narrow type
 13. **Delete and duplicate are server rules (new).** A delete that would leave
     the member no board they can see in that product in this organization is
     refused (`dashboard_last_in_product`); From LangWatch boards do not count.
-    A copy keeps its home product and who sees it, is the member's, and is
-    stored in the source's project when they may create there, otherwise in the
-    store project. A `PROJECT` board's copy stays in its project, so it cannot be
-    copied by a member who may not create there.
+    A copy keeps its home product, is the member's, and is stored in the source's
+    project when they may create there, otherwise in the store project. A
+    `PROJECT` board's copy stays in its project, so it cannot be copied by a
+    member who may not create there. A copy keeps who sees it, except: from a
+    project sidebar an Organization board's copy is Project where its product has
+    projects; switched to the copier's own coding agents (ADR-003), or stored from
+    an organisation-level page in another project than its source's, it is Only
+    me. So a copy of an Only me board is always Only me.
 
     **Amended 2026-11-23, by the owner's direction to ship the full feature in one PR.**
     The last-in-product guard (`dashboard_last_in_product`) is not in this PR: it
-    needs an organisation-wide read. Delete and copy keep the other rules above.
+    needs an organisation-wide read. Nor is storing a copy in its source's
+    project: from an organisation-level page a copy goes to the store project.
+    Delete and copy keep the other rules above.
 
 ## Consequences
 

@@ -15,6 +15,7 @@ import {
   instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -43,6 +44,7 @@ import {
   MemoryInstantEvalJudgeUsageBillingRepository,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 import { InstantEvalScenarioJudgeService } from "../instant-eval-scenario-judge.service.ts";
 
@@ -209,6 +211,7 @@ function harness({
     recordSpendPriced: async (fact) => {
       recorded.push(instantEvalJudgeSpendPricedEventDataSchema.parse(fact));
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `minted-${++minted}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
     logger,
