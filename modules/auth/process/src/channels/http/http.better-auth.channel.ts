@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { passkey } from "@better-auth/passkey";
 import type { SSOOptions, SSOUserResolution, SSOUserResolutionInput } from "@better-auth/sso";
 import { sso } from "@better-auth/sso";
+import { promoteStoreFailure } from "@langwatch/api";
 import {
   isCredentialMutationPath,
   isEmailAuthPath,
@@ -35,6 +36,7 @@ import type { AdapterFactory } from "better-auth/adapters";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import { z } from "zod";
 
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
 import { findRegisteredRefusals } from "../../rules/better-auth-error-code.rules.ts";
@@ -42,6 +44,7 @@ import { isClaudeCallbackWithoutIssuer } from "../../rules/claude-callback-issue
 import { isClaudeIdTokenRequest } from "../../rules/claude-id-token-route.rules.ts";
 import { isClaudeSignInStart } from "../../rules/claude-sign-in-start.rules.ts";
 import { getAccountIssuer } from "../../rules/provider-account-issuer.rules.ts";
+import { isSignInCallbackPath } from "../../rules/sign-in-callback-failure.rules.ts";
 import {
   ID_TOKEN_MAX_AGE_SECONDS,
   SIGN_IN_CLOCK_TOLERANCE_SECONDS,
@@ -218,6 +221,29 @@ export function refuseDirectTwoStepDisable(pathname: string): void {
   throw APIError.from("NOT_FOUND", { code: "NOT_FOUND", message: "Not found" });
 }
 
+/** The columns better-auth's profile update writes; it checks neither before the store does. */
+const profileUpdateSchema = z.object({
+  name: z.string().nullish(),
+  image: z.string().nullish(),
+});
+
+/** A profile update whose fields the store has no type for is the caller's 400. */
+export function refuseMistypedProfile({
+  pathname,
+  body,
+}: {
+  pathname: string;
+  body: unknown;
+}): void {
+  if (!pathname.endsWith("/update-user")) return;
+  if (profileUpdateSchema.validate(body ?? {})) return;
+
+  throw APIError.from("BAD_REQUEST", {
+    code: "VALIDATION_ERROR",
+    message: "name and image must be text",
+  });
+}
+
 /**
  * Whether a licensed deployment should refuse this credential route, the
  * ADR-027 gate site #3 decision.
@@ -361,13 +387,26 @@ export function answerAuthRefusalByRegisteredCode(ctx: {
 }
 
 /** The handled refusal a request released, kept until its Better Auth handler returns. */
-const releasedRefusals = new AsyncLocalStorage<{ refusal?: HandledError }>();
+type ReleasedRefusal = { refusal?: HandledError; isCallback: boolean };
+const releasedRefusals = new AsyncLocalStorage<ReleasedRefusal>();
+
+/**
+ * A value the store cannot hold is the caller's to fix; every other failure stays as raised. A
+ * sign-in callback keeps its 5xx, which the door turns into the sign-in error screen.
+ */
+function refusalOf(raised: unknown): unknown {
+  if (releasedRefusals.getStore()?.isCallback) return raised;
+  const promoted = promoteStoreFailure(raised);
+  const isUnstorable = HandledError.isHandled(promoted) && promoted.code === "validation_error";
+  return isUnstorable ? promoted : raised;
+}
 
 /**
  * better-auth's router error hook: a handled refusal leaves its handler for the host's
  * renderer; every other failure keeps better-auth's own answer and is logged here.
  */
-export function releaseHandledRefusal(error: unknown): void {
+export function releaseHandledRefusal(raised: unknown): void {
+  const error = refusalOf(raised);
   if (HandledError.isHandled(error)) {
     // Better Auth 1.7.9+ logs and drops what this hook throws, so the refusal waits for
     // `answeringReleasedRefusals` to throw it past the router instead.
@@ -383,8 +422,9 @@ export function releaseHandledRefusal(error: unknown): void {
 /** Runs a Better Auth handler and throws the handled refusal it released, for the host. */
 export async function answeringReleasedRefusals(
   handle: () => Promise<Response>,
+  { isCallback = false }: { isCallback?: boolean } = {},
 ): Promise<Response> {
-  const slot: { refusal?: HandledError } = {};
+  const slot: ReleasedRefusal = { isCallback };
   const response = await releasedRefusals.run(slot, handle);
   if (slot.refusal !== undefined) throw slot.refusal;
   return response;
@@ -502,6 +542,7 @@ function createBeforeRequestHook({
     await refuseLockedOutAddress({ pathname, body: ctx.body, signInLockout });
     refuseDirectEmailSignUp(pathname);
     refuseDirectTwoStepDisable(pathname);
+    refuseMistypedProfile({ pathname, body: ctx.body });
     await runSignInRouterShadow({ pathname, url, body: ctx.body, shadow });
 
     await refuseConnectionGovernedReset({ pathname, body: ctx.body, addressRoutesToConnection });
@@ -1549,7 +1590,9 @@ export const createBetterAuthTransport = (
     ...instance,
     handler: (request: Request) =>
       callbackEvidence.runWithScope(() =>
-        answeringReleasedRefusals(() => instance.handler(request)),
+        answeringReleasedRefusals(() => instance.handler(request), {
+          isCallback: isSignInCallbackPath({ pathname: new URL(request.url).pathname }),
+        }),
       ),
   };
 };
