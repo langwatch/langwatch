@@ -119,6 +119,8 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
 
 ```python
+import langwatch
+
 guardrail = langwatch.evaluation.evaluate(
     "evaluators/stays-on-topic",
     as_guardrail=True,
@@ -131,7 +133,7 @@ A turn is stored only after its trace is processed, so send the newest message i
 
 ### When a Guardrail Cannot Judge
 
-A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when nothing was judged:
+A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when the evaluator gave no verdict:
 
 | Code                      | What happened                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

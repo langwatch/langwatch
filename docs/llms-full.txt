@@ -38949,7 +38949,12 @@ The evaluators are grouped in the same five categories the platform shows:
 
 ### Language Detection
 
-`lingua/language_detection` is off by default on `npx @langwatch/server`, as its language models take about 95MB. Set `LANGWATCH_ENABLE_LINGUA=true` and restart to turn it on. Until then the evaluator picker marks it unavailable, and an evaluation or evaluate API call returns `status: "error"` with that instruction.
+`lingua/language_detection` checks that the output is in the same language as the input, or in a language you name. It calls no model provider and has no cost.
+
+- **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
+- **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
+- **Long texts:** only the first 100 KB of each text is read.
+- **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
 
 ### PII Detection
 
@@ -43405,6 +43410,8 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
 
 ```python
+import langwatch
+
 guardrail = langwatch.evaluation.evaluate(
     "evaluators/stays-on-topic",
     as_guardrail=True,
@@ -43417,7 +43424,7 @@ A turn is stored only after its trace is processed, so send the newest message i
 
 ### When a Guardrail Cannot Judge
 
-A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when nothing was judged:
+A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when the evaluator gave no verdict:
 
 | Code                      | What happened                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -74762,6 +74769,8 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 | **Dropped** | Removes the content at ingestion. It is never stored and cannot be recovered |
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
+
+Dropping **Tool calls** removes tool steps and tool messages in common formats. Some formats can still keep tool values.
 
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 
