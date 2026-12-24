@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import ItemsView, Iterator, KeysView, Mapping
+from collections.abc import ItemsView, Iterator, KeysView, Mapping, ValuesView
 from typing import Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
@@ -93,8 +93,22 @@ class PostApiTriggersByIdDisableResponse200GraphAlertType0:
     def __iter__(self) -> Iterator[str]:
         return iter(self.to_dict())
 
+    def __len__(self) -> int:
+        return len(self.to_dict())
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, self.__class__):
+            return self.to_dict() == other.to_dict()
+        return self.to_dict() == other if isinstance(other, dict) else NotImplemented
+
     def keys(self) -> KeysView[str]:
         return self.to_dict().keys()
+
+    def values(self) -> ValuesView[Any]:
+        return self.to_dict().values()
 
     def items(self) -> ItemsView[str, Any]:
         return self.to_dict().items()

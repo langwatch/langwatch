@@ -60,6 +60,7 @@ IMAGE_URL = {"url": "https://example.com/a.png"}
 SOURCE = {"value": "aGk="}
 LOG_ITEM = {"evaluator": "exact", "index": 0}
 LOG_TARGET = {"id": "target", "name": "Target"}
+WINDOW = {"start": "2026-12-17", "end": "2026-12-24"}
 
 SCENARIO_MESSAGE = "PostApiScenarioEventsBodyType2MessagesItemType2"
 
@@ -84,6 +85,7 @@ CONSTANTS = [
         "type",
         ["prompt", "agent", "evaluator", "workflow", "custom"],
     ),
+    ("PostApiMonitorsEstimateResponse200Type0Window", WINDOW, "days", [1, 7]),
     (SCENARIO_MESSAGE, {}, "role", ROLES),
     (
         "SpanInputOutputType1ValueItemContentType0Type1ItemType2ImageUrl",
@@ -197,6 +199,11 @@ def test_lists_triggers_with_a_graph_alert() -> None:
 
     assert isinstance(parsed, list)
     assert [item.to_dict() for item in parsed] == answer
+    alerts = [item.graph_alert for item in parsed]
+    assert all(
+        isinstance(alert, models.GetApiTriggersResponse200ItemGraphAlertType0) for alert in alerts
+    )
+    assert [getattr(alert, "time_period", None) for alert in alerts] == TIME_PERIODS
 
 
 # @scenario A graph alert still reads as the dict it was
@@ -212,6 +219,17 @@ def test_reads_a_graph_alert_like_a_dict(period: int) -> None:
     assert "operator" in alert and "missing" not in alert
     assert list(alert) == list(alert.to_dict())
     assert dict(alert) == {**alert} == dict(alert.items()) == payload
+    assert len(alert) == 4
+    assert list(alert.values()) == list(alert.to_dict().values())
+    assert alert == payload and payload == alert
+    assert alert == type(alert).from_dict(payload)
+    assert alert != {**payload, "threshold": 6}
+    assert alert != "errors"
+
+# @scenario A graph alert still reads as the dict it was
+def test_a_model_with_nothing_set_is_still_true() -> None:
+    assert models.SpanInputOutputType2Value.from_dict({"status": "error"})
+    assert models.SpanInputOutputType1ValueItem()
 
 
 # @scenario A request with a constant is sent as written
@@ -305,6 +323,14 @@ class TestTheGeneratedClientIsChecked:
 
         assert script.check_client(tmp_path) == 1
         assert "models/window.py:5" in capsys.readouterr().err
+
+    # @scenario Generating the client fails when there is no client to check
+    @pytest.mark.parametrize("folder", [".", "missing"])
+    def test_fails_when_there_is_no_client(
+        self, folder: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert generator_script().check_client(tmp_path / folder) == 1
+        assert "no generated client" in capsys.readouterr().err
 
     # @scenario Generating the client fails when a parser cannot do what its type says
     def test_fails_on_an_import_that_was_not_generated(self, tmp_path: Path) -> None:

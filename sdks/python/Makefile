@@ -104,9 +104,8 @@ API_SPEC = ../../specs/api-reference/openapi-document.json
 
 generate/api-client:
 	@cd ../.. && pnpm --filter @langwatch/platform-api run openapi:generate
-	@echo "Deleting old API client..."
-	@rm -rf src/langwatch/generated/langwatch_rest_api_client
 	@echo "Building API client..."
+	@rm -rf .tmp/api-client
 	@mkdir -p .tmp/api-client
 	@python3 scripts/spec-for-python-generator.py \
 		$(API_SPEC) \
@@ -118,7 +117,8 @@ generate/api-client:
 		--overwrite
 	@echo "Checking that the client reads what its types say..."
 	@python3 scripts/spec-for-python-generator.py --check-client .tmp/api-client/lang_watch_api_client
-	@echo "Copying necessary files to SDK..."
+	@echo "Replacing the API client in the SDK..."
+	@rm -rf src/langwatch/generated/langwatch_rest_api_client
 	@mkdir -p src/langwatch/generated/langwatch_rest_api_client
 	@cp -R .tmp/api-client/lang_watch_api_client/. src/langwatch/generated/langwatch_rest_api_client/
 	@echo "Cleaning up..."

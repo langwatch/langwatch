@@ -196,7 +196,10 @@ def client_faults(root):
 
 
 def check_client(root) -> int:
-    faults = client_faults(root)
+    if any(Path(root).rglob("*.py")):
+        faults = client_faults(root)
+    else:
+        faults = [f"{root}: no generated client to check"]
     for fault in faults:
         print(f"spec-for-python-generator: {fault}", file=sys.stderr)
     return 1 if faults else 0

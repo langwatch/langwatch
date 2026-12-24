@@ -24,7 +24,8 @@ Feature: The generated Python client reads every answer its types allow
   Scenario: A graph alert still reads as the dict it was
     Given code that reads a trigger's graph alert by key, since it came back as a plain dict
     When the graph alert is read as its model
-    Then reading it by key, with get, with in, in a loop and into a dict still works
+    Then reading it by key, with get, with in, in a loop, by its values or length and into a dict still works
+    And it equals a dict with the same fields
 
   @unit
   Scenario: A request with a constant is sent as written
@@ -36,3 +37,9 @@ Feature: The generated Python client reads every answer its types allow
     Given a generated parser that stops at the first constant, or a model whose import was not generated
     When the generated client is checked
     Then the check fails and names the file and the line
+
+  @unit
+  Scenario: Generating the client fails when there is no client to check
+    Given a folder that is missing or holds no generated client
+    When the generated client is checked
+    Then the check fails, and the client in the SDK is left as it was
