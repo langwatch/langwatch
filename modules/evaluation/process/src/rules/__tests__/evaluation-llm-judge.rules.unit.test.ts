@@ -74,6 +74,103 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a judge written as messages", () => {
+    const MESSAGES = [
+      { role: "system", content: "You check that answers are polite." },
+      { role: "user", content: "Is this rude? {{output}}" },
+      { role: "assistant", content: "I will check it." },
+      { role: "user", content: "Answer for {{output}} only." },
+    ];
+
+    describe("when it judges a trace with an output", () => {
+      /** @scenario "A judge written as messages sends them in order with the variables filled" */
+      it("sends the system message with the framing and the turns in order, filled", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { prompt: "ignored", messages: MESSAGES },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "go away" } }),
+        );
+
+        expect(request.system).toMatch(/^You check that answers are polite\.\n\n/);
+        expect(request.system).toContain("never invert it");
+        expect(request.messages).toEqual([
+          { role: "user", content: [{ type: "text", text: "Is this rude? go away" }] },
+          { role: "assistant", content: "I will check it." },
+          { role: "user", content: [{ type: "text", text: "Answer for go away only." }] },
+        ]);
+      });
+    });
+
+    describe("when its messages do not name the input", () => {
+      /** @scenario "A judge written as messages still sends the content its messages do not name" */
+      it("opens the last user turn with the input section", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { messages: [{ role: "user", content: "Is {{output}} rude?" }] },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({
+            resultType: "pass_fail",
+            settings,
+            data: { input: "hi", output: "go away" },
+          }),
+        );
+
+        expect(request.messages).toEqual([
+          { role: "user", content: [{ type: "text", text: "# Input\nhi\n\nIs go away rude?" }] },
+        ]);
+      });
+    });
+
+    describe("when its last message is an assistant message", () => {
+      /** @scenario "A judge whose messages end on an assistant message asks for the verdict last" */
+      it("asks for the verdict in a user turn after it", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "score",
+          settings: {
+            messages: [
+              { role: "user", content: "Score {{output}}." },
+              { role: "assistant", content: "Ready." },
+            ],
+            min: 1,
+            max: 5,
+          },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "score", settings, data: { output: "fine" } }),
+        );
+
+        expect(request.messages.at(-1)).toEqual({
+          role: "user",
+          content: [{ type: "text", text: "Give your verdict on the above." }],
+        });
+        expect(request.system).toBe("The score runs from 1 to 5.");
+      });
+    });
+
+    describe("when the saved messages have no text or are not a list", () => {
+      /** @scenario "Messages with no text read as the prompt" */
+      it.each([
+        [[{ role: "user", content: "  " }]],
+        ["not a list"],
+        [[{ role: "tool", content: "x" }]],
+      ])("reads the prompt as a judge without messages does (%j)", (messages) => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { prompt: "Return false when {{output}} is rude", messages },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "go away" } }),
+        );
+
+        expect(settings.messages).toBeUndefined();
+        expect(userTextOf(request)).toBe("# Task\nReturn false when go away is rude");
+      });
+    });
+  });
+
   describe("given a category judge with the categories solved and unsolved", () => {
     describe("when it judges a trace", () => {
       /** @scenario A category judge lists its categories and may only answer one of them */
@@ -297,6 +394,139 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given messages naming {{output}} twice and an output that fits once, not twice", () => {
+    /** @scenario "Content the prompt names twice is counted twice" */
+    it("cuts each copy so both fit the budget, and notes what was left out", () => {
+      const output = `OPENING ${"filler ".repeat(400)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "user", content: "Is this rude? {{output}}" },
+            { role: "user", content: "Answer for {{output}} only." },
+          ],
+          max_tokens: 1_000,
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+      const sent = JSON.stringify(request.messages) + request.system;
+
+      expect(estimateTokensFromBytes(output)).toBeLessThan(1_000);
+      expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
+      expect(sent.match(/OPENING/g)).toHaveLength(2);
+      expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+    });
+  });
+
+  describe("given messages whose system message takes over a third of the budget", () => {
+    /** @scenario "A long system message is counted once" */
+    it("sends whole an output that fits in what the system message leaves", () => {
+      const output = `OPENING ${"filler ".repeat(200)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "system", content: `You judge answers. ${"Be fair. ".repeat(350)}` },
+            { role: "user", content: "Is this rude? {{output}}" },
+          ],
+          max_tokens: 2_000,
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+
+      expect(JSON.stringify(request.messages)).toContain(output);
+      expect(request).not.toHaveProperty("note");
+    });
+  });
+
+  describe("given a system message reading a variable that is not the output", () => {
+    /** @scenario "A variable the system message reads is counted in the budget" */
+    it("cuts the output to what the filled system message leaves", () => {
+      const policy = `POLICY ${"rule ".repeat(400)}`;
+      const output = `OPENING ${"filler ".repeat(400)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "system", content: "Judge by this policy: {{policy}}" },
+            { role: "user", content: "Is this allowed? {{output}}" },
+          ],
+          max_tokens: 1_000,
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output, policy } }),
+      );
+      const sent = JSON.stringify(request.messages) + request.system;
+
+      expect(request.system).toContain(policy.trim());
+      expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
+      expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+    });
+  });
+
+  describe("given a messages judge with a stable variable and a maximum of 2000 tokens", () => {
+    const requestOf = ({
+      system,
+      user,
+      policyWords,
+      output,
+    }: {
+      system: string;
+      user: string;
+      policyWords: number;
+      output: string;
+    }) =>
+      askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: llmJudgeSettingsOf({
+            resultType: "pass_fail",
+            settings: {
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: `${user} {{policy}} {{output}}` },
+              ],
+              max_tokens: 2_000,
+            },
+          }),
+          data: { output, policy: `POLICY ${"rule ".repeat(policyWords)}` },
+          stableVariables: ["policy"],
+        }),
+      );
+
+    /** @scenario "A messages judge's stable variable leaves room for every message" */
+    it("counts the user message, so the output is sent whole", () => {
+      const output = `OPENING ${"filler ".repeat(170)}ENDING`;
+      const request = requestOf({
+        system: "You judge answers.",
+        user: "Weigh each point. ".repeat(220),
+        policyWords: 2_000,
+        output,
+      });
+
+      expect(JSON.stringify(request.messages)).toContain(output);
+      expect(request.stableText).toContain("POLICY");
+      expect(request).not.toHaveProperty("note");
+    });
+
+    /** @scenario "A messages judge's stable variable leaves room for every message" */
+    it("counts a long system message once, so a stable variable that fits is kept", () => {
+      const request = requestOf({
+        system: `You judge answers. ${"Be fair. ".repeat(350)}`,
+        user: "Is this allowed?",
+        policyWords: 220,
+        output: "Yes.",
+      });
+
+      expect(request.stableText).toContain(`POLICY ${"rule ".repeat(220)}`.trim());
+    });
+  });
+
   describe("given many contexts over their share of the budget", () => {
     /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
     it("keeps whole contexts from the start and the end and marks the ones left out", () => {
@@ -454,6 +684,38 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       expect(stableA?.text).toContain(`## system_prompt\n${SYSTEM_PROMPT}`);
       expect(stableA?.text).not.toContain("hi");
       expect(traceA?.text).not.toBe(traceB?.text);
+    });
+  });
+
+  describe("given a judge written as messages with a stable variable", () => {
+    const requestWith = (system: string) =>
+      askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: llmJudgeSettingsOf({
+            resultType: "pass_fail",
+            settings: {
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: "Is it allowed? {{output}}" },
+              ],
+            },
+          }),
+          data: { system_prompt: SYSTEM_PROMPT, output: "Refund done" },
+          stableVariables: ["system_prompt"],
+        }),
+      );
+
+    /** @scenario "A system message holding the trace's own text marks no cached prefix" */
+    it("marks the stable block only while the system message reads nothing of the trace", () => {
+      const [marked] = partsOf(requestWith("You check answers."));
+      expect(marked).toMatchObject({ cacheBreakpoint: true });
+
+      const perTrace = requestWith("You check this answer: {{output}}");
+      const [unmarked] = partsOf(perTrace);
+      expect(unmarked?.text).toContain(SYSTEM_PROMPT);
+      expect(unmarked).not.toHaveProperty("cacheBreakpoint");
+      expect(perTrace.stableText).toBe("");
     });
   });
 

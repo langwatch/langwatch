@@ -8669,6 +8669,15 @@
           "documentation": ""
         },
         {
+          "name": "evaluatorSince",
+          "columnName": "evaluatorSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "preconditionsAfterQuery",
           "columnName": "preconditionsAfterQuery",
           "type": "Boolean",

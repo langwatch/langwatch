@@ -12,7 +12,7 @@ Feature: Reviewing an online evaluation's results on its page
     And Review is one click away
 
   @integration
-  Scenario: An online evaluation nobody reviewed explains reviews
+  Scenario: An online evaluation with no reviews explains them
     Given an online evaluation with no reviews
     When a person opens Review
     Then it reads "No reviews yet" with a button to start a review batch

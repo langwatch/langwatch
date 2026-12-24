@@ -121,6 +121,7 @@ function nurturingOverMemoryPostHog(users: UserApi = peopleWithEmails()) {
     claims: {
       claim: async (key: string) => !seen.has(key) && Boolean(seen.add(key)),
       release: async (key: string) => void seen.delete(key),
+      confirm: async () => undefined,
     },
     customerIo: NurturingService.create({
       users,
@@ -820,7 +821,7 @@ describe("nurturing's usageReportReceived peer subscriber", () => {
       const claim = vi.fn(async () => true);
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),
-        claims: { claim, release: async () => undefined },
+        claims: { claim, confirm: async () => undefined, release: async () => undefined },
         customerIo: undefined,
         posthog: undefined,
         users: createApiFixture<UserApi>({}),

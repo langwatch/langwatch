@@ -1,78 +1,24 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionStateStoreFactory } from "../session-state.factory.ts";
 
-function waitForReady(server: ChildProcess): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("Redis startup timed out")), 5000);
-    server.once("error", (error) => {
-      clearTimeout(timeout);
-      reject(error);
-    });
-    server.once("exit", (code) => {
-      clearTimeout(timeout);
-      reject(new Error(`Redis exited during startup with code ${code}`));
-    });
-    server.stdout?.on("data", (chunk: Buffer) => {
-      const ready = /ready to accept connections/i.test(chunk.toString());
-      if (ready) {
-        clearTimeout(timeout);
-        resolve();
-      }
-    });
-  });
-}
+const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
 
-describe("Redis session state claims", () => {
-  let directory: string | null = null;
-  let server: ChildProcess | null = null;
+describe.skipIf(!redisUrl)("Redis session state claims", () => {
   let connections: Redis[] = [];
 
   beforeAll(async () => {
-    directory = await mkdtemp(join(tmpdir(), "agent-claim-"));
-    const socket = join(directory, "redis.sock");
-    server = spawn("redis-server", [
-      "--port",
-      "0",
-      "--unixsocket",
-      socket,
-      "--unixsocketperm",
-      "700",
-      "--save",
-      "",
-      "--appendonly",
-      "no",
-      "--dir",
-      directory,
-    ]);
-    await waitForReady(server);
-
-    connections = [
-      new Redis(socket, { lazyConnect: true, retryStrategy: () => null }),
-      new Redis(socket, { lazyConnect: true, retryStrategy: () => null }),
-    ];
+    const options = { keyPrefix: `session-claim-${randomUUID()}:`, lazyConnect: true };
+    connections = [new Redis(redisUrl!, options), new Redis(redisUrl!, options)];
     await Promise.all(connections.map((connection) => connection.connect()));
   });
 
   afterAll(async () => {
-    for (const connection of connections) {
-      connection.disconnect();
-    }
-    if (server?.pid && server.exitCode === null && server.signalCode === null) {
-      const exited = once(server, "exit");
-      server.kill("SIGTERM");
-      await exited;
-    }
-    if (directory) {
-      await rm(directory, { recursive: true, force: true });
-    }
+    await connections[0]?.del("competing", "renewable");
+    for (const connection of connections) connection.disconnect();
   });
 
   function clients(): [Redis, Redis] {

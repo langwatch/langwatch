@@ -23,6 +23,8 @@ export type OnlineEvaluationFollowUpActionsProps = {
   onBlockedChange: (blocked: boolean) => void;
   /** At batch level only the alert is offered; a dataset or label already ticked stays shown. */
   isBatch?: boolean;
+  /** The scores a score judge answers with, so an average score alert starts inside them. */
+  scoreRange?: { min: number; max: number };
 };
 
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(
