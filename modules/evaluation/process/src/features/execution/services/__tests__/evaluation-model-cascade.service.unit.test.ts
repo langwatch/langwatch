@@ -30,7 +30,12 @@ describe("the model a feature's call runs on", () => {
       model: "openai/gpt-6-luna",
       source: "role_default",
       scope: "organization",
-      feature: { key: NAMING, role: "FAST", displayName: "Topic clustering" },
+      feature: {
+        key: NAMING,
+        role: "FAST",
+        displayName: "Topic clustering",
+        description: "Names the topics",
+      },
     }));
 
     expect(model).toBe("openai/gpt-6-luna");
