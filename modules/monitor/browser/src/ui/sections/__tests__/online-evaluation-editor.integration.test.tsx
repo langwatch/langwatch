@@ -3825,6 +3825,27 @@ describe("given conditions kept from an earlier setup", () => {
     expect(wrote("monitors.update")).toHaveLength(0);
   });
 
+  /** @scenario "A kept condition on a field no longer offered stops the save until it is removed" */
+  it("shows the condition, names it when the save is refused, and saves once it is removed", async () => {
+    const TRACE_NAME = { field: "traces.name", rule: "not_contains", value: "health" };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [TRACE_NAME, REFUND] }) };
+    renderEdit();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveDisplayValue("Trace Name");
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveValue("health");
+    await save();
+    const refusal =
+      "Trace Name can no longer be used under Only when. Remove that condition to save.";
+    expect(await onlyWhen().findByText(refusal)).toBeInTheDocument();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveAttribute("aria-invalid", "true");
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveAccessibleDescription(refusal);
+    expect(wrote("monitors.update")).toHaveLength(0);
+
+    await user().click(onlyWhen().getByRole("button", { name: "Remove condition 1" }));
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([REFUND]);
+  });
+
   /** @scenario "A kept condition may match a single space" */
   it("saves a condition whose value is one space", async () => {
     const SPACE = { ...REFUND, value: " " };
