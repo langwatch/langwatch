@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   checkInsightDraft,
+  checkTeamInsightActions,
   insightActionIdempotencyKey,
   insightActionMessage,
   insightCommentIdempotencyKey,
@@ -82,6 +83,111 @@ describe("mintInsightActions", () => {
       });
 
       expect(minted.map(({ label }) => label)).toEqual(["Fix it", "Not needed", "Ask the team"]);
+    });
+  });
+});
+
+describe("checkTeamInsightActions", () => {
+  const NOT_NEEDED = { label: "Not needed", prompt: "" };
+  const ROLL_BACK = { label: "Roll back", prompt: "Roll back the checkout deploy." };
+  const LONG_LABEL = "Roll back the checkout deploy behind the errors";
+
+  describe("given actions that break no rule", () => {
+    /** @scenario "A team filing's refusal names each bad action and the rule it breaks" */
+    it("keeps them with minted ids, in the order given", () => {
+      const checked = checkTeamInsightActions({ actions: [FIX_IT, NOT_NEEDED], tone: "bad" });
+
+      expect(checked).toEqual({
+        ok: true,
+        actions: mintInsightActions({ actions: [FIX_IT, NOT_NEEDED], draft: null }),
+      });
+      expect(checked.ok && checked.actions.map(({ label }) => label)).toEqual([
+        "Fix it",
+        "Not needed",
+      ]);
+    });
+
+    it("keeps none when none is proposed, on an insight marked good too", () => {
+      expect(checkTeamInsightActions({ actions: [], tone: "good" })).toEqual({
+        ok: true,
+        actions: [],
+      });
+    });
+  });
+
+  describe("given an action that breaks a rule", () => {
+    it.each([
+      [
+        "a label longer than 40 characters",
+        [FIX_IT, { label: LONG_LABEL, prompt: "Roll it back." }],
+        "actions.1",
+        [`actions[1] "Roll back the checkout deploy behind the…": label longer than 40 characters`],
+      ],
+      [
+        "a missing label",
+        [{ prompt: "Roll it back." }],
+        "actions.0",
+        ["actions[0] (no label): label missing"],
+      ],
+      [
+        "a missing prompt",
+        [{ label: "Roll back" }],
+        "actions.0",
+        [`actions[0] "Roll back": prompt missing`],
+      ],
+      [
+        "a link",
+        [{ label: "Roll back", prompt: "Follow https://example.com to roll back." }],
+        "actions.0",
+        [`actions[0] "Roll back": prompt holds a link`],
+      ],
+      [
+        "a repeat",
+        [FIX_IT, { ...FIX_IT }],
+        "actions.1",
+        [`actions[1] "Fix it": a duplicate of actions[0]`],
+      ],
+      [
+        "something that is not an action",
+        ["Fix it"],
+        "actions.0",
+        ["actions[0] (no label): not an action with a label and a prompt"],
+      ],
+    ])("refuses %s, naming the action by index and label", (_rule, actions, key, problems) => {
+      expect(checkTeamInsightActions({ actions, tone: "bad" })).toEqual({
+        ok: false,
+        faults: { [key]: problems },
+      });
+    });
+
+    it("names every rule one action breaks", () => {
+      expect(checkTeamInsightActions({ actions: [{}], tone: "bad" })).toEqual({
+        ok: false,
+        faults: {
+          "actions.0": [
+            "actions[0] (no label): label missing",
+            "actions[0] (no label): prompt missing",
+          ],
+        },
+      });
+    });
+  });
+
+  describe("given actions that break a rule as a whole", () => {
+    it("refuses more than 3 actions", () => {
+      const four = [FIX_IT, NOT_NEEDED, ROLL_BACK, { label: "Ask the team", prompt: "Ask them." }];
+
+      expect(checkTeamInsightActions({ actions: four, tone: "bad" })).toEqual({
+        ok: false,
+        faults: { actions: ["more than 3 actions: keep at most 3"] },
+      });
+    });
+
+    it("refuses any action on an insight marked good", () => {
+      expect(checkTeamInsightActions({ actions: [NOT_NEEDED], tone: "good" })).toEqual({
+        ok: false,
+        faults: { actions: ["an insight marked good proposes no action"] },
+      });
     });
   });
 });

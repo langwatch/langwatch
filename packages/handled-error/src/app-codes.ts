@@ -501,6 +501,7 @@ export const APP_ERROR_CODES = [
   "insight_langy_unavailable",
   "insight_not_found",
   "insight_personal_key_required",
+  "insight_team_turn_unavailable",
   "insights_not_enabled",
   "instant_eval_already_finished",
   "instant_eval_classifier_not_configured",

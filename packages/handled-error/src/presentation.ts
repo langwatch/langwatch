@@ -950,6 +950,10 @@ const presentations = {
     describe: () =>
       "Each person reads only their own insights. Use an API key you created for yourself.",
   },
+  insight_team_turn_unavailable: {
+    title: "The team's Langy can't answer this card yet",
+    describe: () => "Nothing was sent. Mark it done or postpone it, or ask Langy in your own chat.",
+  },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
     describe: () => "This project doesn't have Insights enabled yet.",
@@ -2426,9 +2430,7 @@ const presentations = {
     describe: (error) => {
       const held = roleAssignments(error);
       const inUse = held ? `It has ${held}.` : "Somebody still has it.";
-      return strEq(error, "attempted", "edit")
-        ? `${inUse} Take it away from everyone in Roles & access first. Then you can change whether it looks inside other people's personal projects.`
-        : `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
+      return `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
     },
   },
   custom_role_id_required: {
@@ -3517,8 +3519,10 @@ const presentations = {
     // that can't hold them. The wire meta varies per rejection, so the copy
     // stays general; the admin UI narrates specifics inline (stage D).
     title: "That role change isn't valid",
-    describe: () =>
-      "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
+    describe: (error) =>
+      strEq(error, "reason", "viewer-right-fixed")
+        ? "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them."
+        : "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
   },
   health_check_failed: {
     // Raised by /api/health/* probes when the canary work they exercise

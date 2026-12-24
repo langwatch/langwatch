@@ -402,8 +402,12 @@ export class InsightBoardCheckService {
       draft: null,
       board: runFindingPointer({ board: run.board, name: gate.board.name, widget }),
       filedVia: "run",
+      // The schedule is one person's, so its cards are theirs (ADR-006, decisions 2 and 11).
+      audience: "person",
       ownerUserId: run.userId,
       filedByUserId: null,
+      // Filed before any Langy turn, so no turn has a source to stamp (ADR-006, decision 15).
+      turnSource: null,
     });
     return insightId;
   }

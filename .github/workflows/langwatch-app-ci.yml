@@ -1466,7 +1466,7 @@ jobs:
         timeout-minutes: 10
         env:
           LANGWATCH_TEST_LIVE_REQUIRED: "1"
-        run: pnpm --filter @langwatch/platform-api exec vitest run src/__tests__/langwatch-models-door.integration.test.ts src/__tests__/insight-rest-departed-owner.integration.test.ts
+        run: pnpm --filter @langwatch/platform-api exec vitest run src/__tests__/langwatch-models-door.integration.test.ts src/__tests__/insight-rest-departed-owner.integration.test.ts src/__tests__/insight-reactions-rest.integration.test.ts
 
       # The LWQL columns manifest is a dump of the migrated schema. Replaying the
       # migrations into a scratch database must reproduce the committed copy.

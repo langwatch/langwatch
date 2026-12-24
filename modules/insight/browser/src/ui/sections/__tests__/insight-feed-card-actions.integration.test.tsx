@@ -170,7 +170,7 @@ describe("given an insight with Fix it and Not needed", () => {
 
       const row = await card();
       for (const name of ["Fix it", "Not needed", "Comment"]) {
-        expect(row.getByRole("button", { name })).toBeDisabled();
+        expect(row.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
       }
       for (const name of ["Postpone", "Done"]) {
         expect(row.getByRole("button", { name })).toBeEnabled();

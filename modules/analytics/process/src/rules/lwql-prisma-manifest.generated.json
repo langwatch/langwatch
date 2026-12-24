@@ -10710,13 +10710,40 @@
           "isList": false,
           "isOptional": true,
           "documentation": "`{ body, header }` the card previews; NULL when there is none."
+        },
+        {
+          "name": "audience",
+          "columnName": "audience",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "person | team. A team insight is the project's, read by every reader, and its owner\ncolumn is NULL; every row folded before the column existed is \"person\"."
+        },
+        {
+          "name": "turnSource",
+          "columnName": "turnSource",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none."
+        },
+        {
+          "name": "turnSourceKey",
+          "columnName": "turnSourceKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by\nsource is an index probe and not a JSON comparison. NULL with `turnSource`."
         }
       ]
     },
     {
       "name": "InsightReaderProjection",
       "tableName": "InsightReaderProjection",
-      "documentation": "One reader's own state on one insight (seen, done, kept), folded from the same stream.\nAn insight has one reader today, its owner; a later forward may add more.",
+      "documentation": "One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the\nsame stream: a personal insight's owner, or each member reading a team insight.",
       "primaryKey": [
         "id"
       ],
@@ -10792,6 +10819,42 @@
           "isList": false,
           "isOptional": true,
           "documentation": "Out of the reader's Inbox until then; NULL when not postponed."
+        },
+        {
+          "name": "postponedAt",
+          "columnName": "postponedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When they postponed it; NULL when not postponed."
+        },
+        {
+          "name": "actedAt",
+          "columnName": "actedAt",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Their last press or comment on the card: when, action | comment, and the action a\npress named (NULL for a comment). NULL until they made one."
+        },
+        {
+          "name": "actionKind",
+          "columnName": "actionKind",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "actionId",
+          "columnName": "actionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         },
         {
           "name": "createdAt",

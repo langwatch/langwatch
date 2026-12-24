@@ -25,7 +25,7 @@ import {
   authzUserDeactivatedInputSchema,
   newAuthzGrantId,
 } from "@langwatch/authz-contract";
-import type { EventingCommandSender, PriorEventsRead } from "@langwatch/eventing";
+import type { EventingCommandSender } from "@langwatch/eventing";
 import type { FeatureSetup } from "@langwatch/process";
 import type { SystemMigration } from "@langwatch/system-migrations";
 
@@ -113,9 +113,6 @@ export type AuthzSetup = FeatureSetup<
   AuthzChannels
 >;
 
-/** The grant pipeline's read of its own log; empty until its registration hands one over. */
-type OwnEventsSeat = { read: PriorEventsRead | undefined };
-
 /**
  * The legacy import speaks the command vocabulary directly: it supplies
  * content-derived command ids and business times, through the same
@@ -177,7 +174,6 @@ export class AuthzModule implements AuthzApi {
    */
   #dispatcher: AuthzCommandDispatcherService | undefined;
   #pipeline: AuthzPipeline | undefined;
-  #ownEvents: OwnEventsSeat | undefined;
   #demoProjectId: string | undefined;
   #demoProjectUserId: string | undefined;
   /**
@@ -251,7 +247,6 @@ export class AuthzModule implements AuthzApi {
       eventing?: Readonly<{
         pipeline: AuthzPipeline;
         dispatcher: AuthzCommandDispatcherService;
-        ownEvents: OwnEventsSeat;
       }>;
     }> = {},
   ) {
@@ -261,7 +256,6 @@ export class AuthzModule implements AuthzApi {
     this.#grants = grants;
     this.#pipeline = options.eventing?.pipeline;
     this.#dispatcher = options.eventing?.dispatcher;
-    this.#ownEvents = options.eventing?.ownEvents;
     this.#demoProjectId = options.demoProjectId;
     this.#demoProjectUserId = options.demoProjectUserId;
     this.#memberships = options.memberships;
@@ -316,18 +310,14 @@ export class AuthzModule implements AuthzApi {
   /**
    * The definition this module's eventing declaration registers. Refuses rather than returning
    * nothing: the only app without one is hand-composed, and registers its pipeline itself.
-   * `priorEvents` reads the pipeline's own log.
    */
-  eventingPipeline({
-    priorEvents,
-  }: { priorEvents?: PriorEventsRead | undefined } = {}): AuthzPipeline {
+  eventingPipeline(): AuthzPipeline {
     if (!this.#pipeline) {
       throw new Error(
         "This AuthzModule was composed from already-built services, so it holds no pipeline: " +
           "the composition that built them registers its own.",
       );
     }
-    if (this.#ownEvents && priorEvents) this.#ownEvents.read = priorEvents;
     return this.#pipeline;
   }
 
@@ -380,7 +370,7 @@ export class AuthzModule implements AuthzApi {
       aggregateReads,
       findPersonalProjectSwitches: (input) => personalProjects.findSwitches(input),
       personalProjectLooks: AuthzPersonalProjectLookService.create({
-        auditTrail: repositories.auditTrail,
+        records: repositories.lookRecords,
         reads: repositories.read,
       }),
     });
@@ -404,7 +394,6 @@ export class AuthzModule implements AuthzApi {
       bindings: repositories.bindings,
       permissions,
       arePersonalProjectsOpen,
-      roleLocks: repositories.braidLocks,
       offboarded: memberOffboardings,
       policies: repositories.organizationPolicies,
     });
@@ -445,13 +434,11 @@ export class AuthzModule implements AuthzApi {
       versions: repositories.sessionVersions,
       bindings: repositories.bindings,
     });
-    const ownEvents: OwnEventsSeat = { read: undefined };
     const pipeline = EventingAuthzAdapter.build({
       authzGrantsWriteStore: repositories.grantProjection,
       authzAuditTrailStore: repositories.auditTrail,
       authzBraidReads: repositories.ledgerReads,
       authzViewerRightReads: repositories.ledgerReads,
-      findEventsRead: () => ownEvents.read,
       sessionVersions,
       userStandings,
       scopeLineage: permissions,
@@ -486,7 +473,7 @@ export class AuthzModule implements AuthzApi {
       grantIdentity: AuthzGrantIdentityService.create({ grants: repositories.ledgerReads }),
       braidRelease,
       arePersonalProjectsOpen,
-      eventing: { pipeline, dispatcher, ownEvents },
+      eventing: { pipeline, dispatcher },
     });
   }
 
