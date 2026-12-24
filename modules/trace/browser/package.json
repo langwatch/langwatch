@@ -48,6 +48,7 @@
     "@langwatch/langy-client": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
+    "@langwatch/monitor-client": "workspace:*",
     "@langwatch/observability": "workspace:*",
     "@langwatch/onboarding-client": "workspace:*",
     "@langwatch/presence-contract": "workspace:*",

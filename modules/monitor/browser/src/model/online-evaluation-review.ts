@@ -2,11 +2,16 @@
  * How the Review tab reads: the agreement number, a batch's progress and each result's review.
  * Spec: modules/monitor/specs/online-evaluation-review-screens.feature
  */
-import type {
-  ReviewBatch,
-  ReviewBatchSummary,
-  ReviewCounts,
-  ReviewedAnswer,
+import { describeAnnotationCorrection } from "@langwatch/annotation-contract";
+import {
+  type EvaluationInputs,
+  evaluationInputsPreviewSchema,
+  type EvaluationReviews,
+  readStoredEvaluationInputs,
+  type ReviewBatch,
+  type ReviewBatchSummary,
+  type ReviewCounts,
+  type ReviewedAnswer,
 } from "@langwatch/evaluation-contract";
 
 import { formatScore } from "./online-evaluation-results-words.ts";
@@ -67,4 +72,37 @@ export function nextToReviewOf({
   const at = items.findIndex(({ evaluationId }) => evaluationId === after);
   const inTurn = [...items.slice(at + 1), ...items.slice(0, Math.max(at, 0))];
   return inTurn.find(({ review }) => review === null)?.evaluationId ?? null;
+}
+
+export type JudgedText = Readonly<{ name: string; text: string }>;
+
+/** What the judge read, one text per variable; a preview when it was too large to keep whole. */
+export function judgedTextsOf(inputs: EvaluationInputs | undefined): JudgedText[] {
+  if (!inputs) return [];
+  const answered = evaluationInputsPreviewSchema.safeParse(inputs);
+  const stored = answered.success ? null : readStoredEvaluationInputs(inputs);
+  const preview = answered.data ?? (stored?.kind === "preview" ? stored.preview : null);
+  if (preview) return [{ name: "Preview", text: preview.preview }];
+  if (stored?.kind !== "inputs") return [];
+  return Object.entries(stored.inputs).flatMap(([name, value]) => {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    return text ? [{ name, text }] : [];
+  });
+}
+
+export type ReviewExampleRow = Readonly<{
+  annotationId: string;
+  /** What was judged, on one line; empty when the person may not read it. */
+  text: string;
+  expected: string;
+  note: string;
+}>;
+
+export function exampleRowsOf(examples: EvaluationReviews["examples"]): ReviewExampleRow[] {
+  return examples.map(({ annotationId, variables, expected, note }) => ({
+    annotationId,
+    text: Object.values(variables).join(" ").replace(/\s+/g, " ").trim(),
+    expected: describeAnnotationCorrection(expected),
+    note,
+  }));
 }

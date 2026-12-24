@@ -22,7 +22,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
@@ -65,6 +65,25 @@ import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.t
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
+import { OnlineEvaluationReview } from "./online-evaluation-review.tsx";
+
+type DetailsTab = "results" | "review";
+
+/** Results, or the reviews people gave them; topic clustering has no verdict to review. */
+function DetailsTabs({ tab, onPick }: { tab: DetailsTab; onPick: (tab: DetailsTab) => void }) {
+  return (
+    <SegmentedControl
+      size="sm"
+      value={tab}
+      aria-label="Tab"
+      items={[
+        { value: "results", label: "Results" },
+        { value: "review", label: "Review" },
+      ]}
+      onValueChange={({ value }) => onPick(value === "review" ? "review" : "results")}
+    />
+  );
+}
 
 function Refused({
   title,
@@ -459,6 +478,10 @@ export default function OnlineEvaluationDetailsScreen() {
     canViewExperiments: host.hasPermission("experiments:view"),
   });
   const clustering = isTopicClusteringEvaluator(monitor.data?.evaluator);
+  const [picked, setPicked] = useState<DetailsTab>(
+    host.route().query.tab === "review" ? "review" : "results",
+  );
+  const tab = clustering ? "results" : picked;
   const topicsRead = useOnlineEvaluationTopics({
     projectId: projectId ?? "",
     monitorId: monitorId ?? "",
@@ -551,71 +574,80 @@ export default function OnlineEvaluationDetailsScreen() {
           )}
 
           <HStack gap={3} flexWrap="wrap">
+            {!clustering && <DetailsTabs tab={tab} onPick={setPicked} />}
             <Spacer />
-            {window === null && (
+            {tab === "results" && window === null && (
               <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
                 The window from the link
               </Text>
             )}
-            <SegmentedControl
-              size="sm"
-              value={window ?? ""}
-              aria-label="Window"
-              items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
-              onValueChange={({ value }) => {
-                if (value && isResultWindowValue(value)) pickWindow(value);
-              }}
-            />
-          </HStack>
-
-          {(results.isLoading || editor === undefined) && (
-            <Skeleton height="320px" data-testid="results-loading" />
-          )}
-          {results.isError && !refusalOf(results.error) && (
-            <Box data-testid="results-error">
-              <HandledErrorAlert
-                error={results.error}
-                fallbackTitle="Couldn't load the results of this online evaluation"
-                onRetry={() => void results.refetch()}
+            {tab === "results" && (
+              <SegmentedControl
+                size="sm"
+                value={window ?? ""}
+                aria-label="Window"
+                items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
+                onValueChange={({ value }) => {
+                  if (value && isResultWindowValue(value)) pickWindow(value);
+                }}
               />
-            </Box>
+            )}
+          </HStack>
+          {tab === "review" && data && (
+            <OnlineEvaluationReview projectId={projectId} monitorId={monitorId} />
           )}
-          {results.data && (
-            <OnlineEvaluationResultsBody
-              results={{
-                ...results.data,
-                failureReasons: results.data.failureReasons?.map((reason) => ({
-                  ...reason,
-                  message: limitWordsOf({ text: reason.message, plan: pausePlan }),
-                })),
-              }}
-              canViewCost={canViewCost}
-              timeZone={timeZone}
-              matches={matchReadingOf(data?.evaluator ?? null)}
-              level={resultsLevelOf({ level: data?.level, query: data?.query })}
-              showsLabelShares={showsLabelSharesOf(data)}
-              tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
-              afterChart={
-                clustering ? undefined : (
-                  <LatestResultsSection
-                    projectId={projectId}
-                    monitorId={monitorId}
-                    window={results.data.window}
-                    timeZone={timeZone}
-                    plan={pausePlan}
+          {tab === "results" && (
+            <>
+              {(results.isLoading || editor === undefined) && (
+                <Skeleton height="320px" data-testid="results-loading" />
+              )}
+              {results.isError && !refusalOf(results.error) && (
+                <Box data-testid="results-error">
+                  <HandledErrorAlert
+                    error={results.error}
+                    fallbackTitle="Couldn't load the results of this online evaluation"
+                    onRetry={() => void results.refetch()}
                   />
-                )
-              }
-              {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
-            />
+                </Box>
+              )}
+              {results.data && (
+                <OnlineEvaluationResultsBody
+                  results={{
+                    ...results.data,
+                    failureReasons: results.data.failureReasons?.map((reason) => ({
+                      ...reason,
+                      message: limitWordsOf({ text: reason.message, plan: pausePlan }),
+                    })),
+                  }}
+                  canViewCost={canViewCost}
+                  timeZone={timeZone}
+                  matches={matchReadingOf(data?.evaluator ?? null)}
+                  level={resultsLevelOf({ level: data?.level, query: data?.query })}
+                  showsLabelShares={showsLabelSharesOf(data)}
+                  tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
+                  afterChart={
+                    clustering ? undefined : (
+                      <LatestResultsSection
+                        projectId={projectId}
+                        monitorId={monitorId}
+                        window={results.data.window}
+                        timeZone={timeZone}
+                        plan={pausePlan}
+                      />
+                    )
+                  }
+                  {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
+                />
+              )}
+              <TopicsWhenClustering
+                projectSlug={projectSlug}
+                monitor={data}
+                window={results.data?.window}
+                read={topicsRead}
+              />
+              <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
+            </>
           )}
-          <TopicsWhenClustering
-            projectSlug={projectSlug}
-            monitor={data}
-            window={results.data?.window}
-            read={topicsRead}
-          />
-          <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
         </VStack>
       </FullWidthListPageContent>
     </>

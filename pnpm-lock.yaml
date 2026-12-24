@@ -12388,6 +12388,9 @@ importers:
       '@langwatch/analytics-filters':
         specifier: workspace:*
         version: link:../../analytics/filters
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../annotation/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
@@ -17145,6 +17148,9 @@ importers:
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
+      '@langwatch/monitor-client':
+        specifier: workspace:*
+        version: link:../../monitor/client
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability

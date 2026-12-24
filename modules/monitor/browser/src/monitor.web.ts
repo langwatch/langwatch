@@ -56,6 +56,7 @@ export const monitorWeb = defineBrowserModule("monitor")
   /** The form that corrects one result, lent to the trace drawer's evaluation cards (§10.1). */
   .lends(EvaluationCorrectionFormToken, {
     load: async () => ({
-      default: (await import("./ui/blocks/evaluation-correction-form.tsx")).EvaluationCorrectionForm,
+      default: (await import("./ui/sections/evaluation-correction-form.tsx"))
+        .EvaluationCorrectionForm,
     }),
   });
