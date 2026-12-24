@@ -7,6 +7,8 @@ import {
   confirmKeyBindingKey,
   confirmRaiseKey,
   type ConfirmTarget,
+  type LangyTurnRef,
+  turnKeyIdsKey,
 } from "../../rules/langy-local-control-keys.rules.ts";
 import {
   confirmKeyBindingSchema,
@@ -16,7 +18,10 @@ import {
 import type { LocalRecordLookup } from "../langy-local-call.repository.ts";
 
 /** The Redis surface the confirmation records need. */
-export type LangyDeleteConfirmationRedis = Pick<Redis, "get" | "set" | "del" | "exists" | "eval">;
+export type LangyDeleteConfirmationRedis = Pick<
+  Redis,
+  "get" | "set" | "del" | "exists" | "eval" | "sadd" | "expire" | "smembers"
+>;
 
 /**
  * Every key must still hold a click before any is spent: a bulk request missing one click spends
@@ -58,6 +63,14 @@ export class LangyDeleteConfirmationRedisRepository extends LangyDeleteConfirmat
     ttlSeconds: number;
   }): Promise<void> {
     await this.redis.set(confirmKeyBindingKey(apiKeyId), JSON.stringify(binding), "EX", ttlSeconds);
+    if (binding.turnId === undefined) return;
+    const turnKeys = turnKeyIdsKey({ ...binding, turnId: binding.turnId });
+    await this.redis.sadd(turnKeys, apiKeyId);
+    await this.redis.expire(turnKeys, ttlSeconds);
+  }
+
+  findTurnKeyIds(turn: LangyTurnRef): Promise<string[]> {
+    return this.redis.smembers(turnKeyIdsKey(turn));
   }
 
   async lookupKeyBinding(apiKeyId: string): Promise<LocalRecordLookup<ConfirmKeyBinding>> {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ConfirmTarget } from "../rules/langy-local-control-keys.rules.ts";
+import type { ConfirmTarget, LangyTurnRef } from "../rules/langy-local-control-keys.rules.ts";
 import type { LocalRecordLookup } from "./langy-local-call.repository.ts";
 
 /** The conversation a Langy key works for, and the turn it was minted in when one was known. */
@@ -17,6 +17,7 @@ export type ConfirmKeyBinding = z.infer<typeof confirmKeyBindingSchema>;
  * Spec: specs/langy/langy-delete-confirmation.feature
  */
 export abstract class LangyDeleteConfirmationRepository {
+  /** A binding that names its turn also adds the key to that turn's keys, for as long. */
   abstract saveKeyBinding(input: {
     apiKeyId: string;
     binding: ConfirmKeyBinding;
@@ -25,6 +26,9 @@ export abstract class LangyDeleteConfirmationRepository {
 
   /** The binding; a miss when the key was never bound or the binding lapsed. */
   abstract lookupKeyBinding(apiKeyId: string): Promise<LocalRecordLookup<ConfirmKeyBinding>>;
+
+  /** The keys bound to one turn of a project's conversation, while their bindings last. */
+  abstract findTurnKeyIds(turn: LangyTurnRef): Promise<string[]>;
 
   abstract saveGrant(input: { target: ConfirmTarget; ttlSeconds: number }): Promise<void>;
 

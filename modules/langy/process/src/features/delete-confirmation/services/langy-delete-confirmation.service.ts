@@ -28,7 +28,7 @@ import {
   selectedOption,
   unboundRefusalMessage,
 } from "../../../rules/langy-delete-confirmation.rules.ts";
-import type { ConfirmTarget } from "../../../rules/langy-local-control-keys.rules.ts";
+import type { ConfirmTarget, LangyTurnRef } from "../../../rules/langy-local-control-keys.rules.ts";
 import type { StoredUserWait } from "../../../rules/langy-local-user-wait-record.rules.ts";
 import type { UserWaitService } from "../../local-control/services/langy-local-user-wait.service.ts";
 import type { LangyConfirmationAnswersService } from "./langy-confirmation-answers.service.ts";
@@ -333,6 +333,11 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
         })
       : null;
     return conversation?.currentTurnId ?? binding.turnId;
+  }
+
+  /** The Langy keys minted for one turn, a recovered key included. */
+  findTurnKeyIds(turn: LangyTurnRef): Promise<string[]> {
+    return this.members.confirmations.findTurnKeyIds(turn);
   }
 
   /** A turn key's binding, else the folder-sharing key's: both name the conversation. */

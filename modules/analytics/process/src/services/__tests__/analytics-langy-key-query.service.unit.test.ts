@@ -1,0 +1,176 @@
+/**
+ * The recorder around a key's query, over the memory record: what it writes for a Langy session
+ * key, and that the run's answer and error never depend on the store.
+ * @see modules/analytics/specs/analytics-langy-key-queries.feature
+ */
+import type { LangWatchQLKeyReach } from "@langwatch/analytics-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { AnalyticsLangyKeyQueryRepository } from "../../repositories/analytics-langy-key-query.repository.ts";
+import { MemoryAnalyticsLangyKeyQueryRepository } from "../../repositories/memory/memory.analytics-langy-key-query.repository.ts";
+import { AnalyticsLangyKeyQueryService } from "../analytics-langy-key-query.service.ts";
+
+const LANGY_KEY: LangWatchQLKeyReach = {
+  kind: "apiKey",
+  apiKeyId: "key-langy",
+  userId: "user-1",
+  organizationId: "organization-1",
+  isLangySessionKey: true,
+};
+
+function recorder(
+  repository: AnalyticsLangyKeyQueryRepository = MemoryAnalyticsLangyKeyQueryRepository.create(),
+) {
+  const warn = vi.fn();
+  const service = AnalyticsLangyKeyQueryService.create({
+    repository,
+    logger: { warn },
+    waitMs: 20,
+  });
+  const states = async () =>
+    (await repository.statesOf({ apiKeyIds: ["key-langy"] })).get("key-langy");
+  return { service, warn, states };
+}
+
+/** A store that fails every call, or never answers. */
+class BrokenRepository extends AnalyticsLangyKeyQueryRepository {
+  calls = 0;
+  constructor(private readonly mode: "down" | "slow") {
+    super();
+  }
+  recordStart(): Promise<void> {
+    return this.#fail();
+  }
+  recordEnd(): Promise<void> {
+    return this.#fail();
+  }
+  statesOf(): Promise<Map<string, never[]>> {
+    return Promise.resolve(new Map());
+  }
+  #fail(): Promise<void> {
+    this.calls += 1;
+    return this.mode === "down"
+      ? Promise.reject(new Error("connection refused"))
+      : new Promise(() => {});
+  }
+}
+
+describe("AnalyticsLangyKeyQueryService", () => {
+  describe("given a Langy session key", () => {
+    /** @scenario "A Langy key's query is recorded as it starts and as it ends" */
+    it("records the query as started while it runs, then as ok", async () => {
+      const { service, states } = recorder();
+      let during: unknown;
+
+      const answer = await service.track({
+        reach: LANGY_KEY,
+        run: async () => {
+          during = await states();
+          return 42;
+        },
+      });
+
+      expect(answer).toBe(42);
+      expect(during).toEqual(["started"]);
+      expect(await states()).toEqual(["ok"]);
+    });
+
+    /** @scenario "A Langy key's query that fails is recorded as failed" */
+    it("records a throw as failed and rethrows the same error", async () => {
+      const { service, states } = recorder();
+      const refusal = new Error("statement refused");
+
+      await expect(
+        service.track({ reach: LANGY_KEY, run: () => Promise.reject(refusal) }),
+      ).rejects.toBe(refusal);
+
+      expect(await states()).toEqual(["failed"]);
+    });
+
+    /** @scenario "An aborted query is never marked as ended" */
+    it("writes no end once the request is aborted", async () => {
+      const { service, states } = recorder();
+      const abort = new AbortController();
+
+      await expect(
+        service.track({
+          reach: LANGY_KEY,
+          signal: abort.signal,
+          run: async () => {
+            abort.abort();
+            throw new Error("aborted");
+          },
+        }),
+      ).rejects.toThrow("aborted");
+
+      expect(await states()).toEqual(["started"]);
+    });
+
+    it("keeps a query that never ends as started", async () => {
+      const { service, states } = recorder();
+
+      void service.track({ reach: LANGY_KEY, run: () => new Promise(() => {}) });
+      await vi.waitFor(async () => expect(await states()).toEqual(["started"]));
+    });
+  });
+
+  describe("given a store that refuses or never answers", () => {
+    /** @scenario "A store that fails or is slow never changes the query" */
+    it.each(["down", "slow"] as const)(
+      "answers as without the record when the store is %s, warning once with the key id",
+      async (mode) => {
+        const repository = new BrokenRepository(mode);
+        const { service, warn } = recorder(repository);
+
+        expect(await service.track({ reach: LANGY_KEY, run: async () => "rows" })).toBe("rows");
+
+        expect(repository.calls).toBe(2);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]?.[0]).toMatchObject({ apiKeyId: "key-langy" });
+        expect(Object.keys(warn.mock.calls[0]?.[0] ?? {}).toSorted()).toEqual([
+          "apiKeyId",
+          "error",
+        ]);
+      },
+    );
+
+    it("passes the run's own error through when the store is down", async () => {
+      const { service } = recorder(new BrokenRepository("down"));
+      const refusal = new Error("statement refused");
+
+      await expect(
+        service.track({ reach: LANGY_KEY, run: () => Promise.reject(refusal) }),
+      ).rejects.toBe(refusal);
+    });
+  });
+
+  describe("given any other key", () => {
+    /** @scenario "Any other key's query is not recorded" */
+    it.each<[string, LangWatchQLKeyReach | undefined]>([
+      ["a project credential", { kind: "project", projectId: "project-1" }],
+      [
+        "an ordinary API key",
+        { kind: "apiKey", apiKeyId: "key-1", userId: null, organizationId: "organization-1" },
+      ],
+      [
+        "a CLI access token",
+        {
+          kind: "cliAccessToken",
+          userId: "user-1",
+          organizationId: "organization-1",
+          projectId: "project-1",
+          teamId: "team-1",
+        } as LangWatchQLKeyReach,
+      ],
+      ["no key at all", undefined],
+    ])("never calls the store for %s", async (_name, reach) => {
+      const repository = new BrokenRepository("down");
+      const { service, warn } = recorder(repository);
+
+      expect(await service.track({ reach, run: async () => "rows" })).toBe("rows");
+
+      expect(repository.calls).toBe(0);
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+});

@@ -588,6 +588,12 @@ export interface LangyApi {
   ): Promise<z.infer<typeof langyEgressStateSchema>>;
   /** The project Langy's own traces are mirrored to, as this deployment configured it. */
   getMirrorSettings(): LangyMirrorSettings;
+  /** The ids of the Langy session keys minted for one turn, while their bindings live. */
+  findTurnKeyIds(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string[]>;
 }
 
 export const LangyApi = moduleApi<LangyApi>()("langy");

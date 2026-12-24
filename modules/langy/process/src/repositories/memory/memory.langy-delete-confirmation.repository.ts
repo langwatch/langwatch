@@ -7,6 +7,8 @@ import {
   confirmKeyBindingKey,
   confirmRaiseKey,
   type ConfirmTarget,
+  type LangyTurnRef,
+  turnKeyIdsKey,
 } from "../../rules/langy-local-control-keys.rules.ts";
 import {
   LangyDeleteConfirmationRepository,
@@ -40,6 +42,14 @@ export class LangyDeleteConfirmationMemoryRepository extends LangyDeleteConfirma
     ttlSeconds: number;
   }): Promise<void> {
     this.#set(confirmKeyBindingKey(apiKeyId), JSON.stringify(binding), ttlSeconds);
+    if (binding.turnId === undefined) return;
+    const turn = { ...binding, turnId: binding.turnId };
+    const ids = new Set([...(await this.findTurnKeyIds(turn)), apiKeyId]);
+    this.#set(turnKeyIdsKey(turn), JSON.stringify([...ids]), ttlSeconds);
+  }
+
+  async findTurnKeyIds(turn: LangyTurnRef): Promise<string[]> {
+    return JSON.parse(this.#get(turnKeyIdsKey(turn)) ?? "[]") as string[];
   }
 
   async lookupKeyBinding(apiKeyId: string): Promise<LocalRecordLookup<ConfirmKeyBinding>> {

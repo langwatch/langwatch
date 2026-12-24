@@ -1314,4 +1314,12 @@ export class LangyModule implements LangyApiContract {
   getMirrorSettings(): LangyMirrorSettings {
     return { projectId: this.dependencies.mirrorProjectId ?? null };
   }
+
+  findTurnKeyIds(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string[]> {
+    return this.dependencies.deleteConfirmations.findTurnKeyIds(input);
+  }
 }

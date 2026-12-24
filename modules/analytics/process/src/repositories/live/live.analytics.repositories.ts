@@ -11,6 +11,10 @@ import { FilterOptionsClickHouseRepository } from "../clickhouse/clickhouse.filt
 import { ClickHouseLangWatchQLAppFunctionStoreRepository } from "../clickhouse/clickhouse.langwatch-ql-app-function-store.repository.ts";
 import { ClickHouseLangWatchQLPlacementRepository } from "../clickhouse/clickhouse.langwatch-ql-placement.repository.ts";
 import type { LwqlProvisioningDatabase } from "../langwatch-ql-postgres.repository.ts";
+import {
+  type AnalyticsLangyKeyQueryRedis,
+  RedisAnalyticsLangyKeyQueryRepository,
+} from "../redis/redis.analytics-langy-key-query.repository.ts";
 import { RedisAnalyticsRateLimitRepository } from "../redis/redis.analytics-rate-limit.repository.ts";
 import {
   type AnalyticsTraceRemovalHoldRedis,
@@ -50,7 +54,10 @@ export class LiveAnalyticsRepositories {
     clickhouseAdmin: LangWatchQlSupply["admin"];
     databaseTarget: LangWatchQlSupply["postgres"];
     prisma: LwqlProvisioningDatabase;
-    redis: LwqlUnconfirmedSinceRedis & AnalyticsTraceRemovalHoldRedis & LwqlKeyMapConflictRedis;
+    redis: LwqlUnconfirmedSinceRedis &
+      AnalyticsTraceRemovalHoldRedis &
+      LwqlKeyMapConflictRedis &
+      AnalyticsLangyKeyQueryRedis;
   }>): AnalyticsRepositories {
     const sessions = ClickHouseAnalyticsSessionsRepository.create(clickhouse);
     const resolveClient = (tenantId: string) => sessions.resolve(tenantId);
@@ -74,6 +81,7 @@ export class LiveAnalyticsRepositories {
       lwqlPlacement: ClickHouseLangWatchQLPlacementRepository.create({ clickhouse }),
       lwqlAccessModelAnswer: RedisLangWatchQLAccessModelAnswerRepository.create({ redis }),
       lwqlKeyMapConflicts: RedisLwqlKeyMapConflictRepository.create({ redis }),
+      langyKeyQueries: RedisAnalyticsLangyKeyQueryRepository.create({ redis }),
       langWatchQl: {
         admin: clickhouseAdmin,
         postgres: databaseTarget,

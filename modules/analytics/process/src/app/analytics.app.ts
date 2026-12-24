@@ -169,6 +169,7 @@ import {
   privateReaderLookupOf,
 } from "../rules/lwql-private-reader.rules.ts";
 import { buildQueryReference } from "../rules/query-reference.rules.ts";
+import { AnalyticsLangyKeyQueryService } from "../services/analytics-langy-key-query.service.ts";
 import { AnalyticsTraceErasureService } from "../services/analytics-trace-erasure.service.ts";
 import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.service.ts";
 import { AnalyticsService as AnalyticsServiceClass } from "../services/analytics.service.ts";
@@ -222,6 +223,10 @@ import type {
   AnalyticsLegacyApi,
   AnalyticsLegacyTimeseriesAnswer,
 } from "../transport/analytics-legacy.rest.ts";
+import type {
+  AnalyticsTimeseriesForKeyInput,
+  AnalyticsTimeseriesRestApi,
+} from "../transport/analytics.rest.ts";
 import type { AnalyticsQueryApi } from "../transport/query.rest.ts";
 
 /** ADR-034: runs the legacy read beside the routed one and logs a divergence. */
@@ -276,6 +281,8 @@ type AnalyticsFilterOptionsRequest = Readonly<{
 interface AnalyticsAppDependencies {
   /** Analytics' part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
   traceErasure?: AnalyticsTraceErasureService;
+  /** Records each query a Langy session key runs at the query door and the timeseries route. */
+  langyKeyQueries: AnalyticsLangyKeyQueryService;
   analytics: AnalyticsServiceClass;
   /** The host's filter catalogue; see {@link AnalyticsFilterOptionsLookup}. */
   filterOptions: AnalyticsFilterOptionsLookup;
@@ -668,7 +675,11 @@ class TraceApiHydrationSource implements LangWatchQLTraceSource {
  * proxy, so an unserved operation is a runtime `TypeError`, not a caught type error.
  */
 export class AnalyticsModule
-  implements AnalyticsApiContract, AnalyticsQueryApi, AnalyticsLegacyApi
+  implements
+    AnalyticsApiContract,
+    AnalyticsQueryApi,
+    AnalyticsLegacyApi,
+    AnalyticsTimeseriesRestApi
 {
   static readonly contract = AnalyticsApiToken;
   static readonly dependencies = {
@@ -826,6 +837,9 @@ export class AnalyticsModule
     const app = new AnalyticsModule(
       {
         traceErasure: AnalyticsTraceErasureService.create({ evaluations: evaluationRepository }),
+        langyKeyQueries: AnalyticsLangyKeyQueryService.create({
+          repository: setup.repositories.langyKeyQueries,
+        }),
         analytics,
         hydration,
         filterOptions: FilterService.create({ repository: setup.repositories.filterOptions }),
@@ -1033,6 +1047,20 @@ export class AnalyticsModule
     return this.#dependencies.analytics.getTimeseries(input, options);
   }
 
+  /** The timeseries route's read; a Langy session key's is recorded. */
+  getTimeseriesForKey({
+    keyReach,
+    signal,
+    timeseries,
+    options,
+  }: AnalyticsTimeseriesForKeyInput): Promise<AnalyticsTimeseriesResult> {
+    return this.#dependencies.langyKeyQueries.track({
+      reach: keyReach,
+      ...(signal ? { signal } : {}),
+      run: () => this.getTimeseries(timeseries, options),
+    });
+  }
+
   /** The retrieval documents a project's traces cite most. */
   getTopUsedDocuments(
     input: AnalyticsReadInput,
@@ -1180,7 +1208,11 @@ export class AnalyticsModule
     const telemetry = keyRunTelemetry({ reach: input.reach, door: input.door ?? "rest_api" });
     const resolved: ResolvedRun = { projectIds: undefined, target: "shared" };
     try {
-      return await this.#runLangWatchQLForKey({ ...input, telemetry, resolved });
+      return await this.#dependencies.langyKeyQueries.track({
+        reach: input.reach,
+        ...(input.signal ? { signal: input.signal } : {}),
+        run: () => this.#runLangWatchQLForKey({ ...input, telemetry, resolved }),
+      });
     } catch (error) {
       this.#dependencies.runTelemetry.recordFailed({
         telemetry,
