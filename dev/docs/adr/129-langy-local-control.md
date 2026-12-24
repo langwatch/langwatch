@@ -205,8 +205,8 @@ the folder.
   (`--no-pager`, `--no-optional-locks`, the pathspec switches); `-c`,
   `--exec-path` and `--config-env` ask. One grant pattern names everything
   unusual on the line: the destructive form, the exact set of unnamed options,
-  a repository in a folder and a path in the git directory
-  (`git push --force --receive-pack to a folder`; for a bare repository in the
+  a repository in a folder and a path in the git directory, a path an
+  unquoted wildcard matches included (`git push --force --receive-pack to a folder`; for a bare repository in the
   folder, `git push --force into the git directory to a folder`, while a fetch,
   pull or ls-remote only reads it: `git fetch to a folder`), and the card's reason says
   each of them, so a grant missing one of them asks. An allowlist that grows by one line per
@@ -219,8 +219,8 @@ the folder.
   `list` verbs run.
 - **A repository on this machine asks.** A fetch, pull, push or ls-remote whose
   repository is a folder (written as a path, `file:`, or a bare word that names a
-  directory in the folder), and a `git remote add` or `set-url` with such a url,
-  ask: git runs its own programs there under that folder's settings.
+  directory in the folder, or an unquoted wildcard), and a `git remote add` or
+  `set-url` with such a url, ask: git runs its own programs there under that folder's settings.
 - **`printf -v` asks, and `env` keeps the git settings.** `env NAME=value` runs
   only for the variables that change how output reads (the language, the time
   zone, colour, the terminal). `env -i`, `--ignore-environment`, `env -` and an
@@ -264,17 +264,20 @@ the folder.
   followed the same way. `git mv` and `git worktree add` always ask, and so does
   a git command that changes files with an unquoted wildcard, or a wildcard in a
   path, which git expands itself even when quoted. An unquoted wildcard that
-  could match a secret name asks for git as for any other command. A command whose program, as the PATH it gets finds it, resolves to a
-  file in the folder asks. A read later on the same line than a git command
-  runs only when that git command is one that never changes a file (`status`,
-  `log`, `show`, `diff`, `rev-parse`, `ls-files`, `branch --list`,
-  `stash list`, `stash show`, `remote -v`); after any other one it asks, since
-  the path was checked against the files before that step. Git asks when the top of
+  could match a secret name asks for git as for any other command. A command
+  whose program, as the PATH it gets finds it, resolves to a file in the folder
+  asks, `env` itself included. A read on the same line as a git command, before it,
+  after it or piped with it, runs only when that git command is one that never
+  changes a file (`status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`,
+  `ls-remote`, `branch --list`, `branch -l`, `tag -l`, `tag --list`,
+  `stash list`, `stash show`, `remote -v`); beside any
+  other one it asks, since the path was checked against the files before that
+  step and the sides of a pipe run at the same time. Git asks when the top of
   the folder is itself laid out as a bare repository, whatever the git version.
 - **Reads that could show a file the secret rule covers ask:** `diff` runs only
   on exactly two written paths that are plain files, its operands read with
   `readGitOptions`; a folder, a wildcard, one word or three ask. `git diff` over
-  two folders, `git diff --no-index`,
+  two folders or with a wildcard the shell expands, `git diff --no-index`,
   `git add -f`, `git stash -a`, and `git show <rev>:<path>` of a secret file.
   The message file of `git commit -F` is judged the same way. `printf` runs only
   with a written format that prints, and `date` only when it reads.

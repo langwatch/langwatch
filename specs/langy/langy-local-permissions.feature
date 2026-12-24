@@ -153,7 +153,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a command I answered on the card finds them the way my own shell does
       And asking the version or the place of a program the folder provides asks for permission
       And pnpm, yarn and cargo ask for their version too, because the folder chooses which one answers
-      And a command whose program, as the PATH finds it, is a link to a file in the folder asks for permission
+      And a command whose program, as the PATH finds it, is a link to a file in the folder asks for permission, env itself included
 
     @unit
     Scenario: A wildcard that can lead outside the folder asks
@@ -165,14 +165,14 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a ? matches one character or one byte, a name that cannot be read as text asks, and a segment with more than three stars asks
 
     @unit
-    Scenario: A file git may replace earlier on the line asks
-      When Langy reads a file after a git command on the same line that is not one that never changes a file
+    Scenario: A file a git command on the same line may replace asks
+      When Langy reads a file on the same line as a git command that is not one that never changes a file, before it, after it or piped with it
       Then the command asks for permission
-      And a read after git status, log, show, diff, rev-parse, ls-files, branch --list, stash list, stash show or remote -v, or a git command after the read, still runs at once
+      And a read beside git status, log, show, diff, rev-parse, ls-files, ls-remote, branch --list, tag --list, stash list, stash show or remote -v still runs at once
 
     @unit
     Scenario: Reading whole folders or ignored files through git or diff asks
-      When Langy runs diff on anything but two written paths that are plain files, compares two folders with git, adds or stashes ignored files, or shows a secret file kept in git
+      When Langy runs diff on anything but two written paths that are plain files, compares two folders with git or gives git diff a wildcard the shell expands, adds or stashes ignored files, or shows a secret file kept in git
       Then the command asks for permission
       And diff of two files, stashing untracked files and showing any other file in git run at once
 
@@ -197,6 +197,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And reading a file there runs as before, except the config, which may hold secrets
       And a git command that names a path under .git asks as well
       And git mv, git worktree add and a git command that changes files with a wildcard always ask
+      And the session grant names the git directory when a wildcard matches a path in it
       And a fetch from a bare repository kept in the folder names the folder, not a write in its git directory
       And writing .gitattributes, .gitignore or a file under .husky runs at once
 
@@ -209,7 +210,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then it runs with the repository's hooks turned off
       And a folder laid out as a bare repository is not read as one unless git is pointed at it
       And an ext:: remote is refused
-      And a repository kept in a folder of this machine is not reached, whatever name the remote has
+      And a repository kept in a folder of this machine is not reached, whatever name the remote has, and a remote url written as a wildcard asks as such a folder
       And a command I answered on the card runs the way my own git runs it
       And so does every run a session grant covers, and every command while permission checks are off, a plain commit included
       And a command started in the background keeps the hooks turned off

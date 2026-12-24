@@ -861,8 +861,9 @@ function gitLineEffects({
   const effects: CommandEffect[] = [];
   const labels: string[] = [];
   const repositories = repositoryOperands({ subcommand, rest, operands });
-  // Only a push writes in the repository it names; a fetch reads it.
-  const readOnly = subcommand === "push" ? [] : repositories;
+  // A fetch, pull or ls-remote only reads the repository it names.
+  const reads = GIT_REPOSITORY_SUBCOMMANDS.has(subcommand) && subcommand !== "push";
+  const readOnly = reads ? repositories : [];
   const namesGitPath = rest.some(
     (word) => !word.startsWith("-") && !readOnly.includes(word) && isGitPath(word),
   );
@@ -877,7 +878,9 @@ function gitLineEffects({
     labels.push("with a wildcard");
   }
   if (subcommand === "config" && !gitConfigReads({ rest })) effects.push("changes_repository");
-  if (repositories.some((word) => namesALocalRepository({ word, isDirectory }))) {
+  const local = (word: string) =>
+    isUnquotedWildcard(word) || namesALocalRepository({ word, isDirectory });
+  if (repositories.some(local)) {
     effects.push("reaches_local_repository");
     labels.push("to a folder");
   }
@@ -2420,7 +2423,7 @@ const EFFECT_CLAUSES: Record<CommandEffect, string> = {
     "compares something other than two files, such as whole folders, which may hold secrets",
   follows_outside_link: "uses a wildcard that can lead outside this folder",
   reads_secret_match: "uses a wildcard that matches a file that may hold secrets",
-  reads_changed_file: "reads a file that git may replace earlier on the same line",
+  reads_changed_file: "reads a file that a git command on the same line may replace",
   runs_program: "runs a program that is not read-only",
 };
 
@@ -2954,7 +2957,8 @@ const GIT_FORMS_KEEPING_FILES: readonly (readonly string[])[] = [
   ["tag", "--list"],
   ["stash", "list"],
   ["stash", "show"],
-  ["remote", "-v"],
+  // `$`: nothing may follow, as `git remote -v add` adds a remote.
+  ["remote", "-v", "$"],
 ];
 
 /** The words of the command a part runs, without the `env` in front of it. */
@@ -2972,7 +2976,9 @@ export function gitKeepsTheFiles({
   rest: string[];
 }): boolean {
   const words = [subcommand, ...rest];
-  return GIT_FORMS_KEEPING_FILES.some((form) => form.every((word, index) => words[index] === word));
+  const matches = (word: string, index: number) =>
+    word === "$" ? words.length === index : words[index] === word;
+  return GIT_FORMS_KEEPING_FILES.some((form) => form.every(matches));
 }
 
 /** True for any git command but one of the forms that keep the files. */
@@ -2984,16 +2990,18 @@ function changesTheTree(part: CommandPart): boolean {
 /**
  * True when a comparison may print more than two files the line names: `diff`
  * runs only on exactly two written paths that are plain files, and `git diff`
- * asks when both of its paths are folders.
+ * asks when both of its paths are folders or one is a wildcard the shell expands.
  */
 function comparesFolders({
   words: [name, ...args],
   isDirectory,
   isFile,
+  isUnquotedWildcard,
 }: {
   words: string[];
   isDirectory: (relative: string) => boolean;
   isFile: (relative: string) => boolean;
+  isUnquotedWildcard: (word: string) => boolean;
 }): boolean {
   if (name === "diff") {
     const rule = READ_ONLY_COMMAND_RULES.get("diff");
@@ -3012,6 +3020,7 @@ function comparesFolders({
   const read = gitOptionsFor({ subcommand, rest });
   if (read === undefined) return true;
   const { operands } = readGitOptions(read);
+  if (operands.some(isUnquotedWildcard)) return true;
   return operands.length === 2 && operands.every(isDirectory);
 }
 
@@ -3025,32 +3034,52 @@ function folderEffectOf({
   folder,
   isDirectory,
   isFile,
+  isUnquotedWildcard,
   topIsGitDirectory,
 }: {
   parts: CommandPart[];
   folder: FolderAnswers;
   isDirectory: (relative: string) => boolean;
   isFile: (relative: string) => boolean;
+  isUnquotedWildcard: (word: string) => boolean;
   topIsGitDirectory: boolean;
 }): (part: CommandPart) => CommandEffect | null {
-  const firstChange = parts.findIndex(changesTheTree);
+  // A pipe runs its sides at once, so a read anywhere on the line beside such a git step counts.
+  const changes = parts.filter(changesTheTree);
   return (part) => {
     const words = commandWords(part);
     const [name = "", ...args] = words;
     if (name === "git" && topIsGitDirectory) return "reaches_local_repository";
-    if (comparesFolders({ words, isDirectory, isFile })) return "compares_folders";
-    if (answersForAProgram({ name, args }).some(folder.providesProgram)) return "runs_program";
-    if (folder.runsFromFolder(name)) return "runs_program";
+    if (comparesFolders({ words, isDirectory, isFile, isUnquotedWildcard })) {
+      return "compares_folders";
+    }
+    if (runsAFolderProgram({ part, name, args, folder })) return "runs_program";
     // A git operand that is a wildcard is followed like a path a read names.
     const gitEffect = effectOfWildcards({ wildcards: gitWildcardsOf(words), folder });
     if (gitEffect !== null) return gitEffect;
     const paths = readsFiles(name) ? pathTokensOf(part) : messageFilesOf(part);
-    const isAfterChange = firstChange !== -1 && parts.indexOf(part) > firstChange;
-    return effectOfReading({ paths, folder, isAfterChange });
+    const besideChange = changes.some((change) => change !== part);
+    return effectOfReading({ paths, folder, besideChange });
   };
 }
 
 const isWildcard = (word: string): boolean => /[*?[]/.test(word);
+
+/** True when a program the part starts, `env` itself included, comes from the folder. */
+function runsAFolderProgram({
+  part,
+  name,
+  args,
+  folder,
+}: {
+  part: CommandPart;
+  name: string;
+  args: string[];
+  folder: FolderAnswers;
+}): boolean {
+  if (answersForAProgram({ name, args }).some(folder.providesProgram)) return true;
+  return [name, part.tokens[0] ?? ""].some(folder.runsFromFolder);
+}
 
 const gitWildcardsOf = ([name, ...args]: string[]): string[] =>
   name === "git" ? args.filter(isWildcard) : [];
@@ -3077,15 +3106,15 @@ function effectOfWildcards({
 function effectOfReading({
   paths,
   folder,
-  isAfterChange,
+  besideChange,
 }: {
   paths: string[];
   folder: FolderAnswers;
-  isAfterChange: boolean;
+  besideChange: boolean;
 }): CommandEffect | null {
   const effect = effectOfWildcards({ wildcards: paths.filter(isWildcard), folder });
   if (effect !== null) return effect;
-  return isAfterChange && paths.length > 0 ? "reads_changed_file" : null;
+  return besideChange && paths.length > 0 ? "reads_changed_file" : null;
 }
 
 /** The programs a `which` or a version command answers about. */
@@ -3106,6 +3135,38 @@ function unknowableReason(parsed: ParsedCommand): string {
     return "This has a line or a here-document whose end is not clear before it runs, so what runs after it is not knowable.";
   }
   return "This uses a value the shell fills in when it runs, so what it does is not knowable before it runs.";
+}
+
+/**
+ * Whether a git word names a path in a git directory. A wildcard the shell
+ * expands is judged by every path it matches, so a grant pattern names them.
+ */
+function gitPathCheck({
+  root,
+  rootReal,
+  realpath,
+  homedir,
+  isGitDirectory,
+  folder,
+  unquotedWildcards,
+}: {
+  root: string;
+  rootReal: string;
+  realpath: (value: string) => string;
+  homedir: string | undefined;
+  isGitDirectory: (directory: string) => boolean;
+  folder: FolderAnswers;
+  unquotedWildcards: ReadonlySet<string>;
+}): (word: string) => boolean {
+  const isGitTarget = (target: string): boolean => {
+    const { resolved } = resolvePathInsideRoot({ target, root, realpath, homedir });
+    return isUnderGitDirectory({ target, resolved, rootReal, isGitDirectory });
+  };
+  return (word) => {
+    if (!unquotedWildcards.has(word)) return isGitTarget(word);
+    if (folder.wildcardLeaves(word)) return true;
+    return [word, ...folder.wildcardMatches(word)].some(isGitTarget);
+  };
 }
 
 /** The decision for a command: the refusals first, then the read-only set. */
@@ -3144,15 +3205,21 @@ function decideBash({
     folder,
     isDirectory: isFolderDirectory,
     isFile: (relative) => isFile(path.resolve(root, relative)),
+    isUnquotedWildcard: (word) => unquotedWildcards.has(word),
     topIsGitDirectory: isGitDirectory(rootReal),
   });
   const context: CommandContext = {
     folderEffect,
     isDirectory: isFolderDirectory,
-    isGitPath: (word) => {
-      const { resolved } = resolvePathInsideRoot({ target: word, root, realpath, homedir });
-      return isUnderGitDirectory({ target: word, resolved, rootReal, isGitDirectory });
-    },
+    isGitPath: gitPathCheck({
+      root,
+      rootReal,
+      realpath,
+      homedir,
+      isGitDirectory,
+      folder,
+      unquotedWildcards,
+    }),
     isUnquotedWildcard: (word) => unquotedWildcards.has(word),
   };
   const unknowable = parsed.hasSubstitution || parsed.hasExpansion || parsed.unclear;

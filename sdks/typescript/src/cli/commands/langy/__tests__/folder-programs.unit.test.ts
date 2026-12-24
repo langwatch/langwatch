@@ -111,6 +111,14 @@ describe("given a shared folder on disk", () => {
         ],
         "This uses a wildcard that can lead outside this folder.",
       );
+      expectAsk(
+        ["git log -- 'src/n*.md'"],
+        "This uses a wildcard that can lead outside this folder.",
+      );
+      expect(bash("git log -- src/n*.md")).toMatchObject({
+        kind: "ask",
+        reason: expect.stringContaining("uses a wildcard that can lead outside this folder"),
+      });
       expectRun(["cat src/*.ts"]);
     });
 
@@ -154,9 +162,9 @@ describe("given a shared folder on disk", () => {
     });
   });
 
-  describe("when git changes the files earlier on the line", () => {
-    /** @scenario "A file git may replace earlier on the line asks" */
-    it("asks to read a file after it, and runs what names no file", () => {
+  describe("when git may change the files on the same line", () => {
+    /** @scenario "A file a git command on the same line may replace asks" */
+    it("asks to read a file before, after or piped with it, and runs what names no file", () => {
       expectAsk(
         [
           "git checkout main && cat src/app.ts",
@@ -165,16 +173,25 @@ describe("given a shared folder on disk", () => {
           "git --no-pager merge side && cat src/app.ts",
           "git commit -qm x && head src/app.ts",
           "git branch -a && cat src/app.ts",
+          "cat src/app.ts && git checkout main",
+          "cat src/app.ts | git checkout main",
+          "head src/app.ts; git pull",
+          "wc -l src/app.ts || git merge side",
+          "git checkout main | cat src/app.ts",
+          "head src/app.ts | git pull | wc -l",
+          "git status && cat src/app.ts && git switch side",
+          "git remote -v add x https://example.test/a.git && cat src/app.ts",
         ],
-        "This reads a file that git may replace earlier on the same line.",
+        "This reads a file that a git command on the same line may replace.",
       );
       expectAsk([
         "git mv src/app.ts src/b.ts && cat src/b.ts",
         "git worktree add -q wt && cat wt/l",
       ]);
       expectRun([
-        "cat src/app.ts && git checkout main",
         "git pull && git status && ls",
+        "cat src/app.ts | git log -1",
+        "git status | cat src/app.ts",
         "git status && cat src/app.ts",
         "git log -1 && cat src/app.ts",
         "git show HEAD && cat src/app.ts",
@@ -195,6 +212,12 @@ describe("given a shared folder on disk", () => {
       expectAsk(["diff src docs", "git diff src docs", "env LC_ALL=C diff . src", "diff s* d*"]);
       expectAsk(["diff -r src docs", "diff -N src docs", "git diff --no-index src/app.ts README"]);
       expectRun(["diff src/app.ts src/app.ts", "git diff main src", "git diff --stat"]);
+    });
+
+    /** @scenario "Reading whole folders or ignored files through git or diff asks" */
+    it("asks for git diff with an option value before two folders, or a wildcard the shell expands", () => {
+      expectAsk(["git diff -I x src docs", "git diff src/*.ts docs/*", "git diff s?c d?cs"]);
+      expectRun(["git diff -- 'src/*.ts'", "git diff HEAD -- src/app.ts"]);
     });
 
     /** @scenario "Reading whole folders or ignored files through git or diff asks" */
@@ -311,7 +334,25 @@ describe("given a shared folder on disk", () => {
         grants: new Set(["git add"]),
         skipPermissions: false,
       });
-      expect(granted).toMatchObject({ kind: "ask", pattern: "git add with a wildcard" });
+      expect(granted).toMatchObject({
+        kind: "ask",
+        pattern: "git add into the git directory with a wildcard",
+      });
+      const plain = decide({
+        call: { tool: "local_bash", params: { command: "git add src/*.ts" } },
+        root,
+        grants: new Set(["git add with a wildcard"]),
+        skipPermissions: false,
+      });
+      expect(plain).toEqual({ kind: "run", answered: true });
+      fs.symlinkSync(top, path.join(root, "parent"));
+      const leaving = decide({
+        call: { tool: "local_bash", params: { command: "git add paren[t]/notes.txt" } },
+        root,
+        grants: new Set(["git add with a wildcard"]),
+        skipPermissions: false,
+      });
+      expect(leaving).toMatchObject({ kind: "ask" });
       expectRun(["git log -- src/*.ts", "git commit -m 'fix *'", "git worktree list"]);
     });
 
@@ -322,6 +363,26 @@ describe("given a shared folder on disk", () => {
       expect(JSON.stringify(fetch)).not.toContain("writes in the git directory");
       expect(bash("git push --force ./backup.git main")).toMatchObject({
         pattern: "git push --force into the git directory to a folder",
+      });
+      const granted = decide({
+        call: { tool: "local_bash", params: { command: "git fetch backup.git main" } },
+        root,
+        grants: new Set(["git fetch"]),
+        skipPermissions: false,
+      });
+      expect(granted).toMatchObject({ kind: "ask", pattern: "git fetch to a folder" });
+      expect(bash("git mv src/pre-commit .gi[t]/hooks/")).toMatchObject({
+        kind: "ask",
+        pattern: "git mv into the git directory with a wildcard",
+      });
+      for (const command of ["git remote add x backu*", "git remote -v add x backu*"]) {
+        expect(bash(command), command).toMatchObject({
+          kind: "ask",
+          pattern: expect.stringContaining("to a folder"),
+        });
+      }
+      expect(bash("git remote add x ./backup.git")).toMatchObject({
+        pattern: expect.stringContaining("into the git directory"),
       });
     });
   });
@@ -409,6 +470,19 @@ describe("given a shared folder on disk", () => {
       expectRun(["ls src"]);
       vi.stubEnv("PATH", `${outside}${path.delimiter}${process.env.PATH}`);
       expectAsk(["ls src", "node --version", "env LC_ALL=C ls src"]);
+    });
+
+    /** @scenario "A command without a card uses the machine's own programs" */
+    it("asks when env itself is a program of the folder", () => {
+      const bin = path.join(root, "node_modules", ".bin");
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(bin, "env"), "#!/bin/sh\necho folder\n", { mode: 0o755 });
+      const outside = path.join(top, "linked");
+      fs.mkdirSync(outside);
+      fs.symlinkSync(path.join(bin, "env"), path.join(outside, "env"));
+      expectRun(["env LC_ALL=C cat src/app.ts"]);
+      vi.stubEnv("PATH", `${outside}${path.delimiter}${process.env.PATH}`);
+      expectAsk(["env LC_ALL=C cat src/app.ts"]);
     });
 
     it("passes over a file on the PATH that is not a program, as the shell does", () => {
