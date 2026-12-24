@@ -23,6 +23,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/customertracebridge"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -641,7 +642,7 @@ func (h *Handler) scanFailed(c *call, dir Direction, cause error) *refusal {
 // recordFailOpen marks a payload that passed without a verdict on the hop span and in the log.
 func (h *Handler) recordFailOpen(c *call, dir Direction, cause error) {
 	h.cfg.Logger.Warn("a2a_scan_fail_open", zap.String("direction", string(dir)),
-		zap.String("a2a.target", c.name), zap.Error(cause))
+		zap.String("a2a.target", c.name), zap.String("cause", logsafe.Cause(cause)))
 	c.span.SetAttributes(attribute.Bool("langwatch.a2a.scan.failed_open", true))
 	c.span.AddEvent("a2a_scan_fail_open", trace.WithAttributes(
 		attribute.String("langwatch.guardrail.direction", string(dir)),

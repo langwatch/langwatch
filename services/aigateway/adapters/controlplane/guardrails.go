@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -218,7 +219,7 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, c
 	respBody, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, fmt.Errorf("guardrail check returned %d", resp.StatusCode)
+		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, guardrailRefusedError(resp.StatusCode)
 	}
 
 	var result guardrailCheckResponse
@@ -227,6 +228,18 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, c
 	}
 
 	return verdictFor(result)
+}
+
+// guardrailRefusedError is the status the control plane refused a check with.
+type guardrailRefusedError int
+
+func (e guardrailRefusedError) Error() string {
+	return fmt.Sprintf("guardrail check returned %d", int(e))
+}
+
+// LogRefusal states the answer for a log line.
+func (e guardrailRefusedError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{Status: int(e)}
 }
 
 // verdictFor maps the control plane's decision onto the data plane's verdict.
