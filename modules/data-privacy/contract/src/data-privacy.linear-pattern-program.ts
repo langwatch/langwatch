@@ -12,7 +12,7 @@ import {
 /** Counted repeats are written out, so this bounds what a pattern of any length can become. */
 const MAX_STEPS = 5_000;
 
-/** Parts read while the steps are written: an empty group adds no step, however often it repeats. */
+/** Parts read while the steps are written: an empty group adds none, however often it repeats. */
 const MAX_PARTS_READ = 100_000;
 
 export type Step =
