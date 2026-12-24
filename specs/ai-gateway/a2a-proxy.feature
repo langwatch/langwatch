@@ -190,7 +190,8 @@ Feature: A2A proxy on the gateway
     Given a check that allows because a guardrail failed open
     When the caller sends a message
     Then the message goes on
-    And the hop's span carries "langwatch.guardrail.fail_open" and the reason
+    And the hop's span carries "langwatch.a2a.scan.failed_open"
+    And its event "a2a_scan_fail_open" carries the reason
 
   @unit
   Scenario: a streamed reply is forwarded event by event

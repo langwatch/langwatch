@@ -143,7 +143,13 @@ export function gatewayGuardrailVariableProblems({
     }
   }
   if (Object.keys(variables).length === 0 && problems.size === 0) {
-    problems.set(fields[0]?.name ?? "input", "Choose at least one variable to check.");
+    const [first] = fields;
+    problems.set(
+      first?.name ?? "input",
+      first
+        ? "Choose at least one variable to check."
+        : "This version has no variable that reads the call. Choose another evaluator.",
+    );
   }
   return Object.fromEntries(problems);
 }

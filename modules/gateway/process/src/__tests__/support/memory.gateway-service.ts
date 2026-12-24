@@ -33,6 +33,7 @@ export function memoryGatewayService({
     cacheRules: GatewayCacheRuleService.create(repositories.cacheRules),
     guardrails: GatewayGuardrailService.create({
       repository: repositories.guardrails,
+      transactions: repositories.transactions,
       evaluators: createApiFixture<EvaluatorApi>({}),
       guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: createApiFixture<MonitorApi>({}),

@@ -23,6 +23,10 @@ import type {
   GatewayGuardrailCreateRow,
   GatewayGuardrailRepository,
 } from "../repositories/gateway-guardrail.repository.ts";
+import type {
+  GatewayPersistenceTransaction,
+  GatewayTransactionRepository,
+} from "../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
 
@@ -33,6 +37,8 @@ export type GatewayGuardrailBundle = Pick<
 
 type GuardrailDependencies = {
   repository: GatewayGuardrailRepository;
+  /** An edit, its announcements and its audit row land together or not at all. */
+  transactions: GatewayTransactionRepository;
   evaluators: EvaluatorApi;
   guardrailEvaluators: GatewayGuardrailEvaluatorService;
   monitors: MonitorApi;
@@ -49,6 +55,7 @@ export class GatewayGuardrailService {
   }
 
   private readonly repository: GatewayGuardrailRepository;
+  private readonly transactions: GatewayTransactionRepository;
   private readonly evaluators: EvaluatorApi;
   private readonly guardrailEvaluators: GatewayGuardrailEvaluatorService;
   private readonly monitors: MonitorApi;
@@ -59,6 +66,7 @@ export class GatewayGuardrailService {
 
   private constructor(input: GuardrailDependencies) {
     this.repository = input.repository;
+    this.transactions = input.transactions;
     this.evaluators = input.evaluators;
     this.guardrailEvaluators = input.guardrailEvaluators;
     this.monitors = input.monitors;
@@ -134,21 +142,27 @@ export class GatewayGuardrailService {
     }
 
     const change = await this.changeOf({ input, existing });
-    const row = await this.repository.update({ ...change, readAt: fromDate(existing.updatedAt) });
     const organizationId = await this.organizationIdFor(input.projectId);
-    await this.announceTo({ organizationId, projectId: input.projectId, id: input.id });
-    await this.audit.append({
-      organizationId,
-      projectId: input.projectId,
-      actorUserId: input.actorUserId,
-      action: "gateway.guardrail.updated",
-      targetKind: "guardrail",
-      targetId: row.id,
-      before: serializeRowForAudit(existing),
-      after: serializeRowForAudit(row),
+    const { id, projectId, actorUserId } = input;
+    return this.transactions.run(async (transaction) => {
+      const readAt = fromDate(existing.updatedAt);
+      const row = await this.repository.update({ ...change, readAt }, transaction);
+      await this.announceTo({ organizationId, projectId, id, transaction });
+      await this.audit.append(
+        {
+          organizationId,
+          projectId,
+          actorUserId,
+          action: "gateway.guardrail.updated",
+          targetKind: "guardrail",
+          targetId: id,
+          before: serializeRowForAudit(existing),
+          after: serializeRowForAudit(row),
+        },
+        transaction,
+      );
+      return row;
     });
-
-    return row;
   }
 
   async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {
@@ -160,17 +174,23 @@ export class GatewayGuardrailService {
       throw new GatewayGuardrailNotFoundError();
     }
 
-    await this.repository.archive(input);
     const organizationId = await this.organizationIdFor(input.projectId);
-    await this.announceTo({ organizationId, projectId: input.projectId, id: input.id });
-    await this.audit.append({
-      organizationId,
-      projectId: input.projectId,
-      actorUserId: input.actorUserId,
-      action: "gateway.guardrail.archived",
-      targetKind: "guardrail",
-      targetId: existing.id,
-      before: serializeRowForAudit(existing),
+    const { id, projectId, actorUserId } = input;
+    await this.transactions.run(async (transaction) => {
+      await this.repository.archive(input, transaction);
+      await this.announceTo({ organizationId, projectId, id, transaction });
+      await this.audit.append(
+        {
+          organizationId,
+          projectId,
+          actorUserId,
+          action: "gateway.guardrail.archived",
+          targetKind: "guardrail",
+          targetId: id,
+          before: serializeRowForAudit(existing),
+        },
+        transaction,
+      );
     });
   }
 
@@ -179,21 +199,22 @@ export class GatewayGuardrailService {
     organizationId,
     projectId,
     id,
+    transaction,
   }: {
     organizationId: string;
     projectId: string;
     id: string;
+    transaction: GatewayPersistenceTransaction;
   }): Promise<void> {
-    const keys = await this.virtualKeys.findUnrevokedInOrganization(organizationId);
+    const keys = await this.virtualKeys.findUnrevokedInOrganization(organizationId, transaction);
     for (const key of keys) {
       if (key.traceProjectId !== projectId) continue;
       const { guardrailAttachments } = parseVirtualKeyConfig(key.config);
       if (!guardrailAttachments.some(({ guardrailIds }) => guardrailIds.includes(id))) continue;
-      await this.changes.append({
-        organizationId,
-        kind: "VK_CONFIG_UPDATED",
-        virtualKeyId: key.id,
-      });
+      await this.changes.append(
+        { organizationId, kind: "VK_CONFIG_UPDATED", virtualKeyId: key.id },
+        transaction,
+      );
     }
   }
 

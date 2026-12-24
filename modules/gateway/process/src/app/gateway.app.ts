@@ -949,6 +949,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     cacheRules: GatewayCacheRuleService.create(repositories.cacheRules),
     guardrails: GatewayGuardrailService.create({
       repository: repositories.guardrails,
+      transactions: repositories.transactions,
       evaluators: peers.evaluators,
       guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
         evaluators: peers.evaluators,

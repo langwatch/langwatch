@@ -212,7 +212,7 @@ export class GatewayInternalDoorService {
       return refuse(503, {
         type: "service_unavailable",
         code: "guardrail_deadline_exceeded",
-        message: "a fail-closed guardrail had no verdict before its deadline; retry the request",
+        message: "a fail-closed guardrail had no verdict; retry the request",
         retryable: true,
       });
     }

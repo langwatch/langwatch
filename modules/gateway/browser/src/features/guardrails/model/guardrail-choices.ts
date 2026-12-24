@@ -6,6 +6,7 @@ import {
   type GatewayGuardrailRefusal,
   readGatewayGuardrailRefusal,
   type GatewayGuardrailResource,
+  type GatewayGuardrailVariables,
   type GuardrailAttachment,
 } from "@langwatch/gateway-contract";
 
@@ -21,6 +22,52 @@ export type EditableGuardrail = Pick<
   | "direction"
   | "failureMode"
 >;
+
+/** What a filled-in form sends. */
+export type GuardrailWrite = Omit<EditableGuardrail, "id" | "variables"> & {
+  variables: GatewayGuardrailVariables;
+};
+
+type GuardrailCheckChoice = Pick<
+  GuardrailWrite,
+  "evaluatorId" | "evaluatorLabel" | "variables" | "direction"
+>;
+
+/** Whether the form runs what the guardrail already runs, which a save then leaves unchecked. */
+export function isSameGuardrailCheck({
+  guardrail,
+  choice,
+}: {
+  guardrail: EditableGuardrail;
+  choice: GuardrailCheckChoice;
+}): boolean {
+  const saved = guardrail.variables ?? {};
+  const names = Object.keys(choice.variables);
+  return (
+    choice.evaluatorId === guardrail.evaluatorId &&
+    choice.evaluatorLabel === guardrail.evaluatorLabel &&
+    choice.direction === guardrail.direction &&
+    names.length === Object.keys(saved).length &&
+    names.every((name) => choice.variables[name] === saved[name])
+  );
+}
+
+/** What an edit sends: only what changed, and what the check runs as one choice. */
+export function changesOfGuardrail({
+  guardrail,
+  write,
+}: {
+  guardrail: EditableGuardrail;
+  write: GuardrailWrite;
+}): Partial<GuardrailWrite> {
+  const { name, description, failureMode, ...choice } = write;
+  return {
+    ...(name === guardrail.name ? {} : { name }),
+    ...(description === guardrail.description ? {} : { description }),
+    ...(failureMode === guardrail.failureMode ? {} : { failureMode }),
+    ...(isSameGuardrailCheck({ guardrail, choice }) ? {} : choice),
+  };
+}
 
 export const GUARDRAIL_MOMENT: Record<GatewayGuardrailDirection, { label: string; help: string }> =
   {

@@ -168,6 +168,7 @@ function serviceFor(result: GatewayBudgetCheckResult): {
       cacheRules: GatewayCacheRuleService.create(new EmptyCacheRuleRepository()),
       guardrails: GatewayGuardrailService.create({
         repository: new EmptyGuardrailRepository(),
+        transactions: { run: (work) => work({}) },
         evaluators: createApiFixture<EvaluatorApi>(),
         guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: unusedMonitors(),
@@ -208,6 +209,7 @@ function serviceOverCatalogues({
     cacheRules: GatewayCacheRuleService.create(cacheRuleRepository),
     guardrails: GatewayGuardrailService.create({
       repository: guardrailRepository,
+      transactions: { run: (work) => work({}) },
       evaluators: createApiFixture<EvaluatorApi>(),
       guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: unusedMonitors(),

@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   /** What the reads fail with: the version at a label, and the key read again before attaching. */
   labelError: null as unknown,
   keyError: null as unknown,
+  isLabelLoading: false,
   retryLabel: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -59,9 +60,10 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
               const data = reads[name]?.(input);
               const isLabel = name === "gatewayGuardrails.evaluatorAtLabel";
               const error = isLabel ? state.labelError : null;
+              const isLoading = isLabel && state.isLabelLoading;
               return {
-                data: error ? undefined : data,
-                isLoading: false,
+                data: error || isLoading ? undefined : data,
+                isLoading,
                 isError: !!error,
                 error,
                 // A refetch that fails still hands back what was read before.
@@ -148,6 +150,7 @@ describe("the guardrail drawer on evaluators", () => {
     state.guardrails = [];
     state.labelError = null;
     state.keyError = null;
+    state.isLabelLoading = false;
     state.evaluators = [
       evaluator({ id: "ev-tone", name: "Tone" }),
       evaluator({
@@ -303,6 +306,93 @@ describe("the guardrail drawer on evaluators", () => {
         await user.click(retry);
       }
       expect(state.retryLabel).toHaveBeenCalledTimes(retries);
+    });
+
+    /** @scenario "The drawer sends only what was changed" */
+    it("changes the failure mode of a guardrail whose label moved to an LLM judge", async () => {
+      state.guardrails = [
+        {
+          id: "gr-1",
+          name: "Long check",
+          description: "Kept",
+          evaluatorId: "ev-llm",
+          evaluatorLabel: null,
+          variables: { input: "input" },
+          usesMonitor: false,
+          direction: "PRE",
+          failureMode: "FAIL_CLOSED",
+        },
+      ];
+      const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
+
+      await user.selectOptions(await field("failure-mode"), "FAIL_OPEN");
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(state.update).toHaveBeenCalledWith({
+        id: "gr-1",
+        projectId: "proj-1",
+        failureMode: "FAIL_OPEN",
+      });
+    });
+
+    /** @scenario "A changed label is saved with the variables it was checked with" */
+    it("sends the evaluator, the label, the variables and the direction together", async () => {
+      state.guardrails = [
+        {
+          id: "gr-1",
+          name: "Order check",
+          description: null,
+          evaluatorId: "ev-code",
+          evaluatorLabel: "production",
+          variables: { question: "input", answer: "input" },
+          usesMonitor: false,
+          direction: "PRE",
+          failureMode: "FAIL_CLOSED",
+        },
+      ];
+      const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
+
+      await user.selectOptions(await field("label"), "");
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(state.update).toHaveBeenCalledWith({
+        id: "gr-1",
+        projectId: "proj-1",
+        evaluatorId: "ev-code",
+        evaluatorLabel: null,
+        variables: { question: "input", answer: "input" },
+        direction: "PRE",
+      });
+    });
+
+    /** @scenario "The drawer says when an evaluator reads nothing of the call" */
+    it("explains an evaluator with no variable the call can fill", async () => {
+      state.evaluators = [evaluator({ id: "ev-empty", name: "Empty", fields: [] })];
+      const { user } = openDrawer();
+      await user.type(await field("name"), "Empty check");
+      await user.selectOptions(await field("evaluator"), "ev-empty");
+      await user.click(await field("submit"));
+
+      expect(
+        await screen.findByText(
+          "This version has no variable that reads the call. Choose another evaluator.",
+        ),
+      ).toBeInTheDocument();
+      expect(state.create).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Save waits for the version at the label" */
+    it("disables the button while the version at the label is read", async () => {
+      state.isLabelLoading = true;
+      const { user } = openDrawer();
+      await user.selectOptions(await field("evaluator"), "ev-code");
+      expect(await field("submit")).toBeEnabled();
+
+      await user.selectOptions(await field("label"), "production");
+
+      expect(await field("submit")).toBeDisabled();
     });
 
     /** @scenario "A saved variable the evaluator no longer has can be removed" */

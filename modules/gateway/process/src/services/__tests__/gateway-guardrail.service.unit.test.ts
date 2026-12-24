@@ -55,6 +55,7 @@ function catalogueWith({
   const service = (): GatewayGuardrailService =>
     GatewayGuardrailService.create({
       repository: repositories.guardrails,
+      transactions: repositories.transactions,
       evaluators,
       guardrailEvaluators: guardrailEvaluatorsWith({ evaluators, isEditorOn: flag.isEditorOn }),
       monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors }),
@@ -353,6 +354,35 @@ describe("GatewayGuardrailService", () => {
         ["VK_CONFIG_UPDATED", "vk-runs"],
         ["VK_CONFIG_UPDATED", "vk-runs"],
       ]);
+    });
+  });
+
+  describe("when an edit or an archive cannot be announced", () => {
+    /** @scenario "An edit that cannot be announced is not saved" */
+    it.each(["edit", "archive"] as const)("keeps the guardrail as it was on %s", async (change) => {
+      const { create, edit, service, repositories } = catalogueWith({
+        seeds: { judge: { versions: [decisionJudge] } },
+      });
+      const { id } = await create({ evaluatorId: "judge" });
+      const seed = memoryVirtualKeySeed({ id: "vk-1", name: "key", organizationId: "org-1" });
+      await repositories.virtualKeys.create({
+        ...seed,
+        config: { guardrailAttachments: [{ direction: "pre", guardrailIds: [id] }] },
+        traceProjectId: PROJECT_ID,
+      });
+      vi.spyOn(repositories.changeEvents, "append").mockRejectedValue(new Error("offline"));
+      const audited = vi.spyOn(repositories.audit, "append");
+
+      await expect(
+        change === "edit"
+          ? edit({ id, name: "Renamed" })
+          : service().archive({ id, projectId: PROJECT_ID, actorUserId: "user-1" }),
+      ).rejects.toThrow("offline");
+
+      expect(await service().findById({ id, projectId: PROJECT_ID })).toMatchObject({
+        name: "Guardrail",
+      });
+      expect(audited).not.toHaveBeenCalled();
     });
   });
 

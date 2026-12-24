@@ -83,9 +83,12 @@ function checkerOf({
     monitors: createApiFixture<MonitorApi>(
       row.usesMonitor
         ? {
-            listEnabledGuardrailMonitors: async () => [
-              { id: "mon-1", evaluatorId: "ev-1", checkType: "judge", parameters: {} },
-            ],
+            listEnabledGuardrailMonitors: async () => {
+              if (evaluator.isUnreadable) throw new Error("the database is not there");
+              return evaluator.isArchived
+                ? []
+                : [{ id: "mon-1", evaluatorId: "ev-1", checkType: "judge", parameters: {} }];
+            },
           }
         : {},
     ),
@@ -240,13 +243,33 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
       { evaluator: { versions: [codeEvaluator] }, outcome: COULD_NOT_RUN },
     ],
     ["a decision model", { evaluator: { versions: [decisionJudge] } }],
+    [
+      "an evaluator that could not be read",
+      { evaluator: { versions: [codeEvaluator], isUnreadable: true } },
+    ],
+    [
+      "a monitor that is gone",
+      {
+        evaluator: { versions: [codeEvaluator], isArchived: true },
+        guardrail: { usesMonitor: true },
+      },
+    ],
+    [
+      "a monitor whose evaluator could not run",
+      {
+        evaluator: { versions: [codeEvaluator] },
+        guardrail: { usesMonitor: true },
+        outcome: COULD_NOT_RUN,
+      },
+    ],
   ] satisfies [string, Partial<Parameters<typeof checkerOf>[0]>][])(
     "lets a chunk through a fail-closed guardrail on %s",
-    async (_name, { evaluator, ...rest }) => {
+    async (_name, { evaluator, guardrail, ...rest }) => {
       const { check } = checkerOf({
         evaluator,
         ...rest,
         guardrail: {
+          ...guardrail,
           direction: "STREAM_CHUNK",
           variables: { output: "output" },
           failureMode: "FAIL_CLOSED",
@@ -338,6 +361,25 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
 
     await expect(answer).resolves.toMatchObject(expected);
   });
+
+  /** @scenario "A guardrail that could not be read is retried, not reported as a block" */
+  it.each([
+    ["FAIL_CLOSED", false, { status: "deadline_exceeded" }],
+    ["FAIL_CLOSED", true, { status: "deadline_exceeded" }],
+    ["FAIL_OPEN", false, { verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] } }],
+    ["FAIL_OPEN", true, { verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] } }],
+  ] as const)(
+    "has no verdict when the read fails, %s, on a monitor: %s",
+    async (failureMode, usesMonitor, expected) => {
+      const { check, ran } = checkerOf({
+        evaluator: { versions: [decisionJudge], isUnreadable: true },
+        guardrail: { failureMode, usesMonitor },
+      });
+
+      await expect(check()).resolves.toMatchObject(expected);
+      expect(ran).toEqual([]);
+    },
+  );
 
   /** @scenario "A guardrail whose evaluator is slow to read does not stop the others" */
   it("still runs the other guardrails when one evaluator cannot be read in time", async () => {

@@ -7,7 +7,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import { virtualKeyRow } from "../../app/__tests__/gateway-virtual-key.fixture.ts";
@@ -70,7 +70,9 @@ async function projectWithTwoGuardrails() {
     materialiser.versionToken({
       ...virtualKeyRow(),
       traceProjectId: "project-1",
-      config: { guardrailAttachments: [{ direction: "post", guardrailIds }] },
+      config: {
+        guardrailAttachments: guardrailIds.length > 0 ? [{ direction: "post", guardrailIds }] : [],
+      },
     });
   const readsRequest = ({ id, updatedAt }: typeof attached) =>
     repositories.guardrails.update({
@@ -80,7 +82,8 @@ async function projectWithTwoGuardrails() {
       variables: { input: "input", output: "output" },
       readAt: fromDate(updatedAt),
     });
-  return { attached, other, tokenOf, readsRequest };
+  const readBundle = vi.spyOn(repositories.guardrails, "findBundleEntries");
+  return { attached, other, tokenOf, readsRequest, readBundle };
 }
 
 describe("GatewayConfigMaterialiserService.versionToken", () => {
@@ -97,9 +100,10 @@ describe("GatewayConfigMaterialiserService.versionToken", () => {
   });
 
   /** @scenario "A key without guardrails keeps the version it had" */
-  it("adds nothing for a key that runs no guardrail", async () => {
-    const { tokenOf } = await projectWithTwoGuardrails();
+  it("adds nothing and reads nothing for a key that runs no guardrail", async () => {
+    const { tokenOf, readBundle } = await projectWithTwoGuardrails();
 
     expect(await tokenOf([])).toBe("cfg-1");
+    expect(readBundle).not.toHaveBeenCalled();
   });
 });

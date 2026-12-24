@@ -112,6 +112,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       When both are saved
       Then the second is refused with "gateway_guardrail_changed"
 
+    @unit
+    Scenario: An edit that cannot be announced is not saved
+      Given a guardrail that a key runs, and a change feed that cannot be written
+      When the guardrail is edited or archived
+      Then the change fails, the guardrail stays as it was and nothing is audited
+
   Rule: Running it
 
     @unit
@@ -177,6 +183,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then a fail-closed guardrail has no verdict and a fail-open one allows
 
     @unit
+    Scenario: A guardrail that could not be read is retried, not reported as a block
+      Given a guardrail whose evaluator or monitor cannot be read, as on a database error
+      When the gateway checks a request
+      Then a fail-closed guardrail has no verdict, so the caller may retry, and a fail-open one allows
+
+    @unit
     Scenario: A guardrail whose evaluator is slow to read does not stop the others
       Given a fail-open guardrail whose evaluator cannot be read in time and another guardrail
       When the gateway checks a request
@@ -190,7 +202,8 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A stream chunk goes through when the guardrail has no verdict
-      Given a fail-closed guardrail on each streamed chunk whose evaluator gives no verdict
+      Given a fail-closed guardrail on each streamed chunk, on an evaluator or on a monitor
+      And its evaluator gives no verdict
       When the gateway checks a chunk
       Then the check allows and names the guardrail
 
@@ -212,7 +225,7 @@ Feature: A gateway guardrail runs an evaluator at a label
     @unit
     Scenario: A key without guardrails keeps the version it had
       Given a key that runs no guardrail
-      Then the project's guardrails add nothing to its configuration version
+      Then the project's guardrails are not read and add nothing to its configuration version
 
     @unit
     Scenario: Editing or archiving a guardrail tells the gateway about the keys that run it
@@ -285,6 +298,29 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given a guardrail that maps a variable its evaluator's version no longer has
       When the variable is removed and the guardrail saved
       Then the guardrail is saved without it
+
+    @integration
+    Scenario: The drawer sends only what was changed
+      Given a guardrail whose label now points at an LLM judge
+      When only its failure mode is changed in the drawer and saved
+      Then the edit carries the failure mode alone, so its evaluator is not checked again
+
+    @integration
+    Scenario: A changed label is saved with the variables it was checked with
+      Given a guardrail at "production"
+      When the drawer moves it to the latest version
+      Then the edit carries the evaluator, the label, the variables and the direction
+
+    @integration
+    Scenario: The drawer says when an evaluator reads nothing of the call
+      Given an evaluator that has no variable the call can fill
+      When a guardrail on it is saved
+      Then the drawer says so and sends nothing
+
+    @integration
+    Scenario: Save waits for the version at the label
+      Given a label whose version is still being read
+      Then "Create" is disabled
 
     @integration
     Scenario: The list names a guardrail's evaluator, or the monitor of one made on a monitor

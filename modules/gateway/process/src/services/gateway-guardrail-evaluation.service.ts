@@ -62,7 +62,7 @@ type CheckDeadline = Readonly<{ at: number; signal: AbortSignal; clear: () => vo
 /** Finding the guardrails and their evaluators has the usual one: no evaluator is known yet. */
 type CheckDeadlines = Readonly<{ usual: CheckDeadline; pii: CheckDeadline }>;
 
-/** A fail-closed guardrail out of time has no verdict: the check answers a retryable 503. */
+/** A fail-closed guardrail out of time, or not read, has no verdict: a retryable 503. */
 type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
 export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
@@ -226,11 +226,13 @@ export class GatewayGuardrailEvaluationService {
     planning: Promise<GuardrailPlan>;
     signal: AbortSignal;
   }): Promise<RunnableGuardrailPlan | { kind: "answered"; outcome: GuardrailOutcome }> {
-    const failed = (reason: string) =>
-      ({ kind: "answered", outcome: guardrailFailureVerdict({ guardrail, reason }) }) as const;
     try {
       const plan = await untilAborted({ signal, work: planning });
-      return plan.kind === "runs" ? plan : failed(plan.reason);
+      if (plan.kind === "runs") return plan;
+      return {
+        kind: "answered",
+        outcome: guardrailFailureVerdict({ guardrail, reason: plan.reason }),
+      };
     } catch (error) {
       if (signal.aborted) {
         return {
@@ -242,7 +244,10 @@ export class GatewayGuardrailEvaluationService {
         { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
         "guardrail evaluator could not be read",
       );
-      return failed("guardrail evaluator could not be read");
+      return {
+        kind: "answered",
+        outcome: noVerdictOf({ guardrail, reason: "guardrail evaluator could not be read" }),
+      };
     }
   }
 
@@ -342,9 +347,7 @@ export class GatewayGuardrailEvaluationService {
   }): GuardrailOutcome {
     if (signal.reason === SIBLING_BLOCKED) return ALLOW;
     if (by === "deadline" || signal.reason === DEADLINE_PASSED) {
-      return guardrail.failureMode === "FAIL_OPEN"
-        ? guardrailFailureVerdict({ guardrail, reason: "guardrail had no verdict in time" })
-        : "deadline_exceeded";
+      return noVerdictOf({ guardrail, reason: "guardrail had no verdict in time" });
     }
 
     return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
@@ -364,6 +367,19 @@ export class GatewayGuardrailEvaluationService {
 
     return guardrailVerdictOf({ guardrail, result });
   }
+}
+
+/** Nothing is wrong with the call itself, so a fail-closed caller may send it again. */
+function noVerdictOf({
+  guardrail,
+  reason,
+}: {
+  guardrail: { id: string; failureMode: string };
+  reason: string;
+}): GuardrailOutcome {
+  return guardrail.failureMode === "FAIL_OPEN"
+    ? guardrailFailureVerdict({ guardrail, reason })
+    : "deadline_exceeded";
 }
 
 function startDeadline(afterMs: number): CheckDeadline {

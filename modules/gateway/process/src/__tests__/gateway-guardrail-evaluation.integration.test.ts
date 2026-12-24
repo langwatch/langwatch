@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../app/__tests__/gateway-prisma.fixture.ts";
 import { PrismaGatewayGuardrailRepository } from "../repositories/prisma/prisma.gateway-guardrail.repository.ts";
+import { PrismaGatewayTransactionRepository } from "../repositories/prisma/prisma.gateway.repositories.ts";
 import { guardrailCallTextOf } from "../rules/gateway-guardrail-variables.rules.ts";
 import type { GuardrailCheckVerdict } from "../rules/gateway-guardrail-verdict.rules.ts";
 import {
@@ -562,6 +563,41 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
         reason: { code: "gateway_guardrail_changed" },
       });
     });
+  });
+
+  describe("when the unit of work an edit and an archive belong to fails", () => {
+    it.each(["update", "archive"] as const)(
+      "leaves the guardrail as it was on %s",
+      async (write) => {
+        const id = `gr-undone-${write}-${suffix}`;
+        await createGuardrail({
+          id,
+          projectId: PROJECT_ID,
+          evaluatorId: EVALUATOR_ID,
+          direction: "PRE",
+          failureMode: "FAIL_CLOSED",
+        });
+        const read = await guardrails.findById({ id, projectId: PROJECT_ID });
+        const target = { id, projectId: PROJECT_ID, actorUserId: USER_ID };
+
+        await expect(
+          PrismaGatewayTransactionRepository.create({ database: prisma }).run(
+            async (transaction) => {
+              if (write === "archive") await guardrails.archive(target, transaction);
+              else {
+                await guardrails.update(
+                  { ...target, name: "Renamed", readAt: fromDate(read!.updatedAt) },
+                  transaction,
+                );
+              }
+              throw new Error("the change could not be announced");
+            },
+          ),
+        ).rejects.toThrow("could not be announced");
+
+        await expect(guardrails.findById({ id, projectId: PROJECT_ID })).resolves.toEqual(read);
+      },
+    );
   });
 
   describe("when no guardrails are attached", () => {

@@ -11,7 +11,11 @@ import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useState } from "react";
 
 import { api } from "../../../behavior/gateway-api.ts";
-import { type EditableGuardrail, guardrailRefusalText } from "../model/guardrail-choices.ts";
+import {
+  type EditableGuardrail,
+  guardrailRefusalText,
+  isSameGuardrailCheck,
+} from "../model/guardrail-choices.ts";
 
 type FormValues = {
   name: string;
@@ -47,16 +51,21 @@ function problemsOf({
   values,
   version,
   variables,
+  isCheckUnchanged,
 }: {
   values: FormValues;
   version: GatewayGuardrailEvaluator | undefined;
   variables: GatewayGuardrailVariables;
+  /** The save leaves what the guardrail runs alone, so nothing of it stops the save. */
+  isCheckUnchanged: boolean;
 }): GuardrailFormProblems {
+  const name = values.name.trim() ? {} : { name: "Enter a name." };
+  if (isCheckUnchanged) return { ...name, variables: {} };
   const evaluator = values.evaluatorId
     ? version && guardrailRefusalText({ evaluator: version, direction: values.direction })
     : "Choose an evaluator.";
   return {
-    ...(values.name.trim() ? {} : { name: "Enter a name." }),
+    ...name,
     ...(evaluator ? { evaluator } : {}),
     variables:
       version && !evaluator
@@ -92,6 +101,13 @@ export function useGuardrailForm({
   const evaluator = evaluators.find(({ id }) => id === evaluatorId);
   const version = label === null ? evaluator : atLabelQuery.data;
   const variables = values.variables ?? startingVariables({ version, values });
+  const isCheckUnchanged =
+    guardrail !== null &&
+    isSameGuardrailCheck({
+      guardrail,
+      choice: { evaluatorId, evaluatorLabel: label, variables, direction: values.direction },
+    });
+  const labelProblem = labelProblemOf({ label, query: atLabelQuery });
 
   const change = (next: Partial<Omit<FormValues, "variables">>) =>
     setValues((current) => {
@@ -126,7 +142,7 @@ export function useGuardrailForm({
     evaluator,
     version,
     variables,
-    problems: problemsOf({ values, version, variables }),
+    problems: problemsOf({ values, version, variables, isCheckUnchanged }),
     isLoading: evaluatorsQuery.isLoading,
     loadError: evaluatorsQuery.isError
       ? {
@@ -134,9 +150,11 @@ export function useGuardrailForm({
           onRetry: () => void evaluatorsQuery.refetch(),
         }
       : undefined,
-    /** The version at the chosen label is still being read, so a save has nothing to check yet. */
-    isReadingLabel: label !== null && atLabelQuery.isLoading,
-    labelProblem: labelProblemOf({ label, query: atLabelQuery }),
+    /** The version at a newly chosen label is still being read: nothing to check a save with. */
+    isReadingLabel: !isCheckUnchanged && label !== null && atLabelQuery.isLoading,
+    labelProblem,
+    /** The version at a newly chosen label could not be read, so a save cannot check it. */
+    isLabelUnread: !isCheckUnchanged && labelProblem !== null,
   };
 }
 

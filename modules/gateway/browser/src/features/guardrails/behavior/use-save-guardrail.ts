@@ -3,12 +3,12 @@ import { useState } from "react";
 import { api } from "../../../behavior/gateway-api.ts";
 import { useShowErrorToast } from "../../../behavior/gateway-feedback.ts";
 import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts";
-import type { EditableGuardrail } from "../model/guardrail-choices.ts";
+import {
+  changesOfGuardrail,
+  type EditableGuardrail,
+  type GuardrailWrite,
+} from "../model/guardrail-choices.ts";
 import { useAttachGuardrail } from "./use-attach-guardrail.ts";
-
-type GuardrailWrite = Omit<EditableGuardrail, "id" | "variables"> & {
-  variables: NonNullable<EditableGuardrail["variables"]>;
-};
 
 /** Creates or updates the guardrail; null when it could not, with the reason already shown. */
 function useWriteGuardrail({
@@ -26,7 +26,11 @@ function useWriteGuardrail({
   return async (input) => {
     try {
       const saved = guardrail
-        ? await update.mutateAsync({ ...input, projectId, id: guardrail.id })
+        ? await update.mutateAsync({
+            ...changesOfGuardrail({ guardrail, write: input }),
+            projectId,
+            id: guardrail.id,
+          })
         : await create.mutateAsync({ ...input, projectId });
       await utils.gatewayGuardrails.list.invalidate({ projectId });
       return saved;

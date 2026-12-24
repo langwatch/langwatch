@@ -54,7 +54,7 @@ export function EvaluatorGuardrailDrawer({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSaving || form.isReadingLabel || form.labelProblem) return;
+    if (isSaving || form.isReadingLabel || form.isLabelUnread) return;
     setIsAttempted(true);
     if (hasGuardrailProblems(problems)) return;
     void save({
@@ -87,6 +87,7 @@ export function EvaluatorGuardrailDrawer({
           type: "submit",
           form: formId,
           loading: isSaving,
+          disabledReason: form.isReadingLabel ? "Reading the version at this label" : undefined,
           "data-testid": "gateway-guardrail-submit",
         },
       }}

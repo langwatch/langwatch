@@ -56,6 +56,8 @@ export type SeededEvaluator = {
   isArchived?: boolean;
   /** Every read of the version a check runs waits for ever. */
   isStuck?: boolean;
+  /** Every read of the version a check runs fails, as on a database error. */
+  isUnreadable?: boolean;
 };
 
 /** Evaluator's own API over named evaluators, reading labels and versions as the module does. */
@@ -112,6 +114,7 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
       evaluator,
     describeFields: async ({ evaluator }) => {
       if (seeds[evaluator.id]?.isStuck) await new Promise<never>(() => undefined);
+      if (seeds[evaluator.id]?.isUnreadable) throw new Error("the database is not there");
       return withFields(evaluator)!;
     },
   });

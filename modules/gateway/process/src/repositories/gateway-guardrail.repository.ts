@@ -9,6 +9,8 @@ import type {
 } from "@langwatch/gateway-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { GatewayPersistenceTransaction } from "./gateway-transaction.repository.ts";
+
 export abstract class GatewayGuardrailRepository {
   abstract findAll(projectId: string): Promise<GatewayGuardrailResource[]>;
   abstract findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]>;
@@ -18,8 +20,14 @@ export abstract class GatewayGuardrailRepository {
   }): Promise<GatewayGuardrailResource | null>;
   abstract create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource>;
   /** @throws GatewayGuardrailChangedError when the live row is not the one read at `readAt`. */
-  abstract update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource>;
-  abstract archive(input: ArchiveGatewayGuardrailInput): Promise<void>;
+  abstract update(
+    input: GatewayGuardrailUpdateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource>;
+  abstract archive(
+    input: ArchiveGatewayGuardrailInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<void>;
   /**
    * The live guardrails a data-plane check may run: named by the caller,
    * pointing the stated way, and scoped to the project as well as the id so

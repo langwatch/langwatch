@@ -35,6 +35,8 @@ export function GuardrailVariablesFields({
   onMap: (choice: { name: string; source: GatewayGuardrailSource | null }) => void;
 }) {
   const retired = Object.keys(variables).filter((name) => !fields.some((one) => one.name === name));
+  const rows = new Set([...fields.map(({ name }) => name), ...retired]);
+  const withoutRow = Object.entries(problems).filter(([name]) => !rows.has(name));
 
   return (
     <VStack align="stretch" gap={3}>
@@ -46,6 +48,11 @@ export function GuardrailVariablesFields({
           What the evaluator reads of each call.
         </Text>
       </VStack>
+      {withoutRow.map(([name, problem]) => (
+        <Field.Root key={name} invalid>
+          <Field.ErrorText>{problem}</Field.ErrorText>
+        </Field.Root>
+      ))}
       {fields.map(({ name, isOptional }) => (
         <Field.Root key={name} required={!isOptional} invalid={!!problems[name]}>
           <Field.Label fontFamily="mono">{name}</Field.Label>

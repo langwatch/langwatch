@@ -17,6 +17,7 @@ import {
   type GatewayGuardrailCreateRow,
   type GatewayGuardrailUpdateRow,
 } from "../gateway-guardrail.repository.ts";
+import type { GatewayPersistenceTransaction } from "../gateway-transaction.repository.ts";
 
 /**
  * The client slice the guardrail catalogue binds to, named here so the
@@ -118,39 +119,47 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return toResource(row);
   }
 
-  async update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource> {
-    const { id, projectId, readAt } = input;
-    return this.database.$transaction(async (transaction) => {
-      // Locked first, so of two edits that read the same row the second sees the first one's write.
-      await transaction.$queryRaw`
-        SELECT "id" FROM "GatewayGuardrail"
-         WHERE "projectId" = ${projectId} AND "id" = ${id} FOR UPDATE
-      `;
-      const unchanged = await transaction.gatewayGuardrail.findFirst({
-        where: { id, projectId, archivedAt: null, updatedAt: toDate(readAt) },
-        select: { id: true },
-      });
-      if (!unchanged) throw new GatewayGuardrailChangedError();
+  async update(
+    input: GatewayGuardrailUpdateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource> {
+    if (!transaction) return this.database.$transaction((opened) => this.update(input, opened));
 
-      const row = await transaction.gatewayGuardrail.update({
-        where: { id, projectId },
-        data: {
-          name: input.name,
-          description: input.description,
-          evaluatorId: input.evaluatorId,
-          evaluatorLabel: input.evaluatorLabel,
-          variables: input.variables,
-          direction: input.direction,
-          failureMode: input.failureMode,
-          updatedById: input.actorUserId,
-        },
-      });
-      return toResource(row);
+    const { id, projectId, readAt } = input;
+    const client = transaction as Prisma.TransactionClient;
+    // Locked first, so of two edits that read the same row the second sees the first one's write.
+    await client.$queryRaw`
+      SELECT "id" FROM "GatewayGuardrail"
+       WHERE "projectId" = ${projectId} AND "id" = ${id} FOR UPDATE
+    `;
+    const unchanged = await client.gatewayGuardrail.findFirst({
+      where: { id, projectId, archivedAt: null, updatedAt: toDate(readAt) },
+      select: { id: true },
     });
+    if (!unchanged) throw new GatewayGuardrailChangedError();
+
+    const row = await client.gatewayGuardrail.update({
+      where: { id, projectId },
+      data: {
+        name: input.name,
+        description: input.description,
+        evaluatorId: input.evaluatorId,
+        evaluatorLabel: input.evaluatorLabel,
+        variables: input.variables,
+        direction: input.direction,
+        failureMode: input.failureMode,
+        updatedById: input.actorUserId,
+      },
+    });
+    return toResource(row);
   }
 
-  async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {
-    await this.database.gatewayGuardrail.update({
+  async archive(
+    input: ArchiveGatewayGuardrailInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<void> {
+    const client = (transaction as Prisma.TransactionClient | undefined) ?? this.database;
+    await client.gatewayGuardrail.update({
       where: { id: input.id, projectId: input.projectId },
       data: { archivedAt: toDate(nowInstant()), updatedById: input.actorUserId },
     });

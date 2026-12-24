@@ -371,5 +371,10 @@ func TestScanRecordsAGuardrailThatFailedOpen(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	require.Len(t, f.spans.Ended(), 1)
-	assert.Contains(t, f.spans.Ended()[0].Attributes(), attribute.Bool("langwatch.a2a.scan.failed_open", true))
+	span := f.spans.Ended()[0]
+	assert.Contains(t, span.Attributes(), attribute.Bool("langwatch.a2a.scan.failed_open", true))
+	events := span.Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, "a2a_scan_fail_open", events[0].Name)
+	assert.Contains(t, events[0].Attributes, attribute.String("langwatch.guardrail.cause", "gr-1: no verdict in time"))
 }

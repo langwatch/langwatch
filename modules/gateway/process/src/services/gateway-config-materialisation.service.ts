@@ -188,11 +188,13 @@ export class GatewayConfigMaterialiserService {
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
     const { guardrailAttachments } = parseVirtualKeyConfig(vk.config);
-    const guardrails = await this.budgetDecisions.guardrailBundle({
-      traceProjectId: traceProject?.id ?? null,
-      guardrailAttachments,
-    });
-    parts.push(...guardrailsVersion(guardrails));
+    if (guardrailAttachments.some(({ guardrailIds }) => guardrailIds.length > 0)) {
+      const guardrails = await this.budgetDecisions.guardrailBundle({
+        traceProjectId: traceProject?.id ?? null,
+        guardrailAttachments,
+      });
+      parts.push(...guardrailsVersion(guardrails));
+    }
     const licensed = await this.scopeResolution.isEntitledLicence({ vk });
     return [...parts, ...langwatchModelsVersionParts({ vk, traceProject, licensed })].join(".");
   }
