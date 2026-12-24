@@ -123,7 +123,7 @@ Feature: A monitor whose evaluations mostly fail pauses itself
   Scenario: A paying organization's pause at the Instant Evals limit never offers an upgrade
     Given a monitor that paused itself because its paying organization reached the Instant Evals limit
     When the online evaluations list and its results page render
-    Then the row shows "Paused: Instant Evals limit reached"
+    Then the row names "Paused: Instant Evals limit reached", on its badge or on its "Paused" badge's tooltip
     And the notice reads "Paused: your organization reached its Instant Evals limit"
     And it says to pick another model or contact LangWatch, with no "Upgrade plan" button
 
