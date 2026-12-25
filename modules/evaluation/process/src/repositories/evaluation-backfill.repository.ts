@@ -76,6 +76,8 @@ export interface EvaluationBackfillRepository {
   settle(
     input: BackfillKey & { outcome: BackfillOutcome; costUsd: number; nowMs: number },
   ): Promise<BackfillRecord[]>;
+  /** Adds the cost of a judge call that left no result; no trace counts as settled by it. */
+  addSpend(input: BackfillKey & { costUsd: number; nowMs: number }): Promise<void>;
   /** Ends a running backfill, or with `stopsDone` a done one too; false when it had ended. */
   end(
     input: BackfillKey & {
