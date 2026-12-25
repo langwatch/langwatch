@@ -56,6 +56,7 @@ import {
   evaluatorFailureLogFieldsOf,
   evaluatorsSchema,
   getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
   type EvaluatorEngine,
@@ -1089,12 +1090,22 @@ async function mergeEvaluatorSettings({
 
     // The generated schema declares only the evaluator's own fields, so the model editor's
     // generation parameters are put back after the parse, as a scenario run forwards them.
-    return {
-      settings: parseDispatchSettings({
-        schema: evaluatorSettingSchema,
-        settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
-      }),
-    };
+    const settings = parseDispatchSettings({
+      schema: evaluatorSettingSchema,
+      settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
+    });
+
+    // The Python schema only knows the joined prompt. An explicit prompt replaces the saved turns.
+    const messages = saved.settings?.messages;
+    if (
+      settings &&
+      isLlmJudgeEvaluator(checkType) &&
+      Array.isArray(messages) &&
+      params.settings?.prompt === void 0
+    ) {
+      settings.messages = messages;
+    }
+    return { settings };
   } catch (error) {
     logInvalid({ error, projectId, message: "invalid settings received for the evaluator" });
 
