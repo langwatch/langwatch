@@ -6,8 +6,10 @@
  */
 import { setTimeout as pause } from "node:timers/promises";
 
+import type { ClickHouseClient } from "@clickhouse/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { messageOf } from "../organization-copy.replicas.ts";
 import { describeEstimate, type MoveStep } from "../organization-move.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
@@ -18,6 +20,27 @@ const SERVED_AS_BEFORE = {
   writeRole: null,
   recordedLabel: null,
 };
+
+/** Lets the next insert of a copy hang until its caller gives up on it. */
+function hangOnce({
+  client,
+  onEnd,
+}: {
+  client: ClickHouseClient;
+  onEnd: (serverLimit: unknown) => void;
+}): void {
+  const send = client.command.bind(client);
+  const spy = vi.spyOn(client, "command").mockImplementation((command) => {
+    if (!command.query.startsWith("INSERT")) return send(command);
+    spy.mockRestore();
+    return new Promise((_resolve, reject) => {
+      command.abort_signal?.addEventListener("abort", () => {
+        onEnd(command.clickhouse_settings?.max_execution_time);
+        reject(new Error("The user aborted a request."));
+      });
+    });
+  });
+}
 
 describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   let harness: MoveHarness;
@@ -168,6 +191,93 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     expect(await harness.moveDatabases()).toEqual([]);
     expect(await harness.tracesOn(harness.own)).toEqual([]);
   }, 180_000);
+
+  /** @scenario "An insert that hangs during the hold opens the writes again soon" */
+  it("gives up on one insert of the last copy, opens the writes and tries again", async () => {
+    const waited: { ms: number; serverLimit: unknown }[] = [];
+    let closedAt = 0;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { statementWithinMs: 500, holdAgainAfterMs: 100 },
+      afterStep: async (step) => {
+        if (step === "prepared") await harness.add({ into: harness.shared, trace: "t2" });
+        if (step !== "closed" || closedAt > 0) return;
+        closedAt = performance.now();
+        hangOnce({
+          client: harness.own,
+          onEnd: (serverLimit) => waited.push({ ms: performance.now() - closedAt, serverLimit }),
+        });
+      },
+    });
+
+    const { late } = await driver.run();
+
+    expect(late).toEqual([]);
+    expect(waited).toEqual([{ ms: expect.any(Number), serverLimit: 0.5 }]);
+    expect(waited[0]?.ms).toBeLessThan(5_000);
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/^Writes run again on the old server.* did not end within 0\.5 s$/),
+    );
+    expect(await harness.tracesOn(harness.own)).toEqual(["t1", "t2"]);
+  }, 280_000);
+
+  /** @scenario "A long delete that began just before the hold opens the writes again soon" */
+  it("waits for a delete that still runs only briefly, and repeats it before the next hold", async () => {
+    await harness.add({ into: harness.shared, trace: "t2" });
+    let isBegun = false;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { statementWithinMs: 500, holdAgainAfterMs: 100 },
+      afterStep: async (step) => {
+        if (step !== "held" || isBegun) return;
+        isBegun = true;
+        await harness.shared.command({ query: "SYSTEM STOP MERGES trace_summaries" });
+        await harness.remove({ from: harness.shared, trace: "t2" });
+      },
+    });
+    const opened = harness.saidThat(/^Writes run again on the old server.* still run on /);
+    const moving = driver.run();
+    await opened;
+    await harness.shared.command({ query: "SYSTEM START MERGES trace_summaries" });
+    await moving;
+
+    expect(harness.said.join()).not.toContain("reached its limit");
+    expect(await harness.tracesOn(harness.own)).toEqual(["t1"]);
+  }, 280_000);
+
+  /** @scenario "Work that hangs during the hold ends with the hold" */
+  it("stops waiting for the last copy once the hold is over, and lets it send nothing more", async () => {
+    const afterwards: Promise<string>[] = [];
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { holdAgainAfterMs: 100 },
+      copyOf: ({ request, copy }) => {
+        const { limit } = request;
+        if (limit === undefined || afterwards.length > 0) return copy;
+        const hung = new Promise<never>((_resolve, reject) => {
+          limit.signal.addEventListener("abort", () => {
+            const ended = copy.copy().then(() => "copied", messageOf);
+            afterwards.push(ended);
+            void ended.then(() => reject(new Error("over")));
+          });
+        });
+        return {
+          plan: () => copy.plan(),
+          copy: () => hung,
+          dropHelperTables: () => copy.dropHelperTables(),
+        };
+      },
+    });
+
+    await driver.run();
+
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 15\.0 s$/),
+    );
+    expect(await Promise.all(afterwards)).toEqual([
+      expect.stringMatching(/^Copying \w+ failed: the hold reached its limit/),
+    ]);
+  }, 280_000);
 
   /** @scenario "A hold that is expected to take too long is refused" */
   it("begins no hold that is expected to take longer than it may", async () => {

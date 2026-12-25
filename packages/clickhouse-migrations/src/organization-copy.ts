@@ -27,6 +27,7 @@ import {
   COPY_TARGET_ADDRESS_VARIABLE,
 } from "./organization-copy.config.ts";
 import {
+  CopyCutShortError,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
   redactedCopyFailure,
@@ -81,6 +82,14 @@ interface ApplyingStates {
   unknown: string[];
 }
 
+/** How long a copy that writes wait for may take. */
+export interface CopyLimit {
+  /** Ends the copy: no statement begins once it is aborted. */
+  readonly signal: AbortSignal;
+  /** The longest one statement may take. */
+  readonly statementMs: number;
+}
+
 export class ClickHouseOrganizationCopy {
   private constructor(
     private readonly options: {
@@ -103,6 +112,7 @@ export class ClickHouseOrganizationCopy {
       replaced: readonly string[];
       tablesAtOnce: number;
       isComparedLater: boolean;
+      limit: CopyLimit | undefined;
     },
   ) {}
 
@@ -162,6 +172,8 @@ export class ClickHouseOrganizationCopy {
      * the copy then counts nothing it does not decide by, and a catch-up leaves no marks.
      */
     isComparedLater?: boolean;
+    /** For a copy that writes wait for. */
+    limit?: CopyLimit | undefined;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
     // An empty id would match rows no organization owns.
@@ -190,6 +202,7 @@ export class ClickHouseOrganizationCopy {
       replaced: options.replaced ?? [],
       tablesAtOnce: options.tablesAtOnce ?? 1,
       isComparedLater: options.isComparedLater ?? false,
+      limit: options.limit,
     });
   }
 
@@ -708,13 +721,40 @@ export class ClickHouseOrganizationCopy {
       const { query, runsOn, apply } = statement;
       const pendingId = apply ? await this.pendingIdOf({ table }) : undefined;
       const client = runsOn === "source" ? this.options.source : this.options.target;
-      await client.command({
+      const command = {
         query,
         query_params: params,
         ...(pendingId === undefined ? {} : { query_id: applyQueryIdOf({ pendingId }) }),
         clickhouse_settings: this.settingsOf(statement),
+      };
+      await this.withinLimit({
+        table,
+        send: (limits) => client.command({ ...command, ...limits }),
       });
       await this.untilReplicasFollow({ table, statement });
+    }
+  }
+
+  /** Sends one statement, and gives up on it by itself: a server can wait far longer unasked. */
+  private async withinLimit({
+    table,
+    send,
+  }: {
+    table: string;
+    send: (limits: { abort_signal?: AbortSignal }) => Promise<unknown>;
+  }): Promise<void> {
+    const { limit } = this.options;
+    if (limit === undefined) {
+      await send({});
+      return;
+    }
+    limit.signal.throwIfAborted();
+    const late = AbortSignal.timeout(limit.statementMs);
+    try {
+      await send({ abort_signal: AbortSignal.any([limit.signal, late]) });
+    } catch (error) {
+      if (!late.aborted) throw error;
+      throw new CopyCutShortError({ table, withinMs: limit.statementMs });
     }
   }
 
@@ -750,10 +790,12 @@ export class ClickHouseOrganizationCopy {
   }
 
   private settingsOf({ runsOn, sync, quorum, consistent }: CopyTableStatement) {
-    const { targetReplicas } = this.options;
+    const { targetReplicas, limit } = this.options;
     const replicated = this.targetReplicated;
     return {
       ...COPY_SETTINGS,
+      // An insert that runs on after its caller left would add its rows to a later copy.
+      ...(limit === undefined ? {} : { max_execution_time: limit.statementMs / 1_000 }),
       ...this.repeats[runsOn ?? "target"],
       ...(runsOn === "source" ? PUSH_SETTINGS : {}),
       ...(sync ? { mutations_sync: "2" } : {}),
@@ -788,6 +830,7 @@ export class ClickHouseOrganizationCopy {
   }
 
   private redacted({ error, table }: { error: unknown; table: string }): Error {
+    if (error instanceof CopyCutShortError) return error;
     return redactedCopyFailure({ error, table, password: this.options.access.password });
   }
 

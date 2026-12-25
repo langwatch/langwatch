@@ -5,9 +5,11 @@
  */
 import { type Instant, Temporal } from "@langwatch/time";
 
+import { CopyCutShortError } from "./organization-copy.errors.ts";
 import { messageOf, pause } from "./organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
+import type { CopyLimit } from "./organization-copy.ts";
 import {
   type ContentDifference,
   lateRowsOf,
@@ -62,6 +64,8 @@ export interface MoveCopyRequest {
   readonly window: CopyWindow;
   readonly only?: readonly string[];
   readonly replaced?: readonly string[];
+  /** Set where writes wait for the copy. */
+  readonly limit?: CopyLimit;
 }
 
 export interface MoveCopy {
@@ -83,6 +87,11 @@ export interface MoveTiming {
    * the API that is ours gives up after 20 s.
    */
   readonly maxHoldMs: number;
+  /**
+   * The longest the hold waits for one insert of the last copy, or for a delete that still runs.
+   * An insert takes 1 to 2 s on a busy server; one that waits for Keeper would outlast the hold.
+   */
+  readonly statementWithinMs: number;
   /** How long writes run on the old server between two holds. */
   readonly holdAgainAfterMs: number;
   /** How long after the switch the old server is watched for rows that came late. */
@@ -95,6 +104,7 @@ export const MOVE_TIMING: MoveTiming = {
   holdForMs: 10_000,
   renewEveryMs: 2_000,
   maxHoldMs: 15_000,
+  statementWithinMs: 5_000,
   holdAgainAfterMs: 60_000,
   watchLateMs: 11 * 60_000,
 };
@@ -540,7 +550,9 @@ export class OrganizationMove {
       await fences.source.close({ way: prepared.way, timeoutMs: holdForMs });
       renewal.assertHeld();
       await this.options.afterStep?.("closed");
-      await this.takeOver({ since: prepared.since, withinMs: maxHoldMs });
+      await renewal.whileHeld((signal) =>
+        this.takeOver({ since: prepared.since, withinMs: maxHoldMs, signal }),
+      );
       renewal.assertHeld();
       await this.options.afterStep?.("last copy");
       const { heldForMs, notFollowing } = await ledger.flip({
@@ -558,19 +570,30 @@ export class OrganizationMove {
   }
 
   /** Copies what was written since the last delta, and proves each replica of the target has it. */
-  private async takeOver({ since, withinMs }: { since: Instant; withinMs: number }): Promise<void> {
-    const { source, target, copyOf, contents } = this.options;
+  private async takeOver({
+    since,
+    withinMs,
+    signal,
+  }: {
+    since: Instant;
+    withinMs: number;
+    signal: AbortSignal;
+  }): Promise<void> {
+    const { source, target, contents } = this.options;
     const changed = await source.changedSince({ since: earlier(since) });
     const only = [...changed.keys()];
     await source.settle({ tables: only, withinMs });
-    const { incomplete } = await this.repeatMutations({ since, withinMs });
+    const { incomplete } = await this.repeatMutations({
+      since,
+      withinMs: this.timing.statementWithinMs,
+    });
     if (incomplete.length > 0) {
       throw new HoldAgainError(
         `too many deletes to name them all on ${incomplete.join(", ")}`,
         incomplete,
       );
     }
-    await copyOf({ kind: "last", window: windowFrom(since), only }).copy();
+    await this.copyLast({ since, only, signal });
     await target.settle({ tables: only, withinMs });
     const { differences, source: held } = await contents.differences({
       partitions: changed,
@@ -584,6 +607,26 @@ export class OrganizationMove {
     this.remember(held);
   }
 
+  private async copyLast({
+    since,
+    only,
+    signal,
+  }: {
+    since: Instant;
+    only: readonly string[];
+    signal: AbortSignal;
+  }): Promise<void> {
+    const limit = { signal, statementMs: this.timing.statementWithinMs };
+    try {
+      await this.options.copyOf({ kind: "last", window: windowFrom(since), only, limit }).copy();
+    } catch (error) {
+      // A statement that the end of the hold cut short fails with an error of its own.
+      if (signal.aborted) throw signal.reason;
+      if (error instanceof CopyCutShortError) throw new HoldAgainError(error.message);
+      throw error;
+    }
+  }
+
   private renewHold({ number }: { number: number }) {
     const { holdForMs, maxHoldMs, renewEveryMs } = this.timing;
     let failure: unknown;
@@ -595,11 +638,26 @@ export class OrganizationMove {
           failure ??= error;
         });
     }, renewEveryMs);
+    const limit = new AbortController();
+    const reachedLimit = () =>
+      new HoldAgainError(`the hold reached its limit of ${seconds(maxHoldMs)}`);
+    const end = setTimeout(() => limit.abort(reachedLimit()), maxHoldMs);
     return {
-      stop: () => clearInterval(timer),
+      stop: () => {
+        clearInterval(timer);
+        clearTimeout(end);
+      },
+      /** Waits for work no longer than the hold may last, whatever the work waits for. */
+      whileHeld: (work: (signal: AbortSignal) => Promise<void>): Promise<void> => {
+        limit.signal.throwIfAborted();
+        const over = new Promise<never>((_resolve, reject) => {
+          limit.signal.addEventListener("abort", () => reject(limit.signal.reason));
+        });
+        return Promise.race([work(limit.signal), over]);
+      },
       assertHeld: () => {
         if (performance.now() - began >= maxHoldMs) {
-          throw new HoldAgainError(`the hold reached its limit of ${seconds(maxHoldMs)}`);
+          throw reachedLimit();
         }
         if (failure !== undefined) {
           throw new OrganizationMoveStoppedError(messageOf(failure), { cause: failure });

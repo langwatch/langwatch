@@ -280,7 +280,7 @@ function copyOf({
   endpoints: OrganizationMoveEndpoints;
   tenantIds: readonly string[];
 }): ClickHouseOrganizationCopy {
-  const { kind, window, only, replaced } = request;
+  const { kind, window, only, replaced, limit } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -302,5 +302,6 @@ function copyOf({
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
     ...(replaced === undefined ? {} : { replaced }),
+    ...(limit === undefined ? {} : { limit }),
   });
 }

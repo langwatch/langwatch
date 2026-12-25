@@ -284,6 +284,28 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the staged server holds the gain once
     And the driver sent inserts alone for it
 
+  # A server waits up to 10 minutes for a replica or for Keeper before it fails an insert.
+  @integration
+  Scenario: An insert that hangs during the hold opens the writes again soon
+    Given one insert of the last copy never answers
+    When it has not ended within its own short limit
+    Then the driver opens the writes on the old server, long before the hold's limit
+    And it tries again later, and the staged server ends with every row once
+
+  @integration
+  Scenario: A long delete that began just before the hold opens the writes again soon
+    Given a delete of the organization's rows still runs on the old server when the hold begins
+    When it has not ended within the same short limit
+    Then the driver opens the writes on the old server
+    And the delete ends and is repeated on the staged server before the next hold
+
+  @integration
+  Scenario: Work that hangs during the hold ends with the hold
+    Given the last copy waits for something that never comes
+    When the hold reaches its limit
+    Then the driver opens the writes on the old server and tries again later
+    And what it gave up on sends no insert after that
+
   @integration
   Scenario: The switch records the label and opens the writes in one step
     Given the move of "org_1" is held and every process follows it

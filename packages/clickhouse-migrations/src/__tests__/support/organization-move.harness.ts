@@ -344,7 +344,7 @@ export class MoveHarness {
   private copyBetween({
     source,
     target,
-    request: { kind, window, only, replaced },
+    request: { kind, window, only, replaced, limit },
   }: {
     source: OrganizationMoveServer;
     target: OrganizationMoveServer;
@@ -365,6 +365,7 @@ export class MoveHarness {
       tablesAtOnce: 8,
       ...(only === undefined ? {} : { only }),
       ...(replaced === undefined ? {} : { replaced }),
+      ...(limit === undefined ? {} : { limit }),
     });
   }
 }
