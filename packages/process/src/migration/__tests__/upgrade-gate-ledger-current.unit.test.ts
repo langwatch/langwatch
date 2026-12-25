@@ -21,14 +21,15 @@ async function statusOfMissingTableRead(): Promise<number> {
 describe("a read of a missing table while the api's gate asks", () => {
   /** @scenario "A missing table on a ledger that says current is not reported as upgrading" */
   it("answers 503 until the gate admits, 500 while admitted, and 503 again after stop", async () => {
-    const verdicts: UpgradeGateVerdict[] = [
-      { admitted: false, outcome: "upgrading", outstanding: ["prisma:20261006180000_add"] },
-      { admitted: true },
-    ];
+    let verdict: UpgradeGateVerdict = {
+      admitted: false,
+      outcome: "upgrading",
+      outstanding: ["prisma:20261006180000_add"],
+    };
     const component = upgradeGateComponent({
       server: "langwatch-api",
       role: "api",
-      gate: { admit: async () => verdicts.shift() ?? { admitted: true }, release: async () => {} },
+      gate: { admit: async () => verdict, release: async () => {} },
       logger,
       reAskMs: 5,
     });
@@ -36,6 +37,7 @@ describe("a read of a missing table while the api's gate asks", () => {
     await component.start?.();
     expect(await statusOfMissingTableRead()).toBe(503);
 
+    verdict = { admitted: true };
     await vi.waitFor(() => expect(component.ready?.()).resolves.toBeUndefined());
     expect(await statusOfMissingTableRead()).toBe(500);
 
