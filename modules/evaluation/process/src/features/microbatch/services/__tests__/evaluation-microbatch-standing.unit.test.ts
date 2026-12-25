@@ -77,7 +77,7 @@ async function queuedProject({ getStanding }: { getStanding: AuthzApi["getStandi
     authz: createApiFixture<AuthzApi>({ getStanding }),
     analytics: createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => ({
+      resolveSavedBackgroundQueryProtections: async () => ({
         catalogue: { permissions: [] },
         canSeeCosts: true,
         canSeeCapturedInput: true,
