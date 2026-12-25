@@ -2,6 +2,7 @@
  * ExperimentsFacade - Entry point for the experiments API
  */
 
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import type { LangwatchApiClient } from "@/internal/api/client";
 import { isLangWatchHandledError } from "@/internal/api/errors";
 import type { Logger } from "@/logger";
@@ -144,12 +145,18 @@ export class ExperimentsFacade {
     const rawRunUrl = startResponse.runUrl ?? summary.runUrl;
     const runUrl = rawRunUrl ? rebaseUrlToEndpoint(rawRunUrl, this.config.endpoint) : "";
 
+    const feedback = await this.apiService.readRunFeedback({ experiment: slug, runId });
+    if (feedback.status !== "complete") {
+      this.config.logger.warn(`Run ${runId} feedback is ${feedback.status}`);
+    }
+
     return {
       runId,
       runUrl,
       status,
       summary,
-      rows: mapRunResultsToRows(results),
+      rows: mapRunResultsToRows(results, feedback.feedback),
+      feedbackStatus: feedback.status,
     };
   }
 
@@ -268,7 +275,7 @@ export class ExperimentsFacade {
       throw error;
     }
 
-    if (response.error) {
+    if (isFailedResponse({ error: response.error, response: response.response })) {
       this.handleStartRunError(slug, response.error, response.response.status);
     }
 
@@ -298,7 +305,7 @@ export class ExperimentsFacade {
       throw error;
     }
 
-    if (response.error) {
+    if (isFailedResponse({ error: response.error, response: response.response })) {
       this.handleRunStatusError(runId, response.error, response.response.status);
     }
 

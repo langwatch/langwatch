@@ -60,6 +60,37 @@ export function webPushTopicHeader(subject: string): string {
   return createHash("sha256").update(subject).digest("base64url").slice(0, 32);
 }
 
+/** A push past its expiry, which a send that waited in the outbox drops; most never expire. */
+export function isWebPushExpired({
+  expiresAtMs,
+  nowMs,
+}: {
+  expiresAtMs: number | undefined;
+  nowMs: number;
+}): boolean {
+  return expiresAtMs !== undefined && expiresAtMs <= nowMs;
+}
+
+/** The push service counts a TTL from receipt, so the way there comes off it. */
+const WEB_PUSH_TRANSIT_MS = 10_000;
+
+/** How long the push service may keep a push: its own TTL, cut to what is left of its life. */
+export function webPushTtlSeconds({
+  ttlSeconds,
+  expiresAtMs,
+  nowMs,
+}: {
+  ttlSeconds: number;
+  expiresAtMs: number | undefined;
+  nowMs: number;
+}): number {
+  if (expiresAtMs === undefined) return ttlSeconds;
+  return Math.max(
+    0,
+    Math.min(ttlSeconds, Math.floor((expiresAtMs - nowMs - WEB_PUSH_TRANSIT_MS) / 1000)),
+  );
+}
+
 /** What a push service's answer means for one send. */
 type WebPushAnswer =
   | { outcome: "delivered" }

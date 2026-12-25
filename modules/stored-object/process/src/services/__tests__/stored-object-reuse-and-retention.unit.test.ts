@@ -64,6 +64,7 @@ function fixture(input: { retentionDays?: number } = {}) {
     },
     countLive: (query) => memoryLinks.countLive(query),
     countAll: (query) => memoryLinks.countAll(query),
+    endForOwners: (query) => memoryLinks.endForOwners(query),
     deleteForTenant: (query) => memoryLinks.deleteForTenant(query),
     findTenantsWithExpired: (query) => memoryLinks.findTenantsWithExpired(query),
     findExpired: (query) => memoryLinks.findExpired(query),

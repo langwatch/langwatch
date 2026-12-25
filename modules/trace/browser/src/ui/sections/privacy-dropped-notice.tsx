@@ -4,8 +4,7 @@ import { Alert, Button } from "@langwatch/design-system/primitives";
 import { useTraceHost } from "../../behavior/trace-host.ts";
 
 /**
- * Banner shown when a trace is missing content because a `drop` privacy policy stripped
- * it before storage.
+ * Banner shown when a `drop` privacy policy keeps some of a trace's content from view.
  */
 const CATEGORY_LABELS: Record<string, string> = {
   input: "input",
@@ -30,15 +29,16 @@ export function PrivacyDroppedNotice({ categories }: { categories?: string[] | n
   const wasWere = single ? "was" : "were";
   const itThey = single ? "it is" : "they are";
   const itTheyWere = single ? "it was" : "they were";
+  // Tool calls stored before the rule are only hidden, so never claim they were removed.
+  const text = categories.includes("tools")
+    ? `A privacy rule drops ${list}, so they are not shown here.`
+    : `The ${list} ${wasWere} dropped by this project's privacy settings before ${itTheyWere} stored, so ${itThey} not shown here and cannot be recovered.`;
 
   return (
     <Alert.Root status="info" size="sm" width="full">
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Description>
-          The {list} {wasWere} dropped by this project's privacy settings before {itTheyWere}{" "}
-          stored, so {itThey} not shown here and cannot be recovered.
-        </Alert.Description>
+        <Alert.Description>{text}</Alert.Description>
         {traceHost.hasPermission("project:view") && (
           <Button asChild size="xs" variant="outline" marginTop={1} alignSelf="start">
             <RoutedLink href="/settings/data-privacy" target="_blank" rel="noopener noreferrer">

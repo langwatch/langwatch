@@ -131,7 +131,7 @@ async function refusalOf({ role, sql }: { role: BuiltinRoleKey; sql: string }) {
 }
 
 describe("given analytics.lwql.query and a member whose role withholds cost", () => {
-  describe.each(["viewer", "lite-member"] as const)("when a %s sums TotalCost", (role) => {
+  describe.each(["viewer"] as const)("when a %s sums TotalCost", (role) => {
     /** @scenario "A member without cost access is refused a cost query as a matter of access" */
     it("answers lwql_not_permitted, classified as an access refusal naming cost:view", async () => {
       const refusal = await refusalOf({ role, sql: COST_SQL });
@@ -150,11 +150,14 @@ describe("given analytics.lwql.query and a member whose role withholds cost", ()
     });
   });
 
-  describe("when a member, who holds cost:view, sums TotalCost", () => {
-    it("is not refused by the policy, so the refusal follows the reader and not the query", async () => {
-      const refusal = await refusalOf({ role: "member", sql: COST_SQL });
+  describe.each(["member", "lite-member"] as const)(
+    "when a %s, who holds cost:view, sums TotalCost",
+    (role) => {
+      it("is not refused by the policy, so the refusal follows the reader and not the query", async () => {
+        const refusal = await refusalOf({ role, sql: COST_SQL });
 
-      expect(refusal.code).toBe("lwql_unavailable");
-    });
-  });
+        expect(refusal.code).toBe("lwql_unavailable");
+      });
+    },
+  );
 });

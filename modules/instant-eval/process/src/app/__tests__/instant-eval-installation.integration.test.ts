@@ -10,9 +10,11 @@
 import type {
   AnalyticsApi,
   LangWatchQLJudgementCall,
+  LangWatchQLProtections,
   LangWatchQLQueryResult,
 } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -52,6 +54,10 @@ import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import {
+  INSTANT_EVAL_PROCESS_INTENT_TYPES,
+  INSTANT_EVAL_PROCESS_NAME,
+} from "../../eventing/instant-eval-processing-data.process.ts";
 import { instantEvalProcessModule } from "../../instant-eval.module.ts";
 import type { InstantEvalModule } from "../instant-eval.app.ts";
 
@@ -275,6 +281,8 @@ function installation({
           recordInstantEvalsOptIn: recordOptIn,
         }),
         authz: createApiFixture<AuthzApi>({ can: async () => mayManageOrganization }),
+        // The trace retention a kept Instant Evals result is stamped with (ADR-189).
+        "data-retention": createApiFixture<DataRetentionApi>({ getRetentionDays: async () => 0 }),
         "feature-flag": createApiFixture<FeatureFlagApi>({
           isEnabled: async (flagKey) => {
             if (flagKey === INSTANT_EVALS_HOSTED_DISABLED_FLAG) return isHostedOff;
@@ -775,6 +783,76 @@ async function withSearchBar<T>(
     await runtime.stop();
   }
 }
+
+type InstantEvalPipelineHost = Pick<InstantEvalModule, "eventingPipeline">;
+
+function hasPipeline(app: object): app is InstantEvalPipelineHost {
+  return typeof Reflect.get(app, "eventingPipeline") === "function";
+}
+
+/** Creates a run, then carries out its plan step the way the worker's outbox does. */
+async function planRun(options: Parameters<typeof installation>[0]): Promise<void> {
+  const runtime = await installation(options).boot();
+
+  try {
+    const run = await runtime
+      .service(InstantEvalApi)
+      .createRun({ projectId: PROJECT, actor: ACTOR, input: runOf() });
+    const app = runtime.module(instantEvalProcessModule).provided;
+    if (!hasPipeline(app)) throw new Error("Instant Evals installed no pipeline.");
+    const plan = app.eventingPipeline().processManagers.get(INSTANT_EVAL_PROCESS_NAME)?.config
+      .intents?.[INSTANT_EVAL_PROCESS_INTENT_TYPES.PLAN];
+    if (!plan) throw new Error("The Instant Eval pipeline registered no plan intent.");
+    await plan.run(plan.schema.parse({ runId: run.id, projectId: PROJECT }), {
+      processName: INSTANT_EVAL_PROCESS_NAME,
+      projectId: PROJECT,
+      processKey: run.id,
+      tenantId: PROJECT,
+      messageKey: `plan:${run.id}`,
+      attempt: 1,
+    });
+  } finally {
+    await runtime.stop();
+  }
+}
+
+describe("given a project that restricts tool calls", () => {
+  describe("when a run's plan step queries its rows", () => {
+    it("runs every pass under the project's own protections, tool calls hidden", async () => {
+      const viewWith = ({ canSee }: { canSee: boolean }): LangWatchQLProtections => ({
+        catalogue: { permissions: [] },
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: { tools: { canSee } },
+      });
+      const member: LangWatchQLProtections = { catalogue: { permissions: [] } };
+      const passes: { kind: string; protections: LangWatchQLProtections }[] = [];
+
+      await planRun({
+        analytics: {
+          resolveRunCaller: async () => ({
+            project: { id: PROJECT, lwqlKey: "key" },
+            protections: member,
+          }),
+          resolveProjectProtections: async () => viewWith({ canSee: false }),
+          resolveSavedBackgroundQueryProtections: async () => viewWith({ canSee: true }),
+          langWatchQLKeyCapFor: () => 500,
+          executeLangWatchQLPass: async ({ pass, protections }) => {
+            passes.push({ kind: pass.kind, protections });
+            return execution([]);
+          },
+        },
+      });
+
+      // Creating the run probes as the member; what follows is the plan step.
+      expect(passes.filter(({ protections }) => protections !== member)).toEqual([
+        { kind: "probe", protections: viewWith({ canSee: false }) },
+        { kind: "count", protections: viewWith({ canSee: false }) },
+      ]);
+    });
+  });
+});
 
 /** The judge leaf's classify, keeping every request it was asked. */
 function judgeLeaf() {

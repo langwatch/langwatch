@@ -35,9 +35,14 @@ import {
 } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import type { InstantEvalRunReference } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalRunReference,
+  InstantEvalTraceResultWire,
+} from "@langwatch/instant-eval-contract";
 import { generate } from "@langwatch/ksuid";
+import { ReactEmailMailRenderer } from "@langwatch/mail";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   type OtlpIngestCredential,
@@ -53,8 +58,26 @@ import { nowInstant, toEpochMs } from "@langwatch/time";
 import {
   TraceCapabilityUnavailableError,
   traceRecordSchema,
+  type ErasedTraceIdsInput,
+  type ErasureOrganizationInput,
+  type ErasureRequestDetail,
+  type ErasureRequestInput,
+  type ErasureRequestList,
+  type ErasureRetryResult,
+  type TraceArchiveResult,
+  type TraceErasureFiled,
+  type TraceErasureInput,
+  type TraceRemovalStateAnswer,
+  type TraceRemovalStateInput,
+  type TraceRestoreResult,
+  type TracesByUser,
+  type TracesByUserInput,
+  type TraceSelectionInput,
+  type UserErasureInput,
   type ExportProgressEvent,
   type Protections,
+  type TraceOutgoingContent,
+  type TraceOutgoingMarker,
   type TraceFacetsAnswer,
   type TraceFacetsQuery,
   discoverResultSchema,
@@ -138,7 +161,9 @@ import {
   DEFAULT_PII_REDACTION_LEVEL,
   explorerHiddenOrigins,
   FilterParseError,
+  type LangWatchQLTraceConditions,
   type LangWatchQLTraceFilter,
+  type LegacyFiltersQuery,
   type ResolvedInstantEvalRun,
   type TraceDateField,
   type TraceAttributedRecency,
@@ -149,7 +174,15 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateTraceCountInput,
+  type TraceCandidate,
+  type TraceCandidatePageInput,
+  type TraceCandidateRange,
+  type TraceCandidateSampleInput,
   type TraceCost,
+  type TraceHeadline,
+  type TraceHeadlinesInput,
+  traceHeadlinesInputSchema,
   type TraceDailyGroupSpend,
   type TraceDailySpendGroup,
   type TraceProjectValueSpend,
@@ -162,10 +195,12 @@ import {
   type TraceSpendSummary,
   type TraceIngestionCount,
   type TracePresence,
+  type TraceStartTime,
   type TraceUsageCount,
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type TracesForProjectResult,
+  type AssignEvaluationTopicInput,
   type AssignTopicCommandData,
   type CanonicalizeLogRecordInput,
   type CanonicalizeLogRecordResult,
@@ -185,6 +220,11 @@ import {
   type TraceTopicClusteringCounts,
   type TraceTopicClusteringPage,
   type TraceTopicClusteringPageInput,
+  type TraceTopicLabelCounts,
+  type TraceTopicLabelCountsInput,
+  type TraceConversationPresence,
+  type TraceTopicAssignmentPage,
+  type TraceTopicAssignmentPageInput,
   type TraceServerConfig,
   traceConfig,
   DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
@@ -223,14 +263,18 @@ import {
   type AgentCallGraph,
   type OwnedSpan,
   type TraceAgentSeen,
+  type SetTraceLabelsInput,
+  type TracePlatformLabel,
   type TraceWithholding,
   traceWithholdingOf,
   filtersReadSpanType,
   UNKNOWN_SPAN_ANALYTICS_FLOOR,
 } from "@langwatch/trace-contract";
 import type { ConversationView } from "@langwatch/trace-contract/conversation";
+import { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
+import type { TraceInstantEvalResults } from "../channels/trace-instant-eval-results.channel.ts";
 import type { TraceChannels } from "../channels/trace.channels.ts";
 import type { TraceProcessingPipelineDefinition } from "../eventing/trace-processing-projections.pipeline.ts";
 import { TraceProcessingRuntimeAdapter } from "../eventing/trace-processing-runtime.pipeline.ts";
@@ -267,6 +311,10 @@ import { TraceCanonicalisationService as TraceCanonicalisation } from "../featur
 import { TraceEventDerivationService } from "../features/derivation/services/trace-event-derivation.service.ts";
 import { TraceIOExtractionService } from "../features/derivation/services/trace-io-extraction.service.ts";
 import { TraceModelCostService } from "../features/derivation/services/trace-model-cost.service.ts";
+import {
+  holdsPlaceholder,
+  withPlaceholdersResolved,
+} from "../features/edit-overlay/rules/trace-edit-overlay-placeholder.rules.ts";
 import { redactPatchForViewer } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import { restoreWithheldEdits } from "../features/edit-overlay/rules/trace-edit-overlay-restore.rules.ts";
 import type { TraceEditRemoval } from "../features/edit-overlay/services/trace-edit-overlay.service.ts";
@@ -307,6 +355,7 @@ import {
   TraceIngressCommand,
   type RecordSpanOutcome,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
+import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -322,6 +371,7 @@ import {
   type GenerateFilterConditionsResult,
   translateLegacyFilters,
 } from "../features/legacy/rules/trace-legacy-filter-conditions.rules.ts";
+import { translateLegacyFiltersToQuery } from "../features/legacy/rules/trace-legacy-filter-query.rules.ts";
 import {
   derivePromptStudioSpan,
   promptStudioRowFromStoredSpan,
@@ -361,7 +411,11 @@ import {
   type TraceQueryFieldValuesInput,
   type TraceQueryFieldValuesResult,
 } from "../features/query/repositories/query-field-values.repository.ts";
-import { compile as compileLangWatchQLTraceFilter } from "../features/query/rules/trace-query-langwatch-ql.rules.ts";
+import { sameTraceFilterTree } from "../features/query/rules/trace-query-filter-tree.rules.ts";
+import {
+  compile as compileLangWatchQLTraceFilter,
+  compileConditions as compileLangWatchQLTraceConditions,
+} from "../features/query/rules/trace-query-langwatch-ql.rules.ts";
 import { extractFreeTextTerms } from "../features/query/rules/trace-query.rules.ts";
 import { TraceAiQueryService } from "../features/query/services/trace-ai-query.service.ts";
 import {
@@ -372,6 +426,7 @@ import { TraceQueryEvaluationService } from "../features/query/services/trace-qu
 import { TraceQueryFieldsService } from "../features/query/services/trace-query-fields.service.ts";
 import { TraceQueryTranslationService } from "../features/query/services/trace-query-translation.service.ts";
 import { TraceSearchRouterService } from "../features/query/services/trace-search-router.service.ts";
+import { traceToolCallFacts } from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
   TraceBraidDetailService,
   type TraceBraidDirectory,
@@ -392,10 +447,27 @@ import {
 import { SpanStorageService } from "../features/read/services/trace-span-storage-read.service.ts";
 import { TraceSummaryService } from "../features/read/services/trace-summary-read.service.ts";
 import {
+  buildTraceErasurePipeline,
+  buildTraceRemovalPipeline,
+  type TraceErasurePipelineDefinition,
+  type TraceRemovalPipelineDefinition,
+} from "../features/removal/eventing/trace-removal.pipeline.ts";
+import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
+import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
+import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
+import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
+import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
+import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
+import { TraceErasureRecoveryService } from "../features/removal/services/trace-erasure-recovery.service.ts";
+import { TraceErasureService } from "../features/removal/services/trace-erasure.service.ts";
+import { TraceRemovalCommandsService } from "../features/removal/services/trace-removal-commands.service.ts";
+import { TraceRemovalService } from "../features/removal/services/trace-removal.service.ts";
+import {
   SpanCostSuggestionService,
   type TraceSpanCostSuggestion,
 } from "../features/span/services/span-cost-suggestion.service.ts";
 import { SpanCostService } from "../features/span/services/span-cost.service.ts";
+import { TraceEvaluationTopicService } from "../features/topic/services/trace-evaluation-topic.service.ts";
 import { TraceTopicClusteringReadService } from "../features/topic/services/trace-topic-clustering-read.service.ts";
 import {
   ResolverTraceClickHouse,
@@ -411,6 +483,7 @@ import type {
 import type { TraceAgentTrafficRepository } from "../repositories/trace-agent-traffic.repository.ts";
 import type { TraceAttributeSpendRepository } from "../repositories/trace-attribute-spend.repository.ts";
 import type { TraceAttributedRollupRepository } from "../repositories/trace-attributed-rollup.repository.ts";
+import type { TraceCandidateRepository } from "../repositories/trace-candidate.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "../repositories/trace-evaluation-runs.repository.ts";
 import type { TraceExistenceRepository } from "../repositories/trace-existence.repository.ts";
 import type { TraceModelSpendRepository } from "../repositories/trace-model-spend.repository.ts";
@@ -426,6 +499,7 @@ import {
 import type { TraceUsageCountRepository } from "../repositories/trace-usage-count.repository.ts";
 import type { TraceRepositories } from "../repositories/trace.repositories.ts";
 import { gateEvaluationContent } from "../rules/evaluation-content-gate.rules.ts";
+import { hiddenCategoryAudience } from "../rules/trace-attribute-redaction.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../rules/trace-evaluation-mapping.rules.ts";
 import {
   andFilterConditions,
@@ -503,8 +577,10 @@ import {
   type CollectorSpanIngestInput,
   type CollectorSpanIngestResult,
 } from "../features/ingestion/services/trace-collector-dispatch.service.ts";
+import { TraceIdAdmissionService } from "../features/ingestion/services/trace-id-admission.service.ts";
 import { TraceSharedReadService } from "../features/read/services/trace-shared-read.service.ts";
 import { TraceTranscriptReadService } from "../features/read/services/trace-transcript-read.service.ts";
+import { redactOutgoingContent } from "../rules/trace-outgoing-content.rules.ts";
 import {
   traceDerivedAttrPrefixes,
   traceReadMapperPorts,
@@ -520,6 +596,7 @@ import {
   readPiiIncompleteFromParams,
   findTruncatedAttributesInParams,
   mapLegacySpanSummaryToTreeNode,
+  redactSpanDetail,
   redactV2Content,
   toConversationContextTurn,
 } from "../rules/trace-read-mappers.rules.ts";
@@ -597,6 +674,9 @@ type TraceFacetValuesReadParams = {
   limit: number;
   offset: number;
 };
+
+/** A facet read on behalf of a viewer, whose protections decide whether values are listed. */
+type TraceViewerFacetValuesReadParams = TraceFacetValuesReadParams & { protections?: Protections };
 
 export type TracesListReader = Readonly<{
   getList(params: TraceListReadParams): Promise<TraceListPage>;
@@ -799,6 +879,10 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
+    erasedIngest: Pick<
+      TraceErasedIngestService,
+      "currentErasedTraceIds" | "confirmedErasedTraceIds"
+    >;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -831,6 +915,8 @@ export interface TraceAppDependencies {
   >;
   /** Dates eval chips' runs from instant-eval's shared table; absent, chips stay pending. */
   explorerEvalRuns?: TraceInstantEvalRunService;
+  /** Instant-eval's kept results for the drawer; absent, that read refuses by name. */
+  instantEvalResults?: TraceInstantEvalResults;
   /** The AI search composer's model seam; absent, the three AI operations refuse by name. */
   models?: Pick<ModelProviderApi, "generateText" | "generateStructured">;
   presence?: PresenceApi;
@@ -1018,6 +1104,20 @@ type TraceAppHeldDependencies = Omit<TraceAppDependencies, "traces"> & {
   };
 };
 
+/** What archive, restore and erasure run on in one process (ADR-217). */
+type TraceRemovalComposition = {
+  commands: TraceRemovalCommandsService;
+  store: TraceRemovalsStore;
+  requests: TraceRepositories["erasureRequests"];
+  removals: TraceRemovalService;
+  erasure: TraceErasureService;
+  job: TraceErasureJobService;
+  recovery: TraceErasureRecoveryService;
+  marking: TraceErasureMarkingService;
+  notifications: TraceErasureNotificationService;
+  erasedWrites: TraceErasedWriteService;
+};
+
 /** Trace implements its public API and the collector's internal transport seam. */
 export class TraceModule implements TraceApi, CollectorApp {
   static readonly contract = TraceApiToken;
@@ -1039,6 +1139,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     projects: ProjectApi,
     share: ShareApi,
     storedObjects: StoredObjectApi,
+    users: UserApi,
+    /** Sends the erasure-done email to the person who filed the request. */
+    notifications: NotificationService,
   };
   /** The span pipeline's settings and the shared public origin `platformUrl` links to. */
   static readonly config = traceConfig;
@@ -1094,17 +1197,23 @@ export class TraceModule implements TraceApi, CollectorApp {
           fallbackVisibilityDays: TRACE_FALLBACK_VISIBILITY_DAYS,
         },
       }),
+      instantEvalResults: setup.channels.instantEvalResults,
     });
     app.#processingCommands = commands;
     app.#modelSpend = setup.repositories.modelSpend;
     app.#attributeSpend = setup.repositories.attributeSpend;
     app.#attributedRollup = setup.repositories.attributedRollup;
     app.#usageCount = setup.repositories.usageCount;
+    app.#candidates = setup.repositories.candidates;
     app.#ingestionCounts = TraceIngestionCountService.create({
       existence: setup.repositories.existence,
       refusals: setup.repositories.planLimitRefusals,
     });
     app.#agentTraffic = setup.repositories.agentTraffic;
+    app.#labels = TraceLabelService.create({
+      labels: setup.repositories.labels,
+      retention: setup.dependencies.dataRetention,
+    });
     app.#spanAnalyticsFloor = setup.repositories.spanAnalyticsFloor;
     app.#managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({
       ledger: setup.repositories.managedPromptVersionLedger,
@@ -1133,6 +1242,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       retention: setup.dependencies.dataRetention,
     });
     app.#collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
+    app.composeRemoval({ role, setup });
     const authorizeFoldRead = foldReadAuthorizer({
       authz: setup.dependencies.authz,
       codePath: FOLD_READ_CODE_PATH,
@@ -1146,6 +1256,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       anchors: traceAnchors,
       commands,
       logger: createLogger("langwatch:trace:evaluation-outcomes"),
+    });
+    app.#evaluationTopics = TraceEvaluationTopicService.create({
+      anchors: traceAnchors,
+      assign: (input) => app.assignTopic(input),
+      logger: createLogger("langwatch:trace:evaluation-topics"),
     });
     app.#evaluationOutcomesBackfill = TraceEvaluationOutcomesMigrationService.create({
       projects: setup.dependencies.projects,
@@ -1216,6 +1331,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     const editOverlay = TraceEditOverlayService.create(options.repositories.editOverlay);
     const ingestSourceBilling = TraceIngestSourceBillingService.create({
       repository: options.repositories.ingestSourceBilling,
+    });
+    const erasedIngest = TraceErasedIngestService.create({
+      removals: options.repositories.removals,
     });
     // ADR-022: media extraction first, then the whole-payload spool over 256 KB, as main ordered.
     const edgeSpool = TraceEdgeSpoolService.create({
@@ -1345,6 +1463,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     return {
       traces: {
         existence: options.repositories.existence,
+        erasedIngest,
         braidReads: options.repositories.braidReads,
         read,
         list,
@@ -1362,7 +1481,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         editOverlay,
         changeTraceName: (data) => options.commands.changeTraceName(data),
       },
-      spanIngest: options.commands,
+      spanIngest: erasedIngest.gate(options.commands),
       // The receiver the two ingestion doors share. ONE dedup claim and ONE
       // command sender across both, so a span posted to `/api/collector` and the
       // same span exported over OTLP are one record, not two.
@@ -1373,6 +1492,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         codingAgentSpanFilterEnabled: options.codingAgentSpanFilterEnabled ?? true,
         dedup: options.dedup,
         commands: TraceComposedIngressCommand.create(options.commands),
+        erasures: erasedIngest,
         payloads,
       }),
       viewer: TraceViewerReadService.create({
@@ -1500,9 +1620,12 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   #processing: TraceProcessingRuntimeAdapter | null = null;
+  readonly #traceIdAdmission = TraceIdAdmissionService.create();
+  #removal: TraceRemovalComposition | null = null;
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
   #evaluationOutcomesBackfill: TraceEvaluationOutcomesMigrationService | null = null;
+  #evaluationTopics: TraceEvaluationTopicService | null = null;
   #mediaOwnerLinks: TraceMediaOwnerLinkBackfillService | null = null;
   #retention: RetentionPolicyResolver | null = null;
   #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
@@ -1512,8 +1635,10 @@ export class TraceModule implements TraceApi, CollectorApp {
   #attributeSpend: TraceAttributeSpendRepository | null = null;
   #attributedRollup: TraceAttributedRollupRepository | null = null;
   #usageCount: TraceUsageCountRepository | null = null;
+  #candidates: TraceCandidateRepository | undefined;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
+  #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
   #managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({ ledger: null });
   #preconditionSamples: TracePreconditionSampleService | null = null;
@@ -1554,6 +1679,141 @@ export class TraceModule implements TraceApi, CollectorApp {
     this.#milestones?.connect(commands);
   }
 
+  /** Archive, restore and GDPR erasure (ADR-217): one sender service, both pipelines' stores. */
+  private composeRemoval({ role, setup }: { role: string; setup: TraceSetup }): void {
+    const { repositories, dependencies } = setup;
+    const commands = TraceRemovalCommandsService.create({ role });
+    const recovery = TraceErasureRecoveryService.create({
+      job: {
+        eraseMarkedChunk: (marked) => this.#removalComposition().job.eraseMarkedChunk(marked),
+      },
+      commands,
+    });
+    this.#removal = {
+      commands,
+      store: TraceRemovalsStore.create({ removals: repositories.removals }),
+      requests: repositories.erasureRequests,
+      removals: TraceRemovalService.create({
+        authz: dependencies.authz,
+        removals: repositories.removals,
+        retention: dependencies.dataRetention,
+        users: dependencies.users,
+        commands,
+      }),
+      erasure: TraceErasureService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        projects: dependencies.projects,
+        authz: dependencies.authz,
+        users: dependencies.users,
+        commands,
+        recovery,
+      }),
+      job: TraceErasureJobService.create({
+        storage: repositories.erasureStorage,
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        commands,
+        storedObjects: dependencies.storedObjects,
+      }),
+      recovery,
+      marking: TraceErasureMarkingService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        commands,
+      }),
+      notifications: TraceErasureNotificationService.create({
+        requests: repositories.erasureRequests,
+        users: dependencies.users,
+        mail: dependencies.notifications,
+        renderer: ReactEmailMailRenderer.create(),
+        publicBaseUrl: setup.config.publicBaseUrl,
+      }),
+      erasedWrites: TraceErasedWriteService.create({
+        removals: repositories.removals,
+        storage: repositories.erasureStorage,
+      }),
+    };
+  }
+
+  #removalComposition(): TraceRemovalComposition {
+    if (!this.#removal) {
+      throw new TraceCapabilityUnavailableError("this process", "trace removal");
+    }
+    return this.#removal;
+  }
+
+  /** trace_removal: archive and restore, the same in every role. */
+  traceRemovalPipeline(): TraceRemovalPipelineDefinition {
+    return buildTraceRemovalPipeline({
+      store: this.#removalComposition().store,
+      retention: this.#retention ?? undefined,
+    });
+  }
+
+  connectTraceRemoval(commands: EventingCommands<TraceRemovalPipelineDefinition>): void {
+    this.#removal?.commands.connectRemoval(commands);
+  }
+
+  /** trace_erasure: the request's record, its marks, and the worker's erase job. */
+  traceErasurePipeline(): TraceErasurePipelineDefinition {
+    return buildTraceErasurePipeline(this.#removalComposition());
+  }
+
+  connectTraceErasure(commands: EventingCommands<TraceErasurePipelineDefinition>): void {
+    this.#removal?.commands.connectErasure(commands);
+  }
+
+  archiveTraces(
+    input: TraceSelectionInput & { callerUserId: string },
+  ): Promise<TraceArchiveResult> {
+    return this.#removalComposition().removals.archiveTraces(input);
+  }
+
+  restoreTraces(
+    input: TraceSelectionInput & { callerUserId: string },
+  ): Promise<TraceRestoreResult> {
+    return this.#removalComposition().removals.restoreTraces(input);
+  }
+
+  traceRemovalState(input: TraceRemovalStateInput): Promise<TraceRemovalStateAnswer> {
+    return this.#removalComposition().removals.traceRemovalState(input);
+  }
+
+  requestTraceErasure(
+    input: TraceErasureInput & { callerUserId: string },
+  ): Promise<TraceErasureFiled> {
+    return this.#removalComposition().erasure.requestTraceErasure(input);
+  }
+
+  listTracesByUser(input: TracesByUserInput & { callerUserId: string }): Promise<TracesByUser> {
+    return this.#removalComposition().erasure.listTracesByUser(input);
+  }
+
+  requestUserErasure(
+    input: UserErasureInput & { callerUserId: string },
+  ): Promise<TraceErasureFiled> {
+    return this.#removalComposition().erasure.requestUserErasure(input);
+  }
+
+  listErasureRequests(
+    input: ErasureOrganizationInput & { callerUserId: string },
+  ): Promise<ErasureRequestList> {
+    return this.#removalComposition().erasure.listErasureRequests(input);
+  }
+
+  getErasureRequest(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRequestDetail> {
+    return this.#removalComposition().erasure.getErasureRequest(input);
+  }
+
+  retryErasureRequest(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRetryResult> {
+    return this.#removalComposition().erasure.retryErasureRequest(input);
+  }
+
   /** Sends each project's trace ids first seen this month, for the upgrade step. */
   sendMonthTraceIds(input: TraceMonthIdsInput): Promise<TraceMonthIdsReport> {
     if (!this.#traceMonthIds) {
@@ -1585,7 +1845,10 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** trace_collector_evaluations: the same in every role; evaluation reports from its side (§9). */
   collectorEvaluationsPipeline(): TraceCollectorEvaluationsDefinition {
-    return buildTraceCollectorEvaluationsPipeline(this.#retention ?? undefined);
+    return buildTraceCollectorEvaluationsPipeline({
+      erasedWrites: this.#removalComposition().erasedWrites,
+      retention: this.#retention ?? undefined,
+    });
   }
 
   /** Binds the sender the collector door records each body's evaluations through. */
@@ -1754,6 +2017,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult> {
@@ -1764,6 +2028,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult> {
@@ -1772,7 +2037,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections: Protections },
   ): Promise<RouteSearchResult> {
     if (!this.#searchRouter) throw new TraceAiQueryUnavailableError();
     return this.#searchRouter.route(input);
@@ -1893,6 +2158,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async recordCapturedSpan(input: RecordCapturedSpanInput): Promise<void> {
     const parsed = recordCapturedSpanInputSchema.parse(input);
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: parsed.span.trace_id,
+      entry: "module_api",
+      projectId: parsed.projectId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -1910,6 +2180,11 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   async recordSpan(input: RecordSpanCommandData): Promise<void> {
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: input.span.traceId,
+      entry: "module_api",
+      projectId: input.tenantId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -1935,6 +2210,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: traceContractModule.EvaluationTraceReadInput,
   ): Promise<EvaluationTraceEvent[]> {
     return this.#getTree().getEvaluationEvents(input);
+  }
+
+  getEvaluationMatchSpans(
+    input: traceContractModule.EvaluationTraceReadInput,
+  ): Promise<traceContractModule.TraceMatchSpans> {
+    return this.#getTree().getEvaluationMatchSpans(input);
   }
 
   async listTraces(input: TraceListTracesInput): Promise<TracesForProjectResult> {
@@ -2202,11 +2483,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       protections,
       traceReadMapperPorts.spanProtection,
     );
-    const protectedSpan = traceReadMapperPorts.spanProtection.applySpanProtections(
-      targetSpan,
+    const protectedSpan = traceReadMapperPorts.spanProtection.applySpanProtections({
+      span: targetSpan,
       protections,
       redactions,
-    );
+    });
     const spanDetail = mapSpanToDetail(
       protectedSpan,
       rawEvents.map((e) => ({
@@ -2236,11 +2517,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       });
     }
 
-    const redactedDetail = redactV2Content(
-      spanDetail,
+    const redactedDetail = redactSpanDetail({
+      detail: spanDetail,
       protections,
-      traceReadMapperPorts.contentPrivacy,
-    );
+      contentPrivacy: traceReadMapperPorts.contentPrivacy,
+    });
     const detailParams = spanDetail.params as Record<string, unknown> | null;
     redactedDetail.contentPrivacy = buildContentPrivacy(
       protections,
@@ -2279,16 +2560,19 @@ export class TraceModule implements TraceApi, CollectorApp {
       from: startDate === undefined ? now - FACETS_DAY_MS : facetWindowBound(startDate),
       to: endDate === undefined ? now : facetWindowBound(endDate),
     };
-    if (field === undefined) {
-      return discoverResultSchema.parse(
-        await this.readDiscover({ authorization: input.authorization, timeRange }),
-      );
-    }
     const protections = await this.resolveApiKeyProtections({
       projectId: input.projectId,
       principal: input.principal,
       authorization: input.authorization,
     });
+    if (field === undefined) {
+      return discoverResultSchema.parse(
+        TraceFacetValuesService.withholdFacetTopValues({
+          result: await this.readDiscover({ authorization: input.authorization, timeRange }),
+          protections,
+        }),
+      );
+    }
     const facetKey = this.#dependencies.traces.list.resolveFacetKey({ field, protections });
     const result = await this.readFacetValues({
       authorization: input.authorization,
@@ -2315,7 +2599,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     protections?: Protections;
   }): Promise<DiscoverResult> {
     if (input.query === null || input.query === undefined) {
-      return this.readDiscover({ authorization: input.authorization, timeRange: input.timeRange });
+      const discovered = await this.readDiscover({
+        authorization: input.authorization,
+        timeRange: input.timeRange,
+      });
+      return input.protections
+        ? TraceFacetValuesService.withholdFacetTopValues({
+            result: discovered,
+            protections: input.protections,
+          })
+        : discovered;
     }
     return this.readFilteredFacets({
       projectId: input.projectId,
@@ -2371,14 +2664,20 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }): Promise<unknown> {
     if (input.trace !== undefined) {
+      const { authorization, protections } = await this.#readTraceMember({
+        ...input.trace,
+        projectId: input.projectId,
+        viewerUserId: input.viewerUserId,
+      });
       const spans = await this.#spanReads.read("findStoredSpansByTraceId", {
-        authorization: await this.authorizationForTrace(input.trace),
+        authorization,
         traceId: input.trace.traceId,
         ...occurredAtHint(input.trace.occurredAtMs),
       });
       const span = derivePromptStudioSpan({
         rows: spans.map(promptStudioRowFromStoredSpan),
         spanId: input.spanId,
+        protections,
       });
       if (!span) throw new SpanNotFoundError(input.spanId);
       return span;
@@ -2412,7 +2711,17 @@ export class TraceModule implements TraceApi, CollectorApp {
       traceId: input.traceId,
       visibilityCutoffMs: protections.visibilityCutoffMs,
     });
-    return { protections, isWindowRedacted };
+    // Which spans are tool calls matters only while tool calls are hidden from this viewer.
+    const toolCalls = hiddenCategoryAudience({ protections, category: "tools" }).hidden
+      ? traceToolCallFacts({
+          spans: await this.readOrderedSpansForTrace({
+            projectId: input.projectId,
+            traceId: input.traceId,
+            protections,
+          }),
+        })
+      : void 0;
+    return { protections, isWindowRedacted, toolCalls };
   }
 
   async readTraceEditOverlayForViewer(input: {
@@ -2432,7 +2741,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }
 
-  /** The first correction has nothing to carry over or redact: the answer is the caller's patch. */
+  /** A first correction without placeholders has nothing to put back: the answer is the patch. */
   async saveTraceEditOverlayAsViewer(input: {
     projectId: string;
     traceId: string;
@@ -2441,7 +2750,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }): Promise<TraceEditOverlayDto> {
     const target = { projectId: input.projectId, traceId: input.traceId };
     const stored = await this.findTraceEditOverlay(target);
-    if (!stored) {
+    if (!stored && !holdsPlaceholder(input.patch)) {
       return this.saveTraceEditOverlay(
         { ...target, patch: input.patch },
         { id: input.viewerUserId },
@@ -2454,10 +2763,26 @@ export class TraceModule implements TraceApi, CollectorApp {
       route: "traceEditOverlay.upsert",
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
+    const patch = restoreWithheldEdits({ incoming: input.patch, stored: stored?.patch, ...view });
+    // Read with nothing hidden only to put placeholders back.
+    // A value from it is stored only where hidden from the saver, and never answered.
+    const original = holdsPlaceholder(patch)
+      ? await this.findTrace({
+          ...target,
+          protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
+        })
+      : null;
     const saved = await this.saveTraceEditOverlay(
       {
         ...target,
-        patch: restoreWithheldEdits({ incoming: input.patch, stored: stored.patch, ...view }),
+        patch: withPlaceholdersResolved({
+          patch,
+          stored: stored?.patch,
+          shown: stored ? redactPatchForViewer({ patch: stored.patch, ...view }) : null,
+          original,
+          hiddenAttributes: view.protections.hiddenAttributes,
+          toolsHidden: view.toolCalls !== undefined,
+        }),
       },
       { id: input.viewerUserId },
     );
@@ -2569,6 +2894,36 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.protections.resolveForApiKey(input);
   }
 
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.setTraceLabels(input);
+  }
+
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.findTraceLabels(input);
+  }
+
+  resolveAdminProtections(input: { projectId: string }): Promise<Protections> {
+    if (!this.#dependencies.protections)
+      throw new Error("Trace protections service is unavailable");
+    return this.#dependencies.protections.resolveAsAdmins(input);
+  }
+
+  async hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]> {
+    const { projectId, contents, marker } = input;
+    if (contents.length === 0) return [];
+    const protections = await this.resolveViewerProtections({
+      projectId,
+      userId: null,
+    });
+    return contents.map((content) => redactOutgoingContent({ content, protections, marker }));
+  }
+
   /** A credential's read of another project: an access token is capped at its own project. */
   #publicProtectionsElsewhere(input: {
     projectId: string;
@@ -2665,6 +3020,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#composed("topicAssignment", "A topic assignment").assignTopic(input);
   }
 
+  async assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void> {
+    if (!this.#evaluationTopics) throw new Error("An evaluation topic reached Trace uncomposed");
+    return this.#evaluationTopics.assign(input);
+  }
+
   async deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics> {
     return this.#composed("scenarioRoleMetrics", "A scenario role metrics derivation").derive(
       input,
@@ -2676,12 +3036,13 @@ export class TraceModule implements TraceApi, CollectorApp {
     foldState: TraceSummaryData;
     evaluations: TraceQueryEvaluationRun[] | null;
     events: DerivedTraceEvent[] | null;
+    spans?: traceContractModule.TraceQuerySpanRow[] | null;
   }): boolean {
     return this.#queryEvaluation.traceMatchesQuery(input.query, {
       summary: input.foldState,
       evaluations: input.evaluations,
       events: input.events,
-      spans: null,
+      spans: input.spans ?? null,
     });
   }
 
@@ -2705,6 +3066,27 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#composed("topicClustering", "A topic clustering read").readPage(input);
   }
 
+  async readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts> {
+    return this.#composed("topicClustering", "A topic label count").readLabelCounts(input);
+  }
+
+  async readTopicAssignmentPage(
+    input: TraceTopicAssignmentPageInput,
+  ): Promise<TraceTopicAssignmentPage> {
+    return this.#composed("topicClustering", "A topic assignment read").readAssignmentPage(input);
+  }
+
+  async readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence> {
+    return this.#composed(
+      "topicClustering",
+      "A conversation presence read",
+    ).readConversationPresence(input);
+  }
+
   #composed<K extends "scenarioRoleMetrics" | "topicClustering" | "topicAssignment">(
     key: K,
     capability: string,
@@ -2724,12 +3106,58 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
   }
 
+  async listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]> {
+    return this.#candidateRead().findPage(input);
+  }
+
+  async countTraceCandidates(input: TraceCandidateRange): Promise<number> {
+    return this.#candidateRead().count(input);
+  }
+
+  async findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]> {
+    return this.#candidateRead().findSample(input);
+  }
+
+  #candidateRead(): TraceCandidateRepository {
+    if (!this.#candidates) {
+      throw new TraceCapabilityUnavailableError("this process", "the stored trace listing");
+    }
+    return this.#candidates;
+  }
+
+  countLateTraces(input: LateTraceCountInput): Promise<number[]> {
+    return this.#dependencies.traces.existence.countLateTraces(input);
+  }
+
+  findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
+    return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
+  }
+
+  async findErasedTraceIds({
+    projectId,
+    traceIds,
+    strict,
+  }: ErasedTraceIdsInput): Promise<string[]> {
+    const { erasedIngest } = this.#dependencies.traces;
+    const lookup = { tenantId: projectId, traceIds };
+    const erased = strict
+      ? await erasedIngest.confirmedErasedTraceIds(lookup)
+      : await erasedIngest.currentErasedTraceIds(lookup);
+    return [...erased];
+  }
+
   findTraceCosts(input: {
     projectId: string;
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]> {
     return this.#dependencies.traces.existence.findTraceCosts(input);
+  }
+
+  async findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]> {
+    return this.#dependencies.traces.existence.findTraceHeadlines(
+      traceHeadlinesInputSchema.parse(input),
+    );
   }
 
   loadTraces(input: {
@@ -2945,17 +3373,23 @@ export class TraceModule implements TraceApi, CollectorApp {
     /** The viewer's; under any content protection free text skips captured I/O. */
     protections?: Protections;
   }): { sql: string; params: Record<string, unknown> } | null {
+    const { protections } = input;
+    const attributes = protections && {
+      protections,
+      contentPrivacy: traceReadMapperPorts.contentPrivacy,
+      derivedPrefixes: traceDerivedAttrPrefixes,
+    };
     return this.#queryTranslation.translateFilter({
       queryText: input.query,
       timeRange: input.timeRange,
       ...(input.evalRuns ? { evalRuns: input.evalRuns } : {}),
-      ...(input.protections
+      ...(attributes
         ? {
-            searchContent: canSearchCapturedContent(input.protections),
-            isHiddenAttribute: hiddenAttributeKeyMatcher({
-              protections: input.protections,
-              contentPrivacy: traceReadMapperPorts.contentPrivacy,
-              derivedPrefixes: traceDerivedAttrPrefixes,
+            searchContent: canSearchCapturedContent(attributes.protections),
+            isHiddenAttribute: hiddenAttributeKeyMatcher(attributes),
+            isHiddenEventAttribute: hiddenAttributeKeyMatcher({
+              ...attributes,
+              isEventAttribute: true,
             }),
           }
         : {}),
@@ -2974,6 +3408,31 @@ export class TraceModule implements TraceApi, CollectorApp {
   /** The filter compiled against the LangWatchQL trace view, for a statement a caller runs. */
   compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter {
     return compileLangWatchQLTraceFilter(input);
+  }
+
+  compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions {
+    return compileLangWatchQLTraceConditions(input);
+  }
+
+  translateLegacyFiltersToQuery(input: {
+    filters: Readonly<Record<string, unknown>>;
+  }): LegacyFiltersQuery {
+    return translateLegacyFiltersToQuery(input);
+  }
+
+  /** Both must pass the gate the in-memory matcher runs first, else it fails closed on one. */
+  sameTraceFilterTree(input: { left: string; right: string }): boolean {
+    const passesGate = (queryText: string): boolean => {
+      try {
+        return (
+          this.#queryTranslation.translateFilter({ queryText, timeRange: { from: 0, to: 0 } }) !==
+          null
+        );
+      } catch {
+        return false;
+      }
+    };
+    return passesGate(input.left) && passesGate(input.right) && sameTraceFilterTree(input);
   }
 
   /**
@@ -3006,7 +3465,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
     return andFilterConditions([
       ...(compiled ? [compiled] : []),
-      ...findHiddenOriginConditions({ hiddenOrigins }),
+      ...findHiddenOriginConditions({
+        hiddenOrigins,
+        timeRange: input.timeRange,
+        ...(input.dateField ? { dateField: input.dateField } : {}),
+      }),
     ]);
   }
 
@@ -3156,6 +3619,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           projectId: input.projectId,
           query: input.query,
         }),
+        timeRange: input.timeRange,
       }),
     });
 
@@ -3176,7 +3640,10 @@ export class TraceModule implements TraceApi, CollectorApp {
       ]),
     });
 
-    return { facets, pending: false };
+    const result = { facets, pending: false };
+    return input.protections
+      ? TraceFacetValuesService.withholdFacetTopValues({ result, protections: input.protections })
+      : result;
   }
 
   /** How many traces have arrived since the grid last painted. */
@@ -3194,8 +3661,17 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.list.getDiscover(params);
   }
 
-  /** One facet's values, paged. */
-  readFacetValues(params: TraceFacetValuesReadParams): Promise<FacetValuesResult> {
+  /** One facet's values, paged; none for a facet the viewer's protections withhold. */
+  readFacetValues({
+    protections,
+    ...params
+  }: TraceViewerFacetValuesReadParams): Promise<FacetValuesResult> {
+    if (
+      protections &&
+      TraceFacetValuesService.withholdsFacetValues({ facetKey: params.facetKey, protections })
+    ) {
+      return Promise.resolve({ values: [], totalDistinct: 0 });
+    }
     return this.#dependencies.traces.list.getFacetValues(params);
   }
 
@@ -3904,6 +4380,14 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#ingestionCounts.countIngestionByProject(input);
   }
 
+  findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    return this.#dependencies.traces.existence.findTraceStartTimes(input);
+  }
+
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]> {
     return this.#dependencies.traces.existence.findTracePresence(input);
   }
@@ -4030,6 +4514,37 @@ export class TraceModule implements TraceApi, CollectorApp {
     return runs.map((evaluation) => gateEvaluationContent({ evaluation, protections }));
   }
 
+  /** The trace member's kept Instant Evals results, asked of instant-eval (ADR-189 section 3). */
+  async readInstantEvalResults(input: {
+    projectId: string;
+    traceId: string;
+    tenantId?: string | undefined;
+    occurredFrom: number;
+    occurredUntil: number;
+    authorization: Authorization;
+    viewerUserId: string;
+  }): Promise<InstantEvalTraceResultWire[]> {
+    const results = this.#dependencies.instantEvalResults;
+    if (!results) {
+      throw new TraceCapabilityUnavailableError("this process", "the Instant Evals results read");
+    }
+    const { tenantId, protections, authorization } = await this.#readTraceMember(input);
+    if (tenantId === undefined) return [];
+    await this.assertTraceNotWithheld({
+      authorization,
+      traceId: input.traceId,
+      tenantId,
+      occurredAtMs: input.occurredFrom,
+      protections,
+    });
+    return results.findResultsByTrace({
+      projectId: tenantId,
+      traceId: input.traceId,
+      occurredFrom: input.occurredFrom,
+      occurredUntil: input.occurredUntil,
+    });
+  }
+
   /** The trace's member (none while the proof reads several), and protections through it. */
   async #readTraceMember(input: {
     projectId: string;
@@ -4084,6 +4599,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceId: string;
     metadata: TraceMetadataUpdate;
   }): Promise<void> {
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: input.traceId,
+      entry: "metadata",
+      projectId: input.projectId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -4520,6 +5040,13 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TrackedEventInvalidError("Bad request");
     }
     const body = this.#validTrackedEvent({ rawBody, projectId: input.projectId });
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: body.trace_id,
+      entry: "tracked_event",
+      projectId: input.projectId,
+      subject: "trace_id",
+      refuse: (message) => new TrackedEventInvalidError(message),
+    });
     const eventId = body.event_id ?? this.generateEventId();
     try {
       await this.recordTrackedEvent({ project: { id: input.projectId }, body, eventId });

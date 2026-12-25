@@ -8,6 +8,7 @@
 import { buildChartsLibScript } from "../../chart-frame-charts-lib-source.ts";
 import { buildAuthorRuntimeScript } from "./chart-frame-author-runtime.ts";
 import { buildChartFrameImportMap } from "./chart-frame-import-map.ts";
+import { CHART_FRAME_STACKED_CLASS } from "./chart-frame-protocol.ts";
 import { buildShimScript } from "./chart-frame-shim-source.ts";
 
 /**
@@ -66,6 +67,8 @@ export const CHART_FRAME_BASE_STYLE = [
   "    background: var(--chakra-colors-border-emphasized, rgb(0 0 0 / 0.3)); border-radius: 4px;",
   "  }",
   "  body::-webkit-scrollbar-corner { background: transparent; }",
+  // A card in a stacked grid keeps each table column on one line and scrolls sideways instead.
+  `  html.${CHART_FRAME_STACKED_CLASS} th, html.${CHART_FRAME_STACKED_CLASS} td { white-space: nowrap; }`,
 ].join("\n");
 
 /**

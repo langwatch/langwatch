@@ -27,6 +27,8 @@ export const SYSTEM_ACTORS = {
   unattendedRun: "system:unattended-run",
   /** A completed checkout handing the Billing role to the person who started it. */
   billingCheckout: "system:billing-checkout",
+  /** The sign-up screening switching off an account whose company it refused (ADR-223). */
+  signUpScreening: "system:sign-up-screening",
 } as const satisfies Record<string, `system:${string}`>;
 
 export type SystemActorName = keyof typeof SYSTEM_ACTORS;

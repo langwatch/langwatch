@@ -9,6 +9,7 @@ import {
   type LogicalExpressionToken,
   type ParenthesizedExpressionToken,
   parseTraceQuerySyntax,
+  splitOnQuotes,
   type TagToken,
   type UnaryOperatorToken,
   type TranslationContext,
@@ -215,6 +216,7 @@ export function translateTraceTag({
   fieldDefs,
   searchContent = true,
   isHiddenAttribute = () => false,
+  isHiddenEventAttribute = isHiddenAttribute,
 }: {
   tag: TagToken;
   negated: boolean;
@@ -222,8 +224,9 @@ export function translateTraceTag({
   fieldDefs: ReadonlyMap<string, FieldDef>;
   /** False for a viewer under a content protection: free text then skips captured I/O. */
   searchContent?: boolean;
-  /** Attribute keys whose values the viewer may not read. */
+  /** Attribute keys whose values the viewer may not read, on a trace or span and on an event. */
   isHiddenAttribute?: (key: string) => boolean;
+  isHiddenEventAttribute?: (key: string) => boolean;
 }): string {
   if (tag.field.type === "ImplicitField") {
     return translateFreeText({ tag, negated, ctx, searchContent });
@@ -234,7 +237,9 @@ export function translateTraceTag({
   const attribute = fieldTargetOf(fieldName);
   if (attribute.kind === "attribute") {
     // A value the viewer may not read is never matched; negated, nothing is excluded by it.
-    if (isHiddenAttribute(attribute.key)) return negated ? "1 = 1" : "0 = 1";
+    const isHidden =
+      attribute.translate === translateEventAttribute ? isHiddenEventAttribute : isHiddenAttribute;
+    if (isHidden(attribute.key)) return negated ? "1 = 1" : "0 = 1";
     return attribute.translate({ attrKey: attribute.key, tag, negated, ctx });
   }
 
@@ -407,12 +412,16 @@ function translateFreeText({
 }
 
 /**
- * Normalizes query spacing for compatibility with liqe parser.
+ * Normalizes query spacing for compatibility with liqe parser; quoted values keep their spaces.
  */
 export function normalizeQuery(s: string): string {
-  return s
-    .replace(/([)\]])(?=(?:AND|OR|NOT)\b)/gi, "$1 ")
-    .replace(/[ \t]{2,}/g, " ")
+  return splitOnQuotes(s)
+    .map((segment) =>
+      segment.quoted
+        ? segment.text
+        : segment.text.replace(/([)\]])(?=(?:AND|OR|NOT)\b)/gi, "$1 ").replace(/[ \t]{2,}/g, " "),
+    )
+    .join("")
     .trim();
 }
 
@@ -490,4 +499,58 @@ export function translateFilterAst({
   }
 
   return sql;
+}
+
+/** The node a query's outer parentheses wrap, which change nothing at the top. */
+function unwrapParentheses(node: LiqeQuery): LiqeQuery {
+  return node.type === "ParenthesizedExpression"
+    ? unwrapParentheses((node as ParenthesizedExpressionToken).expression)
+    : node;
+}
+
+/**
+ * The query's top-level AND chain compiled one conjunct each, so a caller can write them as a
+ * statement's WHERE conditions; the evaluator group of the chain is one conjunct. Null for an
+ * empty query; the parameters land on `ctx.params` as in `translateFilterAst`.
+ */
+export function translateFilterConjuncts({
+  queryText,
+  ctx,
+  translateTag,
+  translateScope,
+}: {
+  queryText: string;
+  ctx: TranslationContext;
+  translateTag: FieldHandler;
+  translateScope: EvaluationScopeTranslator;
+}): string[] | null {
+  const trimmed = normalizeQuery(queryText);
+  if (!trimmed) return null;
+  let ast: LiqeQuery;
+  try {
+    ast = parseTraceQuerySyntax(trimmed);
+  } catch {
+    throw new FilterParseError("Invalid filter syntax");
+  }
+  if (ast.type === "EmptyExpression") return null;
+  const root = unwrapParentheses(ast);
+  const branch = (node: LiqeQuery): string =>
+    translateNode({ node, negated: false, ctx, translateTag, translateScope });
+  const isChain =
+    root.type === "LogicalExpression" &&
+    (root as LogicalExpressionToken).operator.operator !== "OR";
+  if (!isChain) return [branch(root)];
+  const chain = buildAndChain(root as LogicalExpressionToken);
+  ctx.nodeCount += chain.nodeCount;
+  if (ctx.nodeCount > MAX_FILTER_NODE_COUNT) {
+    throw new FilterTooComplexError({ maxNodes: MAX_FILTER_NODE_COUNT });
+  }
+  const conjuncts = [
+    ...(chain.scope ? [translateScope(chain.scope, ctx, false)] : []),
+    ...chain.rest.map(branch),
+  ];
+  if (Object.keys(ctx.params).length > MAX_PARAM_COUNT) {
+    throw new FilterParseError("Too many filter conditions");
+  }
+  return conjuncts;
 }

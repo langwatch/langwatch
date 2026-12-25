@@ -114,6 +114,7 @@ describe("ScimService token operations", () => {
         hashedToken: expect.any(String),
         hashScheme: "hmac-sha256",
         description: "Okta",
+        mintedByApiKeyId: null,
       });
       expect(lifecycle.tokenIssued).toHaveBeenCalledWith({
         organizationId: "org_1",

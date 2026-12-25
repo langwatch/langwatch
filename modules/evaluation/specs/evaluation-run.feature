@@ -59,6 +59,32 @@ Feature: An evaluation run folds and executes deterministically
     When it is validated
     Then it is refused and nothing is written
 
+  # Both reports carry one idempotency key, so billing counts the evaluation once.
+  @unit
+  Scenario: An evaluation reported again keeps its latest result
+    Given an evaluation reported as failed and reported again as passed
+    When both reports are folded in one batch
+    Then the evaluation run holds the passed result
+    And the run is the same as when each report is folded on its own, its scheduled time included
+
+  @unit
+  Scenario: A report that arrives after the report that replaced it changes nothing
+    Given an evaluation reported as failed and reported again as passed
+    When the failed report is retried, and folded or accepted after the passed one
+    Then the evaluation run and its analytics row still hold the passed result
+
+  @unit
+  Scenario: A run rebuilt from the event log holds the latest of its reports
+    Given an evaluation reported as failed and reported again as passed, both in the event log
+    When its run is rebuilt from the log
+    Then the run is the same as when each report was folded on its own
+
+  @unit
+  Scenario: The analytics row of an evaluation reported again holds its latest result
+    Given an evaluation reported as failed, whose analytics row is still cached
+    When the same evaluation is reported again as passed
+    Then the analytics row stored holds the passed result
+
   # #9575: deterministic ids keep the KSUID byte layout their row was stored with.
   @unit
   Scenario: An evaluation run stored before its id layout was recorded keeps its id on the next write
@@ -73,3 +99,18 @@ Feature: An evaluation run folds and executes deterministically
     When the run is folded and written
     Then its id is derived in the corrected layout
     And the row records the layout "v2"
+
+  # evaluation_runs is partitioned by week of ScheduledAt and deduped by (TenantId, EvaluationId)
+  # within a partition, so a ScheduledAt that moves leaves the old version behind for good.
+  @integration
+  Scenario: A reported evaluation keeps its partition when its run is folded again
+    Given an evaluation reported by the SDK, folded and stored
+    When its events are folded again from scratch two weeks later, as a projection replay does
+    Then evaluation_runs holds the run in one weekly partition
+    And its ScheduledAt is the time the evaluation was reported
+
+  @unit
+  Scenario: A second schedule event does not move an evaluation run to another partition
+    Given an evaluation run that was scheduled
+    When a schedule event for the same evaluation is folded again later
+    Then its ScheduledAt stays the time it was first scheduled

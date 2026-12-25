@@ -1,5 +1,9 @@
 import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
+import type {
+  TraceEditSpanField,
+  TraceEditTraceField,
+} from "./features/edit-overlay/trace-edit-overlay.contract.ts";
 import type { AiActionErrorDetails } from "./features/query/trace-ai-query.ts";
 import { FILTER_TOO_COMPLEX_MESSAGE } from "./features/query/trace-query-analysis.ts";
 
@@ -323,6 +327,27 @@ export class TraceAttributeValuesWithheldError extends HandledError {
   }
 }
 
+/** A correction field a refused save names; never a value, never an attribute key. */
+export type TraceEditHiddenValueField = TraceEditSpanField | TraceEditTraceField;
+
+/** Span params read as "Attributes" in the trace drawer; every other field by its own name. */
+const fieldLabel = (field: TraceEditHiddenValueField) =>
+  field === "params" ? "attributes" : field;
+
+/** A saved placeholder, or a value sent over a hidden one, with no value known to keep. */
+export class TraceEditHiddenValueUnclearError extends HandledError {
+  declare readonly code: "trace_edit_hidden_value_unclear";
+
+  constructor({ field }: { readonly field: TraceEditHiddenValueField }) {
+    super(
+      "trace_edit_hidden_value_unclear",
+      `This change would replace a hidden value in the ${fieldLabel(field)}, so nothing was saved. Ask someone who can see every value on this span to make it.`,
+      { httpStatus: 422, fault: "customer", meta: { field } },
+    );
+    this.name = "TraceEditHiddenValueUnclearError";
+  }
+}
+
 /** The AI search operations on a process composed without a model seam. */
 export class TraceAiQueryUnavailableError extends HandledError {
   constructor() {
@@ -355,5 +380,72 @@ export class TrackedEventInvalidError extends HandledError {
   constructor(message: string) {
     super("tracked_event_invalid", message, { httpStatus: 400 });
     this.name = "TrackedEventInvalidError";
+  }
+}
+
+/** A trace deleted forever (GDPR) has nothing left to restore. */
+export class TraceDeletedError extends HandledError {
+  declare readonly code: "trace_deleted";
+
+  constructor(readonly traceIds: readonly string[]) {
+    super("trace_deleted", "This trace was deleted forever and cannot be restored.", {
+      httpStatus: 409,
+      meta: { traceIds: [...traceIds] },
+    });
+    this.name = "TraceDeletedError";
+  }
+}
+
+/** The caller holds `traces:delete` in no project of the organization (or none they named). */
+export class TraceRemovalForbiddenError extends HandledError {
+  declare readonly code: "forbidden";
+
+  constructor() {
+    super("forbidden", "Only project admins can remove traces.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "TraceRemovalForbiddenError";
+  }
+}
+
+/** A person's erasure found no trace carrying their user ID, so nothing is filed. */
+export class NoMatchingTracesError extends HandledError {
+  declare readonly code: "no_matching_traces";
+
+  constructor() {
+    super("no_matching_traces", "No trace carries this user ID, so there is nothing to delete.", {
+      httpStatus: 404,
+    });
+    this.name = "NoMatchingTracesError";
+  }
+}
+
+/** No erasure request by this id touches a project where the caller holds `traces:delete`. */
+export class TraceErasureRequestNotFoundError extends NotFoundError {
+  declare readonly code: "not_found";
+
+  constructor(requestId: string) {
+    super("not_found", { resource: "Erasure request", id: requestId });
+    this.name = "TraceErasureRequestNotFoundError";
+  }
+}
+
+/** A platform label that is empty or too long, or a write naming too many. */
+export class TraceLabelInvalidError extends HandledError {
+  declare readonly code: "trace_label_invalid";
+
+  constructor(fieldErrors: Readonly<Record<string, readonly string[]>>) {
+    super(
+      "trace_label_invalid",
+      "A label is 1 to 200 characters, and one write adds or removes at most 50.",
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { fieldErrors },
+        ...remediation("trace_label_invalid"),
+      },
+    );
+    this.name = "TraceLabelInvalidError";
   }
 }

@@ -8,6 +8,7 @@ import {
 } from "@langwatch/gateway-contract";
 import { z } from "zod";
 
+import type { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import {
   ADMIT_SPEND_COMMAND_TYPE,
   type AdmitSpendCommandData,
@@ -24,6 +25,13 @@ import {
   type SettleSpendCommandData,
   settleSpendCommandDataSchema,
 } from "./gateway-spend-commands.process.ts";
+
+/** Clears what an event may not hold about its caller; absent where no command is handled. */
+export type ErasedSpendCaller = Pick<
+  GatewayErasedSpendService,
+  "withoutErasedCaller" | "outcomeWithoutErasedCaller"
+>;
+
 /**
  * One event per (tenant, request, lifecycle step): a redelivered or double-posted command reuses
  * the same idempotency key and the store drops the duplicate, so at-least-once emission can
@@ -52,8 +60,10 @@ export class AdmitSpendCommand implements CommandHandler<
     "Record a gateway request's admission, before any provider outcome",
   );
 
+  constructor(private readonly erasedSpend?: ErasedSpendCaller) {}
+
   async handle(command: Command<AdmitSpendCommandData>): Promise<GatewaySpendAdmittedEvent[]> {
-    const data = command.data;
+    const data = (await this.erasedSpend?.withoutErasedCaller(command.data)) ?? command.data;
     return [
       EventUtils.createEvent<GatewaySpendAdmittedEvent>({
         aggregateType: GATEWAY_SPEND_AGGREGATE_TYPE,
@@ -98,8 +108,14 @@ export class ConfirmSpendCommand implements CommandHandler<
     "Record a gateway request's provider outcome with usage quantities",
   );
 
+  constructor(private readonly erasedSpend?: ErasedSpendCaller) {}
+
   async handle(command: Command<ConfirmSpendCommandData>): Promise<GatewaySpendConfirmedEvent[]> {
-    const data = command.data;
+    const data =
+      (await this.erasedSpend?.outcomeWithoutErasedCaller({
+        status: "confirmed",
+        data: command.data,
+      })) ?? command.data;
     return [
       EventUtils.createEvent<GatewaySpendConfirmedEvent>({
         aggregateType: GATEWAY_SPEND_AGGREGATE_TYPE,
@@ -144,8 +160,14 @@ export class FailSpendCommand implements CommandHandler<
     "Record a gateway request's failure with its full error class",
   );
 
+  constructor(private readonly erasedSpend?: ErasedSpendCaller) {}
+
   async handle(command: Command<FailSpendCommandData>): Promise<GatewaySpendFailedEvent[]> {
-    const data = command.data;
+    const data =
+      (await this.erasedSpend?.outcomeWithoutErasedCaller({
+        status: "failed",
+        data: command.data,
+      })) ?? command.data;
     return [
       EventUtils.createEvent<GatewaySpendFailedEvent>({
         aggregateType: GATEWAY_SPEND_AGGREGATE_TYPE,
@@ -189,8 +211,10 @@ export class SettleSpendCommand implements CommandHandler<
     "Settle an admitted request whose confirmation never arrived",
   );
 
+  constructor(private readonly erasedSpend?: ErasedSpendCaller) {}
+
   async handle(command: Command<SettleSpendCommandData>): Promise<GatewaySpendSettledEvent[]> {
-    const data = command.data;
+    const data = (await this.erasedSpend?.withoutErasedCaller(command.data)) ?? command.data;
     return [
       EventUtils.createEvent<GatewaySpendSettledEvent>({
         aggregateType: GATEWAY_SPEND_AGGREGATE_TYPE,

@@ -113,3 +113,32 @@ export interface ImageProxyQuerySchema extends Named<typeof imageProxyQuerySchem
 export const imageProxyQuerySchema: ImageProxyQuerySchema = imageProxyQuerySchemaDefinition;
 
 export type ImageProxyRequest = z.infer<typeof imageProxyQuerySchema>;
+
+/** A seal share's picture route was handed; its wire shape is share's own query schema. */
+export type SignedImageProxyRequest = Readonly<{ sig: string }>;
+
+/** The most outside addresses one share payload has signed; a peer asking for more is refused. */
+export const IMAGE_PROXY_MAX_URLS = 100;
+
+/** The outside addresses a share page shows, for the link and project they are sealed to. */
+const imageProxySealsInputSchemaDefinition = z.object({
+  shareId: z.string().min(1),
+  projectId: z.string().min(1),
+  /** The link's own expiry: no seal outlives it. */
+  notAfter: z.date().nullable(),
+  urls: z.array(z.string()).max(IMAGE_PROXY_MAX_URLS),
+});
+export interface ImageProxySealsInputSchema extends Named<
+  typeof imageProxySealsInputSchemaDefinition
+> {}
+export const imageProxySealsInputSchema: ImageProxySealsInputSchema =
+  imageProxySealsInputSchemaDefinition;
+export type ImageProxySealsInput = z.infer<typeof imageProxySealsInputSchema>;
+
+/** The link and project an image proxy seal names, once it opens. */
+export type ImageProxySealOwner = Readonly<{ shareId: string; projectId: string }>;
+
+const imageProxyUrlsSchemaDefinition = z.record(z.string(), z.string());
+export interface ImageProxyUrlsSchema extends Named<typeof imageProxyUrlsSchemaDefinition> {}
+export const imageProxyUrlsSchema: ImageProxyUrlsSchema = imageProxyUrlsSchemaDefinition;
+export type ImageProxyUrls = z.infer<typeof imageProxyUrlsSchema>;

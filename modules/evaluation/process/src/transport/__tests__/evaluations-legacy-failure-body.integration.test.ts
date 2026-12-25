@@ -2,7 +2,11 @@
  * @vitest-environment node
  * What the evaluate doors tell a caller whose body is not JSON, or not an evaluation.
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type * as observabilityModule from "@langwatch/observability";
@@ -10,7 +14,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const loggerSpies = vi.hoisted(() => ({
   warn: vi.fn(),
@@ -35,6 +39,7 @@ describe("given an evaluate door", () => {
       const runtime = createRestRuntime({
         authorization: restTestAuthorization(),
         identity: {
+          authorize: () => ({ permitted: true }) as never,
           authenticate: () => ({
             actor: { type: "user", id: "user-1" },
             scope: { tier: "project", id: PROJECT_ID },
@@ -42,6 +47,9 @@ describe("given an evaluate door", () => {
         },
       });
       const app = runtime.mount(evaluationsLegacyRest.router(), {
+        middlewareContext: [
+          bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+        ],
         // "{}" parses, so a handler reached here would call the empty fixture and 500.
         app: () => createApiFixture<EvaluationApi>({}),
         onError: (error, context) =>
@@ -70,6 +78,7 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
     const runtime = createRestRuntime({
       authorization: restTestAuthorization(),
       identity: {
+        authorize: () => ({ permitted: true }) as never,
         authenticate: () => ({
           actor: { type: "user", id: "user-1" },
           scope: { tier: "project", id: PROJECT_ID },
@@ -77,8 +86,12 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
       },
     });
     const app = runtime.mount(evaluationsLegacyRest.router(), {
+      middlewareContext: [
+        bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+      ],
       app: () =>
         createApiFixture<EvaluationApi>({
+          guardrailCallsFailClosed: async () => false,
           findMonitorBySlug: () => Promise.resolve(null),
           listCustomEvaluators: () => Promise.resolve([]),
         }),
@@ -98,6 +111,7 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
     /** @scenario "An evaluate request that fails validation answers 400 with the sentence" */
     it("answers 400 with the validation sentence under error", async () => {
       loggerSpies.error.mockClear();
+      loggerSpies.warn.mockClear();
 
       const response = await sendBody("/api/evaluations/langevals/valid_format/evaluate", {
         settings: {},
@@ -107,7 +121,11 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
       const body = (await response.json()) as { error?: unknown };
       expect(typeof body.error).toBe("string");
       expect(body.error).toContain("data");
-      expect(loggerSpies.error).toHaveBeenCalledTimes(1);
+      expect(loggerSpies.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ zodIssues: expect.anything() }),
+        expect.any(String),
+      );
+      expect(loggerSpies.error).not.toHaveBeenCalled();
     });
   });
 });
@@ -122,6 +140,7 @@ describe("given an evaluate door reached with the evaluator in the path", () => 
     const runtime = createRestRuntime({
       authorization: restTestAuthorization(),
       identity: {
+        authorize: () => ({ permitted: true }) as never,
         authenticate: () => ({
           actor: { type: "user", id: "user-1" },
           scope: { tier: "project", id: PROJECT_ID },
@@ -129,8 +148,12 @@ describe("given an evaluate door reached with the evaluator in the path", () => 
       },
     });
     const app = runtime.mount(evaluationsLegacyRest.router(), {
+      middlewareContext: [
+        bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+      ],
       app: () =>
         createApiFixture<EvaluationApi>({
+          guardrailCallsFailClosed: async () => false,
           findMonitorBySlug,
           listCustomEvaluators: () => Promise.resolve([]),
         }),
@@ -156,6 +179,7 @@ describe("given an evaluate call whose evaluator ran", () => {
       const runtime = createRestRuntime({
         authorization: restTestAuthorization(),
         identity: {
+          authorize: () => ({ permitted: true }) as never,
           authenticate: () => ({
             actor: { type: "user", id: "user-1" },
             scope: { tier: "project", id: PROJECT_ID },
@@ -166,8 +190,12 @@ describe("given an evaluate call whose evaluator ran", () => {
         Promise.reject(new Error("Cannot send to queue after its drain has finished")),
       );
       const app = runtime.mount(evaluationsLegacyRest.router(), {
+        middlewareContext: [
+          bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+        ],
         app: () =>
           createApiFixture<EvaluationApi>({
+            guardrailCallsFailClosed: async () => false,
             findMonitorBySlug: () => Promise.resolve(null),
             listCustomEvaluators: () => Promise.resolve([]),
             findModelForFeature: () => Promise.resolve(null),

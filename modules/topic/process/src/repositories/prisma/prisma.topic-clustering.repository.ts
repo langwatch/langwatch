@@ -2,6 +2,7 @@ import { generate } from "@langwatch/ksuid";
 import { CostReferenceType, CostType, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate } from "@langwatch/time";
 
+import { maxDailySpend } from "../../rules/topic-move.rules.ts";
 import {
   TopicClusteringRepository,
   type TopicClusteringModelRow,
@@ -104,11 +105,31 @@ export class PrismaTopicClusteringRepository extends TopicClusteringRepository {
     });
   }
 
-  async findTopicModelCursor(projectId: string): Promise<{ id: string } | null> {
-    return this.prisma.topicModelProjection.findUnique({
-      where: { projectId },
-      select: { id: true },
+  async findMaxDailyClusteringSpend(params: {
+    projectId: string;
+    sinceMs: number;
+  }): Promise<number> {
+    const rows = await this.prisma.cost.findMany({
+      where: {
+        projectId: params.projectId,
+        costType: CostType.CLUSTERING,
+        createdAt: { gte: new Date(params.sinceMs) },
+      },
+      select: { amount: true, createdAt: true },
     });
+    return maxDailySpend(
+      rows.map((row) => ({ amount: row.amount, atMs: row.createdAt.getTime() })),
+    );
+  }
+
+  async findTopicModelCursor(
+    projectId: string,
+  ): Promise<{ id: string; occurredAtMs: number } | null> {
+    const cursor = await this.prisma.topicModelProjection.findUnique({
+      where: { projectId },
+      select: { id: true, OccurredAt: true },
+    });
+    return cursor ? { id: cursor.id, occurredAtMs: cursor.OccurredAt } : null;
   }
 
   async findSeedTopicRows(projectId: string): Promise<TopicClusteringSeedTopicRow[]> {

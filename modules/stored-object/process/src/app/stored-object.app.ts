@@ -13,16 +13,22 @@ import {
   type LinkUnownedStoredObjectsInput,
   type LinkUnownedStoredObjectsResult,
   type ImageProxyRequest,
+  type ImageProxySealOwner,
+  type ImageProxySealsInput,
+  type ImageProxyUrls,
+  type SignedImageProxyRequest,
   type ReadStoredObjectResult,
   type StoreStoredObjectFromBytesInput,
   type StoreStoredObjectFromBytesResult,
   type StoredObjectFileViewPermission,
   type StoredObjectHead,
   type StoredObjectReadUrl,
+  type StoredObjectProjectId,
   type StoredObjectReadUrlInput,
   type StoredObjectMetadata,
   type StoredObjectOwnerResolver,
   type StoredObjectReference,
+  type StoredObjectRequester,
   type StoredObjectServerConfig,
   type StoredObjectsConfirmUploadInput,
   type StoredObjectsCreateUploadInput,
@@ -62,6 +68,7 @@ import {
 } from "../services/stored-object-file-read.service.ts";
 import { StoredObjectOwnerLinkBackfillService } from "../services/stored-object-owner-link-backfill.service.ts";
 import { StoredObjectOwnerUnresolvedService } from "../services/stored-object-owner-unresolved.service.ts";
+import { StoredObjectRequesterAccessService } from "../services/stored-object-requester-access.service.ts";
 import { StoredObjectRetentionService } from "../services/stored-object-retention.service.ts";
 import { StoredObjectUploadSignerService } from "../services/stored-object-upload-signer.service.ts";
 import { StoredObjectService } from "../services/stored-object.service.ts";
@@ -184,7 +191,11 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
       owners: parts.owners,
       permissions: setup.permissions,
       rateLimits: repositories.rateLimits,
-      images: ImageProxyService.create({ images: setup.images }),
+      images: ImageProxyService.create({
+        images: setup.images,
+        signer: parts.signer,
+        rateLimits: repositories.rateLimits,
+      }),
     });
   }
 
@@ -193,6 +204,7 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
   readonly #retention: StoredObjectRetentionService;
   readonly #owners: StoredObjectOwnerResolver;
   readonly #permissions: AuthzApi;
+  readonly #requesters: StoredObjectRequesterAccessService;
   readonly #rateLimits: StoredObjectRateLimitRepository;
   readonly #images: ImageProxyService;
   readonly #files: StoredObjectFileReadService;
@@ -211,11 +223,13 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
     this.#retention = parts.retention;
     this.#owners = parts.owners;
     this.#permissions = parts.permissions;
+    this.#requesters = StoredObjectRequesterAccessService.create(parts.permissions);
     this.#rateLimits = parts.rateLimits;
     this.#images = parts.images;
     this.#files = StoredObjectFileReadService.create({
       countRead: (input) => this.countRead(input),
       assertProjectPermission: (input) => this.assertProjectPermission(input),
+      isClosedTo: (input) => this.#requesters.isClosedTo(input),
       isRecorded: (input) => this.#storage.isRecorded(input),
       resolveOwner: (input) => this.resolveOwner(input),
       readById: (input) => this.readById(input),
@@ -240,6 +254,23 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
   /** `GET /api/image-proxy`: an outside picture fetched behind the egress fence. */
   proxyImage(input: ImageProxyRequest): Promise<Response> {
     return this.#images.proxy(input);
+  }
+
+  /** The outside picture a share page's seal names; share's picture route asks it. */
+  proxySignedImage(input: SignedImageProxyRequest): Promise<Response> {
+    return this.#images.proxySigned(input);
+  }
+
+  /** A seal for each outside address a share page shows. */
+  async sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls> {
+    return this.#images.sealsFor(input);
+  }
+
+  /** The link and project a share picture's seal names, once its ask is counted. */
+  async openImageProxySeal(
+    input: SignedImageProxyRequest & { callerAddress: string | null },
+  ): Promise<ImageProxySealOwner> {
+    return this.#images.openSeal(input);
   }
 
   /** One fixed-window count of the caller's reads, on the module's rate-limit repository. */
@@ -267,6 +298,14 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
     permission: StoredObjectFileViewPermission;
   }): Promise<void> {
     return this.#permissions.authorizeProjectPermission(input);
+  }
+
+  /** Holds a route that puts a file in or takes one out to seeing inside the project (ADR-272). */
+  authorizeContentWrite(input: {
+    projectId: string;
+    requester: StoredObjectRequester;
+  }): Promise<void> {
+    return this.#requesters.authorizeContentWrite(input);
   }
 
   /** Begins an upload and answers where to put the bytes. */
@@ -364,6 +403,15 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
 
   deleteOwnedBy(input: { projectId: string }): Promise<DeleteProjectStoredObjectsResult> {
     return this.#storage.deleteOwnedBy(input);
+  }
+
+  deleteOwnerObjects(input: {
+    projectId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+  }): Promise<{ deletedObjects: number }> {
+    const { projectId, ...owners } = input;
+    return this.#retention.deleteOwnerObjects({ tenantId: projectId, ...owners });
   }
 
   linkUnownedObjects(

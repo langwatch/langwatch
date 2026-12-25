@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { NotificationCadence } from "./cadences.ts";
+import type { TriggerMatchPlan } from "./trigger-match-plan.ts";
+import type { TriggerQueryMigration } from "./trigger-query-migration.ts";
 import type { AlertType, TriggerAction, TriggerKind, TriggerTemplate } from "./trigger.ts";
 export type TriggerSummary = {
   id: string;
@@ -12,12 +14,18 @@ export type TriggerSummary = {
   actionParams: Record<string, unknown>;
   filters: Record<string, unknown>;
   filterQuery: string | null;
+  query?: string | null;
+  monitorId?: string | null;
+  matchPlan?: TriggerMatchPlan | null;
+  queryMigration?: TriggerQueryMigration | null;
   alertType: AlertType | null;
   message: string | null;
   customGraphId: string | null;
   notificationCadence: NotificationCadence;
   traceDebounceMs: number;
   templates: TriggerTemplate;
+  /** Who last saved it; see `triggerSchema`. */
+  savedById?: string | null;
 };
 const reportScheduleStatusSchemaDefinition = z.object({
   triggerId: z.string(),
@@ -85,3 +93,36 @@ export type AutomationFireStats = {
   lastFiredAt: TriggerFireStats["lastFiredAt"];
   recentFireCount: number;
 };
+
+/** Traces one preview lists. */
+export const TRIGGER_MATCH_PREVIEW_LIMIT = 5;
+
+/**
+ * Why a query lists no traces: it reads one value, does not output `TraceId`, or is refused as a
+ * trigger query.
+ */
+const triggerMatchPreviewGapSchema = z.enum(["value", "trace_id", "invalid"]);
+export type TriggerMatchPreviewGap = z.infer<typeof triggerMatchPreviewGapSchema>;
+
+/**
+ * What an unsaved trigger query matched recently, as trace ids alone: the reader's own traces list
+ * supplies the text, so its visibility rules hold. Spec: specs/trigger-match-preview.feature.
+ */
+const triggerMatchPreviewSchemaDefinition = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ready"),
+    /** The time read, in epoch milliseconds. */
+    window: z.object({ from: z.number(), to: z.number() }),
+    traceIds: z.array(z.string()).max(TRIGGER_MATCH_PREVIEW_LIMIT),
+    hasMore: z.boolean(),
+    /** Whether the project's content setting hides input and output from every message. */
+    hidesText: z.boolean(),
+  }),
+  z.object({ status: z.literal("unavailable"), reason: triggerMatchPreviewGapSchema }),
+]);
+export interface TriggerMatchPreviewSchema extends Named<
+  typeof triggerMatchPreviewSchemaDefinition
+> {}
+export const triggerMatchPreviewSchema: TriggerMatchPreviewSchema =
+  triggerMatchPreviewSchemaDefinition;
+export type TriggerMatchPreview = z.infer<typeof triggerMatchPreviewSchema>;

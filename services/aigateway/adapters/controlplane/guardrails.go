@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -163,7 +164,8 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, d
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
 	}
 
-	resp, err := c.signedPost(ctx, "/api/internal/gateway/guardrail/check", body)
+	// Only ctx bounds the check: the pooled client's 10 s is shorter than a PII check may take.
+	resp, err := c.signedPostVia(ctx, c.pollClient, signedRequest{path: "/api/internal/gateway/guardrail/check", body: body})
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, fmt.Errorf("guardrail check: %w", err)
 	}
@@ -171,7 +173,7 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, d
 	respBody, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, fmt.Errorf("guardrail check returned %d", resp.StatusCode)
+		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, guardrailRefusedError(resp.StatusCode)
 	}
 
 	var result guardrailCheckResponse
@@ -180,6 +182,18 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, d
 	}
 
 	return verdictFor(result)
+}
+
+// guardrailRefusedError is the status the control plane refused a check with.
+type guardrailRefusedError int
+
+func (e guardrailRefusedError) Error() string {
+	return fmt.Sprintf("guardrail check returned %d", int(e))
+}
+
+// LogRefusal states the answer for a log line.
+func (e guardrailRefusedError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{Status: int(e)}
 }
 
 // verdictFor maps the control plane's decision onto the data plane's verdict.

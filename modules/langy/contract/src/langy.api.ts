@@ -7,6 +7,7 @@ import type {
   SessionKeyPresented,
 } from "@langwatch/authorization";
 import { moduleApi } from "@langwatch/module";
+import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { LangyLocalRecord } from "./event-sourcing/folds/turn-fold.ts";
@@ -45,6 +46,7 @@ import type {
   LangyStartConversationTurnInput,
   LangyTurnResultInput,
 } from "./langy-conversation.ts";
+import type { LangyMirrorSettings } from "./langy-mirror-settings.ts";
 import type {
   langyControlCancelResultSchema,
   langyLocalStartCallRequestSchema,
@@ -59,6 +61,7 @@ import type {
   langyCompleteUiActionInputSchema,
   langyContinueConversationInputSchema,
   langyPanelConversationInputSchema,
+  langyRenewControlRequestInputSchema,
   langyPanelCreateConversationInputSchema,
   langyEgressGetInputSchema,
   langyEgressSetInputSchema,
@@ -82,6 +85,7 @@ import type {
   LangyConversationListPageDto,
   LangyConversationMessagesDto,
   langyConversationUpdateFrameSchema,
+  LangyTeamAccessDto,
 } from "./langy.dtos.ts";
 import type { LangyStreamFrame } from "./langy.stream-entry.ts";
 import type { LangyCredentialSession, LangyEgressAllowlist, LangyStopTurnInput } from "./langy.ts";
@@ -95,6 +99,49 @@ export interface LangyUsageCount {
   readonly turns: number;
   readonly activeUsers: number;
   readonly firstTurnAt?: number;
+}
+
+/**
+ * One group of Langy turns for the ops functions (ADR-202): a day (UTC, YYYY-MM-DD), the model the
+ * conversation last ran on, the turn's state and failure code. `users` counts distinct
+ * conversation owners; `toolErrorsByTool` counts failed tool calls by tool label.
+ */
+export interface LangyTurnOutcomeCount {
+  readonly day: string;
+  readonly model: string;
+  readonly turnState: string;
+  readonly failureCode: string | null;
+  readonly toolErrorsByTool: Readonly<Record<string, number>>;
+  readonly turns: number;
+  readonly users: number;
+}
+
+/** A window's outcome groups; `truncated` when the read hit its turn cap, so counts are floors. */
+export interface LangyTurnOutcomeCounts {
+  readonly counts: readonly LangyTurnOutcomeCount[];
+  readonly truncated: boolean;
+}
+
+/** One tool call as ids and codes: never its command, arguments, result or error text. */
+export interface LangyToolCallFacts {
+  readonly tool: string;
+  readonly status: string;
+  readonly durationMs: number | null;
+  /** `permission` or `question` when the call put a card up, else null. */
+  readonly waitKind: string | null;
+  readonly targetKind: string | null;
+  readonly targetId: string | null;
+}
+
+/** One turn as ids, codes and epoch millisecond times; tool calls in the order they began. */
+export interface LangyTurnFacts {
+  readonly turnId: string;
+  readonly state: string;
+  readonly failureCode: string | null;
+  readonly createdAt: number;
+  readonly startedAt: number | null;
+  readonly endedAt: number | null;
+  readonly toolCalls: readonly LangyToolCallFacts[];
 }
 
 /** A public Langy REST surface, each behind its own per-project rollout. */
@@ -133,6 +180,9 @@ export type LangyLocalWaitInput = LangyKeyCaller &
 /** The terminal's key owner (none for a key no person owns), and the request it addresses. */
 export type LangyControlOwnerInput = Readonly<{ actor: Actor | null }>;
 export type LangyControlRequestInput = LangyControlOwnerInput & Readonly<{ requestId: string }>;
+/** An approval, and the key it came in on: the session key it answers with names that key. */
+export type LangyControlApproveInput = LangyControlRequestInput &
+  Readonly<{ requestingApiKeyId?: string }>;
 export type LangyControlRequestCancelled = z.infer<typeof langyControlCancelResultSchema>;
 /** One UI action the page channel serves, as `langwatch ui actions` lists it. */
 export type LangyUiActionListing = Readonly<{
@@ -198,6 +248,10 @@ export type LangyStartUnattendedTurnInput = Readonly<{
   idempotencyKey: string;
   text: string;
   title: string;
+  /** The life the run's held key must still have when handed out, to outlast the run's lease. */
+  heldKeyMinRemainingMs?: number;
+  /** True: not counted against `langyUnattendedTurnsPerMinute`. Omitted, the turn is counted. */
+  isExemptFromRateLimit?: boolean;
 }>;
 
 /** One turn a caller holds for; `signal` is the caller's deadline and disconnect. */
@@ -314,13 +368,16 @@ export interface LangyApi {
   openRelayConnection(): LangyRelayConnection;
   getPage(input: LangyGetPageInput): Promise<LangyConversationListPage>;
   getEventsAfter(input: LangyGetEventsAfterInput): Promise<LangyConversationEventPage>;
-  recordUserMessage(input: {
+  /**
+   * Writes one system notice into the transcript without starting a turn. A person's
+   * message goes through a turn.
+   */
+  recordSystemNotice(input: {
     projectId: string;
     conversationId: string;
     userId: string;
     parts: jsonModule.LangyMessagePart[];
     title?: string | null;
-    role?: jsonModule.LangyMessageRole;
     messageId?: string;
   }): Promise<{ messageId: string }>;
   getLocalRecord(input: {
@@ -375,6 +432,19 @@ export interface LangyApi {
   recordPlanUpdated(input: LangyRecordPlanUpdatedInput): Promise<void>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<LangyUsageCount>;
+  /** Turns created in `[since, until)` epoch ms across `projectIds`, grouped for ops (ADR-202). */
+  findTurnOutcomeCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<LangyTurnOutcomeCounts>;
+  /** One conversation's turns; `LangyConversationNotFoundError` when the project holds none. */
+  getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]>;
+  /**
+   * Ids of the project's conversations of origin `run` created since the instant, newest first and
+   * capped. Archived ones are included: their traces remain.
+   */
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]>;
   /** The setup skill's prompt the empty states copy; an unknown skill throws `not_found`. */
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }>;
   /** Rollout gate, then the key's owner; an unowned or unentitled key throws. */
@@ -406,7 +476,7 @@ export interface LangyApi {
   listLocalControlRequests(input: LangyControlOwnerInput): Promise<ListControlRequestsResponse>;
   /** Approves one addressed request, answering its session key once. */
   approveLocalControlRequest(
-    input: LangyControlRequestInput,
+    input: LangyControlApproveInput,
   ): Promise<ApproveControlRequestResponse>;
   cancelLocalControlRequest(input: LangyControlRequestInput): Promise<LangyControlRequestCancelled>;
   /** The session-key door's check: who holds a minted key; any other key throws its refusal. */
@@ -464,6 +534,8 @@ export interface LangyApi {
   getModelsAllowed(
     input: LangyPanelCall<typeof langyProjectInputSchema>,
   ): Promise<{ modelsAllowed: string[] | null }>;
+  /** Team only for a member where team Langy is released; anything else is no team. */
+  getTeamAccess(input: LangyPanelCall<typeof langyProjectInputSchema>): Promise<LangyTeamAccessDto>;
   recordFeedback(input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>): Promise<void>;
   markFeedbackPromptShown(
     input: LangyPanelCall<typeof langyFeedbackPromptShownInputSchema>,
@@ -506,14 +578,16 @@ export interface LangyApi {
     input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
   ): Promise<{ disconnected: boolean }>;
   renewLocalControlRequest(
-    input: LangyPanelCall<typeof langyPanelConversationInputSchema>,
-  ): Promise<{ expiresAt: string }>;
+    input: LangyPanelCall<typeof langyRenewControlRequestInputSchema>,
+  ): Promise<{ expiresAt: string | null }>;
   getEgressState(
     input: LangyPanelCall<typeof langyEgressGetInputSchema>,
   ): Promise<z.infer<typeof langyEgressStateSchema>>;
   setEgressState(
     input: LangyPanelCall<typeof langyEgressSetInputSchema>,
   ): Promise<z.infer<typeof langyEgressStateSchema>>;
+  /** The project Langy's own traces are mirrored to, as this deployment configured it. */
+  getMirrorSettings(): LangyMirrorSettings;
 }
 
 export const LangyApi = moduleApi<LangyApi>()("langy");

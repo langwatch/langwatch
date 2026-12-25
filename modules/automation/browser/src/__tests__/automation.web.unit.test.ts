@@ -5,8 +5,8 @@ import { hostServiceFakes } from "@langwatch/browser/testing";
 import { describe, expect, it } from "vitest";
 
 import { automationWeb } from "../automation.web.ts";
-import { RegisteredAutomationDrawer } from "../features/authoring/ui/sections/automation-drawer.tsx";
 import { RegisteredViewAutomationDrawer } from "../features/authoring/ui/sections/view-automation-drawer.tsx";
+import { RegisteredAutomationEditorDrawer } from "../ui/sections/automation-statement-drawer.tsx";
 
 function browserDocument() {
   const mount = document.createElement("div");
@@ -17,14 +17,20 @@ function browserDocument() {
 }
 
 describe("given a browser that installs automation", () => {
-  describe("when the kernel renders with only a transport supplied", () => {
-    it("installs the module", async () => {
+  describe("when the kernel renders with a transport and the page's config supplied", () => {
+    /** @scenario "The webhook URL check follows the server's local URL switch" */
+    it("installs the module and projects the local URL switch", async () => {
       const installed = await createUi({ document: browserDocument(), mount: "root" })
         .withModules([hostServiceFakes(), automationWeb] as const)
         .withTransport({ query: () => Promise.resolve(null) })
+        .withInjectedConfig(() => ({
+          process: { mode: "test", deployment: "self-hosted", nlp: true },
+          automation: { allowInsecureLocalUrls: true },
+        }))
         .render();
 
       expect(installed.modules).toContain(automationWeb);
+      expect(installed.config).toEqual({ automation: { allowInsecureLocalUrls: true } });
     });
   });
 
@@ -32,7 +38,7 @@ describe("given a browser that installs automation", () => {
     it("answers with the automation drawer", async () => {
       const loaded = await installedDrawerLoaders([automationWeb]).automation?.();
 
-      expect(loaded).toEqual({ default: RegisteredAutomationDrawer });
+      expect(loaded).toEqual({ default: RegisteredAutomationEditorDrawer });
     });
   });
 
@@ -41,7 +47,7 @@ describe("given a browser that installs automation", () => {
     it("answers with the automation authoring drawer", async () => {
       const loaded = await installedDrawerLoaders([automationWeb]).editAutomationFilter?.();
 
-      expect(loaded).toEqual({ default: RegisteredAutomationDrawer });
+      expect(loaded).toEqual({ default: RegisteredAutomationEditorDrawer });
     });
   });
 

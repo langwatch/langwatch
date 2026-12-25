@@ -17,6 +17,7 @@ export enum ScenarioEventType {
   TOOL_CALL_START = "SCENARIO_TOOL_CALL_START",
   TOOL_CALL_ARGS = "SCENARIO_TOOL_CALL_ARGS",
   TOOL_CALL_END = "SCENARIO_TOOL_CALL_END",
+  HOOKS_RECORDED = "SCENARIO_HOOKS_RECORDED",
 }
 
 /** Statuses that are eligible for cancellation (still in-flight). */

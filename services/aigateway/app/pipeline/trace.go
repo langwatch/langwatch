@@ -94,6 +94,7 @@ func Trace(begin BeginSpanFunc, end EndSpanFunc) Interceptor {
 							UpstreamStatusCode: status,
 							UpstreamErrorType:  errType,
 							MirrorTier:         call.Bundle.Config.MirrorTier,
+							TraceContent:       call.Bundle.Config.TraceContent,
 							MirrorSourceOrgID:  call.Bundle.OrganizationID,
 						})
 					}
@@ -116,6 +117,7 @@ func Trace(begin BeginSpanFunc, end EndSpanFunc) Interceptor {
 						RequestBody:        call.Request.Body,
 						ResponseBody:       resp.Body,
 						MirrorTier:         call.Bundle.Config.MirrorTier,
+						TraceContent:       call.Bundle.Config.TraceContent,
 						MirrorSourceOrgID:  call.Bundle.OrganizationID,
 					})
 				}
@@ -152,6 +154,7 @@ func Trace(begin BeginSpanFunc, end EndSpanFunc) Interceptor {
 							UpstreamStatusCode: status,
 							UpstreamErrorType:  errType,
 							MirrorTier:         call.Bundle.Config.MirrorTier,
+							TraceContent:       call.Bundle.Config.TraceContent,
 							MirrorSourceOrgID:  call.Bundle.OrganizationID,
 						})
 					}
@@ -342,6 +345,7 @@ func (w *traceStreamWrapper) onClose() {
 				UpstreamStatusCode: status,
 				UpstreamErrorType:  errType,
 				MirrorTier:         w.bundle.Config.MirrorTier,
+				TraceContent:       w.bundle.Config.TraceContent,
 				MirrorSourceOrgID:  w.bundle.OrganizationID,
 			})
 			return nil

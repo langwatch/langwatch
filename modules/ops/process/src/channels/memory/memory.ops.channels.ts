@@ -6,8 +6,9 @@ import { MemoryCheckupProbeChannel } from "./memory.checkup-probe.channel.ts";
 import { MemoryUsageReportChannel } from "./memory.usage-report.channel.ts";
 
 /** The bug-report alert in memory: every report is kept and nothing reaches Slack. */
-class MemoryBugReportNotifierChannel implements BugReportNotifier {
+export class MemoryBugReportNotifierChannel implements BugReportNotifier {
   readonly reports: BugReport[] = [];
+  capNotices = 0;
 
   private constructor() {}
 
@@ -17,6 +18,10 @@ class MemoryBugReportNotifierChannel implements BugReportNotifier {
 
   async notify({ report }: { report: BugReport }): Promise<void> {
     this.reports.push(report);
+  }
+
+  async notifyAlertCapReached(): Promise<void> {
+    this.capNotices += 1;
   }
 }
 

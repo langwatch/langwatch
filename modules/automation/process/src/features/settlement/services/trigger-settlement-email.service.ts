@@ -13,6 +13,11 @@ import type { AutomationNotificationDelivery } from "../../../channels/automatio
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
+import {
+  deriveContextWithMessage,
+  rendersDefaultLayout,
+  TRACE_DEFAULTS_WITH_MESSAGE,
+} from "../../../rules/trigger-default-message.rules.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
 
 export type SettlementNotificationCandidate = {
@@ -54,6 +59,7 @@ export class TriggerSettlementEmailService {
     }
 
     const digest = this.dispatchDigest(input.triggerData);
+    const context = input.context();
     const eligibility = await this.resolveEligibility({
       projectId: input.projectId,
       triggerId: input.trigger.id,
@@ -68,11 +74,14 @@ export class TriggerSettlementEmailService {
     const recipientClaims = this.recipientClaims(input.trigger, input.projectId, digest);
     const templates = input.trigger.templates;
     const custom = templates.emailSubjectTemplate !== null || templates.emailBodyTemplate !== null;
-    if (custom) {
+    // The legacy email has no place for the ceiling notice, so such a digest renders the default
+    // with the configured message the legacy email would have shown.
+    if (custom || rendersDefaultLayout(input.trigger) || context.digest.unlisted > 0) {
       const rendered = await renderTriggerEmail({
         subjectTemplate: templates.emailSubjectTemplate,
         bodyTemplate: templates.emailBodyTemplate,
-        context: input.context(),
+        context: deriveContextWithMessage({ context, message: input.trigger.message }),
+        defaults: TRACE_DEFAULTS_WITH_MESSAGE,
       });
       await this.composition.delivery.sendEmail({
         recipients,
@@ -161,9 +170,14 @@ export class TriggerSettlementEmailService {
     };
   }
 
+  /** The digest's identity: its traces, or the UTC day for a digest of only the notice. */
   private dispatchDigest(triggerData: SettlementNotificationCandidate[]): string {
     const sortedTraceIds = triggerData.map(({ traceId }) => traceId).toSorted();
+    const identity =
+      sortedTraceIds.length > 0
+        ? sortedTraceIds.join(",")
+        : `notice:${this.composition.clock.now().toString().slice(0, 10)}`;
 
-    return createHash("sha256").update(sortedTraceIds.join(",")).digest("hex").slice(0, 16);
+    return createHash("sha256").update(identity).digest("hex").slice(0, 16);
   }
 }

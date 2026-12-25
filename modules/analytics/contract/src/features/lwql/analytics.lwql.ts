@@ -48,6 +48,7 @@ export const LWQL_DIAGNOSTIC_CODES = [
   "SHARE_WINDOW_LIMITED",
   "SOURCES_IGNORED",
   "GRANULARITY_COARSENED",
+  "SLOW_QUERY",
 ] as const;
 export const langWatchQLDiagnosticCodeSchema = z.enum(LWQL_DIAGNOSTIC_CODES);
 export type LangWatchQLDiagnosticCode = z.infer<typeof langWatchQLDiagnosticCodeSchema>;
@@ -134,7 +135,7 @@ export type LangWatchQLQueryResult = z.infer<typeof langWatchQLQueryResultSchema
  * published beside `cost:view` so a reader of main's schema keeps its meaning.
  */
 const langWatchQLGateSchemaDefinition = z.union([
-  z.enum(["input", "output", "costs"]),
+  z.enum(["input", "output", "tools", "costs"]),
   authzPermissionSchema,
 ]);
 export interface LangWatchQLGateSchema extends Named<typeof langWatchQLGateSchemaDefinition> {}
@@ -275,7 +276,19 @@ export type LangWatchQLProtections = Readonly<{
   canSeeCosts?: boolean | null;
   canSeeCapturedInput?: boolean | null;
   canSeeCapturedOutput?: boolean | null;
+  /**
+   * Per data-privacy category beyond input and output. An absent `tools` entry reads as visible,
+   * as on span reads, so a producer must name `tools` with `canSee: false` to restrict it.
+   */
+  contentCategories?: LangWatchQLContentCategories | null;
   catalogue: LangWatchQLCatalogueAccess;
+  /** The privacy policy could not be read, so content is hidden for now, not by a rule. */
+  isContentPolicyUnreadable?: boolean;
+}>;
+
+/** Whether the caller may see the tool calls (arguments and results) a project captured. */
+export type LangWatchQLContentCategories = Readonly<{
+  tools?: Readonly<{ canSee: boolean }> | null;
 }>;
 
 /**
@@ -298,6 +311,8 @@ export type LangWatchQLRunContext = Readonly<{
   timeWindow?: LangWatchQLTimeWindow;
   granularitySeconds?: number;
   onBudgetOverflow?: LangWatchQLBudgetOverflowMode;
+  /** The reader's IANA zone for `{dashboard_context_timezone:String}`; UTC when absent. */
+  timeZone?: string;
   /** A widget query's sources (AC200), `null` for its default; the default when absent. */
   sources?: RunSources;
   /** The projects a card names (AC207); absent, the board's project. */
@@ -306,9 +321,40 @@ export type LangWatchQLRunContext = Readonly<{
   userId?: string;
   /** The caller's request, as main's query took it: a hang-up stops judging (eval-functions). */
   signal?: AbortSignal;
-  /** Who ran it, for its log line and metrics only; it never changes what the query reads. */
+  /**
+   * Who ran it, for its log line and metrics, and the widget its kept eval results name
+   * (ADR-189); it never changes what the query reads.
+   */
   telemetry?: LangWatchQLRunTelemetry;
+  /**
+   * Set only by a service's own fixed statement that needs no period, with why; never by a
+   * transport. Lets it read a view `release_lwql_require_time_bound` would refuse unbounded.
+   */
+  timeBoundExemption?: Readonly<{ reason: string }>;
+  /**
+   * Set only by a background job, never by a transport: automation's value alert sweep and the
+   * insights run's board check. The run counts against that job's own window for the project, not
+   * the members' per-minute one, so neither can starve the other (actions.md 6.10).
+   */
+  rateBudget?: LangWatchQLRateBudget;
 }>;
+
+/** The per-project windows a run may count against besides the members' one. */
+export const LWQL_RATE_BUDGETS = [
+  "alert_sweep",
+  "backfill",
+  "backfill_preview",
+  "insight_board_check",
+] as const;
+export type LangWatchQLRateBudget = (typeof LWQL_RATE_BUDGETS)[number];
+/** Statements the value alert sweep may run per project per minute, apart from members'. */
+export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
+/** Statements the insights board check may run per project per minute, apart from members'. */
+export const LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE = 30;
+/** Passes a backfill may run per project per minute, apart from members' and live ones. */
+export const LWQL_BACKFILL_PER_MINUTE = 30;
+/** Passes the previews of backfills may run per project per minute; one takes up to ten. */
+export const LWQL_BACKFILL_PREVIEW_PER_MINUTE = 60;
 
 /**
  * The door a run came in by, named by the server and never by the browser: the `caller` of its
@@ -324,6 +370,7 @@ export const LWQL_TELEMETRY_CALLERS = [
   "langy",
   "saved_chart",
   "source_presence",
+  "insight_run",
 ] as const;
 /** One door a run can come in by. */
 export type LangWatchQLTelemetryCaller = (typeof LWQL_TELEMETRY_CALLERS)[number];
@@ -344,7 +391,12 @@ export type LangWatchQLExecuteInput = LangWatchQLRunContext &
   }>;
 
 /** The key columns a pass may select beside `TraceId`, when the statement projects them. */
-export const LWQL_PASS_KEY_COLUMNS = ["ThreadId", "SpanId", "OccurredAt"] as const;
+export const LWQL_PASS_KEY_COLUMNS = [
+  "ThreadId",
+  "SpanId",
+  "OccurredAt",
+  "ConversationId",
+] as const;
 export const langWatchQLPassKeyColumnSchema = z.enum(LWQL_PASS_KEY_COLUMNS);
 export type LangWatchQLPassKeyColumn = z.infer<typeof langWatchQLPassKeyColumnSchema>;
 
@@ -356,6 +408,13 @@ export function isLangWatchQLPassKeyColumn(name: string): name is LangWatchQLPas
 export const LWQL_PASS_AFTER_TRACE_PARAMETER = "instant_eval_after_trace_id";
 export const LWQL_PASS_AFTER_SPAN_PARAMETER = "instant_eval_after_span_id";
 export const LWQL_PASS_SAMPLE_BUCKET_PARAMETER = "instant_eval_buckets";
+export const LWQL_PASS_NEWEST_SINCE_PARAMETER = "lwql_pass_newest_since_ms";
+
+/** The parameter a newest-first pass ends its window at. */
+export const LWQL_PASS_NEWEST_UNTIL_PARAMETER = "lwql_pass_newest_until_ms";
+
+/** The column a statement outputs its rows' time under, for a `newest` pass to order by. */
+export const LWQL_PASS_ROW_TIME_COLUMN = "lwql_row_time";
 
 const passRowCountSchema = z.number().int().positive();
 const passKeyColumnsSchema = z.array(langWatchQLPassKeyColumnSchema).readonly();
@@ -374,6 +433,22 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       keyColumns: passKeyColumnsSchema,
       limit: passRowCountSchema,
       after: z.object({ traceId: z.string(), spanId: z.string().nullable() }).strict().optional(),
+      /** "spread" pages in the row ids' hash order: any prefix is an even, stable sample. */
+      order: z.literal("spread").optional(),
+      /**
+       * The newest traces first, one row each, of those since this time (epoch milliseconds) by
+       * the trace's own time. One page: it takes no cursor.
+       */
+      newestSinceMs: z.number().int().nonnegative().optional(),
+      /** With `newestSinceMs`: only the traces before this time. */
+      newestUntilMs: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** The newest traces, each once, by the time the statement outputs as `lwql_row_time`. */
+      kind: z.literal("newest"),
+      limit: passRowCountSchema,
     })
     .strict(),
   z
@@ -384,7 +459,14 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       buckets: passRowCountSchema,
     })
     .strict(),
-  z.object({ kind: z.literal("page"), traceIds: z.array(z.string()).readonly() }).strict(),
+  z
+    .object({
+      kind: z.literal("page"),
+      traceIds: z.array(z.string()).readonly(),
+      // A grouped view keys a row by a trace it cannot filter below its GROUP BY; its key can.
+      conversationIds: z.array(z.string()).readonly().optional(),
+    })
+    .strict(),
 ]);
 export interface LangWatchQLPassSchema extends Named<typeof langWatchQLPassSchemaDefinition> {}
 export const langWatchQLPassSchema: LangWatchQLPassSchema = langWatchQLPassSchemaDefinition;
@@ -406,12 +488,23 @@ export const langWatchQLEvalAnswerSchema: LangWatchQLEvalAnswerSchema =
   langWatchQLEvalAnswerSchemaDefinition;
 export type LangWatchQLEvalAnswer = z.infer<typeof langWatchQLEvalAnswerSchema>;
 
+/**
+ * A lower time bound a pass puts on every view its statement reads, for a stored statement that
+ * carries none: each view keeps the rows from `fromMs` (epoch milliseconds) on its time column.
+ */
+export type LangWatchQLPassWindow = Readonly<{ fromMs: number }>;
+
 /** A statement re-validated by the full policy, then run inside the wrapper its pass names. */
 export type LangWatchQLPassInput = Pick<
   LangWatchQLExecuteInput,
   "project" | "protections" | "sql" | "parameters"
 > &
-  Readonly<{ pass: LangWatchQLPass }> &
+  Readonly<{
+    pass: LangWatchQLPass;
+    window?: LangWatchQLPassWindow;
+    /** Binds the statement's period parameters, as a dashboard's window binds them (ADR-261). */
+    timeWindow?: LangWatchQLTimeWindow;
+  }> &
   LangWatchQLEvalAnswer;
 
 /**
@@ -448,8 +541,23 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   /** The statement's app-function calls, as the validator recorded them. */
   calls: readonly LangWatchQLAppFunctionCall[];
   traceIds: readonly string[];
+  /**
+   * The conversations the page's rows belong to, for a statement over `conversations`: the page
+   * then also requires its ConversationId among them, which reaches below the view's GROUP BY.
+   */
+  conversationIds?: readonly string[];
+  /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
+  window?: LangWatchQLPassWindow;
+  /** The period parameters the keys pass bound, bound the same for the page (ADR-261). */
+  timeWindow?: LangWatchQLTimeWindow;
 }> &
   LangWatchQLEvalAnswer;
+
+/** A hydrated page and whether every row fit: past the byte ceiling, trailing rows are dropped. */
+export type LangWatchQLTextPage = Readonly<{
+  rows: readonly Record<string, unknown>[];
+  isComplete: boolean;
+}>;
 
 /**
  * The eval-function gate Analytics hands the engine below it: resolved from the project's
@@ -491,6 +599,16 @@ export abstract class LangWatchQLService {
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
   /** For a run about to start: the placement gate, then the route, then the statement on it. */
   abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`; the run reads
+   * `projects`, or `projectId` alone when none are named.
+   */
+  abstract assertSavedTimeBound(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections: LangWatchQLProtections;
+  }): Promise<void>;
   abstract execute(
     input: LangWatchQLExecuteInput & LangWatchQLEvalGate,
   ): Promise<LangWatchQLQueryResult>;

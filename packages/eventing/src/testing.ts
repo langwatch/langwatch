@@ -1,3 +1,5 @@
+export { MemoryEventing } from "./services/__tests__/memoryEventing.ts";
+export { SteppedQueue } from "./services/__tests__/steppedQueue.ts";
 export {
   createMockAppendStore,
   createMockEventStore,

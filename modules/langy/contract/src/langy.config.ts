@@ -49,4 +49,6 @@ export function assertLangyServerConfig(
 
 export const langySecrets = {
   internal: Secret.load("LANGY_INTERNAL_SECRET", { optional: true }),
+  /** Also admitted on the internal door while LANGY_INTERNAL_SECRET rotates. */
+  internalPrevious: Secret.load("LANGY_INTERNAL_SECRET_PREVIOUS", { optional: true }),
 } as const;

@@ -2,21 +2,51 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   StaffFunctionNotFoundError,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionName,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
-import { type Instant, Temporal } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
-import { pageOf, rangeOf } from "../rules/staff-access-function.rules.ts";
+import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
+import {
+  maskedEvaluatorId,
+  pageOf,
+  plainEvaluatorType,
+  PROJECT_READS_IN_FLIGHT,
+  rangeOf,
+  isoOfMs,
+  pageInputOf,
+  type StaffAccessFunctionCall,
+  type StaffAccessCalledFunctionRun,
+  type StaffAccessCalledFunctionRuns,
+} from "../rules/staff-access-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
+import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
+import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
+import type { StaffAccessDigestFunctionService } from "./staff-access-digest-function.service.ts";
+import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
+import type { StaffAccessExperimentReplayFunctionService } from "./staff-access-experiment-replay-function.service.ts";
+import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
+import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
+import type { StaffAccessOnlineEvaluationConfigReadsService } from "./staff-access-online-evaluation-config-reads.service.ts";
+import type { StaffAccessOnlineEvaluationMoveReadsService } from "./staff-access-online-evaluation-move-reads.service.ts";
+import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
+import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
+import type { StaffAccessPrivacyFunctionService } from "./staff-access-privacy-function.service.ts";
+import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
+import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
+import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
 
 type ReadsDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listProvisioningSummaries" | "getOpsSnapshot">;
@@ -25,23 +55,34 @@ type ReadsDeps = Readonly<{
   entitlements: Pick<EntitlementApi, "getUsageLimits">;
   traces: Pick<TraceApi, "countIngestionByProject" | "findTracePresence">;
   evaluations: Pick<EvaluationApi, "countEvaluatorOutcomes">;
+  monitors: Pick<MonitorApi, "getAllByIds">;
   apiKeys: Pick<ApiKeyApi, "findKeyFactsForOrganization">;
   ops: Pick<OpsApi, "countQueueGroupsForTenants">;
   auth: Pick<AuthApi, "findSignInFacts">;
+  telemetry: Pick<StaffAccessTelemetryFunctionReadsService, "reads">;
+  langy: Pick<StaffAccessLangyFunctionReadsService, "reads">;
+  people: Pick<StaffAccessPeopleFunctionReadsService, "reads">;
+  activity: Pick<StaffAccessActivityFunctionReadsService, "reads">;
+  platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
+  billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
+  experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
+  experimentReplay: Pick<StaffAccessExperimentReplayFunctionService, "reads">;
+  observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
+  platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
+  providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
+  topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
+  onlineEvaluationMove: Pick<StaffAccessOnlineEvaluationMoveReadsService, "reads">;
+  onlineEvaluations: Pick<StaffAccessOnlineEvaluationConfigReadsService, "reads">;
+  digest: Pick<StaffAccessDigestFunctionService, "reads">;
+  privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
 }>;
-
-type Run<Name extends StaffAccessFunctionName> = (input: {
-  input: StaffAccessFunctionInput<Name>;
-  organizationId: string;
-  at: Instant;
-}) => Promise<StaffAccessFunctionOutput<Name>>;
 
 /**
  * Each ops function's read, through the owning module's `*Api` (ARCHITECTURE.md §3): staff
  * access reads no other module's tables. An `org` function reads only the approved organization.
  */
 export class StaffAccessFunctionReadsService {
-  private readonly reads: { [Name in StaffAccessFunctionName]: Run<Name> };
+  private readonly reads: StaffAccessCalledFunctionRuns<StaffAccessFunctionName>;
 
   private constructor(private readonly deps: ReadsDeps) {
     this.reads = {
@@ -54,6 +95,22 @@ export class StaffAccessFunctionReadsService {
       "org.usage_limits": (call) => this.usageLimits(call),
       "org.api_keys": (call) => this.apiKeys(call),
       "queues.tenant": (call) => this.tenantQueues(call),
+      ...deps.telemetry.reads,
+      ...deps.langy.reads,
+      ...deps.people.reads,
+      ...deps.activity.reads,
+      ...deps.platform.reads,
+      ...deps.billing.reads,
+      ...deps.experiments.reads,
+      ...deps.experimentReplay.reads,
+      ...deps.observability.reads,
+      ...deps.platformTraces.reads,
+      ...deps.providers.reads,
+      ...deps.topics.reads,
+      ...deps.onlineEvaluationMove.reads,
+      ...deps.onlineEvaluations.reads,
+      ...deps.digest.reads,
+      ...deps.privacy.reads,
     };
   }
 
@@ -67,18 +124,28 @@ export class StaffAccessFunctionReadsService {
     input,
     organizationId,
     at,
+    call,
   }: {
     name: Name;
     input: unknown;
     organizationId: string | null;
     at: Instant;
+    call: StaffAccessFunctionCall;
   }): Promise<StaffAccessFunctionOutput<Name>> {
-    const read = this.reads[name] as Run<Name>;
+    const read = this.reads[name] as StaffAccessCalledFunctionRun<Name>;
     return read({
       input: input as StaffAccessFunctionInput<Name>,
       organizationId: organizationId ?? "",
       at,
+      call,
     });
+  }
+
+  /** A call's input as its trail row keeps it. */
+  trailInputOf({ name, input }: { name: StaffAccessFunctionName; input: unknown }): unknown {
+    return Object.hasOwn(STAFF_ACCESS_TRACE_FUNCTIONS, name)
+      ? this.deps.platformTraces.trailInputOf(input)
+      : input;
   }
 
   private async findOrganizations({
@@ -240,24 +307,64 @@ export class StaffAccessFunctionReadsService {
       since: range.since.epochMilliseconds,
       until: range.until.epochMilliseconds,
     });
-    const rows = outcomes.map((outcome) => ({
-      projectId: outcome.projectId,
-      evaluatorId: outcome.evaluatorId,
-      evaluatorType: outcome.evaluatorType,
-      runs: outcome.runs,
-      errors: outcome.errors,
-      skipped: outcome.skipped,
-      errorsByCode: Object.fromEntries(
-        outcome.errorsByCode.map(({ code, count }) => [code, count]),
-      ),
-      lastErrorAt: outcome.lastErrorAt === null ? null : isoOfMs(outcome.lastErrorAt),
-    }));
+    const monitors = await this.monitorsOf({ outcomes });
+    const rows = outcomes.map((outcome) => {
+      const monitor = monitors.get(`${outcome.projectId}/${outcome.evaluatorId}`);
+      return {
+        ...monitorStateOf(monitor),
+        projectId: outcome.projectId,
+        evaluatorId: maskedEvaluatorId({
+          evaluatorId: outcome.evaluatorId,
+          isMonitor: monitor !== undefined,
+        }),
+        evaluatorType: plainEvaluatorType(outcome.evaluatorType),
+        runs: outcome.runs,
+        errors: outcome.errors,
+        skipped: outcome.skipped,
+        errorsByCode: Object.fromEntries(
+          outcome.errorsByCode.map(({ code, count }) => [code, count]),
+        ),
+        lastErrorAt: outcome.lastErrorAt === null ? null : isoOfMs(outcome.lastErrorAt),
+      };
+    });
     return pageOf({
       rows,
       keyOf: (row) => `${row.projectId}/${row.evaluatorId}`,
       name: "org.evaluator_errors",
       ...pageInputOf(input),
     });
+  }
+
+  /** The monitors behind the outcomes, by project and id; a deleted one is absent. */
+  private async monitorsOf({
+    outcomes,
+  }: {
+    outcomes: readonly { projectId: string; evaluatorId: string }[];
+  }): Promise<Map<string, MonitorState>> {
+    const idsByProject = new Map<string, Set<string>>();
+    for (const outcome of outcomes) {
+      const ids = idsByProject.get(outcome.projectId) ?? new Set<string>();
+      ids.add(outcome.evaluatorId);
+      idsByProject.set(outcome.projectId, ids);
+    }
+    const found: Monitor[] = [];
+    await pMapLimited({
+      items: [...idsByProject.entries()],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async ([projectId, ids]) => {
+        found.push(...(await this.deps.monitors.getAllByIds({ projectId, monitorIds: [...ids] })));
+      },
+    });
+    return new Map(
+      found.map((monitor) => [
+        `${monitor.projectId}/${monitor.id}`,
+        {
+          enabled: monitor.enabled,
+          createdById: monitor.createdById ?? null,
+          autoPausedAtMs: monitor.autoPausedAt ? monitor.autoPausedAt.getTime() : null,
+        },
+      ]),
+    );
   }
 
   private async usageLimits({
@@ -337,16 +444,24 @@ export class StaffAccessFunctionReadsService {
   }
 }
 
-function isoOfMs(ms: number): string {
-  return isoText(Temporal.Instant.fromEpochMilliseconds(ms));
-}
+type MonitorState = Readonly<{
+  enabled: boolean;
+  createdById: string | null;
+  autoPausedAtMs: number | null;
+}>;
 
-function pageInputOf(input: { limit?: number; cursor?: string }): {
-  limit?: number;
-  cursor?: string;
+/** Who created the monitor, and when and why it stopped running: paused itself, or turned off. */
+function monitorStateOf(monitor: MonitorState | undefined): {
+  createdByUserId: string | null;
+  disabledAt: string | null;
+  disabledReasonCode: "error_rate" | "manual" | null;
 } {
-  return {
-    ...(input.limit === undefined ? {} : { limit: input.limit }),
-    ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-  };
+  if (!monitor) return { createdByUserId: null, disabledAt: null, disabledReasonCode: null };
+  const createdByUserId = monitor.createdById;
+  if (monitor.enabled) return { createdByUserId, disabledAt: null, disabledReasonCode: null };
+  if (monitor.autoPausedAtMs === null) {
+    return { createdByUserId, disabledAt: null, disabledReasonCode: "manual" };
+  }
+  const disabledAt = isoOfMs(monitor.autoPausedAtMs);
+  return { createdByUserId, disabledAt, disabledReasonCode: "error_rate" };
 }

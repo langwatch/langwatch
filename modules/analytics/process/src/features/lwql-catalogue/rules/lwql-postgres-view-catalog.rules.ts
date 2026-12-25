@@ -287,7 +287,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Score: { source: "score" },
       Label: { source: "label" },
       Passed: { source: "passed" },
-      Details: { source: "details", content: ["input", "output"] }, // quotes input and output
+      Details: { source: "details", content: ["input", "output", "tools"] }, // quotes the run
       Cost: { source: "cost", access: { allOf: ["cost:view"] } },
       DatasetSlug: { source: "datasetSlug" },
       DatasetId: { source: "datasetId" },
@@ -399,6 +399,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       excludedOrigins: "omit", // deprecated, unread since queries name their sources (AC200)
       homeProduct: "omit", // which product's sidebar lists the board; navigation only
       myDashboardOfUserId: "omit", // marks a member's own default board; navigation only
+      dataFrom: "omit", // where the board's widgets read; read by the board, never queried
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -552,8 +553,12 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Slug: { source: "slug" },
       Type: { source: "type" },
       Config: { source: "config", content: "output" },
+      engine: "omit", // published with the engine settings, ADR-234
       WorkflowId: { source: "workflowId" },
+      workflowVersionId: "omit", // exposing it changes the view and needs a reprovision step
       CopiedFromEvaluatorId: { source: "copiedFromEvaluatorId" },
+      TemplateId: { source: "templateId" },
+      TemplateVersion: { source: "templateVersion" },
       ArchivedAt: { source: "archivedAt" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
@@ -744,6 +749,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastReportAt: { source: "lastReportAt" },
       ReportedCostNanoUsd: { source: "reportedCostNanoUsd", access: { allOf: ["cost:view"] } },
       ReportCount: { source: "reportCount" },
+      erasurePending: "omit", // internal erasure bookkeeping (ADR-217)
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -975,6 +981,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastError: { content: "output" },
       LastModel: "inherit",
       Origin: "inherit",
+      ScopeType: "inherit",
+      Visibility: "inherit",
       PendingHandoffToken: "omit", // secret
       PendingHandoffTurnId: "inherit",
       RunToken: "omit", // secret
@@ -999,7 +1007,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Status: "inherit",
       QuestionParts: { content: "output" },
       AnswerParts: { content: "output" },
-      ToolCallsPayload: { source: "ToolCalls", content: "output" }, // not the ToolCalls count
+      // The tool calls themselves, not the ToolCalls count.
+      ToolCallsPayload: { source: "ToolCalls", content: ["output", "tools"] },
       PlanPayload: { source: "Plan", content: "output" }, // not a plan label
       Error: { content: "output" },
       StartedAt: "inherit",
@@ -1022,6 +1031,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       MessageId: "inherit",
       Role: "inherit",
       Parts: { content: "output" },
+      UserId: "omit", // message authors are not offered to LangWatchQL yet
       SourceEventId: "inherit",
       OccurredAt: "inherit",
       AcceptedAt: "inherit",
@@ -1105,6 +1115,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       FallbackPriorityGlobal: { source: "fallbackPriorityGlobal" },
       LangySkipPermissionsModels: { source: "langySkipPermissionsModels", content: "output" },
       lastListedModelIds: "omit", // bookkeeping for the model import on save
+      lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
+      lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
       HealthStatus: { source: "healthStatus" },
       CircuitOpenedAt: { source: "circuitOpenedAt" },
       LastHealthCheckAt: { source: "lastHealthCheckAt" },
@@ -1139,6 +1151,18 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       EvaluatorLabel: { source: "evaluatorLabel" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
+      // The online evaluation query fields (ADR-235) stay unpublished while behind their flag.
+      query: "omit",
+      endRule: "omit",
+      schedule: "omit",
+      dailyCapUsd: "omit",
+      matchPlan: "omit",
+      cappedUntil: "omit",
+      autoPausedCause: "omit", // picks the pause notice's words; AutoPausedReason is what is read
+      systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
+      batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
+      evaluatorSince: "omit", // read by a backtest alone, to leave out older verdicts (ADR-244)
+      preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
   }),
   notifications: defineTableCatalogue({
@@ -1177,6 +1201,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       ProjectSlug: { source: "slug" },
       apiKey: "omit", // secret
       legacyApiKeyLastUsedAt: "omit", // operator column for retiring legacy keys
+      apiKeyHash: "omit", // digest of a secret
       lwqlKey: "omit", // secret
       TeamId: { source: "teamId" },
       Language: { source: "language", content: "output" },
@@ -1428,6 +1453,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       JudgeModel: { source: "judgeModel" },
       TraceQuietPeriodMs: { source: "traceQuietPeriodMs" },
       TraceWaitTimeoutMs: { source: "traceWaitTimeoutMs" },
+      MaxParallel: { source: "maxParallel" },
       Kind: { source: "kind" },
       ScopeConfig: { source: "scope", content: "output" }, // not a scope label
       Fields: { source: "fields", content: "output" },
@@ -1523,7 +1549,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       TenantId: { source: "projectId" },
       TraceEditOverlayId: { source: "id" },
       TraceId: { source: "traceId" },
-      Patch: { source: "patch", content: "output" },
+      Patch: { source: "patch", content: ["output", "input", "tools"] }, // edits any span field
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
       CreatedAt: { source: "createdAt" },
@@ -1541,6 +1567,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       CustomGraphId: { source: "customGraphId" },
       ResolvedAt: { source: "resolvedAt" },
       openIncidentKey: "omit", // secret
+      groupKey: "omit", // the group values an alert incident opened for, read by automation only
+      sendPendingAt: "omit", // the send lease on an incident's claim, read by automation only
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1573,6 +1601,12 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       NotificationCadence: { source: "notificationCadence", content: "output" },
       TraceDebounceMs: { source: "traceDebounceMs" },
       CustomGraphId: { source: "customGraphId" },
+      query: "omit", // the trigger's statement, read only by automation
+      matchPlan: "omit", // derived from the statement, read only by automation
+      monitorId: "omit", // the online evaluation a follow-up names, read only by automation
+      queryMigration: "omit", // what the silent migration decided, read only by automation
+      savedById: "omit", // who last saved the trigger, read only by automation
+      queryRefusedAt: "omit", // the count before a pause, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({
@@ -1623,6 +1657,9 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LicenseInstanceId: { source: "licenseInstanceId" },
       LicenseExpiresAt: { source: "licenseExpiresAt" },
       licenseId: "omit", // not offered until gateway decides how its licence columns read
+      lineageUserId: "omit", // credential lineage, read by the standing check (ADR-210)
+      lineageApiKeyId: "omit", // credential lineage, read by the standing check (ADR-210)
+      providerCredential: "omit", // secret, a sealed provider credential
     },
   }),
   webhook_endpoint_deliveries: defineTableCatalogue({

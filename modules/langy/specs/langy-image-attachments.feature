@@ -36,8 +36,28 @@ Feature: Images attached to a Langy message reach the model
   @integration
   Scenario: The composer has no Context and Skills hint buttons
     Given the Langy composer is open
-    Then the rail under the text shows the model picker and the attach button
+    Then the rail under the text shows the model picker, the plus button and Send, in that order
     And no "Context" or "Skills" hint button is shown
+
+  @integration
+  Scenario: The plus menu offers Attach an image
+    Given the Langy composer is open
+    When the person opens the plus button
+    Then a menu offers "Attach an image"
+    And picking it opens the file picker and the chosen files are attached
+
+  @integration
+  Scenario: Hovering an attached image previews it large
+    Given the Langy composer has an attached image
+    When the person hovers or focuses its thumbnail
+    Then a preview shows the image large with its file name underneath
+    And pressing the thumbnail's remove button does not open the preview
+
+  @integration
+  Scenario: Send sits at the right end of the rail
+    Given the Langy panel composer is open
+    Then the model picker comes first, then the plus button, then Send at the far right of the rail
+    And the home composer keeps Send beside its input
 
   @unit
   Scenario: An image upload is created for the langy_attachment purpose

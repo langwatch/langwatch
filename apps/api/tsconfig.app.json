@@ -231,6 +231,15 @@
       "path": "../../modules/agent/process/tsconfig.build.json"
     },
     {
+      "path": "../../modules/account-suspension/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/user/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/trace/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/test-harness/tsconfig.build.json"
     },
     {
@@ -271,6 +280,9 @@
     },
     {
       "path": "../../packages/ksuid/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/insight/contract/tsconfig.build.json"
     },
     {
       "path": "../../modules/identity/contract/tsconfig.build.json"

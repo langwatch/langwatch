@@ -1,4 +1,4 @@
-import { canonicalErrorResponse } from "@langwatch/api/rest";
+import { bindMiddlewareContext, canonicalErrorResponse } from "@langwatch/api/rest";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
 import { createTenantId } from "@langwatch/eventing";
@@ -6,7 +6,11 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type * as observability from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import { SimulationRunStatus } from "@langwatch/scenario-contract";
-import type { SimulationRunData, SimulationService } from "@langwatch/scenario-contract";
+import type {
+  RunReporter,
+  SimulationRunData,
+  SimulationService,
+} from "@langwatch/scenario-contract";
 import { describe, expect, it, vi } from "vitest";
 
 const logInfo = vi.hoisted(() => vi.fn());
@@ -19,7 +23,7 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
 import { simulationRunState } from "../../__tests__/support/simulation-run-state.fixture.ts";
 import type { ScenarioTabStore } from "../../app/scenario.app.ts";
 import { MemoryScenarioRepositories } from "../../repositories/memory/memory.scenario.repositories.ts";
-import { scenarioEventsRest } from "../scenario-event.rest.ts";
+import { scenarioEventReporter, scenarioEventsRest } from "../scenario-event.rest.ts";
 import {
   createScenarioRestTestApp,
   createScenarioRestTestRuntime,
@@ -42,6 +46,7 @@ async function buildEventFamily(
     authenticated?: boolean;
     plans?: Partial<EntitlementApi>;
     featureFlags?: Partial<FeatureFlagApi>;
+    reporter?: RunReporter;
   } = {},
 ) {
   const world = await createScenarioRestTestApp({
@@ -62,10 +67,14 @@ async function buildEventFamily(
   const { runtime, projectContext } = createScenarioRestTestRuntime({
     authenticated: options.authenticated,
   });
+  const reporter: RunReporter = options.reporter ?? { type: "apiKey", id: "key_scenario_rest" };
   const mounted = runtime.mount(scenarioEventsRest.router(), {
     app: () => world.app,
     onError: canonicalErrorResponse,
-    middlewareContext: [projectContext],
+    middlewareContext: [
+      projectContext,
+      bindMiddlewareContext(scenarioEventReporter, () => reporter),
+    ],
   });
 
   return {
@@ -536,6 +545,58 @@ describe("the scenario-events REST declaration", () => {
 
       expect(response.status).toBe(201);
       expect(publishProjectEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when an event brings a run's messages and trace ids", () => {
+    /** @scenario "A run's messages record the credential that reported them, never the payload's claim" */
+    it("records the door's credential on a snapshot and ignores a reporter named in the body", async () => {
+      const messageSnapshot = vi.fn(async (_input: unknown) => {});
+      const family = await buildEventFamily({
+        simulations: { messageSnapshot },
+        reporter: { type: "apiKey", id: "key-reporting" },
+      });
+
+      const response = await postJson(family, "/api/scenario-events", {
+        ...messageSnapshotEvent(),
+        messages: [{ id: "message-a", role: "assistant", content: "hi", trace_id: "trace-a" }],
+        reportedBy: { type: "user", id: "user-someone-else" },
+      });
+
+      expect(response.status).toBe(201);
+      expect(messageSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          traceIds: ["trace-a"],
+          reportedBy: { type: "apiKey", id: "key-reporting" },
+        }),
+      );
+    });
+
+    /** @scenario "A run's messages record the credential that reported them, never the payload's claim" */
+    it("records the door's credential on a finished message", async () => {
+      const textMessageEnd = vi.fn(async (_input: unknown) => {});
+      const family = await buildEventFamily({
+        simulations: { textMessageEnd },
+        reporter: { type: "legacyProjectKey" },
+      });
+
+      const response = await postJson(family, "/api/scenario-events", {
+        type: "SCENARIO_TEXT_MESSAGE_END",
+        timestamp: 1,
+        batchRunId: "batch-a",
+        scenarioId: "scenario-a",
+        scenarioRunId: "run-a",
+        scenarioSetId: "default",
+        messageId: "message-a",
+        role: "assistant",
+        content: "hi",
+        traceId: "trace-a",
+      });
+
+      expect(response.status).toBe(201);
+      expect(textMessageEnd).toHaveBeenCalledWith(
+        expect.objectContaining({ traceId: "trace-a", reportedBy: { type: "legacyProjectKey" } }),
+      );
     });
   });
 

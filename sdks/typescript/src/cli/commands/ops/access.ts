@@ -26,6 +26,10 @@ import {
   staffAccessFetch,
   waitForDecision,
 } from "./_shared";
+import { type ListedFunction, suggestOpsCall } from "./call-hint";
+
+/** How long the optional first-call hint may wait for the function listing. */
+const SUGGESTION_TIMEOUT_MS = 3_000;
 
 interface CreatedRequest {
   requestId: string;
@@ -74,6 +78,48 @@ const sessionTable = (summary: ReturnType<typeof describeSession>): void => {
     ["Expires", new Date(summary.expiresAt).toLocaleString()],
     ["Session file", summary.sessionFile],
   ]);
+};
+
+/** What a redeemed session prints: the command to start with, then the session. */
+const printRedeemed = ({
+  summary,
+  suggestedCall,
+}: {
+  summary: ReturnType<typeof describeSession>;
+  suggestedCall: string | null;
+}): void => {
+  if (summary.hasApiKey) {
+    console.log(
+      chalk.green("Access granted. Run a normal command on it with --ops-session, e.g.:"),
+    );
+    console.log(chalk.cyan("  langwatch trace search --ops-session"));
+  } else if (suggestedCall) {
+    console.log(chalk.green("Access granted. Call an approved function, e.g.:"));
+    console.log(chalk.cyan(`  ${suggestedCall}`));
+  } else {
+    console.log(
+      chalk.green("Access granted. Each function's input: langwatch ops functions -o json"),
+    );
+  }
+  sessionTable(summary);
+};
+
+/** A first `ops call` line built from the server's input schemas; null when it can't be read. */
+const suggestFirstCall = async ({ session }: { session: OpsSession }): Promise<string | null> => {
+  const approved = session.functions ?? [];
+  if (!session.opsToken || approved.length === 0) return null;
+  try {
+    const page = await staffAccessFetch<{ items: ListedFunction[] }>({
+      method: "GET",
+      path: "/api/staff-access/functions",
+      bearer: session.opsToken,
+      endpoint: session.endpoint,
+      signal: AbortSignal.timeout(SUGGESTION_TIMEOUT_MS),
+    });
+    return suggestOpsCall({ approved, listing: page.items, now: new Date() }) ?? null;
+  } catch {
+    return null;
+  }
 };
 
 /** Redeems an approved request and writes the session file. */
@@ -127,22 +173,28 @@ const redeemInto = async ({
   const file = saveOpsSession(session);
   forgetPendingRequest({ requestId });
   const summary = describeSession({ session, file });
+  const suggestedCall = session.apiKey ? null : await suggestFirstCall({ session });
   return {
-    data: { status: "redeemed", ...summary },
-    table: () => {
-      if (summary.hasApiKey) {
-        console.log(
-          chalk.green("Access granted. Run a normal command on it with --ops-session, e.g.:"),
-        );
-        console.log(chalk.cyan("  langwatch trace search --ops-session"));
-      } else {
-        console.log(chalk.green("Access granted. Call an approved function, e.g.:"));
-        const first = summary.functions[0] ?? "<name>";
-        console.log(chalk.cyan(`  langwatch ops call ${first} --input '{}'`));
-      }
-      sessionTable(summary);
-    },
+    data: { status: "redeemed", ...summary, suggestedCall },
+    table: () => printRedeemed({ summary, suggestedCall }),
   };
+};
+
+const LEASE_SCOPE = "ops:lease";
+const LEASE_READ_FUNCTIONS = ["signups.recent", "signup.banned_domains", "users.find"];
+const LEASE_MINUTES_MIN = 60;
+const LEASE_MINUTES_MAX = 480;
+
+/** `4h`, `90m` or `1h30m` as whole minutes within the lease's bounds; refused otherwise. */
+const parseLeaseMinutes = ({ duration }: { duration: string }): number => {
+  const match = /^(?:(\d+)h)?(?:(\d+)m)?$/.exec(duration.trim().toLowerCase());
+  const minutes = match?.[0] ? Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0) : NaN;
+  if (!Number.isInteger(minutes) || minutes < LEASE_MINUTES_MIN || minutes > LEASE_MINUTES_MAX) {
+    throw validationError(
+      "--duration takes hours or minutes such as 4h, 90m or 1h30m, from 1h to 8h.",
+    );
+  }
+  return minutes;
 };
 
 /**
@@ -156,7 +208,9 @@ export const opsAccessRequestCommand = async ({
   reason,
   project,
   wait = false,
+  duration,
 }: {
+  duration?: string;
   scope?: string[];
   fn?: string[];
   org?: string;
@@ -165,8 +219,16 @@ export const opsAccessRequestCommand = async ({
   wait?: boolean;
 }): Promise<CommandResult> => {
   const scopes = [...new Set(scope.map((value) => value.trim()).filter(Boolean))];
-  const functions = [...new Set(fn.map((value) => value.trim()).filter(Boolean))];
+  let functions = [...new Set(fn.map((value) => value.trim()).filter(Boolean))];
   if (scopes.length === 0) throw validationError("Pass at least one --scope.");
+  const isLease = scopes.length === 1 && scopes[0] === LEASE_SCOPE;
+  if (duration !== undefined && !isLease) {
+    throw validationError(
+      `--duration only applies to a request for exactly --scope ${LEASE_SCOPE}.`,
+    );
+  }
+  const leaseMinutes = duration === undefined ? undefined : parseLeaseMinutes({ duration });
+  if (isLease && functions.length === 0) functions = LEASE_READ_FUNCTIONS;
   const why = reason?.trim();
   if (!why) throw validationError("Pass --reason with why this access is needed.");
   if (why.length > 500) throw validationError("--reason is limited to 500 characters.");
@@ -186,6 +248,7 @@ export const opsAccessRequestCommand = async ({
       codeChallengeMethod: "S256",
       machine: describeMachine(),
       ...(functions.length > 0 ? { functions } : {}),
+      ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
     },
     endpoint,
   });

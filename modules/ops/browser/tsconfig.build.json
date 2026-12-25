@@ -48,10 +48,13 @@
       "path": "../../../packages/observability/tsconfig.build.json"
     },
     {
-      "path": "../../identity/contract/tsconfig.build.json"
+      "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
+      "path": "../../identity/contract/tsconfig.build.json"
     },
     {
       "path": "../../feature-flag/contract/tsconfig.build.json"

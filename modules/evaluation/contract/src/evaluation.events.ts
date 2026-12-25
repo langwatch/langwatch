@@ -8,6 +8,7 @@ import {
   EVALUATION_SCHEDULED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_TYPE,
 } from "./evaluation-event.constants.ts";
+import { evaluationResultColumnsSchema } from "./evaluation.ts";
 
 /**
  * Base metadata for evaluation events.
@@ -114,6 +115,7 @@ const evaluationCompletedEventDataSchemaDefinition = z.object({
   error: z.string().nullable().optional(),
   errorDetails: z.string().nullable().optional(),
   costId: z.string().nullable().optional(),
+  ...evaluationResultColumnsSchema.shape,
 });
 export interface EvaluationCompletedEventDataSchema extends Named<
   typeof evaluationCompletedEventDataSchemaDefinition
@@ -157,6 +159,16 @@ const evaluationReportedEventDataSchemaDefinition = z.object({
   error: z.string().nullable().optional(),
   errorDetails: z.string().nullable().optional(),
   costId: z.string().nullable().optional(),
+  /** The evaluator version that judged the run; absent on runs reported without one. */
+  evaluatorVersion: z.number().int().positive().nullish(),
+  /**
+   * Whether an online evaluation ran after this evaluator when the result was recorded (ADR-254).
+   * Absent where the producer did not check: the dependent subscriber then runs as before.
+   */
+  hasDependents: z.boolean().optional(),
+  /** From an online evaluation the system created, not a member; not billed (ADR-266). */
+  systemCreated: z.boolean().optional(),
+  ...evaluationResultColumnsSchema.shape,
 });
 export interface EvaluationReportedEventDataSchema extends Named<
   typeof evaluationReportedEventDataSchemaDefinition

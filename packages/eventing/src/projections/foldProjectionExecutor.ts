@@ -10,14 +10,19 @@ import {
   incrementEsFoldStoreMissProbeTotal,
   observeEsFoldBlindReapplyEvents,
 } from "../metrics.ts";
-import { FoldStateNotVisibleError } from "../services/errorHandling.ts";
+import { ConfigurationError, FoldStateNotVisibleError } from "../services/errorHandling.ts";
 import {
   type EventLogPageCursor,
   eventLogPageCursorAfter,
 } from "../stores/event-log-page-order.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
-import { appliedTokenOf } from "./appliedToken.ts";
-import { MAX_APPLIED_EVENT_IDS, mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
+import {
+  type AppliedArrival,
+  appliedTokenOf,
+  newestApplied,
+  withAppliedArrival,
+} from "./appliedToken.ts";
+import { mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition } from "./foldProjection.types.ts";
 import { type ProjectionStoreContext, readWindowAround } from "./projectionStoreContext.ts";
 import { projectionConsumes } from "./sealedProjection.ts";
@@ -158,15 +163,43 @@ function withAppliedEventIds(
   return { ...context, appliedEventIds };
 }
 
-/** The events with one kept per applied token: two ids under one key are one event. */
-function uniqueByAppliedToken<E extends Event>(events: readonly E[]): E[] {
+/** What makes two events one to a fold: their key, or only their id where the last copy wins. */
+function copyTokenOf<State, E extends Event>(
+  projection: FoldProjectionDefinition<State, E>,
+): (event: Event) => string {
+  return projection.options?.lastCopyWins ? (event) => event.id : appliedTokenOf;
+}
+
+/** The events a fold takes from a list: the first of each key, or every copy, in list order. */
+function foldedCopies<State, E extends Event, Listed extends Event>(
+  projection: FoldProjectionDefinition<State, E>,
+  events: readonly Listed[],
+): Listed[] {
+  const tokenOf = copyTokenOf(projection);
   const seen = new Set<string>();
   return events.filter((event) => {
-    const token = appliedTokenOf(event);
+    const token = tokenOf(event);
     if (seen.has(token)) return false;
     seen.add(token);
     return true;
   });
+}
+
+/** The delivered events a history read did not return, in arrival order. */
+function unreadCopies<State, E extends Event>({
+  projection,
+  history,
+  delivered,
+}: {
+  projection: FoldProjectionDefinition<State, E>;
+  history: readonly Event[];
+  delivered: readonly E[];
+}): E[] {
+  const tokenOf = copyTokenOf(projection);
+  const read = new Set(history.map(tokenOf));
+  return foldedCopies(projection, delivered.toSorted(compareArrival)).filter(
+    (event) => !read.has(tokenOf(event)),
+  );
 }
 
 /** Every token an applied set may hold for an event: its id and its key. */
@@ -198,9 +231,6 @@ function applyUnseenEvents<State, E extends Event>({
   return { state: next, appliedCount };
 }
 
-/** An applied event's token and arrival, all the applied set's tail needs to keep of it. */
-type AppliedArrival = Pick<Event, "createdAt" | "id"> & { token: string };
-
 /** The running result of one paged rebuild pass (see `streamRebuild`). */
 interface RebuildPass<State> {
   state: State;
@@ -227,18 +257,8 @@ function foldIntoRebuildPass<State, E extends Event>({
   event: E;
 }): void {
   pass.state = projection.apply(pass.state, event);
-  pass.appliedTail.push({ createdAt: event.createdAt, id: event.id, token: appliedTokenOf(event) });
+  pass.appliedTail = withAppliedArrival(pass.appliedTail, event);
   pass.appliedCount++;
-  if (pass.appliedTail.length > 2 * MAX_APPLIED_EVENT_IDS) {
-    pass.appliedTail = newestApplied(pass.appliedTail);
-  }
-}
-
-/** The newest MAX_APPLIED_EVENT_IDS events by arrival, oldest first, as the applied set holds. */
-function newestApplied(applied: readonly AppliedArrival[]): AppliedArrival[] {
-  return applied
-    .toSorted((a, b) => a.createdAt - b.createdAt || compareOrdinal(a.id, b.id))
-    .slice(-MAX_APPLIED_EVENT_IDS);
 }
 
 /** Accounts one page against the pass's fences and folds its unseen consumed events. */
@@ -263,29 +283,30 @@ function foldRebuildPage<State, E extends Event>({
   }
 }
 
-/** Closes a paged rebuild pass: the missed event and the fences, as `rebuild` decides them. */
+/** Closes a paged rebuild pass: the missed events and fences, as `rebuildBatch` decides them. */
 function finishRebuildPass<State, E extends Event>({
   projection,
   consumes,
   pass,
   missed,
-  redeliversAppliedKey,
+  vouching,
   stateFrontierOccurredAtMs,
 }: {
   projection: FoldProjectionDefinition<State, E>;
   consumes: (event: E) => boolean;
   pass: RebuildPass<State>;
-  missed: E;
-  redeliversAppliedKey: boolean;
+  missed: readonly E[];
+  vouching: readonly E[];
   stateFrontierOccurredAtMs: number;
 }): RebuildPass<State> & { hasGap: boolean } {
-  // A redelivery of an applied key must not vouch for it; only the log can.
-  if (!redeliversAppliedKey) {
-    for (const token of appliedTokensOf(missed)) pass.unaccounted.delete(token);
-    pass.maxOccurredAt = Math.max(pass.maxOccurredAt, missed.occurredAt ?? 0);
+  for (const event of vouching) {
+    for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
+    pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
   }
-  const alreadyRead = pass.seen.has(appliedTokenOf(missed));
-  if (!alreadyRead && consumes(missed)) foldIntoRebuildPass({ projection, pass, event: missed });
+  for (const event of foldedCopies(projection, missed.toSorted(compareArrival))) {
+    const alreadyRead = pass.seen.has(appliedTokenOf(event));
+    if (!alreadyRead && consumes(event)) foldIntoRebuildPass({ projection, pass, event });
+  }
   const isFrontierMissing =
     stateFrontierOccurredAtMs > 0 && pass.maxOccurredAt < stateFrontierOccurredAtMs;
   return { ...pass, hasGap: pass.unaccounted.size > 0 || isFrontierMissing };
@@ -486,23 +507,24 @@ export class FoldProjectionExecutor {
           previous: loadedAppliedIds,
           applied: deliveredIds,
         })
-      : [...deliveredIds];
+      : [...new Set(deliveredIds)];
   }
 
-  // Drops events already folded (queue is at-least-once; re-apply would
-  // double-count in accumulators).
-  private dropAlreadyApplied<E extends Event>({
-    projectionName,
+  // Drops events already folded (queue is at-least-once; re-apply would double-count in
+  // accumulators). A `lastCopyWins` fold takes them all: a key applied may name an older copy.
+  private dropAlreadyApplied<State, E extends Event>({
+    projection,
     events,
     appliedEventIds,
     context,
   }: {
-    projectionName: string;
+    projection: FoldProjectionDefinition<State, E>;
     events: E[];
     appliedEventIds: readonly string[];
     context: ProjectionStoreContext;
   }): E[] {
-    if (events.length === 0) return events;
+    if (events.length === 0 || projection.options?.lastCopyWins) return events;
+    const projectionName = projection.name;
 
     if (appliedEventIds.length === 0) {
       // A retry with no record of what an earlier attempt applied cannot tell a
@@ -591,7 +613,7 @@ export class FoldProjectionExecutor {
     // is already correct, so there is nothing to apply and nothing to write.
     if (
       this.dropAlreadyApplied({
-        projectionName: projection.name,
+        projection,
         events: [event],
         appliedEventIds,
         context,
@@ -905,9 +927,9 @@ export class FoldProjectionExecutor {
 
     // Most folds follow business time. Lifecycle folds may instead select the
     // canonical accepted cursor so a backdated transition cannot jump ahead of
-    // an event the log accepted first. Duplicates under one key collapse in
-    // arrival order first, so the batch keeps the copy the event log kept.
-    const ordered = uniqueByAppliedToken(matching.toSorted(compareArrival)).toSorted((a, b) =>
+    // an event the log accepted first. Duplicates under one key collapse first,
+    // unless the last copy wins: those fold in turn, as they would one by one.
+    const ordered = foldedCopies(projection, matching.toSorted(compareArrival)).toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
 
@@ -941,7 +963,7 @@ export class FoldProjectionExecutor {
     if (refoldedOnMiss.length > 0) return refoldedOnMiss[0]!;
 
     const fresh = this.dropAlreadyApplied({
-      projectionName: projection.name,
+      projection,
       events: ordered,
       appliedEventIds,
       context,
@@ -1016,6 +1038,49 @@ export class FoldProjectionExecutor {
   }
 
   /**
+   * Refolds one aggregate from the events its log still holds after an erasure (ADR-217 §13). The
+   * old state is deleted first, so no older row version or cache entry keeps erased content. With
+   * no events left, a store that cannot delete refuses by name.
+   */
+  async refoldRemaining<State, E extends Event>(
+    projection: FoldProjectionDefinition<State, E>,
+    context: ProjectionStoreContext,
+  ): Promise<{ refolded: number }> {
+    if (!projection.eventLoader) {
+      throw new ConfigurationError(
+        "FoldProjectionExecutor.refoldRemaining",
+        `Fold "${projection.name}" has no event loader, so it cannot refold an aggregate.`,
+      );
+    }
+    const history = await projection.eventLoader({
+      tenantId: String(context.tenantId),
+      aggregateId: context.aggregateId,
+    });
+    const consumes = projectionConsumes<E, Event>(projection);
+    const events = foldedCopies(projection, history.filter(consumes)).toSorted((a, b) =>
+      compareFoldEvents(projection, a, b),
+    );
+    if (events.length === 0 && !projection.store.delete) {
+      throw new ConfigurationError(
+        "FoldProjectionExecutor.refoldRemaining",
+        `Fold "${projection.name}" has no events left for ${context.aggregateId} and its store cannot delete.`,
+      );
+    }
+    await projection.store.delete?.(context.aggregateId, context);
+    if (events.length === 0) return { refolded: 0 };
+    let state = projection.init();
+    for (const event of events) state = projection.apply(state, event);
+    await projection.store.store(
+      state,
+      withAppliedEventIds(
+        context,
+        mergeAppliedEventIds({ previous: [], applied: events.map(appliedTokenOf) }),
+      ),
+    );
+    return { refolded: events.length };
+  }
+
+  /**
    * Rebuilds one aggregate's state from its whole history, for a hand-off that
    * missed `missed`. It runs as a job in the aggregate's own lane, so no live
    * fold races it; the stored applied set lets a queued live event skip itself.
@@ -1025,11 +1090,24 @@ export class FoldProjectionExecutor {
     missed: E,
     context: ProjectionStoreContext,
   ): Promise<State> {
+    return this.rebuildBatch(projection, [missed], context);
+  }
+
+  /**
+   * `rebuild` for several missed events of one aggregate, from one read of its history. The
+   * read reaches back from the earliest of them, so it holds what each one's own would.
+   */
+  async rebuildBatch<State, E extends Event>(
+    projection: FoldProjectionDefinition<State, E>,
+    missed: readonly E[],
+    context: ProjectionStoreContext,
+  ): Promise<State> {
     const key = context.key ?? context.aggregateId;
+    const earliest = missed.reduce((a, b) => (b.occurredAt < a.occurredAt ? b : a));
     const { state: loaded, appliedEventIds } = await this.loadWithApplied({
       projection,
       key,
-      context: withReadHints({ context, event: missed, projection }),
+      context: withReadHints({ context, event: earliest, projection }),
     });
     const frontier =
       typeof loaded === "object" && loaded !== null
@@ -1039,23 +1117,30 @@ export class FoldProjectionExecutor {
     // the copy that arrived first. It must not vouch for that key, or a history
     // read lagging behind the log would fold it in the first copy's place: only
     // the log can account for the key, and the rebuild retries until it does.
-    const missedToken = appliedTokenOf(missed);
-    const redeliversAppliedKey = missedToken !== missed.id && appliedEventIds.includes(missedToken);
+    const applied = new Set(appliedEventIds);
+    const redeliversAppliedKey = missed.some((event) => {
+      const token = appliedTokenOf(event);
+      return token !== event.id && applied.has(token);
+    });
+    // Only the earliest vouches otherwise, so a later one cannot hide a history that lags
+    // behind the stored state: the batch is fenced as strictly as each event alone.
+    const vouching = redeliversAppliedKey ? [] : [earliest];
     if (readsKeyOrderedPages(projection)) {
       return this.streamRebuild({
         projection,
         missed,
+        earliest,
+        vouching,
         context,
         loadedAppliedIds: appliedEventIds,
         stateFrontierOccurredAtMs: typeof frontier === "number" ? frontier : 0,
-        redeliversAppliedKey,
       });
     }
     const { history, gap } = await this.readHistoryUntilComplete({
       projection,
-      delivered: redeliversAppliedKey ? [] : [missed],
+      delivered: vouching,
       context,
-      occurredAtMs: missed.occurredAt,
+      occurredAtMs: earliest.occurredAt,
       loadedAppliedIds: appliedEventIds,
       stateFrontierOccurredAtMs: typeof frontier === "number" ? frontier : 0,
     });
@@ -1065,12 +1150,10 @@ export class FoldProjectionExecutor {
       );
     }
     const consumes = projectionConsumes<E, Event>(projection);
-    // By applied token: a redelivery under a new id is the event the log kept.
-    const seen = new Set(history.map(appliedTokenOf));
-    const alreadyInHistory = seen.has(missedToken);
-    const replaysMissed = !alreadyInHistory && consumes(missed);
-    const combined = [...history.filter(consumes), ...(replaysMissed ? [missed] : [])].toSorted(
-      (a, b) => compareFoldEvents(projection, a, b),
+    // By key, unless the last copy wins: a redelivery under a new id is the event the log kept.
+    const unread = unreadCopies({ projection, history, delivered: missed }).filter(consumes);
+    const combined = [...history.filter(consumes), ...unread].toSorted((a, b) =>
+      compareFoldEvents(projection, a, b),
     );
     let state = projection.init();
     for (const event of combined) {
@@ -1088,7 +1171,8 @@ export class FoldProjectionExecutor {
         projection: projection.name,
         aggregateId: context.aggregateId,
         tenantId: context.tenantId,
-        missedEventId: missed.id,
+        missedEventCount: missed.length,
+        missedEventIds: missed.slice(0, MAX_LOGGED_EVENT_IDS).map((event) => event.id),
         rebuiltEventCount: combined.length,
       },
       "Rebuilt the aggregate for a missed hand-off",
@@ -1097,17 +1181,18 @@ export class FoldProjectionExecutor {
   }
 
   /**
-   * `rebuild` a page at a time, so a huge aggregate's history never meets ClickHouse's
+   * `rebuildBatch` a page at a time, so a huge aggregate's history never meets ClickHouse's
    * per-query memory limit in one read. Page order is immaterial to an order-insensitive
    * fold; the `readHistoryUntilComplete` fences still apply, tracked across pages.
    */
   private async streamRebuild<State, E extends Event>(request: {
     projection: FoldProjectionDefinition<State, E>;
-    missed: E;
+    missed: readonly E[];
+    earliest: E;
+    vouching: readonly E[];
     context: ProjectionStoreContext;
     loadedAppliedIds: readonly string[];
     stateFrontierOccurredAtMs: number;
-    redeliversAppliedKey: boolean;
   }): Promise<State> {
     const { projection, missed, context } = request;
     let pass = await this.streamHistoryForRebuild(request);
@@ -1136,7 +1221,8 @@ export class FoldProjectionExecutor {
         projection: projection.name,
         aggregateId: context.aggregateId,
         tenantId: context.tenantId,
-        missedEventId: missed.id,
+        missedEventCount: missed.length,
+        missedEventIds: missed.slice(0, MAX_LOGGED_EVENT_IDS).map((event) => event.id),
         rebuiltEventCount: pass.appliedCount,
         streamed: true,
       },
@@ -1149,22 +1235,24 @@ export class FoldProjectionExecutor {
   private async streamHistoryForRebuild<State, E extends Event>({
     projection,
     missed,
+    earliest,
+    vouching,
     context,
     loadedAppliedIds,
     stateFrontierOccurredAtMs,
-    redeliversAppliedKey,
   }: {
     projection: FoldProjectionDefinition<State, E>;
-    missed: E;
+    missed: readonly E[];
+    earliest: E;
+    vouching: readonly E[];
     context: ProjectionStoreContext;
     loadedAppliedIds: readonly string[];
     stateFrontierOccurredAtMs: number;
-    redeliversAppliedKey: boolean;
   }): Promise<RebuildPass<State> & { hasGap: boolean }> {
     // Upper bound past every event, so queued live jobs skip themselves on the applied
-    // set. `occurredAt` stays the missed event's: it is the only predicate that prunes
+    // set. `occurredAt` stays the earliest missed event's: it is the only predicate that prunes
     // partitions on the paged read, and zeroing it makes every page a full cold scan.
-    const logHead: E = { ...missed, createdAt: Number.MAX_SAFE_INTEGER };
+    const logHead: E = { ...earliest, createdAt: Number.MAX_SAFE_INTEGER };
     const consumes = projectionConsumes<E, Event>(projection);
     const pass: RebuildPass<State> = {
       state: projection.init(),
@@ -1187,7 +1275,7 @@ export class FoldProjectionExecutor {
       consumes,
       pass,
       missed,
-      redeliversAppliedKey,
+      vouching,
       stateFrontierOccurredAtMs,
     });
   }
@@ -1283,11 +1371,8 @@ export class FoldProjectionExecutor {
       return null;
     }
 
-    // By applied token, so a redelivery under a new id defers to the log's copy.
-    const seen = new Set(history.map(appliedTokenOf));
-    const missing = uniqueByAppliedToken(delivered.toSorted(compareArrival)).filter(
-      (e) => !seen.has(appliedTokenOf(e)),
-    );
+    // By key, unless the last copy wins: a redelivery under a new id defers to the log's copy.
+    const missing = unreadCopies({ projection, history, delivered });
     const combined = [...(history as E[]), ...missing].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
@@ -1514,11 +1599,8 @@ export class FoldProjectionExecutor {
     // Merge delivered events the history read missed back into the fold's
     // declared order before folding — a tail append could let an event that
     // belongs in the middle overwrite last-write-wins fields.
-    // By applied token, so a redelivery under a new id defers to the log's copy.
-    const seen = new Set(history.map(appliedTokenOf));
-    const missing = uniqueByAppliedToken(delivered.toSorted(compareArrival)).filter(
-      (e) => !seen.has(appliedTokenOf(e)),
-    );
+    // By key, unless the last copy wins: a redelivery under a new id defers to the log's copy.
+    const missing = unreadCopies({ projection, history, delivered });
     const combined = [...(history as E[]), ...missing].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );

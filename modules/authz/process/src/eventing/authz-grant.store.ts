@@ -15,6 +15,7 @@ import {
   GRANT_SOURCE_BRAID,
   GrantValidationError,
   PlatformPermissionNotAssignableError,
+  RoleViewerRightFixedError,
   PLATFORM_OPERATOR_ROLE_ID,
   PLATFORM_TENANT_ID,
   type AuthzAttachSharedProjectGrantInput,
@@ -60,6 +61,7 @@ import {
   userIdsNeedingStamp,
   validateMembershipBootstrap,
 } from "../rules/membership-stamp-fence.rules.ts";
+import { carriesViewerRight } from "../rules/viewer-right.rules.ts";
 import type { AuthzGrantsCommandDispatcher } from "../services/authz-grants-command-dispatcher.service.ts";
 
 const logger = createLogger("langwatch:authz:ledger");
@@ -944,6 +946,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     permissions,
     kind,
     actor,
+    commandId: callerCommandId,
+    occurredAtMs: callerOccurredAtMs,
     requireProjection = true,
   }: {
     organizationId: string;
@@ -953,6 +957,10 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     permissions: string[];
     kind: "custom" | "system_api_key";
     actor: LedgerActor;
+    /** The caller's stable id for this definition, same contract as `attachBindings`. */
+    commandId?: string;
+    /** The business time the caller's fact carries, the same on each of its retries. */
+    occurredAtMs?: number;
     /**
      * Whether an unlanded projection is an error, same contract as
      * {@link EventingAuthzLedgerAdapter.attachBindings}: turned on before
@@ -964,8 +972,10 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     refuseMintedOnlyPermissions(permissions);
     if (kind === "custom") {
       await this.refuseAddedPlatformPermissions({ organizationId, roleId, permissions });
+      await this.refuseMovedViewerRight({ organizationId, roleId, permissions });
     }
-    const occurredAtMs = this.now();
+    // A caller's fixed time keeps a late retry of its fact older than any later define.
+    const occurredAtMs = callerOccurredAtMs ?? this.now();
     const role: DefineRoleCommandData["role"] = {
       roleId,
       name,
@@ -979,7 +989,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     ).commands.defineRole.send({
       tenantId: organizationId,
       organizationId,
-      commandId: this.options.newCommandId?.() ?? newCommandId(),
+      // A caller's own id makes its retry the same fact; without one, every define is a new one.
+      commandId: callerCommandId ?? this.options.newCommandId?.() ?? newCommandId(),
       role,
       actor,
     });
@@ -1032,6 +1043,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     awaitProjection?: boolean;
   }): Promise<void> {
     refusePlatformTenant(organizationId);
+    const occurredAtMs = this.now();
     await (
       await this.commands()
     ).commands.deleteRole.send({
@@ -1040,7 +1052,14 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       commandId: this.options.newCommandId?.() ?? newCommandId(),
       roleId,
       actor,
-      occurredAtMs: this.now(),
+      occurredAtMs,
+    });
+    // An API key's own role is marked now, as a grant revoke is, so its delete is never in
+    // flight unseen; any other role's delete is left to the fold.
+    await this.options.revocation.enforceApiKeyRoleDeletion({
+      organizationId,
+      roleId,
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(occurredAtMs),
     });
     if (awaitProjection) {
       await this.awaitProjection({
@@ -1074,6 +1093,25 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     const kept = new Set(storedPermissionsSchema.safeParse(found?.permissions).data ?? []);
     const added = platformOnly.filter((permission) => !kept.has(permission));
     if (added.length > 0) throw new PlatformPermissionNotAssignableError({ permissions: added });
+  }
+
+  /**
+   * A custom role carries the right to look inside personal projects from its creation, or never
+   * (ADR-272). A role not stored here is being created, or is an old row not imported yet: the
+   * role module compares that row before it asks for an edit.
+   */
+  private async refuseMovedViewerRight({
+    organizationId,
+    roleId,
+    permissions,
+  }: {
+    organizationId: string;
+    roleId: string;
+    permissions: readonly string[];
+  }): Promise<void> {
+    const found = await this.options.reads.findLiveRole({ roleId, organizationId });
+    if (!found || carriesViewerRight(found.permissions) === carriesViewerRight(permissions)) return;
+    throw new RoleViewerRightFixedError({ roleId });
   }
 
   /**

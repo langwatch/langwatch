@@ -24,11 +24,21 @@ import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import { EventUtils } from "../utils/event.utils.ts";
 import type {
   EventOrderingOptions,
   EventSourcingServiceOptions,
 } from "./eventSourcingService.types.ts";
+import {
+  type CommandHandoffPayload,
+  commandHandoffMessage,
+  commandHandoffPayloadSchema,
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_COMMAND_INTENT,
+  resendRefusedCommand,
+  withCommandHandoff,
+} from "./handoff/commandHandoff.ts";
 import {
   type FailedHandoff,
   HANDOFF_PROCESS_NAME,
@@ -65,6 +75,7 @@ export class EventSourcingService<
   private readonly globalRegistry?: ProjectionRegistry<Event>;
   private readonly handoffStore?: ProcessStore;
   private readonly prepareEventForProjection: (event: EventType) => EventType;
+  private readonly eventStoreGate: EventStoreGate<EventType> | undefined;
 
   constructor({
     pipelineName,
@@ -82,6 +93,7 @@ export class EventSourcingService<
     globalQueue,
     globalJobRegistry,
     prepareEventForProjection,
+    eventStoreGate,
     commandRegistrations,
     globalRegistry,
     handoffStore,
@@ -100,6 +112,7 @@ export class EventSourcingService<
     this.globalRegistry = globalRegistry;
     this.handoffStore = handoffStore;
     this.prepareEventForProjection = prepareEventForProjection ?? ((event) => event);
+    this.eventStoreGate = eventStoreGate;
 
     // Process composition opts into this production-safety warning. Eventing
     // deliberately does not inspect the host environment itself.
@@ -340,8 +353,25 @@ export class EventSourcingService<
           "event.types": [...new Set(events.map((e) => e.type))].join(","),
         },
       },
-      (span) => this.storeEventsWithinSpan(events, context, span),
+      (span) => this.storeAdmittedEvents(events, context, span),
     );
+  }
+
+  /** Stores what the pipeline's gate admits; a pipeline without a gate stores every event. */
+  private async storeAdmittedEvents(
+    events: readonly EventType[],
+    context: EventStoreReadContext<EventType>,
+    span: Span,
+  ): Promise<void> {
+    if (!this.eventStoreGate) return this.storeEventsWithinSpan(events, context, span);
+    EventUtils.validateTenantId(context, "storeEvents");
+    await this.eventStoreGate({
+      tenantId: String(context.tenantId),
+      events,
+      store: async (admitted) => {
+        if (admitted.length > 0) await this.storeEventsWithinSpan(admitted, context, span);
+      },
+    });
   }
 
   /** The body of `storeEvents`'s active span: validate, enrich, persist, then dispatch. */
@@ -577,12 +607,24 @@ export class EventSourcingService<
     }
   }
 
+  /** Refolds these aggregates on this pipeline's fold lanes after an erasure (ADR-217 §12). */
+  async refoldAggregates(input: {
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    await this.router.refoldAggregates(input);
+  }
+
   /**
    * Re-stages one recorded hand-off: reads the event back from the event log
    * and stages it onto the one lane that missed it. A throw leaves the row
    * to the outbox's backoff and dead letters.
    */
   async redeliverHandoff({ message }: { message: DispatchableMessage }): Promise<void> {
+    if (message.intentType === HANDOFF_COMMAND_INTENT) {
+      await this.redeliverCommand({ message });
+      return;
+    }
     const kind = handoffLaneKindSchema.parse(message.intentType);
     const { scope, lane, eventId, aggregateId } = handoffPayloadSchema.parse(message.payload);
     const event = this.prepareEventForProjection(
@@ -655,7 +697,95 @@ export class EventSourcingService<
    * Gets the command queue dispatchers created during initialization.
    */
   getCommandQueues(): Map<string, EventSourcedQueueProcessor<Record<string, unknown>>> {
-    return this.queueManager.getCommandQueues();
+    const queues = this.queueManager.getCommandQueues();
+    if (!this.handoffStore) return queues;
+    return new Map(
+      [...queues].map(([command, sender]) => [
+        command,
+        withCommandHandoff({
+          sender,
+          pipeline: this.pipelineName,
+          command,
+          record: (refused) => this.recordRefusedCommands(refused),
+          defaultDelayMs: this.queueManager.getCommandDefaultDelay(command),
+          now: nowEpochMs,
+        }),
+      ]),
+    );
+  }
+
+  /**
+   * Records command sends a finished drain refused, one row per send, so the next process
+   * stages them (specs/background/queue-drain-send-gate.feature). A throw means they were not.
+   */
+  private async recordRefusedCommands(refused: readonly CommandHandoffPayload[]): Promise<void> {
+    if (!this.handoffStore || refused.length === 0) return;
+    const traceCarrier: Record<string, string> = {};
+    propagation.inject(otelContext.active(), traceCarrier);
+    const byTenant = new Map<string, CommandHandoffPayload[]>();
+    for (const send of refused) {
+      const tenantId = typeof send.payload.tenantId === "string" ? send.payload.tenantId : "";
+      byTenant.set(tenantId, [...(byTenant.get(tenantId) ?? []), send]);
+    }
+    for (const [tenantId, sends] of byTenant) {
+      const command = sends[0]?.command ?? "";
+      try {
+        await this.handoffStore.appendIntents({
+          ref: {
+            processName: COMMAND_HANDOFF_PROCESS_NAME,
+            projectId: tenantId,
+            processKey: `${this.pipelineName}:command:${command}`,
+          },
+          tenantId,
+          sourceEventId: null,
+          messages: sends.map((send) => commandHandoffMessage({ refused: send, traceCarrier })),
+          now: nowEpochMs(),
+        });
+      } catch (error) {
+        incrementEsHandoffTotal({
+          pipelineName: this.pipelineName,
+          laneKind: HANDOFF_COMMAND_INTENT,
+          outcome: "unrecorded",
+        });
+        this.logger.error(
+          {
+            pipelineName: this.pipelineName,
+            command,
+            sends: sends.length,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          "Command sends refused after the queue drain could not be recorded for re-send; the send fails",
+        );
+        throw error;
+      }
+      incrementEsHandoffTotal({
+        pipelineName: this.pipelineName,
+        laneKind: HANDOFF_COMMAND_INTENT,
+        outcome: "recorded",
+      });
+      this.logger.warn(
+        { pipelineName: this.pipelineName, command, sends: sends.length },
+        "Command sends refused after the queue drain; recorded in the hand-off outbox for re-send",
+      );
+    }
+  }
+
+  /** Stages one recorded command send on this process's open queue; a throw leaves it to retry. */
+  private async redeliverCommand({ message }: { message: DispatchableMessage }): Promise<void> {
+    const refused = commandHandoffPayloadSchema.parse(message.payload);
+    const sender = this.queueManager.getCommandQueues().get(refused.command);
+    if (!sender) {
+      throw new DispatchError({
+        message: `Pipeline "${this.pipelineName}" has no command "${refused.command}" to re-send`,
+        retryable: false,
+      });
+    }
+    await resendRefusedCommand({ refused, sender, now: nowEpochMs() });
+    incrementEsHandoffTotal({
+      pipelineName: this.pipelineName,
+      laneKind: HANDOFF_COMMAND_INTENT,
+      outcome: "redriven",
+    });
   }
 
   /**

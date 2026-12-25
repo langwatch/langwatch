@@ -1,12 +1,15 @@
 /**
- * ClickHouse schema migrations and storage maintenance, split from `@langwatch/clickhouse-client`
- * so querying processes do not carry the goose child process and SQL files. Imports the client,
- * never the reverse.
+ * ClickHouse schema migrations, storage maintenance and the app's access model (ADR-272), split
+ * from `@langwatch/clickhouse-client` so querying processes carry neither the goose child process
+ * and SQL files nor the identities' DDL. Imports the client, never the reverse.
  */
 export {
   ClickHouseMigrateTask,
   GooseClickHouseMigrationExecutor,
+  clickHouseSettingsFor,
+  migrateClickHouseEndpoint,
   resolveClickHouseMigrationTaskConfig,
+  resolveStagedClickHouseEndpoints,
 } from "./clickhouse-migrate.task.ts";
 export type {
   ClickHouseMigrationEndpoint,
@@ -19,6 +22,7 @@ export {
   dimensionCompatSettingFor,
   getMigrateStatus,
   getMigrateVersion,
+  isServerBusyError,
   migrateDown,
   migrateReset,
   migrateUp,
@@ -29,6 +33,33 @@ export {
 export type { ClickHouseConfig, GooseOptions } from "./goose.migration-runner.ts";
 
 export { shippedMigrationsDigest } from "./migrations-digest.ts";
+
+export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
+export {
+  OrganizationCopyRefusedError,
+  OrganizationCopyShortfallError,
+} from "./organization-copy.errors.ts";
+export { assertDistinctCopyServers, findManagedCopyTarget } from "./organization-copy.servers.ts";
+export type {
+  CopySourceAccess,
+  CopyWindow,
+  OrganizationCopyReport,
+  TableCopyReport,
+  TableCopyVerdict,
+} from "./organization-copy.report.ts";
+export {
+  COPY_SOURCE_ADDRESS_VARIABLE,
+  COPY_TARGET_ADDRESS_VARIABLE,
+  OrganizationCopyConfigurationError,
+  resolveOrganizationCopyBackEndpoints,
+  resolveOrganizationCopyEndpoints,
+} from "./organization-copy.config.ts";
+export type {
+  OrganizationCopyBackEndpoints,
+  OrganizationCopyEndpoints,
+} from "./organization-copy.config.ts";
+export { planOrganizationCopy } from "./organization-copy.plan.ts";
+export type { CopyCatalogueTable, TableCopyPlan } from "./organization-copy.plan.ts";
 
 export {
   buildDesiredTTLExpression,
@@ -43,3 +74,32 @@ export {
   TIERED_STORAGE_POLICY,
 } from "./ttl.reconciler.ts";
 export type { TableTTLEntry } from "./ttl.reconciler.ts";
+
+export {
+  renderIdentitiesUsersD,
+  renderIdentityDdl,
+  yamlDocument,
+} from "./access-model/access-identity.ts";
+export type {
+  AccessGrant,
+  AccessIdentity,
+  AccessProfileSetting,
+  AccessRowPolicy,
+  YamlValue,
+} from "./access-model/access-identity.ts";
+
+export {
+  APP_READER_ENFORCING_NAMES,
+  APP_READER_NAMES,
+  APP_READER_SETTINGS_PREFIX,
+  APP_READER_TENANT_TABLES,
+  APP_WRITER_NAMES,
+  APP_WRITER_TABLES,
+  appReaderEnforcingIdentity,
+  appReaderIdentity,
+  appWriterIdentity,
+  hiddenSystemTablePolicies,
+  renderAppReaderDdl,
+  renderAppReaderUsersD,
+} from "./access-model/app-access-model.ts";
+export type { AppAccessModelInput, AppWriterInput } from "./access-model/app-access-model.ts";

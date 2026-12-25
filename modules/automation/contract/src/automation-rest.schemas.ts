@@ -14,6 +14,7 @@ import { graphAlertActionParamsSchema } from "./graph-alert.ts";
 import { slackTemplateTypeSchema } from "./providers/slack.ts";
 import { reportActionParamsSchema } from "./report.ts";
 import { testFireResultSchema } from "./test-fire.ts";
+import { valueAlertRuleWireSchema } from "./value-alert.ts";
 
 /** Every channel the REST family can create an automation on. */
 export const automationRestActionSchema = z.enum([
@@ -22,6 +23,7 @@ export const automationRestActionSchema = z.enum([
   "ADD_TO_ANNOTATION_QUEUE",
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
+  "ADD_LABEL",
 ]);
 
 export const automationRestAlertTypeSchema = z.enum(["CRITICAL", "WARNING", "INFO"]);
@@ -164,7 +166,20 @@ const automationRestDatasetActionParamsSchemaDefinition = z
         mapping: z.record(z.string(), z.unknown()),
         expansions: z.array(z.string()).optional(),
       })
-      .describe("How a trace becomes a row in that dataset."),
+      .optional()
+      .describe(
+        "How a trace becomes a row in that dataset. Leave it out on an automation with a rows " +
+          "query: the row is then the columns the query selects.",
+      ),
+    sampleRate: z
+      .number()
+      .gt(0)
+      .max(1)
+      .optional()
+      .describe(
+        "The share of matched traces to append, above 0 and at most 1. The same trace is always " +
+          "kept or always left out. Leave it out to append every match.",
+      ),
   })
   .loose()
   .describe("Append matched traces to a dataset.");
@@ -189,6 +204,39 @@ export interface AutomationRestAnnotationQueueActionParamsSchema extends Named<
 export const automationRestAnnotationQueueActionParamsSchema: AutomationRestAnnotationQueueActionParamsSchema =
   automationRestAnnotationQueueActionParamsSchemaDefinition;
 
+const automationRestLabelActionParamsSchemaDefinition = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe(
+        "The label added to matched traces, filterable as label:<name> in the traces view.",
+      ),
+    removeOnPass: z
+      .boolean()
+      .optional()
+      .describe(
+        "On an evaluations query: whether a later passing result of the same evaluation takes the " +
+          "label off again. Defaults to true. A pass the query itself matches, such as one on " +
+          "`WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query " +
+          "names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the " +
+          "result's own columns; otherwise the save is refused with " +
+          "automation_label_query_required (reason no_evaluator or unchecked_condition). A " +
+          "monitorId does not stand in for that predicate: with a monitorId and no " +
+          "`EvaluatorId = '<that id>'` in the query, the save is refused with " +
+          "trigger_monitor_mismatch first.",
+      ),
+  })
+  .loose()
+  .describe("Label matched traces.");
+export interface AutomationRestLabelActionParamsSchema extends Named<
+  typeof automationRestLabelActionParamsSchemaDefinition
+> {}
+export const automationRestLabelActionParamsSchema: AutomationRestLabelActionParamsSchema =
+  automationRestLabelActionParamsSchemaDefinition;
+
 /**
  * Every delivery configuration an update accepts. Each member keeps what it
  * was sent: the service reads the payload against the stored row's channel
@@ -200,6 +248,7 @@ const automationRestAnyActionParamsSchema = z.union([
   automationRestWebhookActionParamsSchema,
   automationRestDatasetActionParamsSchema,
   automationRestAnnotationQueueActionParamsSchema,
+  automationRestLabelActionParamsSchema,
 ]);
 
 /** A stored template type read for the wire: one this family does not publish reads as none. */
@@ -251,6 +300,32 @@ const filterQuerySchema = z
       "supersedes `filters`.",
   );
 
+const querySchema = z
+  .string()
+  .describe(
+    "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM " +
+      "evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM " +
+      "evaluations and selects TraceId; each matching row fires once. On evaluations only online " +
+      "and guardrail results match. A statement that selects a value `AS value` (and optionally a " +
+      "count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. " +
+      "When set it is the whole condition: send no `filters` or `filterQuery` with it. Available " +
+      "with the online evaluations editor.",
+  );
+
+const valueAlertSchema = valueAlertRuleWireSchema.describe(
+  "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the " +
+    "fewest results a value may be made of, and the cooldown after an incident resolves. Only " +
+    "with a `query` that selects `AS value`.",
+);
+
+const monitorIdSchema = z
+  .string()
+  .min(1)
+  .describe(
+    "The online evaluation this automation follows up on. Its query reads FROM evaluations and " +
+      "names the same evaluation with `EvaluatorId`.",
+  );
+
 const permissiveFiltersSchema = z.record(z.string(), automationFilterValueSchema);
 
 /** One automation, as `/api/triggers` writes it: credentials placeholdered, rule apart. */
@@ -274,8 +349,21 @@ const automationRestResponseSchemaDefinition = z.object({
   report: reportActionParamsSchema
     .nullable()
     .describe("What a report renders and when. Null for anything else."),
+  valueAlert: valueAlertRuleWireSchema
+    .nullable()
+    .describe("The rule an alert on a query's value fires by. Null for anything else."),
   filters: z.record(z.string(), z.unknown()),
   filterQuery: z.string().nullable(),
+  query: z.string().nullable().describe("The LangWatchQL statement this automation matches by."),
+  monitorId: z.string().nullable().describe("The online evaluation it follows up on."),
+  pausedWithEvaluation: z
+    .boolean()
+    .describe(
+      "True while the online evaluation it follows up on is paused, by hand, by its error " +
+        "rate or until its daily cap resets. It sends nothing then. A batch alert is not " +
+        "paused by the daily cap, since it reports the window the cap stopped. Derived, never " +
+        "written.",
+    ),
   kind: z
     .enum(["AUTOMATION", "ALERT", "REPORT"])
     .describe(
@@ -312,6 +400,8 @@ const createCommonFields = {
   // No default: an omitted condition is refused like an empty one (typed 422).
   filters: permissiveFiltersSchema.optional(),
   filterQuery: filterQuerySchema.optional(),
+  query: querySchema.optional(),
+  monitorId: monitorIdSchema.optional(),
   message: z.string().optional(),
   alertType: automationRestAlertTypeSchema.optional(),
   customGraphId: z
@@ -326,6 +416,7 @@ const createCommonFields = {
   report: reportActionParamsSchema
     .optional()
     .describe("What a scheduled report renders and when it sends."),
+  valueAlert: valueAlertSchema.optional(),
   templates: automationRestTemplatesSchema.optional(),
   notificationCadence: notificationCadenceSchema.optional(),
   traceDebounceMs: traceDebounceMsSchema.optional(),
@@ -358,6 +449,11 @@ const automationRestCreateInputSchemaDefinition = z.discriminatedUnion("action",
     actionParams: automationRestAnnotationQueueActionParamsSchema,
     ...createCommonFields,
   }),
+  z.object({
+    action: z.literal("ADD_LABEL"),
+    actionParams: automationRestLabelActionParamsSchema,
+    ...createCommonFields,
+  }),
 ]);
 export interface AutomationRestCreateInputSchema extends Named<
   typeof automationRestCreateInputSchemaDefinition
@@ -373,6 +469,8 @@ const automationRestUpdateInputSchemaDefinition = z.object({
   alertType: automationRestAlertTypeSchema.nullable().optional(),
   filters: permissiveFiltersSchema.optional(),
   filterQuery: filterQuerySchema.optional(),
+  query: querySchema.nullable().optional(),
+  monitorId: monitorIdSchema.nullable().optional(),
   // Accepted so writing the whole read back is answered: a different channel is refused.
   action: automationRestActionSchema.optional(),
   customGraphId: z
@@ -402,6 +500,7 @@ const automationRestUpdateInputSchemaDefinition = z.object({
   report: reportActionParamsSchema
     .optional()
     .describe("What this report renders and when. Only for one that is a report."),
+  valueAlert: valueAlertSchema.optional(),
   templates: automationRestTemplatesSchema.optional(),
   notificationCadence: notificationCadenceSchema.optional(),
   traceDebounceMs: traceDebounceMsSchema.optional(),

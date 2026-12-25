@@ -1,0 +1,20 @@
+{
+  "private_key": "YF0BDickgYH1BbHqCMaBqb3M4TJquu4qFPl3fEQepEs=",
+  "vk_id": "vk_fixture",
+  "envelope": "lwgs1.7e38d33aef3bd6b0.jtawkFt3057pksVwznuLiSW3XqtibPzodEPZy3eXg30.AU-RdcRfI68PUGIR.Py-qGjWEIlj6B2rdxrtaW6DptaWujs1uFcJ2F5B8GDdCiZH2LgaMpv2M-RbeLhe_x_6c2_ya3BbAYoQ3sVcsLmWEtLjXBlVH0REwjRix1kKRjbxJMjRPdO4s5JKJOJbBudJwAYJnkyY5JzOwDwC-vW7ooKY5tUTustdlb5-dLVEtydRFpVEW12ArBjMaGcXT-_RqwMUdxXt6ye7OfyWcE1W_GFwODqxs_ALZFOCzJERdywAujm-m65ilZfh8",
+  "plain": {
+    "providers": [
+      {
+        "id": "mp_1",
+        "type": "openai",
+        "credentials": {
+          "api_key": "sk-fixture-not-a-key"
+        }
+      }
+    ],
+    "project_otlp_token": "lw-fixture-token",
+    "models_allowed": [
+      "openai/gpt-5-mini"
+    ]
+  }
+}

@@ -11,6 +11,7 @@ import {
 } from "@langwatch/coding-agent-contract";
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import { LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -23,6 +24,7 @@ function nurturing() {
   const codingBatches: CodingAgentSessionStoredEventData[][] = [];
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    projectOrganization: async () => null,
     deliver: async ({ signal }) => void delivered.push(signal),
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,
@@ -144,5 +146,21 @@ describe("nurturing's codingAgentSessionStored peer subscriber", () => {
 
       expect(codingBatches).toEqual([[event.data]]);
     });
+  });
+});
+
+describe("nurturing pipeline once-per-person lanes", () => {
+  describe("when a delivery uses up its retries", () => {
+    /** @scenario "A person's later facts are not held behind a spent send" */
+    it.each([APP_PAGE_OPENED_EVENT_TYPE, LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE])(
+      "dead-letters the %s job",
+      (type) => {
+        expect(
+          nurturing()
+            .lanesOf(type)
+            .map((lane) => lane.options?.onExhausted),
+        ).toEqual(["dead-letter"]);
+      },
+    );
   });
 });

@@ -18,7 +18,8 @@ import {
   type WebPushPublicKey,
 } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
+import { trace } from "@opentelemetry/api";
 import webpush from "web-push";
 import { z } from "zod";
 
@@ -32,7 +33,9 @@ import {
   classifyWebPushAnswer,
   isKnownPushServiceEndpoint,
   vapidSubject,
+  isWebPushExpired,
   webPushTopicHeader,
+  webPushTtlSeconds,
   type VapidSettings,
 } from "../rules/web-push.rules.ts";
 
@@ -45,6 +48,8 @@ export const webPushSendSchema = z
     topic: z.string().min(1).max(32),
     urgency: z.enum(["very-low", "low", "normal", "high"]),
     ttlSeconds: z.number().int().min(0),
+    /** Past this the push is dropped; absent on a push that only has a TTL. */
+    expiresAtMs: z.number().int().positive().optional(),
     message: webPushPayloadSchema,
   })
   .strict();
@@ -61,7 +66,8 @@ interface WebPushQueuedSend {
 export interface WebPushQueue {
   enqueue(input: {
     userId: string;
-    projectId: string;
+    /** Null for a push that belongs to no project. */
+    projectId: string | null;
     sends: readonly WebPushQueuedSend[];
   }): Promise<{ queued: number }>;
 }
@@ -75,12 +81,17 @@ interface WebPushServiceDeps {
   pushServiceBase?: string | undefined;
   /** Absent in a process that does not run notification's pipeline. */
   queue: () => WebPushQueue | undefined;
+  /** A test's clock; the process runs on the wall clock. */
+  now?: () => Instant;
 }
 
 export class WebPushService {
   #pair: Promise<VapidKeyPair> | null = null;
+  readonly #now: () => Instant;
 
-  private constructor(private readonly deps: WebPushServiceDeps) {}
+  private constructor(private readonly deps: WebPushServiceDeps) {
+    this.#now = deps.now ?? nowInstant;
+  }
 
   static create(deps: WebPushServiceDeps): WebPushService {
     return new WebPushService(deps);
@@ -157,6 +168,7 @@ export class WebPushService {
           topic,
           urgency: command.urgency,
           ttlSeconds: command.ttlSeconds ?? WEB_PUSH_DEFAULT_TTL_SECONDS,
+          ...(command.expiresAtMs === undefined ? {} : { expiresAtMs: command.expiresAtMs }),
           message: command.message,
         },
       })),
@@ -164,13 +176,18 @@ export class WebPushService {
   }
 
   /**
-   * One push to one browser. Returns when the push service took it, or when the browser is
-   * gone for good; throws a `DispatchError` the outbox retries or retires.
+   * One push to one browser. Returns when the push service took it, when it expired while it
+   * waited, or when the browser is gone or another person's by now; throws a `DispatchError` the
+   * outbox retries or retires.
    */
-  async send(input: WebPushSend): Promise<void> {
+  async send(input: WebPushSend & { userId: string }): Promise<void> {
+    const { userId, ttlSeconds, expiresAtMs } = input;
     const browser = await this.deps.subscriptions.findById(input.subscriptionId);
-    if (!browser) return;
+    if (browser?.userId !== userId) return;
     const pair = await this.vapidKeyPair();
+    // Read after the lookups, which take time of their own.
+    const nowMs = this.#now().epochMilliseconds;
+    if (isWebPushExpired({ expiresAtMs, nowMs })) return;
     const details = webpush.generateRequestDetails(
       { endpoint: browser.endpoint, keys: { p256dh: browser.p256dh, auth: browser.auth } },
       JSON.stringify(input.message),
@@ -180,7 +197,7 @@ export class WebPushService {
           publicKey: pair.publicKey,
           privateKey: pair.privateKey,
         },
-        TTL: input.ttlSeconds,
+        TTL: webPushTtlSeconds({ ttlSeconds, expiresAtMs, nowMs }),
         urgency: input.urgency,
         topic: input.topic,
         contentEncoding: "aes128gcm",
@@ -195,10 +212,12 @@ export class WebPushService {
       headers,
       body: new Uint8Array(details.body ?? Buffer.alloc(0)),
     });
+    // The push service's answer is the only proof a push left us; 201 is not a shown notification.
+    trace.getActiveSpan()?.setAttribute("http.response.status_code", response.status);
     const answer = classifyWebPushAnswer(response);
     switch (answer.outcome) {
       case "delivered":
-        await this.deps.subscriptions.recordSuccess({ id: browser.id, at: nowInstant() });
+        await this.deps.subscriptions.recordSuccess({ id: browser.id, at: this.#now() });
         return;
       case "gone":
         await this.deps.subscriptions.deleteById(browser.id);

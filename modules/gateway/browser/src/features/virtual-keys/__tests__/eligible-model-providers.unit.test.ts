@@ -22,7 +22,7 @@ describe("resolveProviderDefaultModel", () => {
       ).toBe("custom/Qwen2.5-0.5B-Instruct");
     });
 
-    it("does not fall back to the OpenAI-only gpt-5-mini", () => {
+    it("does not fall back to the OpenAI-only gpt-6-luna", () => {
       expect(
         resolveProviderDefaultModel({
           providerKey: "custom",
@@ -30,7 +30,7 @@ describe("resolveProviderDefaultModel", () => {
           providerModels: [],
           customModels: [{ modelId: "Qwen2.5-0.5B-Instruct" }],
         }),
-      ).not.toContain("gpt-5-mini");
+      ).not.toContain("gpt-6-luna");
     });
 
     it("prefers a registry chat model over a custom model when both exist", () => {
@@ -94,6 +94,33 @@ describe("firstEligibleDefaultModel", () => {
     });
   });
 
+  describe("when a TypeSafe provider sits at a broader scope than a chat provider", () => {
+    it("names the chat provider's model, never one only POST /v1/systemone serves", () => {
+      const typeSafe: OrgModelProvider = {
+        id: "mp-typesafe",
+        name: "TypeSafe",
+        provider: "typesafe",
+        enabled: true,
+        scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
+        models: ["jev-1.14.0"],
+      };
+      const chat: OrgModelProvider = {
+        ...customProvider,
+        id: "mp-2",
+        scopes: [{ scopeType: "TEAM", scopeId: "team-1" }],
+      };
+
+      expect(
+        firstEligibleDefaultModel({
+          scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+          providers: [typeSafe, chat],
+          availableProjects: [{ id: "project-1", teamId: "team-1" }],
+          organizationId: "org-1",
+        }),
+      ).toBe("custom/Qwen2.5-0.5B-Instruct");
+    });
+  });
+
   describe("when no provider is eligible at the key's scope", () => {
     it("returns undefined so the caller can fall back to a placeholder", () => {
       expect(
@@ -120,7 +147,7 @@ describe("resolveEligible", () => {
     provider: "openai",
     enabled: true,
     scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-    models: ["gpt-5-mini"],
+    models: ["gpt-6-luna"],
   };
 
   describe("when the provider lives at the organization and the key at a project", () => {
@@ -136,6 +163,20 @@ describe("resolveEligible", () => {
         scopeType: "ORGANIZATION",
         scopeId: ORG_ID,
       });
+    });
+  });
+
+  describe("when the provider lists a model it has shut down", () => {
+    /** @scenario A virtual key's provider does not count a model that was shut down */
+    it("leaves that model out of the count and the example model", () => {
+      const [row] = resolveEligible({
+        scopes: keyAtProject,
+        providers: [{ ...orgProvider, models: ["gpt-5", "gpt-6-luna"] }],
+        hierarchy,
+      });
+
+      expect(row?.modelCount).toBe(1);
+      expect(row?.defaultModel).not.toBe("openai/gpt-5");
     });
   });
 
@@ -236,7 +277,7 @@ describe("resolveEligible", () => {
       provider: "anthropic",
       enabled: true,
       scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-      models: ["claude-sonnet-4-5"],
+      models: ["claude-sonnet-5-5"],
     };
 
     /** @scenario "The provider panel shows what the key may use, not what its scope reaches" */

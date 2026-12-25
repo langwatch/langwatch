@@ -30,11 +30,12 @@ var judgeModelsRequiringDisabledReasoning = map[string]bool{
 
 // Client is one role's model.
 type Client struct {
-	baseURL         string
-	params          map[string]string
-	secret          string
-	reasoningEffort string
-	http            *http.Client
+	baseURL          string
+	params           map[string]string
+	secret           string
+	privateEndpoints map[string]string
+	reasoningEffort  string
+	http             *http.Client
 }
 
 // Options build a Client.
@@ -47,6 +48,8 @@ type Options struct {
 	Secret string
 	// HTTP posts the completions; nil uses http.DefaultClient.
 	HTTP *http.Client
+	// PrivateEndpointsHeaders are the org's signed bindings (ADR-203); nil sends none.
+	PrivateEndpointsHeaders map[string]string
 }
 
 // New returns the model of a non-judge role.
@@ -56,10 +59,11 @@ func New(opts Options) *Client {
 		client = http.DefaultClient
 	}
 	return &Client{
-		baseURL: opts.NLPServiceURL + "/go/proxy/v1",
-		params:  opts.Params,
-		secret:  strings.TrimSpace(opts.Secret),
-		http:    client,
+		baseURL:          opts.NLPServiceURL + "/go/proxy/v1",
+		params:           opts.Params,
+		secret:           strings.TrimSpace(opts.Secret),
+		privateEndpoints: opts.PrivateEndpointsHeaders,
+		http:             client,
 	}
 }
 
@@ -149,6 +153,9 @@ func (c *Client) setHeaders(req *http.Request) {
 	}
 	if c.secret != "" {
 		req.Header.Set(SecretHeader, c.secret)
+	}
+	for k, v := range c.privateEndpoints {
+		req.Header.Set(k, v)
 	}
 }
 

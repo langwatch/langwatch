@@ -12,7 +12,6 @@ import type {
   FoldProjectionOptions,
   FoldProjectionStore,
 } from "../projections/foldProjection.types.ts";
-import { RedisCachedFoldStore } from "../projections/redisCachedFoldStore.ts";
 import {
   projectionConsumes,
   type SealedFoldProjection,
@@ -149,11 +148,11 @@ export function replayLeanOf(
   return (event) => leans.reduce((leaned, lean) => lean(leaned), event);
 }
 
-/** The durable tier a replay writes: never the Redis cache in front of it. */
+/** The durable tier a replay writes: never the Redis cache in front of it, whose entry it drops. */
 export function durableFoldStoreOf<State>(
   store: FoldProjectionStore<State>,
 ): FoldProjectionStore<State> {
-  return store instanceof RedisCachedFoldStore ? store.durableTier() : store;
+  return store.replayTier?.() ?? store;
 }
 
 function leanOf<

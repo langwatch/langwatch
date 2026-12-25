@@ -70,7 +70,7 @@ export function sendableWeek(now: number): string {
 /**
  * The week a plan at `now` may send: last week once this week's send opened at Monday 08:00
  * UTC, and closed before then. The sendable week before 08:00 is the week before last, so planning
- * it would mail a second, older week to anyone armed in those hours.
+ * it would mail a second, older week to anyone released in those hours.
  */
 export function plannableWeek(now: number): PlannableWeek {
   return now >= sendOpensAt(isoWeekOf(now))
@@ -95,6 +95,12 @@ export function weekLabel(isoWeek: string): string {
 /** `Dec 1`: the first of the month after the one `now` falls in, when a monthly count resets. */
 export function nextMonthLabel(now: number): string {
   return dayLabel(utcDayOf(now).with({ day: 1 }).add({ months: 1 }));
+}
+
+/** Whole UTC days from `now`'s day to the first of next month: 8 on Nov 23. */
+export function daysUntilNextMonth(now: number): number {
+  const today = utcDayOf(now);
+  return today.until(today.with({ day: 1 }).add({ months: 1 }), { largestUnit: "days" }).days;
 }
 
 const outcomeCountsSchema = z.object({
@@ -135,7 +141,10 @@ export const userWeekStateSchema = z.object({
   organizationId: z.string(),
   isoWeek: z.string(),
   sessions: z.array(z.string()),
-  /** Sessions seen after the capped set filled; counted, not kept. */
+  /**
+   * Above 0 once a session arrived after the capped set filled: a flag, not a count. Kept a
+   * number so rows that held the old per-fact count still read as past the cap.
+   */
   sessionOverflow: z.number(),
   series: z.record(
     z.string(),
@@ -219,21 +228,24 @@ export function userWeekTotals(state: UserWeekState): {
   linesChanged: number;
   commits: number;
   pullRequests: number;
+  /** Sessions arrived past the cap, so the session count is a floor. */
+  sessionsAtLeast: boolean;
   /** Series were dropped past the cap, so each metric total is a floor. */
-  atLeast: boolean;
+  totalsAtLeast: boolean;
 } {
   const sum = (metric: string) =>
     Object.values(state.series)
       .filter((series) => series.metric === metric)
       .reduce((total, series) => total + series.value, 0);
   return {
-    sessions: state.sessions.length + state.sessionOverflow,
+    sessions: state.sessions.length,
+    sessionsAtLeast: state.sessionOverflow > 0,
     tokens: Math.round(sum("token_usage")),
     costUsd: sum("cost_usage"),
     activeSeconds: sum("active_time"),
     linesChanged: Math.round(sum("lines_of_code")),
     commits: Math.round(sum("commit")),
     pullRequests: Math.round(sum("pull_request")),
-    atLeast: state.seriesOverflow > 0,
+    totalsAtLeast: state.seriesOverflow > 0,
   };
 }

@@ -11,6 +11,7 @@ import {
   instrumentationScopeSchema,
   resourceSchema,
   spanSchema,
+  type OtlpInstrumentationScope,
   type OtlpResource,
   type OtlpSpan,
 } from "@langwatch/otlp/trace-request";
@@ -57,13 +58,16 @@ import {
   MAX_RECORDED_ATTRIBUTE_VALUE_BYTES,
 } from "../rules/trace-attribute-cap.rules.ts";
 
+/** One span of a batch to redact in place, at the level its ingest resolved. */
+export type TraceSpanToRedact = {
+  span: OtlpSpan;
+  resource: OtlpResource | null;
+  piiRedactionLevel: PIIRedactionLevel;
+};
+
+/** Redacts one tenant's spans in place: a coalesced batch of one trace arrives as one call. */
 export interface TraceSpanPiiRedaction {
-  redact(input: {
-    span: OtlpSpan;
-    resource: OtlpResource | null;
-    piiRedactionLevel: PIIRedactionLevel;
-    tenantId: TenantId;
-  }): Promise<void>;
+  redact(input: { spans: TraceSpanToRedact[]; tenantId: TenantId }): Promise<void>;
 }
 
 export interface TraceSpanCostEnrichment {
@@ -80,7 +84,11 @@ type TraceSpanContentDropResult = {
 };
 
 export interface TraceSpanContentDrop {
-  drop(span: OtlpSpan, projectId: string): Promise<TraceSpanContentDropResult>;
+  drop(input: {
+    span: OtlpSpan;
+    instrumentationScope: OtlpInstrumentationScope | null;
+    projectId: string;
+  }): Promise<TraceSpanContentDropResult>;
 }
 
 /**
@@ -133,6 +141,17 @@ export const RECORD_SPAN_DEDUPLICATION = {
   replace: true,
 } as const;
 
+/** A span past its reading and capping, waiting for redaction and enrichment. */
+type PreparedSpan = {
+  command: Command<RecordSpanCommandData>;
+  tenantId: TenantId;
+  commandData: RecordSpanCommandData;
+  span: OtlpSpan;
+  resource: OtlpResource | null;
+  piiRedactionLevel: PIIRedactionLevel;
+  verifiedEntries: Promise<VerifiedEntry[]>;
+};
+
 export type RecordSpanCommandOptions = {
   piiRedaction: TraceSpanPiiRedaction;
   costEnrichment: TraceSpanCostEnrichment;
@@ -171,17 +190,27 @@ export class EventingRecordSpanAdapter implements CommandHandler<
   }
 
   async handle(command: Command<RecordSpanCommandData>): Promise<SpanReceivedEvent[]> {
+    const [events] = await this.handleBatch([command]);
+    return events ?? [];
+  }
+
+  /** A coalesced batch of one trace's spans: their PII redaction goes out as one call. */
+  async handleBatch(
+    commands: readonly Command<RecordSpanCommandData>[],
+  ): Promise<SpanReceivedEvent[][]> {
+    const [first] = commands;
     return this.tracer.withActiveSpan(
       "EventingRecordSpanAdapter.handle",
       {
         kind: SpanKind.INTERNAL,
         attributes: {
-          "command.type": command.type,
-          "command.aggregate_id": command.aggregateId,
-          "tenant.id": command.tenantId,
+          "command.type": first?.type ?? RECORD_SPAN_COMMAND_TYPE,
+          "command.aggregate_id": first?.aggregateId ?? "",
+          "tenant.id": first?.tenantId ?? "",
+          "command.count": commands.length,
         },
       },
-      async () => this.record(command),
+      async () => this.recordAll(commands),
     );
   }
 
@@ -202,7 +231,7 @@ export class EventingRecordSpanAdapter implements CommandHandler<
         this.logger.warn(
           {
             spoolRef,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Best-effort spool deletion failed; lifecycle policy will clean up",
         );
@@ -226,10 +255,26 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     return `${payload.tenantId}:${payload.span.traceId}:${payload.span.spanId}`;
   }
 
-  private async record(command: Command<RecordSpanCommandData>): Promise<SpanReceivedEvent[]> {
+  private async recordAll(
+    commands: readonly Command<RecordSpanCommandData>[],
+  ): Promise<SpanReceivedEvent[][]> {
+    const prepared: (PreparedSpan | null)[] = [];
+    for (const command of commands) prepared.push(await this.prepare(command));
+    const byTenant = new Map<TenantId, PreparedSpan[]>();
+    for (const each of prepared) {
+      if (each) byTenant.set(each.tenantId, [...(byTenant.get(each.tenantId) ?? []), each]);
+    }
+    for (const spans of byTenant.values()) await this.enrich(spans);
+    const events: SpanReceivedEvent[][] = [];
+    for (const each of prepared) events.push(each ? await this.finish(each) : []);
+    return events;
+  }
+
+  /** The span read, cloned, stripped and capped, with its signature check started. */
+  private async prepare(command: Command<RecordSpanCommandData>): Promise<PreparedSpan | null> {
     const tenantId = createTenantId(command.tenantId);
     const commandData = await this.resolveCommandData(command);
-    if (!commandData) return [];
+    if (!commandData) return null;
     const traceId = commandData.span.traceId;
     const spanId = commandData.span.spanId;
 
@@ -244,19 +289,35 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     this.capAttributes({ span, resource, tenantId, traceId, spanId });
 
     const piiRedactionLevel = commandData.piiRedactionLevel ?? DEFAULT_PII_REDACTION_LEVEL;
-    const [piiResult, costResult, tokenResult] = await Promise.allSettled([
-      this.options.piiRedaction.redact({ span, resource, piiRedactionLevel, tenantId }),
-      this.options.costEnrichment.enrich(span, command.tenantId),
-      this.options.tokenEstimation.estimate(span, command.tenantId),
+    return { command, tenantId, commandData, span, resource, piiRedactionLevel, verifiedEntries };
+  }
+
+  /** PII redaction for all the tenant's spans at once, beside each span's cost and tokens. */
+  private async enrich(spans: readonly PreparedSpan[]): Promise<void> {
+    const [first] = spans;
+    if (!first) return;
+    const [piiResult, ...enrichments] = await Promise.allSettled([
+      this.options.piiRedaction.redact({
+        spans: spans.map(({ span, resource, piiRedactionLevel }) => ({
+          span,
+          resource,
+          piiRedactionLevel,
+        })),
+        tenantId: first.tenantId,
+      }),
+      ...spans.flatMap(({ span, command }) => [
+        this.options.costEnrichment.enrich(span, command.tenantId),
+        this.options.tokenEstimation.estimate(span, command.tenantId),
+      ]),
     ]);
 
-    this.reportNonCriticalFailure(
-      costResult,
-      "Cost enrichment failed, continuing without cost data",
-    );
-    this.reportNonCriticalFailure(
-      tokenResult,
-      "Token estimation failed, continuing without estimated tokens",
+    enrichments.forEach((result, index) =>
+      this.reportNonCriticalFailure(
+        result,
+        index % 2 === 0
+          ? "Cost enrichment failed, continuing without cost data"
+          : "Token estimation failed, continuing without estimated tokens",
+      ),
     );
     if (piiResult.status === "rejected") {
       this.logger.error(
@@ -267,8 +328,26 @@ export class EventingRecordSpanAdapter implements CommandHandler<
         ? piiResult.reason
         : new Error(String(piiResult.reason));
     }
+  }
 
-    const dropResult = await this.options.contentDrop.drop(span, command.tenantId);
+  /** Content dropped, verified marks set, and the span's one durable event. */
+  private async finish({
+    command,
+    tenantId,
+    commandData,
+    span,
+    resource,
+    piiRedactionLevel,
+    verifiedEntries,
+  }: PreparedSpan): Promise<SpanReceivedEvent[]> {
+    const traceId = commandData.span.traceId;
+    const spanId = commandData.span.spanId;
+
+    const dropResult = await this.options.contentDrop.drop({
+      span,
+      instrumentationScope: commandData.instrumentationScope,
+      projectId: command.tenantId,
+    });
     if (dropResult.droppedCount > 0) {
       this.logger.debug(
         {

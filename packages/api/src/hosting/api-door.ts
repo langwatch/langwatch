@@ -84,6 +84,8 @@ function isApiDoorBinding(binding: MiddlewareBinding): binding is ApiDoorBinding
 export type RestResolvedInternalCredential = Readonly<{
   type: "internalSecret";
   secretName: string;
+  /** The node the caller named itself as (the gateway's node id): a lead, never a proof. */
+  callerNode?: string;
 }>;
 
 /** Who the family's own door authenticated, and what its credential resolved. */
@@ -124,6 +126,8 @@ export type RestIdentity = Readonly<{
     keyKinds?: readonly RestKeyKind[];
     /** The legacy key scope flags the route names (`withPermission`'s `legacyKey`). */
     legacyKeyScopes?: readonly string[];
+    /** An open socket asks again: decided as ever, and no new look inside a personal project. */
+    recheck?: boolean;
   }): Promise<RestCaller> | RestCaller;
   /** Every legacy key scope flag this door knows; a route naming another is refused at mount. */
   legacyKeyScopes?: readonly string[];
@@ -161,6 +165,22 @@ export type RestIdentity = Readonly<{
     caller: RestCaller;
     permission: PlatformTierPermission;
   }): Promise<PlatformDecision> | PlatformDecision;
+  /**
+   * Told once of every refusal on a route behind this door, with the answer the caller got, so
+   * a door that trails its sessions (ADR-202) records it. A failure here never changes the answer.
+   */
+  refused?(input: RestDoorRefusal): Promise<void>;
+}>;
+
+/** One refused request, as `RestIdentity.refused` is told of it. */
+export type RestDoorRefusal = Readonly<{
+  request: Request;
+  error: unknown;
+  status: number;
+  errorCode: string | null;
+  /** `${family}.${operation}`, and every permission the route declares. */
+  operation: string;
+  permissions: readonly string[];
 }>;
 
 /**
@@ -190,6 +210,8 @@ export type RestAuditRow = Readonly<{
   /** Where the call came from, as the door resolved it, and the caller's user agent. */
   ipAddress?: string;
   userAgent?: string;
+  /** The deployment secret that admitted a call naming no tenant, and the node it named. */
+  internal?: RestResolvedInternalCredential;
 }>;
 
 /** One mutation on the deployment's trail, as this transport leaves it. */

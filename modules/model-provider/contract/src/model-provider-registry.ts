@@ -30,6 +30,8 @@ export type ModelProviderDefinition = {
   name: string;
   /** `decision`: holds a key for an Instant Evals decision model only (ADR-182). */
   type: "llm" | "safety" | "decision";
+  /** Set on a decision provider the AI gateway relays on this one route (ADR-182 decision 3). */
+  gatewayRoute?: "POST /v1/systemone";
   apiKey: string;
   endpointKey?: string;
   keysSchema: z.ZodType;
@@ -370,8 +372,8 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "AWS_ACCESS_KEY_ID",
     keysSchema: z.object({
-      AWS_ACCESS_KEY_ID: z.string().nullable().optional(),
-      AWS_SECRET_ACCESS_KEY: z.string().nullable().optional(),
+      AWS_ACCESS_KEY_ID: z.string().trim().min(1),
+      AWS_SECRET_ACCESS_KEY: z.string().trim().min(1),
       AWS_REGION_NAME: z.string().nullable().optional(),
     }),
     optionalKeys: [],
@@ -383,7 +385,9 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "GOOGLE_APPLICATION_CREDENTIALS",
     keysSchema: z.object({
-      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isValidJson),
+      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isServiceAccountKey, {
+        message: 'Paste the service account key JSON from Google Cloud ("type": "service_account")',
+      }),
       VERTEXAI_PROJECT: z.string().min(1),
       VERTEXAI_LOCATION: z.string().min(1),
     }),
@@ -428,6 +432,20 @@ export const modelProviders = {
     apiKey: "GROQ_API_KEY",
     keysSchema: z.object({ GROQ_API_KEY: z.string().min(1) }),
     enabledSince: Temporal.Instant.from("2023-01-01T00:00:00Z"),
+  },
+  mistral: {
+    name: "Mistral",
+    type: "llm",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    apiKey: "MISTRAL_API_KEY",
+    endpointKey: "MISTRAL_BASE_URL",
+    keysSchema: z.object({
+      MISTRAL_API_KEY: z.string().min(1),
+      MISTRAL_BASE_URL: z.string().nullable().optional(),
+    }),
+    optionalKeys: ["MISTRAL_BASE_URL"],
+    enabledSince: Temporal.Instant.from("2026-12-22T00:00:00Z"),
+    blurb: "Calls go to Mistral's EU endpoint, api.eu.mistral.ai, unless you set another base URL.",
   },
   voyage: {
     name: "Voyage AI",
@@ -474,6 +492,7 @@ export const modelProviders = {
     name: "TypeSafe",
     type: "decision",
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    gatewayRoute: "POST /v1/systemone",
     apiKey: "TYPESAFE_API_KEY",
     keysSchema: z.object({ TYPESAFE_API_KEY: z.string().min(1) }),
     enabledSince: Temporal.Instant.from("2026-11-02T00:00:00Z"),
@@ -518,11 +537,19 @@ export const modelProviders = {
 
 export function findModelProviderDefinition(provider: string): ModelProviderDefinition | null {
   const registry: Record<string, ModelProviderDefinition> = modelProviders;
-  return registry[provider] ?? null;
+  return Object.hasOwn(registry, provider) ? (registry[provider] ?? null) : null;
 }
 
 export function isDispatchableProvider(providerId: string): boolean {
-  const definition = modelProviders[providerId as keyof typeof modelProviders];
+  return (
+    isChatProvider(providerId) ||
+    findModelProviderDefinition(providerId)?.gatewayRoute !== undefined
+  );
+}
+
+/** A provider that serves chat models: what a model picker or a snippet may name. */
+export function isChatProvider(providerId: string): boolean {
+  const definition = findModelProviderDefinition(providerId);
   return !definition || definition.type === "llm";
 }
 
@@ -564,10 +591,19 @@ export function lookUpMappedDeployment({
   return deployment ? { kind: "mapped", deployment } : { kind: "unmapped" };
 }
 
-function isValidJson(value: string): boolean {
+/** A Google Cloud service account key, not an OAuth client file; `token_uri` is optional. */
+const serviceAccountKeySchema = z.object({
+  type: z.literal("service_account"),
+  token_uri: z
+    .enum(["https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"])
+    .optional(),
+  installed: z.never().optional(),
+  web: z.never().optional(),
+});
+
+export function isServiceAccountKey(value: string): boolean {
   try {
-    JSON.parse(value);
-    return true;
+    return serviceAccountKeySchema.validate(JSON.parse(value));
   } catch {
     return false;
   }

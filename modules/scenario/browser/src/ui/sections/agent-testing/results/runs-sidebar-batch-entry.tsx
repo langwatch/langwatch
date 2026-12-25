@@ -62,6 +62,7 @@ export function RunsSidebarBatchEntry({
       timeAgo={formatTimeAgoCompact(batch.timestamp, now)}
       passRate={summary.passRate}
       passedCount={summary.passedCount}
+      cancelledCount={summary.cancelledCount}
       targetRates={targetRates}
       isRunning={isRunning}
       judgedCount={summary.completedCount}

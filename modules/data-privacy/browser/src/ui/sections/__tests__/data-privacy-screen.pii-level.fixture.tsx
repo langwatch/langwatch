@@ -35,6 +35,7 @@ import {
   type PrivacyRouteReading,
   type PrivacySuccessNotice,
 } from "../../../model/data-privacy-host.ts";
+import { NOT_SHOWN_CREDITS, type PrivacyStrictCredits } from "../../../model/strict-credits.ts";
 
 type Api = typeof dataPrivacyApi;
 type Procedures = Api["dataPrivacy"];
@@ -73,6 +74,15 @@ export function fakeDataPrivacyApi(): Api {
       removeForScope: createApiFixture<Procedures["removeForScope"]>({
         useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
       }),
+      getOrganizationSnapshot: createApiFixture<Procedures["getOrganizationSnapshot"]>({
+        useQuery: (() => ({ data: undefined, isLoading: false })) as never,
+      }),
+      setForOrganizationScope: createApiFixture<Procedures["setForOrganizationScope"]>({
+        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+      }),
+      removeForOrganizationScope: createApiFixture<Procedures["removeForOrganizationScope"]>({
+        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+      }),
       acceptPiiRedactionModel: createApiFixture<Procedures["acceptPiiRedactionModel"]>({
         useMutation: (() => ({
           mutateAsync: api.acceptPiiRedactionModel,
@@ -84,7 +94,12 @@ export function fakeDataPrivacyApi(): Api {
   );
   return createApiFixture<Api>(
     {
-      useUtils: (() => ({ dataPrivacy: { getSnapshot: { invalidate: api.invalidate } } })) as never,
+      useUtils: (() => ({
+        dataPrivacy: {
+          getSnapshot: { invalidate: api.invalidate },
+          getOrganizationSnapshot: { invalidate: api.invalidate },
+        },
+      })) as never,
       dataPrivacy: procedures,
       plan: createApiFixture<Api["plan"]>(
         {
@@ -131,6 +146,8 @@ export function snapshotWith({
     audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
     effective: resolved(level, entities),
     effectiveTeam: resolved(level, entities),
+    effectiveTeams: {},
+    effectiveProjects: {},
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,
@@ -163,12 +180,24 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency?: PrivacyBillingCurrencyReading;
+      strictCredits?: PrivacyStrictCredits;
     } = {
       licence: "enterprise",
       mayManageLicence: true,
     },
   ) {
     super();
+  }
+
+  /** Where the page sent the reader, in order. */
+  readonly navigations: string[] = [];
+
+  navigate(to: string): void {
+    this.navigations.push(to);
+  }
+
+  override strictCredits(): PrivacyStrictCredits {
+    return this.plan.strictCredits ?? NOT_SHOWN_CREDITS;
   }
 
   billingCurrency(): PrivacyBillingCurrencyReading {
@@ -180,6 +209,13 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
 
   async refreshBillingCurrency(): Promise<void> {
     this.refreshes += 1;
+  }
+
+  /** How many times the page asked billing for the balance again. */
+  creditRefreshes = 0;
+
+  override async refreshStrictCredits(): Promise<void> {
+    this.creditRefreshes += 1;
   }
 
   licence(): PrivacyLicence {
@@ -225,6 +261,7 @@ export function renderScreen({
   licence = "enterprise",
   mayManageLicence = true,
   billingCurrency = "USD",
+  strictCredits = NOT_SHOWN_CREDITS,
   query = {},
 }: {
   screenElement: ReactElement;
@@ -236,9 +273,16 @@ export function renderScreen({
   licence?: PrivacyLicence;
   mayManageLicence?: boolean;
   billingCurrency?: PrivacyBillingCurrencyReading;
+  /** Who pays for Strict, as billing answers it while prepaid credits are released. */
+  strictCredits?: PrivacyStrictCredits;
   query?: Record<string, string>;
 }) {
-  const host = new TestPrivacyHost(query, { licence, mayManageLicence, billingCurrency });
+  const host = new TestPrivacyHost(query, {
+    licence,
+    mayManageLicence,
+    billingCurrency,
+    strictCredits,
+  });
   let mounted = host;
   const flagsAnswering = (answers: Readonly<Record<string, boolean>>): UiFlags => ({
     flag: ({ name }) => answers[name] ?? false,
@@ -270,7 +314,12 @@ export function renderScreen({
   );
   const result = renderWithDesignSystem(tree());
   const answerPlan = (answered: PrivacyBillingCurrencyReading) => {
-    mounted = new TestPrivacyHost(query, { licence, mayManageLicence, billingCurrency: answered });
+    mounted = new TestPrivacyHost(query, {
+      licence,
+      mayManageLicence,
+      billingCurrency: answered,
+      strictCredits,
+    });
     result.rerender(tree());
   };
   // A new flags object, as the flags service hands out when an answer changes.

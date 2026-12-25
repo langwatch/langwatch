@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 
-import { OrganizationInvalidCredentialsError } from "@langwatch/api";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 /**
@@ -10,7 +9,6 @@ import { AuditLogApi } from "@langwatch/audit-log-contract";
 import {
   AuthApi,
   assertAuthServerConfig,
-  cliAccessTokenKey,
   authBrowserConfig,
   authServerConfig,
   AuthUnavailableError,
@@ -19,8 +17,11 @@ import {
   type AppPage,
   type AuthApi as AuthApiContract,
   type AuthServerConfig,
+  type BlockedSignUp,
+  type BlockedSignUpRefusal,
   type BrowserSessionInventoryEntry,
   type BrowserSessionResolution,
+  type BrowserSessionsEnding,
   type BrowserSessionVerification,
   type CliAccessSession,
   type CliSessionTokens,
@@ -54,8 +55,10 @@ import {
 } from "@langwatch/enterprise-sso-contract/sign-in-providers";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { HandledError } from "@langwatch/handled-error";
 import {
+  type AdoptionRetirement,
+  type RetireWaysInAfterAdoptionInput,
+  type VerifyProvedAddressInput,
   type EmailIdentifierAdded,
   IdentityApi,
   organizationConnectionsOf,
@@ -69,18 +72,17 @@ import {
 } from "@langwatch/identity-contract";
 import { isEmailUnconfigured, NotificationService } from "@langwatch/notification-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import {
   OrganizationApi,
   type InviteLanding,
   type OrganizationUserRole,
+  type SignUpCardDoor,
+  type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import {
-  internalSlackSignupsWebhook,
-  sessionSecret,
-  signInProviderSecrets,
-} from "@langwatch/secrets";
+import { sessionSecret, signInProviderSecrets } from "@langwatch/secrets";
 import { nowInstant, type Instant } from "@langwatch/time";
 import {
   UserApi,
@@ -119,6 +121,10 @@ import {
 import { SignInRouterShadow } from "../channels/http/http.sign-in-router-shadow.channel.ts";
 import { type SignUpAddressConfirmation } from "../channels/http/http.sign-up-confirmation.channel.ts";
 import type { PasswordResetMailChannel } from "../channels/password-reset-mail.channel.ts";
+import {
+  type SignUpChallengeChannel,
+  turnstileSecretKey,
+} from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import {
   type AuthLifecycleDefinition,
@@ -134,13 +140,16 @@ import {
   type CliDeviceFlowCollaborators,
 } from "../features/cli-device/services/cli-device-flow.service.ts";
 import { CliDeviceSessionService } from "../features/cli-device/services/cli-device-session.service.ts";
+import { CliSignInNoticeService } from "../features/cli-device/services/cli-sign-in-notice.service.ts";
 import type { AuthRateLimitRepository } from "../repositories/auth-rate-limit.repository.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
+import type { BlockedSignUpRepository } from "../repositories/blocked-sign-up.repository.ts";
 import type { AuthSessionPoll } from "../rules/auth-session-poll.rules.ts";
 import { mountedSocialMethodIds } from "../rules/mounted-social-methods.rules.ts";
 import { queryCacheKeyDeriver } from "../rules/query-cache-key.rules.ts";
 import { signInHintSealer } from "../rules/sign-in-hint.rules.ts";
 import { keyedIdentifierHasher } from "../rules/sign-in-identifier-hash.rules.ts";
+import { turnstileKeyCoverage } from "../rules/sign-up-challenge.rules.ts";
 import { buildSignUpVerificationUrl } from "../rules/signup-verification-link.rules.ts";
 import { resolveDialableIdentityProviderOrigins } from "../rules/trusted-origins.rules.ts";
 import { AccountLifecycleService } from "../services/account-lifecycle.service.ts";
@@ -153,16 +162,19 @@ import {
   type AuthLifecycleSenders,
 } from "../services/auth-lifecycle-notice.service.ts";
 import { AuthProviderService } from "../services/auth-provider.service.ts";
+import { BlockedSignUpService } from "../services/blocked-sign-up.service.ts";
 import { BrowserSessionService } from "../services/browser-session.service.ts";
 import { CredentialRegistrationService } from "../services/credential-registration.service.ts";
 import { CredentialSignInPolicyService } from "../services/credential-sign-in-policy.service.ts";
 import { FederatedAccountReadsService } from "../services/federated-account-reads.service.ts";
+import { HumanCheckService } from "../services/human-check.service.ts";
 import { ImpersonationEndService } from "../services/impersonation-end.service.ts";
 import {
   LegacySsoAccessService,
   type LegacySsoAccessConnections,
   type LegacySsoAccessMemberships,
 } from "../services/legacy-sso-access.service.ts";
+import { OfferedSocialMethodsService } from "../services/offered-social-methods.service.ts";
 import {
   type CredentialAccounts,
   OwnPasswordService,
@@ -188,7 +200,6 @@ import {
   type SignInSecurityReleaseEvidence,
 } from "../services/sign-in-security-settings.service.ts";
 import { SignUpEnrollmentService } from "../services/sign-up-enrollment.service.ts";
-import { SignupAnnouncementService } from "../services/signup-announcement.service.ts";
 import {
   SignUpVerificationService,
   type SignUpVerificationDeps,
@@ -225,6 +236,8 @@ type AuthAppPeers = Readonly<{
     | "hasPassword"
     | "registerCredentialAccount"
   >;
+  /** Authz's standing record, which a deactivation updates before it returns (ADR-210). */
+  standing: Pick<AuthzApi, "recordUserDeactivated">;
 }>;
 
 type AuthSetup = FeatureSetup<
@@ -290,8 +303,8 @@ export class AuthModule implements AuthApiContract {
   static readonly secrets = {
     session: sessionSecret,
     ...signInProviderSecrets,
-    /** LangWatch's own sign-ups Slack webhook, shared with organization, billing and identity. */
-    internalSlackSignupsWebhook,
+    /** Cloudflare Turnstile's private key: with TURNSTILE_SITE_KEY, sign-up's human check. */
+    turnstileSecretKey,
   } as const;
 
   readonly #sessions: BrowserSessionService;
@@ -334,6 +347,8 @@ export class AuthModule implements AuthApiContract {
   readonly #registrations: CredentialRegistrationService;
   /** This deployment's sign-in mode, set once the provider secrets resolve. */
   #authProviders: AuthProviderService | null = null;
+  /** Auth's own sign-up refusals, kept by `blockId` and recorded as `sign_up_blocked`. */
+  readonly #blockedSignUps: BlockedSignUpService;
   /**
    * Composes the deployment's ONE Better Auth instance on first use (it asks
    * the SSO peer, which construction may not), or nothing where it named no
@@ -366,6 +381,27 @@ export class AuthModule implements AuthApiContract {
     return this.#offersTwoStepVerification;
   }
 
+  /** This deployment's answer to {@link AuthModule.offersSignUpChallenge}. */
+  #offersSignUpChallenge = false;
+
+  offersSignUpChallenge(): boolean {
+    return this.#offersSignUpChallenge;
+  }
+
+  readonly #humanCheck: HumanCheckService;
+
+  assertHumanCheckPassed(input: {
+    token: string | undefined;
+    callerAddress: string | null;
+    purpose: "invite_acceptance" | "invite_sending";
+  }): Promise<void> {
+    return this.#humanCheck.assertPassed({
+      token: input.token,
+      remoteIp: input.callerAddress ?? undefined,
+      purpose: input.purpose,
+    });
+  }
+
   getSignedInWith(input: { userId: string; sessionId: string }): Promise<SignedInWith> {
     return this.#sessions.getSignedInWith(input);
   }
@@ -389,6 +425,17 @@ export class AuthModule implements AuthApiContract {
 
   findMountedSocialMethodIds(): string[] {
     return [...this.#mountedSocialMethodIds];
+  }
+
+  /** Mounted social methods less any held back by a release flag; none before boot. */
+  #offeredSocialMethods: OfferedSocialMethodsService | null = null;
+
+  findOfferedSocialMethodIds(): Promise<string[]> {
+    return this.#offeredSocialMethods?.find() ?? Promise.resolve([]);
+  }
+
+  findHeldBackSocialMethodIds(): Promise<string[]> {
+    return this.#offeredSocialMethods?.findHeldBack() ?? Promise.resolve([]);
   }
 
   getImpersonation(input: { sessionId: string }): Promise<SessionImpersonationState> {
@@ -479,6 +526,8 @@ export class AuthModule implements AuthApiContract {
     twoStep,
     passwordResetMarks,
     operatorAddressesFixed,
+    humanCheck,
+    blockedSignUps,
   }: {
     sessions: BrowserSessionService;
     cliSessions: CliDeviceSessionService;
@@ -499,6 +548,10 @@ export class AuthModule implements AuthApiContract {
     passwordResetMarks: PasswordResetMarks;
     /** The hosted service keeps operating to staff, so an operator's address is fixed there. */
     operatorAddressesFixed: boolean;
+    /** The Turnstile check before a social or OAuth sign-in starts; null without both keys. */
+    humanCheck: SignUpChallengeChannel | null;
+    /** Refused sign-ups' addresses by `blockId`, kept 24 hours (ADR-228). */
+    blockedSignUps: BlockedSignUpRepository;
   }) {
     this.#sessions = sessions;
     this.#cliSessions = cliSessions;
@@ -520,6 +573,11 @@ export class AuthModule implements AuthApiContract {
       reportError: (error) =>
         logger.error({ error }, "a sign-in milestone was not recorded for nurturing"),
     });
+    this.#blockedSignUps = BlockedSignUpService.create({
+      blockedSignUps,
+      recordFact: (fact) => this.#lifecycle.signUpBlocked(fact),
+      logger,
+    });
     this.#appPageOpened = AppPageOpenedService.create({
       organizations: dependencies.organizations,
       lifecycle: this.#lifecycle,
@@ -527,6 +585,7 @@ export class AuthModule implements AuthApiContract {
     });
     this.#accounts = AccountLifecycleService.create({
       users: dependencies.users,
+      standing: dependencies.standing,
       operatorAddressesFixed,
       credentials: {
         revokeAllBrowserSessions: (input) => this.revokeAllBrowserSessions(input),
@@ -551,6 +610,9 @@ export class AuthModule implements AuthApiContract {
       auth: this,
       issuesOwnPasswords: () => this.#issuesOwnPasswords,
       resolveDefaultMethods,
+      addressProofHolds: async (proof) =>
+        (await this.requireSignUp().validateAddressProof(proof)) ||
+        this.requireSignUp().validateUnconfirmedAddressProof(proof),
     });
     this.#providerAccountLinks = ProviderAccountLinkService.create({
       issuers: connectionIssuers,
@@ -581,7 +643,9 @@ export class AuthModule implements AuthApiContract {
       signInHints: () => this.#signInHints,
       refusedSignIns: dependencies.identity,
       newReferenceId: () => randomBytes(16).toString("hex"),
+      humanCheck,
     });
+    this.#humanCheck = HumanCheckService.create({ challenge: humanCheck });
   }
 
   static async create(setup: AuthSetup): Promise<AuthModule> {
@@ -589,12 +653,7 @@ export class AuthModule implements AuthApiContract {
     const processName = setup.role ?? "this process";
     const now = nowInstant;
     const accountRows = repositories.betterAuthHooks;
-    /** Every sign-up door's verdict: whether any account exists, then organization's policy. */
-    const checkSignUp = async ({ email }: Readonly<{ email: string }>) =>
-      dependencies.organizations.checkSignUp({
-        email,
-        hasAnyAccount: await dependencies.users.hasAnyAccount(),
-      });
+    const checkSignUp = composedCheckSignUp(dependencies);
 
     const sessions = BrowserSessionService.create({
       sessions: repositories.sessions,
@@ -620,6 +679,7 @@ export class AuthModule implements AuthApiContract {
 
     const cliDeviceDirectory = CliDeviceDirectoryService.create({
       people: repositories.directory,
+      users: dependencies.users,
       organizations: dependencies.organizations,
       projects: dependencies.projects,
     });
@@ -632,14 +692,22 @@ export class AuthModule implements AuthApiContract {
         offersPasskeys: () => config.passkeysEnabled,
         issuesOwnPasswords: () => config.localPasswords,
         selfHosted: () => !config.isSaas,
-        mountedSocialMethodIds: () => app.#mountedSocialMethodIds,
+        offeredSocialMethodIds: () => app.findOfferedSocialMethodIds(),
+        heldBackSocialMethodIds: () => app.findHeldBackSocialMethodIds(),
       }).resolvePolicy();
       return policy.defaultMethods;
     };
 
+    const cliSignInNotices = CliSignInNoticeService.create({
+      mail: channels.cliSignInNoticeMail,
+      publicBaseUrl: () => config.publicBaseUrl,
+      reportError: (error) => logger.error({ error }, "a device sign-in notice was not sent"),
+    });
     const app = new AuthModule({
       passwordResetMarks: accountRows,
       operatorAddressesFixed: config.isSaas && config.nodeEnvironment !== "development",
+      humanCheck: channels.signUpChallenge,
+      blockedSignUps: repositories.blockedSignUps,
       sessions,
       cliSessions,
       cliDeviceFlow: {
@@ -656,6 +724,16 @@ export class AuthModule implements AuthApiContract {
           }),
         featureFlags: () => dependencies.featureFlags,
         publicBaseUrl: () => config.publicBaseUrl,
+        noticeSignIn: (notice) => cliSignInNotices.notice(notice),
+        audit: async ({ organizationId, userId, action, details, apiKeyId }) => {
+          await dependencies.auditLog.record({
+            userId,
+            organizationId,
+            action,
+            ...(apiKeyId ? { targetKind: "api_key", targetId: apiKeyId } : {}),
+            metadata: { ...details },
+          });
+        },
       },
       signUp: buildSignUpVerification({
         publicBaseUrl: config.publicBaseUrl,
@@ -669,6 +747,8 @@ export class AuthModule implements AuthApiContract {
         revokeAllBrowserSessions: (input) => app.revokeAllBrowserSessions(input),
         isEmailUnconfigured: async () =>
           isEmailUnconfigured({ mail: await dependencies.notifications.getMailDelivery() }),
+        challenge: channels.signUpChallenge,
+        recordRefusal: (input) => app.recordBlockedSignUp(input),
       }),
       processName,
       rateLimits: repositories.rateLimits,
@@ -678,12 +758,17 @@ export class AuthModule implements AuthApiContract {
         identity: dependencies.identity,
         organizations: {
           checkSignUp,
+          recordSignUpRefusal: (input) => dependencies.organizations.recordSignUpRefusal(input),
+          screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
+          linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
+          linkSignUpAccount: (input) => dependencies.organizations.linkSignUpAccount(input),
           getInviteLanding: (input) => dependencies.organizations.getInviteLanding(input),
           requestFreshInvite: (input) => dependencies.organizations.requestFreshInvite(input),
           countMembershipsForUser: (input) =>
             dependencies.organizations.countMembershipsForUser(input),
         },
         users: dependencies.users,
+        standing: dependencies.authz,
       },
       legacySsoAccess: LegacySsoAccessService.create({
         accounts: accountRows,
@@ -738,6 +823,16 @@ export class AuthModule implements AuthApiContract {
       }),
     });
 
+    const turnstileKeys = await setup.secrets.into(turnstileSecretKey, (secretKey) =>
+      turnstileKeyCoverage({ siteKey: config.turnstileSiteKey, secretKey }),
+    );
+    if (turnstileKeys.coverage === "one") {
+      logger.warn(
+        { module: "auth", missingTurnstileKey: turnstileKeys.missing },
+        `Only one Turnstile key is set and ${turnstileKeys.missing} is missing: sign-up asks for no challenge. Set both, or neither`,
+      );
+    }
+    app.#offersSignUpChallenge = channels.signUpChallenge !== null;
     app.#offersPasskeys = config.passkeysEnabled;
     app.#passkeyAssertions = PasskeyAssertionService.create({
       passkeys: repositories.passkeys,
@@ -767,16 +862,15 @@ export class AuthModule implements AuthApiContract {
       baseUrl: config.sessionUrl ?? "",
     });
     app.#mountedSocialMethodIds = mountedSocialMethodIds({ configuration: signInProviders });
+    const offeredSocialMethods = OfferedSocialMethodsService.create({
+      mounted: () => app.#mountedSocialMethodIds,
+      featureFlags: dependencies.featureFlags,
+    });
+    app.#offeredSocialMethods = offeredSocialMethods;
     app.#authProviders = AuthProviderService.create({
       configuredProvider: configuredAuthProvider(config.signInProviders).provider,
       providerMounted: isNamedProviderMounted(signInProviders),
       platformSsoAllowed: () => dependencies.sso.platformAllowed(),
-    });
-
-    const signupAnnouncements = SignupAnnouncementService.create({
-      channel: channels.signupAnnouncements,
-      publicBaseUrl: config.publicBaseUrl,
-      logger,
     });
 
     return setup.secrets.into(AuthModule.secrets.session, (sessionSecret) => {
@@ -810,7 +904,6 @@ export class AuthModule implements AuthApiContract {
             identity,
             idTokenIssuerRefusals: app.#idTokenIssuerRefusals,
             oauthProfileEmails: app.#oauthProfileEmails,
-            signupAnnouncements,
             lifecycle: app.#lifecycle,
             signInLockout: SignInLockoutService.create({
               locks: repositories.signInLocks,
@@ -832,11 +925,18 @@ export class AuthModule implements AuthApiContract {
               claimAddressProof: async (input) => app.requireSignUp().claimAddressProof(input),
             },
             passkeySignUpEligibility: app.#signUpEnrollment,
+            offeredSocialMethods,
             repositories,
             sharedStorage: repositories.sessionCache !== null,
             auth: app,
             organizations: dependencies.organizations,
-            signUpPolicy: { checkSignUp },
+            signUpPolicy: {
+              checkSignUp,
+              recordSignUpRefusal: (input) => dependencies.organizations.recordSignUpRefusal(input),
+              screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
+              linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
+              linkSignUpAccount: (input) => dependencies.organizations.linkSignUpAccount(input),
+            },
             sendResetPassword: AuthModule.passwordResetSender({
               mail: channels.passwordResetMail,
               publicBaseUrl: config.publicBaseUrl,
@@ -988,36 +1088,10 @@ export class AuthModule implements AuthApiContract {
     return this.#sessions.resolveBrowserSession(input);
   }
 
-  async getCliAccessSession(input: {
+  getCliAccessSession(input: {
     authorization: string;
   }): Promise<CliAccessSession & Readonly<{ tokenKey: string }>> {
-    const token = CliDeviceSessionService.extractBearerCliAccessToken(input.authorization);
-    const record = await this.#cliSessions
-      .getAccessToken(input.authorization)
-      .catch((error: unknown) => {
-        if (HandledError.isHandled(error) && error.code === "cli_session_record_not_found") {
-          throw new OrganizationInvalidCredentialsError();
-        }
-        throw error;
-      });
-    if (token === null) throw new OrganizationInvalidCredentialsError();
-
-    return {
-      userId: record.user_id,
-      organizationId: record.organization_id,
-      ...(record.project_id ? { projectId: record.project_id } : {}),
-      ...(record.project_locked ? { projectLocked: true } : {}),
-      tokenKey: cliAccessTokenKey(token),
-      ...(record.cli_api_key_id ? { cliApiKeyId: record.cli_api_key_id } : {}),
-      ...(record.client_info
-        ? {
-            clientInfo: {
-              deviceLabel: record.client_info.device_label,
-              hostname: record.client_info.hostname,
-            },
-          }
-        : {}),
-    };
+    return this.#cliDeviceFlow.getAccessSession(input);
   }
 
   /** The API door's reader for a project-bound bearer; auth's own, not an `AuthApi` operation. */
@@ -1025,7 +1099,10 @@ export class AuthModule implements AuthApiContract {
     return this.#cliDeviceFlow.getAccessProject(input);
   }
 
-  startCliDeviceCode(input: { raw: string }): Promise<CliDeviceFlowAnswer> {
+  startCliDeviceCode(input: {
+    raw: string;
+    requester: Readonly<{ address: string | null; country: string | null }>;
+  }): Promise<CliDeviceFlowAnswer> {
     return this.#cliDeviceFlow.startDeviceCode(input);
   }
 
@@ -1147,7 +1224,7 @@ export class AuthModule implements AuthApiContract {
     return this.#sessions.endBrowserSessionsForIdentifier(input);
   }
 
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void> {
+  revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void> {
     return this.#sessions.revokeAllBrowserSessions(input);
   }
 
@@ -1222,9 +1299,24 @@ export class AuthModule implements AuthApiContract {
   }
 
   async requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      firstTouch?: FirstTouch;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest> {
     return this.requireSignUp().requestNewAccountVerification(input);
+  }
+
+  /** Not awaited: the refusal goes out at once, and the record logs its own failures. */
+  recordBlockedSignUp(input: BlockedSignUpRefusal): void {
+    void this.#blockedSignUps.record(input);
+  }
+
+  findBlockedSignUp(input: Readonly<{ blockId: string }>): Promise<BlockedSignUp[]> {
+    return this.#blockedSignUps.find(input);
   }
 
   /** Metered on the caller rather than the address, like the token check's own probe. */
@@ -1361,6 +1453,8 @@ function buildSignUpVerification({
   isWithinBudget,
   revokeAllBrowserSessions,
   isEmailUnconfigured,
+  challenge,
+  recordRefusal,
 }: {
   publicBaseUrl: string | undefined;
   mail: SignUpVerificationMailChannel;
@@ -1372,6 +1466,8 @@ function buildSignUpVerification({
   isWithinBudget: SignUpVerificationDeps["isWithinBudget"];
   revokeAllBrowserSessions: SignUpVerificationDeps["revokeAllBrowserSessions"];
   isEmailUnconfigured: SignUpVerificationDeps["isEmailUnconfigured"];
+  challenge: SignUpVerificationDeps["challenge"];
+  recordRefusal: SignUpVerificationDeps["recordRefusal"];
 }): SignUpVerificationService | null {
   if (!publicBaseUrl) return null;
 
@@ -1383,9 +1479,15 @@ function buildSignUpVerification({
     checkSignUp,
     isWithinBudget,
     revokeAllBrowserSessions,
-    buildVerificationUrl: ({ token, callbackUrl }) =>
-      buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl }),
+    buildVerificationUrl: ({ token, callbackUrl, firstTouch }) =>
+      buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl, firstTouch }),
+    accountExistsLinks: () => ({
+      signInUrl: `${publicBaseUrl}/auth/signin`,
+      resetPasswordUrl: `${publicBaseUrl}/auth/forgot-password`,
+    }),
     isEmailUnconfigured,
+    challenge,
+    ...(recordRefusal ? { recordRefusal } : {}),
     now,
   });
 }
@@ -1535,7 +1637,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
     passkeysEnabled: boolean;
     isSaas: boolean;
     localPasswords: boolean;
-    mountedSocialMethodIds: readonly string[];
+    offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "findHeldBack">;
   }): ModuleBetterAuthFederation {
     return new ModuleBetterAuthFederation(options);
   }
@@ -1548,7 +1650,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
       passkeysEnabled: boolean;
       isSaas: boolean;
       localPasswords: boolean;
-      mountedSocialMethodIds: readonly string[];
+      offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "findHeldBack">;
     },
   ) {
     super();
@@ -1566,7 +1668,8 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
       offersPasskeys: () => this.deployment.passkeysEnabled,
       issuesOwnPasswords: () => this.deployment.localPasswords,
       selfHosted: () => !this.deployment.isSaas,
-      mountedSocialMethodIds: () => this.deployment.mountedSocialMethodIds,
+      offeredSocialMethodIds: () => this.deployment.offeredSocialMethods.find(),
+      heldBackSocialMethodIds: () => this.deployment.offeredSocialMethods.findHeldBack(),
     }).resolvePolicy();
   }
 
@@ -1584,11 +1687,21 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
 
 /** Identity ceremonies over identity's `*Api`: a user delete erases, an account write attaches. */
 class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
-  static create(identity: Pick<IdentityApi, "ceremonies">): IdentityBetterAuthCeremonies {
+  static create(
+    identity: Pick<
+      IdentityApi,
+      "ceremonies" | "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+    >,
+  ): IdentityBetterAuthCeremonies {
     return new IdentityBetterAuthCeremonies(identity);
   }
 
-  private constructor(private readonly identity: Pick<IdentityApi, "ceremonies">) {
+  private constructor(
+    private readonly identity: Pick<
+      IdentityApi,
+      "ceremonies" | "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+    >,
+  ) {
     super();
   }
 
@@ -1603,29 +1716,52 @@ class IdentityBetterAuthCeremonies extends BetterAuthIdentityCeremonies {
   beforeAccountDelete(account: BetterAuthAccountRow): Promise<void> {
     return this.identity.ceremonies().beforeAccountDelete(account);
   }
+
+  retireWaysInAfterAdoption(input: RetireWaysInAfterAdoptionInput): Promise<AdoptionRetirement> {
+    return this.identity.retireWaysInAfterAdoption(input);
+  }
+
+  verifyProvedAddressAfterAdoption(input: VerifyProvedAddressInput): Promise<void> {
+    return this.identity.verifyProvedAddressAfterAdoption(input);
+  }
 }
 
-/** The announcements, over what this process holds: the sign-up one reaches our own Slack. */
+/** Every sign-up door's verdict: whether any account exists, then organization's policy. */
+function composedCheckSignUp(
+  dependencies: Readonly<{
+    organizations: Pick<OrganizationApi, "checkSignUp">;
+    users: Pick<UserApi, "hasAnyAccount">;
+  }>,
+): (input: Readonly<{ email: string; door?: SignUpCardDoor }>) => Promise<SignUpVerdict> {
+  return async ({ email, door }) =>
+    dependencies.organizations.checkSignUp({
+      email,
+      hasAnyAccount: await dependencies.users.hasAnyAccount(),
+      ...(door === undefined ? {} : { door }),
+    });
+}
+
+/** The lifecycle facts Better Auth's ceremonies record. */
+type BetterAuthLifecycle = Pick<
+  AuthLifecycleNoticeService,
+  "signedUp" | "sessionStarted" | "sessionRenewed" | "ssoAutoAdded"
+>;
+
+/** The announcements, over what this process holds: auth's own facts and its error log. */
 export class LoggedBetterAuthAnnouncements extends BetterAuthAnnouncements {
   static create({
     logger,
-    signups,
     lifecycle,
   }: {
     logger: Logger;
-    signups: SignupAnnouncementService;
-    lifecycle: Pick<AuthLifecycleNoticeService, "signedUp" | "sessionStarted" | "ssoAutoAdded">;
+    lifecycle: BetterAuthLifecycle;
   }): LoggedBetterAuthAnnouncements {
-    return new LoggedBetterAuthAnnouncements(logger, signups, lifecycle);
+    return new LoggedBetterAuthAnnouncements(logger, lifecycle);
   }
 
   private constructor(
     private readonly logger: Logger,
-    private readonly signups: SignupAnnouncementService,
-    private readonly lifecycle: Pick<
-      AuthLifecycleNoticeService,
-      "signedUp" | "sessionStarted" | "ssoAutoAdded"
-    >,
+    private readonly lifecycle: BetterAuthLifecycle,
   ) {
     super();
   }
@@ -1636,16 +1772,6 @@ export class LoggedBetterAuthAnnouncements extends BetterAuthAnnouncements {
 
   reportError(error: unknown): void {
     this.logger.error({ error }, "Better Auth swallowed an error on a best-effort path");
-  }
-
-  announceSignup(input: {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    organizationId: string;
-    organizationName: string;
-  }): void {
-    void this.signups.announceJoin(input).catch((error: unknown) => this.reportError(error));
   }
 
   ssoAutoAddNurturing(input: {
@@ -1659,6 +1785,10 @@ export class LoggedBetterAuthAnnouncements extends BetterAuthAnnouncements {
 
   sessionNurturing(input: { userId: string }): void {
     this.lifecycle.sessionStarted(input);
+  }
+
+  sessionRenewalNurturing(input: { userId: string }): void {
+    this.lifecycle.sessionRenewed(input);
   }
 }
 
@@ -1712,10 +1842,8 @@ type BuildBetterAuthOptions = Readonly<{
   idTokenIssuerRefusals?: IdTokenIssuerRefusalChannel;
   /** Where each OAuth provider's profile mapping notes the address, for a refused link. */
   oauthProfileEmails?: OAuthProfileEmailChannel;
-  /** Main's sign-up announcement, for a user who joins through their domain. */
-  signupAnnouncements: SignupAnnouncementService;
-  /** Where a sign-up, a session and a domain auto-join are recorded for nurturing. */
-  lifecycle: Pick<AuthLifecycleNoticeService, "signedUp" | "sessionStarted" | "ssoAutoAdded">;
+  /** Where a sign-up, a session minted or renewed and a domain auto-join are recorded. */
+  lifecycle: BetterAuthLifecycle;
   /** Auth's repositories: Better Auth's storage, its session cache and the hooks' rows. */
   repositories: Pick<
     AuthRepositories,
@@ -1742,6 +1870,8 @@ type BuildBetterAuthOptions = Readonly<{
   identityApi: IdentityApi;
   /** The consecutive-failure counter behind account lock-out (GAC-09). */
   signInLockout: SignInAttemptCounter;
+  /** The social methods offered now: the rail's set, and the gate on a held-back method's start. */
+  offeredSocialMethods: OfferedSocialMethodsService;
   /** The mailbox proofs passkey sign-up checks and spends; refused by name where sign-up is off. */
   signUpProofs: SignUpVerification & SignUpAddressConfirmation;
   /** Whether a proven address still enrols a passkey here; the proof is not read. */
@@ -1843,14 +1973,13 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
       passkeysEnabled: identity.passkeysEnabled,
       isSaas: options.isSaas,
       localPasswords: options.localPasswords,
-      mountedSocialMethodIds: mountedSocialMethodIds({ configuration: options.signInProviders }),
+      offeredSocialMethods: options.offeredSocialMethods,
     }),
     identity: IdentityBetterAuthCeremonies.create(options.identityApi),
     invites: options.organizations,
     organizations: options.organizations,
     announcements: LoggedBetterAuthAnnouncements.create({
       logger,
-      signups: options.signupAnnouncements,
       lifecycle: options.lifecycle,
     }),
     shadow: OffSignInRouterShadow.create(),
@@ -1884,6 +2013,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
     signUpVerification: options.signUpProofs,
     sendResetPassword: options.sendResetPassword,
     signInLockout: options.signInLockout,
+    offeredSocialMethodIds: () => options.offeredSocialMethods.find(),
     findGoverningConnections: async ({ email }) => {
       if (signInRouting === null) return [];
       const decision = await signInRouting({ identifier: email, breakGlass: false });
@@ -1895,6 +2025,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
       );
     },
     signUpPolicy: options.signUpPolicy,
+    ...(options.oauthProfileEmails ? { signUpRequest: options.oauthProfileEmails } : {}),
     passkeySignUpEligibility: options.passkeySignUpEligibility,
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({

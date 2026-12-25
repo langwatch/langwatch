@@ -37,6 +37,7 @@ function attach(
   executeQuery: ChartFrameExecuteQuery = () => new Promise(() => undefined),
   queryLane: WidgetQueryLane = createWidgetQueryLane({ limit: 8 }),
   readDashboardContext: () => typeof CONTEXT | typeof DARK_CONTEXT = () => CONTEXT,
+  readStacked?: () => boolean,
 ) {
   const iframe = document.createElement("iframe");
   document.body.appendChild(iframe);
@@ -50,6 +51,7 @@ function attach(
     executeQuery,
     queryLane,
     readDashboardContext,
+    readStacked,
     onLog: (entry) => events.push({ log: entry }),
     onHeightChange: (px) => events.push({ height: px }),
     onNavigate: (args) => events.push({ navigate: args }),
@@ -88,6 +90,7 @@ describe("the frame bridge session", () => {
           dashboardContext: CONTEXT,
           params: {},
           source: "export default () => null;",
+          stacked: false,
         },
         target: "*",
       },
@@ -227,6 +230,26 @@ describe("the frame bridge session", () => {
     ]);
   });
 
+  /** @scenario "A card proposes no time range when the server says none helps" */
+  it("marks a refusal no time range helps, and leaves any other unmarked", async () => {
+    const refused = { code: "query_timeout", title: "Slow", message: "No" };
+    const answers = [
+      () => Promise.reject({ ...refused, ignoresTimeRange: true }),
+      () => Promise.reject({ ...refused, ignoresTimeRange: "yes" }),
+      () => Promise.reject(refused),
+    ];
+    const { fromParent, load, send } = attach(() => answers.shift()!());
+    load();
+    await send({ type: "lw:query", requestId: 1, queryName: "q1" });
+    await send({ type: "lw:query", requestId: 2, queryName: "q2" });
+    await send({ type: "lw:query", requestId: 3, queryName: "q3" });
+    expect(fromParent).toEqual([
+      { type: "lw:query-error", requestId: 1, error: { ...refused, ignoresTimeRange: true } },
+      { type: "lw:query-error", requestId: 2, error: refused },
+      { type: "lw:query-error", requestId: 3, error: refused },
+    ]);
+  });
+
   /** @scenario "A dashboard does not send every widget query at once" */
   it("starts a query only when the page's lane gives it a slot", async () => {
     const lane = createWidgetQueryLane({ limit: 1 });
@@ -287,6 +310,29 @@ describe("the frame bridge session", () => {
     expect(fromParent).toEqual([
       { type: "lw:dashboard-context-change", dashboardContext: { ...CONTEXT, theme: "dark" } },
     ]);
+  });
+
+  /** @scenario "Stacking a card re-runs none of its queries" */
+  it("tells the frame its stacking on init, as read when it loads, then on its own message until disposed", async () => {
+    let stacked = false;
+    const { inits, fromParent, load, bridge } = attach(
+      undefined,
+      undefined,
+      undefined,
+      () => stacked,
+    );
+    stacked = true;
+    bridge.postStackedChange(true);
+    load();
+    expect(inits).toMatchObject([{ message: { type: "lw:init", stacked: true } }]);
+
+    bridge.postStackedChange(false);
+    await flush();
+    bridge.dispose();
+    bridge.postStackedChange(true);
+    await flush();
+
+    expect(fromParent).toEqual([{ type: "lw:stacked-change", stacked: false }]);
   });
 
   /** @scenario "A widget whose code is still loading keeps its skeleton" */

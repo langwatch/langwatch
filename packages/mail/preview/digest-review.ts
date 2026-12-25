@@ -19,67 +19,24 @@ export interface DigestReviewEntry {
   notSentBecause?: string;
 }
 
-const whatSendsToday = (templateId: string): DigestVersion => ({
-  label: "Version A: what sends today",
-  templateId,
-});
-
 /**
- * The digests that send, in the order the sender tries them (digest-template.rules.ts in
- * enterprise/modules/digest/process): a person gets the first they qualify for, once a week
- * per organisation. Keep this list in that order when the rules change.
+ * The digest that sends: one email a week per person per organisation, in one of two versions
+ * by person (digest-arm.rules.ts in enterprise/modules/digest/process, ADR-004). Keep this list
+ * in step with the sender.
  */
 export const DIGEST_REVIEW: readonly DigestReviewEntry[] = [
   {
-    templateId: "digest-plan-pressure",
+    templateId: "digest-week",
     whoGetsThis:
-      "Organisation admins, when this month's usage is at 80% or more of a plan with a limit.",
-    notFilledToday: ["whatsNew", "filler"],
-    versionA: whatSendsToday("digest-plan-pressure"),
-    versionB: null,
-  },
-  {
-    templateId: "digest-scenarios-trend",
-    whoGetsThis:
-      "Members whose busiest project's scenario failure rate moved 10 points or more against the four weeks before, either way.",
-    notFilledToday: ["whatsNew", "topFailing"],
-    versionA: whatSendsToday("digest-scenarios-trend"),
-    versionB: null,
-  },
-  {
-    templateId: "digest-coding-agent-week",
-    whoGetsThis: "Members who ran 5 or more coding-agent sessions this week.",
-    notFilledToday: ["whatsNew"],
-    versionA: whatSendsToday("digest-coding-agent-week"),
-    versionB: null,
-  },
-  {
-    templateId: "digest-traces-week",
-    whoGetsThis: "Members whose busiest project recorded 1,000 or more traces this week.",
-    notFilledToday: ["whatsNew"],
-    versionA: whatSendsToday("digest-traces-week"),
-    versionB: null,
-  },
-];
-
-/** Registered digests the sender never picks, listed after the sending ones for review. */
-export const DIGEST_NOT_SENT: readonly DigestReviewEntry[] = [
-  {
-    templateId: "digest-whats-new",
-    whoGetsThis: "Nobody yet.",
+      "Every member, once a week for each organisation, when the feed has a row besides New to show. Half of them, always the same half, get version A, their busiest project's week in numbers, when a project had traces; everyone else gets version B, up to five rows from their own data (the plan for admins, scenario and eval moves, quiet projects, setup, their own coding agents, the busiest project's traces, then one New row).",
     notFilledToday: [],
-    versionA: { label: "Its fixtures", templateId: "digest-whats-new" },
-    versionB: null,
-    notSentBecause: "Not sent yet: nothing feeds it news",
+    versionA: { label: "Version A: simple stats", templateId: "digest-traces-week" },
+    versionB: { label: "Version B: the feed", templateId: "digest-week" },
   },
 ];
 
 /** The left-out props in plain words, for the review page. */
-const NOT_FILLED_LABELS: Record<string, string> = {
-  whatsNew: "the What's new card",
-  filler: "what fills the plan",
-  topFailing: "the most-failing scenario",
-};
+const NOT_FILLED_LABELS: Record<string, string> = {};
 
 export const describeNotFilled = (prop: string): string => NOT_FILLED_LABELS[prop] ?? prop;
 
@@ -148,14 +105,14 @@ export const buildDigestReview = async ({
   };
 
   return Promise.all(
-    [...DIGEST_REVIEW, ...DIGEST_NOT_SENT].map(async (entry) => {
+    DIGEST_REVIEW.map(async (entry) => {
       const versionA = await renderVersion({
         version: entry.versionA,
         notFilledToday: entry.notFilledToday,
       });
       return {
         templateId: entry.templateId,
-        title: versionA.cards[0]?.title ?? entry.templateId,
+        title: templates.find(({ id }) => id === entry.templateId)?.title ?? entry.templateId,
         whoGetsThis: entry.whoGetsThis,
         notFilledToday: entry.notFilledToday.map(describeNotFilled),
         notSentBecause: entry.notSentBecause ?? null,

@@ -317,8 +317,8 @@ Feature: GroupQueue content-addressed tiered payload store
   # (a pod from a release that predates leases, or a token whose lease lapsed),
   # so nothing is shortened or deleted under it. Its two passes stay asymmetric:
   #
-  #   - Repair only shortens a deadline. The bytes stay readable and any take
-  #     re-arms them.
+  #   - Repair only shortens a deadline, to the unleased repair window. The bytes
+  #     stay readable and any take re-arms them.
   #   - Reclaim is the only pass that destroys bytes, so it demands proof the
   #     grace window has already been running for a margin, which a blob written
   #     but not yet staged can never show.
@@ -334,7 +334,7 @@ Feature: GroupQueue content-addressed tiered payload store
     Then the blob keeps its four-day backstop
     And the runner reports it as still referenced
     When the token is released and the runner runs again
-    Then its expiry is shortened to the release grace window
+    Then its expiry is shortened to the unleased repair window
 
   @integration
   Scenario: A blob an old release still holds keeps its backstop
@@ -351,7 +351,7 @@ Feature: GroupQueue content-addressed tiered payload store
     Given a Redis-tier blob with no live lease
     And a holder set holding only the migration sentinel
     When its last lease is released or the reclaim runner runs
-    Then its expiry is shortened to the release grace window
+    Then its expiry is shortened off its four-day backstop
 
   @integration
   Scenario: A shared blob is swept only after its last holder retires
@@ -378,6 +378,17 @@ Feature: GroupQueue content-addressed tiered payload store
     Then the blob is still readable
     And a producer that stages it later still finds it
 
+  @unit @integration
+  # During a rollout this release's sweep and the previous release's sweep take
+  # turns on the same blobs (#10088). The previous release reclaims at 3000 s, so
+  # a repair that lands at or under that line hands a just-written blob to it.
+  Scenario: A payload just written and not yet leased survives a sweep from this release followed by one from the previous release
+    Given a Redis-tier blob just written by a producer that has not staged yet
+    When this release's reclaim runner repairs it
+    Then its expiry stays above the previous release's reclaim threshold
+    When the previous release's reclaim runner runs next
+    Then the blob is still readable
+
   @integration
   Scenario: A blob whose grace window has been running past the safety margin is destroyed
     Given a Redis-tier blob with no live lease
@@ -402,14 +413,14 @@ Feature: GroupQueue content-addressed tiered payload store
   Scenario: Successive sweeps reach the blobs the previous ones stopped short of
     Given more unreferenced Redis-tier blobs than one sweep judges
     When the reclaim runner sweeps enough times to cover them all
-    Then every blob has been put on the grace window
+    Then every blob has been put on the unleased repair window
     And none is left on its four-day backstop
 
   @integration
   Scenario: Once every blob has been judged the runner begins again
     Given the reclaim runner has judged every blob it can see
     When a new unreferenced blob is written and the runner sweeps again
-    Then the new blob is put on the grace window
+    Then the new blob is put on the unleased repair window
 
   @integration
   # A dry run is an operator asking what would happen, so it must leave the

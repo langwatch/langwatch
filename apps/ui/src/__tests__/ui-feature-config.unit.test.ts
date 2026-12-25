@@ -20,6 +20,7 @@ describe("browser feature configuration", () => {
         },
         "api-key": { docsOrigins: ["https://app.langwatch.test", "https://langwatch.ai"] },
         authz: {},
+        automation: { allowInsecureLocalUrls: false },
         billing: {},
         evaluator: { hasLangevals: true },
         gateway: { gatewayBaseUrl: "https://gateway.langwatch.test" },
@@ -63,6 +64,23 @@ describe("browser feature configuration", () => {
       expect(uiDeploymentOf({ config, origin: "https://page.langwatch.test" }).appBaseUrl).toBe(
         "https://langwatch.acme.example",
       );
+    });
+  });
+
+  describe("when auth runs the human check on this deployment", () => {
+    /** @scenario "Screens outside auth read auth's Turnstile site key from the deployment" */
+    it("hands auth's Turnstile site key to the deployment host service", async () => {
+      const config = await uiFeatureConfigFrom({
+        ...servedConfig,
+        auth: { ...servedConfig.auth, turnstileSiteKey: "1x00000000000000000000AA" },
+      });
+
+      expect(
+        uiDeploymentOf({ config, origin: "https://page.langwatch.test" }).turnstileSiteKey,
+      ).toBe("1x00000000000000000000AA");
+      expect(
+        uiDeploymentOf({ config: await uiFeatureConfigFrom(servedConfig), origin: "x" }),
+      ).not.toHaveProperty("turnstileSiteKey");
     });
   });
 

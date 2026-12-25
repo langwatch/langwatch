@@ -55,6 +55,7 @@ function withRateLimits(
     signUpTokens: memory.signUpTokens,
     signInLocks: memory.signInLocks,
     rateLimits,
+    blockedSignUps: memory.blockedSignUps,
     betterAuthStorage: memory.betterAuthStorage,
     betterAuthSecondaryStorage: memory.betterAuthSecondaryStorage,
     betterAuthHooks: memory.betterAuthHooks,
@@ -86,8 +87,10 @@ async function appFor(
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
+      turnstileSiteKey: undefined,
       isSaas: false,
       signInProviders: NO_SIGN_IN_PROVIDERS,
       signUpMode: "open",
@@ -119,7 +122,7 @@ async function appFor(
         record: async () => ({ id: "audit", occurredAt: 0 }),
       }),
     },
-    channels: MemoryAuthChannels.create({
+    channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
     resources: { own: () => undefined } as never,

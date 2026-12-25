@@ -1,0 +1,80 @@
+import type { BatchWindowStatus } from "../rules/evaluation-batch.rules.ts";
+
+/** One evaluation's window, by the end that identifies it. */
+export type BatchWindowKey = Readonly<{
+  projectId: string;
+  monitorId: string;
+  periodEndMs: number;
+}>;
+
+/** A window as stored: what it matched and sent, and how it ended. */
+export type BatchWindowRecord = BatchWindowKey &
+  Readonly<{
+    periodStartMs: number;
+    status: BatchWindowStatus;
+    matched: number;
+    sent: number;
+    error: string | null;
+    startedAtMs: number;
+    finishedAtMs: number | null;
+  }>;
+
+/** The end of an evaluation's latest window, and its earliest window by start. */
+export type BatchLatestEnd = Readonly<{
+  monitorId: string;
+  periodEndMs: number;
+  earliest: Pick<BatchWindowRecord, "periodStartMs" | "periodEndMs" | "status" | "error">;
+}>;
+
+/**
+ * The windows of batch-level online evaluations, one row per evaluation and window end (ADR-261).
+ * Spec: modules/evaluation/specs/online-evaluation-batch-level.feature
+ */
+export interface EvaluationBatchWindowRepository {
+  /** The latest window end of each listed evaluation that has one, across projects. */
+  findLatestEnds(input: { monitorIds: readonly string[] }): Promise<BatchLatestEnd[]>;
+  /** Records the window as running unless a row holds its end; true when this call claimed it. */
+  claim(input: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean>;
+  /** Records how the claimed window ended. */
+  finish(
+    input: BatchWindowKey & {
+      status: Exclude<BatchWindowStatus, "running">;
+      matched: number;
+      sent: number;
+      error: string | null;
+      nowMs: number;
+    },
+  ): Promise<void>;
+  /**
+   * Claims again a crashed window, as the clock owes it (ADR-266); true when this call claimed
+   * it. A release before the `crashed` status stored a crash as failed with `crashError`.
+   */
+  reclaimCrashed(
+    input: BatchWindowKey & { periodStartMs: number; nowMs: number; crashError: string },
+  ): Promise<boolean>;
+  /** Drops a claimed window that did not start reading, so the next tick runs it again. */
+  release(input: BatchWindowKey): Promise<void>;
+  /** Marks the listed evaluations' windows running since before `beforeMs` as crashed. */
+  failStale(input: {
+    monitorIds: readonly string[];
+    beforeMs: number;
+    error: string;
+    nowMs: number;
+  }): Promise<void>;
+  /**
+   * The listed evaluations' windows that finished at or after `finishedSinceMs` and whose settled
+   * fact is not recorded yet, across projects (ADR-263).
+   */
+  findUnreported(input: {
+    monitorIds: readonly string[];
+    finishedSinceMs: number;
+  }): Promise<BatchWindowRecord[]>;
+  /** Marks the window's settled fact as recorded, so the clock leaves it. */
+  markReported(input: BatchWindowKey & { nowMs: number }): Promise<void>;
+  /** The evaluation's windows, newest first. */
+  findRecent(input: {
+    projectId: string;
+    monitorId: string;
+    limit: number;
+  }): Promise<BatchWindowRecord[]>;
+}

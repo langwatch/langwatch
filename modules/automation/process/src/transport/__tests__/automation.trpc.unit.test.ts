@@ -39,8 +39,11 @@ describe("the automation tRPC namespace", () => {
       const { router } = mount();
 
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
+        "countFollowUpActions",
         "create",
         "deleteById",
+        "describeQuery",
+        "findFollowUpActions",
         "getDailyCap",
         "getDailyCapStatus",
         "getFireHistory",
@@ -54,7 +57,10 @@ describe("the automation tRPC namespace", () => {
         "getTriggers",
         "getWebhookDeliveries",
         "listSlackChannels",
+        "previewMatchedEmail",
+        "previewQueryMatches",
         "previewTriggerEmail",
+        "saveFollowUpActions",
         "testFireTemplate",
         "toggleTrigger",
         "updateTriggerFilters",
@@ -62,6 +68,7 @@ describe("the automation tRPC namespace", () => {
       ]);
     });
 
+    /** @scenario "No trace text stands in the address of an email preview" */
     it("reads with a query and changes with a mutation", () => {
       const { router } = mount();
       const kinds = Object.fromEntries(
@@ -72,8 +79,11 @@ describe("the automation tRPC namespace", () => {
       );
 
       expect(kinds).toEqual({
+        countFollowUpActions: "query",
         create: "mutation",
         deleteById: "mutation",
+        describeQuery: "query",
+        findFollowUpActions: "query",
         getDailyCap: "query",
         getDailyCapStatus: "query",
         getFireHistory: "query",
@@ -87,7 +97,10 @@ describe("the automation tRPC namespace", () => {
         getTriggers: "query",
         getWebhookDeliveries: "query",
         listSlackChannels: "mutation",
+        previewMatchedEmail: "mutation",
+        previewQueryMatches: "query",
         previewTriggerEmail: "query",
+        saveFollowUpActions: "mutation",
         testFireTemplate: "mutation",
         toggleTrigger: "mutation",
         updateTriggerFilters: "mutation",

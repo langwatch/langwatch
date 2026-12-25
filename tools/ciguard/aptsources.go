@@ -23,9 +23,8 @@ const (
 	aptSourcesStep   = "apt-ubuntu-sources"
 )
 
-// aptDirect reaches apt itself; run-package-suites.ts runs every package's test:browser lane,
-// which installs Playwright with --with-deps.
-const aptDirect = `\bapt-get\b[^\n]*\b(update|install)\b|playwright install --with-deps|run-package-suites\.ts`
+// aptDirect reaches apt itself, or through Playwright's system install.
+const aptDirect = `\bapt-get\b[^\n]*\b(update|install)\b|playwright install --with-deps`
 
 // aptSkippedDirs hold no package.json a workflow runs.
 var aptSkippedDirs = map[string]bool{"node_modules": true, ".git": true, ".worktrees": true, ".claude": true, "dist": true, ".nx": true}
@@ -191,11 +190,7 @@ func (m aptMatcher) stepsProblems(where string, steps []ciscan.Step) []string {
 	return nil
 }
 
-// needsApt is a step that runs apt-get or a script that installs Playwright's system packages,
-// or caches the Playwright browser for a job whose scripts then install them.
+// needsApt is a step that runs apt-get or a script that installs Playwright's system packages.
 func (m aptMatcher) needsApt(s *ciscan.Step) bool {
-	if m.run.MatchString(s.Run) {
-		return true
-	}
-	return strings.HasPrefix(s.Uses, "actions/cache") && strings.Contains(fmt.Sprint(s.With["path"]), "ms-playwright")
+	return m.run.MatchString(s.Run)
 }

@@ -240,7 +240,8 @@ export async function thenCriteriaFieldHolds(page: Page, criteria: string[]) {
 export async function whenIClickSave(page: Page) {
   await page.getByTestId("case-modal-save").last().click();
 
-  await expect(page.getByText(/scenario (created|updated)/i)).toBeVisible({
+  // An earlier save's toast can still be up; the newest is listed first.
+  await expect(page.getByText(/scenario (created|updated)/i).first()).toBeVisible({
     timeout: 10000,
   });
   await expect(titleField(page)).not.toBeVisible({ timeout: 10000 });
@@ -253,7 +254,8 @@ export async function whenIClickSave(page: Page) {
 export async function whenIClickSaveAndRun(page: Page) {
   await page.getByTestId("case-modal-save-and-run").last().click();
 
-  await expect(page.getByText(/scenario (created|updated)/i)).toBeVisible({
+  // An earlier save's toast can still be up; the newest is listed first.
+  await expect(page.getByText(/scenario (created|updated)/i).first()).toBeVisible({
     timeout: 10000,
   });
   await expect(page.getByTestId("run-case-dialog")).toBeVisible({

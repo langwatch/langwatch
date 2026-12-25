@@ -11,32 +11,46 @@ import {
 } from "@langwatch/automation-contract";
 import { DispatchError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
-import { TraceNotFoundError, type TraceRecord } from "@langwatch/trace-contract";
+import type { TraceRecord } from "@langwatch/trace-contract";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
+import type { AutomationPersistCapRepository } from "../../../repositories/automation-persist-cap.repository.ts";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
-import {
-  AutomationTraceRecordUnavailableError,
-  type AutomationSettlementTraceRepository,
-} from "../../../repositories/automation-settlement-read.repository.ts";
+import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
+import { hiddenTextMarkerFor } from "../../../rules/hidden-text-marker.rules.ts";
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
+import { buildUnlistedTracesUrl } from "../../../rules/trigger-notify-ceiling.rules.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { AutomationWebhookProvider } from "../../../services/automation-webhook-secrets.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
+import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import type { AutomationSettlementMatchConfirmation } from "./automation-settlement-match-confirmation.service.ts";
 import type { AutomationSettlementObservability } from "./automation-settlement-observability.service.ts";
+import { TriggerNotifyCeilingService } from "./trigger-notify-ceiling.service.ts";
+import {
+  TriggerSettlementCandidateService,
+  type ConfirmedNotificationCandidate,
+} from "./trigger-settlement-candidate.service.ts";
 import {
   TriggerSettlementEmailService,
   type SettlementNotificationCandidate,
 } from "./trigger-settlement-email.service.ts";
 import { TriggerSettlementSlackService } from "./trigger-settlement-slack.service.ts";
+import { TriggerSettlementSubjectGateService } from "./trigger-settlement-subject-gate.service.ts";
 
 const logger = createLogger("langwatch:automation:settlement-notification");
 
 type NotificationComposition = {
   automation: AutomationSettlementLedgerRepository;
+  /** Today's listed matches per trigger, against the daily ceiling (actions.md 2.4). */
+  notifyCaps: Pick<AutomationPersistCapRepository, "consumeSlot" | "findCounts">;
+  /** Where the evaluation a trigger follows up on stands, rechecked at send time. */
+  monitorGate: Pick<TriggerMonitorGateService, "classify">;
+  /** Whether the automation waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
   projects: AutomationProjectDirectory;
   traces: AutomationSettlementTraceRepository;
   confirmation: AutomationSettlementMatchConfirmation;
@@ -52,13 +66,6 @@ type NotificationComposition = {
   baseHost: string;
   emailHourlyCap: number;
   tenantDailyCap: number;
-};
-
-type ConfirmedNotificationCandidate = {
-  traceId: string;
-  input: string;
-  output: string;
-  fullTrace: TraceRecord;
 };
 
 function fallbackTrace(input: {
@@ -80,12 +87,18 @@ function fallbackTrace(input: {
 }
 
 export class TriggerSettlementNotificationService {
+  private readonly candidates: TriggerSettlementCandidateService;
   private readonly email: TriggerSettlementEmailService;
   private readonly slack: TriggerSettlementSlackService;
+  private readonly ceiling: TriggerNotifyCeilingService;
+  private readonly subjects: TriggerSettlementSubjectGateService;
 
   private constructor(private readonly composition: NotificationComposition) {
+    this.candidates = TriggerSettlementCandidateService.create(composition);
     this.email = TriggerSettlementEmailService.create(composition);
     this.slack = TriggerSettlementSlackService.create(composition);
+    this.ceiling = TriggerNotifyCeilingService.create(composition);
+    this.subjects = TriggerSettlementSubjectGateService.create(composition);
   }
 
   static create(composition: NotificationComposition): TriggerSettlementNotificationService {
@@ -96,12 +109,18 @@ export class TriggerSettlementNotificationService {
     projectId: string;
     triggerId: string;
     traceIds: string[];
+    /** Traces the micro-batch matched in ClickHouse: not confirmed again in memory. */
+    confirmedTraceIds?: readonly string[];
+    /** The digest of the query each trace was checked against. */
+    checkedQueries?: Readonly<Record<string, string>>;
     messageKey: string;
   }): Promise<void> {
     const trigger = await this.tryGetTrigger(input);
     if (!trigger) {
       return;
     }
+    const skip = await this.subjects.classifySkip({ ...input, trigger, intent: "notify" });
+    if (skip) return;
 
     const project = await this.composition.projects.findById(input.projectId);
     if (!project) {
@@ -110,14 +129,26 @@ export class TriggerSettlementNotificationService {
         retryable: false,
       });
     }
+    if (await this.composition.holds.isHeld(trigger)) return;
 
-    const candidates = await this.confirmCandidates(input, trigger);
-    if (candidates.length === 0) {
+    const confirmed = await this.confirmCandidates(input, trigger);
+    if (confirmed.length === 0) {
       return;
     }
 
-    const triggerData = await this.hydrateCandidates(input.projectId, candidates);
-    const context = () => this.templateContext(trigger, project, triggerData);
+    const { listed: candidates, unlisted } = await this.ceiling.split({
+      projectId: input.projectId,
+      triggerId: trigger.id,
+      candidates: confirmed,
+    });
+    const noticeOnly = candidates.length === 0 && unlisted > 0;
+    if (noticeOnly && (await this.ceiling.noticeSentToday({ ...input, unlisted }))) return;
+    const triggerData = await this.candidates.hydrate({
+      projectId: input.projectId,
+      candidates,
+      marker: hiddenTextMarkerFor(trigger),
+    });
+    const context = () => this.templateContext({ trigger, project, triggerData, unlisted });
 
     const result = await this.send({
       trigger,
@@ -128,6 +159,7 @@ export class TriggerSettlementNotificationService {
       context,
     });
 
+    if (noticeOnly && result.didSend) await this.ceiling.recordNoticeSent(input);
     await this.claimCandidates({
       projectId: input.projectId,
       trigger,
@@ -137,36 +169,33 @@ export class TriggerSettlementNotificationService {
     await this.completeDispatch({
       projectId: input.projectId,
       trigger,
-      digestSize: candidates.length,
+      digestSize: confirmed.length,
       result,
     });
   }
 
-  private hydrateCandidates(
-    projectId: string,
-    candidates: ConfirmedNotificationCandidate[],
-  ): Promise<SettlementNotificationCandidate[]> {
-    return Promise.all(
-      candidates.map(async ({ traceId, input, output, fullTrace }) => ({
-        traceId,
-        input,
-        output,
-        projectId,
-        fullTrace: await this.readTrace({ projectId, traceId, fallback: fullTrace }),
-      })),
-    );
-  }
-
-  private templateContext(
-    trigger: TriggerSummary,
-    project: { name: string; slug: string },
-    triggerData: SettlementNotificationCandidate[],
-  ): TemplateContext {
+  private templateContext({
+    trigger,
+    project,
+    triggerData,
+    unlisted,
+  }: {
+    trigger: TriggerSummary;
+    project: { name: string; slug: string };
+    triggerData: SettlementNotificationCandidate[];
+    unlisted: number;
+  }): TemplateContext {
     return buildTemplateContext({
       trigger: { id: trigger.id, name: trigger.name, alertType: trigger.alertType },
       project,
       baseHost: this.composition.baseHost,
       matches: this.templateMatches(triggerData),
+      hiddenTextMarker: hiddenTextMarkerFor(trigger),
+      unlisted,
+      unlistedTracesUrl: buildUnlistedTracesUrl({
+        projectUrl: `${this.composition.baseHost}/${project.slug}`,
+        filterQuery: trigger.filterQuery,
+      }),
     });
   }
 
@@ -219,10 +248,17 @@ export class TriggerSettlementNotificationService {
   }
 
   private async confirmCandidates(
-    input: { projectId: string; triggerId: string; traceIds: string[] },
+    input: {
+      projectId: string;
+      triggerId: string;
+      traceIds: string[];
+      confirmedTraceIds?: readonly string[];
+      checkedQueries?: Readonly<Record<string, string>>;
+    },
     trigger: TriggerSummary,
   ) {
     const candidates: ConfirmedNotificationCandidate[] = [];
+    const confirmedByMicrobatch = new Set(input.confirmedTraceIds ?? []);
 
     for (const traceId of new Set(input.traceIds)) {
       const foldState = await this.composition.traces.findSummary({
@@ -242,6 +278,8 @@ export class TriggerSettlementNotificationService {
         projectId: input.projectId,
         traceId,
         foldState,
+        ...(confirmedByMicrobatch.has(traceId) ? { confirmedBy: "microbatch" as const } : {}),
+        checkedQuery: input.checkedQueries?.[traceId],
       });
       if (!confirmed) {
         logger.debug(
@@ -266,8 +304,8 @@ export class TriggerSettlementNotificationService {
 
       candidates.push({
         traceId,
-        input: foldState.computedInput ?? "",
-        output: foldState.computedOutput ?? "",
+        input: foldState.computedInput,
+        output: foldState.computedOutput,
         fullTrace: fallbackTrace({
           projectId: input.projectId,
           traceId,
@@ -277,39 +315,6 @@ export class TriggerSettlementNotificationService {
     }
 
     return candidates;
-  }
-
-  private async readTrace(input: {
-    projectId: string;
-    traceId: string;
-    fallback: TraceRecord;
-  }): Promise<TraceRecord> {
-    try {
-      return await this.composition.traces.getById({
-        projectId: input.projectId,
-        traceId: input.traceId,
-      });
-    } catch (error) {
-      if (error instanceof TraceNotFoundError) {
-        return input.fallback;
-      }
-
-      // A process that composes no full-record read still notifies. The record
-      // ENRICHES a candidate the fold state already produced — it supplies the
-      // metadata a custom template can interpolate and the event list a Slack
-      // digest lists — so losing it costs those fields, while failing here
-      // would cost the notification itself.
-      if (error instanceof AutomationTraceRecordUnavailableError) {
-        logger.debug(
-          { projectId: input.projectId, traceId: input.traceId },
-          "This process composes no full trace read; the digest continues on the settled fold state alone",
-        );
-
-        return input.fallback;
-      }
-
-      throw error;
-    }
   }
 
   private templateMatches(triggerData: SettlementNotificationCandidate[]): TemplateMatchInput[] {
@@ -427,7 +432,7 @@ export class TriggerSettlementNotificationService {
 
   private capturePostDispatch(error: unknown, context: Record<string, unknown>): void {
     const handled = error instanceof Error ? error : new Error(String(error));
-    logger.warn({ ...context, error: handled.message }, "Post-dispatch bookkeeping failed");
+    logger.warn({ ...context, error: handled }, "Post-dispatch bookkeeping failed");
     this.composition.observability.capture(handled, context);
   }
 }

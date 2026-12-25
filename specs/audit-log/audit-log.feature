@@ -314,6 +314,15 @@ Feature: Unified Audit Log
     And an unrecognised `?period=` falls back to the same window rather than
       asking for one nobody defined
 
+  @integration
+  Scenario: The audit table opens on the whole organization
+    Given alice is working in one of her organization's projects
+    And the address carries no project filter
+    When she opens the audit log
+    Then the table reads every project and the organization-level rows
+    And a LangWatch staff access row, which belongs to no project, is among them
+    And a project filter in the address still narrows the table to that project
+
   @unit
   Scenario: A picked range is carried in the address
     When alice picks a range from the date control
@@ -502,6 +511,7 @@ Feature: Unified Audit Log
     Given an "acme" administrator filters the audit trail by one of "acme"'s projects
     When the audit trail is read
     Then only rows recorded against that project are returned
+    And a look over several personal projects counts as recorded against each of them
     And organization-wide events, such as membership, billing and sign-on changes, are not
 
   @integration @unimplemented

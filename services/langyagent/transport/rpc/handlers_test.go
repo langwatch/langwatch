@@ -35,10 +35,11 @@ func (w *stubWorker) ClaimTurn(string) app.ClaimOutcome {
 	}
 	return app.ClaimBusy
 }
-func (w *stubWorker) Release()            {}
-func (w *stubWorker) Touch()              {}
-func (w *stubWorker) HasServedTurn() bool { return false }
-func (w *stubWorker) Prewarmed() bool     { return false }
+func (w *stubWorker) Release()               {}
+func (w *stubWorker) PinForDelivery() func() { return func() {} }
+func (w *stubWorker) Touch()                 {}
+func (w *stubWorker) HasServedTurn() bool    { return false }
+func (w *stubWorker) Prewarmed() bool        { return false }
 func (*stubWorker) ForwardTurnSpan(trace.SpanContext, time.Time, time.Time, *domain.TurnFailure) {
 }
 
@@ -60,6 +61,7 @@ type stubPool struct {
 	acquireErr error
 	worker     app.Worker
 	liveWorker bool
+	heldTurn   string
 	lastSig    domain.CredentialSignature
 	lastCreds  domain.Credentials
 	// canceled records every CancelTurn as "conversationID/turnID".
@@ -81,11 +83,13 @@ func (p *stubPool) Acquire(_ context.Context, _, _ string, creds domain.Credenti
 func (p *stubPool) AcquireWarm(ctx context.Context, id string, creds domain.Credentials) (app.Worker, error) {
 	return p.Acquire(ctx, id, "", creds)
 }
-func (p *stubPool) Status() (int, int)         { return 2, 20 }
-func (p *stubPool) KillSessionVanished(string) {}
+func (p *stubPool) Status() (int, int)                { return 2, 20 }
+func (p *stubPool) KillSessionVanished(string)        {}
+func (p *stubPool) KillWedgedTurn(string, app.Worker) {}
 func (p *stubPool) CancelTurn(conversationID, turnID string) {
 	p.canceled = append(p.canceled, conversationID+"/"+turnID)
 }
+func (p *stubPool) HoldsTurn(_, turnID string) bool            { return p.heldTurn != "" && p.heldTurn == turnID }
 func (p *stubPool) StartReaper()                               {}
 func (p *stubPool) ShutdownHandoff(context.Context, time.Time) {}
 func (p *stubPool) Shutdown()                                  {}
@@ -141,6 +145,55 @@ func TestChat_RejectsMissingAndWrongSecretWithHerrEnvelope(t *testing.T) {
 		if got := errorType(t, rec.Body.String()); got != string(domain.ErrUnauthorized) {
 			t.Errorf("auth %q: error.type = %q, want unauthorized", auth, got)
 		}
+	}
+}
+
+const previousInternalSecret = "test-previous-internal-secret-for-rotation"
+
+func newRotatingTestRouter(pool app.WorkerPool, previous string) http.Handler {
+	probes := health.New("test")
+	probes.MarkStarted()
+	return NewRouter(RouterDeps{
+		App:                 app.New(app.WithWorkerPool(pool)),
+		Health:              probes,
+		InternalSecret:      internalSecret,
+		InternalSecretPrev:  previous,
+		MaxRequestBodyBytes: 1_000_000,
+	})
+}
+
+// @scenario "The agent accepts the previous internal secret while it rotates"
+func TestChat_AcceptsCurrentAndPreviousSecretDuringRotation(t *testing.T) {
+	router := newRotatingTestRouter(&stubPool{worker: &stubWorker{claimOK: true}}, previousInternalSecret)
+
+	for _, secret := range []string{internalSecret, previousInternalSecret} {
+		if rec := postChat(t, router, "Bearer "+secret, validBody); rec.Code != http.StatusAccepted {
+			t.Errorf("secret %q: status = %d, want 202", secret, rec.Code)
+		}
+	}
+	if rec := postChat(t, router, "Bearer another-secret", validBody); rec.Code != http.StatusUnauthorized {
+		t.Errorf("another secret: status = %d, want 401", rec.Code)
+	}
+}
+
+// @scenario "The agent accepts the previous internal secret while it rotates"
+func TestChat_RefusesRetiredSecretWithoutPrevious(t *testing.T) {
+	router := newRotatingTestRouter(&stubPool{worker: &stubWorker{claimOK: true}}, "")
+
+	if rec := postChat(t, router, "Bearer "+previousInternalSecret, validBody); rec.Code != http.StatusUnauthorized {
+		t.Errorf("retired secret: status = %d, want 401", rec.Code)
+	}
+}
+
+// @scenario "The agent accepts the previous internal secret while it rotates"
+func TestChat_IgnoresPreviousSecretBelowTheFloor(t *testing.T) {
+	router := newRotatingTestRouter(&stubPool{worker: &stubWorker{claimOK: true}}, "unset")
+
+	if rec := postChat(t, router, "Bearer unset", validBody); rec.Code != http.StatusUnauthorized {
+		t.Errorf("placeholder previous secret: status = %d, want 401", rec.Code)
+	}
+	if rec := postChat(t, router, "Bearer "+internalSecret, validBody); rec.Code != http.StatusAccepted {
+		t.Errorf("current secret: status = %d, want 202", rec.Code)
 	}
 }
 

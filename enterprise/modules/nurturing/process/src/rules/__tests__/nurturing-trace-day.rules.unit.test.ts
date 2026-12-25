@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   addCountedTrace,
   emptyTraceDay,
+  storedAppliedEventIds,
   type NurturingCountedTrace,
   type NurturingTraceDay,
   traceCountsOf,
@@ -156,4 +157,57 @@ describe("traceCountsOf()", () => {
       activeDays: [],
     });
   });
+});
+
+describe("storedAppliedEventIds", () => {
+  it("keeps only the last delivery's ids for a spans row", () => {
+    expect(
+      storedAppliedEventIds({ source: "spans", stored: ["a"], applied: ["b", "c"], cap: 1 }),
+    ).toEqual(["b", "c"]);
+  });
+
+  it("keeps each fact's id once for a failures row", () => {
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b"],
+        applied: ["b", "c"],
+        cap: 5,
+      }),
+    ).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps only a failures row's newest `cap` ids, a re-sent one moved last", () => {
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b", "c"],
+        applied: ["d"],
+        cap: 3,
+      }),
+    ).toEqual(["b", "c", "d"]);
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b", "c"],
+        applied: ["a"],
+        cap: 3,
+      }),
+    ).toEqual(["b", "c", "a"]);
+  });
+
+  /** @scenario "A trace whose id holds a NUL byte is still counted" */
+  it.each(["spans", "failures"] as const)(
+    "drops the NUL bytes a trace id put in a %s row's ids, which Postgres text refuses",
+    (source) => {
+      expect(
+        storedAppliedEventIds({
+          source,
+          stored: [],
+          applied: ["project-1:trace\u0000-1:span-1", "plain"],
+          cap: 5,
+        }),
+      ).toEqual(["project-1:trace-1:span-1", "plain"]);
+    },
+  );
 });

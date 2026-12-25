@@ -27,12 +27,13 @@ import {
   type TraceResourceInfoDto,
 } from "@langwatch/trace-contract";
 
+import { sharedTraceImageAddresses } from "../../../rules/shared-trace-image-addresses.rules.ts";
 import {
   deriveTraceDropPrivacy,
   mapLegacySpanSummaryToTreeNode,
   mapSpansToDetailDtos,
   mapTraceSummaryToHeader,
-  redactV2Content,
+  redactTraceHeader,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
 import {
@@ -68,7 +69,11 @@ type TraceSharedReadDependencies = Readonly<{
   reads: TraceSharedReads;
   /** Fences the shared trace's reads to its own project: a public read widens through no grant. */
   authorize: FoldReadAuthorizer;
-  share: Pick<ShareApi, "resolveForViewer" | "findCachedPayload" | "cachePayload">;
+  /** Also serves the page's outside pictures, only while the link is live. */
+  share: Pick<
+    ShareApi,
+    "resolveForViewer" | "findCachedPayload" | "cachePayload" | "getPictureAddresses"
+  >;
   projects: Readonly<{
     findById(
       id: string,
@@ -132,6 +137,11 @@ export class TraceSharedReadService {
     const dto = await this.assemble({ projectId, traceId: share.resourceId, protections });
     const payload: SharedTraceDto = {
       ...dto,
+      imageProxyUrls: await this.deps.share.getPictureAddresses({
+        shareId: share.id,
+        projectId,
+        urls: sharedTraceImageAddresses(dto),
+      }),
       project: {
         id: projectId,
         name: project.name ?? "",
@@ -165,7 +175,7 @@ export class TraceSharedReadService {
     projectId: string;
     traceId: string;
     protections: Protections;
-  }): Promise<Omit<SharedTraceDto, "project">> {
+  }): Promise<Omit<SharedTraceDto, "project" | "imageProxyUrls">> {
     const { reads, mappers, authorize } = this.deps;
     const visibilityCutoffMs = protections.visibilityCutoffMs ?? null;
     const authorization = await authorize({
@@ -201,14 +211,23 @@ export class TraceSharedReadService {
         reads.readEvaluations({ projectId, traceIds: [traceId], protections }),
       ]);
 
+    const isSpanDetailTruncated = fullSpans.length > SHARE_MAX_FULL_SPANS;
+    const spansFull = mapSpansToDetailDtos({
+      spans: isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
+      protections,
+      ports: mappers,
+    });
     const rawHeader = mapTraceSummaryToHeader(summary);
     const header = gateHeaderCost({
-      header: redactV2Content(rawHeader, protections, mappers.contentPrivacy),
+      header: redactTraceHeader({
+        header: rawHeader,
+        shownSteps: isSpanDetailTruncated ? [] : spansFull,
+        protections,
+        contentPrivacy: mappers.contentPrivacy,
+      }),
       protections,
     });
     header.privacy = await deriveTraceDropPrivacy(rawHeader, projectId, mappers.contentPrivacy);
-
-    const isSpanDetailTruncated = fullSpans.length > SHARE_MAX_FULL_SPANS;
 
     return {
       // `langwatch.user_id` is end-user PII the share page never renders (ADR-057).
@@ -217,11 +236,7 @@ export class TraceSharedReadService {
         nodes: summaryRows.map(mapLegacySpanSummaryToTreeNode),
         protections,
       }),
-      spansFull: mapSpansToDetailDtos(
-        isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
-        protections,
-        mappers,
-      ),
+      spansFull,
       spanSignals: signalRows.map((row) => ({ spanId: row.spanId, signals: row.signals })),
       resources: gateResources({ resources: resourceInfoOf(resourceRows), protections }),
       events: mappers.spanProtection.applyDerivedTraceEventProtections(eventRows, protections),

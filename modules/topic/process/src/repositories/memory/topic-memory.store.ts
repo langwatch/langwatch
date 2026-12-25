@@ -5,6 +5,7 @@ import type {
   TopicClusteringSeedTopicRow,
   TopicClusteringTopicIndexRow,
 } from "../topic-clustering.repository.ts";
+import type { TopicDefaultEvaluationRow } from "../topic-default-evaluation.repository.ts";
 import type { TopicClusteringStatusRecord } from "../topic.repository.ts";
 
 /** One project's read rows, as the Prisma repository would read them back. */
@@ -23,6 +24,8 @@ type MemoryClusteringCost = Readonly<{
   topicsCount: number;
   subtopicsCount: number;
   isIncremental: boolean;
+  /** When the row was recorded, epoch milliseconds. */
+  recordedAtMs: number;
 }>;
 
 /** One project's clustering rows: the model the runner pages against. */
@@ -30,6 +33,8 @@ export type MemoryClusteringProject = {
   exists: boolean;
   eligible: boolean;
   topicModelCursorId: string | null;
+  /** Business time of the last record the cursor folded. */
+  topicModelCursorOccurredAtMs?: number;
   topicIndex: TopicClusteringTopicIndexRow[];
   modelTopics: TopicClusteringModelRow[];
   modelSubtopics: TopicClusteringModelRow[];
@@ -61,6 +66,7 @@ export class TopicMemoryStore {
 
   readonly clustering = new Map<string, MemoryClusteringProject>();
   readonly costs: MemoryClusteringCost[] = [];
+  readonly defaultEvaluations = new Map<string, TopicDefaultEvaluationRow>();
 
   private constructor(readonly projects: Map<string, MemoryTopicProject>) {}
 

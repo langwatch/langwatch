@@ -15,7 +15,14 @@ import {
 } from "@langwatch/api/rest";
 import {
   MonitorApi,
+  monitorAppliedTemplatesSchema,
+  monitorApplyTemplatesInputSchema,
+  monitorDescribeQueryInputSchema,
+  monitorQueryDefaultsSchema,
+  monitorQueryDescriptionSchema,
+  monitorTemplateSpanNamesSchema,
   monitorRestCreateInputSchema,
+  monitorRestDefaultsQuerySchema,
   monitorRestDeletedSchema,
   monitorRestIdParamsSchema,
   monitorRestResponseSchema,
@@ -28,7 +35,7 @@ import {
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
-import { monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -77,8 +84,17 @@ function monitorWire(params: {
     updatedById: monitor.updatedById ?? null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
-      path: monitorDrawerPath(monitor.id),
+      path: monitorPath(monitor),
     }),
+    // Present only where the project has the query fields; the read left them out otherwise.
+    ...(monitor.query === undefined ? {} : { query: monitor.query }),
+    ...(monitor.endRule === undefined ? {} : { endRule: monitor.endRule }),
+    ...(monitor.schedule === undefined ? {} : { schedule: monitor.schedule }),
+    ...(monitor.dailyCapUsd === undefined ? {} : { dailyCapUsd: monitor.dailyCapUsd }),
+    ...(monitor.cappedUntil === undefined
+      ? {}
+      : { cappedUntil: monitor.cappedUntil ? monitor.cappedUntil.toISOString() : null }),
+    ...(monitor.matchPlan === undefined ? {} : { matchPlan: monitor.matchPlan }),
   };
 }
 
@@ -106,9 +122,72 @@ export function createMonitorsRest(): Readonly<{
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, scope }, project) =>
-        (await app.list({ projectId: scope.id })).map((monitor) =>
+        (await app.listForReaders({ projectId: scope.id })).map((monitor) =>
           monitorWire({ app, projectSlug: project.projectSlug, monitor }),
         ),
+      )
+
+      .get("/template-span-names", "getApiMonitorsTemplateSpanNames")
+      .withPermission("evaluations:view")
+      .withOutput(monitorTemplateSpanNamesSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "List template span names",
+        description:
+          "List the tool span names the project sent in the last 7 days, most sent first, to fill a template that reads a span.",
+      })
+      .handle(({ app, scope }) => app.findTemplateSpanNames({ projectId: scope.id }))
+
+      .get("/defaults", "getApiMonitorsDefaults")
+      .withQuery(monitorRestDefaultsQuerySchema)
+      .withPermission("evaluations:view")
+      .withOutput(monitorQueryDefaultsSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Get the default query",
+        description:
+          "Get the query and end rule the online evaluation editor starts with at a level: the live application's traffic only, without simulations, experiments or other tests. Create does not apply them by itself: send `query` (and `endRule` at level conversation) to use them. With `evaluatorId` the answer also carries the evaluator's checkType and the names it reads from the query.",
+        responses: notFound,
+      })
+      .handle(({ app, input, scope }) =>
+        app.getQueryDefaults({
+          projectId: scope.id,
+          level: input.level,
+          evaluatorId: input.evaluatorId,
+        }),
+      )
+
+      .post("/describe-query", "postApiMonitorsDescribeQuery")
+      .keepsRecords()
+      .withInput(monitorDescribeQueryInputSchema.omit({ projectId: true }))
+      .withPermission("evaluations:view")
+      .withoutAudit("read sent as a POST")
+      .withOutput(monitorQueryDescriptionSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Check a query",
+        description:
+          "Check a query before saving it: whether an online evaluation at this level can run it, where each condition is decided and which variables it gives the judge. An invalid query answers 200 with `valid: false` and every issue, with the line and column when known. Nothing is saved or run. Count what it matches with POST /api/v1/monitors/estimate.",
+      })
+      .handle(({ app, input, scope }) => app.describeQuery({ ...input, projectId: scope.id }))
+
+      .post("/templates/apply", "postApiMonitorsTemplatesApply")
+      .spends()
+      .runsCode()
+      .keepsRecords()
+      .withAudit("monitors.applyTemplates")
+      .withInput(monitorApplyTemplatesInputSchema.omit({ projectId: true }))
+      .withPermission("evaluations:create")
+      .withOutput(monitorAppliedTemplatesSchema)
+      .withStatus(201)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Turn on templates",
+        description:
+          "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+      })
+      .handle(({ app, input, scope, actor }) =>
+        app.applyTemplates({ ...input, projectId: scope.id, ...monitorWriterOf(actor) }),
       )
 
       .get("/:id", "getApiMonitorsById")
@@ -125,16 +204,16 @@ export function createMonitorsRest(): Readonly<{
         monitorWire({
           app,
           projectSlug: project.projectSlug,
-          monitor: await app.getById({ id: input.id, projectId: scope.id }),
+          monitor: await app.getForReaders({ id: input.id, projectId: scope.id }),
         }),
       )
 
       // `:create`, matching the tRPC twin the platform's own "create monitor"
       // button calls. `:manage` still satisfies this through the permission
-      // hierarchy, so no existing caller loses access. Deletion stays on
-      // `:manage` below, where the destructive line sits.
+      // hierarchy, so no existing caller loses access.
       .post("/", "postApiMonitors")
       .spends()
+      .runsCode()
       .keepsRecords()
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
@@ -166,12 +245,17 @@ export function createMonitorsRest(): Readonly<{
               ? {}
               : { threadIdleTimeout: input.threadIdleTimeout }),
             ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+            ...(input.query === undefined ? {} : { query: input.query }),
+            ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+            ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+            ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
           }),
         }),
       )
 
       .patch("/:id", "patchApiMonitorsById")
       .spends()
+      .runsCode()
       .withAudit("monitors.update")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestUpdateInputSchema)
@@ -198,6 +282,7 @@ export function createMonitorsRest(): Readonly<{
       // Enabling or disabling changes the monitor that already exists — an `:update`.
       .post("/:id/toggle", "postApiMonitorsByIdToggle")
       .spends()
+      .runsCode()
       .withAudit("monitors.toggle")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestToggleInputSchema)
@@ -215,11 +300,10 @@ export function createMonitorsRest(): Readonly<{
         return { id: input.id, enabled: input.enabled };
       })
 
-      // Destruction deliberately stays at `:manage`.
       .delete("/:id", "deleteApiMonitorsById")
       .withAudit("monitors.delete")
       .withParams(monitorRestIdParamsSchema)
-      .withPermission("evaluations:manage")
+      .withPermission("evaluations:delete")
       .withConfirmation(monitorConfirmation("delete"))
       .withOutput(monitorRestDeletedSchema)
       .withDocs({

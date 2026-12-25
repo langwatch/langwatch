@@ -55,6 +55,27 @@ export const codingAgentSessionContextUsageSchema: CodingAgentSessionContextUsag
   codingAgentSessionContextUsageSchemaDefinition;
 export type CodingAgentSessionContextUsage = z.infer<typeof codingAgentSessionContextUsageSchema>;
 
+/**
+ * One branch of a session's branch set with the repository it was declared in. An empty
+ * repository is unknown (a name kept before the pairs existed): readers give it the session's.
+ */
+const codingAgentSessionBranchRepositorySchemaDefinition = z
+  .object({
+    repositoryHost: z.string(),
+    repositoryOwner: z.string(),
+    repositoryName: z.string(),
+    branch: z.string(),
+  })
+  .strict();
+export interface CodingAgentSessionBranchRepositorySchema extends Named<
+  typeof codingAgentSessionBranchRepositorySchemaDefinition
+> {}
+export const codingAgentSessionBranchRepositorySchema: CodingAgentSessionBranchRepositorySchema =
+  codingAgentSessionBranchRepositorySchemaDefinition;
+export type CodingAgentSessionBranchRepository = z.infer<
+  typeof codingAgentSessionBranchRepositorySchema
+>;
+
 /** The complete durable `coding_agent_sessions` read row. */
 const codingAgentSessionSchemaDefinition = z
   .object({
@@ -79,6 +100,8 @@ const codingAgentSessionSchemaDefinition = z
     repositoryName: z.string(),
     gitBranch: z.string(),
     gitBranches: z.array(z.string()),
+    /** Each branch with the repository it was declared in; empty on a row folded before 00149. */
+    gitBranchRepositories: z.array(codingAgentSessionBranchRepositorySchema).default([]),
     /** Where the session's usage went; empty on a row folded before 00099. */
     usageByContext: z.array(codingAgentSessionContextUsageSchema).default([]),
     gitWorktree: z.string(),
@@ -261,15 +284,17 @@ export const NO_ACCOUNT_COLUMNS: CodingAgentAccountColumns = Object.freeze({
 });
 
 /**
- * One durable row in the ordered coding-agent session-event read model. `aiUnits` (00123) and
- * the account columns (00136) are written for the pull-request read and LWQL queries, not part
- * of the events answer.
+ * One durable row in the ordered coding-agent session-event read model. `aiUnits` (00123), the
+ * account columns (00136) and the custom attributes (00140) are written for the pull-request read
+ * and LWQL queries, not part of the events answer.
  */
 const codingAgentSessionEventRecordSchemaDefinition = codingAgentSessionEventSchema
   .safeExtend({
     tenantId: z.string(),
     aiUnits: z.number(),
     ...codingAgentAccountColumnsSchema.shape,
+    /** The set a declaration row declares; `{}` on every other row. */
+    attributes: z.record(z.string(), z.string()),
   })
   .strict();
 export interface CodingAgentSessionEventRecordSchema extends Named<
@@ -550,14 +575,24 @@ export interface CodingAgentUsageTotalsInputSchema extends Named<
 export const codingAgentUsageTotalsInputSchema: CodingAgentUsageTotalsInputSchema =
   codingAgentUsageTotalsInputSchemaDefinition;
 
+/** One linked pull request, with the repository it was opened in (a subagent's may differ). */
 const codingAgentSessionListPullRequestSchemaDefinition = z
-  .object({ number: z.number(), url: z.string(), title: z.string() })
+  .object({
+    number: z.number(),
+    url: z.string(),
+    title: z.string(),
+    repositoryHost: z.string(),
+    repositoryFullName: z.string(),
+  })
   .strict();
 export interface CodingAgentSessionListPullRequestSchema extends Named<
   typeof codingAgentSessionListPullRequestSchemaDefinition
 > {}
 export const codingAgentSessionListPullRequestSchema: CodingAgentSessionListPullRequestSchema =
   codingAgentSessionListPullRequestSchemaDefinition;
+export type CodingAgentSessionListPullRequest = z.infer<
+  typeof codingAgentSessionListPullRequestSchema
+>;
 
 /** The exact row returned by the sessions screen. */
 const codingAgentSessionListRowSchemaDefinition = z
@@ -599,7 +634,14 @@ export interface CodingAgentSessionListRowSchema extends Named<
 export const codingAgentSessionListRowSchema: CodingAgentSessionListRowSchema =
   codingAgentSessionListRowSchemaDefinition;
 
-const codingAgentSessionsListInputSchemaDefinition = z.object({ projectId: z.string() }).strict();
+/** A picked period scopes each row's tokens and cost to the model calls inside it. */
+const codingAgentSessionsUsageWindowSchema = z
+  .object({ fromMs: z.number().int(), toMs: z.number().int() })
+  .strict();
+
+const codingAgentSessionsListInputSchemaDefinition = z
+  .object({ projectId: z.string(), usageWindow: codingAgentSessionsUsageWindowSchema.optional() })
+  .strict();
 export interface CodingAgentSessionsListInputSchema extends Named<
   typeof codingAgentSessionsListInputSchemaDefinition
 > {}

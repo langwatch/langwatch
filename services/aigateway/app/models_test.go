@@ -382,3 +382,59 @@ func TestListModels_DropsAnAliasPinnedToAnExcludedInstance(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, modelIDs(models), "fast")
 }
+
+// @scenario "A key's model list offers the alias that pins its Jev version"
+// The sign-up screening's checkup reads this list to tell a key that allows
+// its pinned model from one that does not. Spec: specs/ai-gateway/systemone-endpoint.feature
+func TestListModels_OffersTheJevAliasOnATypeSafeKey(t *testing.T) {
+	application := New(WithLogger(zap.NewNop()), WithProviders(&mockProvider{}))
+
+	models, _, err := application.ListModels(context.Background(), &domain.Bundle{
+		Credentials: []domain.Credential{{ID: "cred-typesafe", ProviderID: domain.ProviderTypeSafe}},
+		Config: domain.BundleConfig{
+			ModelAliases: map[string]domain.ModelAlias{
+				"sign-up-screening": {ProviderID: domain.ProviderTypeSafe, Model: "jev-1.14.0"},
+			},
+			AllowedModels: []string{"typesafe/jev-1.14.0"},
+		},
+	})
+	require.NoError(t, err)
+
+	assert.Contains(t, modelIDs(models), "sign-up-screening")
+}
+
+// A TypeSafe credential serves only POST /v1/systemone: it neither muddles
+// which provider a bare allowlist entry belongs to nor joins chat discovery.
+// Spec: specs/ai-gateway/systemone-endpoint.feature
+//
+// @scenario "A key holding TypeSafe beside a chat provider lists and offers only the chat provider"
+func TestListModels_IgnoresTheSurfaceOnlyProvider(t *testing.T) {
+	creds := []domain.Credential{
+		{ID: "cred-openai", ProviderID: domain.ProviderOpenAI},
+		{ID: "cred-typesafe", ProviderID: domain.ProviderTypeSafe},
+	}
+	t.Run("a bare allowlist entry is still attributed to the chat provider", func(t *testing.T) {
+		application := New(WithLogger(zap.NewNop()), WithProviders(&mockProvider{}))
+		models, _, err := application.ListModels(context.Background(), &domain.Bundle{
+			Credentials: creds,
+			Config:      domain.BundleConfig{AllowedModels: []string{"gpt-5-mini"}},
+		})
+		require.NoError(t, err)
+		require.Len(t, models, 1)
+		assert.Equal(t, domain.ProviderOpenAI, models[0].ProviderID)
+	})
+	t.Run("discovery never asks the TypeSafe credential", func(t *testing.T) {
+		var asked []domain.ProviderID
+		application := New(WithLogger(zap.NewNop()), WithProviders(&mockProvider{
+			listFn: func(_ context.Context, cs []domain.Credential) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
+				for _, c := range cs {
+					asked = append(asked, c.ProviderID)
+				}
+				return nil, nil, nil
+			},
+		}))
+		_, _, err := application.ListModels(context.Background(), &domain.Bundle{Credentials: creds})
+		require.NoError(t, err)
+		assert.Equal(t, []domain.ProviderID{domain.ProviderOpenAI}, asked)
+	})
+}

@@ -21,6 +21,14 @@ export type UnfencedReadReason =
   | "table-in"
   | "unreadable";
 
+/** What a keep-archived read's outer select outputs beyond cost and token sums. */
+export type KeepArchivedOutputReason =
+  | "unlisted-name"
+  | "unlisted-call"
+  | "no-sum"
+  | "renamed-column"
+  | "unreadable";
+
 export type StatementScopeViolation =
   | { kind: "missing-marker" }
   | { kind: "unknown-time-column"; column: string }
@@ -39,6 +47,7 @@ export type StatementScopeViolation =
   | { kind: "shadowing-alias"; name: string }
   | { kind: "unfenced-select"; reason: UnfencedReadReason }
   | { kind: "pinned-setting"; setting: string }
+  | { kind: "keep-archived-output"; reason: KeepArchivedOutputReason; name: string }
   | { kind: "unsupported-condition-version"; version: number }
   | { kind: "uncompiled-braid-condition" }
   | { kind: "over-budget"; bytes: number; budget: number }
@@ -90,6 +99,8 @@ function describe(violation: StatementScopeViolation): string {
       return describeUnfencedRead(violation.reason);
     case "pinned-setting":
       return `The statement names the setting "${violation.setting}", which the reader pins on every statement.`;
+    case "keep-archived-output":
+      return describeKeepArchivedOutput(violation);
     case "unsupported-condition-version":
       return `A braid's condition was compiled by compiler version ${violation.version}, which this reader cannot render.`;
     case "uncompiled-braid-condition":
@@ -98,6 +109,30 @@ function describe(violation: StatementScopeViolation): string {
       return `The expanded statement is ${violation.bytes} bytes, over the ${violation.budget}-byte budget ClickHouse parses.`;
     case "over-param-budget":
       return `The expanded statement binds ${violation.params} parameters, over the ${violation.budget} ClickHouse accepts in one request.`;
+  }
+}
+
+function describeKeepArchivedOutput({
+  reason,
+  name,
+}: {
+  reason: KeepArchivedOutputReason;
+  name: string;
+}): string {
+  const lead =
+    "A {{tenantScopeKeepingArchivedTraces}} marker keeps archived traces, so its statement's outer select may output only cost and token sums grouped by the chart's dimensions (ADR-217 §4).";
+  const use = "Write {{tenantScope}} for this read.";
+  switch (reason) {
+    case "unlisted-name":
+      return `${lead} It outputs "${name}", which is neither. ${use}`;
+    case "unlisted-call":
+      return `${lead} It calls "${name}", which is not a sum or a scalar function over one row. ${use}`;
+    case "no-sum":
+      return `${lead} It outputs no sum. ${use}`;
+    case "renamed-column":
+      return `${lead} It builds the output name "${name}" from a column or key no chart groups by. ${use}`;
+    case "unreadable":
+      return `${lead} The reader cannot find its outer select with certainty. ${use}`;
   }
 }
 

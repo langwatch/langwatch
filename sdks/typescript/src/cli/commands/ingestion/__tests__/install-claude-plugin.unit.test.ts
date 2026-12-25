@@ -141,7 +141,7 @@ describe("the claude_code ingestion install", () => {
       await runInstall();
 
       const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
-      expect(Object.keys(settings.hooks as object)).toEqual(["SessionStart", "Stop"]);
+      expect(Object.keys(settings.hooks as object)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
     });
   });
 

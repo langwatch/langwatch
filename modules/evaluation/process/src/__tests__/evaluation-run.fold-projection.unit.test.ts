@@ -9,6 +9,7 @@ import {
   evaluationAttemptFailedEventSchema,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
+  evaluationScheduledEventSchema,
   evaluationStartedEventSchema,
 } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
@@ -291,6 +292,32 @@ describe("evaluationRun foldProjection", () => {
         expect(afterReported.inputs).toEqual(inputs);
       });
 
+      it("schedules a reported run with no scheduled event at the time it was reported", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const reported = createReportedEvent({ occurredAt: 1_701_000_000_000 });
+        const afterReported = projection.apply(createInitState(), reported);
+
+        expect(afterReported.scheduledAt).toBe(1_701_000_000_000);
+      });
+
+      /** @scenario "A backfill result is scheduled at its trace's time, as an online result" */
+      it("schedules a backfill result at its trace's time", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const traceAt = 1_699_000_000_000;
+        const afterReported = projection.apply(
+          createInitState(),
+          createReportedEvent({
+            createdAt: 1_701_000_000_000,
+            occurredAt: traceAt,
+            data: { origin: "backfill", label: "Billing and refunds" },
+          }),
+        );
+
+        expect(afterReported.scheduledAt).toBe(traceAt);
+        expect(afterReported.startedAt).toBe(traceAt);
+        expect(afterReported.completedAt).toBe(traceAt);
+      });
+
       it("defaults inputs to null when not provided", () => {
         const projection = new EvaluationRunFoldProjection({
           store: createStubStore(),
@@ -365,6 +392,94 @@ describe("evaluationRun foldProjection", () => {
       expect(persisted).toEqual(state);
       expect(state.startedAt).toBe(2_000);
       expect(state.completedAt).toBe(1_000);
+    });
+
+    describe("given an evaluation reported as failed and reported again as passed", () => {
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const context = { aggregateId: "eval-1", tenantId: createTenantId("tenant-1") };
+      const reportOf = (input: { passed: boolean; createdAt: number; occurredAt: number }) =>
+        createReportedEvent({
+          id: input.passed ? "evt-b" : "evt-a",
+          createdAt: input.createdAt,
+          occurredAt: input.occurredAt,
+          idempotencyKey: "tenant-1:eval-1:reported",
+          data: { passed: input.passed, score: input.passed ? 1 : 0 },
+        });
+      const failed = reportOf({ passed: false, createdAt: 1_000, occurredAt: 1_000 });
+      const passed = reportOf({ passed: true, createdAt: 1_005, occurredAt: 8 * DAY_MS });
+
+      /** The run without the fold's own clock, which two folds never share. */
+      const withoutClock = ({ createdAt: _c, updatedAt: _u, ...run }: EvaluationRunData) => run;
+
+      /** Folds each batch in turn over a store that keeps the run, and answers the stored run. */
+      const runOf = async (batches: EvaluationReportedEvent[][]) => {
+        let stored: EvaluationRunData | null = null;
+        const projection = EvaluationRunFoldProjection.create({
+          store: {
+            get: async () =>
+              stored === null ? { kind: "empty" } : { kind: "folded", state: stored },
+            store: async (state) => {
+              stored = state;
+            },
+          },
+        });
+        for (const batch of batches) {
+          await new FoldProjectionExecutor().executeBatch(projection, batch, context);
+        }
+        if (stored === null) throw new Error("no run was stored");
+        return withoutClock(stored);
+      };
+
+      /** @scenario "An evaluation reported again keeps its latest result" */
+      it.each([
+        { name: "a week later", second: passed },
+        {
+          name: "in the same millisecond",
+          second: reportOf({ passed: true, createdAt: 1_000, occurredAt: 1_000 }),
+        },
+      ])("folds one batch as it folds them one by one, the second $name", async ({ second }) => {
+        const batch = await runOf([[second, failed]]);
+
+        expect(batch).toMatchObject({
+          passed: true,
+          score: 1,
+          scheduledAt: failed.occurredAt,
+          completedAt: second.occurredAt,
+        });
+        expect(batch).toEqual(await runOf([[failed], [second]]));
+      });
+
+      /** @scenario "A report that arrives after the report that replaced it changes nothing" */
+      it.each([
+        { name: "folded late", late: failed },
+        {
+          name: "accepted late",
+          late: reportOf({ passed: false, createdAt: 2_000, occurredAt: 1_000 }),
+        },
+      ])("keeps the passed result when the failed report is $name", async ({ late }) => {
+        const verdict = { passed: true, score: 1, completedAt: passed.occurredAt };
+
+        expect(await runOf([[passed], [late]])).toMatchObject(verdict);
+        expect(await runOf([[passed, late]])).toMatchObject(verdict);
+      });
+
+      /** @scenario "A run rebuilt from the event log holds the latest of its reports" */
+      it("rebuilds the same run from the log", async () => {
+        const rebuilt: EvaluationRunData[] = [];
+        const projection = EvaluationRunFoldProjection.create({
+          store: {
+            get: async () => ({ kind: "empty" as const }),
+            store: async (state) => {
+              rebuilt.push(state);
+            },
+          },
+        });
+        projection.eventLoader = async () => [failed, passed];
+
+        await new FoldProjectionExecutor().rebuildBatch(projection, [failed], context);
+
+        expect(rebuilt.map(withoutClock)).toEqual([await runOf([[failed], [passed]])]);
+      });
     });
 
     it("uses event id as the canonical tiebreaker when accepted timestamps match", async () => {
@@ -501,6 +616,79 @@ describe("evaluationRun foldProjection", () => {
           lastAttemptAt: 1_700_000_015_000,
           nextAttemptAt: null,
         });
+      });
+    });
+
+    describe("when the stuck-run sweep's error completion is accepted after a reported result", () => {
+      /** @scenario "A result recorded just before the sweep's error is kept" */
+      it("keeps the reported result", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const reported = projection.apply(createInitState(), createReportedEvent());
+
+        const swept = projection.apply(
+          reported,
+          createCompletedEvent({
+            data: {
+              status: "error",
+              score: null,
+              passed: null,
+              error: "The evaluation stopped making progress",
+            },
+          }),
+        );
+
+        expect(swept).toMatchObject({ status: "processed", score: 0.9, passed: true, error: null });
+      });
+    });
+
+    describe("when a reported result is accepted after the sweep's error completion", () => {
+      /** @scenario "A result recorded just after the sweep's error replaces it" */
+      it("replaces the error with the result", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const swept = projection.apply(
+          projection.apply(
+            createInitState(),
+            createStartedEvent({ occurredAt: 1_699_000_000_000 }),
+          ),
+          createCompletedEvent({
+            data: { status: "error", score: null, passed: null, error: "stopped" },
+          }),
+        );
+
+        const reported = projection.apply(swept, createReportedEvent());
+
+        expect(reported).toMatchObject({ status: "processed", score: 0.9, error: null });
+      });
+    });
+  });
+
+  describe("given an evaluation run that was scheduled", () => {
+    describe("when a schedule event for the same evaluation is folded again later", () => {
+      /** @scenario A second schedule event does not move an evaluation run to another partition */
+      it("keeps the time it was first scheduled", () => {
+        const scheduledAt = (occurredAt: number) =>
+          evaluationScheduledEventSchema.parse({
+            id: `evt-scheduled-${occurredAt}`,
+            aggregateId: "eval-1",
+            aggregateType: "evaluation",
+            tenantId: "tenant-1",
+            createdAt: occurredAt,
+            occurredAt,
+            type: "lw.evaluation.scheduled",
+            version: "2025-01-14",
+            data: {
+              evaluationId: "eval-1",
+              evaluatorId: "evaluator-1",
+              evaluatorType: "custom",
+              traceId: "trace-1",
+            },
+          });
+        const projection = EvaluationRunFoldProjection.create({ store: createStubStore() });
+        const first = projection.apply(projection.init(), scheduledAt(1_000));
+
+        const again = projection.apply(first, scheduledAt(1_000 + 14 * 86_400_000));
+
+        expect(again.scheduledAt).toBe(1_000);
       });
     });
   });

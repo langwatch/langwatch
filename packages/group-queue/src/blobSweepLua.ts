@@ -1,6 +1,6 @@
 import {
   BLOB_RECLAIM_TTL_THRESHOLD_SECONDS,
-  BLOB_RELEASE_GRACE_TTL_SECONDS,
+  BLOB_UNLEASED_REPAIR_TTL_SECONDS,
 } from "./blobConstants.ts";
 import { realHolderCountLua } from "./blobGraceLua.ts";
 
@@ -12,7 +12,7 @@ import { realHolderCountLua } from "./blobGraceLua.ts";
 export const BLOB_SWEEP_OUTCOMES = [
   /** A live lease or a real legacy holder still references the blob. Untouched. */
   "leased",
-  /** Unleased and holding more than the grace window: expiry shortened to it. */
+  /** Unleased and holding more than the repair window: expiry shortened to it. */
   "repaired",
   /** Unleased, and on the grace window past the safety margin: bytes deleted. */
   "reclaimed",
@@ -66,10 +66,10 @@ end
 
 -- -1 is "no expiry", which put should make impossible; treat it as the longest
 -- possible deadline rather than trusting that invariant from a sweeper.
-if ttl == -1 or ttl > ${BLOB_RELEASE_GRACE_TTL_SECONDS} then
+if ttl == -1 or ttl > ${BLOB_UNLEASED_REPAIR_TTL_SECONDS} then
   if not dryRun then
-    redis.call("EXPIRE", KEYS[3], ${BLOB_RELEASE_GRACE_TTL_SECONDS})
-    redis.call("EXPIRE", KEYS[2], ${BLOB_RELEASE_GRACE_TTL_SECONDS})
+    redis.call("EXPIRE", KEYS[3], ${BLOB_UNLEASED_REPAIR_TTL_SECONDS})
+    redis.call("EXPIRE", KEYS[2], ${BLOB_UNLEASED_REPAIR_TTL_SECONDS})
   end
   return "repaired"
 end

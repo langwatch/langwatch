@@ -1,7 +1,7 @@
 import {
-  dashboardHomeProductSchema,
+  dashboardSidebarAreaSchema,
   dashboardSidebarOrderIdsSchema,
-  type DashboardHomeProduct,
+  type DashboardSidebarArea,
   type DashboardSidebarOrder,
 } from "@langwatch/dashboard-contract";
 import { z } from "zod";
@@ -11,13 +11,13 @@ import type { BoardRepository, SidebarOrderKey } from "../repositories/board.rep
 const sidebarOrderKeySchema = z.object({
   organizationId: z.string().min(1),
   userId: z.string().min(1),
-  homeProduct: dashboardHomeProductSchema,
+  homeProduct: dashboardSidebarAreaSchema,
 });
 
 type SidebarOrderInput = Readonly<{
   organizationId: string;
   userId: string;
-  homeProduct: DashboardHomeProduct;
+  homeProduct: DashboardSidebarArea;
 }>;
 
 /**

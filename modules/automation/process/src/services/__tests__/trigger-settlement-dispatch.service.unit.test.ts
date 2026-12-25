@@ -218,6 +218,36 @@ describe("AutomationSettlementDispatchService", () => {
     ]);
   });
 
+  describe("when a persist message for an add-to-dataset trigger is delivered", () => {
+    /** @scenario "A redelivered persist asks the dataset to keep rows it already holds" */
+    it("marks the dataset write of a second delivery as redelivered", async () => {
+      const fixture = createSettlementFixture(datasetTrigger());
+
+      await fixture.service.persistMatch(
+        { triggerId: "trigger-1", traceIds: ["trace-1"] },
+        { ...settlementContext("persist:trace-1"), attempt: 2 },
+      );
+
+      expect(fixture.writer.datasetWrites).toEqual([
+        expect.objectContaining({ redelivered: true }),
+      ]);
+    });
+
+    /** @scenario "A first delivery writes its rows without the look-up" */
+    it("leaves the dataset write of a first delivery unmarked", async () => {
+      const fixture = createSettlementFixture(datasetTrigger());
+
+      await fixture.service.persistMatch(
+        { triggerId: "trigger-1", traceIds: ["trace-1"] },
+        settlementContext("persist:trace-1"),
+      );
+
+      expect(fixture.writer.datasetWrites).toEqual([
+        expect.objectContaining({ redelivered: false }),
+      ]);
+    });
+  });
+
   it("consumes the resolved ceiling only after settlement confirmation", async () => {
     const fixture = createSettlementFixture(datasetTrigger());
     fixture.automation.persistCap = 37;
@@ -375,8 +405,10 @@ describe("AutomationSettlementDispatchService", () => {
     expect(fixture.automation.claims.map(({ traceId }) => traceId)).toEqual(["trace-2"]);
     expect(loggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
-        errorType: "DispatchError",
-        errorMessage: "database unavailable",
+        error: expect.objectContaining({
+          name: "DispatchError",
+          message: "database unavailable",
+        }) as unknown,
       }),
       "Persist page had retryable failures. Retrying the page; claimed traces no-op on the retry",
     );

@@ -10,6 +10,7 @@ import {
   type OutputsFromMap,
 } from "@langwatch/api/web";
 import type { automationTrpc, emailSuppressionTrpc } from "@langwatch/automation-contract";
+import type { evaluationTrpc } from "@langwatch/evaluation-contract";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { slackIntegrationTrpc } from "@langwatch/slack-contract";
 
@@ -60,11 +61,18 @@ export type AutomationDataset = {
 export type AutomationPreviewTrace = {
   traceId: string;
   name: string;
+  /** The trace's own name, as the traces list shows it; empty when it has none. */
+  traceName?: string;
   timestamp: number;
   durationMs: number;
   status: "ok" | "error" | "warning";
   input?: string | null;
   output?: string | null;
+  /** Set when the project's privacy rules hide the text from this reader, naming who sees it. */
+  inputRedacted?: boolean | null;
+  outputRedacted?: boolean | null;
+  inputVisibleTo?: string | null;
+  outputVisibleTo?: string | null;
 };
 
 export type AutomationSlackChannel = {
@@ -155,6 +163,7 @@ type BorrowedProcedures = {
 /** Everything this family calls: the declared namespaces plus the borrowed six. */
 export type AutomationApiMap = ContractApiMap<typeof automationTrpc> &
   ContractApiMap<typeof emailSuppressionTrpc> &
+  ContractApiMap<typeof evaluationTrpc> &
   BorrowedProcedures;
 
 /**

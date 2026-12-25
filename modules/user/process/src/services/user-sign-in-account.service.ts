@@ -1,5 +1,8 @@
 import {
   userEmailInputSchema,
+  type InboxHolder,
+  type UserEmailVerification,
+  type UserEmailVerificationsInput,
   type UserProfile,
   type UserSignInAccount,
 } from "@langwatch/user-contract";
@@ -8,10 +11,19 @@ import type { UserCredentialRepository } from "../repositories/user-signin-crede
 import type { UserRepository } from "../repositories/user.repository.ts";
 import { signInMethodsOf } from "../rules/user-sign-in-method.rules.ts";
 
-/** The accounts behind one address, as ids, method codes, flags and times (ADR-202). */
+type SignInAccountReads =
+  | "findByEmail"
+  | "findByEmailAnyCase"
+  | "findPasskeyNudgeStatus"
+  | "findInboxHolders"
+  | "findEmailVerifications";
+
+const EMAIL_VERIFICATION_PAGE_MAX = 500;
+
+/** The accounts behind one address or inbox, as ids, method codes, flags and times. */
 export class UserSignInAccountService {
   static create(options: {
-    users: Pick<UserRepository, "findByEmail" | "findByEmailAnyCase" | "findPasskeyNudgeStatus">;
+    users: Pick<UserRepository, SignInAccountReads>;
     credentials: Pick<UserCredentialRepository, "findLinkedAccounts">;
   }): UserSignInAccountService {
     return new UserSignInAccountService(options);
@@ -19,7 +31,7 @@ export class UserSignInAccountService {
 
   private constructor(
     private readonly options: {
-      users: Pick<UserRepository, "findByEmail" | "findByEmailAnyCase" | "findPasskeyNudgeStatus">;
+      users: Pick<UserRepository, SignInAccountReads>;
       credentials: Pick<UserCredentialRepository, "findLinkedAccounts">;
     },
   ) {}
@@ -32,6 +44,25 @@ export class UserSignInAccountService {
     const accounts =
       exact.length > 0 ? exact : await this.options.users.findByEmailAnyCase(parsed.data.email);
     return Promise.all(accounts.map((account) => this.#factsOf(account)));
+  }
+
+  /** The accounts holding one inbox, oldest first. */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.options.users.findInboxHolders({ inbox: input.inbox });
+  }
+
+  /** A page of active accounts' confirmation flags, each with its method codes. */
+  async listEmailVerifications(
+    input: UserEmailVerificationsInput,
+  ): Promise<UserEmailVerification[]> {
+    const limit = Math.min(Math.max(Math.trunc(input.limit), 1), EMAIL_VERIFICATION_PAGE_MAX);
+    const rows = await this.options.users.findEmailVerifications({ ...input, limit });
+    return rows.map((row) => ({
+      userId: row.id,
+      updatedAt: row.updatedAt,
+      emailVerified: row.emailVerified,
+      methods: signInMethodsOf(row.providers),
+    }));
   }
 
   async #factsOf(account: UserProfile): Promise<UserSignInAccount> {

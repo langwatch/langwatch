@@ -6,6 +6,7 @@
 
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import type {
+  DashboardDataFrom,
   DashboardHomeProduct,
   DashboardProject,
   DashboardScope,
@@ -30,6 +31,10 @@ export type SavedBoard = {
   organizationId: string | null;
   /** The member whose own My dashboard it is; absent from an older server. */
   myDashboardOfUserId?: string | null;
+  /** Where its widgets read; null or absent where Data from was never picked. */
+  dataFrom?: DashboardDataFrom | null;
+  /** The name of the combined project Data from is set to, which has no data of its own. */
+  dataFromAggregateName?: string | undefined;
   /** The owning project, named only where the board is listed in another project. */
   ownerProject: DashboardProject | null;
   /** Whether the member reading the list has starred it. */
@@ -49,6 +54,8 @@ function savedBoardOf({
   homeProduct,
   organizationId,
   myDashboardOfUserId,
+  dataFrom,
+  dataFromAggregateName,
   ownerProject,
   isStarred,
   updatedAt,
@@ -63,6 +70,8 @@ function savedBoardOf({
     homeProduct,
     organizationId,
     myDashboardOfUserId,
+    dataFrom,
+    dataFromAggregateName,
     ownerProject,
     isStarred,
     updatedAt,
@@ -91,6 +100,8 @@ export function useSavedDashboards() {
     Promise.all([
       utils.boards.getAll.invalidate({ projectId }),
       utils.boards.listStarred.invalidate({ projectId }),
+      // The organization's library and Quick Search read this one.
+      utils.boards.listInOrganization.invalidate(),
     ]);
 
   const renameBoard = ({ dashboardId, name }: { dashboardId: string; name: string }) => {

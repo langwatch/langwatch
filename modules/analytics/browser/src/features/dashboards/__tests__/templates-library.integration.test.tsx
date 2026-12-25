@@ -4,6 +4,12 @@
  * @see modules/dashboard/specs/dashboards-finder.feature
  */
 
+import {
+  AGENT_KIND_CHIP_LABELS,
+  CATALOGUE_TEMPLATES,
+  TRUNK_PITCHES,
+  TRUNK_QUESTIONS,
+} from "@langwatch/analytics-catalogue";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -14,12 +20,6 @@ import {
   renderWithAnalyticsHost,
   StubAnalyticsHost,
 } from "../../../testing.tsx";
-import {
-  AGENT_KIND_CHIP_LABELS,
-  CATALOGUE_TEMPLATES,
-  TRUNK_PITCHES,
-  TRUNK_QUESTIONS,
-} from "../catalogue/index.ts";
 import {
   finderPool,
   type PreviewWidget,
@@ -49,7 +49,7 @@ function inMemoryServer({ boards = [] }: { boards?: { id: string; name: string }
             updatedAt: new Date("2026-01-01"),
           })),
         );
-      case "boards.create": {
+      case "boards.createAtScope": {
         const board = { id: `board-${state.boards.length + 1}`, name: String(input.name) };
         state.boards.push(board);
         return Promise.resolve(board);
@@ -93,6 +93,9 @@ const chip = ({ row, name }: { row: string; name: string }) =>
   within(screen.getByRole("group", { name: row })).getByRole("button", {
     name: new RegExp(`^${name}\\s*\\d+$`),
   });
+
+/** The first template's Add, which waits for the project's boards to be known. */
+const addButton = () => screen.findByRole("button", { name: `Add ${READY.name} to this project` });
 
 afterEach(cleanup);
 
@@ -280,11 +283,15 @@ describe("the templates finder", () => {
       const user = userEvent.setup();
       const { host, server } = openLibrary();
 
-      await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
+      await user.click(await addButton());
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
-      const created = server.state.calls.find(({ path }) => path === "boards.create");
-      expect(created?.input).toEqual({ projectId: "proj-1", name: READY.name });
+      const created = server.state.calls.find(({ path }) => path === "boards.createAtScope");
+      expect(created?.input).toEqual({
+        projectId: "proj-1",
+        name: READY.name,
+        scope: "PROJECT",
+      });
     });
 
     /** @scenario "AC140 Template pick: the new board opens with the template's report drafted in Langy" */
@@ -292,7 +299,7 @@ describe("the templates finder", () => {
       const user = userEvent.setup();
       const { host } = openLibrary({ flags: LANGY_ON, permissions: LANGY_MEMBER });
 
-      await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
+      await user.click(await addButton());
 
       await waitFor(() => expect(host.langyAsks).toHaveLength(1));
       const [ask] = host.langyAsks;
@@ -308,7 +315,7 @@ describe("the templates finder", () => {
       const user = userEvent.setup();
       const { host } = openLibrary();
 
-      await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
+      await user.click(await addButton());
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
       expect(host.langyAsks).toEqual([]);
@@ -341,16 +348,14 @@ describe("the templates finder", () => {
      * @scenario "AC107c Templates library: each card reads like the prototype's"
      * @scenario "AC144 Template card: the primary button reads Add to this project"
      */
-    it("shows the name, the job, the widget count, Add to this project and the category, in order", () => {
+    it("shows the name, the job, the widget count, Add to this project and the category, in order", async () => {
       openLibrary();
 
       const card = screen.getByRole("article", { name: READY.name });
       const name = within(card).getByRole("heading", { level: 3, name: READY.name });
       const job = within(card).getByText(READY.description);
       const count = within(card).getByText(`${POOL[0]!.widgetCount} widgets`);
-      const create = within(card).getByRole("button", {
-        name: `Add ${READY.name} to this project`,
-      });
+      const create = await addButton();
       expect(create).toHaveTextContent("Add to this project");
       const trunk = POOL[0]!.trunk;
       const category = card.querySelector(`[data-trunk-badge="${trunk}"]`)!;

@@ -3,6 +3,7 @@
  * boards get and the addresses in the area. Addresses are built and read here only.
  */
 
+import { CURATED_BOARD_SEGMENT } from "@langwatch/analytics-catalogue";
 import { ORGANIZATION_DASHBOARDS_PATH } from "@langwatch/analytics-client";
 import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
@@ -43,9 +44,6 @@ export function dashboardsPath({
 /** The templates library's segment; the route table ranks it above a board id, so none takes it. */
 export const TEMPLATES_SEGMENT = "templates";
 
-/** The From LangWatch boards' segment, ranked above a board id like the library's. */
-export const CURATED_SEGMENT = "curated";
-
 /**
  * A new board's segment: "+" opens an unsaved board here, stored on its first edit. Board ids
  * are generated and never read "new", so the board route keeps it.
@@ -79,7 +77,8 @@ export function curatedBoardPath({
   projectSlug: string;
   templateId: string;
 }): string {
-  return `${dashboardsPath({ projectSlug })}/${CURATED_SEGMENT}/${encodeURIComponent(templateId)}`;
+  const area = dashboardsPath({ projectSlug });
+  return `${area}/${CURATED_BOARD_SEGMENT}/${encodeURIComponent(templateId)}`;
 }
 
 export { ORGANIZATION_DASHBOARDS_PATH };
@@ -117,7 +116,7 @@ export function dashboardsPlace(openPath: string): DashboardsPlace {
   if (!first) return { kind: "landing" };
   if (first === TEMPLATES_SEGMENT) return { kind: "templates" };
   if (first === DRAFT_SEGMENT) return { kind: "draft" };
-  if (first === CURATED_SEGMENT && second) return { kind: "curated", templateId: second };
+  if (first === CURATED_BOARD_SEGMENT && second) return { kind: "curated", templateId: second };
   return { kind: "board", dashboardId: first };
 }
 

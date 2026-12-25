@@ -1,5 +1,7 @@
-import { HandledError, remediation } from "@langwatch/handled-error";
+import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
 import type { ZodError } from "zod";
+
+import type { MonitorQueryIssue } from "./monitor-query.ts";
 
 export class MonitorNotFoundError extends HandledError {
   declare readonly code: "monitor_not_found";
@@ -25,6 +27,25 @@ export class MonitorEvaluatorRequiredError extends HandledError {
       { httpStatus: 400, fault: "customer", ...remediation("monitor_evaluator_required") },
     );
     this.name = "MonitorEvaluatorRequiredError";
+  }
+}
+
+/** A workflow or code evaluator input the monitor leaves unmapped, which would read empty. */
+export class MonitorEvaluatorInputsUnmappedError extends HandledError {
+  declare readonly code: "monitor_evaluator_inputs_unmapped";
+
+  constructor(readonly fields: readonly string[]) {
+    super(
+      "monitor_evaluator_inputs_unmapped",
+      `This evaluator reads ${fields.join(", ")}, which the online evaluation does not map, so it would run on empty values. Map each input, then save.`,
+      {
+        meta: { fields: [...fields] },
+        httpStatus: 422,
+        fault: "customer",
+        ...remediation("monitor_evaluator_inputs_unmapped"),
+      },
+    );
+    this.name = "MonitorEvaluatorInputsUnmappedError";
   }
 }
 
@@ -110,5 +131,58 @@ export class MonitorCapabilityUnavailableError extends HandledError {
       fault: "platform",
     });
     this.name = "MonitorCapabilityUnavailableError";
+  }
+}
+
+/**
+ * A query, level, end rule, schedule or cap that cannot be saved, each reason on its field in
+ * `meta.issues`. A 422 `validation_error`, as a body the schema refused would be. ADR-235.
+ */
+export class MonitorQueryInvalidError extends ValidationError {
+  constructor(readonly issues: readonly MonitorQueryIssue[]) {
+    super(issues[0]?.message ?? "This online evaluation query cannot be saved.", {
+      fault: "customer",
+      meta: {
+        issues,
+        fieldErrors: Object.fromEntries(
+          [...new Set(issues.map((issue) => issue.field))].map((field) => [
+            field,
+            issues.filter((issue) => issue.field === field).map((issue) => issue.message),
+          ]),
+        ),
+        // What a page without these fields on screen shows, such as the list's status switch.
+        formErrors: issues.slice(0, 1).map((issue) => issue.message),
+      },
+      ...remediation("validation_error"),
+    });
+    this.name = "MonitorQueryInvalidError";
+  }
+}
+
+/** A ticked template names a span and the request named none. ADR-265. */
+export class MonitorTemplateNeedsSpanError extends HandledError {
+  declare readonly code: "monitor_template_needs_span";
+
+  constructor(templateId: string) {
+    super(
+      "monitor_template_needs_span",
+      "This template reads a span. Name the span, or open the template in the editor.",
+      { httpStatus: 422, meta: { templateId }, fault: "customer" },
+    );
+    this.name = "MonitorTemplateNeedsSpanError";
+  }
+}
+
+/** Templates turn on only where the project has the online evaluation editor. ADR-265. */
+export class MonitorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "monitor_templates_not_enabled";
+
+  constructor() {
+    super(
+      "monitor_templates_not_enabled",
+      "Online evaluation templates are not available for this project.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "MonitorTemplatesNotEnabledError";
   }
 }

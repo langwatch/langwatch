@@ -161,7 +161,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given a statement projecting eval_score(CapturedOutput, 'How polite', 1, 5) AS s
     When it orders by s, or by the eval's position in the SELECT list
     Then it is refused with APP_FUNCTION_POSITION
-    And the message says to run the eval first and sort over analytics.judgments
+    And the message says to run the eval first and sort over the judgments view
     And ordering the same statement by TraceId is accepted
 
   @unit
@@ -233,7 +233,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given Instant Evals are not enabled for the project
     When a statement calling eval is validated
     Then it is refused with APP_FUNCTION_GATED
-    And the message says the feature is not open to this project
+    And the message says to run the query from one project and to switch Instant Evals on for the organization
 
   @unit
   Scenario: An eval function is refused when the deployment has no classifier
@@ -366,6 +366,20 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And LangWatch's own decision model passes the route and ceiling on to the judge
     And a project on its own decision model, or an install judging through Connect, sends neither
     And the module reads the real search router flag, so the flag alone turns routing on or off
+
+  @unit
+  Scenario: Either flag routes a judged query; the routed flag alone routes yes or no only
+    Given the routed Instant flag is on for the project's organization and the search router flag is off
+    When a statement with only yes or no eval functions is executed
+    Then the query is routed as if the search router flag were on
+    And a statement with a score or category eval function is not routed by the routed flag alone
+    And the search router flag alone still routes the query whatever its questions, as before
+
+  @unit
+  Scenario: A routed query or run needs a search table, or it keeps today's call
+    Given the routed Instant flag is on and the deployed route table sends no search slot to an LLM
+    When a statement with an eval function is executed or a run is created
+    Then it sends no route, so its price, ledger name and kept results are today's
 
   @unit @regression
   Scenario: A project on its own decision model is not held at the routed ceiling

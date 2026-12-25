@@ -83,13 +83,20 @@
     "Score <- Score",
     "Passed <- Passed",
     "Label <- Label",
-    "Details <- Details [input,output]",
+    "Details <- Details [input,output,tools]",
     "ScheduledAt <- ScheduledAt",
     "StartedAt <- StartedAt",
     "CompletedAt <- CompletedAt",
     "UpdatedAt <- UpdatedAt",
     "ArchivedAt <- ArchivedAt",
-    "CapturedInputs <- Inputs [input]"
+    "CapturedInputs <- Inputs [input,tools]",
+    "EvaluatorVersion <- EvaluatorVersion",
+    "Origin <- Origin",
+    "Engine <- Engine",
+    "JudgedOn <- JudgedOn",
+    "Reason <- Reason [output]",
+    "ConversationId <- ConversationId",
+    "CostUsd <- CostUsd [cost:view]"
   ],
   "simulations <- simulation_runs": [
     "TenantId <- TenantId",
@@ -109,9 +116,9 @@
     "FinishedAt <- FinishedAt",
     "UpdatedAt <- UpdatedAt",
     "ArchivedAt <- ArchivedAt",
-    "MessageContents <- Messages.Content [input,output]",
+    "MessageContents <- Messages.Content [input,output,tools]",
     "MessageRoles <- Messages.Role",
-    "Reasoning <- Reasoning [output]"
+    "Reasoning <- Reasoning [output,tools]"
   ],
   "trace_metrics <- trace_analytics": [
     "TenantId <- TenantId",
@@ -262,6 +269,21 @@
     "TraceSource <- TraceOrigin",
     "Evaluations <- Sign"
   ],
+  "conversations <- trace_analytics": [
+    "TenantId <- TenantId",
+    "ConversationId <- ConversationId",
+    "TraceId <- TraceId",
+    "FirstTraceAt <- OccurredAt",
+    "LastTraceAt <- OccurredAt",
+    "UpdatedAt <- UpdatedAt",
+    "TraceCount <- TraceId",
+    "UserId <- UserId, OccurredAt, TraceId, UpdatedAt",
+    "CustomerId <- CustomerId, OccurredAt, TraceId, UpdatedAt",
+    "Origin <- Origin, OccurredAt, TraceId, UpdatedAt",
+    "Models <- Models",
+    "Labels <- Labels",
+    "HasError <- HasError"
+  ],
   "coding_sessions <- coding_agent_sessions": [
     "TenantId <- TenantId",
     "SessionId <- SessionId",
@@ -404,7 +426,8 @@
     "AccountUsageWindow <- AccountUsageWindow",
     "AccountUsageResetsAt <- AccountUsageResetsAt",
     "AccountUsageReadAt <- AccountUsageReadAt",
-    "AccountLimitedUntil <- AccountLimitedUntil"
+    "AccountLimitedUntil <- AccountLimitedUntil",
+    "Attributes <- Attributes, TimeUnixMs + Attributes,TimeUnixMs"
   ],
   "coding_tool_results <- stored_spans": [
     "TenantId <- TenantId",
@@ -415,7 +438,7 @@
     "ToolUseId <- SpanAttributes",
     "ToolName <- SpanAttributes",
     "Success <- StatusCode",
-    "OutputText <- SpanAttributes + AttributesJson [output]",
+    "OutputText <- SpanAttributes + AttributesJson [output,tools]",
     "CapturedAt <-  + TimeUnixMs"
   ],
   "judgments <- instant_eval_judgments": [
@@ -454,6 +477,14 @@
     "OccurredAt <- OccurredAt",
     "UpdatedAt <- UpdatedAt",
     "_retention_days <- _retention_days"
+  ],
+  "trace_platform_labels <- trace_labels": [
+    "TenantId <- TenantId",
+    "TraceId <- TraceId",
+    "Label <- Label",
+    "Source <- Source",
+    "Removed <- Removed",
+    "UpdatedAt <- UpdatedAt"
   ],
   "dspy_optimizer_steps <- dspy_steps": [
     "Id <- Id",
@@ -819,10 +850,10 @@
     "SeverityNumber <- SeverityNumber",
     "SeverityText <- SeverityText",
     "BodyType <- BodyType",
-    "BodyJson <- BodyJson [input,output]",
-    "BodyText <- BodyText [input,output]",
-    "AttributesJson <- AttributesJson [input,output]",
-    "AttributesFlatJson <- AttributesFlatJson [input,output]",
+    "BodyJson <- BodyJson [input,output,tools]",
+    "BodyText <- BodyText [input,output,tools]",
+    "AttributesJson <- AttributesJson [input,output,tools]",
+    "AttributesFlatJson <- AttributesFlatJson [input,output,tools]",
     "AttributeKeys <- AttributeKeys [output]",
     "DroppedAttributesCount <- DroppedAttributesCount",
     "Flags <- Flags",
@@ -833,7 +864,7 @@
     "ProviderConversationId <- ProviderConversationId",
     "ProviderPromptId <- ProviderPromptId",
     "PiiRedactionLevel <- PiiRedactionLevel",
-    "CanonicalPayload <- CanonicalPayload [input,output]",
+    "CanonicalPayload <- CanonicalPayload [input,output,tools]",
     "OccurredAt <- OccurredAt",
     "AcceptedAt <- AcceptedAt",
     "WrittenAt <- WrittenAt",
@@ -897,7 +928,7 @@
     "NegativeOffset <- NegativeOffset",
     "NegativeBucketCounts <- NegativeBucketCounts",
     "SummaryQuantilesJson <- SummaryQuantilesJson [output]",
-    "CanonicalPayload <- CanonicalPayload [input,output]",
+    "CanonicalPayload <- CanonicalPayload [input,output,tools]",
     "OccurredAt <- OccurredAt",
     "AcceptedAt <- AcceptedAt",
     "WrittenAt <- WrittenAt",

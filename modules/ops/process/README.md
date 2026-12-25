@@ -6,13 +6,13 @@ The server half of [ops](../README.md). Platform administration for every deploy
 
 ## Installation
 
-`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:50`.
+`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, opsPlusAddressDomainsTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:51`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OpsApi`)
 
-Peers call these through the token, declared at `../contract/src/ops.api.ts:447`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/ops.api.ts:463`; nothing else in this package is public.
 
 #### `startAdminImpersonation`
 
@@ -350,6 +350,22 @@ Per queue, how many groups of these tenants wait, are blocked, active, parked or
 countQueueGroupsForTenants(input: TenantQueueCountInput): Promise<TenantQueueCount[]>;
 ```
 
+#### `findClickHouseQueryErrors`
+
+The shared ClickHouse's failed statements in a window, by shape, source and code (ADR-202).
+
+```typescript
+findClickHouseQueryErrors(input: ClickHouseQueryErrorsInput): Promise<ClickHouseQueryErrorGroup[]>;
+```
+
+#### `getClickHouseHealth`
+
+The shared ClickHouse's replica, part, merge, disk and memory health (ADR-202).
+
+```typescript
+getClickHouseHealth(): Promise<ClickHouseServerHealth>;
+```
+
 #### `isAdmin`
 
 Whether this identity holds `ops:view` at the platform: the platform-operator grant.
@@ -542,6 +558,14 @@ One report as the intake door received it, answered in the bodies released build
 receiveBugReport(input: { report: SubmitBugReport; /** The address the door resolved for the caller; null shares the one unknown bucket. */ callerAddress: string | null; linkedProjectId: string | null; }): Promise<OpsDoorAnswer>;
 ```
 
+#### `summarizeBugReportScreening`
+
+The intake screening facts of the reports filed in [since, until), epoch milliseconds: counts by verdict and reason, callers as hashes and title shapes. Never any reporter text or contact.
+
+```typescript
+summarizeBugReportScreening(input: { since: number; until: number; }): Promise<BugReportScreeningSummary>;
+```
+
 #### `findDashboardData`
 
 ```typescript
@@ -608,6 +632,22 @@ Revokes one holder; authz refuses the last holder.
 
 ```typescript
 revokePlatformOperator(input: { grantId: string; operator: OpsOperator | null }): Promise<void>;
+```
+
+#### `plusAddressDomainOptions`
+
+The passkey challenge over one allowlist change, its issued moment and a one-use nonce.
+
+```typescript
+plusAddressDomainOptions(input: OpsPlusAddressDomainCaller & PlusAddressDomainDecision): Promise<OpsPlusAddressDomainCeremony>;
+```
+
+#### `decidePlusAddressDomains`
+
+Verifies the signature over exactly the change, then hands it to organization with its nonce.
+
+```typescript
+decidePlusAddressDomains(input: OpsPlusAddressDomainCaller & OpsPlusAddressDomainSignedDecision): Promise<PlusAddressDomainsChanged>;
 ```
 
 #### `featureFlagCatalogue`
@@ -956,6 +996,14 @@ getUpgradeRun(input: OpsUpgradeIdInput): Promise<OpsUpgradeRun>;
 listUpgradeTargets(): Promise<OpsUpgradeTargetSummary[]>;
 ```
 
+#### `findServingProcesses`
+
+The processes serving now, by role, image and release; never a process id or host.
+
+```typescript
+findServingProcesses(): Promise<OpsServingProcess[]>;
+```
+
 #### `retryUpgradeStep`
 
 Reopens a failed step for the worker; refuses a step not failed or not in the ledger.
@@ -1067,7 +1115,7 @@ Permission `organization:view`. Declared at `src/transport/checkup.rest.ts:19`.
 Answers at `/api/checkup`, `/api/v1/checkup`.
 
 ```typescript
-type Response = z.infer<typeof projectCheckupReportSchema>; // ../contract/src/features/checkup/checkup.ts:201
+type Response = z.infer<typeof projectCheckupReportSchema>; // ../contract/src/features/checkup/checkup.ts:223
 ```
 
 #### `POST /api/checkup/run` · `runCheckup`
@@ -1079,8 +1127,8 @@ Permission `organization:manage`. Declared at `src/transport/checkup.rest.ts:30`
 Answers at `/api/checkup/run`, `/api/v1/checkup/run`.
 
 ```typescript
-type Body = z.infer<typeof explicitCheckInputSchema>; // ../contract/src/features/checkup/checkup.ts:189
-type Response = z.infer<typeof checkupResultSchema>; // ../contract/src/features/checkup/checkup.ts:177
+type Body = z.infer<typeof explicitCheckInputSchema>; // ../contract/src/features/checkup/checkup.ts:211
+type Response = z.infer<typeof checkupResultSchema>; // ../contract/src/features/checkup/checkup.ts:199
 ```
 
 ### `opsBugReportRest`
@@ -1101,7 +1149,7 @@ Optional credential: the reporter may be struggling precisely because setup fail
 Answers at `/api/bug-reports`, `/api/v1/bug-reports`.
 
 ```typescript
-// Body: submitBugReportSchema, ../contract/src/ops-bug-report.ts:142
+// Body: submitBugReportSchema, ../contract/src/ops-bug-report.ts:191
 interface Body {
   source: "cli" | "mcp";
   kind: "summary" | "full_session";
@@ -1217,20 +1265,20 @@ Contract `../contract/src/ops-bug-report.trpc.ts:15`, router `src/transport/ops-
 
 ```typescript
 // bugReports.getAll
-// Input: listBugReportsInputSchema, ../contract/src/ops-bug-report.ts:109
+// Input: listBugReportsInputSchema, ../contract/src/ops-bug-report.ts:158
 interface Input {
   page?: number;
   pageSize?: number;
   search?: string;
 }
-type Output = z.infer<typeof bugReportListingSchema>; // ../contract/src/ops-bug-report.ts:96
+type Output = z.infer<typeof bugReportListingSchema>; // ../contract/src/ops-bug-report.ts:145
 
 // bugReports.getById
-// Input: bugReportIdInputSchema, ../contract/src/ops-bug-report.ts:114
+// Input: bugReportIdInputSchema, ../contract/src/ops-bug-report.ts:163
 interface Input {
   id: string;
 }
-type Output = z.infer<typeof bugReportSchema>; // ../contract/src/ops-bug-report.ts:88
+type Output = z.infer<typeof bugReportSchema>; // ../contract/src/ops-bug-report.ts:137
 ```
 
 ### `ops`
@@ -1800,6 +1848,35 @@ type Output = {
 }[];
 ```
 
+### `opsPlusAddressDomains`
+
+Contract `../contract/src/ops-plus-address-domains.trpc.ts:16`, router `src/transport/ops-plus-address-domains.trpc.ts:14`.
+
+| Procedure                       | Kind     | Gate                             | Input                                      | Output                               |
+| ------------------------------- | -------- | -------------------------------- | ------------------------------------------ | ------------------------------------ |
+| `opsPlusAddressDomains.options` | mutation | Platform permission `ops:manage` | `plusAddressDomainDecisionSchema`          | `opsPlusAddressDomainCeremonySchema` |
+| `opsPlusAddressDomains.decide`  | mutation | Platform permission `ops:manage` | `opsPlusAddressDomainSignedDecisionSchema` | `plusAddressDomainsChangedSchema`    |
+
+```typescript
+// opsPlusAddressDomains.options
+// Input: plusAddressDomainDecisionSchema, ../../organization/contract/src/plus-address-domains.ts:89
+interface Input {
+  change: "allow" | "remove";
+  domains: string[];
+  reason?: string;
+}
+type Output = z.infer<typeof opsPlusAddressDomainCeremonySchema>; // ../contract/src/ops-plus-address-domains.ts:35
+
+// opsPlusAddressDomains.decide
+type Input = z.infer<typeof opsPlusAddressDomainSignedDecisionSchema>; // ../contract/src/ops-plus-address-domains.ts:51
+// Output: plusAddressDomainsChangedSchema, ../../organization/contract/src/plus-address-domains.ts:107
+interface Output {
+  change: "allow" | "remove";
+  changed: string[];
+  unchanged: string[];
+}
+```
+
 ### `ops`
 
 Contract `../contract/src/features/process/ops-process.trpc.ts:43`, router `src/transport/ops-process.trpc.ts:9`.
@@ -2341,7 +2418,7 @@ interface Output {
 
 ### `ops.upgrade`
 
-Contract `../contract/src/features/migrations/ops-upgrade.ts:364`, router `src/transport/ops-upgrade.trpc.ts:16`.
+Contract `../contract/src/features/migrations/ops-upgrade.ts:366`, router `src/transport/ops-upgrade.trpc.ts:16`.
 
 | Procedure                                               | Kind     | Gate                                                                                                                                                                                 | Input                                             | Output                                    |
 | ------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------- |
@@ -2371,20 +2448,20 @@ Contract `../contract/src/features/migrations/ops-upgrade.ts:364`, router `src/t
 
 ```typescript
 // ops.upgrade.status
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:367
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:369
 type Input = unknown;
 type Output = z.infer<typeof opsUpgradeStatusSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:140
 
 // ops.upgrade.attentionNotice
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:375
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:377
 type Input = unknown;
-// Output: opsUpgradeAttentionNoticeSchema, ../contract/src/features/migrations/ops-upgrade.ts:361
+// Output: opsUpgradeAttentionNoticeSchema, ../contract/src/features/migrations/ops-upgrade.ts:363
 interface Output {
   show: boolean;
 }
 
 // ops.upgrade.listReleases
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:380
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:382
 type Input = unknown;
 // Output: opsUpgradeReleasePageSchema, ../contract/src/features/migrations/ops-upgrade.ts:261
 interface Output {
@@ -2408,7 +2485,7 @@ interface Input {
 type Output = z.infer<typeof opsUpgradeStepPageSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:268
 
 // ops.upgrade.getStep
-// Input: opsUpgradeIdInputSchema, ../contract/src/features/migrations/ops-upgrade.ts:323
+// Input: opsUpgradeIdInputSchema, ../contract/src/features/migrations/ops-upgrade.ts:325
 interface Input {
   id: string;
 }
@@ -2434,13 +2511,13 @@ interface Output {
 }
 
 // ops.upgrade.getRun
-type Input = z.infer<typeof opsUpgradeIdInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:323
+type Input = z.infer<typeof opsUpgradeIdInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:325
 type Output = z.infer<typeof opsUpgradeRunSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:253
 
 // ops.upgrade.listTargets
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:404
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:406
 type Input = unknown;
-// Output: inline, ../contract/src/features/migrations/ops-upgrade.ts:405
+// Output: inline, ../contract/src/features/migrations/ops-upgrade.ts:407
 type Output = {
   target: string;
   version: string | null;
@@ -2450,15 +2527,15 @@ type Output = {
 }[];
 
 // ops.upgrade.retryStep
-type Input = z.infer<typeof opsUpgradeIdInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:323
+type Input = z.infer<typeof opsUpgradeIdInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:325
 type Output = z.infer<typeof opsUpgradeStepDetailSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:227
 
 // ops.upgrade.getDiagnostics
-type Input = z.infer<typeof opsUpgradeIdInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:323
+type Input = z.infer<typeof opsUpgradeIdInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:325
 type Output = z.infer<typeof upgradeDiagnosticsBundleSchema>; // ../contract/src/features/migrations/ops-upgrade-diagnostics.ts:82
 
 // ops.upgrade.diagnosticsAvailability
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:418
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:420
 type Input = unknown;
 // Output: opsUpgradeDiagnosticsAvailabilitySchema, ../contract/src/features/migrations/ops-upgrade-diagnostics.ts:96
 interface Output {
@@ -2468,7 +2545,7 @@ interface Output {
 }
 
 // ops.upgrade.sendDiagnostics
-type Input = z.infer<typeof opsUpgradeSendDiagnosticsInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:334
+type Input = z.infer<typeof opsUpgradeSendDiagnosticsInputSchema>; // ../contract/src/features/migrations/ops-upgrade.ts:336
 // Output: opsUpgradeDiagnosticsReceiptSchema, ../contract/src/features/migrations/ops-upgrade-diagnostics.ts:110
 interface Output {
   reportId: string;
@@ -2476,34 +2553,36 @@ interface Output {
 }
 
 // ops.upgrade.listSystemMigrations
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:432
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:434
 type Input = unknown;
-// Output: opsMigrationOverviewSchema.array() (inline, ../contract/src/features/migrations/ops-upgrade.ts:433)
+// Output: opsMigrationOverviewSchema.array() (inline, ../contract/src/features/migrations/ops-upgrade.ts:435)
 
 // ops.upgrade.listTenants
-// Input: opsUpgradeListTenantsInputSchema, ../contract/src/features/migrations/ops-upgrade.ts:310
+// Input: opsUpgradeListTenantsInputSchema, ../contract/src/features/migrations/ops-upgrade.ts:312
 interface Input {
   step?: string;
   state?: "migrated" | "finalized" | "parked" | "rolled_back";
+  heldOnly?: boolean;
   cursor?: string | null;
   limit?: number;
 }
-// Output: opsUpgradeTenantPageSchema, ../contract/src/features/migrations/ops-upgrade.ts:317
+// Output: opsUpgradeTenantPageSchema, ../contract/src/features/migrations/ops-upgrade.ts:319
 interface Output {
   items: {
     migrationName: string;
     tenantId: string;
     status: "migrated" | "finalized" | "parked" | "rolled_back";
     report: unknown;
+    heldReason?: "proof" | "pending" | "person";
     updatedAt: unknown;
   }[];
   cursor: string | null;
 }
 
 // ops.upgrade.listMigrationEnrollments
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:445
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:447
 type Input = unknown;
-// Output: opsMigrationEnrollmentListingSchema, ../contract/src/features/migrations/ops-system-migration.ts:160
+// Output: opsMigrationEnrollmentListingSchema, ../contract/src/features/migrations/ops-system-migration.ts:166
 interface Output {
   enrollments: {
     organizationId: string;
@@ -2516,18 +2595,18 @@ interface Output {
 }
 
 // ops.upgrade.searchMigrationOrganizations
-// Input: opsSearchMigrationOrganizationsInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:57
+// Input: opsSearchMigrationOrganizationsInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:58
 interface Input {
   query: string;
 }
-// Output: inline, ../contract/src/features/migrations/ops-upgrade.ts:454
+// Output: inline, ../contract/src/features/migrations/ops-upgrade.ts:456
 type Output = {
   id: string;
   name: string;
 }[];
 
 // ops.upgrade.enrollMigrationTenant
-// Input: opsEnrollMigrationTenantInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:35
+// Input: opsEnrollMigrationTenantInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:36
 interface Input {
   organizationId: string;
   migrationName: string;
@@ -2539,7 +2618,7 @@ interface Output {
 }
 
 // ops.upgrade.enrollMigrationCohort
-// Input: opsEnrollMigrationCohortInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:48
+// Input: opsEnrollMigrationCohortInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:49
 interface Input {
   migrationName: string;
   sampleSize: number;
@@ -2547,7 +2626,7 @@ interface Input {
   includePrivateDataplane?: boolean;
   confirm?: "ENROLL";
 }
-// Output: opsMigrationCohortResultSchema, ../contract/src/features/migrations/ops-system-migration.ts:233
+// Output: opsMigrationCohortResultSchema, ../contract/src/features/migrations/ops-system-migration.ts:239
 interface Output {
   enrolled: {
     id: string;
@@ -2557,7 +2636,7 @@ interface Output {
 }
 
 // ops.upgrade.withdrawMigrationTenant
-// Input: opsMigrationTenantInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:22
+// Input: opsMigrationTenantInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:23
 interface Input {
   organizationId: string;
   migrationName: string;
@@ -2568,20 +2647,20 @@ interface Output {
 }
 
 // ops.upgrade.runSystemMigrationForOrganization
-// Input: opsRunSystemMigrationForOrganizationInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:69
+// Input: opsRunSystemMigrationForOrganizationInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:70
 interface Input {
   organizationId: string;
   migrationName: string;
   confirm?: "RUN";
 }
-// Output: opsMigrationTargetedRunResultSchema, ../contract/src/features/migrations/ops-system-migration.ts:249
+// Output: opsMigrationTargetedRunResultSchema, ../contract/src/features/migrations/ops-system-migration.ts:255
 interface Output {
   status: "migrated" | "finalized" | "parked" | "rolled_back" | null;
   waiting: boolean;
 }
 
 // ops.upgrade.runSystemMigrationPass
-// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:497
+// Input: inline, ../contract/src/features/migrations/ops-upgrade.ts:499
 type Input = Record<string, unknown>;
 // Output: opsMigrationPassStartedSchema, ../contract/src/ops.responses.ts:450
 interface Output {
@@ -2589,7 +2668,7 @@ interface Output {
 }
 
 // ops.upgrade.assertSystemMigrationLegacyWritersDrained
-// Input: opsAssertLegacyWritersDrainedInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:81
+// Input: opsAssertLegacyWritersDrainedInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:82
 interface Input {
   migrationName: string;
   tenantId: string;
@@ -2602,7 +2681,7 @@ interface Output {
 }
 
 // ops.upgrade.rollBackSystemMigrationTenant
-// Input: opsRollBackSystemMigrationTenantInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:93
+// Input: opsRollBackSystemMigrationTenantInputSchema, ../contract/src/features/migrations/ops-system-migration.ts:94
 interface Input {
   migrationName: string;
   tenantId: string;
@@ -2713,11 +2792,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
-| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:851`           |
-| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:852`           |
-| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:854`           |
-| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:855`           |
-| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:856`           |
+| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:886`           |
+| secret | `slackBugReportsBotToken`            | ≈ `opsSecrets.slackBugReportsBotToken`  | `src/app/ops.app.ts:887`           |
+| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:889`           |
+| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:890`           |
+| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:891`           |
+| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:893`           |
 | config | `apiKey`                             | `LANGWATCH_OPS_API_KEY`                 | `../contract/src/ops.config.ts:32` |
 | config | `clickhouseOpsUrl`                   | `CLICKHOUSE_OPS_URL`                    | `../contract/src/ops.config.ts:34` |
 | config | `clickhouseOpsPasswordFile`          | `CLICKHOUSE_OPS_PASSWORD_FILE`          | `../contract/src/ops.config.ts:36` |

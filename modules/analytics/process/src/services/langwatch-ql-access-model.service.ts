@@ -11,6 +11,11 @@ import {
 
 import { LangWatchQLAppFunctionStatementsService } from "../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import {
+  isAcceptedTenantSetting,
+  LWQL_MANAGED_TENANT_SETTING,
+} from "../rules/lwql-managed-server.rules.ts";
+import { keyMapEngineFor } from "../rules/lwql-pushed-key-map-engine.rules.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 
 const sqlText = LangWatchQLSqlTextService.create();
@@ -36,7 +41,8 @@ export interface LangWatchQLNames {
   keyMapTable: string;
   /**
    * Custom setting carrying the per-query tenant capability. Must start with
-   * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}.
+   * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}, or be the one
+   * name a managed server takes, which declares no prefix.
    */
   tenantSetting: string;
 }
@@ -150,6 +156,15 @@ export class LangWatchQLAccessModelService {
     return policyName(table);
   }
 
+  /**
+   * The LangWatchQL user's policy hiding one system table. Named per user, since the table is
+   * server-wide: two installs sharing a server never replace each other's.
+   */
+  hiddenPolicyName({ names, table }: { names: LangWatchQLNames; table: string }): string {
+    const user = sqlText.assertIdentifier(names.restrictedUser, "restrictedUser");
+    return `${sqlText.assertIdentifier(table, "table")}_hidden_${user}`;
+  }
+
   keyMapPolicyName(keyMapTable: string): string {
     return keyMapPolicyName(keyMapTable);
   }
@@ -165,10 +180,11 @@ export class LangWatchQLAccessModelService {
     sqlText.assertIdentifier(names.settingsProfile, "settingsProfile");
     sqlText.assertIdentifier(names.keyMapTable, "keyMapTable");
     sqlText.assertIdentifier(names.tenantSetting, "tenantSetting");
-    if (!names.tenantSetting.startsWith("custom_")) {
+    if (!isAcceptedTenantSetting(names.tenantSetting)) {
       throw new Error(
         `lwql provisioning: tenantSetting must start with "custom_" to match the declared ` +
-          `custom_settings_prefixes, got "${names.tenantSetting}"`,
+          `custom_settings_prefixes, or be ${LWQL_MANAGED_TENANT_SETTING} on a managed server, ` +
+          `got "${names.tenantSetting}"`,
       );
     }
 
@@ -191,16 +207,23 @@ export class LangWatchQLAccessModelService {
   keyMapTableStatement({
     names,
     sourceDatabase,
+    databaseEngine,
+    replace = false,
   }: {
     names: LangWatchQLNames;
     sourceDatabase?: string;
+    /** The database's `system.databases.engine`, where read; a Replicated one replicates it. */
+    databaseEngine?: string;
+    /** Swaps a key map of the wrong engine in one statement; its rows go with it. */
+    replace?: boolean;
   }): string {
     this.assertNames(names);
+    const create = replace ? "CREATE OR REPLACE TABLE" : "CREATE TABLE IF NOT EXISTS";
 
     return (
-      `CREATE TABLE IF NOT EXISTS ${this.qualified(names, names.keyMapTable, sourceDatabase)} ` +
+      `${create} ${this.qualified(names, names.keyMapTable, sourceDatabase)} ` +
       `(${KEY_MAP_COLUMNS.keyHash} String, ${KEY_MAP_COLUMNS.tenantId} String) ` +
-      `ENGINE = MergeTree ORDER BY ${KEY_MAP_COLUMNS.keyHash}`
+      `ENGINE = ${keyMapEngineFor({ databaseEngine })} ORDER BY ${KEY_MAP_COLUMNS.keyHash}`
     );
   }
 

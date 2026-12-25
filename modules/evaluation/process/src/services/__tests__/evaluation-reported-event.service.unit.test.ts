@@ -5,6 +5,8 @@
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
+import { EvaluationErasedTraceService } from "../evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../evaluation-reported-event.service.ts";
 
 const RUN_TIME = 1_700_000_900_000;
@@ -24,7 +26,10 @@ function command(
   };
 }
 
-const service = EvaluationReportedEventService.create({ offload: async ({ inputs }) => inputs });
+const service = EvaluationReportedEventService.create({
+  inputsOffload: { offload: async ({ inputs }) => inputs },
+  erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+});
 
 describe("EvaluationReportedEventService", () => {
   describe("given a monitor evaluation of a trace with a span end", () => {
@@ -56,6 +61,19 @@ describe("EvaluationReportedEventService", () => {
       const [event] = await service.emit(command(), { status: "skipped", details: "n/a" });
 
       expect(event!.occurredAt).toBe(RUN_TIME);
+    });
+  });
+
+  describe("given a run of an evaluation the system created", () => {
+    /** @scenario "Results of the online evaluation the move created are not billed" */
+    it("marks the reported result as system-created, and leaves other results unmarked", async () => {
+      const [marked] = await service.emit(command({ systemCreated: true }), {
+        status: "processed",
+      });
+      const [plain] = await service.emit(command(), { status: "processed" });
+
+      expect(marked!.data).toMatchObject({ systemCreated: true });
+      expect(plain!.data).not.toHaveProperty("systemCreated");
     });
   });
 });

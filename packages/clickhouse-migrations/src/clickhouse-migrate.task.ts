@@ -1,4 +1,14 @@
-import { ClickHouseSchemaLock, parseRoutingTable } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseSchemaLock,
+  type ClickHouseServerKind,
+  MANAGED_SERVER_CLUSTER,
+  parseRoutingTable,
+  parseServerKinds,
+  parseStagedRoutingTable,
+  type RoutingTable,
+  serverKindOf,
+  serverKindsWithoutRoute,
+} from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
 
@@ -15,6 +25,8 @@ const logger = createLogger("langwatch:task:clickhouse-migrate");
 export type ClickHouseMigrationEndpoint = {
   organizationId?: string;
   url: string;
+  /** From `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`; absent is a self-run server. */
+  serverKind?: ClickHouseServerKind;
 };
 
 export type ClickHouseMigrationTaskConfig = {
@@ -32,6 +44,8 @@ export type ClickHouseMigrationSettings = {
   childEnvironment: Readonly<Record<string, string | undefined>>;
   /** `CLICKHOUSE_MIGRATE_WAIT_SECONDS`: unset waits the runner's default, `0` turns it off. */
   waitSeconds?: number;
+  /** The server is a managed service: it names its own cluster and database paths. */
+  managed?: boolean;
 };
 
 const NO_SETTINGS: ClickHouseMigrationSettings = {
@@ -39,6 +53,26 @@ const NO_SETTINGS: ClickHouseMigrationSettings = {
   hotDayOverrides: {},
   childEnvironment: {},
 };
+
+/**
+ * The environment's settings as one server takes them. `CLICKHOUSE_CLUSTER` and cold storage
+ * describe self-run servers: a managed one has its own cluster, and its rows never leave its disks.
+ */
+export function clickHouseSettingsFor({
+  settings = NO_SETTINGS,
+  serverKind = "self-run",
+}: {
+  settings: ClickHouseMigrationSettings | undefined;
+  serverKind: ClickHouseServerKind | undefined;
+}): ClickHouseMigrationSettings {
+  if (serverKind === "self-run") return settings;
+  return {
+    ...settings,
+    clusterName: MANAGED_SERVER_CLUSTER,
+    coldStorageEnabled: false,
+    managed: true,
+  };
+}
 
 /** Explicit task-local adapter over goose and TTL reconciliation. */
 export class GooseClickHouseMigrationExecutor {
@@ -56,6 +90,7 @@ export class GooseClickHouseMigrationExecutor {
     await runMigrations({
       connectionUrl: url,
       clusterName,
+      managed: settings.managed,
       childEnvironment,
       waitSeconds,
       verbose: true,
@@ -66,6 +101,7 @@ export class GooseClickHouseMigrationExecutor {
       coldStorageEnabled,
       hotDayOverrides,
       managedTables,
+      managed: settings.managed,
       verbose: true,
     });
   }
@@ -208,7 +244,10 @@ export class ClickHouseMigrateTask extends Task {
     try {
       await this.executor.migrate({
         url: endpoint.url,
-        settings: this.config.settings ?? NO_SETTINGS,
+        settings: clickHouseSettingsFor({
+          settings: this.config.settings,
+          serverKind: endpoint.serverKind,
+        }),
         managedTables: this.managedTables,
       });
     } catch (error) {
@@ -227,28 +266,21 @@ export class ClickHouseMigrateTask extends Task {
 }
 
 /**
- * Parses task-owned endpoint input, using parseRoutingTable to reach
- * exactly the endpoints this process would route a tenant to.
+ * Parses task-owned endpoint input, using parseRoutingTable to reach exactly the endpoints this
+ * process would route a tenant to. Staged routes are left out: the upgrade runner and the other
+ * live-only callers must not fail on a staged variable they never use.
  */
 export function resolveClickHouseMigrationTaskConfig(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationTaskConfig {
-  const table = parseRoutingTable(source);
-  for (const skipped of table.skipped) {
+  const privateEndpoints = endpointsOf({ table: parseRoutingTable(source), source });
+  // Most likely a typo, and the server it was meant for is then taken as self-run.
+  for (const envVar of serverKindsWithoutRoute(source)) {
     logger.warn(
-      { envVar: skipped.envVar, reason: skipped.reason },
-      "Ignoring a malformed ClickHouse route variable",
+      { envVar },
+      "A ClickHouse server kind names an organization with no live, staged or retired route",
     );
   }
-  for (const guess of table.ambiguous) {
-    logger.warn(
-      { envVar: guess.envVar, organizationId: guess.organizationId },
-      "A ClickHouse route variable was split by guess; rename it if that is not the intent",
-    );
-  }
-  const privateEndpoints: ClickHouseMigrationEndpoint[] = [...table.routes].map(
-    ([organizationId, url]) => ({ organizationId, url }),
-  );
   return {
     buildTime: source.BUILD_TIME !== undefined,
     ...(source.CLICKHOUSE_URL === undefined ? {} : { sharedUrl: source.CLICKHOUSE_URL }),
@@ -261,6 +293,76 @@ export function resolveClickHouseMigrationTaskConfig(
       waitSeconds: readClickHouseWaitSeconds(source.CLICKHOUSE_MIGRATE_WAIT_SECONDS),
     },
   };
+}
+
+/**
+ * The staged routes, which nothing routes to: servers being filled before cut-over. LangWatchQL
+ * provisioning reads them; the copy task migrates its own target. Throws when two staged variables
+ * name one organization.
+ */
+export function resolveStagedClickHouseEndpoints(
+  source: Record<string, string | undefined>,
+): ClickHouseMigrationEndpoint[] {
+  return endpointsOf({ table: parseStagedRoutingTable(source), source });
+}
+
+/**
+ * The shipped migrations and TTLs on one server, under the schema lock, with the settings the
+ * environment states for every endpoint: how an organization copy readies its target.
+ */
+export async function migrateClickHouseEndpoint({
+  url,
+  source,
+  serverKind,
+  executor = new GooseClickHouseMigrationExecutor(),
+  lock = ClickHouseSchemaLock.create(),
+}: {
+  url: string;
+  source: Record<string, string | undefined>;
+  serverKind?: ClickHouseServerKind;
+  executor?: GooseClickHouseMigrationExecutor;
+  lock?: ClickHouseSchemaLock;
+}): Promise<void> {
+  const settings = clickHouseSettingsFor({
+    settings: resolveClickHouseMigrationTaskConfig(source).settings,
+    serverKind,
+  });
+  const release = await lock.acquire();
+  try {
+    await executor.migrate({ url, settings, managedTables: [] });
+  } finally {
+    release();
+  }
+}
+
+/**
+ * A family's usable endpoints, warning by name of each variable that was skipped or guessed.
+ * Throws where an endpoint's server kind is unreadable, before any server is touched.
+ */
+function endpointsOf({
+  table,
+  source,
+}: {
+  table: RoutingTable;
+  source: Record<string, string | undefined>;
+}): ClickHouseMigrationEndpoint[] {
+  for (const skipped of table.skipped) {
+    logger.warn(
+      { envVar: skipped.envVar, reason: skipped.reason },
+      "Ignoring a malformed ClickHouse route variable",
+    );
+  }
+  for (const guess of table.ambiguous) {
+    logger.warn(
+      { envVar: guess.envVar, organizationId: guess.organizationId },
+      "A ClickHouse route variable was split by guess; rename it if that is not the intent",
+    );
+  }
+  const parsed = parseServerKinds(source);
+  return [...table.routes].map(([organizationId, url]) => {
+    const serverKind = serverKindOf({ organizationId, parsed });
+    return { organizationId, url, ...(serverKind === "managed" ? { serverKind } : {}) };
+  });
 }
 
 function pickDefined(

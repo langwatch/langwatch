@@ -89,10 +89,33 @@ Feature: Redacting secrets from traces
     And the words introducing it stay readable
 
   @unit
+  Scenario: A typed password keeps its symbols and is redacted whole
+    Given a prompt with a password after a "Password:" label that starts with "$" and holds a lone ">"
+    When the text is redacted
+    Then the whole password is replaced with the redaction placeholder
+    And a placeholder such as "<your-password>" or a call such as "getPassword()" is left alone
+
+  @unit
   Scenario: Ordinary identifiers are never mistaken for secrets
     Given text containing commit hashes, unique identifiers, trace identifiers, timestamps, file paths, model names, package versions and ordinary prose
     When the text is redacted
     Then nothing is replaced
+
+  @unit
+  Scenario: A chat workspace record id survives secret redaction
+    Given text holding an agent, message, channel, workspace or feed item record id, alone or joined into a path or to a plain word
+    And a provider key or a key caught on shape alone written next to one, or a provider key joined to one by an underscore or a hyphen
+    When the text is redacted
+    Then every record id is left as written
+    And the key is replaced
+
+  @unit
+  Scenario: A key that only starts with a chat workspace word is still redacted
+    Given text holding a key that begins with agent, message, channel, workspace or feed item
+    And the key is not written exactly as a record id: the lower case word, an underscore and a 29 character id body starting 000
+    When the text is redacted
+    Then the key is replaced
+    And a shape-only key glued to a record id by a hyphen is replaced together with the id
 
   @unit
   Scenario: A placeholder standing in for a credential stays readable
@@ -152,6 +175,14 @@ Feature: Redacting secrets from traces
     Given a payload larger than the scan budget with a PEM block on the boundary
     When the text is redacted
     Then the block is replaced whole
+
+  @unit
+  Scenario: A label and its secret on two sides of a cut are read together
+    Given a payload larger than the scan budget
+    And a key block, a bearer token or a labelled password with a cut somewhere inside it
+    When the text is redacted
+    Then the secret is replaced as it is in a short text
+    And so is a value that a custom pattern finds by the label beside it
 
   @unit
   Scenario: A payload past the scan budget is still scanned

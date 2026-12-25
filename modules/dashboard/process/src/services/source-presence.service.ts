@@ -25,6 +25,14 @@ const SOURCE_EXISTENCE_SQL: Readonly<Record<DashboardSource, string>> = {
   codingAgents: "SELECT 1 AS present FROM coding_sessions LIMIT 1",
 };
 
+/** "Any row ever" has no period by design, so these statements opt out (analytics ADR-010). */
+const PRESENCE_EXEMPTION = { reason: "presence check: no period, so a quiet week is not 'never'" };
+
+/** Read by code: the refusal reaches this module as the analytics peer threw it. */
+function isDatasetNotOnServer(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "lwql_dataset_not_on_server";
+}
+
 type SourcePresenceAnalytics = Pick<AnalyticsApi, "resolveRunCaller" | "executeLangWatchQL">;
 
 /** The per-source answer the Flight Deck decides call-to-action versus data from. */
@@ -53,9 +61,9 @@ export class SourcePresenceService {
   }
 
   /**
-   * A source whose statement fails answers `failed`, never `absent`: a broken
-   * query must show an error with a retry, not invite the member to connect
-   * something that may already be connected (AC23).
+   * A source the organisation's own server does not hold answers `unavailable_here`. Any other
+   * failure answers `failed`, never `absent`: a broken query must show a retry, not invite the
+   * member to connect something already connected (AC23).
    */
   async #probe(input: {
     caller: LangWatchQLRunCaller;
@@ -66,9 +74,11 @@ export class SourcePresenceService {
         ...input.caller,
         sql: SOURCE_EXISTENCE_SQL[input.source],
         telemetry: { caller: "source_presence" },
+        timeBoundExemption: PRESENCE_EXEMPTION,
       });
       return result.rows.length > 0 ? "present" : "absent";
     } catch (error) {
+      if (isDatasetNotOnServer(error)) return "unavailable_here";
       logger.warn({ error, source: input.source }, "dashboard source presence query failed");
       return "failed";
     }

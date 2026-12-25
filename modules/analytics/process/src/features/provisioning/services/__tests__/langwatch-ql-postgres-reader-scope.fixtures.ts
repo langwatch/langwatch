@@ -161,6 +161,8 @@ export interface ScopeConnection {
 
 /** One isolated container, seeded and provisioned, with the queries the suites share. */
 export interface ScopeHarness {
+  /** The server itself, for a suite that points a ClickHouse named collection at it. */
+  postgres: LangWatchQLPostgresHarness;
   /** Runs SQL as the superuser, or as another login over its own connection. */
   runAs: (args: { user: string; sql: string }) => Promise<string>;
   admin: (sql: string) => Promise<string>;
@@ -359,30 +361,30 @@ export async function startScopeHarness({
   };
 
   try {
-    await admin(`CREATE ROLE ${GROUP} NOLOGIN`);
-    await admin(`CREATE ROLE ${SHARED_READER} LOGIN PASSWORD '${LOGIN_PASSWORD}'`);
-    for (const org of [ORG_A, ORG_B]) {
-      await admin(`CREATE ROLE ${q(orgRole(org))} NOLOGIN`);
-    }
     const logins = [
       [READER_A, ORG_A],
       [READER_B, ORG_B],
       [READER_NONE, undefined],
     ] as const;
-    for (const [login, org] of logins) {
-      await admin(`CREATE ROLE ${login} LOGIN PASSWORD '${LOGIN_PASSWORD}'`);
-      await admin(`GRANT ${GROUP} TO ${login} WITH INHERIT TRUE, SET FALSE`);
-      if (org) {
-        await admin(`GRANT ${q(orgRole(org))} TO ${login} WITH INHERIT FALSE, SET FALSE`);
-      }
-    }
-    if (provision) await provisionViews();
+    // One psql call for every role, and the views after them in the same call.
+    await applyAll([
+      `CREATE ROLE ${GROUP} NOLOGIN`,
+      `CREATE ROLE ${SHARED_READER} LOGIN PASSWORD '${LOGIN_PASSWORD}'`,
+      ...[ORG_A, ORG_B].map((org) => `CREATE ROLE ${q(orgRole(org))} NOLOGIN`),
+      ...logins.flatMap(([login, org]) => [
+        `CREATE ROLE ${login} LOGIN PASSWORD '${LOGIN_PASSWORD}'`,
+        `GRANT ${GROUP} TO ${login} WITH INHERIT TRUE, SET FALSE`,
+        ...(org ? [`GRANT ${q(orgRole(org))} TO ${login} WITH INHERIT FALSE, SET FALSE`] : []),
+      ]),
+      ...(provision ? deployStatements() : []),
+    ]);
   } catch (error) {
     await stop();
     throw error;
   }
 
   return {
+    postgres: pg,
     runAs,
     admin,
     applyAll,

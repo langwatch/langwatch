@@ -1,6 +1,6 @@
 /** The device code the CLI printed, looked up once the reader has a session. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   ApiKeyHostApi,
@@ -20,6 +20,10 @@ export type DeviceCodeLookupState =
       credentialType: CliCredentialType;
       management: boolean;
       client: CliDeviceClient | null;
+      multiOrganization: boolean;
+      createdAt: number;
+      requesterAddress: string | null;
+      requesterCountry: string | null;
     }
   | { kind: "error"; message: string }
   | { kind: "expired"; client: CliDeviceClient | null };
@@ -50,6 +54,10 @@ function lookupStateFrom({
         credentialType: result.credentialType,
         management: result.management,
         client: result.client,
+        multiOrganization: result.multiOrganization,
+        createdAt: result.createdAt,
+        requesterAddress: result.requesterAddress,
+        requesterCountry: result.requesterCountry,
       };
   }
 }
@@ -59,12 +67,19 @@ export function useDeviceCodeLookup({
   host,
   sessionStatus,
   userCode,
+  isApproved,
 }: {
   host: ApiKeyHostApi;
   sessionStatus: ApiKeySessionStatus;
   userCode: string;
+  /** This page has approved the code. */
+  isApproved: boolean;
 }): DeviceCodeLookupState {
   const [lookup, setLookup] = useState<DeviceCodeLookupState>({ kind: "loading" });
+
+  // A ref, so that approving does not itself trigger another lookup.
+  const approved = useRef(isApproved);
+  approved.current = isApproved;
 
   useEffect(() => {
     setLookup({ kind: "loading" });
@@ -75,7 +90,16 @@ export function useDeviceCodeLookup({
     let cancelled = false;
     void (async () => {
       const result = await host.lookupDeviceCode(userCode);
-      if (!cancelled) setLookup(lookupStateFrom({ result, userCode }));
+      if (cancelled) return;
+      // The CLI's exchange deletes the code, so "unknown" after our approval means it was used.
+      setLookup((previous) => {
+        const isUsedUp =
+          result.outcome === "unknown" &&
+          approved.current &&
+          previous.kind === "ready" &&
+          previous.userCode === userCode;
+        return isUsedUp ? previous : lookupStateFrom({ result, userCode });
+      });
     })();
     return () => {
       cancelled = true;

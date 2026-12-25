@@ -170,6 +170,14 @@ export type Credential =
 /** An authenticated caller, normalized with a stable identifier for every kind. */
 export type AccessActor = Actor & Readonly<{ id: string }>;
 
+/**
+ * Whose review a gated call waits on: a person's, or a keyholding organization's members'.
+ * `failClosed` marks a declaration that mints a credential: a review that cannot be read holds it.
+ * `runsCode` marks one that reaches the workflow runner, where the runner gate asks too.
+ */
+export type ReviewSubject = (Readonly<{ userId: string }> | Readonly<{ organizationId: string }>) &
+  Readonly<{ failClosed?: true; runsCode?: true }>;
+
 export type Caller = Readonly<{
   actor: AccessActor | null;
   scope?: AuthzDeclaredScopeId | null;
@@ -197,6 +205,8 @@ export interface Authorize {
     permission: AuthzPermission;
     projectId: string;
     purpose: AuthorizationPurpose;
+    /** The API key the caller presented, when its actor is the key's user. */
+    apiKeyId?: string;
   }): Promise<Authorization>;
   /** Refuses a person the organization holds at its second-factor gate. */
   assertSecondFactor(input: {
@@ -205,7 +215,26 @@ export interface Authorize {
     organizationId: string;
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
+  /**
+   * Refuses an unconfirmed address behind a gated declaration (ADR-220): the person, or for an
+   * ownerless key (no `userId`) the organization the door resolved, else `projectId`'s.
+   */
+  assertEmailConfirmed(input: {
+    userId: string | null;
+    projectId: string | null;
+    organizationId: string | null;
+  }): Promise<void>;
+  /**
+   * Refuses a gated declaration while the account behind it waits on sign-up review (ADR-223): a
+   * person by id, or a key with no person behind it by the organization it acts in.
+   */
+  assertReviewSettled(input: ReviewSubject): Promise<void>;
 }
+
+/** When a declaration points a delivery at a URL the caller names, read from its parsed input. */
+export type SendsToUrlMark = Readonly<{
+  when: (input: Readonly<Record<string, unknown>>) => boolean;
+}>;
 
 /** The platform question's answer: a platform grant carries no organization role. */
 export type PlatformDecision = Readonly<{ permitted: boolean }>;
@@ -407,8 +436,8 @@ function refusedPlatform({
 export interface AccessDenial {
   /** The membership exists but an admin disabled it, so it grants nothing. */
   membershipDisabled(): Error;
-  /** The organization role does not reach this feature at all. */
-  liteMemberRestricted(resource: string): Error;
+  /** The organization role does not reach this feature at all; `permission` is the one asked. */
+  liteMemberRestricted(resource: string, permission?: string): Error;
   /** A Developer seat (ADR-171) reached outside its personal project. */
   developerSeatRestricted?(resource: string): Error;
 }
@@ -700,6 +729,123 @@ export async function assertSecondFactor({
   });
 }
 
+/** The marks the account gates read off a declaration (ADR-220, ADR-223). */
+export type AccountGateMarks = Readonly<{
+  spends?: true;
+  mintsCredential?: true;
+  runsCode?: true;
+  sendsToUrl?: SendsToUrlMark;
+  /** Read by the address gate alone: creating a tenant waits on no review (ADR-223). */
+  createsTenant?: true;
+}>;
+
+/** A `sendsToUrl` mark holds unless an input object says otherwise: an unread input gates. */
+function sendsToUrlHolds({ mark, input }: { mark: SendsToUrlMark; input: unknown }): boolean {
+  if (typeof input !== "object" || input === null) return true;
+  return mark.when(input as Readonly<Record<string, unknown>>);
+}
+
+/** Which gates a declaration's marks ask for this input: the address, the review, or both. */
+function gatesOf({ marks, input }: { marks: AccountGateMarks; input: unknown }) {
+  const outbound =
+    marks.sendsToUrl !== undefined && sendsToUrlHolds({ mark: marks.sendsToUrl, input });
+  const costly = marks.spends === true || marks.mintsCredential === true || outbound;
+
+  return {
+    confirms: costly || marks.createsTenant === true,
+    reviews: costly || marks.runsCode === true,
+  };
+}
+
+type EmailSubject = Parameters<Authorize["assertEmailConfirmed"]>[0];
+
+/**
+ * After access and its second factor, both runtimes ask the address (ADR-220), then the sign-up
+ * review (ADR-223), each at its own marks: one subject, the person or a key's organization
+ * resolved once; system and internal actors pass both (ADR-220 decision 10).
+ */
+export async function assertAccountGates({
+  actor,
+  scopes,
+  marks,
+  input,
+  authorize,
+}: {
+  /** As identified, before ids are required: a system caller stays one, not an ownerless key. */
+  actor: Actor | null;
+  /** The scope access resolved first, the caller's own, then a deployment secret's signed one. */
+  scopes: readonly (AuthzDeclaredScopeId | null | undefined)[];
+  marks: AccountGateMarks;
+  input: unknown;
+  authorize: Authorize;
+}): Promise<void> {
+  const { confirms, reviews } = gatesOf({ marks, input });
+  if (!confirms && !reviews) return;
+  if (actor?.type === "system" || actor?.type === "internal") return;
+
+  const subject: EmailSubject =
+    actor?.type === "user"
+      ? { userId: actor.id, projectId: null, organizationId: null }
+      : await keySubject({ scopes, authorize });
+  if (confirms) await authorize.assertEmailConfirmed(subject);
+  if (!reviews) return;
+
+  const held = reviewSubjectOf({ subject, marks });
+  if (held !== null) await authorize.assertReviewSettled(held);
+}
+
+/** A key with no person behind it: its project, and the organization it acts in. */
+async function keySubject({
+  scopes,
+  authorize,
+}: {
+  scopes: readonly (AuthzDeclaredScopeId | null | undefined)[];
+  authorize: Authorize;
+}): Promise<EmailSubject> {
+  const named = scopes.filter(
+    (scope): scope is AuthzDeclaredScopeId => scope !== null && scope !== undefined,
+  );
+
+  return {
+    userId: null,
+    projectId: named.find((scope) => scope.tier === "project")?.id ?? null,
+    organizationId: await organizationActedIn({ named, authorize }),
+  };
+}
+
+/** Whose review the call waits on; a key acting in no known organization waits on none. */
+function reviewSubjectOf({
+  subject,
+  marks,
+}: {
+  subject: EmailSubject;
+  marks: AccountGateMarks;
+}): ReviewSubject | null {
+  const flags = {
+    ...(marks.mintsCredential ? { failClosed: true as const } : {}),
+    ...(marks.runsCode ? { runsCode: true as const } : {}),
+  };
+  if (subject.userId !== null) return { userId: subject.userId, ...flags };
+  if (subject.organizationId !== null) return { organizationId: subject.organizationId, ...flags };
+
+  return null;
+}
+
+/** The organization a key with no person behind it acts in: its first named scope's. */
+async function organizationActedIn({
+  named,
+  authorize,
+}: {
+  named: readonly AuthzDeclaredScopeId[];
+  authorize: Authorize;
+}): Promise<string | null> {
+  const [scope] = named;
+  if (scope === undefined) return null;
+  if (scope.tier === "organization") return scope.id;
+
+  return authorize.organizationOf({ tier: scope.tier, id: scope.id });
+}
+
 /**
  * The scope a handler is handed: the one the door asked at, with the organization holding it
  * (Alex, 2026-10-06, lineage D1). An organization holds itself; nothing is asked for it.
@@ -804,7 +950,7 @@ async function decidePermission({
     decisions: authorize,
     scope,
     decision: await authorize.getDecision({
-      userId: actor.id,
+      ...askerOf(actor),
       permission: declaration.permission,
       scope,
     }),
@@ -845,7 +991,7 @@ async function decidePermissionAny({
     decisions: authorize,
     scope,
     decision: await authorize.getProjectAnyDecision({
-      userId: actor.id,
+      ...askerOf(actor),
       projectId: scope.id,
       permissions: [first, ...rest],
     }),
@@ -885,7 +1031,7 @@ async function decidePermissionAll({
     const decision = await gatedDecision({
       decisions: authorize,
       scope,
-      decision: await authorize.getDecision({ userId: actor.id, permission, scope }),
+      decision: await authorize.getDecision({ ...askerOf(actor), permission, scope }),
     });
     recordDecision({ actor, permission, scope, decision });
 
@@ -922,7 +1068,7 @@ async function decidePermissionByInput({
   const decision = await gatedDecision({
     decisions: authorize,
     scope,
-    decision: await authorize.getDecision({ userId: actor.id, permission, scope }),
+    decision: await authorize.getDecision({ ...askerOf(actor), permission, scope }),
   });
   recordDecision({ actor, permission, scope, decision });
 
@@ -962,12 +1108,14 @@ export async function mintAuthorization({
   scope,
   authorize,
   route,
+  apiKeyId,
 }: {
   permission: AuthzPermission | undefined;
   actor: Actor | null;
   scope: AuthzDeclaredScopeId | null;
   authorize: Authorize;
   route: string;
+  apiKeyId?: string | undefined;
 }): Promise<Authorization | null> {
   if (!permission || !PROOF_BEARING_PERMISSIONS.has(permission)) return null;
   if (scope?.tier !== "project" || !actor) {
@@ -983,6 +1131,7 @@ export async function mintAuthorization({
     permission,
     projectId: scope.id,
     purpose: { kind: "route", route },
+    ...(apiKeyId ? { apiKeyId } : {}),
   });
 }
 
@@ -1212,6 +1361,13 @@ function requireCaller(caller: Caller): { actor: AccessActor } {
   return { actor: caller.actor };
 }
 
+/** Whose access is asked about, and the operator acting as them, said even when there is none. */
+export function askerOf(
+  actor: Readonly<{ id: string; impersonatorId?: string }>,
+): Pick<AuthzGetDecisionInput, "userId" | "impersonatorId"> {
+  return { userId: actor.id, impersonatorId: actor.impersonatorId ?? null };
+}
+
 function requireDeclaredScope({
   permission,
   input,
@@ -1268,17 +1424,20 @@ function denied({
   // would put the generated Prisma client on this module's graph for one
   // constant.
   if (denials && decision.organizationRole === "EXTERNAL") {
-    return denials.liteMemberRestricted(permission.split(":")[0] ?? "unknown");
+    return denials.liteMemberRestricted(permission.split(":")[0] ?? "unknown", permission);
   }
 
   if (denials?.developerSeatRestricted && decision.organizationRole === "DEVELOPER") {
     return denials.developerSeatRestricted(permission.split(":")[0] ?? "unknown");
   }
 
+  const denialReason = denialReasonOf(decision);
   return new PermissionDeniedError({
     permission,
     scope: { type: scope.tier, id: scope.id },
-    denialReason: denialReasonOf(decision),
+    denialReason,
+    // A member learns their own role; a non-member learns nothing new about the scope.
+    role: denialReason === "no-membership" ? null : decision.organizationRole,
   });
 }
 

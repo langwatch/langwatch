@@ -17,7 +17,7 @@
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
-    "test:browser": "playwright install --with-deps chromium && vitest run --config vitest.browser.config.ts"
+    "test:browser": "playwright install chromium && vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@langwatch/agent-contract": "workspace:*",
@@ -34,6 +34,7 @@
     "@langwatch/evaluator-client": "workspace:*",
     "@langwatch/feature-flag-client": "workspace:*",
     "@langwatch/feature-flag-contract": "workspace:*",
+    "@langwatch/gateway-contract": "workspace:*",
     "@langwatch/identity-contract": "workspace:*",
     "@langwatch/insight-contract": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",

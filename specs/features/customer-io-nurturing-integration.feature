@@ -23,10 +23,10 @@ Feature: Customer.io nurturing integration
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: Identify call authenticates with Basic Auth using the configured API key
+  Scenario: Identify call authenticates with the configured API key as a bearer token
     Given a NurturingService created with an API key and region "us"
     When identifyUser is called with a user ID and traits
-    Then an HTTP request is sent to "cdp.customer.io/v1/identify" with Basic Auth using the API key
+    Then an HTTP request is sent to "cdp.customer.io/v1/identify" with the header "Authorization: Bearer <API key>"
     And the request body contains the user ID and traits
 
   @unit
@@ -198,9 +198,41 @@ Feature: Customer.io nurturing integration
 
   @integration
   Scenario: Activity tracking is debounced to avoid excessive API calls
-    Given a user refreshes their session multiple times within one hour
+    Given a user refreshes their session multiple times within one day
     When the auth session callback fires each time
-    Then at most one Customer.io identify call is made per hour
+    Then at most one Customer.io identify call is made per day
+
+  # A session lasts 30 days and Better Auth renews it once a day of use (updateAge), so a
+  # daily user can go weeks without a new sign-in: the renewal is the signal they used the app.
+  @unit
+  Scenario: A member's renewed session pushes last_active_at to Customer.io
+    Given a member of an organization signed in days ago and keeps using the app
+    When Better Auth renews their session on use
+    Then auth records that the member's session was renewed
+    And the user is identified in Customer.io with last_active_at set to the current time
+
+  # Every identify also reaches the CRM sync, which is rate-limited.
+  @unit
+  Scenario: last_active_at is sent at most once a day per person
+    Given a member was identified with last_active_at less than a day ago
+    When they sign in again or their session is renewed
+    Then no further Customer.io identify is made for them
+    And once a day has passed, their next activity identifies them again
+
+  @unit
+  Scenario: A renewed session of a person with no organization sends nothing
+    Given a person who belongs to no organization yet
+    When Better Auth renews their session on use
+    Then auth records no renewal for nurturing
+    And no Customer.io identify is made, so no ghost profile is created
+
+  # Better Auth writes the session row on other routes too (POST /update-session), which a
+  # signed-in client can call in a loop; only get-session's daily renewal is use of the app.
+  @unit
+  Scenario: A session written outside its daily renewal records no activity
+    Given a member of an organization whose session is due for renewal
+    When their session is written by any route other than get-session's renewal
+    Then auth reads no memberships and records no renewal for nurturing
 
   @integration
   Scenario: Activity tracking failure does not break the login flow
@@ -212,7 +244,7 @@ Feature: Customer.io nurturing integration
 
   @unit
   Scenario: Activity tracking fires an app_active event with the same debounce
-    Given a user refreshes their session multiple times within one hour
+    Given a user refreshes their session multiple times within one day
     When the auth session callback fires each time
     Then exactly one "app_active" event is tracked in Customer.io for that user
 
@@ -349,8 +381,9 @@ Feature: Customer.io nurturing integration
   # R14: Attribution capture — URL -> Customer.io
   #
   # Captures first-touch URL parameters (ref, utm_*) and document.referrer
-  # on the first pageview after hydration, persists them in sessionStorage,
-  # and forwards them through the onboarding signUpData so they land in
+  # on the first render of each page load, holds them in memory (nothing is
+  # written to the device), carries them between page loads in URLs, and
+  # forwards them through the onboarding signUpData so they land in
   # Customer.io as identify traits AND signed_up event properties.
   #
   # First-touch semantics: once captured, subsequent navigations do not
@@ -359,32 +392,54 @@ Feature: Customer.io nurturing integration
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: Attribution hook captures ref param in sessionStorage on first touch
-    Given no existing attribution in sessionStorage
+  Scenario: Attribution hook holds the ref param on first touch
+    Given no first touch is held
     And the URL contains "?ref=website"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.leadSource" equals "website"
+    Then the held lead source is "website"
 
   @unit
   Scenario: Attribution hook does not overwrite existing first-touch values
-    Given sessionStorage "lw_attrib.leadSource" is already "original"
+    Given the held first touch already has lead source "original"
     And the URL contains "?ref=later"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.leadSource" remains "original"
+    Then the held lead source remains "original"
 
   @unit
   Scenario: Attribution hook captures full utm tuple when present in URL
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And the URL contains utm_source, utm_medium, utm_campaign, utm_term, utm_content
     When the attribution capture hook mounts
-    Then sessionStorage contains all five lw_attrib.utm_* keys with the URL values
+    Then the held first touch has all five utm fields with the URL values
 
   @unit
   Scenario: Attribution hook captures document.referrer when present
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And document.referrer is "https://www.langwatch.ai/"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.referrer" equals "https://www.langwatch.ai/"
+    Then the held referrer is "https://www.langwatch.ai/"
+
+  @unit
+  Scenario: The website's first-touch referrer wins over the website as referrer
+    Given no first touch is held
+    And the URL carries lw_referrer "https://www.linkedin.com/feed?x=1"
+    And document.referrer is "https://langwatch.ai/"
+    When the attribution capture hook mounts
+    Then the held referrer is "https://www.linkedin.com/feed"
+
+  @unit
+  Scenario: The website visitor's PostHog id is kept for the sign-up
+    Given no first touch is held
+    And the URL carries lw_did with a PostHog distinct id
+    When the attribution capture hook mounts
+    Then the held websiteDistinctId is that id
+
+  @unit
+  Scenario: A forwarded id that is not a PostHog id is dropped
+    Given no first touch is held
+    And the URL carries lw_did "$posthog_cookieless"
+    When the attribution capture hook mounts
+    Then no websiteDistinctId is held
 
   @integration
   Scenario: Signup with ref in URL sends lead_source trait and event property to Customer.io

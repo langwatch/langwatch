@@ -56,6 +56,7 @@ import {
   UndeclaredQueuedEventTypeError,
   ValidationError,
 } from "../services/errorHandling.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type {
   EventSubscriberContext,
   EventSubscriberDefinition,
@@ -134,6 +135,7 @@ export class PipelineBuilder<
   private processManagers = new Map<string, ProcessManagerDefinition>();
   private eventSubscribers = new Map<string, EventSubscriberDefinition<EventType>>();
   private prepareEventForProjection?: (event: EventType) => EventType;
+  private eventStoreGate?: EventStoreGate<EventType>;
   private retentionPolicyResolver?: RetentionPolicyResolver;
   private upcastDeclaration?: UpcastDeclaration;
   private laneAliases: readonly LaneAlias[] = [];
@@ -155,6 +157,12 @@ export class PipelineBuilder<
     prepareEventForProjection: (event: EventType) => EventType,
   ): this {
     this.prepareEventForProjection = prepareEventForProjection;
+    return this;
+  }
+
+  /** Asked before this pipeline stores a command's events: the gate says which may be stored. */
+  withEventStoreGate(gate: EventStoreGate<EventType>): this {
+    this.eventStoreGate = gate;
     return this;
   }
 
@@ -454,6 +462,7 @@ export class PipelineBuilder<
           delay: spec.delay,
           groupKeyFn: spec.groupKeyFn,
           disabled: spec.disabled,
+          onExhausted: spec.onExhausted,
           deduplication:
             deduplication && deduplication !== "aggregate"
               ? {
@@ -734,6 +743,7 @@ export class PipelineBuilder<
       ...(this.laneAliases.length === 0 ? {} : { laneAliases: this.laneAliases }),
       metadata,
       prepareEventForProjection: this.prepareEventForProjection,
+      ...(this.eventStoreGate === undefined ? {} : { eventStoreGate: this.eventStoreGate }),
       ...(this.retentionPolicyResolver === undefined
         ? {}
         : { retentionPolicyResolver: this.retentionPolicyResolver }),
@@ -961,6 +971,7 @@ function buildProjectionSubscriberDefinition<E extends Event>(
       groupKeyFn: spec.groupKeyFn
         ? (payload: SubscriberJobPayload) => spec.groupKeyFn!(payload.event as E, payload.foldState)
         : undefined,
+      onExhausted: spec.onExhausted,
     },
     // Pre-enqueue rejection: a filtered event never pays serialization.
     // The committed projection state is in hand at guard time, so

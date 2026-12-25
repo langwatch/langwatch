@@ -26,13 +26,12 @@ import {
   API_KEY_UNKNOWN_TTL_MS,
   type ApiKeyAnswerCacheRepository,
 } from "../repositories/api-key-answer-cache.repository.ts";
-import type { ApiKeyRepository, KeyLiveness } from "../repositories/api-key.repository.ts";
+import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
+import { legacyAnswerKey } from "../rules/api-key-answer-keys.rules.ts";
 import { bindingsReachProject, findGrantedProjectIds } from "../rules/api-key-grant-reach.rules.ts";
 import {
   isDocsSessionAllowed,
   isDocsSessionKey,
-  isKeyLive,
-  MAX_KEY_ANCESTRY,
   keyCredentialTypeOf,
   parseHeld,
   publicApiKey,
@@ -40,6 +39,7 @@ import {
 } from "../rules/api-key-held-answer.rules.ts";
 import { ApiKeyGrantsService } from "./api-key-grants.service.ts";
 import { ApiKeyLastUsedService } from "./api-key-last-used.service.ts";
+import { ApiKeyLineageService } from "./api-key-lineage.service.ts";
 import type { ApiKeyDependencies } from "./api-key.service.ts";
 
 const logger = createLogger("langwatch:api-key:answers");
@@ -65,7 +65,6 @@ const REVOKED_LEGACY_KEY_PREFIX = "lw-revoked-";
 
 const verifiedKey = (lookupId: string) => `pat:${lookupId}`;
 const unknownKey = (hash: string) => `unknown:${hash}`;
-const legacyKey = (hash: string) => `legacy:${hash}`;
 
 export class ApiKeyTokenResolutionService {
   static create(
@@ -81,6 +80,7 @@ export class ApiKeyTokenResolutionService {
   private readonly bindings: ApiKeyGrantsService;
   /** Legacy key uses, keyed by project id: one stamp a minute per project in this process. */
   private readonly legacyUses: ApiKeyLastUsedService;
+  private readonly lineages: ApiKeyLineageService;
   private readonly answerReads = new Map<string, Promise<HeldAnswer | null>>();
   private readonly legacyReads = new Map<string, Promise<ProjectIdentity | null>>();
 
@@ -90,6 +90,11 @@ export class ApiKeyTokenResolutionService {
     private readonly options: ApiKeyDependencies & { now?: () => Instant },
   ) {
     this.bindings = ApiKeyGrantsService.create({ authz: options.authz });
+    this.lineages = ApiKeyLineageService.create({
+      repository,
+      authz: options.authz,
+      now: () => this.now(),
+    });
     this.legacyUses = ApiKeyLastUsedService.create({
       repository: {
         updateLastUsedAt: async ({ id }) => {
@@ -162,7 +167,7 @@ export class ApiKeyTokenResolutionService {
     const lookupId = this.findTokenParts(input.token)?.lookupId;
     if (!lookupId) return null;
 
-    const hash = tokenHash({ token: input.token });
+    const hash = this.tokenHash({ token: input.token });
     for (const raw of await this.findHeld(verifiedKey(lookupId))) {
       if (raw === REVOKED) return null;
       const held = heldVerificationSchema.safeParse(parseHeld({ raw }));
@@ -246,13 +251,16 @@ export class ApiKeyTokenResolutionService {
     // key) cannot outlive it — the cascade retires it on revoke, but that is
     // one caller's work. A transient failure or a cascade-less revoke path
     // must not leave this key alive, so this checks the parent directly.
-    const parent = row.parentApiKeyId ? await this.findParent(row.parentApiKeyId) : null;
+    const parent = row.parentApiKeyId
+      ? await this.lineages.getParentLiveness({ parentApiKeyId: row.parentApiKeyId })
+      : null;
     if (parent && !parent.live) return null;
 
     const verification = this.options.tokens.verify(split.secret, row.hashedSecret);
     if (verification === "no_match") {
       return null;
     }
+    if (!(await this.lineages.personStands(row))) return null;
 
     if (verification === "match_legacy") {
       void this.repository
@@ -328,23 +336,6 @@ export class ApiKeyTokenResolutionService {
     return this.options.tokens.findTokenParts(token);
   }
 
-  /** Every key above must be live; a key minted under a docs key, at any depth, answers to it. */
-  private async findParent(
-    parentApiKeyId: string,
-  ): Promise<{ live: boolean; docsSessionSince: Instant | null }> {
-    let next: string | null = parentApiKeyId;
-    for (let depth = 0; next !== null; depth++) {
-      const parent: KeyLiveness | null =
-        depth < MAX_KEY_ANCESTRY ? await this.repository.findLivenessById({ id: next }) : null;
-      if (!parent || !isKeyLive({ key: parent, now: this.now() }))
-        return { live: false, docsSessionSince: null };
-      if (isDocsSessionKey({ key: parent }))
-        return { live: true, docsSessionSince: parent.createdAt };
-      next = parent.parentApiKeyId;
-    }
-    return { live: true, docsSessionSince: null };
-  }
-
   private async findLegacyProjectKeyResolution(
     token: string,
   ): Promise<ResolvedApiKeyCredential | null> {
@@ -418,7 +409,7 @@ export class ApiKeyTokenResolutionService {
   private async findLegacyProject(token: string): Promise<ProjectIdentity | null> {
     if (token.startsWith(REVOKED_LEGACY_KEY_PREFIX)) return null;
 
-    const key = legacyKey(tokenHash({ token }));
+    const key = legacyAnswerKey({ tokenHash: this.tokenHash({ token }) });
     for (const raw of await this.findHeld(key)) {
       const held = heldLegacySchema.safeParse(parseHeld({ raw }));
       if (held.success) return held.data.project;
@@ -492,8 +483,8 @@ export class ApiKeyTokenResolutionService {
   private nowMs(): number {
     return this.now().epochMilliseconds;
   }
-}
 
-function tokenHash({ token }: { token: string }): string {
-  return createHash("sha256").update(token).digest("hex");
+  tokenHash({ token }: { token: string }): string {
+    return createHash("sha256").update(token).digest("hex");
+  }
 }

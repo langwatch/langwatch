@@ -9,12 +9,13 @@ import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import {
   buildCustomModelDisplayNames,
   judgePickerOptions,
+  isLangWatchJudgeModelId,
   LANGWATCH_JUDGE_MODEL_ID,
   langwatchJudgePickerOption,
   LATEST_ALIAS_PROVIDERS,
-  modelDisplayLabel,
   modelPickerOption,
   modelSelectorOptions,
+  savedModelLabel,
 } from "@langwatch/model-provider-contract";
 import { useMemo } from "react";
 
@@ -104,6 +105,15 @@ export function SimulationModelSelect({
   );
 
   const inheritModel = resolvedDefault.data?.model ?? "";
+  // A judge saved on LangWatch Judge (preview) keeps its name in the trigger after the flag turns
+  // off, though no row is checked, so say that it is gone.
+  const isSavedJudgeGone =
+    featureKey === "scenarios.judge" &&
+    !isJudgePreviewOffered &&
+    !judgePreview.isLoading &&
+    !!organization?.id &&
+    !!value &&
+    isLangWatchJudgeModelId(value);
 
   return (
     <VStack align="stretch" gap={1} width="full">
@@ -115,11 +125,16 @@ export function SimulationModelSelect({
       <ProviderModelSelector
         model={value ?? ""}
         query={query}
-        labelFor={(fullModelId) => modelDisplayLabel({ fullModelId, displayNames })}
+        labelFor={(fullModelId) => savedModelLabel({ fullModelId, displayNames, offered: options })}
         size={size}
         onChange={(model) => onChange(model === INHERIT_SENTINEL ? null : model)}
         inheritOption={inheritModel ? { model: inheritModel, label: "Default model" } : undefined}
       />
+      {isSavedJudgeGone && (
+        <Text fontSize="xs" color="fg.muted" data-testid="simulation-model-unavailable">
+          {langwatchJudgePickerOption().label} is no longer offered here. Pick another model.
+        </Text>
+      )}
     </VStack>
   );
 }

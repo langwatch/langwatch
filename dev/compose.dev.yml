@@ -94,7 +94,7 @@ services:
   redis:
     image: redis:alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -446,6 +446,7 @@ services:
     # No host port - accessed via docker network as "langevals:5562"
     environment:
       DISABLE_EVALUATORS_PRELOAD: "true"
+      LANGWATCH_NLP_SERVICE: http://langwatch_nlp:5561
     deploy:
       resources:
         limits:

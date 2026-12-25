@@ -65,6 +65,62 @@ describe("Pre-compiled Scenario Child Process", () => {
       expect(boot.stdout?.toString() ?? "").toContain("Failed to parse job data");
     }, 70_000);
 
+    /** @scenario "A scenario run that fails logs its error without its text" */
+    it("logs a failed run by its facts and answers with its whole text", () => {
+      const boot = spawnSync("node", [BUNDLE_PATH], {
+        cwd: path.dirname(BUNDLE_PATH),
+        input: "zq7marka",
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          LANGWATCH_API_KEY: "test-key",
+          LANGWATCH_ENDPOINT: "http://localhost:9999",
+        },
+        timeout: 60_000,
+      });
+      const written = `${boot.stdout.toString()}${boot.stderr.toString()}`.trim().split("\n");
+      const logged = written.filter((line) => !line.startsWith('{"success"')).join("\n");
+
+      expect(written.find((line) => line.startsWith('{"success"'))).toContain("zq7marka");
+      expect(logged).toContain("scenario execution failed");
+      expect(logged).toContain("scenario-child-process.mjs:");
+      expect(logged).not.toContain("zq7marka");
+    }, 70_000);
+
+    /** @scenario "A long reason for a failed run reaches the parent whole" */
+    it("writes a failure line longer than a pipe holds before it exits", () => {
+      const fields = Object.fromEntries(
+        Array.from({ length: 4_000 }, (_, index) => [`header_${index}`, index]),
+      );
+      const boot = spawnSync("node", [BUNDLE_PATH], {
+        cwd: path.dirname(BUNDLE_PATH),
+        input: JSON.stringify({ kind: "agent-test-turn", privateEndpointsHeaders: fields }),
+        stdio: "pipe",
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          LANGWATCH_API_KEY: "test-key",
+          LANGWATCH_ENDPOINT: "http://localhost:9999",
+        },
+        timeout: 60_000,
+      });
+      const line = boot.stdout
+        .toString()
+        .split("\n")
+        .find((written) => written.startsWith('{"success"'));
+
+      expect(boot.status).toBe(1);
+      expect(line?.length).toBeGreaterThan(65_536);
+      expect(JSON.parse(line ?? "")).toMatchObject({
+        success: false,
+        error: expect.stringContaining("header_3999") as string,
+      });
+    }, 70_000);
+
     /** @scenario 'A simulation still reports its spans' */
     it("keeps OpenTelemetry external so exactly one API instance exists", () => {
       const content = fs.readFileSync(BUNDLE_PATH, "utf8");

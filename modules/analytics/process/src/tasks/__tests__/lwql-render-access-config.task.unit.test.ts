@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type * as Observability from "@langwatch/observability";
+import { load } from "js-yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LWQL_SCOPED_SCHEMA } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
@@ -44,6 +45,31 @@ const FULL_ENV: Record<string, string | undefined> = {
   DATABASE_URL: "postgresql://app:apppass@pg.internal:5432/langwatch",
 };
 
+/** The users.d shape ClickHouse reads, as far as these tests read it back. */
+interface RenderedUsersD {
+  profiles: Record<
+    string,
+    Record<string, unknown> & { constraints: Record<string, Record<string, unknown>> }
+  >;
+  users: Record<
+    string,
+    {
+      password_sha256_hex: string;
+      profile: string;
+      grants: { query: string[] };
+      databases: Record<string, Record<string, { filter: string }>>;
+    }
+  >;
+}
+
+/** `database.table(columns)` of one rendered grant, as a definition's grant is compared. */
+function grantTarget(query: string): string {
+  const match = query.match(/^GRANT SELECT(?:\(([^)]*)\))? ON ([^\s.]+)\.(\S+)$/);
+  if (!match) throw new Error(`unparseable users.d grant: ${query}`);
+  const columns = match[1] ? match[1].split(", ").map((column) => column.replace(/`/g, "")) : [];
+  return `${match[2]}.${match[3]}(${columns.join(",")})`;
+}
+
 describe("renderLwqlAccessConfig", () => {
   let outDir: string;
 
@@ -64,6 +90,16 @@ describe("renderLwqlAccessConfig", () => {
       const configD = await readdir(join(outDir, "config.d"));
       expect(usersD).toEqual(["lwql-access.yaml"]);
       expect(configD).toEqual(["lwql-named-collection.yaml"]);
+    });
+
+    /** @scenario "The private render target lists its unpoliced views from the image" */
+    it("does not write the unpoliced view list for the shared target", async () => {
+      const result = await writeLwqlAccessConfig({ outDir, source: FULL_ENV });
+
+      expect((await readdir(outDir)).toSorted()).toEqual(["config.d", "users.d"]);
+      expect(result.files.map((file) => file.relativePath)).not.toContain(
+        "lwql-unfiltered-views.txt",
+      );
     });
 
     it("renders the sha256 hash of the password, never the password itself", async () => {
@@ -181,6 +217,109 @@ describe("renderLwqlAccessConfig", () => {
     });
   });
 
+  describe("when the app reader is configured beside LangWatchQL", () => {
+    const READER_SECRET = "app-reader-secret-value";
+    const WITH_READER = {
+      ...FULL_ENV,
+      CLICKHOUSE_READER_URL: `http://langwatch_app_reader:${READER_SECRET}@clickhouse:8123/langwatch`,
+    };
+    const enforceOf = (env: Record<string, string | undefined>) =>
+      lwqlAccessModelDefinitionFromSource(env).appReader?.profile.settings.find(
+        (setting) => setting.name === "SQL_langwatch_tenancy_enforce",
+      )?.value;
+
+    /** @scenario "The rendered access config carries the app reader beside LangWatchQL" */
+    it("renders the reader with its password's hash and never the password", async () => {
+      await writeLwqlAccessConfig({ outDir, source: WITH_READER });
+
+      const contents = await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8");
+      expect(contents).toContain("langwatch_app_reader:");
+      expect(contents).toContain(createHash("sha256").update(READER_SECRET).digest("hex"));
+      expect(contents).not.toContain(READER_SECRET);
+      expect(contents).not.toContain("langwatch_app_reader_enforcing");
+    });
+
+    /** @scenario "The rendered access config carries the app reader beside LangWatchQL" */
+    it("pins enforce to 0 unless CLICKHOUSE_TENANCY_ENFORCE turns it on", () => {
+      expect(enforceOf(WITH_READER)).toBe("0");
+      expect(enforceOf({ ...WITH_READER, CLICKHOUSE_TENANCY_ENFORCE: "true" })).toBe("1");
+    });
+
+    /** @scenario "The rendered access config carries the app reader beside LangWatchQL" */
+    it("renders the shadow sampler's reader when its URL is set", () => {
+      const definition = lwqlAccessModelDefinitionFromSource({
+        ...WITH_READER,
+        CLICKHOUSE_ENFORCING_READER_URL:
+          "http://langwatch_app_reader_enforcing:enf@clickhouse:8123/langwatch",
+      });
+
+      expect(definition.appReaderEnforcing?.user.name).toBe("langwatch_app_reader_enforcing");
+    });
+
+    /** @scenario "The rendered access config refuses an unreadable enforce switch by name" */
+    it("refuses an enforce switch neither true nor false, writing no file", async () => {
+      const env = { ...WITH_READER, CLICKHOUSE_TENANCY_ENFORCE: "maybe" };
+
+      await expect(writeLwqlAccessConfig({ outDir, source: env })).rejects.toThrow(
+        /CLICKHOUSE_TENANCY_ENFORCE/,
+      );
+      expect(await readdir(outDir)).toEqual([]);
+    });
+
+    /** @scenario "An install that sets no reader credential provisions no reader and upgrades as before" */
+    it("renders no reader while no reader URL is set", () => {
+      expect(lwqlAccessModelDefinitionFromSource(FULL_ENV).appReader).toBeUndefined();
+    });
+  });
+
+  describe("when LangWatchQL is off and the app reader is configured", () => {
+    const READER_SECRET = "app-reader-secret-value";
+    const READER_ONLY = {
+      CLICKHOUSE_URL: "http://admin:adminpass@clickhouse:8123/langwatch",
+      CLICKHOUSE_READER_URL: `http://langwatch_app_reader:${READER_SECRET}@clickhouse:8123/langwatch`,
+    };
+
+    /** @scenario "The rendered access config carries the app reader while LangWatchQL is off" */
+    it("writes the readers alone to users.d and an empty config.d", async () => {
+      const result = await writeLwqlAccessConfig({ outDir, source: READER_ONLY });
+
+      expect(result.files.map((file) => file.relativePath)).toEqual([
+        "users.d/lwql-access.yaml",
+        "config.d/lwql-named-collection.yaml",
+      ]);
+      const usersD = await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8");
+      expect(usersD).toContain("langwatch_app_reader:");
+      expect(usersD).toContain(createHash("sha256").update(READER_SECRET).digest("hex"));
+      expect(usersD).not.toContain(READER_SECRET);
+      expect(usersD).not.toContain("langwatch_lwql");
+      expect(await readFile(join(outDir, "config.d", "lwql-named-collection.yaml"), "utf8")).toBe(
+        "{}\n",
+      );
+    });
+
+    /** @scenario "The rendered access config carries the app reader while LangWatchQL is off" */
+    it("renders the readers alone while a LangWatchQL password is missing", async () => {
+      await writeLwqlAccessConfig({
+        outDir,
+        source: { ...READER_ONLY, LWQL_CLICKHOUSE_PASSWORD: CLICKHOUSE_PASSWORD },
+      });
+
+      const usersD = await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8");
+      expect(usersD).toContain("langwatch_app_reader:");
+      expect(usersD).not.toContain(createHash("sha256").update(CLICKHOUSE_PASSWORD).digest("hex"));
+    });
+
+    /** @scenario "The rendered access config refuses an unreadable enforce switch by name" */
+    it("still refuses an unreadable enforce switch, writing no file", async () => {
+      const env = { ...READER_ONLY, CLICKHOUSE_TENANCY_ENFORCE: "maybe" };
+
+      await expect(writeLwqlAccessConfig({ outDir, source: env })).rejects.toThrow(
+        /CLICKHOUSE_TENANCY_ENFORCE/,
+      );
+      expect(await readdir(outDir)).toEqual([]);
+    });
+  });
+
   describe("when it reports what it wrote", () => {
     /** @scenario "renderLwqlAccessConfig never prints file contents or secrets" */
     it("returns the relative paths and the secret length, not the secret", async () => {
@@ -224,18 +363,55 @@ describe("renderLwqlAccessConfig", () => {
           postgresKeyMap: true,
         })
         .filter((statement) =>
-          /^(CREATE (SETTINGS PROFILE|USER|ROW POLICY)|GRANT) /.test(statement),
+          /^(CREATE (SETTINGS PROFILE|USER|ROW POLICY)|ALTER (SETTINGS PROFILE|USER)|GRANT) /.test(
+            statement,
+          ),
         );
     }
 
     /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */
-    it("writes users.d/lwql-access.yaml alone, with no named-collection file and no connection input", async () => {
+    it("writes users.d/lwql-access.yaml and the view list, with no named-collection file and no connection input", async () => {
       const result = await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
 
-      expect(await readdir(outDir)).toEqual(["users.d"]);
+      expect((await readdir(outDir)).toSorted()).toEqual(["lwql-unfiltered-views.txt", "users.d"]);
       expect(await readdir(join(outDir, "users.d"))).toEqual(["lwql-access.yaml"]);
-      expect(result.files.map((file) => file.relativePath)).toEqual(["users.d/lwql-access.yaml"]);
+      expect(result.files.map((file) => file.relativePath)).toEqual([
+        "users.d/lwql-access.yaml",
+        "lwql-unfiltered-views.txt",
+      ]);
       expect(result.secretLength).toBe(64);
+    });
+
+    /** @scenario "The private render target lists its unpoliced views from the image" */
+    it("lists exactly the definition's grants that carry no row policy, sorted one per line", async () => {
+      const definition = lwqlPrivateAccessModelDefinitionFromSource({
+        organizationId: ORGANIZATION_ID,
+        source: PRIVATE_ENV,
+      });
+      const policed = new Set(
+        definition.rowPolicies.map((policy) => `${policy.database}.${policy.table}`),
+      );
+      const unpoliced = [
+        ...new Set(
+          definition.grants
+            .filter((grant) => !policed.has(`${grant.database}.${grant.table}`))
+            .map((grant) => grant.table),
+        ),
+      ].toSorted();
+
+      await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
+      const contents = await readFile(join(outDir, "lwql-unfiltered-views.txt"), "utf8");
+
+      expect(unpoliced.length).toBeGreaterThan(0);
+      expect(contents).toBe(`${unpoliced.join("\n")}\n`);
+    });
+
+    /** @scenario "The private render target lists its unpoliced views from the image" */
+    it("writes the view list owner-only, like users.d", async () => {
+      await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
+
+      const mode = (await stat(join(outDir, "lwql-unfiltered-views.txt"))).mode & 0o777;
+      expect(mode).toBe(0o600);
     });
 
     /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */
@@ -263,8 +439,53 @@ describe("renderLwqlAccessConfig", () => {
         privateSqlAccessEntities(),
       );
       expect(definition.user.name).toBe(reader.username);
-      expect(definition.rowPolicies.every((policy) => policy.database === "private_db")).toBe(true);
+      // The hidden system tables' policies aside, every policy reads the private database.
+      const sourcePolicies = definition.rowPolicies.filter(
+        (policy) => policy.database !== "system",
+      );
+      expect(sourcePolicies.every((policy) => policy.database === "private_db")).toBe(true);
       expect(definition.rowPolicies.map((policy) => policy.table)).toContain("lwql_project_keys");
+    });
+
+    /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */
+    it("writes into users.d exactly the user, profile, grants and row policies of the definition the isolation suite applies", async () => {
+      const definition = lwqlPrivateAccessModelDefinitionFromSource({
+        organizationId: ORGANIZATION_ID,
+        source: PRIVATE_ENV,
+      });
+      await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
+      const rendered = load(
+        await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8"),
+      ) as RenderedUsersD;
+      const user = rendered.users[definition.user.name];
+      const profile = rendered.profiles[definition.profile.name];
+
+      expect(Object.keys(rendered.users)).toEqual([definition.user.name]);
+      expect(Object.keys(rendered.profiles)).toEqual([definition.profile.name]);
+      expect(user?.password_sha256_hex).toBe(definition.user.passwordSha256Hex);
+      expect(user?.profile).toBe(definition.profile.name);
+      expect(user?.grants.query.map(grantTarget).toSorted()).toEqual(
+        definition.grants
+          .map((grant) => `${grant.database}.${grant.table}(${(grant.columns ?? []).join(",")})`)
+          .toSorted(),
+      );
+      expect(
+        Object.entries(user?.databases ?? {})
+          .flatMap(([database, tables]) =>
+            Object.entries(tables).map(([table, { filter }]) => `${database}.${table}=${filter}`),
+          )
+          .toSorted(),
+      ).toEqual(
+        definition.rowPolicies
+          .map((policy) => `${policy.database}.${policy.table}=${policy.predicate}`)
+          .toSorted(),
+      );
+      for (const setting of definition.profile.settings) {
+        expect(String(profile?.[setting.name]).replace(/^'(.*)'$/, "$1")).toBe(
+          String(setting.value),
+        );
+        expect(Object.keys(profile?.constraints[setting.name] ?? {})).toEqual([setting.constraint]);
+      }
     });
 
     /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */
@@ -288,7 +509,11 @@ describe("renderLwqlAccessConfig", () => {
         organizationId: ORGANIZATION_ID,
         source: env,
       });
-      expect(definition.rowPolicies.every((policy) => policy.database === "langwatch")).toBe(true);
+      // The hidden system tables' policies aside, every policy reads the private database.
+      const sourcePolicies = definition.rowPolicies.filter(
+        (policy) => policy.database !== "system",
+      );
+      expect(sourcePolicies.every((policy) => policy.database === "langwatch")).toBe(true);
     });
 
     /** @scenario "The private render target fails by name without a key pepper" */

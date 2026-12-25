@@ -9,6 +9,7 @@ import {
   documentedResponses,
   MANAGEMENT_API_VERSION,
   projectRequestContext,
+  requestValidationErrorFrom,
   type RestDoorCredential,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
@@ -16,14 +17,18 @@ import {
   apiResponseEvaluatorSchema,
   archivedEvaluatorResponseSchema,
   createEvaluatorInputSchema,
+  decisionAsksOf,
   EvaluatorApi,
   evaluatorIdOrSlugParamsSchema,
   evaluatorIdParamsSchema,
+  evaluatorTemplateSchema,
   evaluatorWireSchema,
   EvaluatorNotFoundError,
   EvaluatorTypeImmutableError,
   type EvaluatorCaller,
   type EvaluatorWithFields,
+  isJudgeEngine,
+  recordedEvaluatorEngineSchema,
   evaluatorLabelRemovedSchema,
   evaluatorLabelResponseSchema,
   evaluatorLabelRestBodySchema,
@@ -31,6 +36,7 @@ import {
   evaluatorRestGetQuerySchema,
   evaluatorVersionListResponseSchema,
   evaluatorVersionsRestParamsSchema,
+  updatedEvaluatorConfigSchema,
   updateEvaluatorInputSchema,
 } from "@langwatch/evaluator-contract";
 import { createLogger } from "@langwatch/observability";
@@ -53,11 +59,15 @@ function evaluatorWire(params: {
   evaluator: unknown;
 }): z.infer<typeof evaluatorWireSchema> {
   const parsed = apiResponseEvaluatorSchema.parse(params.evaluator);
+  const { engine } = recordedEvaluatorEngineSchema.parse(params.evaluator);
+  const decisionAsks = decisionAsksOf(engine);
   // The evaluators page opens a code evaluator in its own editor, so the link must too.
   const drawer = parsed.type === "code" ? "codeEvaluatorEditor" : "evaluatorEditor";
 
   return {
     ...parsed,
+    failOn: (engine && isJudgeEngine(engine) && engine.failOn) || null,
+    decisionAsks: Object.keys(decisionAsks).length > 0 ? decisionAsks : null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
       path: `/evaluators?drawer.open=${drawer}&drawer.evaluatorId=${parsed.id}`,
@@ -105,6 +115,8 @@ async function createEvaluator(params: {
     type: params.input.type,
     config: params.input.config,
     ...(params.input.workflowId !== void 0 && { workflowId: params.input.workflowId }),
+    ...(params.input.failOn !== void 0 && { failOn: params.input.failOn }),
+    ...(params.input.decisionAsks !== void 0 && { decisionAsks: params.input.decisionAsks }),
     caller: params.caller,
   });
   const enriched = await app.findByIdOrSlugWithFields({ idOrSlug: created.id, projectId });
@@ -147,13 +159,21 @@ async function updateEvaluator(params: {
 
   const data: { name?: string; config?: Record<string, unknown> } = {};
   if (input.name !== void 0) data.name = input.name;
-  if (input.config !== void 0) data.config = { ...existingConfig, ...input.config };
+  if (input.config !== void 0) {
+    data.config = { ...existingConfig, ...input.config };
+    const checked = updatedEvaluatorConfigSchema.safeParse({ config: data.config });
+    if (!checked.success) {
+      throw requestValidationErrorFrom({ target: "json", error: checked.error, input });
+    }
+  }
 
   const updated = await app.update({
     id: input.id,
     projectId,
     data,
     commitMessage: input.commitMessage,
+    ...(input.failOn !== void 0 && { failOn: input.failOn }),
+    ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
     caller: params.caller,
   });
   const enriched = await app.findByIdOrSlugWithFields({ idOrSlug: updated.id, projectId });
@@ -215,6 +235,16 @@ export function createEvaluatorRest(): Readonly<{
         );
       })
 
+      .get("/templates", "getApiEvaluatorsTemplates")
+      .withPermission("evaluations:view", { legacyKey: "legacy_project_key_evaluations" })
+      .withOutput(z.array(evaluatorTemplateSchema))
+      .withDocs({
+        summary: "List evaluator templates",
+        description:
+          "List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.",
+      })
+      .handle(({ app, scope }) => app.listTemplates({ projectId: scope.id }))
+
       .get("/:idOrSlug", "getApiEvaluatorsByIdOrSlug")
       .withParams(evaluatorIdOrSlugParamsSchema)
       .withQuery(evaluatorRestGetQuerySchema)
@@ -252,6 +282,7 @@ export function createEvaluatorRest(): Readonly<{
       .withPermission("evaluations:create")
       // An evaluator's config picks the model a monitor or run pays for.
       .spends()
+      .runsCode()
       .withOutput(evaluatorWireSchema)
       .withDocs({
         description:
@@ -277,6 +308,7 @@ export function createEvaluatorRest(): Readonly<{
       .withPermission("evaluations:update")
       // Live monitors run the evaluator's current config, so changing it changes what they spend.
       .spends()
+      .runsCode()
       .withOutput(evaluatorWireSchema)
       .withDocs({
         description: "Update an existing evaluator",
@@ -293,12 +325,11 @@ export function createEvaluatorRest(): Readonly<{
         }),
       )
 
-      // Archiving deliberately stays at `:manage`.
       .delete("/:id", "deleteApiEvaluatorsById")
       .withAudit("evaluators.delete")
       .withParams(evaluatorIdParamsSchema)
       .withCredential("project", { key: true })
-      .withPermission("evaluations:manage")
+      .withPermission("evaluations:delete")
       .withConfirmation({
         resource: "evaluator",
         action: "delete",

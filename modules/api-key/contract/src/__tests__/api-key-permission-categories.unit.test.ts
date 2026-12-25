@@ -1,7 +1,16 @@
-import { ALL_PERMISSIONS, permissionSatisfiedBy } from "@langwatch/authorization";
+import {
+  ALL_PERMISSIONS,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
+  permissionSatisfiedBy,
+} from "@langwatch/authorization";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { apiKeyRestCreateSchema, apiKeyRestUpdateSchema } from "../api-key-rest.schemas.ts";
+import {
+  apiKeyTrpcCreateInputSchema,
+  apiKeyTrpcUpdateInputSchema,
+} from "../api-key-trpc.schemas.ts";
 import {
   categorizablePermissions,
   categoryPermissions,
@@ -9,6 +18,7 @@ import {
   cliKeyManagementPermissions,
   computePermissionsFromSelections,
   defaultCliKeyPermissions,
+  isNeverOnCliKey,
   PERMISSION_CATEGORIES,
   selectionsFromPermissions,
 } from "../api-key.permissions.ts";
@@ -52,8 +62,9 @@ describe("PERMISSION_CATEGORIES", () => {
       "Permissions claimed by more than one category — granting one category would hand over the other's resources",
     ).toEqual([]);
 
-    // The only permissions outside the categories are the platform tier, braiding and
-    // the braid permission no grant confers; none may ride on an API key.
+    // The only permissions outside the categories are the platform tier, braiding, removing
+    // traces, looking inside personal projects and the braid permission no grant confers; none
+    // may ride on an API key.
     const categorizable = new Set<string>(categorizablePermissions());
     const neverOnAKey = ALL_PERMISSIONS.filter((permission) => !categorizable.has(permission));
     expect(neverOnAKey).toEqual([
@@ -63,12 +74,18 @@ describe("PERMISSION_CATEGORIES", () => {
       "spans:braided",
       "opsRead:view",
       "opsCopy:create",
+      "opsSuspend:create",
+      "opsBanDomain:create",
+      "opsFeatureFlag:update",
+      "traces:delete",
+      "opsPlusDomain:manage",
+      "personalProjects:view",
     ]);
 
     const neverOnAKeyInCategory = neverOnAKey.filter((permission) => owners.has(permission));
     expect(
       neverOnAKeyInCategory,
-      "Platform-tier permissions and braids:manage cannot ride on an API key — remove them from the categories",
+      "Permissions on the never-on-a-key list cannot ride on an API key: remove them from the categories",
     ).toEqual([]);
   });
 
@@ -77,6 +94,22 @@ describe("PERMISSION_CATEGORIES", () => {
     expect(categorizablePermissions()).not.toContain("braids:manage");
     expect(defaultCliKeyPermissions()).not.toContain("braids:manage");
     expect(defaultCliKeyPermissions({ management: true })).not.toContain("braids:manage");
+  });
+
+  /** @scenario "An API key never carries the permission to remove traces" */
+  it("never offers traces:delete on a key, nor on a CLI login key's defaults", () => {
+    expect(categorizablePermissions()).not.toContain("traces:delete");
+    expect(defaultCliKeyPermissions({ management: true })).not.toContain("traces:delete");
+  });
+
+  /** ADR-272: looking inside personal projects is given to a person by name. */
+  it("never offers personalProjects:view on a key, nor on a CLI login key", () => {
+    expect(categorizablePermissions()).not.toContain(PERSONAL_PROJECTS_VIEW_PERMISSION);
+    expect(defaultCliKeyPermissions()).not.toContain(PERSONAL_PROJECTS_VIEW_PERMISSION);
+    expect(defaultCliKeyPermissions({ management: true })).not.toContain(
+      PERSONAL_PROJECTS_VIEW_PERMISSION,
+    );
+    expect(isNeverOnCliKey(PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(true);
   });
 
   it("only names permissions that exist in the registry", () => {
@@ -123,6 +156,7 @@ describe("PERMISSION_CATEGORIES", () => {
         accessLevels: "read, write",
       },
       { category: "Gateway", accessLevels: "read, write" },
+      { category: "LangWatch models", accessLevels: "write" },
       { category: "Governance", accessLevels: "read, write" },
       { category: "Feature Flags", accessLevels: "write" },
     ]);
@@ -422,5 +456,59 @@ describe("contract: computePermissionsFromSelections → CustomRolePermissionsSc
         ).toBe(true);
       }
     });
+  });
+});
+
+describe("given a key saved with a permission on personal projects", () => {
+  const ORG = "organization-1";
+  const restrictedTo = (permission: string) => ({
+    name: "Reporting",
+    permissionMode: "restricted" as const,
+    permissions: ["traces:view", permission],
+    bindings: [{ role: "CUSTOM" as const, scopeType: "ORGANIZATION" as const, scopeId: ORG }],
+  });
+  const DOORS = [
+    {
+      door: "the REST create",
+      save: (permission: string) => apiKeyRestCreateSchema.safeParse(restrictedTo(permission)),
+    },
+    {
+      door: "the REST create of a service key",
+      save: (permission: string) =>
+        apiKeyRestCreateSchema.safeParse({ ...restrictedTo(permission), keyType: "service" }),
+    },
+    {
+      door: "the REST update",
+      save: (permission: string) => apiKeyRestUpdateSchema.safeParse(restrictedTo(permission)),
+    },
+    {
+      door: "the screen's create",
+      save: (permission: string) =>
+        apiKeyTrpcCreateInputSchema.safeParse({
+          ...restrictedTo(permission),
+          organizationId: ORG,
+        }),
+    },
+    {
+      door: "the screen's update",
+      save: (permission: string) =>
+        apiKeyTrpcUpdateInputSchema.safeParse({
+          ...restrictedTo(permission),
+          organizationId: ORG,
+          apiKeyId: "key-1",
+        }),
+    },
+  ];
+
+  it.each(DOORS)("is refused at $door, and accepted without it", ({ save }) => {
+    for (const permission of [PERSONAL_PROJECTS_VIEW_PERMISSION, "personalProjects:manage"]) {
+      expect(save(permission).error?.issues).toEqual([
+        expect.objectContaining({
+          message: `${permission} cannot be put on an API key`,
+          path: ["permissions"],
+        }),
+      ]);
+    }
+    expect(save("datasets:view").success).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 /**
@@ -5,10 +6,12 @@ import type { EvaluatorApi } from "@langwatch/evaluator-contract";
  * whole trace (tool calls and results included), every other evaluator keeps
  * the trace's own fields. Spec: specs/evaluators/judges-read-tool-evidence.feature
  */
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
@@ -33,6 +36,7 @@ function buildService() {
   const evaluated: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
   const traceBudgets: number[] = [];
   const threadBudgets: number[] = [];
+  const threadReads: Parameters<EvaluationExecutionDeps["traces"]["readThreadsTraces"]>[0][] = [];
   const spanDigest: Pick<EvaluationSpanDigestService, "format" | "formatThread"> = {
     format: async ({ maxTokens }) => {
       traceBudgets.push(maxTokens);
@@ -52,10 +56,13 @@ function buildService() {
     },
     traces: {
       readTracesWithSpans: async () => [trace],
-      readThreadsTraces: async () => [trace],
+      readThreadsTraces: async (input) => {
+        threadReads.push(input);
+        return [trace];
+      },
     },
     spanDigest,
-    modelEnvResolver: { resolveForEvaluator: async () => ({}) },
+    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: {
       evaluate: async (params) => {
         evaluated.push(params);
@@ -72,16 +79,25 @@ function buildService() {
       judge: () => {
         throw new Error("no judge here is on Instant Evals");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
+    privacy: createApiFixture<DataPrivacyApi>(),
   };
   return {
     service: EvaluationExecutionService.create(deps),
     evaluated,
     traceBudgets,
     threadBudgets,
+    threadReads,
   };
 }
 
@@ -198,6 +214,26 @@ describe("EvaluationExecutionService render budget", () => {
 
       expect(traceBudgets).toEqual([200_000]);
       expect(threadBudgets).toEqual([200_000]);
+    });
+  });
+});
+
+describe("EvaluationExecutionService thread read", () => {
+  describe("given a thread-level LLM judge", () => {
+    /** @scenario "A thread judge reads the thread's newest traces under a byte budget" */
+    it("asks for the thread's newest traces under 32 MiB of stored spans", async () => {
+      const { service, threadReads } = buildService();
+
+      await run({
+        service,
+        evaluatorType: "langevals/llm_boolean",
+        mappings: null,
+        level: "thread",
+      });
+
+      expect(threadReads).toEqual([
+        expect.objectContaining({ threadIds: ["thread-1"], maxBytesPerThread: 32 * 1024 * 1024 }),
+      ]);
     });
   });
 });

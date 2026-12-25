@@ -2,6 +2,12 @@
   "version": 0,
   "features": [
     {
+      "id": "account-suspension",
+      "root": "modules/account-suspension",
+      "classification": "core",
+      "subjects": ["account-suspension"]
+    },
+    {
       "id": "agent",
       "root": "modules/agent",
       "classification": "core",
@@ -79,7 +85,8 @@
       "id": "data-privacy",
       "root": "modules/data-privacy",
       "classification": "core",
-      "subjects": ["data-privacy"]
+      "subjects": ["data-privacy"],
+      "restNamespaces": ["data-privacy"]
     },
     {
       "id": "data-retention",
@@ -158,7 +165,8 @@
       "id": "insight",
       "root": "modules/insight",
       "classification": "core",
-      "subjects": ["insight"]
+      "subjects": ["insight"],
+      "restNamespaces": ["insights"]
     },
     {
       "id": "instant-eval",
@@ -319,7 +327,8 @@
       "id": "share",
       "root": "modules/share",
       "classification": "core",
-      "subjects": ["share"]
+      "subjects": ["share"],
+      "restNamespaces": ["share"]
     },
     {
       "id": "slack",

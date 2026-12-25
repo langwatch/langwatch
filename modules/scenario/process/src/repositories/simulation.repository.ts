@@ -17,6 +17,8 @@ import type {
   SimulationLastUpdatedInput,
   SimulationLastResultSummariesInput,
   SimulationProjectDateRangeInput,
+  SimulationProjectRunCount,
+  SimulationRunCountsInput,
   SimulationScenarioRunInput,
   SimulationScenarioSetInput,
   SimulationScenarioSetRunsInput,
@@ -36,12 +38,23 @@ export type AllSimulationSuitesRunData =
 
 /** Simulation's own persistence port. No consumer receives this through App. */
 export abstract class SimulationRepository {
+  /** The simulation runs that produced one of these traces; each is its own aggregate. */
+  abstract findRunIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]>;
+
+  /** Deletes these runs whole: a run's transcript is its traces' content (ADR-217). */
+  abstract eraseRuns(input: { tenantId: string; runIds: readonly string[] }): Promise<void>;
+
   abstract findScenarioSetsData(
     input: SimulationProjectDateRangeInput,
   ): Promise<SimulationSetData[]>;
   abstract findScenarioRunData(
     input: SimulationScenarioRunInput,
   ): Promise<SimulationRunData | null>;
+  /** Whether the run names a trace that was archived or deleted, hidden or not (ADR-217). */
+  abstract hasRemovedTrace(input: SimulationScenarioRunInput): Promise<boolean>;
   abstract listBatchHistoryForScenarioSet(
     input: SimulationBatchHistoryInput,
   ): Promise<SimulationBatchHistory>;
@@ -75,6 +88,9 @@ export abstract class SimulationRepository {
   abstract countRunsForExport(input: SimulationExportFilterInput): Promise<number>;
   abstract countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<number>;
   abstract countOrganizationRuns(input: { projectIds: readonly string[] }): Promise<number>;
+  abstract findRunCountsByProject(
+    input: SimulationRunCountsInput,
+  ): Promise<SimulationProjectRunCount[]>;
   abstract listRunsForExport(
     input: SimulationExportRunsInput,
   ): Promise<{ runs: SimulationExportRun[]; nextCursor?: string; hasMore: boolean }>;
@@ -82,11 +98,18 @@ export abstract class SimulationRepository {
 
 /** Deliberate disabled-store implementation for local and test composition. */
 export class NullSimulationRepository extends SimulationRepository {
+  async findRunIdsOfTraces(): Promise<string[]> {
+    return [];
+  }
+  async eraseRuns(): Promise<void> {}
   async findScenarioSetsData(): Promise<SimulationSetData[]> {
     return [];
   }
   async findScenarioRunData(): Promise<SimulationRunData | null> {
     return null;
+  }
+  async hasRemovedTrace(): Promise<boolean> {
+    return false;
   }
   async listBatchHistoryForScenarioSet(): Promise<SimulationBatchHistory> {
     return { batches: [], hasMore: false, lastUpdatedAt: 0, totalCount: 0 };
@@ -142,6 +165,9 @@ export class NullSimulationRepository extends SimulationRepository {
   }
   async countOrganizationRuns(): Promise<number> {
     return 0;
+  }
+  async findRunCountsByProject(): Promise<SimulationProjectRunCount[]> {
+    return [];
   }
   async listRunsForExport(): Promise<{
     runs: SimulationExportRun[];

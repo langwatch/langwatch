@@ -77,6 +77,7 @@ import {
 } from "./nurturing-project-copies.test-helpers.ts";
 import {
   EVALUATION_DAYS_STEP,
+  EVALUATION_REPORTED_DAYS_STEP,
   IDENTITY_MARKS_STEP,
   KEYS_STEP,
   nurturingReplayStepsOver,
@@ -614,6 +615,7 @@ const MODULE_STEPS = [
   IDENTITY_MARKS_STEP,
   KEYS_STEP,
   EVALUATION_DAYS_STEP,
+  EVALUATION_REPORTED_DAYS_STEP,
   PLANS_STEP,
   PLACEMENTS_STEP,
   ORGANIZATIONS_CREATED_STEP,
@@ -643,13 +645,23 @@ async function liveWorker({ events }: { events: ReplayEvent[] }) {
   const app = await NurturingModule.create({
     dependencies: {
       users: peopleWithEmails(),
-      organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
+      organizations: createApiFixture<OrganizationApi>(
+        { findHeldSignUps: async () => [] },
+        "OrganizationApi",
+      ),
     },
     config: {
       customerIoRegion: void 0,
       customerIoBaseUrl: void 0,
       posthogKey: void 0,
       posthogHost: void 0,
+      emailVerifiedSync: {
+        enabled: false,
+        scope: "list",
+        userIds: [],
+        maxPerRun: 500,
+        laterRunsBeforeAlarm: 4,
+      },
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
@@ -679,6 +691,13 @@ async function liveWorker({ events }: { events: ReplayEvent[] }) {
       customerIoBaseUrl: void 0,
       posthogKey: void 0,
       posthogHost: void 0,
+      emailVerifiedSync: {
+        enabled: false,
+        scope: "list",
+        userIds: [],
+        maxPerRun: 500,
+        laterRunsBeforeAlarm: 4,
+      },
     },
     repositorySelection: { tier: "memory", members: {} },
     role: "worker",

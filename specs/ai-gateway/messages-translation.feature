@@ -50,6 +50,14 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And no Anthropic-shaped bytes are sent to the provider
 
   @bdd @messages-translation @unit
+  Scenario: A custom endpoint never receives parameters only Anthropic understands
+    Given a Claude Code request that carries context_management
+    When it is translated for an OpenAI-compatible endpoint
+    Then the outgoing request has no context_management
+    And the parameters the endpoint may understand are kept
+    And a provider that hosts Claude models still receives context_management
+
+  @bdd @messages-translation @unit
   Scenario: Providers that host Anthropic models but expose a different API are translated
     Given the virtual key resolves to a provider that serves Anthropic models over its own protocol
     When the gateway builds the dispatch for the request
@@ -236,24 +244,45 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And later cache points without that ttl stay at the default lifetime
 
   @bdd @messages-translation @unit
-  Scenario: Requests without an hour-long breakpoint keep the vendored Converse conversion
-    Given the virtual key resolves to Bedrock or another translated provider
-    And a /v1/messages request has no cache_control with ttl 1h
-    When the gateway translates the request
-    Then no raw request body is set
-
-  @bdd @messages-translation @unit
   Scenario: A Bedrock model that refuses the hour-long lifetime keeps the default one
     Given the virtual key resolves to a Bedrock model other than Claude Opus, Sonnet or Haiku 4.5 and later
-    And a /v1/messages request carries cache_control with ttl 1h
+    And a /v1/messages request carries cache_control with ttl 1h or 5m
     When the gateway translates the request
     Then the cache points carry no ttl, so Bedrock does not refuse the request
+
+  @bdd @messages-translation @unit
+  Scenario: A chat request keeps an hour-long cache breakpoint only on Bedrock models that take it
+    Given the virtual key resolves to Bedrock
+    And a /v1/chat/completions request carries cache_control with ttl 1h
+    When the gateway translates the request to Converse
+    Then the cache point carries ttl 1h for Claude Opus, Sonnet and Haiku 4.5 and later
+    And it stays at the default lifetime for any other model
+
+  @bdd @messages-translation @unit
+  Scenario: A Responses request keeps a cache lifetime only on Bedrock models that take it
+    Given the virtual key resolves to Bedrock
+    And a /v1/responses request carries cache_control with a ttl on its tools, its input or a tool result
+    When the gateway translates the request to Converse
+    Then the cache points carry the ttl for Claude Opus, Sonnet and Haiku 4.5 and later
+    And they carry no ttl for any other model, so Bedrock does not refuse the request
 
   @bdd @messages-translation @unit
   Scenario: Hour-long cache writes on the translated lane are counted apart
     Given a translated provider reports cache writes split by lifetime
     When the gateway reads the usage
     Then the hour-long writes are reported as hour-long writes, within the write total
+
+  # ==========================================================================
+  # Server tools
+  # ==========================================================================
+
+  @bdd @messages-translation @unit
+  Scenario: A server tool the provider does not run is refused
+    Given a Claude model on Bedrock, Vertex or Azure
+    When a /v1/messages request carries a server tool that provider does not run, such as web search on Bedrock
+    Then the request is refused with a 400 that names the tool
+    And the model behind a deployment name decides, not the name
+    And no answer is given without the tool
 
   # ==========================================================================
   # Non-goals: what this deliberately does not change

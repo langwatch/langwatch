@@ -361,6 +361,19 @@ describe("validateLangWatchQL given a read of evaluation_metrics' floored twin",
   ])("refuses a trace-ids twin %s", (_case, sql, code) => {
     expect(codesOf(validateLangWatchQL({ sql, ...twinPolicy }))).toContain(code);
   });
+
+  /** @scenario "A caller cannot read the windowed twin directly" */
+  it.each<[string, string, LangWatchQLViolationCode]>([
+    ["by name", "SELECT 1 FROM traces__window LIMIT 1", "TABLE_NOT_ALLOWED"],
+    ["database-qualified", "SELECT 1 FROM analytics.traces__window LIMIT 1", "TABLE_NOT_ALLOWED"],
+    [
+      "as a table function",
+      "SELECT 1 FROM traces__window(lwql_window_from = now(), lwql_window_to = now()) LIMIT 1",
+      "TABLE_FUNCTION",
+    ],
+  ])("refuses the windowed twin %s", (_case, sql, code) => {
+    expect(codesOf(validateLangWatchQL({ sql, ...twinPolicy }))).toContain(code);
+  });
 });
 
 describe("validateLangWatchQL given a table function", () => {
@@ -861,6 +874,8 @@ describe("validateLangWatchQL given a violation whose refusal should name what e
       "APP_FUNCTION_ALIAS_REQUIRED",
       "APP_FUNCTION_ARGUMENT",
       "APP_FUNCTION_GATED",
+      // Raised after validation behind a flag: langwatch-ql-time-range-required.unit.test.ts.
+      "TIME_RANGE_REQUIRED",
     ]);
     expect([...covered].toSorted()).toEqual([...LWQL_VIOLATION_CODES].toSorted());
   });

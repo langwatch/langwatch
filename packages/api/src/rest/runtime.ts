@@ -28,6 +28,7 @@ import {
   type HandlerCredential,
 } from "../access-policy.ts";
 import {
+  assertAccountGates,
   assertRouteScopePermission,
   assertSecondFactor,
   chosenPermission,
@@ -56,12 +57,18 @@ import {
   SurfaceUnverifiedError,
   UnsupportedMediaTypeError,
 } from "../errors.ts";
-import type { RestAuditSink, RestCaller, RestIdentity } from "../hosting/api-door.ts";
+import type {
+  RestAuditSink,
+  RestCaller,
+  RestIdentity,
+  RestResolvedInternalCredential,
+} from "../hosting/api-door.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";
 import { ClientAddress } from "../policy/client-address.ts";
 import type { RateLimiter, ResponseCache } from "../ports.ts";
 import { type RegisteredSharedPath, registerRoutePolicy } from "../route-registry.ts";
+import { SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_INTERVAL_MS } from "../sse-keepalive.ts";
 import {
   addressesOf,
   basePathOf,
@@ -83,6 +90,7 @@ import { doorCredentialOf } from "./credential-census.ts";
 import {
   admittedOwnerlessProjectKeyFor,
   admittedOwnerlessStaffKeyFor,
+  carryRequestRecords,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
   recordRouteTemplate,
 } from "./credential.ts";
@@ -167,11 +175,12 @@ import {
   admitStaffRequest,
   admittedStaffOf,
   finishingStaffRequest,
-  recordStaffRefusal,
+  reportRefusal,
   type RestStaffAccessGate,
 } from "./staff-access.ts";
 
 const outputLogger = createLogger("langwatch:api:output-validation");
+const refusalLogger = createLogger("langwatch:api:refusal-report");
 
 /** The logger a failed give-back of confirmation clicks is reported through. */
 const confirmationLogger = createLogger("langwatch:api:confirmation");
@@ -843,7 +852,10 @@ function contextBindings<Api>({
   return bound;
 }
 
-/** The route's cap; a setting is read from the module's app on each request. */
+/**
+ * The route's cap; a setting is read from the module's app on each request. Measuring a body
+ * sent without a length replaces the request, so what the door recorded goes with it.
+ */
 function bodyLimitOf<Api>({
   limit,
   app,
@@ -859,12 +871,22 @@ function bodyLimitOf<Api>({
       },
     });
   const { maxBytes } = limit;
-  if (typeof maxBytes === "number") return capped(maxBytes);
-  const resolve = maxBytes as (app: Api) => number;
-  return async (context, next) => {
+  const capOf = (): MiddlewareHandler => {
+    if (typeof maxBytes === "number") return capped(maxBytes);
+    const resolve = maxBytes as (app: Api) => number;
     const maxSize = resolve(app());
     assertBodyLimitBytes(maxSize);
-    return capped(maxSize)(context, next);
+
+    return capped(maxSize);
+  };
+
+  return async (context, next) => {
+    const received = context.req.raw;
+
+    return capOf()(context, async () => {
+      carryRequestRecords({ from: received, to: context.req.raw });
+      await next();
+    });
   };
 }
 
@@ -910,10 +932,10 @@ function routeStack<Api>({
     route,
     credential,
     ports,
-    family,
     template: `${route.method.toUpperCase()} ${basePathOf(declaration)}${route.path}`,
   });
   const refusal = routeRefusal({ route, door: doorOf({ credential, ports }) });
+  const reporter = refusalReporter({ route, credential, ports, family });
 
   // Ahead of the validators: they read the body to parse it, and a stream
   // read once cannot be drained again to measure it.
@@ -952,8 +974,16 @@ function routeStack<Api>({
     // body: then the capped bytes are read once, exactly as sent, and it verifies those.
     // The media type is asked after the door either way (E9): a missing credential answers 401.
     ...(doorReadsBody(route)
-      ? [...cap, ...raw, door, ...media, ...refused]
-      : [door, ...credentialContexts({ route, contexts }), ...media, ...refused, ...cap, ...raw]),
+      ? [reporter, ...cap, ...raw, door, ...media, ...refused]
+      : [
+          reporter,
+          door,
+          ...credentialContexts({ route, contexts }),
+          ...media,
+          ...refused,
+          ...cap,
+          ...raw,
+        ]),
     ...(route.multipart
       ? [
           multipartMiddleware({
@@ -996,13 +1026,11 @@ function authenticateMiddleware({
   route,
   credential,
   ports,
-  family,
   template,
 }: {
   route: RestTransportRoute<unknown>;
   credential: RestDoorCredential;
   ports: RestRuntimeMembers;
-  family: string;
   /** The route as `METHOD /path/:param`, which the door may log; never the concrete URL. */
   template: string;
 }): MiddlewareHandler {
@@ -1015,15 +1043,6 @@ function authenticateMiddleware({
         credential,
         request: context.req.raw,
         rawBody: context.get(ROUTE_RAW_BODY),
-      }).catch(async (error: unknown) => {
-        // A door that resolved a staff key and then refused its permission: the trail holds it.
-        await recordStaffRefusal({
-          gate: ports.staffAccess,
-          error,
-          ...staffRequestInput({ route, credential, request: context.req.raw, family }),
-          scope: null,
-        });
-        throw error;
       });
 
       // The door is told the admitted kinds; the runtime still refuses one it let through.
@@ -1061,7 +1080,7 @@ const earlyContexts = new WeakMap<Context, ReadonlyMap<string, unknown>>();
 /**
  * Credential, then body, then what the body names (Alex, 2026-09-30): a public route's
  * credential context refuses before its body is capped, parsed or validated. A capped door route
- * resolves them here too, since the cap replaces the request its door recorded the credential on.
+ * resolves them here too, ahead of its cap.
  */
 function credentialContexts({
   route,
@@ -1602,7 +1621,13 @@ function handlerMiddleware<Api>({
       return answerWith({ context, next, route, result: anonymous });
     }
 
-    const staffInput = staffRequestInput({ route, credential, request: context.req.raw, family });
+    const staffInput = staffRequestInput({
+      route,
+      credential,
+      request: context.req.raw,
+      family,
+      input,
+    });
 
     const authorized = await (async () => {
       const decision = await decideRouteCaller({ route, ports, options, context, caller, input });
@@ -1636,6 +1661,14 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
+      // ADR-220 then ADR-223, one call; a `sendsToUrl` mark whose input was never read gates.
+      await assertAccountGates({
+        actor: caller.actor,
+        scopes: [resolved, caller.scope, signedTenantOf({ route, caller, context })],
+        marks: route,
+        input,
+        authorize,
+      });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });
@@ -1645,11 +1678,7 @@ function handlerMiddleware<Api>({
       await countCall(capabilities);
 
       return { decision, target, further, whenPresent, capabilities, resolved, authorize };
-    })().catch(async (error: unknown) => {
-      // A staff key refused before the gate (another project, a missing permission) is trailed too.
-      await recordStaffRefusal({ gate: ports.staffAccess, error, ...staffInput, scope: null });
-      throw error;
-    });
+    })();
     const { decision, target, further, whenPresent, capabilities, resolved, authorize } =
       authorized;
 
@@ -1687,18 +1716,70 @@ function handlerMiddleware<Api>({
   };
 }
 
-/** What the staff gate is told of a route a staff key called, by its declaration (ADR-202). */
+/**
+ * Wraps the door and everything after it: a refusal from any of them, the door's own included,
+ * is reported once, to the staff gate for a staff key or to the door that trails its sessions.
+ */
+function refusalReporter({
+  route,
+  credential,
+  ports,
+  family,
+}: {
+  route: RestTransportRoute<unknown>;
+  credential: RestDoorCredential;
+  ports: RestRuntimeMembers;
+  family: string;
+}): MiddlewareHandler {
+  return async (context, next) => {
+    let thrown: unknown;
+    try {
+      await next();
+    } catch (error) {
+      thrown = error;
+    }
+    const error = thrown ?? context.error;
+    if (error !== undefined && route.access?.kind !== "public") {
+      const request = context.req.raw;
+      // A report never changes the answer: whatever it throws is logged, and the refusal stands.
+      await reportRefusal({
+        door: doorOf({ credential, ports }),
+        gate: ports.staffAccess,
+        error,
+        // The error handler's answer when it gave one, so the row says what the caller got.
+        sentStatus: thrown === undefined ? context.res.status : undefined,
+        ...staffRequestInput({ route, credential, request, family, input: undefined }),
+        scope: null,
+      }).catch((failure: unknown) => {
+        refusalLogger.error({ error: failure }, "a refused request could not be reported");
+      });
+    }
+    if (thrown !== undefined) throw thrown;
+  };
+}
+
+/**
+ * What the staff gate is told of a route a staff key called, by its declaration read against
+ * this request's input (ADR-202).
+ */
 function staffRequestInput({
   route,
   credential,
   request,
   family,
+  input,
 }: {
   route: RestTransportRoute<unknown>;
   credential: RestDoorCredential;
   request: Request;
   family: string;
+  input: unknown;
 }) {
+  // Unread input asks no route predicate: they read the caller's input, never a stand-in.
+  const known = input !== undefined;
+  const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
+  const confirmation = route.confirmation;
+
   return {
     credential,
     request,
@@ -1707,8 +1788,9 @@ function staffRequestInput({
     route: {
       spends: route.spends === true,
       writes: routeWrites(route),
-      confirms: route.confirmation !== undefined,
+      confirms: known && confirmation !== undefined && (confirmation.when?.(fields) ?? true),
       servesContent: route.servesContent === true,
+      sendsToUrl: known && route.sendsToUrl?.when(fields) === true,
     },
   } as const;
 }
@@ -1763,27 +1845,25 @@ async function servedAnswer<Api>({
   const actor = doorActorOf({ credential, actor: decisionActor });
   const proofActor =
     actor ?? ownerlessKeyProofActor({ credential, request: context.req.raw, resolved });
-  const authorization = await mintAuthorization({
-    permission: route.permission,
+  const asked = {
     actor: proofActor,
-    scope: resolved,
     authorize,
     route: `${family}.${route.operation}`,
+    apiKeyId: apiKeyIdOf({ credential, request: context.req.raw }),
+  };
+  const authorization = await mintAuthorization({
+    permission: route.permission,
+    scope: resolved,
+    ...asked,
   });
-  const targeted = await targetProofs({
-    route,
-    further,
-    authorization,
-    actor: proofActor,
-    authorize,
-    address: `${family}.${route.operation}`,
-  });
+  const targeted = await targetProofs({ route, further, authorization, asked });
 
   const run = async (): Promise<Response | undefined> => {
     const result = await auditing({
       route,
       ports,
       actor,
+      internal: caller.internal,
       credential,
       scope: resolved,
       context,
@@ -1867,6 +1947,25 @@ async function refuseAggregateWrite({
 }
 
 /**
+ * The tenant a deployment secret's verified body names, for a route that reads one; null for every
+ * other caller, which is judged by itself. The door verified these bytes (ADR-220 decision 11).
+ */
+function signedTenantOf({
+  route,
+  caller,
+  context,
+}: {
+  route: RestTransportRoute<unknown>;
+  caller: RestCaller;
+  context: Context;
+}): AuthzDeclaredScopeId | null {
+  if (!route.signedTenant || caller.internal === undefined || caller.actor !== null) return null;
+  const raw: unknown = context.get(ROUTE_RAW_BODY);
+
+  return typeof raw === "string" ? route.signedTenant(raw) : null;
+}
+
+/**
  * The trail a route declared. Written from the actor, path parameters, and answer id;
  * refusals write the same row with the handled error's code. Routes with no declared
  * action run untouched; this function is the only place that decides whether a row is written.
@@ -1875,6 +1974,7 @@ async function auditing<TResult>({
   route,
   ports,
   actor,
+  internal,
   credential,
   scope,
   context,
@@ -1883,6 +1983,7 @@ async function auditing<TResult>({
   route: RestTransportRoute<unknown>;
   ports: RestRuntimeMembers;
   actor: Actor | null;
+  internal: RestResolvedInternalCredential | undefined;
   credential: RestDoorCredential;
   scope: AuthzDeclaredScopeId | null;
   context: Context;
@@ -1894,7 +1995,10 @@ async function auditing<TResult>({
 
   const sink = requireAudit(ports);
   const params = auditParams({ route, context });
-  const caller = auditCaller({ actor, credential, request: context.req.raw });
+  const caller = {
+    ...auditCaller({ actor, credential, request: context.req.raw }),
+    ...(internal ? { internal } : {}),
+  };
 
   try {
     const result = await run();
@@ -2229,6 +2333,19 @@ function keyOf({
   return keyCredentialOfDoor({ door: credential, request });
 }
 
+/** The API key a request came in on, whose own access its proof is judged by; none for a token. */
+function apiKeyIdOf({
+  credential,
+  request,
+}: {
+  credential: RestDoorCredential;
+  request: Request;
+}): string | undefined {
+  if (!isKeyDoor(credential)) return undefined;
+
+  return recordedKeyOfDoor({ door: credential, request })?.apiKeyId ?? undefined;
+}
+
 /** What every handler is called with, whichever door let the request in. */
 function handlerArguments<Api>({
   context,
@@ -2542,16 +2659,13 @@ async function targetProofs({
   route,
   further,
   authorization,
-  actor,
-  authorize,
-  address,
+  asked,
 }: {
   route: RestTransportRoute<unknown>;
   further: readonly FurtherTarget[];
   authorization: Authorization | null;
-  actor: Actor | null;
-  authorize: Authorize;
-  address: string;
+  /** Who asks, by which key and for which route: the same for every target. */
+  asked: Omit<Parameters<typeof mintAuthorization>[0], "permission" | "scope">;
 }): Promise<Readonly<{ authorizations?: Readonly<Record<string, Authorization>> }>> {
   if (further.length === 0 || !route.permissionTarget) return {};
 
@@ -2559,7 +2673,7 @@ async function targetProofs({
   if (authorization) proofs[routeTargetField(route.permissionTarget)] = authorization;
 
   for (const { permission, field, scope } of further) {
-    const proof = await mintAuthorization({ permission, actor, scope, authorize, route: address });
+    const proof = await mintAuthorization({ permission, scope, ...asked });
     if (proof) proofs[field] = proof;
   }
 
@@ -3122,22 +3236,38 @@ function contentfulStatus(status: StatusCode): ContentfulStatusCode | null {
 function eventStreamOf(events: AsyncIterable<RestEvent>): ReadableStream {
   const encoder = new TextEncoder();
   const reading = events[Symbol.asyncIterator]();
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
 
   return new ReadableStream({
+    // A handler can be quiet for minutes (a slow cell); a proxy cuts a silent response.
+    start(controller) {
+      // Unread data already keeps the line busy, so a stalled reader never piles up pings.
+      keepAlive = setInterval(() => {
+        if ((controller.desiredSize ?? 0) > 0)
+          controller.enqueue(encoder.encode(SSE_KEEPALIVE_FRAME));
+      }, SSE_KEEPALIVE_INTERVAL_MS);
+    },
     async pull(controller) {
-      const next = await reading.next();
+      try {
+        const next = await reading.next();
 
-      if (next.done === true) {
-        controller.close();
+        if (next.done === true) {
+          clearInterval(keepAlive);
+          controller.close();
 
-        return;
+          return;
+        }
+
+        controller.enqueue(encoder.encode(frameOf(next.value)));
+      } catch (error) {
+        clearInterval(keepAlive);
+        throw error;
       }
-
-      controller.enqueue(encoder.encode(frameOf(next.value)));
     },
     // A caller that hung up ends the handler's own loop, rather than leaving it
     // producing events with nowhere to put them.
     async cancel(reason: unknown) {
+      clearInterval(keepAlive);
       await reading.return?.(reason);
     },
   });

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -731,4 +732,26 @@ func TestForwardedMaxAttachmentBytes(t *testing.T) {
 	assert.Equal(t, int64(0), forwardedMaxAttachmentBytes(ExecuteRequest{MaxAttachmentBytes: -1}))
 	assert.Equal(t, int64(5*testMiB), forwardedMaxAttachmentBytes(ExecuteRequest{MaxAttachmentBytes: 5 * testMiB}))
 	assert.Equal(t, app.MaxAttachmentBytesCeiling, forwardedMaxAttachmentBytes(ExecuteRequest{MaxAttachmentBytes: 1 << 40}))
+}
+
+// @scenario "A remote attachment refusal reads the same whatever the reason"
+func TestRewriteRefusesAnUnresolvableAndAPrivateAttachmentAlike(t *testing.T) {
+	f := newAttachmentFetcher(httpblock.SSRFOptions{
+		Resolver: func(host string) ([]net.IP, error) {
+			if host == "internal.example.com" {
+				return []net.IP{net.ParseIP("10.0.5.3")}, nil
+			}
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		},
+	})
+
+	messages := make([]string, 0, 2)
+	for _, host := range []string{"internal.example.com", "nowhere.example.com"} {
+		_, ne := f.fetch(context.Background(), "http://"+host+"/cat.png")
+		require.NotNil(t, ne, host)
+		assert.Equal(t, "attachment_fetch_error", ne.Type)
+		messages = append(messages, strings.ReplaceAll(ne.Message, host, "<host>"))
+	}
+	assert.Equal(t, messages[0], messages[1], "the two refusals must read the same")
+	assert.NotContains(t, messages[0], "resolve")
 }

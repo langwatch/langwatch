@@ -23,6 +23,19 @@ type BorrowedProcedures = {
     getAll: { query: { input: { isDemo?: boolean }; output: unknown } };
   };
 
+  featureFlag: {
+    /**
+     * One flag for several organizations. The multi-organization CLI login leaves out the
+     * organizations where AI governance is off, as the approval on the server does.
+     */
+    isEnabledForEachOrganization: {
+      query: {
+        input: { flag: string; organizationIds: string[] };
+        output: { enabledByOrganizationId?: Record<string, boolean> };
+      };
+    };
+  };
+
   authz: {
     /** The reader's own permissions at a scope, resolved by the server (custom roles too). */
     effectivePermissions: {

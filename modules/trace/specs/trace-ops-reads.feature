@@ -31,6 +31,13 @@ Feature: Trace answers a staff investigation with counts and times, never conten
     And the project with no traces gets zeros and no latest time
 
   @unit
+  Scenario: Ingestion of many projects is read in sets of at most 1,000, one after another
+    Given one organization's 2,500 projects, some holding traces
+    When ingestion is counted for all of them
+    Then each statement reads a set of at most 1,000 projects, and only one runs at a time
+    And every asked project gets its own row, in the order asked
+
+  @unit
   Scenario: Every asked project gets a row with its refusals, in the order asked
     Given traces and plan-limit refusals for some of the asked projects
     When ingestion is counted for the asked projects
@@ -43,3 +50,9 @@ Feature: Trace answers a staff investigation with counts and times, never conten
     When its presence is asked in that project
     Then the answer names the trace, the project, the span count and the first and last arrival
     And asking for it in another project, or for an unknown id, answers nothing
+
+  @integration
+  Scenario: A trace's start time is its latest summary's start inside the asked window
+    Given a project with one trace summarised twice inside a window and one trace before it
+    When the start times of both, of an unknown id, and of the first in another project are asked
+    Then only the trace inside the window answers, once, with its start in epoch milliseconds

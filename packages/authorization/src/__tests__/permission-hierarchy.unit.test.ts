@@ -12,8 +12,10 @@ import {
   grantablePermissionSchema,
   isGrantablePermission,
   permissionSatisfiedBy,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
   SPAN_BRAID_PERMISSION,
 } from "../registry.ts";
+import { isOrgScopedPermission } from "../scope-tiers.ts";
 
 /** Every permission before `braids:manage`, at its bitset index. Never edit; append below it. */
 const INDICES_BEFORE_BRAIDS = [
@@ -285,13 +287,43 @@ describe("the append-only registry", () => {
     expect(findPermissionIndex(SPAN_BRAID_PERMISSION)).toBe(INDICES_BEFORE_BRAIDS.length + 1);
   });
 
-  it("appends the A2A target permissions, then opsRead:view and opsCopy:create, after spans:braided, moving no earlier index", () => {
+  it("appends the A2A target permissions, then the ops permissions, traces:delete, models:call and personalProjects:view in order, after spans:braided, moving no earlier index", () => {
     expect(ALL_PERMISSIONS.slice(INDICES_BEFORE_BRAIDS.length + 2)).toEqual([
       "gatewayA2aTargets:view",
       "gatewayA2aTargets:manage",
       "opsRead:view",
       "opsCopy:create",
+      "opsSuspend:create",
+      "opsBanDomain:create",
+      "opsFeatureFlag:update",
+      "traces:delete",
+      "opsPlusDomain:manage",
+      "models:call",
+      "personalProjects:view",
     ]);
+  });
+
+  /** @scenario "PP26c The right is added without moving any other permission" */
+  it("ends in personalProjects:view, a permission only an organization grant may carry", () => {
+    expect(findPermissionIndex(PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(ALL_PERMISSIONS.length - 1);
+    expect(isOrgScopedPermission(PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(true);
+  });
+
+  /** @scenario "PP26 Nobody holds the right by accident" */
+  it("implies personalProjects:view from nothing but itself", () => {
+    const allOthers = ALL_PERMISSIONS.filter((each) => each !== PERSONAL_PROJECTS_VIEW_PERMISSION);
+
+    expect(satisfies(["personalProjects:manage"], PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(false);
+    expect(satisfies(allOthers, PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(false);
+    expect(satisfies([PERSONAL_PROJECTS_VIEW_PERMISSION], PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(
+      true,
+    );
+  });
+
+  it("appends traces:delete after the last resource when it was added, moving no earlier index", () => {
+    expect(findPermissionIndex("traces:delete")).toBe(INDICES_BEFORE_BRAIDS.length + 9);
+    expect(findPermissionIndex("traces:share")).toBeLessThan(INDICES_BEFORE_BRAIDS.length);
+    expect(grantablePermissionSchema.validate("traces:delete")).toBe(true);
   });
 
   /** @scenario "The braid permission is appended right after braids:manage and is never grantable" */

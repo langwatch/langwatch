@@ -1,11 +1,15 @@
+import { createHash } from "node:crypto";
+
 import {
   type GatewayA2aTargetWire,
+  type LangwatchModelList,
   type GatewayConnectUpstream,
-  type parseVirtualKeyConfig,
+  parseVirtualKeyConfig,
   type GatewayBudget,
   type ModelProvider,
   type VirtualKey,
   type VirtualKeyWithScopes,
+  type VirtualKeyTraceContent,
   type GatewayCacheRuleResource,
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailBundleEntry,
@@ -20,8 +24,15 @@ import {
  * looks like in the bundle.
  */
 import type { LangyMirrorTier } from "@langwatch/langy-contract";
-import { modelProviders } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_HOSTED_MODELS,
+  type LangWatchHostedModel,
+  modelProviders,
+  type PrivateEndpointBindingWire,
+} from "@langwatch/model-provider-contract";
 import { type Instant, toDate } from "@langwatch/time";
+
+import { keyScopesReachProject } from "./gateway-a2a-target.rules.ts";
 
 type GuardrailWire = {
   id: string;
@@ -213,6 +224,8 @@ export type GatewayConfigPayload = {
    * whether to duplicate the span into the mirror project.
    */
   langy_mirror_tier: LangyMirrorTier;
+  /** The key's trace content; `structural` leaves message bodies off its spans. */
+  trace_content: VirtualKeyTraceContent;
   metadata: Record<string, unknown>;
   // The VK's operator-assigned tags, lifted from config.metadata.tags.
   // The gateway stamps them on customer spans as langwatch.labels (Trace
@@ -224,6 +237,13 @@ export type GatewayConfigPayload = {
    * token; carrying it here bounds how long a stale value can be held, since the ETag moves.
    */
   expires_at: number | null;
+  /** A managed model key's LangWatch models (Go config_wire.go); absent for any other key. */
+  hosted_models?: HostedModelWire[];
+  /**
+   * The organization's hostnames bound to its private model endpoints (ADR-203), absent when it
+   * bound none. The gateway dials these addresses for a bound host and never resolves the name.
+   */
+  private_endpoints?: PrivateEndpointBindingWire[];
 };
 
 type BundlePolicyRules = GatewayConfigPayload["policy_rules"];
@@ -308,6 +328,17 @@ export function resolvePolicySideOfBundle(
   };
 }
 
+/**
+ * Providers whose saved base URL the gateway consumes (mapProvider in bifrost.go): "custom" and
+ * "openai" take Bifrost's VLLM adapter, "anthropic" a derived provider for self-hosted
+ * /v1/messages, "mistral" replaces its EU default endpoint, "elevenlabs" pins realtime residency.
+ */
+const BASE_URL_PROVIDERS = ["custom", "openai", "anthropic", "mistral", "elevenlabs"] as const;
+
+function isBaseUrlProvider(provider: string): provider is (typeof BASE_URL_PROVIDERS)[number] {
+  return (BASE_URL_PROVIDERS as readonly string[]).includes(provider);
+}
+
 export function buildProviderSlot({
   mp,
   index,
@@ -321,18 +352,9 @@ export function buildProviderSlot({
 }): ProviderSlot {
   const credentials = assembly.buildCredentials(mp, credentialReader);
   const customKeys = credentialReader.readCustomKeys(mp.customKeys);
-  // Base-URL override the gateway consumes (mapProvider in bifrost.go):
-  // "custom"/"openai" route to Bifrost's VLLM adapter; "anthropic" derives
-  // a custom provider for self-hosted /v1/messages; "elevenlabs" needs it
-  // for realtime session residency. Registry indexed by the narrowed literal,
-  // so a losing endpointKey entry fails here, not by silently emitting no base_url.
-  const endpointKey =
-    mp.provider === "custom" ||
-    mp.provider === "openai" ||
-    mp.provider === "anthropic" ||
-    mp.provider === "elevenlabs"
-      ? modelProviders[mp.provider].endpointKey
-      : undefined;
+  const endpointKey = isBaseUrlProvider(mp.provider)
+    ? modelProviders[mp.provider].endpointKey
+    : undefined;
   const registryBaseURL = endpointKey ? pickString(customKeys, endpointKey) : undefined;
   const baseURL =
     pickString(customKeys, "base_url") ?? pickString(customKeys, "BASE_URL") ?? registryBaseURL;
@@ -600,4 +622,198 @@ export interface GatewayConfigAssembly {
  */
 export interface GatewayModelProviderCredentials {
   readCustomKeys(stored: unknown): Record<string, unknown>;
+}
+
+const LANGWATCH_MODELS_KEY_PREFIX = "lwm_";
+
+/** The project's own managed model key id (ruling 8), so concurrent first resolves meet on it. */
+export function langwatchModelsKeyIdFor(projectId: string): string {
+  return `${LANGWATCH_MODELS_KEY_PREFIX}${projectId}`;
+}
+
+/** Whether a virtual key is a project's managed model key, which carries `hosted_models`. */
+export function isLangwatchModelsKeyId(id: string): boolean {
+  return id.startsWith(LANGWATCH_MODELS_KEY_PREFIX);
+}
+
+/** The key a LangWatch models call charges: any virtual key, a licence's too (ADR-271). */
+export function spendKeyOf(id: string): { virtualKeyId?: string } {
+  return isLangwatchModelsKeyId(id) ? {} : { virtualKeyId: id };
+}
+
+/** One LangWatch model a models-only key may call, as the gateway lists and prices it. */
+type HostedModelWire = {
+  id: string;
+  aliases: string[];
+  owned_by: "langwatch";
+  pricing:
+    | {
+        input_per_1m_tokens_usd: number;
+        output_per_1m_tokens_usd: number;
+        is_average: boolean;
+        pricing_version?: string;
+        tiers?: HostedPriceTierWire[];
+      }
+    | { per_1m_characters_usd: number; is_average: false };
+};
+
+/** The config payload rows a managed model key carries; models-only is a resolve-key claim. */
+type LangwatchModelsBundleWire = {
+  hosted_models: HostedModelWire[];
+};
+
+/** The LangWatch models offered on the gateway, each priced as listed; a 0 price stays 0. */
+export function langwatchModelsBundleWire({
+  models,
+}: {
+  models: readonly LangWatchHostedModel[];
+}): LangwatchModelsBundleWire {
+  return {
+    hosted_models: models
+      .filter((model) => model.offeredOnGateway)
+      .map((model) => ({
+        id: model.id,
+        aliases: [...model.aliases],
+        owned_by: "langwatch",
+        pricing: hostedPricingWire(model),
+      })),
+  };
+}
+
+/** The offered models as the gateway's `/v1/models` lists them, for a caller it cannot take. */
+export function langwatchModelListWire({
+  models,
+}: {
+  models: readonly LangWatchHostedModel[];
+}): LangwatchModelList {
+  return {
+    object: "list",
+    data: langwatchModelsBundleWire({ models }).hosted_models.map(({ id, owned_by, pricing }) => ({
+      id,
+      object: "model" as const,
+      created: 0 as const,
+      owned_by,
+      pricing,
+    })),
+  };
+}
+
+/** One listed step of a tiered price, as the gateway reads it. */
+type HostedPriceTierWire = {
+  below_input_tokens?: number;
+  input_per_1m_tokens_usd: number;
+  pricing_version?: string;
+  charged_from?: string;
+};
+
+/**
+ * A listed price as the gateway reads it. A tiered one keeps its first step as the flat input
+ * price, so a gateway that reads no tiers lists that (ADR-004 in instant-eval-judge).
+ */
+function hostedPricingWire({ listedPrice }: LangWatchHostedModel): HostedModelWire["pricing"] {
+  if (listedPrice.unit === "characters") {
+    return { per_1m_characters_usd: listedPrice.usdPer1M, is_average: false };
+  }
+  return {
+    input_per_1m_tokens_usd: listedPrice.inputUsdPer1M,
+    output_per_1m_tokens_usd: listedPrice.outputUsdPer1M,
+    is_average: listedPrice.isAverage,
+    ...(listedPrice.routePricingVersion
+      ? { pricing_version: listedPrice.routePricingVersion }
+      : {}),
+    ...(listedPrice.tiers ? { tiers: listedPrice.tiers.map(hostedPriceTierWire) } : {}),
+  };
+}
+
+function hostedPriceTierWire(
+  tier: NonNullable<
+    Extract<LangWatchHostedModel["listedPrice"], { unit: "tokens" }>["tiers"]
+  >[number],
+): HostedPriceTierWire {
+  return {
+    ...(tier.belowInputTokens === undefined ? {} : { below_input_tokens: tier.belowInputTokens }),
+    input_per_1m_tokens_usd: tier.inputUsdPer1M,
+    ...(tier.routePricingVersion ? { pricing_version: tier.routePricingVersion } : {}),
+    ...(tier.chargedFrom ? { charged_from: tier.chargedFrom } : {}),
+  };
+}
+
+/** A LangWatch models key dispatches to no provider of its project, so none is excluded either. */
+export const NO_PROVIDER_EXCLUSIONS = {
+  routing_excluded_providers: [],
+  access_excluded_providers: [],
+  routing_policy_name: null,
+} as const satisfies Pick<
+  GatewayConfigPayload,
+  "routing_excluded_providers" | "access_excluded_providers" | "routing_policy_name"
+>;
+
+/**
+ * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
+ * project's provider credentials or agent targets (ruling 2), keeping its budgets; a customer key
+ * with LangWatch models on, or an entitled licence key, gets its jobs beside its own reach.
+ */
+export function confineToLangwatchModels({
+  vk,
+  traceProject,
+  licensed,
+  payload,
+}: ServedKey & { payload: GatewayConfigPayload }): GatewayConfigPayload {
+  if (!isLangwatchModelsKeyId(vk.id)) {
+    const models = servedLangwatchModels({ vk, traceProject, licensed });
+    return models.length === 0 ? payload : { ...payload, ...langwatchModelsBundleWire({ models }) };
+  }
+  return {
+    ...payload,
+    ...langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }),
+    ...NO_PROVIDER_EXCLUSIONS,
+    providers: [],
+    fallback: { ...payload.fallback, chain: [] },
+    a2a_targets: [],
+  };
+}
+
+/** A key, the trace project materialise resolved, and whether its licence names managed models. */
+type ServedKey = {
+  vk: VirtualKeyWithScopes;
+  traceProject: { id: string; teamId: string } | null;
+  licensed: boolean;
+};
+
+/**
+ * The jobs each kind of key calls: a customer key System One and Decisions only (ADR-270 decision
+ * 5); a licence key those and Judge, never PII, which runs in the install's cluster (ADR-271).
+ */
+const SERVED_JOBS = {
+  none: [],
+  customer: ["instant", "evals"],
+  licence: ["instant", "evals", "judge"],
+} as const satisfies Record<string, readonly LangWatchHostedModel["job"][]>;
+
+/** Which jobs a key serves: LangWatch models switched on, or an entitled licence (ADR-270, 271). */
+function servedKind({ vk, licensed }: ServedKey): keyof typeof SERVED_JOBS {
+  if (vk.purpose === "CONNECT") return licensed ? "licence" : "none";
+  return parseVirtualKeyConfig(vk.config).langwatchModels ? "customer" : "none";
+}
+
+/** The LangWatch models a key serves, carried by a trace project the key reaches. */
+function servedLangwatchModels(key: ServedKey): readonly LangWatchHostedModel[] {
+  if (isLangwatchModelsKeyId(key.vk.id)) return LANGWATCH_HOSTED_MODELS;
+  const jobs: readonly LangWatchHostedModel["job"][] = SERVED_JOBS[servedKind(key)];
+  if (jobs.length === 0 || !key.traceProject) return [];
+  if (!keyScopesReachProject({ vk: key.vk, project: key.traceProject })) return [];
+  return LANGWATCH_HOSTED_MODELS.filter((model) => jobs.includes(model.job));
+}
+
+/** A LangWatch models key's extra version part: its served list, so a changed price moves it. */
+export function langwatchModelsVersionParts(key: ServedKey): string[] {
+  const models = servedLangwatchModels(key);
+  if (models.length === 0) return [];
+  const served = JSON.stringify(langwatchModelsBundleWire({ models }));
+  return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
+}
+
+/** A stored credential's key bag: a plain object, never an array or null. */
+export function isKeyBag(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -78,6 +78,7 @@ import { spanBraidHonourOwnerRule } from "./rules/span-braid-honour-owner.rule.m
 import { standInCastRule } from "./rules/stand-in-cast.rule.mjs";
 import { storeContainmentRule } from "./rules/store-containment.rule.mjs";
 import { suppressionStatesWhyRuleFor } from "./rules/suppression-states-why.rule.mjs";
+import { tableDataIsStableRule } from "./rules/table-data-is-stable.rule.mjs";
 import { temporalOnlyRule } from "./rules/temporal-only.rule.mjs";
 import { testDescriptionIsAnActionRule } from "./rules/test-description-is-an-action.rule.mjs";
 import { transportDeclaresRule } from "./rules/transport-declares.rule.mjs";
@@ -174,6 +175,7 @@ const HOUSE_RULES = [
   effectDerivesStateRule,
   noReduxRule,
   queryDataInStateRule,
+  tableDataIsStableRule,
 ];
 
 /** Judges disables of the house rules above, so it is built from them rather than listed. */
@@ -189,6 +191,7 @@ export {
   effectDerivesStateRule,
   noReduxRule,
   queryDataInStateRule,
+  tableDataIsStableRule,
   enterpriseLicenseHeaderRule,
   eventingRolePurityRule,
   signatureMirrorRule,

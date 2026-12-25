@@ -58,8 +58,10 @@ describe("the routes each legacy project key scope flag opens", () => {
           "GET evaluators /",
           "GET evaluators /:evaluatorId/versions",
           "GET evaluators /:idOrSlug",
+          "GET evaluators /templates",
           "POST evaluations-legacy /api/evaluations/:evaluator/:subpath/evaluate",
           "POST evaluations-legacy /api/evaluations/:evaluator/evaluate",
+          "POST evaluations-legacy /api/guardrails/:evaluator/:subpath/evaluate",
           "POST evaluations-legacy /api/guardrails/:evaluator/evaluate",
         ],
         "legacy_project_key_experiments": [
@@ -75,6 +77,7 @@ describe("the routes each legacy project key scope flag opens", () => {
           "GET evaluations /runs/:runId",
           "GET evaluations /runs/:runId/results",
           "GET experiments /",
+          "GET experiments /:experimentSlug/runs/:runId/feedback",
           "GET experiments /:slug",
           "GET experiments /:slug/versions",
           "GET experiments /:slug/workbench-state",

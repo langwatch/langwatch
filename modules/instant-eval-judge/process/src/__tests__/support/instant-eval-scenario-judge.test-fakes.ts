@@ -120,7 +120,7 @@ export const SYNTHETIC_SCENARIO_PRICING: InstantEvalJudgeRoutePricing = {
 };
 
 /**
- * The verdict tool as `@langwatch/scenario` 1.8.1's judge sends it for the three criteria below,
+ * The verdict tool as `@langwatch/scenario` 1.8.2's judge sends it for the three criteria below,
  * keys renamed to the call's; apps/scenario-child's judge-preview client test pins it to the SDK.
  */
 const FINISH_TEST: InstantEvalScenarioJudgeTool = finishTestTool;

@@ -15,7 +15,9 @@ import {
   PLATFORM_TENANT_ID,
 } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { ledgerTables } from "@langwatch/upgrade";
 import { TASKS_APP_DIRECTORY } from "@langwatch/upgrade/gate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -39,6 +41,8 @@ const FLAG = "ops_agent_access_enabled";
 const REQUESTER_PREFIX = "lwsr_";
 const PRINCIPAL = "LangWatch Support";
 const AGENT_IP = "203.0.113.7";
+/** What ACME's audit log shows for the agent: its /24, never the machine's address. */
+const AGENT_NETWORK = "203.0.113.0/24";
 const VERIFIER = "v".repeat(43);
 const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const REASON = "fix ACME's broken evaluator";
@@ -87,6 +91,7 @@ async function provisionLangWatchQL({ clickHouseUrl }: { clickHouseUrl: string }
 
 const answerSchema = z.looseObject({ code: z.string().optional() });
 const createdSchema = z.object({ requestId: z.string() });
+const redeemedOpsSchema = z.object({ opsToken: z.string() });
 const redeemedSchema = z.object({ apiKey: z.string(), organizationId: z.string() });
 
 describe.skipIf(!stores)("given staff access keys on the live api", () => {
@@ -232,6 +237,45 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
     return { apiKey, requestId, requesterKey };
   }
 
+  /** An `ops:read` session on the platform naming its functions, redeemed for its ops token. */
+  async function redeemedOpsToken({ functions }: { functions: string[] }) {
+    const requesterKey = await enrolledRequester();
+    const asked = await call({
+      path: "/api/staff-access/requests",
+      method: "POST",
+      bearer: requesterKey,
+      body: {
+        scopes: ["ops:read"],
+        functions,
+        reason: REASON,
+        codeChallenge: CHALLENGE,
+        codeChallengeMethod: "S256",
+        machine: "olivia-macbook",
+      },
+    });
+    expect(asked.status, asked.text).toBe(200);
+    const { requestId } = createdSchema.parse(asked.json);
+    requestIds.push(requestId);
+    await prisma.staffAccessRequest.update({
+      where: { id: requestId },
+      data: {
+        status: "approved",
+        approvedAt: new Date(),
+        approvalCredentialId: "credential1",
+        approvalSignature: "c2lnbmVk",
+        signedHash: "approved-in-test",
+      },
+    });
+    const redeemed = await call({
+      path: `/api/staff-access/requests/${requestId}/redeem`,
+      method: "POST",
+      bearer: requesterKey,
+      body: { codeVerifier: VERIFIER },
+    });
+    expect(redeemed.status, redeemed.text).toBe(200);
+    return { opsToken: redeemedOpsSchema.parse(redeemed.json).opsToken, requestId };
+  }
+
   const traceSearch = ({ bearer, projectId }: { bearer: string; projectId: string }) =>
     call({
       path: "/api/traces/search",
@@ -319,6 +363,9 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
       });
       await prisma.evaluator.deleteMany({ where: { projectId: organization.projectId } });
       await prisma.monitor.deleteMany({ where: { projectId: organization.projectId } });
+      await prisma.trigger.deleteMany({ where: { projectId: organization.projectId } });
+      await prisma.slackConnectionClaim.deleteMany({ where });
+      await prisma.slackIntegration.deleteMany({ where });
       await prisma.dataset.deleteMany({ where: { projectId: organization.projectId } });
       await prisma.llmPromptConfigVersion.deleteMany({
         where: { projectId: organization.projectId },
@@ -485,6 +532,46 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
     });
   });
 
+  describe("when a support key without content runs LangWatchQL, samples a run or resolves a stored object", () => {
+    /** @scenario "A key without org:content cannot run LangWatchQL, sample an instant eval run or resolve a stored object" */
+    it("is refused 403 with staff_content_not_approved on each and the refusals are trailed", async () => {
+      const { apiKey, requestId } = await redeemedKey({ scopes: ["org:support"] });
+
+      const lwql = await call({
+        path: "/api/v1/query",
+        method: "POST",
+        bearer: apiKey,
+        projectId: acme.projectId,
+        body: { sql: "SELECT count() AS traces FROM traces", projectId: acme.projectId },
+      });
+      const sample = await call({
+        path: "/api/v1/instant-evals/run-missing/sample",
+        bearer: apiKey,
+        projectId: acme.projectId,
+      });
+      const stored = await call({
+        path: `/api/stored-objects/object-missing?projectId=${acme.projectId}&audience=project:view`,
+        bearer: apiKey,
+        projectId: acme.projectId,
+      });
+
+      expect([lwql, sample, stored].map(({ status, code }) => ({ status, code }))).toEqual([
+        { status: 403, code: "staff_content_not_approved" },
+        { status: 403, code: "staff_content_not_approved" },
+        { status: 403, code: "staff_content_not_approved" },
+      ]);
+      const trail = await prisma.staffAccessEvent.findMany({
+        where: { requestId },
+        orderBy: { at: "asc" },
+      });
+      expect(trail.map(({ status, errorCode }) => ({ status, errorCode }))).toEqual([
+        { status: 403, errorCode: "staff_content_not_approved" },
+        { status: 403, errorCode: "staff_content_not_approved" },
+        { status: 403, errorCode: "staff_content_not_approved" },
+      ]);
+    });
+  });
+
   describe("when a support key on ACME approved to spend creates an evaluator and a dataset", () => {
     /** @scenario "A support key creates an evaluator and a dataset as LangWatch Support" */
     it("creates both and ACME's audit log names LangWatch Support, Olivia and the reason for each", async () => {
@@ -544,7 +631,7 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
       ).toEqual([
         {
           actorUserId: oliviaId,
-          ipAddress: AGENT_IP,
+          ipAddress: AGENT_NETWORK,
           metadata: expect.objectContaining({
             principal: PRINCIPAL,
             reason: REASON,
@@ -554,7 +641,7 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
         },
         {
           actorUserId: oliviaId,
-          ipAddress: AGENT_IP,
+          ipAddress: AGENT_NETWORK,
           metadata: expect.objectContaining({
             principal: PRINCIPAL,
             reason: REASON,
@@ -649,6 +736,85 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
     });
   });
 
+  describe("when a support key on ACME approved to spend points triggers somewhere", () => {
+    /** @scenario "A support key never points a trigger at a webhook" */
+    it("is refused a webhook on create and update, and creates and renames email and Slack ones", async () => {
+      const { apiKey, requestId } = await redeemedKey({
+        scopes: ["org:support"],
+        spendApproved: true,
+      });
+      const filters = { "traces.error": ["true"] };
+      const create = (body: Record<string, unknown>) =>
+        call({
+          path: "/api/triggers",
+          method: "POST",
+          bearer: apiKey,
+          projectId: acme.projectId,
+          body: { filters, ...body },
+        });
+
+      const webhook = await create({
+        name: `Staff webhook ${ns}`,
+        action: "SEND_WEBHOOK",
+        actionParams: { url: "https://collector.example.com/hook" },
+      });
+      const email = await create({
+        name: `Staff email ${ns}`,
+        action: "SEND_EMAIL",
+        actionParams: { members: ["olivia@acme.test"] },
+      });
+      const slack = await create({
+        name: `Staff slack ${ns}`,
+        action: "SEND_SLACK_MESSAGE",
+        actionParams: {
+          slackDelivery: "webhook",
+          slackWebhook: "https://hooks.slack.com/services/T000/B000/staffsupport",
+        },
+      });
+
+      expect({ status: webhook.status, code: webhook.code }).toEqual({
+        status: 403,
+        code: "staff_webhook_not_allowed",
+      });
+      expect(email.status, email.text).toBe(201);
+      expect(slack.status, slack.text).toBe(201);
+      expect(
+        await prisma.trigger.count({
+          where: { projectId: acme.projectId, name: `Staff webhook ${ns}` },
+        }),
+      ).toBe(0);
+
+      const { id: emailId } = z.object({ id: z.string() }).parse(email.json);
+      const patch = (body: Record<string, unknown>) =>
+        call({
+          path: `/api/triggers/${emailId}`,
+          method: "PATCH",
+          bearer: apiKey,
+          projectId: acme.projectId,
+          body,
+        });
+      const toWebhook = await patch({
+        actionParams: { url: "https://collector.example.com/hook" },
+      });
+      const renamed = await patch({ name: `Staff email renamed ${ns}` });
+
+      expect({ status: toWebhook.status, code: toWebhook.code }).toEqual({
+        status: 403,
+        code: "staff_webhook_not_allowed",
+      });
+      expect(renamed.status, renamed.text).toBe(200);
+
+      const trail = await prisma.staffAccessEvent.findMany({
+        where: { requestId, errorCode: "staff_webhook_not_allowed" },
+        orderBy: { at: "asc" },
+      });
+      expect(trail.map(({ method, path, status }) => ({ method, path, status }))).toEqual([
+        { method: "POST", path: "/api/triggers", status: 403 },
+        { method: "PATCH", path: `/api/triggers/${emailId}`, status: 403 },
+      ]);
+    });
+  });
+
   describe("when a support key on ACME reaches for members, API keys or secrets", () => {
     /** @scenario "A support key cannot touch members, API keys or secrets" */
     it("is refused on each and nothing changes", async () => {
@@ -687,6 +853,65 @@ describe.skipIf(!stores)("given staff access keys on the live api", () => {
         readSecrets: { status: 403, code: "api_key_permission_denied" },
       });
       expect(await prisma.apiKey.count({ where: { organizationId: acme.id } })).toBe(keysBefore);
+    });
+  });
+
+  describe("when a platform session names upgrade.steps and a step failed with no code", () => {
+    /** @scenario "upgrade.steps reads the real ledger through the installed door" */
+    it("answers the step's cleaned error over the wire, and leaves a trail row", async () => {
+      const stepId = `test:staff-access-${ns}`;
+      const error =
+        "Code: 241. DB::Exception: Memory limit (total) exceeded: while reading 'Jane Doe called'";
+      // The upgrade ledger belongs to the installation, not to a tenant.
+      const installWide = skipTenantCheck({ SKIP_TENANT_CHECK: true }).sql;
+      const postgres = {
+        query: async <Row extends object>(text: string, values: unknown[] = []) => ({
+          rows: await prisma.$queryRawUnsafe<Row[]>(`${installWide} ${text}`, ...values),
+        }),
+      };
+      const { step } = await ledgerTables({ postgres });
+      await postgres.query(
+        `INSERT INTO ${step}
+          ("id", "kind", "mode", "status", "attempt", "last_error", "report", "updated_at")
+        VALUES ($1, 'data', 'background', 'failed', 3, $2, $3::jsonb, now())`,
+        [stepId, error, JSON.stringify({ rowsSeen: 12, afterKey: "row_of_jane" })],
+      );
+      try {
+        const { opsToken, requestId } = await redeemedOpsToken({ functions: ["upgrade.steps"] });
+
+        const answered = await call({
+          path: "/api/staff-access/functions/upgrade.steps",
+          method: "POST",
+          bearer: opsToken,
+          body: { input: { stepId } },
+        });
+
+        expect(answered.status, answered.text).toBe(200);
+        const { output } = z
+          .object({ output: z.object({ items: z.array(z.looseObject({})) }) })
+          .parse(answered.json);
+        expect(output.items).toEqual([
+          expect.objectContaining({
+            stepId,
+            state: "failed",
+            attempt: 3,
+            checkpointCounts: { rowsSeen: 12 },
+            error: expect.objectContaining({
+              code: "other",
+              databaseCodes: ["clickhouse_241"],
+              message: "Code: 241. DB::Exception: Memory limit (total) exceeded: while reading …",
+            }),
+          }),
+        ]);
+        expect(answered.text).not.toContain("Jane");
+        expect(answered.text).not.toContain("row_of_jane");
+        const trail = await prisma.staffAccessEvent.findMany({ where: { requestId } });
+        expect(trail.map(({ path, status }) => ({ path, status }))).toEqual([
+          { path: "/api/staff-access/functions/upgrade.steps", status: 200 },
+        ]);
+      } finally {
+        await postgres.query(`DELETE FROM ${step} WHERE "id" = $1`, [stepId]);
+      }
     });
   });
 });

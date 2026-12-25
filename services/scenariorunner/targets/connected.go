@@ -33,7 +33,7 @@ const (
 type ConnectedAgent struct {
 	config        ConnectedAgentData
 	projectAPIKey string
-	parameters    *jsjson.Object
+	params        *jsjson.Object
 	logger        *zap.Logger
 	client        *http.Client
 	sleep         func(context.Context, time.Duration)
@@ -61,8 +61,12 @@ func NewConnectedAgent(config ConnectedAgentData, opts ConnectedAgentOptions) *C
 	if logger == nil {
 		logger = zap.NewNop()
 	}
+	params := opts.Parameters
+	if params == nil {
+		params = jsjson.NewObject()
+	}
 	return &ConnectedAgent{
-		config: config, projectAPIKey: opts.ProjectAPIKey, parameters: opts.Parameters,
+		config: config, projectAPIKey: opts.ProjectAPIKey, params: params,
 		logger: logger, client: client, sleep: sleepContext,
 	}
 }
@@ -131,7 +135,7 @@ func (a *ConnectedAgent) requestBody(turn Turn, traceparent string) string {
 		Set("messages", MessagesJSON(turn.Messages)).
 		Set("newMessages", MessagesJSON(turn.NewMessages)).
 		Set("threadId", turn.ThreadID).
-		Set("params", paramsOrEmpty(a.parameters))
+		Set("params", a.params)
 	if has {
 		obj.Set("session", held)
 	}
@@ -141,13 +145,6 @@ func (a *ConnectedAgent) requestBody(turn Turn, traceparent string) string {
 		obj.Set("traceparent", nil)
 	}
 	return jsjson.Stringify(obj)
-}
-
-func paramsOrEmpty(p *jsjson.Object) *jsjson.Object {
-	if p == nil {
-		return jsjson.NewObject()
-	}
-	return p
 }
 
 func (a *ConnectedAgent) postUntilNotBusy(ctx context.Context, req relayRequest) (relayResponse, error) {

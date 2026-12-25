@@ -4,7 +4,9 @@ import type {
   SignedInWith,
 } from "@langwatch/identity-contract";
 import { moduleApi, type Named } from "@langwatch/module";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import type { InviteLanding } from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
 import type {
   UpdateUserEmailInput,
   UserCaller,
@@ -18,7 +20,7 @@ import type {
 } from "@langwatch/user-contract";
 import { z } from "zod";
 
-import type { AppPage } from "./auth-lifecycle.events.ts";
+import type { AppPage, BlockedSignUpDoor, BlockedSignUpReason } from "./auth-lifecycle.events.ts";
 import type {
   BrowserSessionInventoryEntry,
   BrowserSessionResolution,
@@ -80,6 +82,16 @@ export type CliTokenRecordEntry = Readonly<{
   organizationId: string;
   /** The login key the session minted at sign-in, where it minted one. */
   cliApiKeyId?: string | undefined;
+  /** A login across organizations (ADR-212): what it reaches and its key in each. */
+  login?: Readonly<{
+    reach: "all" | "organizations" | "projects";
+    projectCount: number | null;
+    parts: readonly Readonly<{
+      organizationId: string;
+      organizationName: string;
+      apiKeyId: string;
+    }>[];
+  }>;
   issuedAtMs: number;
   expiresAtMs: number;
   clientInfo?: Readonly<{
@@ -99,6 +111,35 @@ export interface AuthUsageCount {
   readonly signedInUsers: number;
 }
 
+/** A sign-up auth refused as abuse, as its own request saw it; the address never leaves auth. */
+export type BlockedSignUpRefusal = Readonly<{
+  email: string;
+  reason: BlockedSignUpReason;
+  door: BlockedSignUpDoor;
+  /** Cloudflare's country code for the caller, when it named one. */
+  country: string | null;
+}>;
+
+/** A refused sign-up kept for 24 hours by its `blockId`, the address as typed (ADR-228). */
+export type BlockedSignUp = Readonly<{
+  email: string;
+  reason: BlockedSignUpReason;
+  door: BlockedSignUpDoor;
+  country: string | null;
+  occurredAt: number;
+}>;
+
+/**
+ * Whose browser sessions end, and what stays: the one session `exceptSessionId` names, or those
+ * created after `createdUntil`, for a sign-in that does not know its own. Never both.
+ */
+export type BrowserSessionsEnding = Readonly<
+  { userId: string } & (
+    | { exceptSessionId?: string; createdUntil?: never }
+    | { exceptSessionId?: never; createdUntil: Instant }
+  )
+>;
+
 /**
  * Everything the auth module does for a caller: the signed-in browser session,
  * and the signed-out front door that stands before they have one — one
@@ -115,6 +156,21 @@ export interface AuthApi {
    * owned here). The account-security offer asks rather than redeclaring it.
    */
   offersTwoStepVerification(): boolean;
+  /**
+   * Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page is
+   * handed the site key only when it does, so the widget never shows with nothing checking it.
+   */
+  offersSignUpChallenge(): boolean;
+  /**
+   * Refuses with `auth_human_check_failed` unless the Turnstile token passes, and with
+   * `auth_human_check_unavailable` when Cloudflare cannot answer; a deployment without both keys
+   * asks nothing. Organization asks it before an invitation is accepted or sent (ADR-211 v5).
+   */
+  assertHumanCheckPassed(input: {
+    token: string | undefined;
+    callerAddress: string | null;
+    purpose: "invite_acceptance" | "invite_sending";
+  }): Promise<void>;
   /**
    * How this person signed in on this session, read off the factors it recorded.
    * `unknown` where the session recorded none or is not theirs: never a guess.
@@ -133,6 +189,10 @@ export interface AuthApi {
   findDialableIdentityProviderOrigins(): string[];
   /** The social providers this deployment mounted, by the id the sign-in rail dials. */
   findMountedSocialMethodIds(): string[];
+  /** The mounted ones offered now: out of any release flag, read per call (ADR-268 v4). */
+  findOfferedSocialMethodIds(): Promise<string[]>;
+  /** The mounted ones a release flag still holds back, read per call (ADR-268 v4). */
+  findHeldBackSocialMethodIds(): Promise<string[]>;
   /**
    * The impersonation this session carries: a lapsed, half-written or self-naming claim, one whose
    * actor is not the session's user, or a session that is gone, reads as none.
@@ -246,7 +306,7 @@ export interface AuthApi {
     userId: string;
     identifierId: string;
   }): Promise<{ ended: number }>;
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+  revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void>;
   revokeBrowserSession(input: { sessionId: string }): Promise<void>;
   revokeOtherBrowserSessions(input: { userId: string; keepSessionId: string }): Promise<void>;
 
@@ -292,12 +352,27 @@ export interface AuthApi {
   /** Mails a fresh confirmation link. Asking twice sends twice. */
   requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
   /**
-   * Mails a sign-up confirmation link, refusing an address that already has an account. Where
-   * the installation has no email at all, it mails nothing and answers an unconfirmed proof.
+   * Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail.
+   * With no email at all it mails nothing: an unconfirmed proof, or the account named. A Turnstile
+   * challenge, where configured, comes first (ADR-211); abuse is announced with `callerCountry`.
    */
   requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      /** The sign-up's first touch, carried on the link so any tab or device it opens keeps it. */
+      firstTouch?: FirstTouch;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest>;
+  /**
+   * Records a sign-up auth refused as abuse: keeps the address 24 hours by a new `blockId` and
+   * records `sign_up_blocked`. Never awaited, never throws: a failure is logged (ADR-228).
+   */
+  recordBlockedSignUp(input: BlockedSignUpRefusal): void;
+  /** The refused sign-up kept under `blockId`; empty once its 24 hours have passed. */
+  findBlockedSignUp(input: Readonly<{ blockId: string }>): Promise<BlockedSignUp[]>;
   /**
    * Starts identity's PKCE ceremony for the signed-in caller's own address, metered per caller;
    * refuses an account with no address, and an installation that cannot send email.

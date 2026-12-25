@@ -71,10 +71,12 @@ function logRecordRow({
   traceId,
   body,
   timeMs,
+  wireTraceId = traceId,
 }: {
   traceId: string;
   body: string;
   timeMs: number;
+  wireTraceId?: string;
 }) {
   return {
     TenantId: tenantId,
@@ -90,7 +92,7 @@ function logRecordRow({
     ScopeAttributesJson: "{}",
     ScopeAttributeKeys: [],
     ScopeDroppedAttributesCount: 0,
-    WireTraceId: traceId,
+    WireTraceId: wireTraceId,
     WireSpanId: "1111aaaa2222bbbb",
     CorrelationTraceId: traceId,
     CorrelationSpanId: "1111aaaa2222bbbb",
@@ -201,6 +203,10 @@ describe.skipIf(!clickHouseConfigured)("LogRecordStorageClickHouseRepository bat
         query: `ALTER TABLE stored_log_records DELETE WHERE startsWith(TenantId, {tag:String})`,
         query_params: { tag },
       });
+      await ch.command({
+        query: `ALTER TABLE trace_removals DELETE WHERE startsWith(TenantId, {tag:String})`,
+        query_params: { tag },
+      });
     }
   });
 
@@ -289,6 +295,89 @@ describe.skipIf(!clickHouseConfigured)("LogRecordStorageClickHouseRepository bat
         rows.filter((row) => row.traceId === traceId).map((row) => row.body);
       expect(bodiesOf(FAR_TRACE)).toEqual(["far-own"]);
       expect(bodiesOf(SMALL_TRACE)).toEqual(["small-0", "small-1"]);
+    });
+  });
+
+  describe("given a kept, an archived, a restored and a deleted trace with logs in both tables", () => {
+    const removedTag = `${tag}-removed`;
+    const idOf = (name: string) => `${removedTag}-${name}`;
+    const names = ["archived", "deleted", "kept", "restored"];
+    const visible = ["kept", "restored"];
+    const traces = names.map((name) => ({ traceId: idOf(name), occurredAtMs: baseMs }));
+
+    beforeAll(async () => {
+      const settings = { async_insert: 0, wait_for_async_insert: 0 } as const;
+      await ch.insert({
+        table: "log_records",
+        values: [
+          ...names.map((name) => logRecordRow({ traceId: idOf(name), body: name, timeMs: baseMs })),
+          logRecordRow({
+            traceId: idOf("kept"),
+            wireTraceId: idOf("archived"),
+            body: "sent under the archived trace",
+            timeMs: baseMs,
+          }),
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: settings,
+      });
+      await ch.insert({
+        table: "stored_log_records",
+        values: names.map((name) =>
+          storedLogRow({ traceId: idOf(name), spanId: "span-0", body: name, timeMs: baseMs }),
+        ),
+        format: "JSONEachRow",
+        clickhouse_settings: settings,
+      });
+      await ch.insert({
+        table: "trace_removals",
+        values: [
+          { name: "archived", State: "archived", at: baseMs },
+          { name: "deleted", State: "deleted", at: baseMs },
+          { name: "restored", State: "archived", at: baseMs },
+          { name: "restored", State: "restored", at: baseMs + 1_000 },
+        ].map(({ name, State, at }) => ({
+          TenantId: tenantId,
+          TraceId: idOf(name),
+          State,
+          UpdatedAt: new Date(at),
+        })),
+        format: "JSONEachRow",
+        clickhouse_settings: settings,
+      });
+    });
+
+    /** @scenario "The logs of an archived or deleted trace are not read from either table" */
+    it("answers only the kept and the restored trace's records, as a batch", async () => {
+      const bodies = (rows: { body: string }[]) => rows.map((row) => row.body).toSorted();
+
+      expect(bodies(await repository.findLogsByTraceIds({ tenantId, traces }))).toEqual(visible);
+      expect(bodies(await repository.findLogRecordsByTraceIds({ tenantId, traces }))).toEqual(
+        visible,
+      );
+    });
+
+    /** @scenario "The logs of an archived or deleted trace are not read from either table" */
+    it.each(names)("reads the %s trace's logs on its own only when it is visible", async (name) => {
+      const target = { tenantId, traceId: idOf(name), occurredAtMs: baseMs };
+      const expected = visible.includes(name) ? [name] : [];
+
+      const stored = await repository.findLogsByTraceId(target);
+      const canonical = await repository.findLogRecordsByTraceId(target);
+
+      expect(stored.map((row) => row.body)).toEqual(expected);
+      expect(canonical.map((row) => row.body)).toEqual(expected);
+    });
+
+    /** @scenario "A log correlated to a kept trace but sent under an archived one is not read" */
+    it("leaves out the kept trace's record sent under the archived one", async () => {
+      const rows = await repository.findLogRecordsByTraceId({
+        tenantId,
+        traceId: idOf("kept"),
+        occurredAtMs: baseMs,
+      });
+
+      expect(rows.map((row) => row.body)).toEqual(["kept"]);
     });
   });
 });

@@ -4,15 +4,18 @@ import { z } from "zod";
 import { automationFilterValueSchema, automationFiltersSchema } from "./automation-filters.ts";
 import { MAX_TRACE_DEBOUNCE_MS, MIN_TRACE_DEBOUNCE_MS } from "./cadences.ts";
 import { graphAlertActionParamsSchema } from "./graph-alert.ts";
+import { datasetSampleRateSchema } from "./providers/dataset.ts";
+import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
-import { triggerFireRowSchema } from "./trigger.queries.ts";
+import { TRIGGER_MATCH_PREVIEW_LIMIT, triggerFireRowSchema } from "./trigger.queries.ts";
 import {
   alertTypeSchema,
   notificationCadenceSchema,
   triggerActionSchema,
   triggerTemplateDraftSchema,
 } from "./trigger.ts";
+import { valueAlertRuleWireSchema } from "./value-alert.ts";
 
 /**
  * Transport input schemas for the automation authoring and activity surfaces; separate
@@ -94,6 +97,7 @@ const automationApiActionParamsSchemaDefinition = z.object({
   datasetMapping: z
     .object({ mapping: z.unknown().optional(), expansions: z.array(z.string()).optional() })
     .optional(),
+  sampleRate: datasetSampleRateSchema.optional(),
   annotators: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   // ADR-040 SEND_WEBHOOK destination — the per-action provider schema
   // re-validates the shape (https-only URL, sanitized headers) below.
@@ -102,6 +106,9 @@ const automationApiActionParamsSchemaDefinition = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   bodyTemplate: z.string().nullable().optional(),
   contentType: z.string().optional(),
+  // ADD_LABEL: the label provider's own fields, without its default so no other action gets one.
+  label: labelActionParamsSchema.shape.label.optional(),
+  removeOnPass: labelActionParamsSchema.shape.removeOnPass.unwrap().optional(),
 });
 export interface AutomationApiActionParamsSchema extends Named<
   typeof automationApiActionParamsSchemaDefinition
@@ -203,6 +210,19 @@ export const automationApiToggleTriggerInputSchema: AutomationApiToggleTriggerIn
   automationApiToggleTriggerInputSchemaDefinition;
 export type AutomationApiToggleTriggerInput = z.infer<typeof automationApiToggleTriggerInputSchema>;
 
+/** Suspension (ADR-209): the projects of the organizations only the suspended person belongs to. */
+const automationApiDeactivateProjectTriggersInputSchemaDefinition = z
+  .object({ projectIds: z.array(z.string().min(1)).readonly() })
+  .strict();
+export interface AutomationApiDeactivateProjectTriggersInputSchema extends Named<
+  typeof automationApiDeactivateProjectTriggersInputSchemaDefinition
+> {}
+export const automationApiDeactivateProjectTriggersInputSchema: AutomationApiDeactivateProjectTriggersInputSchema =
+  automationApiDeactivateProjectTriggersInputSchemaDefinition;
+export type AutomationApiDeactivateProjectTriggersInput = z.infer<
+  typeof automationApiDeactivateProjectTriggersInputSchema
+>;
+
 /** The channels a connection's bot can see; a webhook connection lists nothing (`no_token`). */
 const automationApiListSlackChannelsInputSchemaDefinition = z.object({
   projectId: z.string(),
@@ -286,6 +306,7 @@ const automationApiTestFireInputSchemaDefinition = z.object({
       operator: z.string().max(10).optional(),
       threshold: z.number().optional(),
       timePeriodMinutes: z.number().int().positive().optional(),
+      periodLabel: z.string().max(100).optional(),
     })
     .nullable()
     .default(null),
@@ -308,7 +329,7 @@ export const automationApiTestFireInputSchema: AutomationApiTestFireInputSchema 
   automationApiTestFireInputSchemaDefinition;
 export type AutomationApiTestFireInput = z.infer<typeof automationApiTestFireInputSchema>;
 
-/** The email the drawer previews: the test-fire's example context, with no delivery. */
+/** The email the drawer previews with example data, with no delivery. */
 const automationApiPreviewEmailInputSchemaDefinition = automationApiTestFireInputSchema.pick({
   projectId: true,
   trigger: true,
@@ -322,6 +343,33 @@ export interface AutomationApiPreviewEmailInputSchema extends Named<
 export const automationApiPreviewEmailInputSchema: AutomationApiPreviewEmailInputSchema =
   automationApiPreviewEmailInputSchemaDefinition;
 export type AutomationApiPreviewEmailInput = z.infer<typeof automationApiPreviewEmailInputSchema>;
+
+/** Characters of one text of a match an email preview is built from. */
+const PREVIEW_MATCH_TEXT_MAX = 2_000;
+
+/** The email built from the matches given, or from the example data without them. */
+const automationApiPreviewMatchedEmailInputSchemaDefinition = z.object({
+  ...automationApiPreviewEmailInputSchemaDefinition.shape,
+  matches: z
+    .array(
+      z.object({
+        traceId: z.string().max(500),
+        input: z.string().max(PREVIEW_MATCH_TEXT_MAX),
+        output: z.string().max(PREVIEW_MATCH_TEXT_MAX),
+      }),
+    )
+    .min(1)
+    .max(TRIGGER_MATCH_PREVIEW_LIMIT)
+    .optional(),
+});
+export interface AutomationApiPreviewMatchedEmailInputSchema extends Named<
+  typeof automationApiPreviewMatchedEmailInputSchemaDefinition
+> {}
+export const automationApiPreviewMatchedEmailInputSchema: AutomationApiPreviewMatchedEmailInputSchema =
+  automationApiPreviewMatchedEmailInputSchemaDefinition;
+export type AutomationApiPreviewMatchedEmailInput = z.infer<
+  typeof automationApiPreviewMatchedEmailInputSchema
+>;
 
 const automationEmailPreviewSchemaDefinition = z.object({
   subject: z.string(),
@@ -361,6 +409,12 @@ const automationApiUpsertInputSchemaDefinition = z.object({
   templates: triggerTemplateDraftSchema,
   notificationCadence: notificationCadenceSchema.optional(),
   traceDebounceMs: automationApiTraceDebounceMsSchema.optional(),
+  /** A LangWatchQL condition (trigger-query.feature): when set, the whole condition. */
+  query: z.string().nullable().optional(),
+  /** The online evaluation this automation follows up on; only beside a query naming it. */
+  monitorId: z.string().nullable().optional(),
+  /** The rule a value query fires by, merged into actionParams; only beside a value query. */
+  valueAlert: valueAlertRuleWireSchema.optional(),
 });
 export interface AutomationApiUpsertInputSchema extends Named<
   typeof automationApiUpsertInputSchemaDefinition
@@ -441,6 +495,8 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
     subject: z.enum(["schedule", "alert", "automation"]),
     /** Set when the platform paused it, null when a person switched it off. */
     pausedReason: z.string().nullable(),
+    /** When it stopped acting, for a platform pause; null when a person switched it off. */
+    pausedAt: z.date().nullable(),
   }),
   z.object({ kind: z.literal("schedule"), nextRunAt: z.date().nullable() }),
   z.object({
@@ -450,7 +506,24 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("immediate"), traceDebounceMs: z.number() }),
   z.object({ kind: z.literal("alert"), sweepIntervalMs: z.number() }),
+  /** A value alert: its query is checked on a cadence set by its window. */
+  z.object({ kind: z.literal("value"), checkIntervalMs: z.number() }),
+  /** A batch alert: checked once each time a batch of its online evaluation settles. */
+  z.object({ kind: z.literal("batch") }),
 ]);
 export interface NextFiringSchema extends Named<typeof nextFiringSchemaDefinition> {}
 export const nextFiringSchema: NextFiringSchema = nextFiringSchemaDefinition;
 export type NextFiring = z.infer<typeof nextFiringSchema>;
+
+const automationApiPreviewQueryMatchesInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  query: z.string(),
+});
+export interface AutomationApiPreviewQueryMatchesInputSchema extends Named<
+  typeof automationApiPreviewQueryMatchesInputSchemaDefinition
+> {}
+export const automationApiPreviewQueryMatchesInputSchema: AutomationApiPreviewQueryMatchesInputSchema =
+  automationApiPreviewQueryMatchesInputSchemaDefinition;
+export type AutomationApiPreviewQueryMatchesInput = z.infer<
+  typeof automationApiPreviewQueryMatchesInputSchema
+>;

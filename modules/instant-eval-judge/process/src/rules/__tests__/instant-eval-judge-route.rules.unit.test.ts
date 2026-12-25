@@ -5,6 +5,7 @@ import {
   INSTANT_EVAL_JUDGE_JOBS,
   INSTANT_EVAL_JUDGE_MODES,
   type InstantEvalJudgeRouteRequest,
+  instantEvalJudgeRoutePricingSchema,
   instantEvalTextBudget,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,8 @@ import {
 import { prepareInstantEvalText } from "../instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
-  instantEvalJudgeRouteBootIssues,
+  instantEvalJudgeRouteIssuesOf,
+  instantEvalJudgeRouteTableWithout,
 } from "../instant-eval-judge-route-boot.rules.ts";
 import {
   instantEvalJudgeCallCostOf,
@@ -31,6 +33,11 @@ import {
   isUnsureAnswer,
 } from "../instant-eval-judge-sureness.rules.ts";
 import { instantEvalLlmContentBudgetTokensOf } from "../instant-eval-llm-tool-call-wire.rules.ts";
+
+/** The route issues' messages, in order. */
+function routeMessagesOf(input: Parameters<typeof instantEvalJudgeRouteIssuesOf>[0]): string[] {
+  return instantEvalJudgeRouteIssuesOf(input).map((issue) => issue.message);
+}
 
 const table = syntheticRouteTable();
 const UPSET = yesNo("q", "is the user upset");
@@ -330,12 +337,37 @@ describe("a routed call's cost", () => {
   });
 });
 
+describe("a call's cost past a long-context bound that names no output rate", () => {
+  const pricing = instantEvalJudgeRoutePricingSchema.parse({
+    version: "test",
+    backends: {
+      llm: {
+        usdPerMillionInputTokens: 1.25,
+        usdPerMillionOutputTokens: 10,
+        longContext: { aboveInputTokens: 200_000, usdPerMillionInputTokens: 2.5 },
+      },
+    },
+  });
+
+  /** @scenario "A long-context tier that names no output rate keeps the base output rate" */
+  it("bills the output tokens at the base output rate, never at zero", () => {
+    const cost = instantEvalJudgeCallCostOf({
+      backend: "llm",
+      inputTokens: 200_001,
+      outputTokens: 10_000,
+      pricing,
+    });
+    // 200,001 input at 2.5 USD and 10,000 output at 10 USD per million.
+    expect(cost).toEqual({ outcome: "priced", costNanoUsd: 500_002_500 + 100_000_000 });
+  });
+});
+
 describe("a judgement's spend after one more call", () => {
   const pricing = {
     version: "test",
     backends: { llm: { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 } },
   };
-  const spend = { inputTokens: 1000, costNanoUsd: 7 };
+  const spend = { inputTokens: 1000, outputTokens: 5, costNanoUsd: 7 };
 
   /** @scenario "A routed judgement is priced from the summed cost of every call" */
   it("adds a priced call's tokens and cost", () => {
@@ -347,7 +379,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1100, costNanoUsd: 150_007 }, isUnpriced: false });
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 150_007 },
+      isUnpriced: false,
+    });
   });
 
   /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
@@ -360,7 +395,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1100, costNanoUsd: 7 }, isUnpriced: true });
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 7 },
+      isUnpriced: true,
+    });
   });
 
   /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
@@ -388,7 +426,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1000, costNanoUsd: 50_007 }, isUnpriced: false });
+    ).toEqual({
+      spend: { inputTokens: 1000, outputTokens: 15, costNanoUsd: 50_007 },
+      isUnpriced: false,
+    });
   });
 });
 
@@ -566,6 +607,28 @@ describe("the query hold rate", () => {
     expect(hold).toEqual({ usdPerMillionInputTokens: 2, markup: INSTANT_EVAL_PRICING.markup });
   });
 
+  /** @scenario "A judged query is held at the dearest rate a route can reach" */
+  it("keeps an instant primary's enabled fallback when the primary is switched off", () => {
+    // Switched off at start, as boot does for a backend it cannot bill or call.
+    const off = instantEvalJudgeRouteTableWithout({
+      table: syntheticRouteTable(),
+      backends: ["decision-a", "llm-a", "llm-b"],
+    });
+    const hold = instantEvalJudgeQueryHoldPricingOf({
+      table: off,
+      pricing: {
+        version: "t",
+        backends: {
+          "decision-a": priced(0.1),
+          "decision-b": priced(7),
+          "llm-a": priced(9),
+          "llm-b": priced(2),
+        },
+      },
+    });
+    expect(hold.usdPerMillionInputTokens).toBe(7);
+  });
+
   /** @scenario "A scenario route's backends never raise a judged query's hold" */
   it("leaves out a backend only scenario judging can reach, and keeps a gate's", () => {
     const pricing = {
@@ -583,7 +646,7 @@ describe("the query hold rate", () => {
     // The boot check still asks a price for it: a scenario judgement is billed too.
     const { "llm-a": _dear, ...withoutScenarioPrice } = pricing.backends;
     expect(
-      instantEvalJudgeRouteBootIssues({
+      routeMessagesOf({
         table: scenarioOnLlmA,
         pricing: { version: "t", backends: withoutScenarioPrice },
       }),
@@ -633,13 +696,13 @@ describe("a gated entry's plan", () => {
     expect(leads([planOn(), planOn()])).toEqual([0, 1]);
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("needs a price and a key for its gate backend too", () => {
     const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
-    const issues = instantEvalJudgeRouteBootIssues({
+    const issues = routeMessagesOf({
       table: gated,
       pricing: { version: "t", backends: { "decision-a": price, "llm-b": price } },
-      isHeld: (kind) => kind !== "jev",
+      isHeld: ({ kind }) => kind !== "jev",
     });
     expect(issues).toEqual([
       "backend gate-a: no price in the route pricing",
@@ -651,28 +714,28 @@ describe("a gated entry's plan", () => {
 describe("the boot check", () => {
   const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("accepts the public table at the published rate without asking for keys", () => {
     expect(
-      instantEvalJudgeRouteBootIssues({
+      routeMessagesOf({
         table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
         pricing: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
       }),
     ).toEqual([]);
   });
 
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("names every reachable backend with no price or no key, and skips switched-off ones", () => {
     const off = syntheticRouteTable({
       backends: { "llm-a": { kind: "anthropic_messages", model: "m", enabled: false } },
     });
-    const issues = instantEvalJudgeRouteBootIssues({
+    const issues = routeMessagesOf({
       table: off,
       pricing: {
         version: "t",
         backends: { "decision-a": price, "decision-b": price },
       },
-      isHeld: (kind) => kind !== "openai_responses",
+      isHeld: ({ kind }) => kind !== "openai_responses",
     });
     expect(issues).toEqual([
       "backend llm-b: no price in the route pricing",

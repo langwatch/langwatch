@@ -6,6 +6,7 @@ import type { EventingCommands } from "@langwatch/eventing";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import {
   OnboardingApi,
   type OnboardingApi as OnboardingApiContract,
@@ -26,6 +27,7 @@ import { ProjectApi } from "@langwatch/project-contract";
 import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import {
@@ -35,6 +37,7 @@ import {
 import { withInstanceFacts } from "../rules/guided-onboarding-instance.rules.ts";
 import { GuidedOnboardingService } from "../services/guided-onboarding.service.ts";
 import { OnboardingChecksService } from "../services/onboarding-checks.service.ts";
+import { OnboardingFoundingService } from "../services/onboarding-founding.service.ts";
 import { OnboardingVariantService } from "../services/onboarding-variant.service.ts";
 import type { IntegrationsChecksApi } from "../transport/integrations-checks.trpc.ts";
 
@@ -45,6 +48,8 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
   static readonly dependencies = {
     organizations: OrganizationApi,
     permissions: AuthzApi,
+    users: UserApi,
+    notifications: NotificationService,
     /** Where an app on this instance points; the gateway owns the address. */
     gateway: GatewayApi,
     /** The project-to-organization hop, and the sign-up's first project. */
@@ -62,6 +67,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
   readonly #guided: GuidedOnboardingService;
   readonly #variants: OnboardingVariantService;
   readonly #checks: OnboardingChecksService;
+  readonly #founding: OnboardingFoundingService;
   readonly #permissions: AuthzApi;
   readonly #gateway: Pick<GatewayApi, "getDeploymentAddresses">;
   readonly #organizations: Pick<
@@ -76,6 +82,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     guided: GuidedOnboardingService;
     variants: OnboardingVariantService;
     checks: OnboardingChecksService;
+    founding: OnboardingFoundingService;
     permissions: AuthzApi;
     gateway: Pick<GatewayApi, "getDeploymentAddresses">;
     organizations: Pick<OrganizationApi, "initializeOrganization" | "recordIntegrationMethod">;
@@ -86,6 +93,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     this.#guided = parts.guided;
     this.#variants = parts.variants;
     this.#checks = parts.checks;
+    this.#founding = parts.founding;
     this.#permissions = parts.permissions;
     this.#gateway = parts.gateway;
     this.#organizations = parts.organizations;
@@ -143,6 +151,13 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
       guided,
       variants,
       checks,
+      founding: OnboardingFoundingService.create({
+        peers: {
+          organizations: dependencies.organizations,
+          users: dependencies.users,
+          mail: dependencies.notifications,
+        },
+      }),
       permissions: setup.dependencies.permissions,
       gateway: setup.dependencies.gateway,
       organizations: setup.dependencies.organizations,
@@ -270,6 +285,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     input: OnboardingInitializeOrganizationInput,
     by: OnboardingSignUpCaller,
   ): Promise<OrganizationInitialized> {
+    await this.#founding.assertMayFound({ userId: by.id });
     const { onboardingVariant, ...rest } = input;
     const initialized = await this.#organizations.initializeOrganization(
       onboardingVariant === undefined

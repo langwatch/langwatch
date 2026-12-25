@@ -29,6 +29,7 @@ export const scenarioAgentTestRest = defineRestRouter(ScenarioApi)
 
   .post("/api/v1/agents/:id/test", "testAgent")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withSharedPath({
     owner: "agent",

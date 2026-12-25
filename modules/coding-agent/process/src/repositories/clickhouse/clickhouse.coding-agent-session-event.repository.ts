@@ -1,12 +1,14 @@
 import { type ClickHouseQueryClient, type IdBoundOptions } from "@langwatch/clickhouse-client";
-import type {
-  CodingAgentSessionEvent,
-  CodingAgentSessionEventRecord,
+import {
+  ATTRIBUTE_DECLARATION_EVENT_KINDS,
+  type CodingAgentSessionEvent,
+  type CodingAgentSessionEventRecord,
 } from "@langwatch/coding-agent-contract";
 import { EventUtils, SecurityError } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { withoutRemovedSessionEventsSql } from "../../rules/coding-agent-removed-traces.rules.ts";
 import type { CodingAgentSessionEventRepository as SessionEventsRepository } from "../coding-agent-session-event.repository.ts";
 import { clickHouseMomentOf, routingTenantOf, type ClickHouseMoment } from "./clickhouse.mapper.ts";
 
@@ -106,6 +108,7 @@ interface ClickHouseWriteRecord {
   AccountUsageResetsAt: ClickHouseMoment | null;
   AccountUsageReadAt: ClickHouseMoment | null;
   AccountLimitedUntil: ClickHouseMoment | null;
+  Attributes: Record<string, string>;
   UpdatedAt: ClickHouseMoment;
   _retention_days: number;
 }
@@ -296,9 +299,15 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     cursor: SessionEventsCursor | undefined;
     limit: number;
   }): Promise<ClickHouseReadRow[]> {
-    const conditions = ["TenantId = {tenantId:String}", "SessionId = {sessionId:String}"];
+    const conditions = [
+      "TenantId = {tenantId:String}",
+      "SessionId = {sessionId:String}",
+      withoutRemovedSessionEventsSql(),
+    ];
     if (kinds && kinds.length > 0) {
       conditions.push("EventKind IN {kinds:Array(String)}");
+    } else {
+      conditions.push("EventKind NOT IN {declarationKinds:Array(String)}");
     }
     if (cursor) {
       conditions.push(
@@ -326,6 +335,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         tenantId,
         sessionId,
         kinds,
+        declarationKinds: ATTRIBUTE_DECLARATION_EVENT_KINDS,
         cursorTimeMs: cursor?.timeUnixMs,
         cursorRecordId: cursor?.recordId,
         limit,
@@ -339,10 +349,12 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     tenantIds,
     sessionIds,
     fromMs,
+    toMs,
   }: {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
     if (tenantIds.length === 0 || sessionIds.length === 0) return [];
     for (const tenantId of tenantIds) {
@@ -352,7 +364,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
       );
     }
 
-    return this.sumTokensByModel({ tenantIds, sessionIds, fromMs });
+    return this.sumTokensByModel({ tenantIds, sessionIds, fromMs, toMs });
   }
 
   /** The per-model totals, in one statement over an organization's tenants. */
@@ -360,11 +372,15 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     tenantIds,
     sessionIds,
     fromMs,
+    toMs,
   }: {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
+    const toFilter =
+      toMs === undefined ? "" : "AND TimeUnixMs <= fromUnixTimestamp64Milli({toMs:Int64})";
     // The inner scope dedups un-merged versions of one row before anything is summed, so a
     // redelivered call cannot be counted twice. `LIMIT 1 BY` is safe here for the same reason
     // it is in `findBySessionId`: every column this table holds is a small scalar.
@@ -407,6 +423,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
           FROM ${TABLE_NAME}
           WHERE TenantId IN ({tenantIds:Array(String)})
             AND TimeUnixMs >= fromUnixTimestamp64Milli({fromMs:Int64})
+            ${toFilter}
             AND SessionId IN {sessionIds:Array(String)}
             AND EventKind = {eventKind:String}
           ORDER BY TenantId, SessionId, TimeUnixMs, RecordId, UpdatedAt DESC
@@ -418,6 +435,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         tenantIds,
         sessionIds,
         fromMs,
+        ...(toMs === undefined ? {} : { toMs }),
         eventKind: MODEL_CALL_EVENT_KIND,
       },
     });
@@ -509,6 +527,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         record.accountLimitedUntilMs === null
           ? null
           : clickHouseMomentOf(record.accountLimitedUntilMs),
+      Attributes: record.attributes,
       UpdatedAt: writtenAt,
       _retention_days: retentionDays,
     };

@@ -40,7 +40,10 @@ export class PrismaEvaluationCostRepository
           referenceId: input.evaluatorId,
           amount: input.amount,
           currency: input.currency,
-          extraInfo: { trace_id: input.traceId },
+          extraInfo: {
+            trace_id: input.traceId,
+            ...(input.capDay === undefined ? {} : { daily_cap_day: input.capDay }),
+          },
         },
       });
     } catch (error) {

@@ -1,4 +1,11 @@
-import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  LateTraceCountInput,
+  TraceCost,
+  TraceHeadline,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
 
 /**
  * Which of a set of candidate ids the project actually holds a trace for.
@@ -17,12 +24,30 @@ export abstract class TraceExistenceRepository {
     traceId: string;
   }): Promise<string[]>;
 
+  /** Which of these projects hold at least one archived or erased trace (ADR-217). */
+  abstract findProjectsHoldingRemovedTraces(input: {
+    projectIds: readonly string[];
+  }): Promise<string[]>;
+
   /** The latest summary cost of each named trace inside the window; unknown ids are absent. */
   abstract findTraceCosts(input: {
     projectId: string;
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+
+  /** Each named trace's latest name and duration; unknown and removed ids are absent. */
+  abstract findTraceHeadlines(input: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<TraceHeadline[]>;
+
+  /** Each named trace's latest summary start inside the window; unknown ids are absent. */
+  abstract findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]>;
 
   /** The usage report's counts, one project at a time and added up. */
   abstract countUsage(input: {
@@ -36,6 +61,9 @@ export abstract class TraceExistenceRepository {
     since: number;
     until: number;
   }): Promise<TraceProjectCount[]>;
+
+  /** Traces first stored longer than the late limit after they started, from each `since`. */
+  abstract countLateTraces(input: LateTraceCountInput): Promise<number[]>;
 
   /** The trace's stored spans in one project: counts and arrival times, empty when absent. */
   abstract findTracePresence(input: {

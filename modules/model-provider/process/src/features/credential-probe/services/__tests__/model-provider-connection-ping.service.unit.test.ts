@@ -1,4 +1,5 @@
 import {
+  PrivateModelEndpointsUnavailableError,
   ProviderKeyInvalidError,
   type ModelProviderCredentialVerdict,
 } from "@langwatch/model-provider-contract";
@@ -8,7 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryModelProviderCodexGatewayPingChannel } from "../../../../channels/memory/memory.model-provider-codex-gateway-ping.channel.ts";
 import { MemoryModelProviderConnectionPingChannel } from "../../../../channels/memory/memory.model-provider-connection-ping.channel.ts";
-import type { ModelProviderPingReply } from "../../../../channels/model-provider-connection-ping.channel.ts";
+import type {
+  ModelProviderPingReply,
+  ModelProviderPingRequest,
+} from "../../../../channels/model-provider-connection-ping.channel.ts";
 import { ModelProviderConnectionPingService } from "../model-provider-connection-ping.service.ts";
 
 const VERIFIED: ModelProviderCredentialVerdict = { outcome: "verified", valid: true };
@@ -26,11 +30,14 @@ function failed(overrides: Partial<Extract<ModelProviderPingReply, { outcome: "f
 }
 
 function setup(
-  reply?: ModelProviderPingReply,
+  reply?: ModelProviderPingReply | ((request: ModelProviderPingRequest) => ModelProviderPingReply),
   storedSecrets: Record<string, string> = { [LANGY_VK_SECRET_NAME]: "vk-langy" },
+  canSign = true,
 ) {
   const channel = MemoryModelProviderConnectionPingChannel.create(reply);
-  const codexChannel = MemoryModelProviderCodexGatewayPingChannel.create(reply);
+  const codexChannel = MemoryModelProviderCodexGatewayPingChannel.create(
+    typeof reply === "function" ? undefined : reply,
+  );
   const secrets = createApiFixture<SecretApi>({ getValues: async () => storedSecrets });
   const prepared: { id: string; model: string; projectId: string }[] = [];
   const execution = {
@@ -48,6 +55,15 @@ function setup(
       codexChannel,
       secrets,
       execution,
+      privateEndpoints: {
+        headersForProject: async ({ projectId }) => {
+          if (!canSign) throw new PrivateModelEndpointsUnavailableError();
+          return {
+            "X-LangWatch-Private-Endpoints": `signed-for-${projectId}`,
+            "X-LangWatch-Project-Id": projectId,
+          };
+        },
+      },
     }),
   };
 }
@@ -73,6 +89,47 @@ describe("ModelProviderConnectionPingService", () => {
           parameters: { api_key: "sk-stored" },
         });
         expect(channel.sent[0]?.model).toMatch(/^openai\//);
+        expect(channel.sent[0]?.privateEndpointsHeaders).toBeUndefined();
+      });
+    });
+
+    describe("when the organization bound private endpoints", () => {
+      it("sends nlpgo the bindings signed for the ping's project, never the raw list", async () => {
+        const { pings, channel } = setup();
+
+        await pings.verify({
+          row: ROW,
+          projectId: "project_1",
+          credential: VERIFIED,
+          privateEndpoints: [
+            { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 },
+          ],
+        });
+
+        expect(channel.sent[0]?.privateEndpointsHeaders).toEqual({
+          "X-LangWatch-Private-Endpoints": "signed-for-project_1",
+          "X-LangWatch-Project-Id": "project_1",
+        });
+        expect(JSON.stringify(channel.sent[0])).not.toContain("10.20.1.21");
+      });
+
+      /** @scenario "Without a signing key the app refuses a model call for an organization with bindings" */
+      it("refuses by name when this deployment cannot sign, sending nothing", async () => {
+        const { pings, channel } = setup(undefined, undefined, false);
+
+        const verdict = pings.verify({
+          row: ROW,
+          projectId: "project_1",
+          credential: VERIFIED,
+          privateEndpoints: [
+            { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 },
+          ],
+        });
+
+        await expect(verdict).rejects.toMatchObject({
+          code: "private_model_endpoints_unavailable",
+        });
+        expect(channel.sent).toHaveLength(0);
       });
     });
 
@@ -108,6 +165,35 @@ describe("ModelProviderConnectionPingService", () => {
 
       expect(verdict).toMatchObject({ outcome: "refused", valid: false, domainError: { code } });
       expect(JSON.stringify(verdict)).not.toContain("sk-secret-key");
+    });
+
+    /** @scenario "A model the provider retired does not fail the connection test" */
+    it("walks past a model the provider no longer knows to the next cheapest", async () => {
+      const retired = new Set<string>();
+      const { pings, channel } = setup((request) => {
+        if (retired.size > 0) return { outcome: "generated" };
+        retired.add(request.model);
+        return failed({ status: 404, responseBody: `model ${request.model} not found` });
+      });
+
+      const verdict = await pings.verify({
+        row: ROW,
+        projectId: "project_1",
+        credential: VERIFIED,
+      });
+
+      expect(verdict).toEqual(VERIFIED);
+      expect(channel.sent).toHaveLength(2);
+      expect(channel.sent[0]?.model).not.toBe(channel.sent[1]?.model);
+    });
+
+    it("stops at the first refusal that is not a missing model", async () => {
+      const { pings, channel } = setup(failed({ status: 401, responseBody: "bad key" }));
+
+      await expect(
+        pings.verify({ row: ROW, projectId: "project_1", credential: VERIFIED }),
+      ).resolves.toMatchObject({ domainError: { code: "provider_key_invalid" } });
+      expect(channel.sent).toHaveLength(1);
     });
 
     /** @scenario "A generation that never reached the provider is not read as a refusal" */

@@ -135,6 +135,7 @@ Feature: Stored Objects service and API
     Then createUpload and confirmUpload require project:update
     And get requires project:view
     And delete requires project:manage
+    And createUpload, confirmUpload and delete require project:view as well in a closed personal project
     And @langwatch/api supplies routing, validation, OpenAPI, telemetry, handled errors and registration
     And rate limiting is declared through the existing endpoint capability
 

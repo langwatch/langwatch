@@ -8,6 +8,7 @@ import {
   batchEvaluationInputSchema,
   evaluateErrorSchema,
   evaluateResponseSchema,
+  evaluatorResultFailureOf,
   legacySentenceErrorSchema,
   type BatchEvaluationRESTParams,
 } from "@langwatch/evaluation-contract";
@@ -61,6 +62,7 @@ export const experimentDatasetEvaluationRest = defineRestRouter(ExperimentApi)
 
   .post("/api/dataset/evaluate", "postApiDatasetEvaluate")
   .spends()
+  .runsCode()
   .keepsRecords()
   .withSharedPath(DATASET_NAMESPACE)
   .withInput(z.looseObject({}), { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
@@ -124,7 +126,7 @@ async function evaluateDataset({
   try {
     params = batchEvaluationInputSchema.parse(body);
   } catch (error) {
-    logger.error({ error, projectId }, "invalid evaluation params received");
+    logger.warn({ error, projectId }, "invalid evaluation params received");
 
     return answer({ error: sentenceFor(error) }, 400);
   }
@@ -144,7 +146,7 @@ async function evaluateDataset({
 function answerFor(outcome: DatasetEvaluationOutcome): LegacyAnswer {
   switch (outcome.outcome) {
     case "evaluated":
-      return answer(outcome.result, 200);
+      return answer(publishedResultOf(outcome.result), 200);
     case "evaluator_not_found":
       return answer({ error: `Evaluator not found: ${outcome.checkType}` }, 400);
     case "missing_field":
@@ -160,6 +162,17 @@ function answerFor(outcome: DatasetEvaluationOutcome): LegacyAnswer {
     case "dataset_not_found":
       return answer({ error: "Dataset not found" }, 404);
   }
+}
+
+/** A result as every evaluate door answers it: an error's kind and hint, never the stored cause. */
+function publishedResultOf(
+  result: Extract<DatasetEvaluationOutcome, { outcome: "evaluated" }>["result"],
+): unknown {
+  const { reason: _reason, ...published } = result as typeof result & { reason?: string };
+  if (result.status !== "error") return published;
+  const { kind, hint } = evaluatorResultFailureOf(result);
+
+  return { ...published, kind, hint };
 }
 
 /** A refusal's sentence, whichever kind of failure produced it. */

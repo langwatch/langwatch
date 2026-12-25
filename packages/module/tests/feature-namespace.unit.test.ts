@@ -9,6 +9,7 @@ import {
 } from "../src/module-namespace.ts";
 
 const EXPECTED_PUBLIC_NAMESPACES = {
+  "account-suspension": "account-suspensions",
   agent: "agents",
   analytics: "analytics",
   annotation: "annotations",

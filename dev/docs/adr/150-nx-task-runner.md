@@ -75,8 +75,9 @@ Oxlint is a per-project `lint` target and type-aware oxlint a `lint:types` one
 member and `lint:types` for every TypeScript one;
 `lint` takes `["default", "^production", "lintGlobals"]`, where `lintGlobals` also names
 what the cross-file rules read outside a project (`modules/catalogue.json`, module
-`package.json` files, the published OpenAPI document, the plugin config), so editing
-one of them re-lints every project and editing a file re-lints its project and dependents.
+`package.json` files, the published OpenAPI document, the plugin config; the manifests and
+the document in part, amendment 2026-12-01), so editing what they read
+re-lints every project and editing a file re-lints its project and dependents.
 The root `pnpm lint` is `dev/nx/lint.mjs`: `nx run-many -t lint` plus one oxlint run over
 the files outside every project. A project with a `lint` script of its own (the
 architecture enforcer, the SDK's eslint) keeps it, because Nx lets a package.json script
@@ -503,18 +504,28 @@ without replacing it: `cache`, `dependsOn: ["^typecheck"]` plus the project's ow
 generators (`prisma:generate`, the langy and evaluator generators) and, for a package
 whose `types` its build writes (the SDK, ksuid, mail, the MCP server, webhook-verify),
 its `build`. Inputs are the project's own files (`default` minus Markdown), `npmDeps`,
-`typescript`, and the `.ts`/`.json` files every task it depends on emitted
-(`dependentTasksOutputFiles`, transitive): its dependencies' declarations and generated
-sources, never their sources. A dependency's body change that keeps its `.d.ts` leaves
-every dependant's hash unchanged. Two inputs cover what tsc reads outside that: the
+`typescript`, and the `.ts`/`.json` files the tasks it depends on emitted
+(`dependentTasksOutputFiles`, transitive): every dependency's declarations under `dist`,
+plus the generated sources of the project itself and of the dependencies tsc reads from
+source, never their sources. A dependency with a declaration build reaches its dependants
+only through its `dist`: the SDK build writes its CLI's bundle of skills and the feature
+map into `src/internal/generated`, and hashing those made every package that reaches the
+SDK (through observability and vitest-config, about 258 of 273) miss on a skills edit
+(amended 2026-11-30). A dependency's body change that keeps its `.d.ts` leaves
+every dependant's hash unchanged. Three inputs cover what tsc reads outside that: the
 configs a project's own configs extend from outside it (`tsconfig.emit.json`,
-`tsconfig.base.json`), and the `production` files of every dependency with no
+`tsconfig.base.json`), the `production` files of every dependency with no
 declaration build (no `tsconfig.build.json`, `types` not built), which tsc reads from
-source. That walk follows a dependency's runtime dependencies only. A file a project's
+source, and every committed `.d.ts` of every dependency. tsc never copies an input
+declaration file to `dist`, so a dependant reads it in place: the MCP server exports
+`src/config.d.ts` as its types, and the analytics contract's `dist` imports its
+committed vega-lite validator declarations (amended 2026-11-30). Every export of a
+package with a declaration build names `types` its build writes: an export whose source
+the build excludes (a test fixture) has no `dist` file, so tsc falls back to the source,
+which no dependant hashes; a unit test refuses that. That walk follows a dependency's runtime dependencies only. A file a project's
 configs map in from outside it through `paths`, `include` or `files` (apps/ui reads
 `packages/browser-types`) is the project's `tsconfigReads` named input, which `lint:types`
-hashes too. After a failed typecheck `pnpm lint:types` lints with `--skip-nx-cache`, since
-missing declarations could otherwise cache a pass. Outputs are the
+hashes too. Outputs are the
 declaration globs of the 2026-09-30 amendment per project, plus build info outside dist
 (apps/docs `.tsbuild`).
 
@@ -542,8 +553,179 @@ process rebuilds its dependencies' programs. So its executor (`dev/nx/executors`
 batch one: Nx replays every project it can and hands the rest to one `dev/nx/lint.mjs
 --resolved --types` run, whose report it splits back by the project owning each file. The
 target has no task dependency, because Nx forms one batch per set of ready tasks and a
-`dependsOn` would split the run by dependency level. `pnpm lint:types` runs every
-`typecheck` first, then every `lint:types`; `--base` no longer narrows it, the cache does.
+`dependsOn` would split the run by dependency level. `pnpm lint:types` runs only the
+`lint:types` targets (amendment 2026-11-30); `--base` no longer narrows it, the cache does.
 Plain `pnpm lint` stays the tree target: one project
 at a time it took 280 s against 36 s for the tree (2026-10-05 table), and a miss of the
 tree run costs about 25 s.
+
+## Amendment, 2026-11-30: type-aware lint runs no typecheck first
+
+`pnpm lint:types` ran every `typecheck` before the `lint:types` targets, and after a
+failed typecheck it linted with `--skip-nx-cache`. Both assumed tsgolint reads the
+declarations typecheck emits. It does not: through the project references `nx sync`
+writes, it reads each workspace dependency's source. Measured: with every typecheck
+`dist` removed (267 projects; only the five `build` outputs left), a probe config of
+seven type-sensitive rules (`no-unsafe-*`, `strict-boolean-expressions`,
+`no-unnecessary-condition`, `no-floating-promises`) gave the same 9,387 findings over
+twenty module projects as with them present. Removing `packages/eventing/dist` left a
+`no-floating-promises` finding on one of its async exports in place.
+
+So `pnpm lint:types` runs only `nx run-many -t lint:types`, the cache key stays the
+sources (`default`, `^production`), and the CI `lint-types` job no longer reruns the
+typecheck the `typecheck` job already gates. In CI that step took 2 min 38 s to 3 min
+46 s whenever typecheck missed (runs 46188620841, 46391369959, 46396820816) and about
+16 s when it replayed.
+
+## Amendment, 2026-12-01: lint globals hash what the rules read
+
+Of the last 300 commits on main (2026-11-18 to 2026-12-01), 56 changed a `lintGlobals`
+file and so re-linted every project: 40 touched a module `package.json`, 17 the OpenAPI
+document. Most changed nothing a rule reads from another project, so two inputs narrow:
+
+- **Module manifests** are Nx JSON inputs without `dependencies`, `devDependencies`,
+  `scripts` and `description`. Across projects the rules read `name` and the keys of
+  `exports` (`modulePackages`). `package-boundaries` reads dependency names only from the
+  linted file's own manifest, which `default` hashes whole, as `^production` hashes those
+  of the dependency closure, where module resolution reads. It is an exclusion list: a
+  field added later re-lints everything.
+- **The OpenAPI document** is the `METHOD /path` list `dev/nx/published-routes.mjs` prints
+  with the reader `rest-route` itself uses. A failing reader prints random bytes: a miss.
+
+Replayed over those commits, 42 of the 56 no longer change a global. By the project graph,
+10 of them now move the keys of 70 of the 273 projects or fewer and 7 move 138 to 190; the other
+25 also edit the SDK or `handled-error`, which 258 projects depend on.
+`dev/nx/__tests__/lint-inputs.unit.test.mjs` lints one project of each kind with file reads
+traced, and fails when a rule reads an excluded field of another project or a file no
+input names. A rule that needs one takes it off the list or adds an input.
+
+`nx show projects --affected` sees neither JSON nor runtime inputs, so `lint:changed` (with
+or without `--types`) still counts both files whole and selects every project for either; the counts above are
+cache keys. `lint:types:affected` is gone:
+`pnpm lint:types` replays what did not change.
+
+The CI `affected` job reads the same list, so a pull request that edits a manifest now runs
+the application tests and package suites of that package and its dependants, not all of them
+(main and the merge queue still run all). A suite that reads such a file without depending on
+its package needs a `testReads` row: `@langwatch/ui` has one for the browser manifests, the
+SDK and `@langwatch/mcp-server` one for the OpenAPI document. An edit to that document still
+reaches 263 projects, through the `@langwatch/handled-error` row.
+
+## Amendment, 2026-12-01: type-aware lint hashes the SDK's declarations
+
+`lint:types` hashed every dependency's source (`^production`), and the 2026-11-30
+amendment said tsgolint never reads a declaration. That holds where a project reference
+leads to the package. None leads to the SDK (`langwatch` is an ignored sync dependency and
+has no declaration project), so a dependant reads it through `dist`: tracing
+`modules/annotation/process` gave 9 SDK `dist` declarations, no SDK source, and
+handled-error from source. The target also had no `dependsOn`. CI builds the SDK before the
+job, a laptop did not, so a result of an old `dist` could be cached under the new source's
+key, while a key for the same declarations changed with every SDK edit.
+
+**Keys.** `lint:types` takes `^typeReads` and `builtReads`. `typeReads` is `production`;
+a package dependants read only through what its build writes (`isReadThroughDist`, today the
+SDK) overrides it with its manifest. `builtReads` is `emittedReads`, as typecheck has it:
+the declarations such a package's build wrote, and the generated sources of the rest of the
+closure (the Prisma client). The declarations on disk are the key, so an old `dist` never
+shares one with a fresh build.
+
+**Order.** `lint:types` depends on the builds of the packages a dependant resolves to built
+files (the SDK, the MCP server, mail) and on `prisma:generate`. Every `lint:types` waits for
+the same tasks, so the misses are still one batch. A unit test derives the list from the
+manifests.
+
+**Native rules.** `lint:types` runs the native rules too, and their import rules read the
+SDK's built JavaScript: export names and import edges. The declarations stand in for it: both
+come from the same tsup entries, every name the six entries export in JavaScript is in their
+declarations, and no chunk imports a workspace package. The MCP server publishes declarations
+written by hand, which say nothing about its JavaScript, so its source stays in the key. Plugin
+rules read nothing of the SDK (`lint-inputs.unit.test.mjs`). Plain `lint` keeps `^production`,
+and `lint:tree` hashes the tree.
+
+**Typecheck** hashed no dependency manifest: an export dropped from handled-error, or pointed
+at another file, moved no dependant's key. It now hashes the `package.json` of every
+dependency, without the fields no resolver reads.
+
+Replayed over 300 commits on main (2026-11-19 to 2026-12-01, the project graph of
+2026-12-01, SDK declarations emitted with tsc for the 21 commits that touched it): 12 changed
+them. Projects re-linted per commit fall from 97.3 to 91.7 on average and from 39 to 32 at the
+median; commits that re-lint 200 or more, from 66 to 59. What is left is `handled-error` (30),
+lint globals (17) and the SDK's REST types (8 commits that nothing else made wide).
+
+**Not covered.** A file no tsconfig includes is linted in an inferred program, which follows no
+reference, so it reads a dependency's typecheck `dist` when there is one and the source when
+there is not. That is every `vitest.config.ts` (through `@langwatch/vitest-config`) and about a
+hundred imports in tests, scripts and end-to-end files. The key holds the source, so a laptop
+with an old typecheck `dist` can still lint those files against it.
+
+## Amendment, 2026-12-07: tests hash what they run of the SDK
+
+`test` and `test:unit` hashed every production file of every dependency (`^production`). The
+SDK is a dependency of `@langwatch/observability`, so its files were in 233 of the 246 test
+keys, including files its built JavaScript never holds. A security bump in
+`sdks/typescript/examples` reran almost every package suite.
+
+Both targets now take `^runtimeReads`. It is `production`, and the SDK overrides it to leave
+out three directories: `examples`, `specs` and the generated REST types
+(`src/internal/generated/openapi`), which compile to no JavaScript. A unit test fails if that
+last directory gains another file or a runtime value. The SDK's `production` already left out
+`src/cli`. Builds, lint and typecheck keep their inputs, and the SDK's own tests still hash all
+of its files.
+
+| Edited SDK file          | Test keys moved before | After |
+| ------------------------ | ---------------------- | ----- |
+| an example's manifest    | 233                    | 3     |
+| the generated REST types | 233                    | 2     |
+| `src/observability-sdk`  | 233                    | 233   |
+
+The SDK and the architecture enforcer, which reads `sdks/**`, still move on every SDK edit. The
+server's pack tests read the example manifests, so `@langwatch/server` declares them.
+
+`check-test-reads.ts` counted every file of a dependency as hashed, except tests and vitest
+configs. It now reads the exclusions from `nx.json` and the dependency's manifest, so a test that
+reads one of those files, or lists such a directory, needs a `testReads` row.
+Two packages read SDK CLI sources without one and could replay a stale pass after a CLI edit:
+`@langwatch/langy-browser` and `@langwatch/api-key-process` now have theirs. A full run of the
+suites found one more: `@langwatch/langy-browser` also reads the compiled skills, Markdown files
+that `production` leaves out.
+
+`nx show projects --affected` follows the dependency graph, so it still selects every dependant;
+they replay from the cache.
+
+## Amendment, 2026-12-24: a single package's tests replay too
+
+`pnpm --filter <package> test [files...]` calls Vitest directly, so it never met the Nx
+cache. Calling Nx instead was measured on a 12-core machine at load 125: a replay of the
+smallest package took 45 s and 15 CPU seconds, most of it building the project graph, and
+every miss would have paid the same.
+
+The patched Vitest launcher now looks for an earlier pass before it waits for a machine slot
+(`dev/nx/test-results.mjs`), so a replay takes no slot and a miss still queues once. The key
+holds:
+
+- the git blob of every tracked or untracked file in the package and in every workspace
+  package it reaches by any dependency field, its `testReads`, `sharedGlobals`, the root
+  configuration, `patches/` and `dev/nx/`. These are whole directories, so the key holds more
+  than Nx's; a unit test compares the two for every package that runs Vitest;
+- the content of what git ignores in the same places (`dist`, generated sources), and the
+  installed lockfile. An `.env` file counts by size and time, and is never read;
+- the exact Node.js version, the directory, the arguments, and the value of every environment
+  variable. A variable that only names the shell or the session counts as set or unset.
+
+Only a run that exits 0 with Vitest's own summary saying that files passed is kept, and only
+when no file in the key was written after the run started. A pass counts for a day, because a
+test can read the clock, and only in the checkout that ran it: the key holds its absolute path.
+
+**Always runs.** CI, a run started by Nx, a watcher, the projects `nx.json` does not cache, any
+option outside a short list (coverage, `-u` and `--config` are not on it), and anything that can
+reach a live store: a datastore variable that is set, a package with its own `.env`, or a run
+that can collect a `*.integration.test.ts` file. `LANGWATCH_TEST_REUSE=0` runs the tests anyway.
+
+Haven still chooses how many workers a run gets after this lookup, from the room it has then.
+The key holds a `VITEST_MAX_WORKERS` the caller set, not the number haven chose.
+
+**Not covered.** As with Nx, a file read outside the key that no `testReads` row names, and a
+file edited by hand inside `node_modules`.
+
+The lookup costs about 1 CPU second, and about as much again when a pass is kept: together 8 s
+of wall time at load 90 on 12 cores.

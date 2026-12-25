@@ -4,13 +4,16 @@
  * that type, adapted to it. Adding one makes a new project board and drafts its report (AC140).
  */
 
-import { Heading, Text, VStack } from "@langwatch/design-system/primitives";
+import { type Trunk, TRUNK_PITCHES, TRUNK_QUESTIONS } from "@langwatch/analytics-catalogue";
+import { Box, Heading, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { isAggregateProjectKind } from "@langwatch/project-contract";
 
+import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
+import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
 import { useTemplateLibraryFilters } from "../../behavior/use-template-library-filters.ts";
-import { TRUNK_PITCHES, TRUNK_QUESTIONS, type Trunk } from "../../catalogue/index.ts";
 import { boardFromTemplateId, dashboardsPath } from "../../model/boards.ts";
 import type { LibraryTemplate } from "../../model/template-library.ts";
 import { TRUNK_ICONS, TRUNK_PALETTES } from "../blocks/catalogue-filters.tsx";
@@ -23,7 +26,7 @@ function FinderHeading({ trunk }: { trunk: Trunk | undefined }) {
   if (!trunk) {
     return (
       <VStack gap={1} textAlign="center">
-        <Heading as="h1" textStyle="pageTitle">
+        <Heading as="h1" textStyle="pageTitleCompact">
           Dashboard templates
         </Heading>
         <Text maxWidth="560px" textStyle="bodySm" color="fg.muted">
@@ -48,13 +51,39 @@ function FinderHeading({ trunk }: { trunk: Trunk | undefined }) {
         <Icon size={12} strokeWidth={2.2} aria-hidden />
         {trunk}
       </Text>
-      <Heading as="h1" textStyle="pageTitle">
+      <Heading as="h1" textStyle="pageTitleCompact">
         {TRUNK_QUESTIONS[trunk]}
       </Heading>
       <Text maxWidth="560px" textStyle="bodySm" color="fg.muted">
         {TRUNK_PITCHES[trunk]}
       </Text>
     </VStack>
+  );
+}
+
+/** Holds the button's place, at its size, until the project's boards are known. */
+function AddTemplatePending() {
+  return (
+    <Skeleton
+      data-testid="add-template-pending"
+      width="150px"
+      height="32px"
+      borderRadius="md"
+      aria-hidden
+    />
+  );
+}
+
+/** Why no card offers Add here. No role adds one to an aggregate (ADR-177), so it names none. */
+function NoAddReason({ projectName }: { projectName: string }) {
+  const isAggregate = isAggregateProjectKind(useAnalyticsHost().project()?.kind);
+  return (
+    <Text maxWidth="560px" textStyle="bodySm" color="fg.muted" textAlign="center">
+      {isAggregate
+        ? `${projectName} reads traces from other projects and keeps no dashboards of its own. ` +
+          "Open one of those projects to add a template."
+        : `Your role cannot add templates here: ask an admin of ${projectName} if you need one.`}
+    </Text>
   );
 }
 
@@ -71,9 +100,13 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     storeProject: store.storeProject,
     existingNames: atOrganization ? store.namesInStore : saved.boards.map(({ name }) => name),
   });
+  const reader = useBoardReader();
   // At the organization level a board is made Only me in the store project, so it needs both
-  // grants there (ADR-002); with none, nothing makes a board.
-  const offersAdd = !atOrganization || (store.storeProject !== void 0 && store.mayShare);
+  // grants there (ADR-002); with none, nothing makes a board. In a project every copy is then
+  // updated (boards.update), so Add asks analytics:update beside analytics:create (AC184).
+  const offersAdd = atOrganization
+    ? store.storeProject !== void 0 && store.mayShare
+    : reader.mayCreate && reader.mayEdit;
 
   const addedHref = ({ board }: LibraryTemplate) => {
     if (atOrganization) return void 0;
@@ -83,22 +116,24 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     });
     return dashboardId && dashboardsPath({ projectSlug: saved.projectSlug, dashboardId });
   };
+  const cardAction = (template: LibraryTemplate) => {
+    const href = addedHref(template);
+    // In a project the footer row stays when it holds no button, so cards line up.
+    if (!offersAdd && !href) return atOrganization ? null : <Box />;
+    // Until the project's boards are known, Add could make a second one.
+    if (!atOrganization && saved.isLoading) return <AddTemplatePending />;
+    return (
+      <AddTemplateButton
+        name={template.board.name}
+        isCreating={fromTemplate.creatingId === template.board.id}
+        addedHref={href}
+        inProject={!atOrganization}
+        onCreate={() => void fromTemplate.add(template.board)}
+      />
+    );
+  };
   const renderCard = (template: LibraryTemplate) => (
-    <TemplateCard
-      key={template.board.id}
-      template={template}
-      actions={
-        offersAdd ? (
-          <AddTemplateButton
-            name={template.board.name}
-            isCreating={fromTemplate.creatingId === template.board.id}
-            addedHref={addedHref(template)}
-            inProject={!atOrganization}
-            onCreate={() => void fromTemplate.add(template.board)}
-          />
-        ) : null
-      }
-    />
+    <TemplateCard key={template.board.id} template={template} actions={cardAction(template)} />
   );
 
   return (
@@ -111,7 +146,10 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
       paddingX={{ base: 4, md: 8 }}
       paddingY={{ base: 5, md: 7 }}
     >
-      <FinderHeading trunk={filters.trunk} />
+      <VStack gap={2}>
+        <FinderHeading trunk={filters.trunk} />
+        {!atOrganization && !offersAdd && <NoAddReason projectName={reader.projectName} />}
+      </VStack>
       <TemplateGallery filters={filters} onFiltersChange={setFilters} renderCard={renderCard} />
     </VStack>
   );

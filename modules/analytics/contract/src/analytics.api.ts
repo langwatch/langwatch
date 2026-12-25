@@ -31,11 +31,13 @@ import type {
   LangWatchQLCaller,
   LangWatchQLExecuteInput,
   LangWatchQLPassInput,
+  LangWatchQLRateBudget,
   LangWatchQLProtections,
   LangWatchQLQueryResult,
   LangWatchQLRunCaller,
   LangWatchQLSchema,
   LangWatchQLTextHydrationInput,
+  LangWatchQLTextPage,
   LangWatchQLValidationInput,
 } from "./features/lwql/analytics.lwql.ts";
 import type {
@@ -43,6 +45,10 @@ import type {
   LangWatchQLAppFunctionCall,
   LangWatchQLJudgementCall,
 } from "./features/lwql/langwatch-ql-app-functions.ts";
+import type {
+  LangWatchQLStatementDescription,
+  LangWatchQLStatementSaver,
+} from "./features/lwql/langwatch-ql-statement-description.ts";
 import type { QueryReference } from "./features/lwql/query-reference.ts";
 
 /** A persisted custom-chart-playground widget, parsed from its CustomGraph row. */
@@ -124,15 +130,16 @@ export interface AnalyticsApi {
     input: AnalyticsEvaluationRollupAppendBatchInput,
   ): Promise<void>;
   /**
-   * When the project's newest trace or evaluation since `since` occurred, from the analytics
-   * tables this module owns; empty when none did. The graph-alert heartbeat reads it.
-   * `excludeOrigins` leaves out traces of those origins; an evaluation read ignores it.
+   * When the project's newest trace or evaluation since `since` occurred; empty when none did.
+   * `excludeOrigins` leaves out traces of those origins, `excludeConversationIds` Langy's own
+   * traces of those conversations; an evaluation read ignores both.
    */
   findLastOccurredAt(input: {
     readonly projectId: string;
     readonly source: AnalyticsMetricSource;
     readonly since: Instant;
     readonly excludeOrigins?: readonly string[];
+    readonly excludeConversationIds?: readonly string[];
   }): Promise<Instant[]>;
   isLangWatchQLAvailable(): boolean;
   /**
@@ -178,6 +185,35 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
+   * Judges a stored statement under the project's own view, less the cost a `saver` may not see.
+   * Describes its view, its WHERE's top-level AND chain and its projection: parse only, no
+   * ClickHouse; a refusal is a `valid: false` answer, never a throw (ADR-235).
+   */
+  describeLangWatchQLStatement(
+    input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
+  ): Promise<LangWatchQLStatementDescription>;
+  /**
+   * The attribute keys whose absence alone empties a statement's result, and that no row of the
+   * project since `since` carries: a filter requires the key, or such keys are all it shows. Empty
+   * on any doubt: a key only excluded or a fallback, one not traced, no rows, a read past its cap.
+   */
+  findLangWatchQLUnseenAttributes(input: {
+    projectId: string;
+    sql: string;
+    since: Instant;
+  }): Promise<string[]>;
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every
+   * project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged
+   * under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
+   */
+  assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void>;
+  /**
    * The judged columns a hydration plan asks for, in the catalogue's own
    * vocabulary. Derived here because the catalogue is LangWatchQL's: which
    * option of an eval function is its threshold, range or list is its answer.
@@ -191,6 +227,11 @@ export interface AnalyticsApi {
    * over conversations is bound far below one over traces.
    */
   langWatchQLKeyCapFor(input: { appFunctions: readonly LangWatchQLAppFunctionCall[] }): number;
+  /**
+   * Whether running this statement might call a judge model, which is paid for: a text test
+   * that may say yes for one that judges nothing. For a caller that must spend nothing.
+   */
+  mightJudgeLangWatchQL(input: { sql: string }): boolean;
   executeLangWatchQL(input: LangWatchQLExecuteInput): Promise<LangWatchQLQueryResult>;
   /**
    * Proves each project exists and holds `analytics:view` for the member, so a widget never
@@ -211,6 +252,14 @@ export interface AnalyticsApi {
    */
   executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryResult>;
   /**
+   * Counts one LangWatchQL execution against the project's per-minute limit, as every member
+   * run is counted, for a caller that runs passes on a member's behalf.
+   * Throws LangWatchQLRateLimitedError past the limit.
+   */
+  assertLangWatchQLWithinBounds(
+    input: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>,
+  ): Promise<void>;
+  /**
    * The extraction half of a judged plan: the same page with every judged
    * column holding the text that would be judged rather than a verdict. No
    * judge is called, so reading what a run judges costs nothing to judge.
@@ -218,6 +267,8 @@ export interface AnalyticsApi {
   hydrateLangWatchQLTexts(
     input: LangWatchQLTextHydrationInput,
   ): Promise<readonly Record<string, unknown>[]>;
+  /** The same page, saying whether every row fit under the hydrated-bytes ceiling. */
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage>;
   /** Whether this project's rollout admits it to the Workbench at all. */
   isWorkbenchEnabled(input: { projectId: string }): Promise<boolean>;
   /** Whether this project's rollout admits it to the Dashboards area at all. */
@@ -241,6 +292,14 @@ export interface AnalyticsApi {
   resolveProjectProtections(
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections>;
+  /**
+   * The project's own view without the tools gate, only for a saved alert, automation or online
+   * evaluation running in the background, never a query a person sends, previews or saves.
+   * Temporary: remove once background runs apply the tools gate.
+   */
+  resolveSavedBackgroundQueryProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections>;
   /** The deep link back to the Workbench editor for a saved chart in this project. */
   savedWorkbenchChartPlatformUrl(input: { projectSlug: string }): string;
   /**
@@ -262,3 +321,15 @@ export interface AnalyticsApi {
 }
 
 export const AnalyticsApi = moduleApi<AnalyticsApi>()("analytics");
+
+/**
+ * Analytics' erasure facts (ADR-217): it erases its evaluation_analytics rows of traces deleted
+ * forever and records this fact on its own pipeline; trace folds it as the owner's progress.
+ */
+export const ANALYTICS_TRACE_ERASURE_PIPELINE_NAME = "analytics_trace_erasure" as const;
+export const ANALYTICS_TRACE_ERASURE_AGGREGATE_TYPE = "analytics_trace_erasure" as const;
+export const ANALYTICS_TRACE_ROWS_ERASED_EVENT_TYPE = "lw.analytics.trace_rows_erased" as const;
+/** Its retries for a marked chunk ran out; trace folds it as the owner's failure. */
+export const ANALYTICS_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE =
+  "lw.analytics.trace_rows_erase_failed" as const;
+export const ANALYTICS_TRACE_ERASURE_EVENT_VERSION = "2026-12-02" as const;

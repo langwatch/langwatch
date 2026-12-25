@@ -3,6 +3,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { EntitlementApi as EntitlementApiContract } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { PrismaClient, type Trigger as PrismaTrigger } from "@langwatch/prisma-client/generated";
 import { ResourceScope } from "@langwatch/process";
@@ -17,6 +18,7 @@ import { vi } from "vitest";
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import type { AutomationGraphNotifier } from "../../channels/automation-graph-alert.channel.ts";
 import type { AutomationRunawayNotice } from "../../channels/automation-runaway-notice.channel.ts";
@@ -45,6 +47,10 @@ export function createCanonicalAutomationApp(): {
     actionParams: {},
     filters: {},
     filterQuery: null,
+    query: null,
+    matchPlan: null,
+    queryMigration: null,
+    monitorId: null,
     lastRunAt: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -61,6 +67,8 @@ export function createCanonicalAutomationApp(): {
     notificationCadence: "immediate",
     traceDebounceMs: 0,
     customGraphId: null,
+    savedById: null,
+    queryRefusedAt: null,
   } satisfies PrismaTrigger);
   const verifier: UnsubscribeTokenVerifier = {
     findVerifiedPayload: vi.fn(() => null),
@@ -177,6 +185,7 @@ export function createCanonicalAutomationApp(): {
     traceFilters: { assertCompiles: vi.fn() },
     limits: { count: vi.fn(async () => ({ allowed: true, resetAt: 0 })) },
     audit: { record: vi.fn(async () => undefined) },
+    holds: NOTHING_HELD,
   };
   const resources = new ResourceScope();
   resources.own("automation-test-database", () => database.$disconnect());
@@ -212,6 +221,10 @@ export function createCanonicalAutomationApp(): {
           assertScenarioRunAllowed: vi.fn<EntitlementApiContract["assertScenarioRunAllowed"]>(),
         },
         auditLog,
+        flags: createApiFixture<FeatureFlagApi>({
+          isEnabled: vi.fn(async () => false),
+          resolveEnabledState: vi.fn(async () => "off" as const),
+        }),
         traces: createApiFixture<TraceApi>({}),
         evaluations: createApiFixture<EvaluationApi>({}),
         webhooks: createApiFixture<WebhookApi>({}),

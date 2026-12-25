@@ -250,6 +250,36 @@ describe("given an Enterprise organization with a mixed audit history", () => {
       expect(screen.getByText("Chrome 129 on macOS")).toBeInTheDocument();
     });
 
+    /** @scenario "PP45b The page and the CSV say why details are missing" */
+    it("says on the row and in its detail that a personal project's details are hidden", async () => {
+      state.auditLogs = [auditRow({ detailsHidden: true })];
+      state.totalCount = 1;
+      renderWithOrganizationHost(<AuditLogScreen />, planHost());
+
+      const entry = screen.getByTestId("audit-log-entry");
+      expect(within(entry).getByText("Details hidden")).toBeInTheDocument();
+      await userEvent.click(within(entry).getByRole("button", { name: "Details" }));
+
+      const detail = screen.getByTestId("audit-log-detail");
+      expect(
+        within(detail).getByText(
+          "This is a personal project. Its details, including any error, are shown only to its owner.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario "PP45b The page and the CSV say why details are missing" */
+    it("says nothing of the kind on a row whose details are shown", async () => {
+      state.auditLogs = [auditRow({ args: { name: "Support" } })];
+      state.totalCount = 1;
+      renderWithOrganizationHost(<AuditLogScreen />, planHost());
+
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+
+      expect(screen.queryByText("Details hidden")).toBeNull();
+      expect(screen.queryByText(/This is a personal project/)).toBeNull();
+    });
+
     /** @scenario A change reads inline as its fields, old to new */
     it("summarises the change and the full diff in the detail it opens", async () => {
       state.auditLogs = [
@@ -281,6 +311,17 @@ describe("given an Enterprise organization with a mixed audit history", () => {
       expect(screen.queryByTestId("audit-log-error")).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Details" }));
       expect(screen.getByTestId("audit-log-error")).toHaveTextContent("FORBIDDEN: not allowed");
+    });
+
+    /** @scenario "PP45d A failed action still reads as failed" */
+    it("marks a row failed whose details, and so its error, are hidden", async () => {
+      state.auditLogs = [auditRow({ detailsHidden: true, hasFailed: true })];
+      state.totalCount = 1;
+      renderWithOrganizationHost(<AuditLogScreen />, planHost());
+
+      expect(within(screen.getByTestId("audit-log-entry")).getByText("Failed")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+      expect(screen.queryByTestId("audit-log-error")).not.toBeInTheDocument();
     });
 
     /** @scenario A burst of identical events by one actor reads as one row */
@@ -444,6 +485,33 @@ describe("given a user search that names nobody in the organization", () => {
     );
 
     expect(screen.getByText("No audit logs found")).toBeInTheDocument();
+  });
+});
+
+describe("given a reader working inside one project", () => {
+  describe("when the audit page opens with no project in the address", () => {
+    /** @scenario The audit table opens on the whole organization */
+    it("reads the whole organization, so rows that belong to no project show", () => {
+      renderWithOrganizationHost(<AuditLogScreen />, planHost({ scope: { projectId: "proj-1" } }));
+
+      expect(calls.listQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: "org-1", projectId: undefined }),
+      );
+    });
+  });
+
+  describe("when the address names a project", () => {
+    /** @scenario The audit table opens on the whole organization */
+    it("reads only that project", () => {
+      renderWithOrganizationHost(
+        <AuditLogScreen />,
+        planHost({ scope: { projectId: "proj-1" }, query: { projectId: "proj-2" } }),
+      );
+
+      expect(calls.listQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: "proj-2" }),
+      );
+    });
   });
 });
 
@@ -701,7 +769,10 @@ describe("given the reader switches organization without leaving the audit page"
       state.totalCount = 1;
       const { rerenderWithHost } = renderWithOrganizationHost(
         <AuditLogScreen />,
-        planHost({ scope: { organizationId: "org-1", projectId: "proj-1" } }),
+        planHost({
+          scope: { organizationId: "org-1", projectId: "proj-1" },
+          query: { projectId: "proj-1" },
+        }),
       );
 
       expect(calls.listQuery).toHaveBeenLastCalledWith(
@@ -722,7 +793,10 @@ describe("given the reader switches organization without leaving the audit page"
       state.fetchPages = [{ auditLogs: [auditRow()], totalCount: 1 }];
       const { rerenderWithHost } = renderWithOrganizationHost(
         <AuditLogScreen />,
-        planHost({ scope: { organizationId: "org-1", projectId: "proj-1" } }),
+        planHost({
+          scope: { organizationId: "org-1", projectId: "proj-1" },
+          query: { projectId: "proj-1" },
+        }),
       );
 
       rerenderWithHost(planHost({ scope: { organizationId: "org-2", projectId: void 0 } }));
@@ -742,7 +816,10 @@ describe("given the reader switches organization without leaving the audit page"
       state.totalCount = 1;
       const { rerenderWithHost } = renderWithOrganizationHost(
         <AuditLogScreen />,
-        planHost({ scope: { organizationId: "org-1", projectId: "proj-1" } }),
+        planHost({
+          scope: { organizationId: "org-1", projectId: "proj-1" },
+          query: { projectId: "proj-1" },
+        }),
       );
 
       rerenderWithHost(planHost({ scope: { organizationId: "org-2", projectId: void 0 } }));

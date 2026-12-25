@@ -14,12 +14,12 @@ import { createWorkspaceModuleResolver, moduleImports } from "../src/workspace/m
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Ceiling history: 1,540 `pnpm ensure:built` (#8795); 1,561-1,569 ADR-185, -190, -192, -188,
- * agent/evaluator versions; 1,570 dataset versions; 1,576 seat requests; 1,578 Langy, Grok; 1,583
- * trace-limit cache, coalescer, entitlements, telemetry; 1,585 seat peak; 1,589 braids; 1,592-1,595
- * agent registry, docs playground, http-mux, payments; 1,600-1,607 SIEM, kill switch, agents, run
- * wait, Lake, A2A, span, floor, settings, models; 1,629 staff-access; 1,635 digest; 1,637 judge. */
-const CEILING = 1_637;
+/** Ceilings: 1,540 `pnpm ensure:built` (#8795); 1,561-1,607 ADRs, agent, evaluator, datasets, seat
+ * requests, Langy, Grok, trace cache, entitlements, telemetry, braids, registry, play, payments,
+ * SIEM, kill, A2A, span, settings, models; 1,629-1,736 staff, digest, judge, ops, seat, susp,
+ * param, ban+rate, mp, traces, obs, screen, inbox, sess, VK key, LW models, PII, bud, agent, EP,
+ * opsw, eng, LWQL, filt, cred, wait, use, auto, dep, trig, lbl+tpl+fail+cm+oev+mv+mpg+dq+err+bf */
+const CEILING = 1_736;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
 function moduleApiDeclarations(): string[] {

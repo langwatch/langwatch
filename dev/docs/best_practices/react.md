@@ -27,6 +27,12 @@ touch. The dev server logs each component the compiler skipped and why (a ref
 read during render, a suppressed `react-hooks` rule); fix the cause instead of
 memoising by hand.
 
+One exception: the compiler skips a component that calls `useReactTable`, so nothing
+in it is memoised. Keep the table's `data` and `columns` the same between renders
+there with `useMemo`, or name an empty fallback as a module constant. A new `data`
+array resets the table and the reset renders it again, without end
+(`langwatch/table-data-is-stable`).
+
 ## File Organization
 
 A browser package layers `model/` (pure) → `behavior/` (hooks, API bindings,

@@ -43,7 +43,7 @@ const DEFINITION = {
   queries: [{ name: "main", sql: "SELECT count() AS n FROM analytics.traces" }],
 };
 const BUILT_IN_WORDS =
-  "This widget hit a LangWatch limit in the selected period. This is not a problem with your data.";
+  "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help.";
 
 const overMemory: UiProcedureAnswer = (call) => {
   if (call.path === "analytics.lwql.query") {
@@ -54,6 +54,14 @@ const overMemory: UiProcedureAnswer = (call) => {
   }
   return NO_PROCEDURES(call);
 };
+
+/** Refuses the widget's query as timed out, with what the server says of its reads. */
+const overTime =
+  (meta: Record<string, unknown>): UiProcedureAnswer =>
+  (call) =>
+    call.path === "analytics.lwql.query"
+      ? Promise.reject(new UiProcedureRefusal("query_timeout", 504, meta))
+      : overMemory(call);
 
 /** Runs the first query of each frame on screen, in order, the way the widget's code would. */
 async function framesRun({ queryNames }: { queryNames: readonly string[] }) {
@@ -75,29 +83,33 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** A From LangWatch widget's card, whose reader can never change the query. */
+const builtInCard = () => (
+  <CuratedWidgetCard
+    widget={{
+      key: "volume",
+      name: "Volume",
+      definition: DEFINITION,
+      layout: { gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 4 },
+    }}
+    frameId="release-volume"
+    templateId="release"
+    boardName="Release check"
+    projectId="proj-1"
+    projectSlug="test-project"
+    colSpan={4}
+    rowSpan={4}
+    timeWindow={{ start: 1_000, end: 2_000 }}
+    granularitySeconds={3600}
+    periodKey="30d:auto"
+  />
+);
+
 describe("given a limit failure on a From LangWatch widget", () => {
-  /** @scenario "A built-in widget that fails on a limit says the limit is LangWatch's" */
-  it("says the limit is LangWatch's and offers Retry and no edit action", async () => {
+  /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
+  it("says nothing is broken and offers Retry and no edit action", async () => {
     renderDashboards({
-      element: (
-        <CuratedWidgetCard
-          widget={{
-            key: "volume",
-            name: "Volume",
-            definition: DEFINITION,
-            layout: { gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 4 },
-          }}
-          frameId="release-volume"
-          templateId="release"
-          boardName="Release check"
-          projectId="proj-1"
-          projectSlug="test-project"
-          rowSpan={4}
-          timeWindow={{ start: 1_000, end: 2_000 }}
-          granularitySeconds={3600}
-          periodKey="30d:auto"
-        />
-      ),
+      element: builtInCard(),
       host: new StubAnalyticsHost({ permissions: [...ANALYTICS_MEMBER_PERMISSIONS] }),
       answer: overMemory,
     });
@@ -153,6 +165,65 @@ describe("given a limit failure on a stored board's widget while the board is be
     expect(screen.getByRole("button", { name: "Edit code" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Edit with Langy" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+});
+
+describe("given a query over both databases that runs out of time", () => {
+  const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
+  /** The reads the server lists for the shipped "changes" query (CHANGES_SQL). */
+  const reads = [
+    { view: "prompt_versions", timeColumn: "CreatedAt", window: "no-effect", wideColumns: [] },
+    { view: "trace_metrics", timeColumn: "OccurredAt", window: "reaches-scan", wideColumns: [] },
+  ];
+  const STOPS = [
+    ["PostgreSQL", { reads, ignoresTimeRange: true }, OVER_TIME],
+    ["ClickHouse", { reads }, `${OVER_TIME} Pick a shorter time range.`],
+  ] as const;
+
+  /** @scenario "A card proposes no time range when the server says none helps" */
+  it.each(STOPS)("fits a built-in card's step to a stop by %s", async (_by, meta, words) => {
+    renderDashboards({
+      element: builtInCard(),
+      host: new StubAnalyticsHost({ permissions: [...ANALYTICS_MEMBER_PERMISSIONS] }),
+      answer: overTime(meta),
+    });
+    await framesRun({ queryNames: ["main"] });
+
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
+  /** @scenario "A card proposes no time range when the server says none helps" */
+  it.each(STOPS)("fits a non-editor's step to a stop by %s", async (_by, meta, words) => {
+    renderDashboards({
+      element: (
+        <BoardWidgetCard
+          widget={{
+            id: "w-1",
+            name: "Volume",
+            definition: DEFINITION,
+            placement: { graphId: "w-1", gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 4 },
+          }}
+          projectId="proj-1"
+          projectSlug="checkout"
+          dashboardId="board-1"
+          boardName="Weekly review"
+          period={PERIOD}
+          periodKey="30d:auto"
+          isWriting={false}
+        />
+      ),
+      host: new StubAnalyticsHost({
+        permissions: [...ANALYTICS_MEMBER_PERMISSIONS],
+        project: { id: "proj-1", slug: "checkout", name: "Checkout Agent", hasFirstMessage: true },
+      }),
+      answer: overTime(meta),
+    });
+    await framesRun({ queryNames: ["main"] });
+
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(
+      screen.getByText("Ask someone who can edit this dashboard to change the query."),
+    ).toBeInTheDocument();
   });
 });
 

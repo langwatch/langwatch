@@ -1,17 +1,17 @@
 @ci @unit
 Feature: Nx remote cache shared by CI and laptops
   Nx task results live in a private S3 bucket in the dev AWS account, so a
-  pull request replays what a laptop or an earlier push already built, and the
-  run on main after a merge replays what the pull request ran. Who may write
-  where decides who main trusts: main trusts only entries CI wrote. CI uses
+  pull request replays what a laptop or an earlier push already built. Who may
+  write where decides who main trusts: main trusts only entries main wrote, since
+  a pull request runs dependency code nobody has reviewed yet. CI uses
   its OIDC roles; a laptop uses its GitHub login through the cache gate.
 
-  Scenario: Main reads and writes only CI namespaces
+  Scenario: Main reads and writes only its own namespace
     Given a CI run on a push to main
     When the cache scope is resolved
-    Then it reads main/ and then pr/
+    Then it reads main/ only
     And it writes main/
-    And it never reads a branch/ namespace
+    And it never reads pr/ or a branch/ namespace
 
   Scenario: A pull request writes pr/ and reads its own branch last
     Given a CI run for a pull request from branch feat/x
@@ -127,3 +127,20 @@ Feature: Nx remote cache shared by CI and laptops
     Given AWS's published S3 GET example
     When the request is signed
     Then the signature matches AWS's
+
+  Scenario: Concurrent lookups share one gate call
+    Given a laptop whose Nx run looks up several tasks at once
+    When the cache server asks the gate for URLs
+    Then the lookups' keys go in one gate call, up to the gate's per-call limit
+
+  Scenario: A rate-limited gate rests only a few seconds
+    Given the cache gate answers 429 for a laptop's token
+    When Nx asks for an entry a few seconds later
+    Then the cache server asks the gate again instead of staying quiet for a minute
+
+  Scenario: A laptop and CI hash a task alike
+    Given a laptop and a CI job on the same tree, on the same Node.js major version
+    And both point the tests at their own test Postgres, Redis and ClickHouse
+    When Nx hashes a build, test or type-aware lint task
+    Then both compute the same hash
+    And a run with a test datastore URL unset hashes differently from one with it set

@@ -132,12 +132,17 @@ async function appOver(
       ),
     ),
     hasPermission: vi.fn(async () => true),
+    getStanding: async () => ({ person: true, organization: true }),
     defineRole: vi.fn<AuthzApi["defineRole"]>(async ({ permissions }) => {
       definedRoles.push([...permissions]);
     }),
     listApiKeyBindings: vi.fn<AuthzApi["listApiKeyBindings"]>(async () => []),
     revokeBindingsWhere: vi.fn<AuthzApi["revokeBindingsWhere"]>(async () => 0),
     attachBindings,
+    resolveGrantId: vi.fn<AuthzApi["resolveGrantId"]>(
+      async ({ principal, scope, resourceToken }) =>
+        `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}`,
+    ),
     findPermissionsBeyondCaller: vi.fn<AuthzApi["findPermissionsBeyondCaller"]>(async () => []),
     listUserBindings: vi.fn<AuthzApi["listUserBindings"]>(async () => []),
   });
@@ -150,6 +155,7 @@ async function appOver(
       answers: MemoryApiKeyAnswerCacheRepository.create(),
       sandboxKeys: MemorySharedCredentialStore.create(),
       runKeys: MemorySharedCredentialStore.create(),
+      heldKeys: MemorySharedCredentialStore.create(),
       signingKeys: MemorySigningKeyRepository.create(),
       signingKeyUsage: MemorySigningKeyUsageRepository.create(),
     },
@@ -290,6 +296,7 @@ describe("given a docs session key for a project", () => {
     };
     const asKey = (permission: string, scope: AuthzScopeRef = SCOPE) =>
       engine.decideWithCeiling({
+        personalProject: null,
         keyGrants,
         ownerGrants: member.grants,
         permission,
@@ -400,6 +407,7 @@ describe("given a member who chose read-only access", () => {
     expect(permissions.every((permission) => permission.endsWith(":view"))).toBe(true);
     const asKey = (permission: string) =>
       engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: keyGrantsOf({ keyId: verified!.id, permissions }),
         ownerGrants: member.grants,
         permission,

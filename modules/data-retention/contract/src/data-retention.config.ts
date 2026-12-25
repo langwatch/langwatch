@@ -13,7 +13,7 @@ import {
  */
 export const dataRetentionConfig = Config.define((c) => ({
   platformDefaultDays: c.env("LANGWATCH_DEFAULT_RETENTION_DAYS", z.string().optional()),
-  /** Self-hosted retention is uncapped whatever the plan, as on main. */
+  /** Only a SaaS Growth plan bills storage for a longer retention. */
   isSaas,
   /** The shared environment name: only development and test may lower the platform default. */
   nodeEnvironment,

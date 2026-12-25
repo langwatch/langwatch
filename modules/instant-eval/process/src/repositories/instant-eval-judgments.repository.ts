@@ -98,4 +98,6 @@ export interface InstantEvalJudgmentsRepository {
   findSample(query: InstantEvalJudgmentSampleQuery): Promise<readonly InstantEvalJudgment[]>;
   /** The usage report's figure: judgements written since `since` (epoch ms). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<number>;
+  /** Erases every judgment of these traces (ADR-217); safe to repeat, throws to be retried. */
+  eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
 }

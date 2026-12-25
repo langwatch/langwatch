@@ -10,6 +10,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/scenariorunner/egress"
 	"github.com/langwatch/langwatch/services/scenariorunner/internal/jsjson"
 	"github.com/langwatch/langwatch/services/scenariorunner/internal/jsonpath"
@@ -20,10 +21,7 @@ type HTTPDoer interface {
 	Do(ctx context.Context, req egress.Request) (*egress.Response, error)
 }
 
-const (
-	responseBodyPreviewChars = 512
-	errorBodyLimitChars      = 2048
-)
+const errorBodyLimitChars = 2048
 
 // HTTPAgent calls a customer's HTTP endpoint once per turn
 // (http.serialized-http-agent.channel.ts).
@@ -174,7 +172,8 @@ func (a *HTTPAgent) execute(ctx context.Context, out outbound) (any, error) {
 	resp, err := a.http.Do(ctx, req)
 	if err != nil {
 		a.logger.Error("http call failed", zap.String("url", loggedURL), zap.String("method", method),
-			zap.String("message", a.scrub(err.Error())), zap.Duration("duration", time.Since(started)), zap.Any("headers", logHeaders))
+			zap.String("cause", logsafe.Cause(err)), zap.String("egressReason", egress.RefusalReason(err)),
+			zap.Duration("duration", time.Since(started)), zap.Any("headers", logHeaders))
 		return nil, &Error{
 			Name:    "HttpAgentTransportError",
 			Message: fmt.Sprintf("HTTP agent target %s could not be reached: %s", hostForMessage(out.url), a.scrub(flattenErrorMessages(err))),
@@ -204,7 +203,7 @@ func (a *HTTPAgent) failOnErrorResponse(resp *egress.Response, loggedURL string)
 	body := a.scrub(string(resp.Body))
 	requestID := upstreamRequestID(resp)
 	a.logger.Warn("http call failed", zap.String("url", loggedURL), zap.Int("statusCode", resp.Status),
-		zap.String("responseBodyPreview", preview(body, responseBodyPreviewChars, "…")), zap.String("requestId", requestID))
+		zap.Int("responseBodyLength", len(body)), zap.String("requestId", requestID))
 	if requestID == "" {
 		requestID = "none"
 	}
@@ -244,7 +243,7 @@ func (a *HTTPAgent) extractSession(data any) any {
 	path := strings.TrimSpace(*a.config.SessionPath)
 	matches, err := jsonpath.Query(path, data)
 	if err != nil {
-		a.logger.Warn("session path did not parse, keeping the held session", zap.String("sessionPath", path), zap.Error(err))
+		a.logger.Warn("session path did not parse, keeping the held session", zap.String("sessionPath", path), zap.String("cause", logsafe.Cause(err)))
 		return Absent
 	}
 	if len(matches) == 0 {

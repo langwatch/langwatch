@@ -3,14 +3,21 @@
  * wire schemas those doors publish stay beside their declaration; these are the
  * shapes the operations themselves take.
  */
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 /**
  * What the evaluator runtime is handed. Two arms: a built-in evaluator takes
  * the six canonical fields, a custom or code evaluator whatever it declares.
  */
 export type EvaluationDispatchData =
-  | Readonly<{ type: "default"; data: Record<string, unknown> }>
+  | Readonly<{
+      type: "default";
+      data: Record<string, unknown>;
+      /** Other fields the caller sent, which an LLM judge's prompt may name. */
+      placeholders?: Record<string, unknown>;
+      /** The placeholders are content too: a judge is asked though input and output are empty. */
+      judgesPlaceholders?: true;
+    }>
   | Readonly<{ type: "custom"; data: Record<string, unknown> }>;
 
 /** One saved or configured monitor, as the evaluate doors read it. */
@@ -20,6 +27,14 @@ export type EvaluationMonitorSummary = Readonly<{
   checkType: string;
   parameters: unknown;
   enabled: boolean;
+  /** What one run judges: `trace`, `thread` or `batch`, a whole window of traces. */
+  level?: string | undefined;
+  /** The saved evaluator the monitor runs; absent when it runs a bare check type. */
+  evaluatorId?: string | null | undefined;
+  /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
+  evaluatorVersion: number | null;
+  /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 /** One saved evaluator, resolved for a run of it. */
@@ -29,6 +44,10 @@ export type SavedEvaluatorResolution = Readonly<{
   name: string;
   evaluatorId: string;
   requiredFields?: string[] | undefined;
+  /** The version that runs: the pinned one, else the latest; null when it has none. */
+  evaluatorVersion: number | null;
+  /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 /** One row addressed by the slug it carries inside a project. */
@@ -45,10 +64,20 @@ export type RunEvaluatorInput = Readonly<{
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
   workflowId?: string | null;
+  /** The saved evaluator being run, so a workflow evaluator runs the version it pinned. */
+  evaluatorId?: string | null;
+  /** The version a code evaluator runs; absent, its latest. */
+  evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
   signal?: AbortSignal | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
   guardrailDirection?: GuardrailCheckDirection | undefined;
+  /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
+  isGuardrail?: boolean | undefined;
+  /** The guardrail's online evaluation, which its judge calls' spend rows name (ADR-275). */
+  onlineEvaluation?: Readonly<{ id: string; name: string }> | undefined;
+  /** The judge engine whose failing answers decide `passed` (ADR-238); absent, the result's own. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 /** The part of a gateway call a guardrail check judges, as the data plane names it. */
@@ -60,9 +89,19 @@ export type GuardrailCheckInput = Readonly<{
   evaluatorType: string;
   settings: Record<string, unknown>;
   data: Readonly<{ input: string; output: string }>;
+  /** The monitor's mappings; a code or workflow evaluator reads its variables through them. */
+  mappings?: unknown;
+  /** The saved workflow a `workflow` evaluator runs; other check types name their own. */
+  workflowId?: string | null | undefined;
+  /** The saved evaluator the guardrail runs, so a workflow evaluator runs its pinned version. */
+  evaluatorId?: string | null | undefined;
   direction: GuardrailCheckDirection;
+  /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
+  evaluatorVersion?: number | null;
   /** The guardrail, and the monitor its cost is recorded against. */
   guardrail: Readonly<{ id: string; name: string; monitorId: string }>;
+  /** The judge engine whose failing answers decide `passed`, as the monitor resolved it. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
   signal?: AbortSignal | undefined;
   deadlineMs?: number | undefined;
 }>;
@@ -82,9 +121,10 @@ export type SavedEvaluatorLookup = Readonly<{ projectId: string; idOrSlug: strin
 export type EvaluationCostRecord = Readonly<{
   id: string;
   projectId: string;
-  costType: "GUARDRAIL" | "TRACE_CHECK" | "BATCH_EVALUATION";
+  /** `EVALUATION_TEST`: a test of an unsaved online evaluation, never reported (ADR-244). */
+  costType: "GUARDRAIL" | "TRACE_CHECK" | "BATCH_EVALUATION" | "EVALUATION_TEST";
   costName: string;
-  referenceType: "CHECK" | "BATCH";
+  referenceType: "CHECK" | "BATCH" | "PROJECT";
   referenceId: string;
   amount: number;
   currency: string;
@@ -98,8 +138,8 @@ export type DatasetEvaluationRow = Readonly<{
   projectId: string;
   data: Record<string, unknown>;
   status: string;
-  score: number;
-  passed: boolean;
+  score: number | null;
+  passed: boolean | null;
   label: string | null;
   details: string;
   cost: number;

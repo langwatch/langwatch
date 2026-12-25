@@ -1,3 +1,4 @@
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 /**
  * The public-API rig every `/api/triggers` suite drives: the real transport,
  * the real public-API service, the real provider registry over a marking
@@ -15,12 +16,15 @@ import {
   type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { SlackConnectionSecret, SlackConnectionView } from "@langwatch/slack-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 import { z } from "zod";
 
 import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
+import { fixedQueryFlag, followUpMonitor, monitorGateOver } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { SlackDestinationService } from "../../features/slack/services/slack-destination.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
@@ -31,6 +35,9 @@ import {
   type AutomationPublicApiRows,
 } from "../../services/automation-public-api.service.ts";
 import { TriggerFilterValidationService } from "../../services/trigger-filter-validation.service.ts";
+import type { TriggerMonitorGateService } from "../../services/trigger-monitor-gate.service.ts";
+import type { TriggerQueryMigrationService } from "../../services/trigger-query-migration.service.ts";
+import { TriggerQueryService } from "../../services/trigger-query.service.ts";
 import { mountAutomationRest, TEST_PROJECT } from "./automation-rest.harness.ts";
 
 /** A cipher whose ciphertext is visibly not the value, so a leak is a readable assertion. */
@@ -80,6 +87,9 @@ export function triggerRow(overrides: Partial<Trigger> & Pick<Trigger, "id" | "a
     actionParams: {},
     filters: { "traces.error": ["true"] },
     filterQuery: null,
+    query: null,
+    matchPlan: null,
+    monitorId: null,
     active: true,
     deleted: false,
     pausedReason: null,
@@ -111,6 +121,10 @@ function created(command: CreateTriggerCommand): Trigger {
     actionParams: command.actionParams,
     filters: command.filters ?? {},
     filterQuery: command.filterQuery ?? null,
+    query: command.query ?? null,
+    matchPlan: command.matchPlan ?? null,
+    queryMigration: command.queryMigration ?? null,
+    monitorId: command.monitorId ?? null,
     message: command.message ?? null,
     alertType: command.alertType ?? null,
     customGraphId: command.customGraphId ?? null,
@@ -152,6 +166,19 @@ function updated(row: Trigger, command: UpdateTriggerCommand): Trigger {
   };
 }
 
+/** The trigger query collaborators: the editor flag, canned descriptions and known monitors. */
+export type RigQuery = Readonly<{
+  flagOn?: boolean;
+  describe?: AnalyticsApi["describeLangWatchQLStatement"];
+  monitorIds?: string[];
+  /** Known monitors that are paused by hand. */
+  pausedMonitorIds?: string[];
+  /** Reading whether an evaluation is paused fails, as when the monitor store is down. */
+  pauseReadFails?: boolean;
+  /** Translate on write; absent, saves keep today's columns. */
+  migration?: Pick<TriggerQueryMigrationService, "decide">;
+}>;
+
 export function createPublicApiRig(
   options: {
     rows?: Trigger[];
@@ -161,6 +188,7 @@ export function createPublicApiRig(
     graphIds?: string[];
     testFireResult?: TestFireResult;
     allowInsecureLocalUrls?: boolean;
+    query?: RigQuery;
   } = {},
 ) {
   const rows = new Map((options.rows ?? []).map((row) => [row.id, row]));
@@ -248,8 +276,19 @@ export function createPublicApiRig(
   const findEvaluator = vi.fn(async ({ id }: { id: string; projectId: string }) =>
     evaluatorIds.has(id) ? [id] : [],
   );
+  const gateOverMonitors = monitorGateOver([
+    ...(options.query?.monitorIds ?? []).map((id) => followUpMonitor({ id })),
+    ...(options.query?.pausedMonitorIds ?? []).map((id) => followUpMonitor({ id, enabled: false })),
+  ]);
+  const monitorGate: Pick<TriggerMonitorGateService, "classify"> = {
+    classify: async (input) => {
+      if (options.query?.pauseReadFails) throw new Error("monitor store unavailable");
+      return gateOverMonitors.classify(input);
+    },
+  };
   const service = AutomationPublicApiService.create({
     automation,
+    monitorGate,
     rules: { getProjectIdentity: async () => ({ name: "Acme", slug: TEST_PROJECT.slug }) },
     providers: AutomationProviderRegistryService.create(sealWith(MARKING_CRYPTO), {
       allowInsecureLocalUrls: options.allowInsecureLocalUrls ?? false,
@@ -281,12 +320,54 @@ export function createPublicApiRig(
     },
     limits,
     logger: new SilentLogger(),
+    queries: TriggerQueryService.create({
+      analytics: {
+        describeLangWatchQLStatement:
+          options.query?.describe ??
+          (async () => {
+            throw new Error("the rig was given no LangWatchQL description");
+          }),
+      },
+      monitors: {
+        findById: async ({ id }) =>
+          [
+            ...(options.query?.monitorIds ?? []),
+            ...(options.query?.pausedMonitorIds ?? []),
+          ].includes(id)
+            ? createApiFixture<MonitorWithEvaluator>({ id })
+            : undefined,
+      },
+      triggers: {
+        findById: automation.findById,
+        findAllByProjectId: async ({ projectId }) =>
+          [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
+      },
+      flag: fixedQueryFlag(options.query?.flagOn ?? false),
+    }),
+    ...(options.query?.migration
+      ? {
+          queryMigration: options.query.migration,
+          queryFlag: fixedQueryFlag(options.query.flagOn ?? false),
+        }
+      : {}),
   });
+  const findPausedWithEvaluation: AutomationApi["findPausedWithEvaluation"] = async (input) => {
+    const states = await monitorGate.classify(input);
+    return input.triggers.filter(({ id }) => states.get(id) === "paused").map(({ id }) => id);
+  };
   const app: Partial<AutomationApi> = {
-    listAutomations: async () =>
-      [...rows.values()]
-        .filter((row) => !row.deleted)
-        .map((row) => ({ ...service.redactForRead(row), checks: [], customGraph: null })),
+    listAutomations: async ({ projectId }) => {
+      const live = [...rows.values()].filter((row) => !row.deleted);
+      const paused = await findPausedWithEvaluation({ projectId, triggers: live });
+      return live.map((row) => ({
+        ...service.redactForRead(row),
+        checks: [],
+        customGraph: null,
+        pausedWithEvaluation: paused.includes(row.id),
+        heldForOwner: false,
+      }));
+    },
+    findPausedWithEvaluation,
     getPublicTrigger: (input) => service.getRedactedById(input),
     deletePublicTrigger: (input) => service.deleteById(input),
     createPublicTrigger: (input) => service.create(input),

@@ -93,6 +93,7 @@ export const langyTrpcTransport: TrpcRouterDeclaration<LangyApi, typeof langyTrp
     )
 
     .procedure("createConversation")
+    .spends()
     .withMiddlewareContext(sessionPersonContext)
     .withPermission("langy:create")
     .handle(({ app, input, actor }, person) =>
@@ -100,6 +101,7 @@ export const langyTrpcTransport: TrpcRouterDeclaration<LangyApi, typeof langyTrp
     )
 
     .procedure("continueConversation")
+    .spends()
     .withMiddlewareContext(sessionPersonContext)
     .withPermission("langy:create")
     .handle(({ app, input, actor }, person) =>
@@ -202,6 +204,13 @@ export const langyTrpcTransport: TrpcRouterDeclaration<LangyApi, typeof langyTrp
     .withPermission("langy:view")
     .handle(({ app, input, actor }, person) =>
       app.getModelsAllowed({ ...input, caller: callerOf(actor, person) }),
+    )
+
+    .procedure("teamAccess")
+    .withMiddlewareContext(sessionPersonContext)
+    .withPermission("langy:view")
+    .handle(({ app, input, actor }, person) =>
+      app.getTeamAccess({ ...input, caller: callerOf(actor, person) }),
     )
 
     .procedure("recordFeedback")

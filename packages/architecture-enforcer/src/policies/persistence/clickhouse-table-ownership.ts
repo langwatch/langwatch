@@ -35,14 +35,22 @@ const VERB =
 const DATABASE_PREFIX = "(?:\\$\\{[^}]*\\}\\.)?";
 const NAMED_TABLE = new RegExp(`\\b${VERB}\\s+${DATABASE_PREFIX}\`?([A-Za-z_]\\w*)\`?`, "gi");
 const SUBSTITUTED_TABLE = new RegExp(
-  `\\b${VERB}\\s+${DATABASE_PREFIX}\\$\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\}`,
+  `\\b${VERB}\\s+${DATABASE_PREFIX}\\$\\{\\s*([A-Za-z_$][\\w$]*(?:\\.[\\w$]+)*)\\s*\\}`,
   "gi",
 );
 const NAMES_TABLE_BY_BINDING = new RegExp(
-  `\\b${VERB}\\s+${DATABASE_PREFIX}\\$\\{|\\btable\\s*:\\s*[A-Za-z_$]`,
+  `\\b${VERB}\\s+${DATABASE_PREFIX}\\$\\{|\\btable\\s*:\\s*[A-Za-z_$]|\\$table\\.name|\\.(?:from|innerJoin|leftJoin|fullJoin)\\s*\\(`,
   "i",
 );
 const READING_VERBS = new Set(["from", "join"]);
+/** The builder methods that take a table descriptor as the table they read (ADR-272). */
+const DESCRIPTOR_READS = new Set(["from", "innerJoin", "leftJoin", "fullJoin"]);
+const DESCRIPTOR_NAME = ".$table.name";
+/** The key a LangWatchQL view (or its catalogue table) names the ClickHouse table it reads by. */
+const LWQL_VIEW_SOURCE = "sourceTable";
+/** A view is declared as a `*ViewDefinition`, its catalogue table through this call. */
+const LWQL_VIEW_TYPE_SUFFIX = "ViewDefinition";
+const LWQL_CATALOGUE_CALL = "defineTableCatalogue";
 
 export type Access = { module: string; table: string; file: string; line: number; write: boolean };
 type ScanRoot = { module: string; directory: string };
@@ -76,6 +84,8 @@ export type DeclaredOwnership = {
 };
 
 const LEGACY = "no writer on this release";
+/** A LangWatchQL view reads its source table (ADR-272, Decided 21). */
+const lwqlView = (view: string): string => `analytics' LangWatchQL view ${view} reads it`;
 const SUBQUERY =
   "a WHERE-clause subquery inside trace's one statement; an *Api call can only return an unbounded id list";
 
@@ -149,17 +159,30 @@ export const DECLARED_OWNERSHIP: DeclaredOwnership = {
   ],
   shared: [
     {
+      table: "trace_removals",
+      owner: "trace",
+      readers: ["analytics"],
+      reason:
+        "analytics' LangWatchQL views leave removed traces out in their own SQL; an *Api call cannot sit inside a view (ADR-217 §4)",
+    },
+    {
+      table: "coding_agent_session_declarations",
+      owner: "coding-agent",
+      readers: ["analytics"],
+      reason:
+        "coding-agent copies each session's declarations for LangWatchQL's coding_session_events to join in its own SQL; an *Api call cannot sit inside a view (analytics ADR-005)",
+    },
+    {
       table: "trace_analytics",
       owner: "trace",
       readers: ["analytics"],
       reason: "trace folds it from its facts for analytics' dashboards to read (EF-5, 2026-10-07)",
     },
     {
-      table: "trace_evaluation_analytics",
+      table: "span_analytics",
       owner: "trace",
       readers: ["analytics"],
-      reason:
-        "trace folds each evaluation beside its trace's columns for analytics' stock widgets (trace ADR-003)",
+      reason: `trace folds the light span columns for analytics' chart SQL, which reads them beside stored_spans in one statement; an *Api call cannot sit inside it; ${lwqlView("span_metrics")}`,
     },
     {
       table: "trace_analytics_rollup",
@@ -190,23 +213,20 @@ export const DECLARED_OWNERSHIP: DeclaredOwnership = {
     {
       table: "gateway_spend",
       owner: "gateway",
-      readers: ["billing"],
-      reason:
-        "billing sums a connected customer's confirmed spend per request type for its statement and term cap (round 37 D5, EF-5)",
+      readers: ["analytics", "billing"],
+      reason: `billing sums a connected customer's confirmed spend per request type for its statement and term cap (round 37 D5, EF-5); ${lwqlView("gateway_request_spend")}`,
     },
     {
       table: "gateway_budget_ledger_events",
       owner: "gateway",
-      readers: ["billing"],
-      reason:
-        "billing sums the contract budget's bucket since its window opened, the spend the gateway enforces (C3a D5, Alex 2026-10-10)",
+      readers: ["analytics", "billing"],
+      reason: `billing sums the contract budget's bucket since its window opened, the spend the gateway enforces (C3a D5, Alex 2026-10-10); ${lwqlView("gateway_budget_ledger")}`,
     },
     {
       table: "log_records",
       owner: "log",
-      readers: ["trace"],
-      reason:
-        "trace's log read and session groups select over log's records, never a copy (R40, 2026-10-07)",
+      readers: ["analytics", "trace"],
+      reason: `trace's log read and session groups select over log's records, never a copy (R40, 2026-10-07); ${lwqlView("logs")}`,
     },
     {
       table: "instant_eval_runs",
@@ -214,6 +234,162 @@ export const DECLARED_OWNERSHIP: DeclaredOwnership = {
       readers: ["trace"],
       reason:
         "trace dates the runs an Explorer eval chip claims from instant-eval's runs, not an InstantEvalApi call (R40; round 47, 2026-10-08)",
+    },
+    {
+      table: "trace_evaluation_analytics",
+      owner: "trace",
+      readers: ["analytics"],
+      reason: `${lwqlView("trace_evaluation_metrics")}, as does trace_evaluation_checks`,
+    },
+    {
+      table: "trace_labels",
+      owner: "trace",
+      readers: ["analytics"],
+      reason: lwqlView("trace_platform_labels"),
+    },
+    {
+      table: "simulation_runs",
+      owner: "scenario",
+      readers: ["analytics"],
+      reason: lwqlView("simulations"),
+    },
+    {
+      table: "simulation_run_metrics",
+      owner: "scenario",
+      readers: ["analytics"],
+      reason: lwqlView("simulation_trace_metrics"),
+    },
+    {
+      table: "simulation_run_metrics_rollup",
+      owner: "scenario",
+      readers: ["analytics"],
+      reason: lwqlView("simulation_metric_rollups"),
+    },
+    {
+      table: "suite_runs",
+      owner: "suite",
+      readers: ["analytics"],
+      reason: lwqlView("test_suite_runs"),
+    },
+    {
+      table: "instant_eval_judgments",
+      owner: "instant-eval",
+      readers: ["analytics"],
+      reason: lwqlView("judgments"),
+    },
+    {
+      table: "experiment_runs",
+      owner: "experiment",
+      readers: ["analytics"],
+      reason: lwqlView("experiment_run_results"),
+    },
+    {
+      table: "experiment_run_items",
+      owner: "experiment",
+      readers: ["analytics"],
+      reason: lwqlView("experiment_items"),
+    },
+    {
+      table: "dspy_steps",
+      owner: "experiment",
+      readers: ["analytics"],
+      reason: lwqlView("dspy_optimizer_steps"),
+    },
+    {
+      table: "coding_agent_sessions",
+      owner: "coding-agent",
+      readers: ["analytics"],
+      reason: lwqlView("coding_sessions"),
+    },
+    {
+      table: "coding_agent_session_events",
+      owner: "coding-agent",
+      readers: ["analytics"],
+      reason: lwqlView("coding_session_events"),
+    },
+    {
+      table: "coding_agent_trace_sessions",
+      owner: "coding-agent",
+      readers: ["analytics"],
+      reason: lwqlView("coding_trace_sessions"),
+    },
+    {
+      table: "session_metric_series",
+      owner: "coding-agent",
+      readers: ["analytics"],
+      reason: lwqlView("session_metrics"),
+    },
+    {
+      table: "gateway_budget_scope_totals",
+      owner: "gateway",
+      readers: ["analytics"],
+      reason: lwqlView("gateway_budget_totals"),
+    },
+    {
+      table: "billable_events",
+      owner: "entitlement",
+      readers: ["analytics"],
+      reason: lwqlView("billing_events"),
+    },
+    {
+      table: "governance_ocsf_events",
+      owner: "governance",
+      readers: ["analytics"],
+      reason: lwqlView("governance_security_events"),
+    },
+    {
+      table: "governance_kpis",
+      owner: "governance",
+      readers: ["analytics"],
+      reason: lwqlView("governance_hourly_kpis"),
+    },
+    {
+      table: "governance_cost_rollup_1d",
+      owner: "governance",
+      readers: ["analytics"],
+      reason: lwqlView("governance_daily_cost_rollup"),
+    },
+    {
+      table: "governance_cost_rollup_restatement_index",
+      owner: "governance",
+      readers: ["analytics"],
+      reason: lwqlView("governance_cost_restatements"),
+    },
+    {
+      table: "langy_analytics_events",
+      owner: "langy",
+      readers: ["analytics"],
+      reason: lwqlView("langy_usage_events"),
+    },
+    {
+      table: "log_usage_estimates",
+      owner: "log",
+      readers: ["analytics"],
+      reason: lwqlView("log_ingestion_usage"),
+    },
+    {
+      table: "metric_data_points",
+      owner: "metric",
+      readers: ["analytics"],
+      reason: lwqlView("metric_points"),
+    },
+    {
+      table: "metric_series",
+      owner: "metric",
+      readers: ["analytics"],
+      reason: lwqlView("metric_series_definitions"),
+    },
+    {
+      table: "metric_time_rollups",
+      owner: "metric",
+      readers: ["analytics"],
+      reason: lwqlView("metric_rollups"),
+    },
+    {
+      table: "metric_usage_estimates",
+      owner: "metric",
+      readers: ["analytics"],
+      reason: lwqlView("metric_ingestion_usage"),
     },
   ],
 };
@@ -337,35 +513,70 @@ function literalConstants(source: ts.SourceFile): Map<string, string> {
   const constants = new Map<string, string>();
 
   for (const statement of source.statements.filter(ts.isVariableStatement)) {
-    for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name)) continue;
-
-      const initialiser = declaration.initializer;
-      if (!initialiser) continue;
-
-      const value = ts.isAsExpression(initialiser) ? initialiser.expression : initialiser;
-      if (ts.isStringLiteralLike(value)) constants.set(declaration.name.text, value.text);
-    }
+    for (const declaration of statement.declarationList.declarations)
+      addLiteral(constants, declaration);
   }
 
   return constants;
 }
 
+/** A string constant, or a descriptor keyed by `<name>.$table.name`. */
+function addLiteral(constants: Map<string, string>, declaration: ts.VariableDeclaration): void {
+  const initialiser = declaration.initializer;
+  if (!ts.isIdentifier(declaration.name) || !initialiser) return;
+
+  const value = ts.isAsExpression(initialiser) ? initialiser.expression : initialiser;
+  if (ts.isStringLiteralLike(value)) constants.set(declaration.name.text, value.text);
+
+  const described = describedTable(value);
+  if (described) constants.set(declaration.name.text + DESCRIPTOR_NAME, described);
+}
+
+/** `defineClickHouseTable({ name: "table" })`: the descriptor's table name. */
+function describedTable(node: ts.Expression): string | undefined {
+  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return void 0;
+
+  if (node.expression.text !== "defineClickHouseTable") return void 0;
+
+  const [options] = node.arguments;
+  if (!options || !ts.isObjectLiteralExpression(options)) return void 0;
+
+  const name = options.properties.find(
+    (entry): entry is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(entry) && ts.isIdentifier(entry.name) && entry.name.text === "name",
+  )?.initializer;
+
+  return name && ts.isStringLiteralLike(name) ? name.text : void 0;
+}
+
+/** `const TABLE = descriptor.$table.name`: each name and the property access it holds. */
+function propertyAliases(source: ts.SourceFile): Map<string, string> {
+  const aliases = new Map<string, string>();
+
+  for (const statement of source.statements.filter(ts.isVariableStatement)) {
+    for (const declaration of statement.declarationList.declarations) {
+      const value = declaration.initializer;
+      if (ts.isIdentifier(declaration.name) && value && ts.isPropertyAccessExpression(value))
+        aliases.set(declaration.name.text, value.getText(source));
+    }
+  }
+
+  return aliases;
+}
+
 type ConstantScope = {
   resolver: WorkspaceModuleResolver;
-  scopes: Map<string, ReadonlyMap<string, string>>;
-  cut: { count: number };
+  links: Map<string, ConstantLinks>;
+  constants: Map<string, string | undefined>;
 };
 
-const MAX_IMPORT_DEPTH = 8;
-
 /** A name a file takes from another: imported, or re-exported under `local`. */
-type Binding = { local: string; imported: string };
+type ImportedName = { local: string; imported: string };
 
 /** One import or re-export by specifier; `all` is `export * from`. */
-type Link = { specifier: string; names: readonly Binding[] | "all" };
+type Link = { specifier: string; names: readonly ImportedName[] | "all" };
 
-function bindingsOf(elements: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[]): Binding[] {
+function namesOf(elements: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[]): ImportedName[] {
   return elements.map((element) => ({
     local: element.name.text,
     imported: (element.propertyName ?? element.name).text,
@@ -377,7 +588,7 @@ function linkOf(statement: ts.Statement): Link | undefined {
     const bindings = statement.importClause?.namedBindings;
     const elements = bindings && ts.isNamedImports(bindings) ? bindings.elements : [];
 
-    return { specifier: statement.moduleSpecifier.text, names: bindingsOf(elements) };
+    return { specifier: statement.moduleSpecifier.text, names: namesOf(elements) };
   }
 
   if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) return void 0;
@@ -388,7 +599,7 @@ function linkOf(statement: ts.Statement): Link | undefined {
 
   const elements = ts.isNamedExports(clause) ? clause.elements : [];
 
-  return { specifier: statement.moduleSpecifier.text, names: bindingsOf(elements) };
+  return { specifier: statement.moduleSpecifier.text, names: namesOf(elements) };
 }
 
 /**
@@ -399,69 +610,118 @@ function linkOf(statement: ts.Statement): Link | undefined {
 const topLevelOf = defineTreeFacts({
   accept: () => false,
   derive: ({ source }) => ({
-    constants: literalConstants(source),
+    literals: literalConstants(source),
+    aliases: propertyAliases(source),
     links: source.statements.flatMap((statement) => linkOf(statement) ?? []),
   }),
 });
 
-function addMissing(constants: Map<string, string>, name: string, value: string | undefined): void {
-  if (value !== undefined && !constants.has(name)) constants.set(name, value);
-}
+/** A file's top-level facts and where its specifiers resolve to. */
+type ConstantLinks = ReturnType<typeof topLevelOf> & {
+  targets: ReadonlyMap<string, string | undefined>;
+};
 
-/** The constants a link brings in from the file it names; a name already bound keeps its value. */
-function addLinked(
-  constants: Map<string, string>,
-  names: Link["names"],
-  target: ReadonlyMap<string, string>,
-): void {
-  if (names === "all") {
-    for (const [name, value] of target) addMissing(constants, name, value);
+function linksOf({ file, scope }: { file: string; scope: ConstantScope }): ConstantLinks {
+  const known = scope.links.get(file);
+  if (known) return known;
 
-    return;
+  const facts = topLevelOf(file);
+  const targets = new Map<string, string | undefined>();
+
+  for (const { specifier } of facts.links) {
+    if (!targets.has(specifier))
+      targets.set(specifier, scope.resolver.resolve({ specifier, file }));
   }
 
-  for (const { local, imported } of names) addMissing(constants, local, target.get(imported));
+  const links = { ...facts, targets };
+  scope.links.set(file, links);
+
+  return links;
+}
+
+/** One lookup of a name: `visiting` guards cycles, `seen` answers a pair asked twice. */
+type Lookup = { visiting: Set<string>; seen: Map<string, string | undefined>; cyclic: boolean };
+
+/** Where a link could bind `name` from: the specifier and the name it has there. */
+function sourcesOf({ specifier, names }: Link, key: string): { specifier: string; name: string }[] {
+  const suffix = key.endsWith(DESCRIPTOR_NAME) ? DESCRIPTOR_NAME : "";
+  const name = key.slice(0, key.length - suffix.length);
+
+  if (names === "all") return [{ specifier, name: name + suffix }];
+
+  return names
+    .filter((binding) => binding.local === name)
+    .map((binding) => ({ specifier, name: binding.imported + suffix }));
+}
+
+/** `name` in `file`: its own literal, a `descriptor.$table.name` alias, then its imports. */
+function resolveIn({
+  file,
+  name,
+  scope,
+  lookup,
+}: {
+  file: string;
+  name: string;
+  scope: ConstantScope;
+  lookup: Lookup;
+}): string | undefined {
+  const { literals, aliases, links, targets } = linksOf({ file, scope });
+  const alias = aliases.get(name);
+  let value =
+    literals.get(name) ??
+    (alias && alias !== name ? lookUp({ file, name: alias, scope, lookup }) : void 0);
+
+  for (const link of value === void 0 ? links : []) {
+    for (const from of sourcesOf(link, name)) {
+      const target = targets.get(from.specifier);
+      value ??= target ? lookUp({ file: target, name: from.name, scope, lookup }) : void 0;
+    }
+    if (value !== void 0) break;
+  }
+
+  return value;
+}
+
+function lookUp({
+  file,
+  name,
+  scope,
+  lookup,
+}: {
+  file: string;
+  name: string;
+  scope: ConstantScope;
+  lookup: Lookup;
+}): string | undefined {
+  const key = `${file}\0${name}`;
+  if (scope.constants.has(key)) return scope.constants.get(key);
+  if (lookup.seen.has(key)) return lookup.seen.get(key);
+  if (lookup.visiting.has(key)) {
+    lookup.cyclic = true;
+
+    return void 0;
+  }
+
+  lookup.visiting.add(key);
+  const value = resolveIn({ file, name, scope, lookup });
+  lookup.visiting.delete(key);
+  lookup.seen.set(key, value);
+
+  return value;
 }
 
 /**
- * Every table-name constant a file can name: its own, those it imports by name
- * and those it re-exports. The reader stays the importing file, so a constant
- * naming another module's table keeps the read a foreign read.
+ * A table-name constant a file names, imported or re-exported, followed only along
+ * the statements binding that name. The reader stays the importing file, so a
+ * constant naming another module's table keeps the read a foreign read.
  */
-function constantsOf({
-  file,
-  scope,
-  trail = [],
-}: {
-  file: string;
-  scope: ConstantScope;
-  trail?: readonly string[];
-}): ReadonlyMap<string, string> {
-  const known = scope.scopes.get(file);
-  if (known) return known;
+function constantOf({ file, name, scope }: { file: string; name: string; scope: ConstantScope }) {
+  const lookup: Lookup = { visiting: new Set(), seen: new Map(), cyclic: false };
+  const value = lookUp({ file, name, scope, lookup });
+  if (!lookup.cyclic) for (const [key, found] of lookup.seen) scope.constants.set(key, found);
 
-  if (trail.includes(file) || trail.length >= MAX_IMPORT_DEPTH) {
-    scope.cut.count += 1;
-
-    return new Map();
-  }
-
-  const cutBefore = scope.cut.count;
-  const { constants: own, links } = topLevelOf(file);
-  const constants = new Map(own);
-
-  for (const { specifier, names } of links) {
-    const resolved = scope.resolver.resolve({ specifier, file });
-    const target = resolved
-      ? constantsOf({ file: resolved, scope, trail: [...trail, file] })
-      : new Map<string, string>();
-
-    addLinked(constants, names, target);
-  }
-
-  if (scope.cut.count === cutBefore) scope.scopes.set(file, constants);
-
-  return constants;
+  return value;
 }
 
 type Reader = {
@@ -500,7 +760,7 @@ function readSql(reader: Reader, node: ts.Node): void {
   }
 
   for (const match of text.matchAll(SUBSTITUTED_TABLE)) {
-    const table = reader.constant(match[2] ?? "");
+    const table = substitutedTable({ reader, node, text: match[2] ?? "" });
     if (table)
       record({ reader, node, table, write: !READING_VERBS.has((match[1] ?? "").toLowerCase()) });
   }
@@ -524,9 +784,210 @@ function insertedTable(reader: Reader, node: ts.CallExpression): string | undefi
   const value = property.initializer;
   if (ts.isStringLiteralLike(value)) return value.text;
 
-  if (ts.isTemplateExpression(value)) return qualifiedConstant(reader, value);
+  if (ts.isTemplateExpression(value)) return qualifiedTable(reader, value);
 
-  return ts.isIdentifier(value) ? reader.constant(value.text) : void 0;
+  return namedTable(reader, value);
+}
+
+/** A constant, or a descriptor's `$table.name` resolved where it is written, naming a table. */
+function namedTable(reader: Reader, value: ts.Expression): string | undefined {
+  if (ts.isIdentifier(value)) return tableOfName({ reader, node: value, text: value.text });
+
+  const descriptor = descriptorNameOf(value);
+  if (descriptor !== undefined) return descriptorAt({ reader, node: value, name: descriptor });
+
+  return void 0;
+}
+
+/** `name` in `name.$table.name`, when the expression is a descriptor's table name. */
+function descriptorNameOf(value: ts.Expression): string | undefined {
+  if (!ts.isPropertyAccessExpression(value) || value.name.text !== "name") return void 0;
+
+  const table = value.expression;
+  if (!ts.isPropertyAccessExpression(table) || table.name.text !== "$table") return void 0;
+
+  return ts.isIdentifier(table.expression) ? table.expression.text : void 0;
+}
+
+/** `${CONSTANT}` or `${descriptor.$table.name}` substituted into SQL at `node`. */
+function substitutedTable({
+  reader,
+  node,
+  text,
+}: {
+  reader: Reader;
+  node: ts.Node;
+  text: string;
+}): string | undefined {
+  const name = text.endsWith(DESCRIPTOR_NAME) ? text.slice(0, -DESCRIPTOR_NAME.length) : "";
+
+  if (/^[A-Za-z_$][\w$]*$/.test(name)) return descriptorAt({ reader, node, name });
+
+  return tableOfName({ reader, node, text });
+}
+
+/**
+ * The table `text` names at `node`. A local binding hides a file constant of the same name;
+ * only a local `const table = descriptor.$table.name` resolves, others name no known table.
+ */
+function tableOfName({ reader, node, text }: { reader: Reader; node: ts.Node; text: string }) {
+  const binding = /^[A-Za-z_$][\w$]*$/.test(text) ? nearestBinding(node, text) : void 0;
+  if (!binding || isFileLevel(binding)) return reader.constant(text);
+
+  const value = isPlainVariable(binding)
+    ? (binding.initializer?.getText().replace(/\s+/g, "") ?? "")
+    : "";
+
+  return value.endsWith(DESCRIPTOR_NAME)
+    ? substitutedTable({ reader, node: binding, text: value })
+    : void 0;
+}
+
+/** A declaration at the top of its file, which the file's constants already answer for. */
+function isFileLevel(binding: Binding): boolean {
+  if (ts.isVariableDeclaration(binding))
+    return (
+      ts.isVariableStatement(binding.parent.parent) && ts.isSourceFile(binding.parent.parent.parent)
+    );
+
+  return ts.isSourceFile(binding.parent);
+}
+
+/** `.from(descriptor)` and the builder's joins: the descriptor names the table read. */
+function descriptorRead(reader: Reader, node: ts.CallExpression): string | undefined {
+  if (!ts.isPropertyAccessExpression(node.expression)) return void 0;
+
+  if (!DESCRIPTOR_READS.has(node.expression.name.text)) return void 0;
+
+  const [table] = node.arguments;
+
+  return table && ts.isIdentifier(table)
+    ? descriptorAt({ reader, node, name: table.text })
+    : void 0;
+}
+
+type Binding = ts.VariableDeclaration | ts.ParameterDeclaration | ts.DeclarationStatement;
+
+const LOOP_HEADS = new Set([
+  ts.SyntaxKind.ForStatement,
+  ts.SyntaxKind.ForOfStatement,
+  ts.SyntaxKind.ForInStatement,
+]);
+
+function isLoopHead(
+  node: ts.Node,
+): node is ts.ForStatement | ts.ForOfStatement | ts.ForInStatement {
+  return LOOP_HEADS.has(node.kind);
+}
+
+/** The variable lists a scope declares itself: a block's statements or a loop's head. */
+function declaredLists(scope: ts.Node): ts.VariableDeclarationList[] {
+  if (isLoopHead(scope))
+    return scope.initializer && ts.isVariableDeclarationList(scope.initializer)
+      ? [scope.initializer]
+      : [];
+
+  const holdsStatements =
+    ts.isBlock(scope) ||
+    ts.isSourceFile(scope) ||
+    ts.isModuleBlock(scope) ||
+    ts.isCaseOrDefaultClause(scope);
+  if (!holdsStatements) return [];
+
+  return scope.statements.filter(ts.isVariableStatement).map((entry) => entry.declarationList);
+}
+
+/** Whether a binding name, plain or destructured at any depth, declares `name`. */
+function bindsName(binding: ts.BindingName, name: string): boolean {
+  if (ts.isIdentifier(binding)) return binding.text === name;
+
+  return binding.elements.some(
+    (element) => !ts.isOmittedExpression(element) && bindsName(element.name, name),
+  );
+}
+
+/** The functions and classes a block declares by name, which shadow an outer descriptor. */
+function declaredStatements(scope: ts.Node, name: string): ts.DeclarationStatement | undefined {
+  const holdsStatements = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope);
+  if (!holdsStatements) return void 0;
+
+  return scope.statements.find(
+    (entry): entry is ts.FunctionDeclaration | ts.ClassDeclaration =>
+      (ts.isFunctionDeclaration(entry) || ts.isClassDeclaration(entry)) &&
+      entry.name?.text === name,
+  );
+}
+
+/** The declaration `name` refers to at `node`: the nearest enclosing scope's own. */
+function nearestBinding(node: ts.Node, name: string): Binding | undefined {
+  const named = (binding: ts.VariableDeclaration | ts.ParameterDeclaration) =>
+    bindsName(binding.name, name);
+
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    const parameter = ts.isFunctionLike(scope) ? scope.parameters.find(named) : void 0;
+    const caught = ts.isCatchClause(scope) ? scope.variableDeclaration : void 0;
+    const declared = declaredLists(scope).flatMap((list) => [...list.declarations]);
+    const binding =
+      parameter ??
+      (caught && named(caught) ? caught : void 0) ??
+      declared.find(named) ??
+      declaredStatements(scope, name);
+    if (binding) return binding;
+  }
+
+  return void 0;
+}
+
+/**
+ * The table the descriptor `name` holds at `node`: its nearest binding, followed
+ * through `const alias = descriptor`; a file-level or imported one is a constant.
+ */
+function descriptorAt({
+  reader,
+  node,
+  name,
+  seen = new Set<Binding>(),
+}: {
+  reader: Reader;
+  node: ts.Node;
+  name: string;
+  seen?: Set<Binding>;
+}): string | undefined {
+  const binding = nearestBinding(node, name);
+  if (!binding) return reader.constant(name + DESCRIPTOR_NAME);
+
+  // A parameter, catch variable, destructured name, function or class holds no known descriptor.
+  if (!isPlainVariable(binding) || seen.has(binding)) return void 0;
+
+  seen.add(binding);
+  const aliased = aliasedKey(binding);
+  if (aliased) return descriptorAt({ reader, node: binding, name: aliased, seen });
+
+  if (ts.isSourceFile(binding.parent.parent.parent)) return reader.constant(name + DESCRIPTOR_NAME);
+
+  const value = binding.initializer;
+
+  return value ? describedTable(ts.isAsExpression(value) ? value.expression : value) : void 0;
+}
+
+/** A `const`/`let`/`var` statement's own identifier, not a catch variable or a pattern. */
+function isPlainVariable(binding: Binding): binding is ts.VariableDeclaration {
+  return (
+    ts.isVariableDeclaration(binding) &&
+    ts.isIdentifier(binding.name) &&
+    ts.isVariableDeclarationList(binding.parent) &&
+    !ts.isCatchClause(binding.parent)
+  );
+}
+
+/** The descriptor name a declaration's identifier initialiser aliases, if it has one. */
+function aliasedKey(declaration: ts.VariableDeclaration): string | undefined {
+  const initialiser = declaration.initializer;
+  if (!initialiser) return void 0;
+
+  const value = ts.isAsExpression(initialiser) ? initialiser.expression : initialiser;
+
+  return ts.isIdentifier(value) ? value.text : void 0;
 }
 
 function isInsertOptions(node: ts.Node): boolean {
@@ -546,19 +1007,54 @@ function readTable(reader: Reader, property: ts.Node): string | undefined {
   const { name, initializer } = property;
   if (!ts.isIdentifier(name) || name.text !== "table") return void 0;
 
-  return ts.isIdentifier(initializer) ? reader.constant(initializer.text) : void 0;
+  return namedTable(reader, initializer);
 }
 
-/** `${database}.${CONSTANT}`: the table is the declared constant after the database dot. */
-function qualifiedConstant(reader: Reader, template: ts.TemplateExpression): string | undefined {
+/**
+ * A LangWatchQL view's `sourceTable: "<table>"` reads that table (ADR-272, Decided 21):
+ * a `*ViewDefinition` declaration's own key, or a `defineTableCatalogue({ ... })` one.
+ */
+function viewSource(property: ts.Node): string | undefined {
+  if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) return void 0;
+
+  if (property.name.text !== LWQL_VIEW_SOURCE || !isViewDeclaration(property.parent)) return void 0;
+
+  return ts.isStringLiteralLike(property.initializer) ? property.initializer.text : void 0;
+}
+
+function isViewDeclaration(object: ts.Node): boolean {
+  const owner = object.parent;
+  if (ts.isCallExpression(owner))
+    return ts.isIdentifier(owner.expression) && owner.expression.text === LWQL_CATALOGUE_CALL;
+
+  const type =
+    ts.isVariableDeclaration(owner) || ts.isSatisfiesExpression(owner) ? owner.type : void 0;
+
+  return (
+    type !== undefined &&
+    ts.isTypeReferenceNode(type) &&
+    ts.isIdentifier(type.typeName) &&
+    type.typeName.text.endsWith(LWQL_VIEW_TYPE_SUFFIX)
+  );
+}
+
+/** `${database}.${table}`: the table is the constant or descriptor name after the database dot. */
+function qualifiedTable(reader: Reader, template: ts.TemplateExpression): string | undefined {
   const spans = template.templateSpans;
   const last = spans[spans.length - 1];
   if (!last || spans.length < 2 || last.literal.text !== "") return void 0;
 
-  if (!ts.isIdentifier(last.expression)) return void 0;
-
   const before = spans[spans.length - 2]?.literal.text;
-  return before === "." ? reader.constant(last.expression.text) : void 0;
+  return before === "." ? namedTable(reader, last.expression) : void 0;
+}
+
+/** An insert's table is a write; a builder read from a descriptor is a read. */
+function readCall(reader: Reader, node: ts.CallExpression): void {
+  const table = insertedTable(reader, node);
+  if (table) record({ reader, node, table, write: true });
+
+  const described = descriptorRead(reader, node);
+  if (described) record({ reader, node, table: described, write: false });
 }
 
 function readFile({
@@ -585,7 +1081,7 @@ function readFile({
   const source = sourceFile({ file });
   const local = literalConstants(source);
   const constant = (name: string): string | undefined =>
-    local.get(name) ?? constantsOf({ file, scope }).get(name);
+    local.get(name) ?? constantOf({ file, name, scope });
   const reader: Reader = { source, module, tables, constant, found };
 
   const visit = (node: ts.Node): void => {
@@ -593,12 +1089,9 @@ function readFile({
 
     if (ts.isTemplateExpression(node)) readSql(reader, node);
 
-    if (ts.isCallExpression(node)) {
-      const table = insertedTable(reader, node);
-      if (table) record({ reader, node, table, write: true });
-    }
+    if (ts.isCallExpression(node)) readCall(reader, node);
 
-    const read = readTable(reader, node);
+    const read = readTable(reader, node) ?? viewSource(node);
     if (read) record({ reader, node, table: read, write: false });
 
     ts.forEachChild(node, visit);
@@ -617,8 +1110,8 @@ export function collectAccess(
   const mentionsTable = mentionMatcher({ words: tables.keys() });
   const scope: ConstantScope = {
     resolver: workspaceModuleResolver({ root }),
-    scopes: new Map(),
-    cut: { count: 0 },
+    links: new Map(),
+    constants: new Map(),
   };
 
   for (const scan of scanRoots(root, catalogue)) {

@@ -4,7 +4,7 @@
  * only the port. The pattern every other `*HostApi` the shell implements copies.
  */
 
-import { useUiAddress } from "@langwatch/browser-host/address";
+import { useUiAddress, useUiHistoryAction } from "@langwatch/browser-host/address";
 import {
   useUiHostServices,
   useUiDeployment,
@@ -180,6 +180,7 @@ function useNavigationHostReading({
   const braidsPresent = braidsPresence.useBraidsPresent();
   const routeReading = scopeHostService.useUiRouteReading();
   const address = useUiAddress();
+  const historyAction = useUiHistoryAction();
   const rpc = useUiRpc();
   const { openDrawer } = useDrawer();
 
@@ -374,6 +375,7 @@ function useNavigationHostReading({
           ),
           catchAllPath: routeReading.pathname.replace(/^\/@project\/?/, ""),
           routePattern,
+          historyAction,
           deployment,
           plan: {
             isEnterprise: facts.isEnterprise,
@@ -427,6 +429,7 @@ function useNavigationHostReading({
       search,
       routeReading,
       routePattern,
+      historyAction,
       deployment,
       facts,
       session,

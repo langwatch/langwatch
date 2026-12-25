@@ -50,8 +50,8 @@ Feature: Ops agent access approval
     And Olivia is emailed that a request is waiting for her, with its approval URL
 
   @integration
-  Scenario: A sixth request in one hour is refused
-    Given the agent made five requests in the last hour
+  Scenario: A sixteenth request in one hour is refused
+    Given the agent made fifteen requests in the last hour
     When it asks again
     Then it is refused 429 with "staff_access_rate_limited"
 
@@ -101,6 +101,14 @@ Feature: Ops agent access approval
     When Olivia approves it with her passkey
     Then ACME's audit log holds a "staffAccess.approved" row naming LangWatch Support, Olivia and the reason
     And every other platform operator is emailed
+
+  @unit @integration
+  Scenario: A customer's audit log shows the staff agent's network, not its machine
+    Given the agent asked from "203.0.113.7"
+    When Olivia approves its request and the agent makes a write
+    Then ACME's "staffAccess.approved" and "staffAccess.write" rows show "203.0.113.0/24"
+    And an IPv6 address shows as its /48, and an address that does not parse is left out
+    And our own trail keeps "203.0.113.7", which the IP pin is checked against
 
   @integration
   Scenario: An approval the customer audit log did not take is ended

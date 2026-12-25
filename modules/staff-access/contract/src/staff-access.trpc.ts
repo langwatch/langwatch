@@ -5,6 +5,7 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import { STAFF_ACCESS_REQUEST_CHANGED_EVENT_TYPE } from "./staff-access.events.ts";
 import {
   staffAccessApprovalChoiceSchema,
   staffAccessApprovalViewSchema,
@@ -21,7 +22,7 @@ import {
 } from "./staff-access.ts";
 
 export const staffAccessTrpc = defineTrpcContract("staffAccess")
-  .query("overview")
+  .query("overview", { invalidatedBy: [STAFF_ACCESS_REQUEST_CHANGED_EVENT_TYPE] })
   .withInput(z.void())
   .withOutput(staffAccessOverviewSchema)
 

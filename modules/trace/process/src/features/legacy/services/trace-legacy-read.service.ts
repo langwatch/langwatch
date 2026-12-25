@@ -23,6 +23,7 @@ import { getLangWatchTracer } from "langwatch";
 import type { TraceIOExtractionService } from "#features/derivation/services/trace-io-extraction.service";
 
 import type { TraceEvaluationRunsReadRepository } from "../../../repositories/trace-evaluation-runs.repository.ts";
+import { gateLegacyEvaluationsByTrace } from "../../../rules/evaluation-content-gate.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../../../rules/trace-evaluation-mapping.rules.ts";
 import {
   type TraceLogRecordBatchReader,
@@ -205,7 +206,11 @@ export class TraceLegacyReadService {
           occurredAt,
           opts: { resolveBlobs: opts?.full },
         });
-        const enriched = await this.enrichment.enrichCodingAgentTraces(projectId, traces);
+        const enriched = await this.enrichment.enrichCodingAgentTraces({
+          projectId,
+          traces,
+          protections,
+        });
         if (!opts?.withEditOverlay) {
           return enriched;
         }
@@ -240,7 +245,7 @@ export class TraceLegacyReadService {
           opts: { resolveBlobs: opts?.full },
         });
 
-        return this.enrichment.enrichCodingAgentTraces(projectId, traces);
+        return this.enrichment.enrichCodingAgentTraces({ projectId, traces, protections });
       },
     );
   }
@@ -268,7 +273,11 @@ export class TraceLegacyReadService {
         // Enrichment runs over the flattened page so the helper's bounded fan-out caps concurrent
         // log reads for the whole page; a page with no coding-agent trace pays nothing.
         const flat = result.groups.flat();
-        const enriched = await this.enrichment.enrichCodingAgentTraces(input.projectId, flat);
+        const enriched = await this.enrichment.enrichCodingAgentTraces({
+          projectId: input.projectId,
+          traces: flat,
+          protections,
+        });
         if (enriched === flat) {
           return result;
         }
@@ -296,7 +305,7 @@ export class TraceLegacyReadService {
   async getEvaluationsMultiple(
     projectId: string,
     traceIds: string[],
-    _protections: Protections,
+    protections: Protections,
   ): Promise<Record<string, Evaluation[]>> {
     return this.tracer.withActiveSpan(
       "TraceService.getEvaluationsMultiple",
@@ -309,7 +318,10 @@ export class TraceLegacyReadService {
           traceIds,
         });
 
-        return mapTraceEvaluationsToLegacyEvaluations(result);
+        return gateLegacyEvaluationsByTrace({
+          evaluationsByTrace: mapTraceEvaluationsToLegacyEvaluations(result),
+          protections,
+        });
       },
     );
   }
@@ -345,7 +357,12 @@ export class TraceLegacyReadService {
     projectId: string;
     threadIds: string[];
     protections: Protections;
-    opts?: { full?: boolean; withEditOverlay?: boolean; maxTraces?: number };
+    opts?: {
+      full?: boolean;
+      withEditOverlay?: boolean;
+      maxTraces?: number;
+      maxBytesPerThread?: number;
+    };
   }): Promise<Trace[]> {
     return this.tracer.withActiveSpan(
       "TraceService.getTracesWithSpansByThreadIds",
@@ -364,9 +381,16 @@ export class TraceLegacyReadService {
           opts: {
             resolveBlobs: opts?.full,
             ...(opts?.maxTraces === undefined ? {} : { maxTraces: opts.maxTraces }),
+            ...(opts?.maxBytesPerThread === undefined
+              ? {}
+              : { maxBytesPerThread: opts.maxBytesPerThread }),
           },
         });
-        const enriched = await this.enrichment.enrichCodingAgentTraces(projectId, traces);
+        const enriched = await this.enrichment.enrichCodingAgentTraces({
+          projectId,
+          traces,
+          protections,
+        });
         if (!opts?.withEditOverlay) {
           return enriched;
         }

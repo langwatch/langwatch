@@ -288,3 +288,10 @@ Feature: A lookup by id reads only the partitions its id index names
     When it is sent as a command, or streamed
     Then a command is refused before it reaches the server
     And a streamed read is answered through the bounded read, its marker expanded
+
+  @integration
+  Scenario: a time bound that is not a whole millisecond still reads
+    Given a lookup by id whose time window does not fall on whole milliseconds
+    When the bounded read is sent to ClickHouse
+    Then the window is widened outward to whole milliseconds
+    And ClickHouse answers the read instead of refusing its time parameters

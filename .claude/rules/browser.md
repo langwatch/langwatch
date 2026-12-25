@@ -22,7 +22,9 @@ component choice (`chakra-ui-*` only for raw Chakra v3). Authority:
   memoises every component and hook it can compile. Don't write `useMemo`,
   `useCallback` or `React.memo`; delete them when you touch a file. A component it
   skips (reads a ref during render, an `eslint-disable` of a hooks rule) is
-  logged by the dev server: fix the cause rather than memoising by hand.
+  logged by the dev server: fix the cause rather than memoising by hand. One
+  exception: the compiler always skips a component that calls `useReactTable`, so
+  its `data` and `columns` stay in `useMemo` (`langwatch/table-data-is-stable`).
 - **The design system is the source of truth for components.** Every banner or
   alert, dialog, drawer, empty state, menu, picker and table comes from
   `@langwatch/design-system`; never hand-roll one in a module (a tinted, bordered

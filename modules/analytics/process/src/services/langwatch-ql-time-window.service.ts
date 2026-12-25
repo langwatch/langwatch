@@ -29,9 +29,9 @@ import {
 import { Temporal } from "@langwatch/time";
 
 import {
-  bindListParameters,
-  mistypedListParameters,
-} from "../rules/langwatch-ql-reserved-lists.rules.ts";
+  bindSurfaceParameters,
+  mistypedSurfaceParameters,
+} from "../rules/langwatch-ql-surface-binding.rules.ts";
 import type { LangWatchQLParameter } from "../rules/langwatch-ql-validation-shape.rules.ts";
 
 /** What a statement's reserved names mean for the request about to be made. */
@@ -259,6 +259,7 @@ export class LangWatchQLTimeWindowService {
     parameters,
     timeWindow,
     lists,
+    timeZone,
   }: {
     /** Bound parameters the validated statement declares. */
     readonly declared: readonly LangWatchQLParameter[];
@@ -268,6 +269,8 @@ export class LangWatchQLTimeWindowService {
     readonly timeWindow?: LangWatchQLTimeWindow;
     /** The lists the surface binds the two list names to, when it binds any. */
     readonly lists?: Readonly<{ sources: readonly string[]; projects: readonly string[] }>;
+    /** The reader's IANA zone, already checked at the door; UTC when absent. */
+    readonly timeZone?: string | undefined;
   }): LangWatchQLTimeWindowResolution {
     const reserved = declared.filter((parameter) =>
       isLangWatchQLTimeWindowParameter(parameter.name),
@@ -276,12 +279,12 @@ export class LangWatchQLTimeWindowService {
       ...reserved
         .filter((parameter) => !isLangWatchQLDateTimeParameterType(parameter.type))
         .map((parameter) => parameter.name),
-      ...mistypedListParameters(declared),
+      ...mistypedSurfaceParameters(declared),
     ].toSorted();
     if (mistyped.length > 0) {
       throw new LangWatchQLReservedParameterTypeError(mistyped);
     }
-    const { followsSources, bound: listBound } = bindListParameters({ declared, lists });
+    const surface = bindSurfaceParameters({ declared, lists, timeZone });
 
     const supplied = Object.keys(parameters ?? {})
       .filter(isLangWatchQLSurfaceParameter)
@@ -300,11 +303,11 @@ export class LangWatchQLTimeWindowService {
 
     const followsTimeWindow = reserved.length > 0;
     if (!timeWindow) {
-      const unwindowed = findInjected({ parameters, injected: listBound });
+      const unwindowed = findInjected({ parameters, injected: surface.bound });
       return {
         ...(unwindowed ? { parameters: unwindowed } : {}),
         followsTimeWindow,
-        followsSources,
+        followsSources: surface.followsSources,
         awaitingTimeWindow: [
           ...reserved.map((parameter) => parameter.name),
           ...awaitingGranularity,
@@ -318,12 +321,12 @@ export class LangWatchQLTimeWindowService {
         valueFor(parameter.name as LangWatchQLTimeWindowParameter, timeWindow),
       ]),
     );
-    const merged = findInjected({ parameters, injected: { ...injected, ...listBound } });
+    const merged = findInjected({ parameters, injected: { ...injected, ...surface.bound } });
 
     return {
       ...(merged ? { parameters: merged } : {}),
       followsTimeWindow,
-      followsSources,
+      followsSources: surface.followsSources,
       awaitingTimeWindow: [...awaitingGranularity].toSorted(),
     };
   }

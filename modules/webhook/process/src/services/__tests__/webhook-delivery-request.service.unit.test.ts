@@ -4,6 +4,7 @@ import { InMemoryProcessStore } from "@langwatch/eventing";
 import type { WebhookDeliveryRequest } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import type { WebhookId, WebhookSecret } from "../../app/webhook.app.ts";
 import { MemoryWebhookEndpointRepository } from "../../repositories/memory/memory.webhook-endpoint.repository.ts";
 import { MemoryWebhookDatabase } from "../../repositories/memory/memory.webhook.database.ts";
@@ -31,10 +32,12 @@ function harness({ entitled = true }: { entitled?: boolean } = {}) {
     database: MemoryWebhookDatabase.create(),
     options: { ids, secrets },
   });
+  const traces = new ErasedTraces();
   const requests = WebhookDeliveryRequestService.create({
     endpoints,
     getPlan: async () => ({ webhookEndpointsEnabled: entitled }),
     stream: WebhookEndpointStreamService.create({ processStore, now: () => NOW }),
+    erasedCallers: traces.erasedCallers,
     now: () => NOW,
   });
   const addEndpoint = async (enabledEvents: string[] = [EVENT_TYPE]) =>
@@ -58,7 +61,7 @@ function harness({ entitled = true }: { entitled?: boolean } = {}) {
       .filter((message) => message.intentType === "sendBatch")
       .flatMap((message) => (message.payload as SendBatchPayload).envelopes);
   };
-  return { endpoints, requests, addEndpoint, queuedEnvelopes };
+  return { endpoints, requests, addEndpoint, queuedEnvelopes, traces };
 }
 
 function request(destinationId: string, idempotencyKey = "alert-1"): WebhookDeliveryRequest {
@@ -106,6 +109,40 @@ describe("WebhookDeliveryRequestService", () => {
         expect(second.deliveryId).toBe(first.deliveryId);
         expect(await queuedEnvelopes(endpoint.id)).toHaveLength(1);
       });
+    });
+  });
+
+  describe("given an OCSF event of a trace that was deleted forever", () => {
+    /** @scenario A webhook delivery that arrives after its trace was deleted holds no end user */
+    it("queues it without its users, and the same trace of another project as it is", async () => {
+      const { requests, addEndpoint, queuedEnvelopes, traces } = harness();
+      const endpoint = await addEndpoint();
+      traces.deleteForever({ projectId: "project-1", traceId: "trace-erased" });
+      const body = {
+        class_uid: 6003,
+        actor: { user: { uid: "person-1" } },
+        unmapped: {
+          langwatch: { trace_id: "trace-erased", end_user_uid: "person-1", cost_usd: 0.4 },
+        },
+      };
+      const handOver = (projectId: string) =>
+        requests.requestDelivery({
+          ...request(endpoint.id),
+          projectId,
+          message: { type: EVENT_TYPE, idempotencyKey: projectId, body },
+        });
+
+      await handOver("project-1");
+      await handOver("project-2");
+
+      expect((await queuedEnvelopes(endpoint.id)).map(({ data }) => data)).toEqual([
+        {
+          class_uid: 6003,
+          actor: {},
+          unmapped: { langwatch: { trace_id: "trace-erased", cost_usd: 0.4 } },
+        },
+        body,
+      ]);
     });
   });
 

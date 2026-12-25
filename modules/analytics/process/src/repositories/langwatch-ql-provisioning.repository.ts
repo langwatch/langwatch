@@ -119,8 +119,28 @@ export abstract class LangWatchQLProvisioningRepository {
   }): Promise<ConfigStoreLwqlEntity[]>;
   abstract probeOwner(input: { names: LwqlAccessModelIdentity }): Promise<LwqlAccessModelOwner>;
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
+  /** The threads a profile may name here: `wanted`, or the server's own cap where it is lower. */
+  abstract getThreadCap(input: { wanted: number }): Promise<number>;
   /** Every row policy on `tables` (`database.table`), as the server holds it. */
   abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
+  /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */
+  abstract holdsSelectGrant(input: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean>;
+  /**
+   * Whether `table` (qualified and validated) holds its owner's tenantless filled mark, the row
+   * whose `column` (validated) is `value`; throws when unread, a missing table included.
+   */
+  abstract holdsFillMark(input: { table: string; column: string; value: string }): Promise<boolean>;
+  /** Which of `views` in `database` exist with a definition that names `relation`. */
+  abstract findViewsNaming(input: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]>;
   abstract findKeyMapHashes(input: { table: string; tenantId: string }): Promise<string[]>;
   abstract insertKeyMapRows(input: {
     table: string;

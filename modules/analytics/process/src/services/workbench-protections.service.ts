@@ -3,6 +3,7 @@ import {
   type LangWatchQLCatalogueAccess,
   type LangWatchQLProtections,
   type LangWatchQLRunCaller,
+  type LangWatchQLStatementSaver,
 } from "@langwatch/analytics-contract";
 /**
  * What one caller may read of a project through LangWatchQL's catalogue: the tables and columns
@@ -93,6 +94,8 @@ export class WorkbenchProtectionsService {
     projectId: string;
     authorization?: Authorization;
     loaded: Project | undefined;
+    /** False for an access token, whose run records its look and whose catalogue is none. */
+    recordsLook?: boolean;
   }): Promise<LangWatchQLProtections> {
     const { authz } = this.dependencies;
     const { userId, projectId } = input;
@@ -102,7 +105,12 @@ export class WorkbenchProtectionsService {
     const scope = await this.projectScope(projectId);
     const askAt = (at: string) =>
       askViewerRolePermissions((permission) =>
-        authz.hasPermission({ userId, permission, projectId: at }),
+        authz.hasPermission({
+          userId,
+          permission,
+          projectId: at,
+          recordsLook: input.recordsLook,
+        }),
       );
     const [catalogue, held, policy] = await Promise.all([
       this.catalogueFor({ principal: { type: "user", id: userId }, scope }),
@@ -111,10 +119,21 @@ export class WorkbenchProtectionsService {
     ]);
     const canSeeCosts = holdsCostView(catalogue);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        // Named, not left out: an unnamed category reads as visible.
+        contentCategories: { tools: { canSee: false } },
+        catalogue,
+      };
     }
 
-    const restrictions = [policy.categories.input, policy.categories.output];
+    const restrictions = [
+      policy.categories.input,
+      policy.categories.output,
+      policy.categories.tools,
+    ];
     const others = policyProjectIds.filter((id) => id !== projectId);
     const [heldElsewhere, isProjectOwner, groupIds] = await Promise.all([
       restrictions.some(needsRoleEverywhere) ? Promise.all(others.map(askAt)) : Promise.resolve([]),
@@ -131,6 +150,7 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: visible("input"),
       canSeeCapturedOutput: visible("output"),
+      contentCategories: { tools: { canSee: visible("tools") } },
       catalogue,
     };
   }
@@ -164,9 +184,11 @@ export class WorkbenchProtectionsService {
   }): Promise<LangWatchQLProtections> {
     const { credential } = input;
     if (credential.kind === "cliAccessToken") {
-      return this.resolveMemberProtections({
+      return this.memberProtections({
         userId: credential.userId,
         projectId: input.projectId,
+        loaded: undefined,
+        recordsLook: false,
       });
     }
     const catalogue =
@@ -203,7 +225,49 @@ export class WorkbenchProtectionsService {
     return this.publicProtections({ projectId: input.projectId, catalogue });
   }
 
-  /** One permission, asked of the CREDENTIAL rather than of whoever holds it. */
+  /**
+   * The project's own view, less the cost a saver may not see. The rest stays the project's, tools
+   * gate included, so whoever may save an automation needs no permission of its own for each view.
+   */
+  async resolveSavedStatementProtections({
+    projectId,
+    saver,
+  }: {
+    projectId: string;
+    saver: LangWatchQLStatementSaver;
+  }): Promise<LangWatchQLProtections> {
+    const [project, own] = await Promise.all([
+      this.resolveProjectProtections({ projectId }),
+      "userId" in saver
+        ? this.memberProtections({
+            userId: saver.userId,
+            projectId,
+            loaded: undefined,
+            recordsLook: false,
+          })
+        : this.resolveApiKeyProtections({ projectId, credential: saver.credential }),
+    ]);
+    if (own.canSeeCosts) return project;
+    const permissions = project.catalogue.permissions.filter((held) => held !== "cost:view");
+    return { ...project, canSeeCosts: false, catalogue: { permissions } };
+  }
+
+  /**
+   * The project's own view with tool calls visible, for a saved query's background run. Input and
+   * output stay gated, and every column or function gated on tools is gated on one of them too.
+   * Temporary: remove once background runs apply the tools gate.
+   */
+  async resolveSavedBackgroundQueryProtections(input: {
+    projectId: string;
+  }): Promise<LangWatchQLProtections> {
+    const protections = await this.resolveProjectProtections(input);
+    return { ...protections, contentCategories: { tools: { canSee: true } } };
+  }
+
+  /**
+   * One permission, asked of the CREDENTIAL rather than of whoever holds it. Asking is no look
+   * inside a personal project (ADR-272): whoever then reads records it.
+   */
   keyPermitted(input: {
     credential: RestCredentialPrincipal;
     permission: "cost:view" | "analytics:view";
@@ -219,6 +283,7 @@ export class WorkbenchProtectionsService {
           teamId: credential.teamId,
           organizationId: credential.organizationId,
         },
+        recordsLook: false,
       });
     }
     if (credential.kind !== "apiKey") return Promise.resolve(true);
@@ -229,6 +294,7 @@ export class WorkbenchProtectionsService {
       organizationId: credential.organizationId,
       scope: { type: "project", id: credential.projectId, teamId: credential.teamId },
       permission,
+      recordsLook: false,
     });
   }
 
@@ -245,10 +311,18 @@ export class WorkbenchProtectionsService {
     const canSeeCosts = holdsCostView(catalogue);
     const policy = await this.policyFor([projectId]);
     if (!policy) {
-      return { canSeeCosts, canSeeCapturedInput: false, canSeeCapturedOutput: false, catalogue };
+      return {
+        canSeeCosts,
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: false,
+        // Named, not left out: an unnamed category reads as visible.
+        contentCategories: { tools: { canSee: false } },
+        catalogue,
+        isContentPolicyUnreadable: true,
+      };
     }
 
-    const canSee = (category: "input" | "output") =>
+    const canSee = (category: "input" | "output" | "tools") =>
       apiKeyId === undefined
         ? isContentVisibleToPublic(policy.categories[category])
         : isContentVisibleToKey(policy.categories[category], { apiKeyId });
@@ -256,6 +330,7 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: canSee("input"),
       canSeeCapturedOutput: canSee("output"),
+      contentCategories: { tools: { canSee: canSee("tools") } },
       catalogue,
     };
   }
@@ -315,8 +390,10 @@ export class WorkbenchProtectionsService {
     userId: string;
     scope: ProjectScope;
   }): Promise<string[]> {
-    const { input, output } = policy.categories;
-    if (input.audience.groupIds.length === 0 && output.audience.groupIds.length === 0) return [];
+    const { input, output, tools } = policy.categories;
+    if ([input, output, tools].every((category) => category.audience.groupIds.length === 0)) {
+      return [];
+    }
     try {
       const breakdown = await this.dependencies.authz.getAccessBreakdown({
         organizationId: scope.organizationId,

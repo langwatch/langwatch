@@ -14,6 +14,10 @@ class KeyMap extends LangWatchQLProvisioningRepository {
   probeOwner = vi.fn();
   queryRows = vi.fn();
   findRowPolicies = vi.fn();
+  holdsSelectGrant = vi.fn();
+  holdsFillMark = vi.fn();
+  getThreadCap = vi.fn();
+  findViewsNaming = vi.fn();
   readInventory = vi.fn();
   readCollectionState = vi.fn();
   probePostgresCollection = vi.fn();

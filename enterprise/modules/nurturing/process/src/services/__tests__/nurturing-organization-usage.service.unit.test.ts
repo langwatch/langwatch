@@ -28,6 +28,7 @@ import {
 import { type NurturingTraceDay, traceDayKeyOf } from "../../rules/nurturing-trace-day.rules.ts";
 import { NurturingCopiedProjectsService } from "../nurturing-copied-projects.service.ts";
 import { NurturingOrganizationUsageService } from "../nurturing-organization-usage.service.ts";
+import { NurturingHoldUnreadError } from "../nurturing.service.ts";
 
 type UsageDependencies = Parameters<typeof NurturingOrganizationUsageService.create>[0];
 
@@ -103,6 +104,7 @@ async function serviceOver({
   syncs = { inc: () => {} },
   milestonesFailure,
   claims = MemoryNurturingClaimRepository.create(),
+  admins = new Map([["org-1", "admin-1"]]),
 }: {
   placed: ReadonlyMap<string, string>;
   createdAt?: ReadonlyMap<string, number>;
@@ -113,16 +115,16 @@ async function serviceOver({
   /** Makes reading the organization's admin throw, as a repository outage would. */
   milestonesFailure?: Error;
   claims?: NurturingClaimRepository;
+  /** Each organization's admin, by organization id. */
+  admins?: ReadonlyMap<string, string>;
 }) {
   const projectUsage = MemoryNurturingProjectUsageRepository.create();
   const traceDays = MemoryNurturingTraceDayRepository.create();
   const evaluationDays = MemoryNurturingEvaluationDayRepository.create();
   const milestones = MemoryNurturingMilestonesRepository.create();
-  await milestones.recordOrganization({
-    organizationId: "org-1",
-    adminUserId: "admin-1",
-    seeded: false,
-  });
+  for (const [organizationId, adminUserId] of admins) {
+    await milestones.recordOrganization({ organizationId, adminUserId, seeded: false });
+  }
   const sent: CioBatchCall[][] = [];
   const placements = MemoryNurturingProjectPlacementRepository.create({ placed });
   const organizationsCreated = MemoryNurturingOrganizationCreatedRepository.create({ createdAt });
@@ -150,6 +152,18 @@ async function serviceOver({
     syncs,
   });
   return { service, projectUsage, traceDays, evaluationDays, sent };
+}
+
+/** A send whose hold read fails for `userId`'s calls, as the gate rejects then. */
+function holdUnreadFor(userId: string) {
+  return async (calls: CioBatchCall[]) => {
+    if (!calls.some((call) => call.userId === userId)) return;
+    throw new NurturingHoldUnreadError({ path: "group" });
+  };
+}
+
+async function refusedByCustomerIo(): Promise<void> {
+  throw new Error("HTTP 500");
 }
 
 const usageOf = (projectId: string, promptIds: readonly string[]) =>
@@ -847,6 +861,23 @@ describe("NurturingOrganizationUsageService", () => {
     });
   });
 
+  describe("when a member's hold cannot be read while mirroring", () => {
+    /** @scenario "A failed hold read while mirroring usage onto members fails the sync" */
+    it("fails the sync, so its job retries", async () => {
+      const { service, sent } = await serviceOver({
+        placed: new Map([["project-1", "org-1"]]),
+        members: await membersOver(new Map([["member-2", ["org-1"]]])),
+        send: holdUnreadFor("member-2"),
+      });
+
+      await expect(service.usageChanged({ projectId: "project-1" })).rejects.toBeInstanceOf(
+        NurturingHoldUnreadError,
+      );
+
+      expect(sent.flat().map(({ type }) => type)).toEqual(["group"]);
+    });
+  });
+
   describe("when an organization's trace window ends", () => {
     const ended = NOW - TRACE_COUNTING_WINDOW_MS;
 
@@ -882,6 +913,46 @@ describe("NurturingOrganizationUsageService", () => {
         { type: "identify", userId: "member-2", traits: traitsOf(group?.[0]) },
       ]);
       expect(sent).toHaveLength(2);
+    });
+
+    /** @scenario "A failed hold read in a shared sweep skips only that person or organization" */
+    it("ends the next organization, then fails the sweep so it retries", async () => {
+      const observed = runObserved();
+      const { service, sent } = await serviceOver({
+        placed: new Map(),
+        createdAt: new Map([
+          ["org-1", ended],
+          ["org-2", ended],
+        ]),
+        admins: new Map([
+          ["org-1", "admin-1"],
+          ["org-2", "admin-2"],
+        ]),
+        send: holdUnreadFor("admin-1"),
+        logger: observed.logger,
+      });
+
+      await expect(
+        service.traceWindowsEnded({ after: NOW - 60 * 60 * 1000, upTo: NOW }),
+      ).rejects.toBeInstanceOf(NurturingHoldUnreadError);
+
+      expect(sent.flat().map(({ userId }) => userId)).toEqual(["admin-2"]);
+      expect(observed.at(INFO)).toEqual([
+        expect.objectContaining({ ended: 2, synced: 1, skippedHoldUnread: 1 }),
+      ]);
+    });
+
+    /** @scenario "A failed hold read in a shared sweep skips only that person or organization" */
+    it("still fails the sweep when Customer.io refuses a call, so it retries", async () => {
+      const { service } = await serviceOver({
+        placed: new Map(),
+        createdAt: new Map([["org-1", ended]]),
+        send: refusedByCustomerIo,
+      });
+
+      await expect(
+        service.traceWindowsEnded({ after: NOW - 60 * 60 * 1000, upTo: NOW }),
+      ).rejects.toThrow("HTTP 500");
     });
 
     /** @scenario "Each usage sync run is logged with counts, never ids" */
@@ -1138,6 +1209,8 @@ describe("NurturingOrganizationUsageService given an organization that traced to
         if (failing && key.endsWith(":2026-11-20")) throw new Error("claims unavailable");
         return memory.claim(key, ttlSeconds);
       },
+      exists: (key) => memory.exists(key),
+      confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
       release: (key) => memory.release(key),
     };
     const { service, sent } = await tracedOrganization({ claims });
@@ -1186,6 +1259,8 @@ describe("NurturingOrganizationUsageService given an organization that traced to
         if (failing && key.endsWith(":2026-11-20")) throw new Error("claim timed out");
         return claimed;
       },
+      exists: (key) => memory.exists(key),
+      confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
       release: (key) => memory.release(key),
     };
     const { service, sent } = await tracedOrganization({ claims });

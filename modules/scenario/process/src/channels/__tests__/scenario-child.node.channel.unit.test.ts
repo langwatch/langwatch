@@ -5,11 +5,25 @@
  */
 import { EventEmitter } from "events";
 
+import type * as observabilityModule from "@langwatch/observability";
 import {
   VOICE_NONCE_REGISTER_MESSAGE,
   type ChildProcessJobData,
 } from "@langwatch/scenario-contract";
+import {
+  JUDGE_TRACE_READ_MESSAGE,
+  JUDGE_TRACE_READ_RESULT_MESSAGE,
+} from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const logWarn = vi.hoisted(() => vi.fn());
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const child = { info: vi.fn(), warn: logWarn, error: vi.fn(), debug: vi.fn() };
+  return {
+    ...(await importOriginal<typeof observabilityModule>()),
+    createLogger: () => ({ ...child, child: () => child }),
+  };
+});
 
 vi.mock("../scenario-child.spawn.channel.ts", () => ({
   ScenarioChildSpawn: {
@@ -46,10 +60,27 @@ import { VoiceNonceRegistryService } from "../../features/voice/services/voice-n
 import { MemoryVoiceNonceRepository } from "../../repositories/memory/memory.voice-nonce.repository.ts";
 import { ScenarioExecutionPoolService } from "../../services/scenario-execution-pool.service.ts";
 import type { ExecutionJobData } from "../../services/scenario-execution-pool.service.ts";
+import type { ScenarioChildJudgeTraces } from "../scenario-child.channel.ts";
 import {
   NodeScenarioChildChannel,
   type ScenarioChildProcessConfig,
 } from "../scenario-child.node.channel.ts";
+
+const RUN_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+/** A run session that answers one read of the run's trace, and records which project it opened. */
+function judgeTracesAnswering(): ScenarioChildJudgeTraces & { projects: string[] } {
+  const projects: string[] = [];
+  const open = ({ projectId }: { projectId: string }) => {
+    projects.push(projectId);
+    return {
+      pin: async () => ({ ok: true }),
+      read: async (traceId: string) =>
+        traceId === RUN_TRACE_ID ? { status: 200, spans: [{ span_id: "s1" }] } : { status: 403 },
+    };
+  };
+  return Object.assign(open, { projects });
+}
 
 /** A runner that never actually executes — the pool only needs the job
  * marked active so `registerChild` below finds it. */
@@ -138,6 +169,7 @@ describe("NodeScenarioChildChannel", () => {
         environment,
         pool: poolWith(job()),
         nonces: nonces(),
+        judgeTraces: judgeTracesAnswering(),
         voicePublicUrl,
       });
 
@@ -157,6 +189,7 @@ describe("NodeScenarioChildChannel", () => {
         environment,
         pool: poolWith(voiceJob, new HeldRunner()),
         nonces: nonces(),
+        judgeTraces: judgeTracesAnswering(),
         voicePublicUrl: async () => ({ unavailable: "spawn cloudflared ENOENT" }),
       });
 
@@ -181,6 +214,7 @@ describe("NodeScenarioChildChannel", () => {
         jobData: voiceJob,
         pool: poolWith(voiceJob),
         nonces,
+        judgeTraces: judgeTracesAnswering(),
         environment: { labels: [], telemetry: { endpoint: "https://x.test", apiKey: "key" } },
       });
       void session.execute({
@@ -239,12 +273,94 @@ describe("NodeScenarioChildChannel", () => {
         jobData: job(),
         pool: poolWith(job()),
         nonces: VoiceNonceRegistryService.create({ nonces: MemoryVoiceNonceRepository.create() }),
+        judgeTraces: judgeTracesAnswering(),
         environment: { labels: [], telemetry: { endpoint: "https://x.test", apiKey: "key" } },
       });
       void session.execute(jobData);
 
       expect(stdinWrite).toHaveBeenCalledWith(JSON.stringify(jobData));
       expect(stdinEnd).toHaveBeenCalled();
+    });
+  });
+  describe("given a run whose judge reads the run's trace through the worker", () => {
+    const environment = { labels: [], telemetry: { endpoint: "https://x.test", apiKey: "key" } };
+    const nonces = () =>
+      VoiceNonceRegistryService.create({ nonces: MemoryVoiceNonceRepository.create() });
+    const spawnedStdio = () => vi.mocked(spawn).mock.calls[0]?.[2]?.stdio;
+
+    /** @scenario "The judge of an http run reads its own trace with restricted content visible" */
+    it("opens IPC for an http child and answers its read in the run's own project", async () => {
+      const judgeTraces = judgeTracesAnswering();
+      const adapter = NodeScenarioChildChannel.create({ config: childConfig });
+      await adapter.start({
+        jobData: job(),
+        environment,
+        pool: poolWith(job()),
+        nonces: nonces(),
+        judgeTraces,
+      });
+
+      expect(spawnedStdio()).toEqual(["pipe", "pipe", "pipe", "ipc"]);
+      spawned[0]?.emit("message", {
+        type: JUDGE_TRACE_READ_MESSAGE,
+        requestId: "r1",
+        traceId: RUN_TRACE_ID,
+      });
+
+      await vi.waitFor(() =>
+        expect(childSend).toHaveBeenCalledWith(
+          {
+            type: JUDGE_TRACE_READ_RESULT_MESSAGE,
+            requestId: "r1",
+            status: 200,
+            spans: [{ span_id: "s1" }],
+          },
+          expect.any(Function),
+        ),
+      );
+      expect(judgeTraces.projects).toEqual(["proj-1"]);
+    });
+
+    /** @scenario "A judge's trace request that fails is logged as an error" */
+    it("logs a read that fails by its error and answers 503", async () => {
+      const refused = new Error("the read failed");
+      const adapter = NodeScenarioChildChannel.create({ config: childConfig });
+      await adapter.start({
+        jobData: job(),
+        environment,
+        pool: poolWith(job()),
+        nonces: nonces(),
+        judgeTraces: () => ({
+          pin: async () => ({ ok: true }),
+          read: () => Promise.reject(refused),
+        }),
+      });
+      spawned[0]?.emit("message", {
+        type: JUDGE_TRACE_READ_MESSAGE,
+        requestId: "r1",
+        traceId: RUN_TRACE_ID,
+      });
+      await vi.waitFor(() => expect(childSend).toHaveBeenCalled());
+
+      expect(logWarn).toHaveBeenCalledWith({ error: refused }, "Judge trace request failed");
+      expect(childSend.mock.calls[0]?.[0]).toMatchObject({ status: 503 });
+    });
+
+    /** @scenario "A code target's run is unchanged" */
+    it("opens no IPC and no judge trace session for a code child", async () => {
+      const judgeTraces = judgeTracesAnswering();
+      const codeJob: ExecutionJobData = { ...job(), target: { type: "code", referenceId: "a-1" } };
+      const adapter = NodeScenarioChildChannel.create({ config: childConfig });
+      await adapter.start({
+        jobData: codeJob,
+        environment,
+        pool: poolWith(codeJob),
+        nonces: nonces(),
+        judgeTraces,
+      });
+
+      expect(spawnedStdio()).toEqual(["pipe", "pipe", "pipe"]);
+      expect(judgeTraces.projects).toEqual([]);
     });
   });
 });

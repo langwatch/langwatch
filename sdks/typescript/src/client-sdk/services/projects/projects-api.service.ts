@@ -1,5 +1,6 @@
 import { formatApiErrorForOperation } from "@/client-sdk/services/_shared/format-api-error";
 import { mergeHeaders } from "@/client-sdk/services/_shared/merge-headers";
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled-error";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
@@ -105,12 +106,7 @@ export class ProjectsApiService {
       headers: mergeHeaders(this.headers(), init?.headers),
     });
     if (!response.ok) {
-      let parsedBody: unknown;
-      try {
-        parsedBody = await response.json();
-      } catch {
-        parsedBody = await response.text();
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,

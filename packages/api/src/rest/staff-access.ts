@@ -8,6 +8,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 
 import { StaffAccessUnavailableError } from "../errors.ts";
+import type { RestIdentity } from "../hosting/api-door.ts";
 import type { MiddlewareBinding, TransportPeers } from "../hosting/transport-hosts.ts";
 import { ClientAddress } from "../policy/client-address.ts";
 import { recordAdmittedStaffSpend, recordedKeyCredentialOf } from "./credential.ts";
@@ -28,10 +29,12 @@ export type RestStaffAccessRequest = Readonly<{
   spends: boolean;
   /** The route changes something, by its declared kind rather than its permissions. */
   writes: boolean;
-  /** The route removes or disables a record (`.withConfirmation`). */
+  /** This request removes or disables a record (`.withConfirmation`, its `when` included). */
   confirms: boolean;
   /** The route answers content under a metadata permission (`.servesContent()`). */
   servesContent: boolean;
+  /** This request points a delivery at a URL the caller names (`.sendsToUrl()`). */
+  sendsToUrl: boolean;
   ipAddress: string | null;
   userAgent: string | null;
 }>;
@@ -62,6 +65,8 @@ export type RestStaffAccessReceipt = Readonly<{
 }>;
 
 const ADMITTED_STAFF = Symbol.for("langwatch.api.staffAccess");
+/** Set once the gate was asked: from then on the gate trails the request, refused or admitted. */
+const GATE_ASKED = Symbol.for("langwatch.api.staffAccess.gateAsked");
 
 /** The staff identity the gate admitted this request under, or none for any other caller. */
 export function admittedStaffOf(request: Request): RestStaffAccessIdentity | undefined {
@@ -134,6 +139,7 @@ export async function admitStaffRequest({
   if (!gate || !key.apiKeyId) throw new StaffAccessUnavailableError();
 
   const startedAt = performance.now();
+  Object.defineProperty(request, GATE_ASKED, { value: true, enumerable: false });
   const receipt = await gate.admit(
     staffRequestOf({ apiKeyId: key.apiKeyId, request, operation, permissions, scope, route }),
   );
@@ -151,7 +157,13 @@ export type StaffRequestInput = Readonly<{
   operation: string;
   permissions: readonly string[];
   scope: AuthzDeclaredScopeId | null;
-  route: Readonly<{ spends: boolean; writes: boolean; confirms: boolean; servesContent: boolean }>;
+  route: Readonly<{
+    spends: boolean;
+    writes: boolean;
+    confirms: boolean;
+    servesContent: boolean;
+    sendsToUrl: boolean;
+  }>;
 }>;
 
 function staffRequestOf({
@@ -183,9 +195,15 @@ function staffRequestOf({
 export async function recordStaffRefusal({
   gate,
   error,
+  sentStatus,
   ...input
-}: StaffRequestInput & { gate: RestStaffAccessGate | undefined; error: unknown }): Promise<void> {
-  if (!gate || !isKeyDoor(input.credential)) return;
+}: StaffRequestInput & {
+  gate: RestStaffAccessGate | undefined;
+  error: unknown;
+  /** The status the caller was answered with, when the error handler already answered. */
+  sentStatus?: number | undefined;
+}): Promise<void> {
+  if (!gate || !isKeyDoor(input.credential) || GATE_ASKED in input.request) return;
   const recorded = recordedKeyCredentialOf({ door: input.credential, request: input.request });
   if (!recorded) return;
   const key = keyCredentialOf(recorded);
@@ -195,11 +213,44 @@ export async function recordStaffRefusal({
   await gate
     .refused({
       ...staffRequestOf({ apiKeyId: key.apiKeyId, ...input }),
-      status: handled?.httpStatus ?? 500,
+      status: sentStatus ?? handled?.httpStatus ?? 500,
       errorCode: handled?.code ?? null,
     })
     .catch((failure: unknown) => {
-      logger.warn({ error: failure }, "a refused staff access request could not be recorded");
+      logger.error({ error: failure }, "a refused staff access request could not be recorded");
+    });
+}
+
+/**
+ * Reports a refused request once, from the middleware around the door: a key door's staff key to
+ * the gate unless the gate was already asked, any other door to its own `refused` (ADR-202).
+ */
+export async function reportRefusal({
+  door,
+  gate,
+  error,
+  sentStatus,
+  ...input
+}: StaffRequestInput & {
+  door: RestIdentity;
+  gate: RestStaffAccessGate | undefined;
+  error: unknown;
+  sentStatus: number | undefined;
+}): Promise<void> {
+  if (isKeyDoor(input.credential)) return recordStaffRefusal({ gate, error, sentStatus, ...input });
+  if (!door.refused) return;
+  const handled = HandledError.isHandled(error) ? error : null;
+  await door
+    .refused({
+      request: input.request,
+      error,
+      status: sentStatus ?? handled?.httpStatus ?? 500,
+      errorCode: handled?.code ?? null,
+      operation: input.operation,
+      permissions: input.permissions,
+    })
+    .catch((failure: unknown) => {
+      logger.error({ error: failure }, "a door could not record a refused request");
     });
 }
 

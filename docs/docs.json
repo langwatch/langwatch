@@ -114,6 +114,7 @@
                 "group": "Connect your agent",
                 "pages": [
                   "agent-testing/connect-your-agent",
+                  "agent-testing/scenario-connector",
                   "agent-testing/targets",
                   "agent-testing/environments",
                   "agent-testing/linking-your-traces",
@@ -126,6 +127,9 @@
                 "pages": [
                   "agent-testing/scenarios",
                   "agent-testing/test-suites",
+                  "agent-testing/designing-a-suite",
+                  "agent-testing/check-the-world",
+                  "agent-testing/build-a-scenario-suite",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
                   "agent-testing/setup-and-teardown-hooks"
@@ -138,6 +142,16 @@
                   "agent-testing/results",
                   "agent-testing/compare-agents",
                   "agent-testing/run-from-ci"
+                ]
+              },
+              {
+                "group": "Scenario testing best practices",
+                "pages": [
+                  "agent-testing/best-practices/overview",
+                  "agent-testing/best-practices/writing-scenarios",
+                  "agent-testing/best-practices/test-data",
+                  "agent-testing/best-practices/parameters-and-suites",
+                  "agent-testing/best-practices/running-and-ci"
                 ]
               },
               {
@@ -175,6 +189,16 @@
                 ]
               },
               "features/querying-your-data",
+              {
+                "group": "LangWatchQL",
+                "pages": [
+                  "features/langwatchql/overview",
+                  "features/langwatchql/first-query",
+                  "features/langwatchql/extraction-functions",
+                  "features/langwatchql/limits-and-cost",
+                  "features/langwatchql/common-questions"
+                ]
+              },
               "features/dashboards",
               "features/automations",
               "features/braids",
@@ -208,7 +232,8 @@
                 "group": "Online Evaluation",
                 "pages": [
                   "evaluations/online-evaluation/overview",
-                  "evaluations/online-evaluation/setup-monitors"
+                  "evaluations/online-evaluation/setup-monitors",
+                  "evaluations/online-evaluation/cli-and-mcp"
                 ]
               },
               {
@@ -311,10 +336,12 @@
                   "platform/audit-log",
                   "platform/data-privacy",
                   "platform/data-retention",
+                  "platform/data-deletion",
                   "platform/secrets",
                   "platform/scim",
                   "platform/scim-groups",
-                  "platform/model-providers"
+                  "platform/model-providers",
+                  "platform/private-endpoints"
                 ]
               }
             ]
@@ -330,7 +357,15 @@
                   "cookbooks/vector-vs-hybrid-search",
                   "cookbooks/tool-selection",
                   "cookbooks/finetuning-agents",
-                  "cookbooks/evaluating-multi-turn-conversations"
+                  "cookbooks/evaluating-multi-turn-conversations",
+                  {
+                    "group": "Scenario testing",
+                    "pages": [
+                      "cookbooks/scenario-testing-in-code",
+                      "cookbooks/scenario-testing-hybrid",
+                      "cookbooks/scenario-testing-in-the-app"
+                    ]
+                  }
                 ]
               },
               {
@@ -349,6 +384,7 @@
             "pages": [
               "pricing",
               "pricing/billable-events",
+              "pricing/prepaid-credits",
               "support",
               "status"
             ]
@@ -650,6 +686,7 @@
             "pages": [
               "ai-gateway/overview",
               "ai-gateway/quickstart",
+              "ai-gateway/langwatch-models",
               "ai-gateway/cap-spend-per-team",
               "ai-gateway/concepts",
               "ai-gateway/a2a-proxy"
@@ -732,6 +769,7 @@
               "ai-gateway/providers/xai",
               "ai-gateway/providers/groq",
               "ai-gateway/providers/cerebras",
+              "ai-gateway/providers/mistral",
               "ai-gateway/providers/deepseek",
               "ai-gateway/providers/doubleword",
               "ai-gateway/providers/voyage",
@@ -780,6 +818,8 @@
               "ai-gateway/api/responses",
               "ai-gateway/api/embeddings",
               "ai-gateway/api/decisions",
+              "ai-gateway/api/systemone",
+              "ai-gateway/api/pii",
               "ai-gateway/api/audio",
               "ai-gateway/api/images",
               "ai-gateway/api/elevenlabs",
@@ -980,6 +1020,7 @@
             "group": "See Your Usage",
             "pages": [
               "coding-agents/sessions",
+              "coding-agents/measure-pull-requests",
               "coding-agents/pull-requests",
               "coding-agents/usage-analytics",
               "coding-agents/repository-and-pr-attribution"
@@ -1075,6 +1116,7 @@
               "self-hosting/data-and-telemetry",
               "self-hosting/usage-report-dictionary",
               "hybrid-setup/overview",
+              "hybrid-setup/dashboards",
               "self-hosting/checkup",
               "self-hosting/troubleshooting"
             ]
@@ -1204,6 +1246,7 @@
             "pages": [
               "api-reference/evaluators-config/overview",
               "api-reference/evaluators-config/list-evaluators",
+              "api-reference/evaluators-config/list-evaluator-templates",
               "api-reference/evaluators-config/create-evaluators",
               "api-reference/evaluators-config/get-versions",
               "api-reference/evaluators-config/get-evaluators",
@@ -1284,7 +1327,8 @@
               "api-reference/evaluations/run-an-evaluator",
               "api-reference/evaluations/run-a-namespaced-evaluator",
               "api-reference/evaluations/run-an-evaluator-as-a-guardrail",
-              "api-reference/evaluations/report-batch-evaluation-results"
+              "api-reference/evaluations/report-batch-evaluation-results",
+              "api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a"
             ]
           },
           {
@@ -1299,6 +1343,7 @@
               "api-reference/experiments/read-run-results",
               "api-reference/experiments/report-dspy-optimizer-steps",
               "api-reference/experiments/post-create-an-experiment",
+              "api-reference/experiments/read-the-feedback-on-a-run",
               "api-reference/experiments/read-one-experiment",
               "api-reference/experiments/list-an-experiment-s-versions",
               "api-reference/experiments/read-an-experiment-s-setup",
@@ -1311,7 +1356,12 @@
             "pages": [
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
+              "api-reference/monitors/get-the-default-query",
+              "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
+              "api-reference/monitors/check-a-query",
+              "api-reference/monitors/count-what-a-query-matches",
+              "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
               "api-reference/monitors/update-monitors",
               "api-reference/monitors/action-toggle",
@@ -1614,7 +1664,17 @@
             "pages": [
               "api-reference/model-providers/overview",
               "api-reference/model-providers/list-model-providers",
-              "api-reference/model-providers/update-model-providers"
+              "api-reference/model-providers/list-organization",
+              "api-reference/model-providers/update-model-providers",
+              "api-reference/model-providers/update-organization",
+              "api-reference/model-providers/create-organization"
+            ]
+          },
+          {
+            "group": "Credits",
+            "pages": [
+              "api-reference/credits/overview",
+              "api-reference/credits/read-the-organisation-s-credits"
             ]
           },
           {
@@ -1678,6 +1738,16 @@
               "api-reference/organization/overview",
               "api-reference/organization/get-organization",
               "api-reference/organization/update-organization"
+            ]
+          },
+          {
+            "group": "Data Privacy",
+            "pages": [
+              "api-reference/data-privacy/overview",
+              "api-reference/data-privacy/list-rules",
+              "api-reference/data-privacy/get-effective",
+              "api-reference/data-privacy/update-rules",
+              "api-reference/data-privacy/delete-rules"
             ]
           },
           {
@@ -1831,6 +1901,13 @@
               "api-reference/gateway-budgets/update-budget",
               "api-reference/gateway-budgets/reset-budget-period",
               "api-reference/gateway-budgets/archive-budget"
+            ]
+          },
+          {
+            "group": "Gateway: LangWatch Models",
+            "pages": [
+              "api-reference/gateway-langwatch-models/overview",
+              "api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices"
             ]
           },
           {

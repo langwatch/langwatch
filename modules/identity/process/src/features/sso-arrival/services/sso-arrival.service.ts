@@ -1,23 +1,31 @@
-import { SYSTEM_ACTORS } from "@langwatch/authorization";
+import type { AuthApi } from "@langwatch/auth-contract";
 import { type AuthzApi, AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   looksLikeSsoConnectionId,
+  normalizeIdentifierValue,
+  type SsoArrivalAdmission,
   type SsoArrivalPolicy,
   type SsoArrivingUser,
   ssoDomainStanding,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 
+import type { IdentityProofAdoptionService } from "../../../services/identity-proof-adoption.service.ts";
 import type { SsoConnectionReadRepository } from "../../sso-connection/repositories/sso-connection.repository.ts";
 import type {
   JoinedOrganization,
   SsoArrivalIdentityAdoption,
+  SsoArrivalJoinFacts,
   SsoArrivalJoinRequests,
   SsoArrivalMemberships,
   SsoArrivalNotifications,
-  SsoArrivalSignupAnnouncement,
 } from "../rules/sso-arrival-contract.rules.ts";
+import { grantDefaultMembership } from "./sso-arrival-grant.service.ts";
+import { ARRIVAL_WAIT_MS, settlesInTime } from "./sso-arrival-wait.service.ts";
+import { recordJoinFactInTime } from "./sso-join-fact.service.ts";
 
 const logger = createLogger("langwatch:identity:sso-arrival");
 
@@ -29,6 +37,17 @@ interface SsoArrivalServiceDeps {
   memberships: SsoArrivalMemberships;
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
+  /** user's adoption: a connection on a domain its organization proved vouches for the address. */
+  addresses: Pick<
+    UserApi,
+    "adoptByFederatedSignIn" | "countFederatedAdoptionDrops" | "markEmailConfirmed"
+  >;
+  /** identity's half of that adoption: the ways in it removed, retired from identity's tables. */
+  waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn" | "verifyProvedAddress">;
+  /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
+  sessions: Pick<AuthApi, "listBrowserSessions" | "revokeAllBrowserSessions">;
+  /** Where a landed join is recorded as identity's fact, for the sign-up card (ADR-228). */
+  joins: SsoArrivalJoinFacts;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
@@ -36,15 +55,22 @@ interface SsoArrivalServiceDeps {
   /** Absent leaves an admission silent: it still happens, and the notice it
    *  owes is logged rather than sent. */
   notifications?: SsoArrivalNotifications;
-  /** Absent leaves a domain sign-up unannounced in our own Slack. */
-  signups?: SsoArrivalSignupAnnouncement;
 }
+
+type ArrivalProof = Pick<
+  SsoArrivalAdmission,
+  "user" | "account" | "assertedEmail" | "mintedSessionId"
+> & { wait: ArrivalWait };
+
+/** `over` once the sign-in stopped waiting and went on without this arrival. */
+type ArrivalWait = { over: boolean };
 
 /**
  * Applies a connection's arrival answer after authentication, then adopts an
  * admitted member. The account and session are already committed, so an
  * admission that fails is reported, never turned into a refused sign-in.
  */
+
 export class SsoArrivalService {
   static create(deps: SsoArrivalServiceDeps): SsoArrivalService {
     return new SsoArrivalService(deps);
@@ -52,19 +78,36 @@ export class SsoArrivalService {
 
   private constructor(private readonly deps: SsoArrivalServiceDeps) {}
 
-  async admit({
+  /**
+   * Runs the arrival under one time limit. Past it the person is signed in and the arrival goes on
+   * by itself; what it leaves unfinished, the next sign-in through the connection retries.
+   */
+  async admit(arrival: SsoArrivalAdmission): Promise<void> {
+    const wait: ArrivalWait = { over: false };
+    const work = this.runArrival({ ...arrival, wait });
+    if (await settlesInTime({ work, waitMs: ARRIVAL_WAIT_MS })) return;
+    wait.over = true;
+    logger.error(
+      { userId: arrival.user.id, connectionId: arrival.connectionId, domain: arrival.domain },
+      "a single sign-on arrival did not finish in time; the sign-in went on without it",
+    );
+  }
+
+  private async runArrival({
     user,
     connectionId,
     domain,
-  }: {
-    user: SsoArrivingUser;
-    connectionId: string;
-    domain: string;
-  }): Promise<void> {
+    account,
+    assertedEmail,
+    mintedSessionId,
+    wait,
+  }: SsoArrivalAdmission & { wait: ArrivalWait }): Promise<void> {
     try {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
+      const proof = { user, account, assertedEmail, mintedSessionId, wait };
+      if (!(await this.confirmedOnLiveConnection({ ...proof, decision, connectionId }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
         // A retry resumes the grant the stored seat is worth: a Lite Member's is a Viewer.
@@ -134,7 +177,7 @@ export class SsoArrivalService {
       email: user.email,
     });
     if (invite.applied) {
-      this.announceAutoJoin({ user, org, inviteId: invite.inviteId });
+      await this.announceAutoJoin({ user, org, inviteId: invite.inviteId });
       return;
     }
 
@@ -154,7 +197,7 @@ export class SsoArrivalService {
         requesterUserId: user.id,
         domain,
       });
-      this.announceAutoJoin({ user, org, inviteId: null });
+      await this.announceAutoJoin({ user, org, inviteId: null });
       return;
     }
     // A Lite seat is worth an organization-wide Viewer, as a SCIM create grants it.
@@ -201,7 +244,8 @@ export class SsoArrivalService {
     if (!read.pending) return;
 
     if (read.admission.state === "pending") {
-      await this.grantDefaultMembership({ ...scope, ...read.admission, role: await role() });
+      const grant = { ...scope, ...read.admission, role: await role() };
+      await grantDefaultMembership({ authz: this.deps.authz, grant });
       read = await this.deps.authz.readPendingAdmission(scope);
       if (!read.pending) return;
       if (read.admission.state === "pending") throw new AuthzGrantNotConfirmedError();
@@ -231,7 +275,112 @@ export class SsoArrivalService {
       grantId: read.admission.grantId,
     });
     if (!completed) return;
-    this.announceAutoJoin({ user, org, inviteId: null });
+    await this.announceAutoJoin({ user, org, inviteId: null });
+  }
+
+  /**
+   * ADR-220 decision 6 (v14): the directory proves the address the provider asserted in THIS
+   * sign-in, through a link the account still holds. Sessions end, adoption and retirement run,
+   * sessions end again, identity verifies and user confirms. False admits nobody, unconfirmed.
+   */
+  private async confirmAddress({
+    user,
+    account,
+    assertedEmail,
+    mintedSessionId,
+    wait,
+  }: ArrivalProof): Promise<boolean> {
+    if (!assertedEmail || !sameAddress(assertedEmail, user.email)) {
+      logger.info(
+        { userId: user.id },
+        "a single sign-on arrival did not assert the address the account holds, so it confirms nothing",
+      );
+      return true;
+    }
+    const proof = {
+      userId: user.id,
+      email: user.email,
+      vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
+      vouchingLinkWritten: true,
+    };
+    const ending = { userId: user.id, mintedSessionId, wait };
+    try {
+      if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
+        await this.endEarlierSessions(ending);
+      }
+      const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
+      if (adoption.outcome === "already_confirmed") return true;
+      if (adoption.outcome !== "adopted") {
+        logger.warn(
+          { userId: user.id, outcome: adoption.outcome },
+          "a single sign-on arrival's account no longer holds its address or its link, so it was not admitted",
+        );
+        return false;
+      }
+      const retirement = await this.deps.waysIn.retireWaysIn({
+        userId: user.id,
+        keep: {
+          kind: "link",
+          providerId: account.providerId,
+          providerAccountId: account.accountId,
+        },
+        removedAccountIds: adoption.removedAccountIds,
+      });
+      // The SSO engine commits this sign-in's own session before the link hook runs, so it stays.
+      await this.endEarlierSessions(ending);
+      if (!retirement.complete) {
+        logger.warn(
+          { userId: user.id },
+          "identity left a way in it could not retire, so the arrival confirmed nothing and was not admitted; the next one retries",
+        );
+        return false;
+      }
+      await this.deps.waysIn.verifyProvedAddress({ userId: user.id, provedAddress: user.email });
+      const confirmed = await this.deps.addresses.markEmailConfirmed({
+        userId: user.id,
+        email: user.email,
+      });
+      return confirmed !== "not_held";
+    } catch (error) {
+      logger.error(
+        { error, userId: user.id },
+        "an arrival on a proved domain could not adopt, retire, end sessions or confirm, so it was not admitted; the next one retries",
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Ends every session but the sign-in's own. Not knowing it, stops once the sign-in went on, and
+   * spares later sessions. Its own being gone, a newer sign-in took over, so it stops too.
+   */
+  private async endEarlierSessions({
+    userId,
+    mintedSessionId,
+    wait,
+  }: { userId: string } & Pick<ArrivalProof, "mintedSessionId" | "wait">): Promise<void> {
+    if (!mintedSessionId) {
+      if (wait.over) throw new Error("the sign-in stopped waiting");
+      return this.deps.sessions.revokeAllBrowserSessions({ userId, createdUntil: nowInstant() });
+    }
+    const live = await this.deps.sessions.listBrowserSessions({ userId });
+    if (!live.some(({ sessionId }) => sessionId === mintedSessionId)) {
+      throw new Error("the sign-in's own session has ended");
+    }
+    await this.deps.sessions.revokeAllBrowserSessions({ userId, exceptSessionId: mintedSessionId });
+  }
+
+  /** Proved but not live: the link's adoption is finished, and nobody is admitted. */
+  private async confirmedOnLiveConnection({
+    decision,
+    connectionId,
+    ...proof
+  }: ArrivalProof & {
+    connectionId: string;
+    decision: { organizationId: string; live: boolean };
+  }): Promise<boolean> {
+    if (!(await this.confirmAddress(proof))) return false;
+    return decision.live || notLiveYet({ connectionId, organizationId: decision.organizationId });
   }
 
   private async adoptIdentity(userId: string): Promise<void> {
@@ -249,7 +398,7 @@ export class SsoArrivalService {
   }: {
     connectionId: string;
     domain: string;
-  }): Promise<{ policy: SsoArrivalPolicy; organizationId: string } | null> {
+  }): Promise<{ policy: SsoArrivalPolicy; organizationId: string; live: boolean } | null> {
     // Most accounts through this seam are not connections at all: the expected
     // path, so it reads at debug rather than one line per ordinary sign-in.
     if (!looksLikeSsoConnectionId(connectionId)) {
@@ -273,7 +422,9 @@ export class SsoArrivalService {
       return null;
     }
 
-    const refusal = this.standingRefusal(ssoDomainStanding({ connection, domain }));
+    const standing = ssoDomainStanding({ connection, domain });
+    // The resolver's proof vouches on a proved domain alone, so the arrival finishes its adoption.
+    const refusal = this.standingRefusal(standing);
     if (refusal) {
       logger.info(
         { reason: refusal, connectionId, organizationId: connection.organizationId },
@@ -284,64 +435,28 @@ export class SsoArrivalService {
 
     // Read off the connection rather than re-derived here: there is one field
     // and one answer, and this is the last reader that should keep a copy.
-    return { policy: connection.arrivalPolicy, organizationId: connection.organizationId };
+    return {
+      policy: connection.arrivalPolicy,
+      organizationId: connection.organizationId,
+      live: standing.live,
+    };
   }
 
-  /** Why a domain's standing admits nobody, in the order the checks run. */
+  /** Why a domain's proof vouches for nobody; a connection not live yet is the caller's to read. */
   private standingRefusal({
-    live,
     proved,
     lapsed,
-  }: ReturnType<typeof ssoDomainStanding>):
-    | "domain_not_live"
+  }: Pick<ReturnType<typeof ssoDomainStanding>, "proved" | "lapsed">):
     | "domain_not_proved"
     | "domain_proof_lapsed"
     | undefined {
-    if (!live) return "domain_not_live";
     if (!proved) return "domain_not_proved";
     if (lapsed) return "domain_proof_lapsed";
     return undefined;
   }
 
-  /** An admission retry re-emits the same fact, including its idempotency key. */
-  private grantDefaultMembership({
-    organizationId,
-    userId,
-    grantId,
-    occurredAtMs,
-    role,
-  }: {
-    organizationId: string;
-    userId: string;
-    grantId: string;
-    occurredAtMs: number;
-    role: "MEMBER" | "VIEWER";
-  }): Promise<unknown> {
-    return this.deps.authz.attachBindings({
-      organizationId,
-      bindings: [
-        {
-          bindingId: grantId,
-          principal: { userId },
-          role,
-          customRoleId: null,
-          scopeType: "ORGANIZATION",
-          scopeId: organizationId,
-        },
-      ],
-      // The signup is the product acting on a domain rule, not an
-      // administrator granting access.
-      caller: { type: "system" },
-      actor: { type: "system", id: SYSTEM_ACTORS.ssoAutoJoin },
-      onDuplicate: "skip",
-      commandId: `sso-admission:${grantId}`,
-      occurredAtMs,
-      requireProjection: true,
-    });
-  }
-
-  /** The success-side announcements once the membership landed. */
-  private announceAutoJoin({
+  /** The success-side announcements once the membership landed, and the join's fact. */
+  private async announceAutoJoin({
     user,
     org,
     inviteId,
@@ -349,25 +464,13 @@ export class SsoArrivalService {
     user: SsoArrivingUser;
     org: JoinedOrganization;
     inviteId: string | null;
-  }): void {
+  }): Promise<void> {
     logger.info(
       { userId: user.id, organizationId: org.id, inviteId },
       inviteId
         ? "Applied pending invite on SSO signup"
         : "Auto-added new user to SSO organization (default MEMBER)",
     );
-
-    void this.deps.signups
-      ?.announceJoin({
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        organizationId: org.id,
-        organizationName: org.name,
-      })
-      .catch((error: unknown) =>
-        logger.error({ error, organizationId: org.id }, "the sign-up announcement was not posted"),
-      );
 
     this.deps.notifications?.startNurturing({
       userId: user.id,
@@ -376,5 +479,21 @@ export class SsoArrivalService {
       organizationId: org.id,
       organizationName: org.name,
     });
+
+    await recordJoinFactInTime({ joins: this.deps.joins, userId: user.id, organizationId: org.id });
   }
+}
+
+/** One address in two spellings: case and surrounding space aside, as identity folds them. */
+function sameAddress(left: string, right: string): boolean {
+  return normalizeIdentifierValue(left) === normalizeIdentifierValue(right);
+}
+
+/** A connection not live yet admits nobody, though its proved domain finished the adoption. */
+function notLiveYet(context: { connectionId: string; organizationId: string }): false {
+  logger.info(
+    { reason: "domain_not_live", ...context },
+    "a single sign-on arrival was not considered for admission",
+  );
+  return false;
 }

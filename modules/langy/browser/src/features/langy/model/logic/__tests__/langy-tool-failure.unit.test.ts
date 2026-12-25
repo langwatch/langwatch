@@ -42,6 +42,13 @@ describe("readerMustAct", () => {
     expect(readerMustAct({ presentation: failure, toolName: "bash" })).toBe(true);
   });
 
+  /** @scenario "A refusal the platform did not explain reads as missing access" */
+  it("is true for a body-less 403, which reads as forbidden and not Langy's own key", () => {
+    const failure = presentation({ code: "forbidden", httpStatus: 403 });
+
+    expect(readerMustAct({ presentation: failure, toolName: "bash" })).toBe(true);
+  });
+
   /** @scenario "A failure no retry can fix keeps its card" */
   it.each([401, 403])("is true for a final %s", (httpStatus) => {
     const failure = presentation({ code: "something_else", httpStatus, terminal: true });

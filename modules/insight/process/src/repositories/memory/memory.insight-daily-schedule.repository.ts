@@ -1,5 +1,6 @@
 import type { InsightDailyRun, InsightDailyRunSetting } from "@langwatch/insight-contract";
 
+import { insightBoardPointerId } from "../../rules/insight-daily-run.rules.ts";
 import {
   byNewestRun,
   byOnThenId,
@@ -10,6 +11,10 @@ import {
   type InsightOnSchedule,
   onScheduleFromState,
 } from "../../rules/insight-daily-schedule-row.rules.ts";
+import {
+  type InsightRunInFlightState,
+  NO_RUN_STARTED,
+} from "../../rules/insight-run-in-flight.rules.ts";
 import type { InsightDailyScheduleRepository } from "../insight-daily-schedule.repository.ts";
 import { InsightMemoryStore } from "./insight-memory.store.ts";
 
@@ -31,7 +36,13 @@ export class MemoryInsightDailyScheduleRepository implements InsightDailySchedul
     const prefix = `${projectId}:`;
     return [...this.rows.schedules.entries()]
       .filter(([key, row]) => key.startsWith(prefix) && row.state.userId === userId)
-      .map(([key, row]) => dailyRunFromState({ id: key.slice(prefix.length), state: row.state }))
+      .map(([key, row]) =>
+        dailyRunFromState({
+          id: key.slice(prefix.length),
+          state: row.state,
+          started: this.startedOf(key),
+        }),
+      )
       .toSorted(byNewestRun);
   }
 
@@ -44,8 +55,10 @@ export class MemoryInsightDailyScheduleRepository implements InsightDailySchedul
     userId: string;
     scheduleId: string;
   }): Promise<InsightDailyRunSetting[]> {
-    const row = this.rows.schedules.get(InsightMemoryStore.scheduleKey({ projectId, scheduleId }));
-    return row && row.state.userId === userId ? [dailyRunSettingFromState(row.state)] : [];
+    const key = InsightMemoryStore.scheduleKey({ projectId, scheduleId });
+    const row = this.rows.schedules.get(key);
+    if (!row || row.state.userId !== userId) return [];
+    return [dailyRunSettingFromState(row.state, this.startedOf(key))];
   }
 
   async findOnPage({
@@ -82,11 +95,41 @@ export class MemoryInsightDailyScheduleRepository implements InsightDailySchedul
       .slice(0, take);
   }
 
-  /** Every row with the project and the schedule its key names. */
+  async findConversation({
+    projectId,
+    userId,
+    boardPointerId,
+  }: {
+    projectId: string;
+    userId: string;
+    boardPointerId: string;
+  }): Promise<string | null> {
+    const schedule = this.everyRow()
+      .filter((row) => row.projectId === projectId && row.state.userId === userId)
+      .filter((row) => row.state.conversationId !== null)
+      .toSorted((a, b) => (a.scheduleId < b.scheduleId ? -1 : 1))
+      .find(
+        ({ state }) =>
+          insightBoardPointerId({ kind: state.boardKind, id: state.boardId }) === boardPointerId,
+      );
+    return schedule?.state.conversationId ?? null;
+  }
+
+  /** Every row with the project and the schedule its key names, beside its run in flight row. */
   private everyRow() {
     return [...this.rows.schedules.entries()].map(([key, row]) => {
       const at = key.lastIndexOf(":");
-      return { scheduleId: key.slice(at + 1), projectId: key.slice(0, at), state: row.state };
+      return {
+        scheduleId: key.slice(at + 1),
+        projectId: key.slice(0, at),
+        state: row.state,
+        started: this.startedOf(key),
+      };
     });
+  }
+
+  /** The schedule's run in flight row under the same key; `NO_RUN_STARTED` when it has none. */
+  private startedOf(key: string): InsightRunInFlightState {
+    return this.rows.runsInFlight.get(key)?.state ?? NO_RUN_STARTED;
   }
 }

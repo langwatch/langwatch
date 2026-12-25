@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge, HStack, Text, VStack } from "@chakra-ui/react";
+import type { ReactNode } from "react";
 
 /** One saved version as the list shows it; the owning module words the date. */
 export interface VersionListItem {
@@ -16,11 +17,13 @@ export interface VersionListItem {
 
 export interface VersionListProps {
   versions: readonly VersionListItem[];
+  /** Buttons at the end of a row, such as Compare; the owning module decides what they do. */
+  renderActions?: (row: VersionListItem) => ReactNode;
   "data-testid"?: string;
 }
 
 /** Every saved version, newest first, with the deploy labels it carries. */
-export function VersionList({ versions, "data-testid": testId }: VersionListProps) {
+export function VersionList({ versions, renderActions, "data-testid": testId }: VersionListProps) {
   return (
     <VStack align="stretch" gap={2} data-testid={testId}>
       <Text fontWeight="semibold" fontSize="sm">
@@ -37,7 +40,7 @@ export function VersionList({ versions, "data-testid": testId }: VersionListProp
           paddingX={3}
           paddingY={2}
         >
-          <HStack gap={2}>
+          <HStack gap={2} width="full">
             <Text fontFamily="mono" fontSize="sm" fontWeight="semibold">
               v{row.version}
             </Text>
@@ -46,6 +49,11 @@ export function VersionList({ versions, "data-testid": testId }: VersionListProp
                 {label}
               </Badge>
             ))}
+            {renderActions && (
+              <HStack gap={1} marginLeft="auto">
+                {renderActions(row)}
+              </HStack>
+            )}
           </HStack>
           {row.commitMessage && (
             <Text fontSize="sm" truncate maxWidth="100%">

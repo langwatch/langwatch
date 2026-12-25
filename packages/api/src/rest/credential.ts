@@ -194,6 +194,32 @@ const browserCallers = new WeakMap<Request, RestBrowserCaller>();
 const routeTemplates = new WeakMap<Request, string>();
 const admittedStaffSpend = new WeakMap<Request, boolean>();
 
+/** A request rebuilt from another (a capped body) keeps its caller and what its door recorded. */
+export function carryRequestRecords({ from, to }: { from: Request; to: Request }): void {
+  if (from === to) return;
+  ClientAddress.carried({ from, to });
+  carryRecord({ records: projectCredentials, from, to });
+  carryRecord({ records: organizationCredentials, from, to });
+  carryRecord({ records: scimCredentials, from, to });
+  carryRecord({ records: keyCredentials, from, to });
+  carryRecord({ records: browserCallers, from, to });
+  carryRecord({ records: routeTemplates, from, to });
+  carryRecord({ records: admittedStaffSpend, from, to });
+}
+
+function carryRecord<Recorded>({
+  records,
+  from,
+  to,
+}: {
+  records: WeakMap<Request, Recorded>;
+  from: Request;
+  to: Request;
+}): void {
+  const recorded = records.get(from);
+  if (recorded !== undefined) records.set(to, recorded);
+}
+
 /** The project door states what it resolved, once per request. */
 export function recordProjectCredential(
   request: Request,
@@ -279,6 +305,11 @@ export function browserSessionOfRequest(request: Request): { id: string } | null
 /** The value of `callerAddressContext`: the address the door resolved once for this request. */
 export function callerAddressOfRequest(request: Request): string | null {
   return ClientAddress.resolvedFor(request) ?? null;
+}
+
+/** The value of `callerCountryContext`: the country the door resolved with that address. */
+export function callerCountryOfRequest(request: Request): string | null {
+  return ClientAddress.countryFor(request) ?? null;
 }
 
 function actorIdOf(credential: RestResolvedProjectCredential): string {

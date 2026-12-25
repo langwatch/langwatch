@@ -22,6 +22,11 @@ export class MemoryDigestSendRepository implements DigestSendRepository {
     return Promise.resolve(true);
   }
 
+  /** Every send recorded so far, in claim order, so a test can read which version went out. */
+  recorded(): DigestSendRecord[] {
+    return [...this.#sends.values()];
+  }
+
   forgetUser({ userId }: { userId: string }): Promise<void> {
     for (const [key, record] of this.#sends) {
       if (record.userId === userId) this.#sends.delete(key);

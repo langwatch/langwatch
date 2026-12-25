@@ -1,20 +1,22 @@
 /**
- * A product sidebar's Dashboards section with the organization's area on (ADR-002, decision 8):
- * the product's boards; stars no longer place a board.
- * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * An area sidebar's Dashboards section (ADR-002, decision 8; ADR-003, Revisions R3): the
+ * boards homed there, less the member's removals, plus their stars on it, in their own order.
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
-import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import { areaBoardPath } from "@langwatch/analytics-client";
+import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 
 import { isOwnMyDashboard, type LibraryBoard, libraryBoardPath } from "./organization-library.ts";
+import { isHomedOn, NO_SIDEBAR_PLACEMENTS, type SidebarPlacements } from "./sidebar-placements.ts";
 
 /** Boards a sidebar section or library group shows before "Show N more". */
 export const PRODUCT_BOARDS_SHOWN_MAX = 8;
 
 /**
- * The section's rows for one product: every board homed there the member can see for the project
- * in view, but no Project board or own My dashboard of another project. My dashboard comes first,
- * then the boards the member's `order` names, in order, then the rest by name.
+ * The section's rows: in Dashboards the starred boards; elsewhere the area's homed boards for
+ * the project in view, plus additions, less removals. My dashboard first where it is homed; in
+ * Dashboards it is a star like any other. Then `order`, homed boards by name, stars oldest first.
  */
 export function productSidebarBoards({
   boards,
@@ -22,31 +24,48 @@ export function productSidebarBoards({
   userId,
   projectId,
   order = [],
+  placements = NO_SIDEBAR_PLACEMENTS,
 }: {
-  /** Every board the library lists; the product's own are picked here. */
+  /** Every board the library lists; the area's own are picked here. */
   boards: readonly LibraryBoard[];
-  product: DashboardHomeProduct;
+  product: DashboardSidebarArea;
   userId: string | undefined;
   /** The project in view, whose Project boards are the ones listed. */
   projectId: string | undefined;
   /** The member's own order of this section, as `boards.sidebarOrder` answers it. */
   order?: readonly string[];
+  /** The member's own stars on and removals from this sidebar, oldest star first. */
+  placements?: SidebarPlacements;
 }): readonly LibraryBoard[] {
-  const isDefault = (board: LibraryBoard) => isOwnMyDashboard({ board, userId });
-  const listsOnlyInItsProject = (board: LibraryBoard) =>
-    board.scope === "PROJECT" || isDefault(board);
+  const removed = new Set(placements.removedIds);
+  const starRank = new Map(placements.addedIds.map((id, index) => [id, index]));
+  const isStarredHere = (board: LibraryBoard) =>
+    product === "dashboards" ? board.isStarred === true : starRank.has(board.id);
+  const isHomedHere = (board: LibraryBoard) =>
+    product !== "dashboards" && isHomedOn({ board, product, projectId, userId });
   const listed = boards.filter(
     (board) =>
-      board.homeProduct === product &&
       libraryBoardPath(board) !== void 0 &&
-      (!listsOnlyInItsProject(board) || board.project?.id === projectId),
+      !removed.has(board.id) &&
+      (isHomedHere(board) || isStarredHere(board)),
   );
   const place = new Map(order.map((id, index) => [id, index]));
-  const placeOf = (board: LibraryBoard) => place.get(board.id) ?? Number.POSITIVE_INFINITY;
-  const others = listed
-    .filter((board) => !isDefault(board))
-    .toSorted((a, b) => placeOf(a) - placeOf(b) || a.name.localeCompare(b.name));
-  return [...listed.filter(isDefault), ...others];
+  // Ordered boards, then homed ones, then stars in star order; a star the read lacks is newest.
+  const rankOf = (board: LibraryBoard): readonly [number, number] => {
+    const ordered = place.get(board.id);
+    if (ordered !== void 0) return [0, ordered];
+    if (isHomedHere(board) && !starRank.has(board.id)) return [1, 0];
+    return [2, starRank.get(board.id) ?? Number.MAX_SAFE_INTEGER];
+  };
+  const byRank = (a: LibraryBoard, b: LibraryBoard) => {
+    const [groupA, atA] = rankOf(a);
+    const [groupB, atB] = rankOf(b);
+    return groupA - groupB || atA - atB || a.name.localeCompare(b.name);
+  };
+  const isPinned = (board: LibraryBoard) =>
+    product !== "dashboards" && isOwnMyDashboard({ board, userId });
+  const others = listed.filter((board) => !isPinned(board)).toSorted(byRank);
+  return [...listed.filter(isPinned), ...others];
 }
 
 /**
@@ -70,6 +89,27 @@ export function nextSidebarOrder({
     return next === void 0 ? [] : [next];
   });
   return [...kept, ...queue];
+}
+
+/**
+ * A sidebar row's address: its area's (ADR-003, Revisions R4). In LLM Ops the project in view's
+ * address opens only its own boards and, as a guest, Organization boards; any other board, an
+ * Only me or Project board of another project, opens at `/dashboards/<id>`.
+ */
+export function sidebarBoardPath({
+  area,
+  board,
+  inView,
+}: {
+  area: DashboardSidebarArea;
+  board: Pick<LibraryBoard, "id" | "scope" | "project">;
+  /** The project in view, whose address an LLM Ops board it may open opens at. */
+  inView: { id: string; slug: string } | undefined;
+}): string {
+  const opensInView =
+    inView !== void 0 && (board.project?.id === inView.id || board.scope === "ORGANIZATION");
+  const projectSlug = opensInView ? inView.slug : void 0;
+  return areaBoardPath({ area, dashboardId: board.id, projectSlug });
 }
 
 /** Who sees a board, as its row's icon says on hover. */

@@ -14,12 +14,20 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete process capability exposed by the stored-object feature.
 
-Peers call these through the token, declared at `../contract/src/stored-object.api.ts:141`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/stored-object.api.ts:154`; nothing else in this package is public.
 
 #### `storeFromBytes`
 
 ```typescript
 storeFromBytes(input: StoreStoredObjectFromBytesInput): Promise<StoreStoredObjectFromBytesResult>;
+```
+
+#### `authorizeContentWrite`
+
+Asked before a file is put in or taken out through a route whose own permission only runs the project: in a closed personal project the requester must be able to see inside too (ADR-272).
+
+```typescript
+authorizeContentWrite(input: { projectId: string; requester: StoredObjectRequester; }): Promise<void>;
 ```
 
 #### `createUpload`
@@ -78,6 +86,14 @@ getStorageUsageByProject(input: { projectId: StoredObjectProjectId; purpose?: st
 deleteOwnedBy(input: { projectId: StoredObjectProjectId; }): Promise<DeleteProjectStoredObjectsResult>;
 ```
 
+#### `deleteOwnerObjects`
+
+Erases what these owners hold (ADR-217): ends their links, deletes each object no other owner holds. Safe to repeat; throws when an object could not be deleted, so the caller retries.
+
+```typescript
+deleteOwnerObjects(input: { projectId: StoredObjectProjectId; ownerKind: string; ownerIds: readonly string[]; }): Promise<{ deletedObjects: number }>;
+```
+
 #### `linkUnownedObjects`
 
 The owner's upgrade step: links objects stored before owner links (ADR-002 Consequences).
@@ -116,6 +132,30 @@ Internal: called only by the signed read route. The signature is the credential.
 
 ```typescript
 getSignedContent(input: { objectId: string; signature: string; }): Promise<StoredObjectSignedContent>;
+```
+
+#### `sealImageProxyAddresses`
+
+For share: a seal per outside web address, naming that address, link and project. Each lapses within the hour and never after `notAfter`. Share serves the picture route.
+
+```typescript
+sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls>;
+```
+
+#### `openImageProxySeal`
+
+The link and project a seal names, counting the ask per link and caller first, so share's liveness read stays behind the limit. 401 if it does not open or has lapsed, 429 past it.
+
+```typescript
+openImageProxySeal(input: SignedImageProxyRequest & { callerAddress: string | null }): Promise<ImageProxySealOwner>;
+```
+
+#### `proxySignedImage`
+
+The outside picture a seal names, fetched behind the fence. It neither counts nor asks whether the link is live: call it only after `openImageProxySeal` and share's liveness check.
+
+```typescript
+proxySignedImage(input: SignedImageProxyRequest): Promise<Response>;
 ```
 
 #### `readById`
@@ -163,7 +203,7 @@ probeStorage(input: { projectId: StoredObjectProjectId }): Promise<void>;
 
 #### `GET,HEAD /api/files/:projectId/:storedObjectId/:filename` · `readNamedProjectStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:56`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:56`.
 
 Answers at `/api/files/:projectId/:storedObjectId/:filename`, `/api/v1/files/:projectId/:storedObjectId/:filename`.
 
@@ -174,13 +214,13 @@ interface Params {
   storedObjectId: string;
   filename: string;
 }
-// Response: inline, src/transport/stored-object-file.rest.ts:60
+// Response: inline, src/transport/stored-object-file.rest.ts:61
 type Response = unknown;
 ```
 
 #### `GET,HEAD /api/files/:projectId/:storedObjectId` · `readProjectStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:74`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:75`.
 
 Answers at `/api/files/:projectId/:storedObjectId`, `/api/v1/files/:projectId/:storedObjectId`.
 
@@ -194,13 +234,13 @@ interface Params {
 interface Query {
   filename?: string;
 }
-// Response: inline, src/transport/stored-object-file.rest.ts:79
+// Response: inline, src/transport/stored-object-file.rest.ts:81
 type Response = unknown;
 ```
 
 #### `GET,HEAD /api/files/:storedObjectId` · `readStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:93`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:95`.
 
 Answers at `/api/files/:storedObjectId`, `/api/v1/files/:storedObjectId`.
 
@@ -210,7 +250,7 @@ interface Params {
   storedObjectId: string;
 }
 type Query = z.infer<typeof storedObjectFileRouteFilenameQuerySchema>; // ../contract/src/stored-object-file-route.ts:56
-// Response: inline, src/transport/stored-object-file.rest.ts:98
+// Response: inline, src/transport/stored-object-file.rest.ts:101
 type Response = unknown;
 ```
 
@@ -218,14 +258,14 @@ type Response = unknown;
 
 |             |                                                      |
 | ----------- | ---------------------------------------------------- |
-| Declared at | `src/transport/stored-object-image-proxy.rest.ts:17` |
+| Declared at | `src/transport/stored-object-image-proxy.rest.ts:22` |
 | Base URL    | none: each route's path is its address               |
 | Addressing  | literal                                              |
-| Credential  | project                                              |
+| Credential  | browser                                              |
 
 #### `GET /api/image-proxy` · `proxyExternalImage`
 
-Public: an <img> fires with no credential; every address is fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:22`.
+Authenticated: the address names no project or organization, so a signed-in session is the whole gate; every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:28`.
 
 Answers at `/api/image-proxy`.
 
@@ -234,7 +274,7 @@ Answers at `/api/image-proxy`.
 interface Query {
   url?: string;
 }
-// Response: inline, src/transport/stored-object-image-proxy.rest.ts:30
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:39
 type Response = unknown;
 ```
 
@@ -252,7 +292,7 @@ type Response = unknown;
 
 Create a stored-object upload
 
-Permission `project:update`. Declared at `src/transport/stored-object.rest.ts:46`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/stored-object.rest.ts:46`.
 
 Answers at `/api/stored-objects/uploads`, `/api/v1/stored-objects/uploads`; also, undocumented, `/api/stored-objects/2026-08-22/uploads`, `/api/v1/stored-objects/2026-08-22/uploads`, `/api/stored-objects/latest/uploads`, `/api/v1/stored-objects/latest/uploads`.
 
@@ -279,7 +319,7 @@ interface Response {
 
 Confirm a stored-object upload
 
-Permission `project:update`. Declared at `src/transport/stored-object.rest.ts:59`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/stored-object.rest.ts:63`.
 
 Answers at `/api/stored-objects/uploads/:storedObjectId/confirmation`, `/api/v1/stored-objects/uploads/:storedObjectId/confirmation`; also, undocumented, `/api/stored-objects/2026-08-22/uploads/:storedObjectId/confirmation`, `/api/v1/stored-objects/2026-08-22/uploads/:storedObjectId/confirmation`, `/api/stored-objects/latest/uploads/:storedObjectId/confirmation`, `/api/v1/stored-objects/latest/uploads/:storedObjectId/confirmation`.
 
@@ -288,7 +328,7 @@ Answers at `/api/stored-objects/uploads/:storedObjectId/confirmation`, `/api/v1/
 interface Params {
   storedObjectId: string;
 }
-// Body: inline, src/transport/stored-object.rest.ts:63
+// Body: inline, src/transport/stored-object.rest.ts:67
 interface Body {
   projectId: string;
 }
@@ -297,18 +337,18 @@ type Response = z.infer<typeof storedObjectsConfirmUploadOutputSchema>; // ../co
 
 #### `PUT /uploads/:storedObjectId/content` · `putStoredObjectUploadContent`
 
-Public: signed URL: the sealed signature in the query is the credential. Hidden from the OpenAPI document. Declared at `src/transport/stored-object.rest.ts:75`.
+Public: signed URL: the sealed signature in the query is the credential. Hidden from the OpenAPI document. Declared at `src/transport/stored-object.rest.ts:80`.
 
 Answers at `/api/stored-objects/uploads/:storedObjectId/content`, `/api/v1/stored-objects/uploads/:storedObjectId/content`; also, undocumented, `/api/stored-objects/2026-08-22/uploads/:storedObjectId/content`, `/api/v1/stored-objects/2026-08-22/uploads/:storedObjectId/content`, `/api/stored-objects/latest/uploads/:storedObjectId/content`, `/api/v1/stored-objects/latest/uploads/:storedObjectId/content`.
 
 ```typescript
 type Params = z.infer<typeof storedObjectParamsSchema>; // ../contract/src/uploads.ts:70
-// Query: inline, src/transport/stored-object.rest.ts:79
+// Query: inline, src/transport/stored-object.rest.ts:84
 interface Query {
   sig: string;
 }
-// Rawbody: "stream" (inline, src/transport/stored-object.rest.ts:80)
-// Response: inline, src/transport/stored-object.rest.ts:82
+// Rawbody: "stream" (inline, src/transport/stored-object.rest.ts:85)
+// Response: inline, src/transport/stored-object.rest.ts:87
 interface Response {
   ok: true;
 }
@@ -316,17 +356,17 @@ interface Response {
 
 #### `GET,HEAD /:storedObjectId/content` · `getStoredObjectContent`
 
-Public: signed URL: the sealed signature in the query is the credential. Hidden from the OpenAPI document. Declared at `src/transport/stored-object.rest.ts:96`.
+Public: signed URL: the sealed signature in the query is the credential. Hidden from the OpenAPI document. Declared at `src/transport/stored-object.rest.ts:101`.
 
 Answers at `/api/stored-objects/:storedObjectId/content`, `/api/v1/stored-objects/:storedObjectId/content`; also, undocumented, `/api/stored-objects/2026-08-22/:storedObjectId/content`, `/api/v1/stored-objects/2026-08-22/:storedObjectId/content`, `/api/stored-objects/latest/:storedObjectId/content`, `/api/v1/stored-objects/latest/:storedObjectId/content`.
 
 ```typescript
 type Params = z.infer<typeof storedObjectParamsSchema>; // ../contract/src/uploads.ts:70
-// Query: inline, src/transport/stored-object.rest.ts:98
+// Query: inline, src/transport/stored-object.rest.ts:103
 interface Query {
   sig: string;
 }
-// Response: inline, src/transport/stored-object.rest.ts:100
+// Response: inline, src/transport/stored-object.rest.ts:105
 type Response = unknown;
 ```
 
@@ -334,16 +374,16 @@ type Response = unknown;
 
 Resolve a fresh stored-object capability
 
-Permission `project:view`. Declared at `src/transport/stored-object.rest.ts:112`.
+Permission `project:view`. Declared at `src/transport/stored-object.rest.ts:117`.
 
 Answers at `/api/stored-objects/:storedObjectId`, `/api/v1/stored-objects/:storedObjectId`; also, undocumented, `/api/stored-objects/2026-08-22/:storedObjectId`, `/api/v1/stored-objects/2026-08-22/:storedObjectId`, `/api/stored-objects/latest/:storedObjectId`, `/api/v1/stored-objects/latest/:storedObjectId`.
 
 ```typescript
-// Params: inline, src/transport/stored-object.rest.ts:113
+// Params: inline, src/transport/stored-object.rest.ts:118
 interface Params {
   storedObjectId: string;
 }
-// Query: storedObjectsGetInputSchema.pick({ projectId: true, audience: true }) (inline, src/transport/stored-object.rest.ts:114)
+// Query: storedObjectsGetInputSchema.pick({ projectId: true, audience: true }) (inline, src/transport/stored-object.rest.ts:119)
 type Response = z.infer<typeof storedObjectsGetOutputSchema>; // ../contract/src/stored-object.commands.ts:45
 ```
 
@@ -351,16 +391,16 @@ type Response = z.infer<typeof storedObjectsGetOutputSchema>; // ../contract/src
 
 Delete a stored object
 
-Permission `project:manage`. Declared at `src/transport/stored-object.rest.ts:126`.
+Permission `project:manage`. Credential `project`. Declared at `src/transport/stored-object.rest.ts:133`.
 
 Answers at `/api/stored-objects/:storedObjectId`, `/api/v1/stored-objects/:storedObjectId`; also, undocumented, `/api/stored-objects/2026-08-22/:storedObjectId`, `/api/v1/stored-objects/2026-08-22/:storedObjectId`, `/api/stored-objects/latest/:storedObjectId`, `/api/v1/stored-objects/latest/:storedObjectId`.
 
 ```typescript
-// Params: inline, src/transport/stored-object.rest.ts:129
+// Params: inline, src/transport/stored-object.rest.ts:136
 interface Params {
   storedObjectId: string;
 }
-// Body: inline, src/transport/stored-object.rest.ts:130
+// Body: inline, src/transport/stored-object.rest.ts:137
 interface Body {
   projectId: string;
   idempotencyKey: string;

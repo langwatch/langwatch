@@ -5,11 +5,46 @@
 import { HandledError, remediation } from "@langwatch/handled-error";
 import { z } from "zod";
 
+/**
+ * What a run refused on one of its limits may add to the registry's refusal: a hint about this
+ * statement, which leads the tips, and the facts it was drawn from (for LangWatchQL, `reads`).
+ */
+export interface QueryLimitRefusalOptions {
+  readonly hint?: string;
+  /** Replaces the registry's tips, for a statement they cannot help. */
+  readonly tips?: readonly string[];
+  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly reasons?: readonly Error[];
+}
+
+/** What a timeout may add: the options every limit refusal has, and who stopped the read. */
+export interface QueryTimeoutOptions extends QueryLimitRefusalOptions {
+  /** Set when PostgreSQL cancelled a table's read: a time range or a filter never shortens one. */
+  readonly stoppedBy?: "postgresql";
+}
+
+/** The registry's entry for `code`, with the call-site hint leading its tips. */
+function limitRefusal(
+  code: "query_memory_exceeded" | "query_scan_limit_exceeded",
+  { hint, tips, meta, reasons }: QueryLimitRefusalOptions,
+) {
+  const base = remediation(code);
+  return {
+    httpStatus: 422,
+    ...(meta || hint ? { meta: { ...meta, ...(hint ? { hint } : {}) } } : {}),
+    tips: [...(hint ? [hint] : []), ...(tips ?? base.tips ?? [])],
+    ...(base.docsUrl ? { docsUrl: base.docsUrl } : {}),
+    reasons,
+  };
+}
+
 export class QueryTimeoutError extends HandledError {
   declare readonly code: "query_timeout";
+  /** Chooses the advice in the process that raised it; `serialize` leaves it out. */
+  readonly stoppedBy: QueryTimeoutOptions["stoppedBy"];
 
-  constructor(durationMs: number, options: { hint?: string; reasons?: readonly Error[] } = {}) {
-    const { hint, reasons } = options;
+  constructor(durationMs: number, options: QueryTimeoutOptions = {}) {
+    const { hint, tips, reasons, meta, stoppedBy } = options;
     const base = remediation("query_timeout");
     super("query_timeout", `Query timed out (${(durationMs / 1000).toFixed(1)}s)`, {
       httpStatus: 504,
@@ -19,25 +54,26 @@ export class QueryTimeoutError extends HandledError {
       // it now drives evaluation skip-vs-error) let a slow-query regression
       // surface as a benign customer skip.
       fault: "platform",
-      meta: { durationMs, ...(hint ? { hint } : {}) },
+      meta: { durationMs, ...meta, ...(hint ? { hint } : {}) },
       // The call-site hint (when given) leads; registry tips follow.
-      tips: [...(hint ? [hint] : []), ...(base.tips ?? [])],
+      tips: [...(hint ? [hint] : []), ...(tips ?? base.tips ?? [])],
       ...(base.docsUrl ? { docsUrl: base.docsUrl } : {}),
       reasons,
     });
     this.name = "QueryTimeoutError";
+    this.stoppedBy = stoppedBy;
   }
 }
 
 export class QueryMemoryExceededError extends HandledError {
   declare readonly code: "query_memory_exceeded";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
-    super("query_memory_exceeded", "Query exceeded its memory limit and was aborted", {
-      httpStatus: 422,
-      ...remediation("query_memory_exceeded"),
-      reasons: options.reasons,
-    });
+  constructor(options: QueryLimitRefusalOptions = {}) {
+    super(
+      "query_memory_exceeded",
+      "Query exceeded its memory limit and was aborted",
+      limitRefusal("query_memory_exceeded", options),
+    );
     this.name = "QueryMemoryExceededError";
   }
 }
@@ -49,15 +85,11 @@ export class QueryMemoryExceededError extends HandledError {
 export class QueryScanLimitExceededError extends HandledError {
   declare readonly code: "query_scan_limit_exceeded";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
+  constructor(options: QueryLimitRefusalOptions = {}) {
     super(
       "query_scan_limit_exceeded",
       "Query would read more data than its scan limit allows and was aborted",
-      {
-        httpStatus: 422,
-        ...remediation("query_scan_limit_exceeded"),
-        reasons: options.reasons,
-      },
+      limitRefusal("query_scan_limit_exceeded", options),
     );
     this.name = "QueryScanLimitExceededError";
   }

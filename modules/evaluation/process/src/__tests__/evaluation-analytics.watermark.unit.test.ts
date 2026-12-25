@@ -11,6 +11,8 @@ import type {
   EvaluationAnalyticsRow,
 } from "../eventing/evaluation-analytics-row.projection.ts";
 import { EvaluationAnalyticsStore } from "../eventing/evaluation-attributes.store.ts";
+import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 
 /**
  * The write path for the evaluation fold. Two claims `trustAbsentMiss` rests
@@ -79,6 +81,7 @@ function makeStore() {
   const store = EvaluationAnalyticsStore.create({
     analytics,
     defaultRetentionDays: () => 30,
+    erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
   });
   return { analytics, store };
 }

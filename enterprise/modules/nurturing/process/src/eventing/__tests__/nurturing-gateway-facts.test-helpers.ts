@@ -32,6 +32,7 @@ import {
 import { vi } from "vitest";
 
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
+import { MemoryPostHogChannel } from "../../channels/memory/memory.posthog.channel.ts";
 import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/memory.nurturing-erased-user.repository.ts";
 import { MemoryNurturingVirtualKeyRepository } from "../../repositories/memory/memory.nurturing-gateway-key.repository.ts";
 import { MemoryNurturingMilestonesRepository } from "../../repositories/memory/memory.nurturing-milestones.repository.ts";
@@ -314,8 +315,10 @@ export function inviteAcceptedEvent(userId: string, at: number): Event {
 const isEmailOnlyIdentify = (call: CioBatchCall) =>
   call.type === "identify" && Object.keys(call.traits).join() === "email";
 
+type Holds = Pick<OrganizationApi, "findHeldSignUps">;
+
 /** Customer.io over a recording fetch: every request body, and each fact call it took. */
-function recordingCustomerIo() {
+function recordingCustomerIo(holds?: Holds) {
   const requests: string[] = [];
   const sent: CioBatchCall[] = [];
   /** Call types Customer.io refuses until the test lets them through. */
@@ -330,6 +333,7 @@ function recordingCustomerIo() {
   });
   const service = NurturingService.create({
     users: peopleWithEmails(),
+    holds,
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn,
@@ -349,8 +353,17 @@ function recordingCustomerIo() {
 export async function gatewayFactsOver({
   claims = MemoryNurturingClaimRepository.create(),
   organizationId = ORGANIZATION_ID,
-}: Readonly<{ claims?: NurturingClaimRepository; organizationId?: string }> = {}) {
-  const customerIo = recordingCustomerIo();
+  postHogOnly = false,
+  holds,
+}: Readonly<{
+  claims?: NurturingClaimRepository;
+  organizationId?: string;
+  /** A deploy with PostHog and no Customer.io key. */
+  postHogOnly?: boolean;
+  /** The sign-up hold; nobody is gated without one. */
+  holds?: Holds;
+}> = {}) {
+  const customerIo = recordingCustomerIo(holds);
   // One mark set for every copy and send, as the app composes them.
   const erasedUsers = MemoryNurturingErasedUserRepository.create();
   const virtualKeys = MemoryNurturingVirtualKeyRepository.create({ erasedUsers });
@@ -377,8 +390,8 @@ export async function gatewayFactsOver({
   const delivery = NurturingDeliveryService.create({
     erasedUsers,
     claims,
-    customerIo: customerIo.service,
-    posthog: undefined,
+    customerIo: postHogOnly ? undefined : customerIo.service,
+    posthog: postHogOnly ? MemoryPostHogChannel.create() : undefined,
     users: createApiFixture<UserApi>({}),
     memberFacts,
     members,
@@ -406,6 +419,7 @@ export async function gatewayFactsOver({
   const pipeline = buildNurturingPipeline({
     deliver: (input) => delivery.deliver(input),
     organizationMembers: async () => [],
+    projectOrganization: async () => null,
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,
     evaluationsCompleted: async () => undefined,

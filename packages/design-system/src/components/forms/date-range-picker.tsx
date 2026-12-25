@@ -1,6 +1,6 @@
 import { Box, Button, Field, HStack, Input, Stack, Text, useDisclosure } from "@chakra-ui/react";
 import type { ButtonProps } from "@chakra-ui/react";
-import { ChevronDown } from "react-feather";
+import { ChevronDown } from "lucide-react";
 import { LuCalendar } from "react-icons/lu";
 
 import { Popover, type PopoverRootProps } from "../overlays/popover.tsx";
@@ -56,7 +56,8 @@ export function DateRangeFields({
 
 /**
  * Presets as a list, a custom range beside it. Dates travel as the
- * `yyyy-MM-ddTHH:mm` text a datetime-local input holds; the caller parses.
+ * `yyyy-MM-ddTHH:mm` text a datetime-local input holds; the caller parses. The trigger's arrow is
+ * drawn as a native select's of the same size, which often stands beside it.
  */
 export function DateRangePicker<Key extends string>({
   presets,
@@ -68,6 +69,7 @@ export function DateRangePicker<Key extends string>({
   onEndChange,
   onPresetSelect,
   onClear,
+  isAllTime = false,
   size = "sm",
   triggerVariant = "outline",
   placement = "bottom-end",
@@ -85,6 +87,11 @@ export function DateRangePicker<Key extends string>({
   onPresetSelect: (key: Key) => void;
   /** Offers an "All time" row that takes the range back off. */
   onClear?: () => void;
+  /**
+   * No range is applied: the "All time" row is the marked one, no preset is, and the custom
+   * fields stand empty rather than showing a range nothing filters by.
+   */
+  isAllTime?: boolean;
   size?: ButtonProps["size"];
   triggerVariant?: ButtonProps["variant"];
   placement?: DateRangePickerPlacement;
@@ -92,6 +99,7 @@ export function DateRangePicker<Key extends string>({
 }) {
   const { open, onOpen, onClose, setOpen } = useDisclosure();
   const hasCustomRange = Boolean(onStartChange && onEndChange);
+  const markedPresetKey = isAllTime ? undefined : activePresetKey;
 
   return (
     <Popover.Root
@@ -110,7 +118,12 @@ export function DateRangePicker<Key extends string>({
         >
           <LuCalendar />
           <Text>{triggerLabel}</Text>
-          <Box>
+          <Box
+            display="inline-flex"
+            color="fg.muted"
+            textStyle={size === "xs" ? "sm" : "md"}
+            css={{ "& svg": { width: "1em", height: "1em" } }}
+          >
             <ChevronDown />
           </Box>
         </Button>
@@ -131,6 +144,9 @@ export function DateRangePicker<Key extends string>({
             >
               {onClear && (
                 <OptionItem
+                  aria-current={isAllTime ? "true" : undefined}
+                  data-selected={isAllTime ? "" : undefined}
+                  fontWeight={isAllTime ? "semibold" : undefined}
                   onClick={() => {
                     onClear();
                     onClose();
@@ -142,9 +158,9 @@ export function DateRangePicker<Key extends string>({
               {presets.map((preset) => (
                 <OptionItem
                   key={preset.key}
-                  aria-current={preset.key === activePresetKey ? "true" : undefined}
-                  data-selected={preset.key === activePresetKey ? "" : undefined}
-                  fontWeight={preset.key === activePresetKey ? "semibold" : undefined}
+                  aria-current={preset.key === markedPresetKey ? "true" : undefined}
+                  data-selected={preset.key === markedPresetKey ? "" : undefined}
+                  fontWeight={preset.key === markedPresetKey ? "semibold" : undefined}
                   onClick={() => {
                     onPresetSelect(preset.key);
                     onClose();
@@ -156,8 +172,8 @@ export function DateRangePicker<Key extends string>({
             </Stack>
             {onStartChange && onEndChange && (
               <DateRangeFields
-                startValue={startValue}
-                endValue={endValue}
+                startValue={isAllTime ? undefined : startValue}
+                endValue={isAllTime ? undefined : endValue}
                 onStartChange={onStartChange}
                 onEndChange={onEndChange}
               />

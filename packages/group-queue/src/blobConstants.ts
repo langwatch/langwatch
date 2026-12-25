@@ -43,8 +43,15 @@ export const BLOB_RECLAIM_TTL_THRESHOLD_SECONDS =
   BLOB_RELEASE_GRACE_TTL_SECONDS - BLOB_RECLAIM_SAFETY_MARGIN_SECONDS;
 
 /**
+ * Expiry the sweeper gives an unleased blob still on a longer deadline. Kept above
+ * the previous release's reclaim threshold (3000 s) until no image from before #10044
+ * can run, or a rollout's old sweep deletes a just-written payload (#10088).
+ */
+export const BLOB_UNLEASED_REPAIR_TTL_SECONDS = 60 * 60;
+
+/**
  * How often the reclaim runner sweeps the blob keyspace. Sized against the
- * grace window, not traffic: an unreferenced blob is graced and gone within
+ * grace window, not traffic: a released blob is graced and gone within
  * it, ~15 minutes, not the 4-day backstop.
  */
 export const BLOB_SWEEP_INTERVAL_MS = 5 * 60 * 1000;

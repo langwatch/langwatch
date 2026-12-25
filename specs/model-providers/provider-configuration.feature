@@ -8,12 +8,11 @@ Feature: Model Provider Configuration
   # edit-model-provider-drawer.integration.test.tsx`, written when the drawer was
   # recovered from `platform/app` (deleted in `cc91631cd8`, which is why a
   # customer could not add or edit a credential at all). It covers the headline
-  # path — the drawer opens on the provider the address names, the typed key is
+  # path: the drawer opens on the provider the address names, the typed key is
   # probed, and it reaches `modelProvider.update` as typed. What is still
   # @unimplemented below is the rest of the drawer's surface: the Azure gateway
-  # toggle, the Custom Models section and the extra-headers subform. The
-  # masking/preservation pieces stay bound to `modelProvider.service.unit.test.ts`
-  # (mergeCustomKeys / maskApiKeys).
+  # toggle, the Custom Models section and the extra-headers subform. What a save
+  # stores is the one rule under "Stored secrets" below.
 
   Background:
     Given I am logged in
@@ -92,13 +91,6 @@ Feature: Model Provider Configuration
     And the endpoint remains visible
 
   @unit
-  Scenario: Preserve original extra header values when saving with masked placeholders
-    Given I have "custom" provider configured with extra headers
-    When I save the provider with header values still masked
-    Then the stored header values are preserved
-    And a masked header that matches no stored header is not saved
-
-  @unit
   Scenario: A user without project view permission cannot list a project's providers
     Given a project has "openai" provider configured with an API key
     And I have no permissions on that project
@@ -119,27 +111,6 @@ Feature: Model Provider Configuration
     When I request that project's model providers
     Then the request is rejected as unauthorized
 
-  @integration
-  Scenario: Preserve original API key when saving with masked placeholder
-    Given I have "openai" provider configured with API key "sk-actual123"
-    When I open the model provider configuration drawer for "openai"
-    And I see "HAS_KEY••••••••••••••••••••••••" in the API key field
-    And I change the base URL to "https://custom.openai.com/v1"
-    And I click "Save"
-    Then the original API key "sk-actual123" is preserved
-    And the base URL is updated to "https://custom.openai.com/v1"
-
-  # Editing headers changes headers. It must never touch the credentials.
-  @integration
-  Scenario: Adding an extra header keeps the stored Azure credentials
-    Given I have "azure" provider configured with an API key and an endpoint
-    When I open the model provider configuration drawer for "azure"
-    And I leave every credential field untouched
-    And I add an extra header "api-key" with a value
-    And I click "Save"
-    Then the extra header is saved
-    And the stored API key and endpoint are preserved
-
   # Opening a provider and changing nothing is not an edit, whatever it holds.
   @integration
   Scenario: A stored extra header does not make the form dirty on open
@@ -148,27 +119,17 @@ Feature: Model Provider Configuration
     And I change nothing
     Then the Save button is disabled
 
-  # Emptying a field is an edit, so a credential can actually be removed.
-  @integration
-  Scenario: Clearing a stored API key enables Save
-    Given I have "openai" provider configured with API key "sk-actual123"
-    When I open the model provider configuration drawer for "openai"
-    And I clear the API key field
-    Then the Save button is enabled
+  # A header the drawer never received would be dropped by the next save.
+  @unit
+  Scenario: The drawer shows a stored header so a save can keep it
+    Given I have "azure" provider configured with an extra header "x-acme"
+    When the app lists the providers the drawer edits
+    Then each provider carries its extra header names with masked values
+    And the plaintext header value does not appear in the response
 
-  # A save that would leave a provider with no credential fails loudly rather
-  # than quietly removing the one on file.
-  @integration
-  Scenario: A header-only payload is refused instead of dropping credentials
-    Given I have "azure" provider configured with an API key and an endpoint
-    When a save carries no credential for the provider
-    Then the save is rejected with an error the customer can act on
-    And the stored API key and endpoint are preserved
-
-  # A provider whose credentials can no longer be used shows the same empty
-  # fields as one that never had any, so the guard above cannot see them and
-  # the ordinary save would take them away. They can still come back, so the
-  # save has to bring a replacement.
+  # A provider whose credentials can no longer be read shows the same empty
+  # fields as one that never had any. They can still come back, so a save that
+  # states keys without a new secret is refused rather than writing over them.
   @integration
   Scenario: A provider with unusable credentials refuses a save that brings no replacement
     Given I have a provider whose stored credentials can no longer be used
@@ -176,24 +137,104 @@ Feature: Model Provider Configuration
     Then the save is rejected with an error the customer can act on
     And the stored credentials are unchanged
 
-  # A save that names one credential is editing that one. An API key is never
-  # shown back, so nobody can send one they did not type, and leaving it out
-  # asks for nothing rather than asking for its removal.
-  @integration
-  Scenario: A save that names one credential keeps the ones it leaves out
-    Given I have "azure" provider configured with an API key and an endpoint
-    When a save carries a new endpoint and no API key
-    Then the endpoint is updated
-    And the stored API key is preserved
+  # Stored secrets: one rule for every provider and every secret field, extra
+  # header values included, owned by one function on the server
+  # (modules/model-provider/process/src/rules/provider-secrets.rules.ts).
+  # The browser never sends a stored secret back, masked or not. The server
+  # keeps every stored secret it was not given a new value for. Removing one is
+  # its own action. A secret only goes to the endpoint it was saved with.
 
-  # Everything else is on screen, so a save states it in full. Switching to the
-  # API gateway changes where the key goes, so the key is asked for again.
   @integration
-  Scenario: Switching Azure to its API gateway asks for the key again and drops the direct endpoint
+  Scenario: The drawer never sends a stored secret back
+    Given I have "azure" provider configured with an API key, an endpoint and an extra header
+    When I open its drawer and add a header, rename the header, change the endpoint, type a key or rename the provider
+    And I click "Save"
+    Then the request carries no stored secret, masked or not
+
+  @integration
+  Scenario: Saving with nothing typed keeps every stored secret
+    Given I have a provider configured with an API key and an extra header
+    When I save it without typing a key or a header value
+    Then the save sends no secret and names each stored header it keeps
+    And the stored API key and header value are kept
+
+  @integration
+  Scenario: An emptied secret field keeps the stored secret
+    Given I have "openai" provider configured with API key "sk-actual123"
+    When I empty the API key field
+    Then Save stays disabled, since nothing changed
+    And the field says the stored value is kept
+
+  @integration
+  Scenario: A typed secret replaces the stored one
+    Given I have a provider configured with an API key and an extra header
+    When I type a new API key and a new header value and save
+    Then the new key and header value are stored
+
+  @integration
+  Scenario: Removing a stored secret is an explicit action
     Given I have "azure" provider configured with an API key and an endpoint
-    When I switch the provider to its API gateway and save without retyping the key
-    Then the direct endpoint gives way to the gateway address
-    And the stored API key is not kept
+    When I click "Remove stored value" on the API key field
+    Then Save is enabled
+    And the save names the API key in clearedSecrets
+    And the stored API key is gone afterwards while the endpoint stays
+
+  @integration
+  Scenario: A renamed header keeps its stored value
+    Given I have "azure" provider configured with an extra header "x-acme"
+    When I rename the header to "x-renamed" without typing its value
+    Then the save names "x-acme" as the stored header to keep the value from
+    And "x-renamed" is stored with the value "x-acme" had
+
+  @integration
+  Scenario: A header sent without a value must name a stored header
+    Given I have a provider configured with an extra header "x-acme"
+    When a save sends a header "x-other" with no value and no stored header to keep one from
+    Then the save is refused with "model_provider_header_value_required"
+    And the stored headers are unchanged
+
+  @integration
+  Scenario: Moving the endpoint keeps no stored secret that was not typed again
+    Given I have "azure" provider configured with an API key, endpoint A and an extra header
+    When I change only the endpoint to B and save without typing the key or the header value
+    Then the save is refused with "model_provider_key_required_for_new_endpoint"
+    And the error shows beside the credential fields
+    And the stored API key, endpoint A and the header value are unchanged
+    When I type the key and the header value again, or remove them, and save
+    Then the provider is stored with endpoint B and only what I typed
+
+  @integration
+  Scenario: Switching Azure to its API gateway removes the direct key and endpoint
+    Given I have "azure" provider configured with an API key and an endpoint
+    When I switch the provider to its API gateway and save
+    Then the save names the direct API key in clearedSecrets
+    And the direct endpoint gives way to the gateway address
+    And a switch that does not remove the direct key is refused instead
+
+  @integration
+  Scenario: A save from the previous release's drawer keeps every masked secret
+    Given I have a provider configured with an API key and an extra header
+    When a save sends the key and the header value as "HAS_KEY••••••••••••••••••••••••"
+    Then the masked values count as not given
+    And the stored API key and header value are kept
+
+  @integration
+  Scenario: Every provider keeps its secrets through every save shape
+    Given a stored provider of each kind in the registry, with a stored secret and an extra header
+    When a save types, leaves out, masks or removes the secret
+    And keeps or moves the endpoint
+    And leaves, masks, retypes, adds, renames or removes the header
+    And the provider is then reopened and saved again
+    Then the stored row holds exactly what the rule above says, or the save is refused and nothing changes
+
+  # A save that sends keys states every public field, so leaving the endpoint
+  # out moves it, and a stored key that was not typed again cannot follow.
+  @integration
+  Scenario: A payload that leaves the endpoint out is refused instead of dropping the key
+    Given I have "azure" provider configured with an API key and an endpoint
+    When a save carries no credential for the provider
+    Then the save is refused with "model_provider_key_required_for_new_endpoint"
+    And the stored API key and endpoint are preserved
 
   @integration @unimplemented
   Scenario: Configure API keys from environment variables
@@ -308,7 +349,7 @@ Feature: Model Provider Configuration
     And I leave the API key field empty
     And I click "Save"
     Then the provider is saved
-    And the API key is saved empty, so nothing is sent to my endpoint as a credential
+    And no API key is saved, so nothing is sent to my endpoint as a credential
 
     Examples:
       | provider  |
@@ -338,9 +379,8 @@ Feature: Model Provider Configuration
   # drawer shows it as saved, and removing it is an ordinary edit. This
   # pins a failure mode where emptying the field did not count as a change,
   # so Save stayed disabled and the endpoint could never be taken off.
-  # Its sibling failure, an edit next to a masked key deleting that key, is
-  # pinned by "Preserve original API key when saving with masked
-  # placeholder" above.
+  # Its sibling failure, an edit next to a stored key deleting that key, is
+  # pinned by "Saving with nothing typed keeps every stored secret" above.
 
   @integration
   Scenario Outline: Removing the base URL is a change that can be saved

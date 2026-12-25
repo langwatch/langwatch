@@ -1,10 +1,12 @@
 import type { CanonicalLogRecord } from "@langwatch/log-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import {
   ClickHouseCanonicalLogRecordAppendRepository,
   type LogClickHouseClient,
 } from "../../repositories/clickhouse/clickhouse.canonical-log-record-append.repository.ts";
+import { LogErasedTraceService } from "../../services/log-erased-trace.service.ts";
 import { LogProcessingAdapter } from "../log.pipeline.ts";
 
 function client(overrides: Partial<LogClickHouseClient> = {}): LogClickHouseClient {
@@ -75,6 +77,8 @@ describe("ClickHouseLogProcessingAdapter", () => {
           defaultRetentionDays: 49,
         }),
         defaultRetentionDays: 49,
+        erasure: { eraseRecordEvents: async () => {} },
+        erasedTraces: LogErasedTraceService.create({ traces: new ErasedTraces().api }),
         logCommandShardCount: 8,
       }).build();
 

@@ -27,6 +27,14 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
   },
 }));
 
+let editorFlag = false;
+vi.mock("@langwatch/browser-host/feature-flag", () => ({
+  useUiFlags: () => ({
+    flag: ({ name }: { name: string }) =>
+      name === "release_online_evaluations_editor" ? editorFlag : undefined,
+  }),
+}));
+
 const PII_CHECK: Evaluator = {
   id: "evaluator-1",
   projectId: "test-project-id",
@@ -52,6 +60,7 @@ describe("GuardrailsDrawer", () => {
     vi.clearAllMocks();
     clearGuardrailsDrawerState();
     registeredOnSelect = undefined;
+    editorFlag = false;
   });
 
   afterEach(() => {
@@ -70,7 +79,7 @@ describe("GuardrailsDrawer", () => {
         await selectEvaluator(user, PII_CHECK);
 
         await waitFor(() => {
-          expect(screen.getAllByText(/pii-check-abc12/).length).toBeGreaterThan(0);
+          expect(document.body.textContent).toContain('"evaluators/pii-check-abc12"');
         });
       });
     });
@@ -112,9 +121,26 @@ describe("GuardrailsDrawer", () => {
 
       await waitFor(() => expect(container.querySelector("pre.shiki")).not.toBeNull());
       expect(container.textContent).toContain(
-        `${window.location.origin}/api/evaluations/pii-check-abc12/evaluate`,
+        `${window.location.origin}/api/evaluations/evaluators/pii-check-abc12/evaluate`,
       );
       expect(container.textContent).not.toContain("app.langwatch.ai");
+    });
+
+    /** @scenario "Every snippet language calls the saved evaluator path" */
+    it.each([
+      ["python-async", '"evaluators/pii-check-abc12"'],
+      ["python", '"evaluators/pii-check-abc12"'],
+      ["typescript", '"evaluators/pii-check-abc12"'],
+      ["go", "/api/evaluations/evaluators/pii-check-abc12/evaluate"],
+      ["bash", "/api/evaluations/evaluators/pii-check-abc12/evaluate"],
+    ])("calls the saved evaluator path in the %s snippet", async (language, expected) => {
+      const container = document.body;
+      await screen.findByText("Python (async)");
+      await user.selectOptions(container.querySelector("select")!, language);
+
+      await waitFor(() => expect(container.textContent).toContain(expected));
+      expect(container.textContent).not.toMatch(/evaluations\/pii-check-abc12\//);
+      expect(container.textContent).not.toContain('"pii-check-abc12"');
     });
 
     /** @scenario "API key placeholder in code" */
@@ -138,6 +164,52 @@ describe("GuardrailsDrawer", () => {
 
         expect(mockCloseDrawer).toHaveBeenCalledOnce();
       });
+    });
+  });
+
+  describe("given release_online_evaluations_editor is on", () => {
+    const judgeAsking = (prompt: string): Evaluator => ({
+      ...PII_CHECK,
+      name: "Refund policy",
+      slug: "refund-policy",
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt } },
+    });
+
+    const open = async (evaluator: Evaluator) => {
+      editorFlag = true;
+      const user = userEvent.setup();
+      renderDrawer();
+      await selectEvaluator(user, evaluator);
+      return user;
+    };
+
+    /** @scenario "The snippets send the variables the evaluator reads" */
+    it.each(["python-async", "python", "typescript", "go", "bash"])(
+      "sends the variables the prompt names in the %s snippet",
+      async (language) => {
+        const user = await open(judgeAsking("Is {{output}} right for {{order}}?"));
+        await screen.findByText("Python (async)");
+        await user.selectOptions(document.body.querySelector("select")!, language);
+
+        await waitFor(() => expect(document.body.textContent).toMatch(/"?order"?: /));
+        expect(document.body.textContent).toMatch(/"?output"?: /);
+      },
+    );
+
+    /** @scenario "An evaluator that reads the conversation is sent a thread" */
+    it("sends the thread's id for a prompt that names the conversation", async () => {
+      await open(judgeAsking("Did the agent help? {{conversation}}"));
+
+      await waitFor(() => expect(document.body.textContent).toContain("thread_id=thread_id"));
+      expect(document.body.textContent).not.toContain('"conversation"');
+    });
+
+    /** @scenario "A Deterministic evaluator shows why it cannot be a guardrail" */
+    it("shows the reason and no code for a Deterministic evaluator", async () => {
+      await open({ ...PII_CHECK, config: { evaluatorType: "langwatch/query" } });
+
+      expect(await screen.findByText("This evaluator cannot be a guardrail")).toBeInTheDocument();
+      expect(screen.queryByText("Integration Code")).not.toBeInTheDocument();
     });
   });
 });

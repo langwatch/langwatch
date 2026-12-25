@@ -30,6 +30,8 @@ const EXCLUDED_COMMANDS = new Set([
   "login",
   "logout",
   "whoami",
+  // Picks the login's default project in the CLI's own config.
+  "switch",
   // Staff access for the LangWatch ops agent: operator-only credential plumbing.
   "ops",
   // User-global CLI configuration (~/.langwatch/config.json), not platform data.

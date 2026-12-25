@@ -21,6 +21,7 @@ rules hold that line in browser code.
 | `langwatch/browser-store-containment` | plugin | zustand's `create` appears only under `behavior/`, and a module's `<name>.web.ts` exports no store.                               |
 | `langwatch/no-redux`                  | plugin | `redux`, `react-redux` and `@reduxjs/toolkit` are not imported in browser code.                                                   |
 | `langwatch/slice-reader-is-a-hook`    | plugin | A `defineSlice` or `readSlice` reader is bound to a `use` name, because the React Compiler skips a hook it does not know by name. |
+| `langwatch/table-data-is-stable`      | plugin | `useReactTable` is not given data built in render: a new array resets the table, and the reset renders it again for ever.         |
 
 ## References
 

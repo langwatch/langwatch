@@ -19,6 +19,9 @@ const MIN_CLAIM_GAP_MS = 10;
 /** The shortest BRPOP wait: a due-but-unclaimable group cannot spin the loop faster. */
 const MIN_SIGNAL_WAIT_MS = 50;
 
+/** A listed consumer's wait for a send, short so a close never waits long behind it. */
+const LISTED_SIGNAL_WAIT_SEC = 1;
+
 /**
  * One script reply's claims: those sharing a batch slot become one cross-group task, the rest run
  * alone, in claim order. Slots are numbered per call, so never pass claims of two calls together.
@@ -76,6 +79,10 @@ export class GroupQueueDispatcher {
   private claimedAtMs = 0;
   /** The last claim's clock, and when the groups it passed over come due to this worker (#9148). */
   private passOver: { scannedToMs: number; untilMs: number } | null = null;
+  /** The in-flight wait on the listed signal; one at a time on the blocking connection. */
+  private listedSignalWait: Promise<void> | null = null;
+  /** A send landed while no poll was waiting: the next poll claims at once. */
+  private listedSignalled = false;
 
   constructor(
     private readonly params: {
@@ -96,6 +103,8 @@ export class GroupQueueDispatcher {
       dispatchGroupAllowListKey?: string;
       /** The lists a listed-group dispatcher runs, read before each claim. */
       listedGroupsKeys?: () => Promise<readonly string[]>;
+      /** Pushed when an open list gets work: a listed dispatcher claims before its poll. */
+      listedSignalKey?: string;
       /** Cross-group batching, read before each claim; absent or one group claims each alone. */
       groupBatch?: () => { maxGroups: number; routes: readonly string[] } | undefined;
       /** The worker stamped on each claim's poison-guard marker, read before each claim. */
@@ -276,6 +285,10 @@ export class GroupQueueDispatcher {
   private async pollListedGroups(): Promise<void> {
     const dueAtMs = await this.nextListedPollAtMs();
     if (this.slotFreed || this.shutdownRequested || this.paused) return;
+    if (this.listedSignalled) {
+      this.listedSignalled = false;
+      return;
+    }
     return new Promise((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       // The claim scans candidates strictly below its clock, and a timer can fire on the due
@@ -291,7 +304,34 @@ export class GroupQueueDispatcher {
         resolve();
       };
       arm();
+      this.awaitListedSignal();
     });
+  }
+
+  /** Blocks on the listed signal beside the poll; a pop ends the poll or marks the next one due. */
+  private awaitListedSignal(): void {
+    const key = this.params.listedSignalKey;
+    if (!key || this.listedSignalWait || this.shutdownRequested) return;
+    this.listedSignalWait = this.params.blockingConnection
+      .brpop(key, LISTED_SIGNAL_WAIT_SEC)
+      .then(
+        (popped) => {
+          if (!popped) return "timedOut";
+          if (this.wake) this.wake();
+          else this.listedSignalled = true;
+          return "popped";
+        },
+        // A closed connection or a failed wait leaves this poll to its timer; the next one retries.
+        () => "failed",
+      )
+      .then((outcome) => {
+        this.listedSignalWait = null;
+        if (outcome !== "timedOut") return;
+        // On a later turn, so a wait that returns at once cannot starve the poll's timer.
+        setImmediate(() => {
+          if (this.wake && !this.paused) this.awaitListedSignal();
+        });
+      });
   }
 
   /** A group passed over while running, or due soon, is claimed just after its candidate score. */

@@ -58,7 +58,7 @@ var (
 		"tools/thuishaven",
 		"tools/herrgen",
 		"tools/ciguard",
-		"tools/waitforchecks",
+		"cmd/lambdaextension",
 		"tools/waitcontainers",
 		"tools/deployimpact",
 		"tools/operatornotes",
@@ -70,9 +70,12 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
+		"tools/lambdaboot",
 		"tools/charts3region",
+		"tools/chartdeps",
 		"tools/newestimage",
 		"tools/suiteweights",
+		"tools/packagesuites",
 		"tools/matrixseed",
 		"cmd/matrixseed",
 		"cmd/linkcheck",
@@ -227,7 +230,6 @@ var (
 		"specs/features/devtools/worktree-creation.feature",
 		"specs/features/evaluation-cli.feature",
 		"specs/features/graph-cli.feature",
-		"specs/features/model-provider-cli.feature",
 		"specs/features/onboarding/primary-use-setting.feature",
 		"specs/features/prompt-versions-cli.feature",
 		"specs/features/secret-cli.feature",
@@ -259,6 +261,9 @@ var (
 		"specs/langy/langy-shutdown-handoff.feature",
 		"specs/langy/langy-workbench-sidebar.feature",
 		"specs/langy/langy-worker-isolation.feature",
+		// Team Langy (ADR-232, ADR-233, insight ADR-006): team-feed.feature ships ahead of the code,
+		// every scenario @unimplemented. Remove the entry with its first binding.
+		"specs/langy/team-feed.feature",
 		"specs/licensing/dual-pricing-model.feature",
 		"specs/licensing/enforcement-hono-api.feature",
 		"specs/licensing/license-lifecycle-e2e.feature",
@@ -285,7 +290,6 @@ var (
 		"specs/monitors/workflow-evaluator-checktype.feature",
 		"specs/monitors/workflow-evaluator-mappings.feature",
 		"specs/nlp-go/dataset-block.feature",
-		"specs/nlp-go/proxy.feature",
 		"specs/nlp-go/python-removal.feature",
 		"specs/nlp-go/remove-execute-evaluation.feature",
 		"specs/nlp-go/tracing-parity.feature",
@@ -341,7 +345,6 @@ var (
 		"specs/trace-drawer/attribute-table.feature",
 		"specs/trace-drawer/eval-chips-in-header.feature",
 		"specs/trace-drawer/playground-affordance.feature",
-		"specs/trace-processing/oversized-trace-lighter-processing.feature",
 		"specs/traces-v2/accessibility.feature",
 		"specs/traces-v2/attribute-value-readability.feature",
 		"specs/traces-v2/column-configuration.feature",
@@ -394,6 +397,10 @@ var (
 		"specs/workflows/studio-usage-limits.feature",
 	}
 	legacyPartial = []string{
+		// Reason: left legacyInert when the list gained the Updated column and the
+		// organization scope, and the organization write scenarios were bound. The
+		// older list and set scenarios stay untagged.
+		"specs/features/model-provider-cli.feature",
 		// Reason: left legacyInert when the not-found scenarios were bound: a tool
 		// that cannot start exits 127 with a docs link and no setup written. The
 		// login, env and routing scenarios stay untagged.
@@ -421,7 +428,6 @@ var (
 		"specs/ai-gateway/custom-provider-base-url.feature",
 		"specs/ai-gateway/gateway-service.feature",
 		"specs/ai-gateway/governance/admin-routing-policies.feature",
-		"specs/ai-gateway/governance/admin-trace-access.feature",
 		"specs/ai-gateway/governance/anomaly-rules.feature",
 		"specs/ai-gateway/governance/budget-exceeded.feature",
 		"specs/ai-gateway/governance/cli-login.feature",

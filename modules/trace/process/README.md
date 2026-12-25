@@ -6,14 +6,14 @@ The server half of [trace](../README.md). Traces: ingestion and canonicalisation
 
 ## Installation
 
-`defineProcessModule("trace").withRepositories(traceRepositories).withChannels(traceChannels).withApi(TraceModule).withTransports(tracesTrpcTransport, sharedTraceTrpcTransport, spansTrpcTransport, exportProgressTrpcTransport, traceEditOverlayTrpcTransport, traceExportRest, traceLegacyRest, tracesRest, trackedEventRest, trackedEventLegacyPathRest, collectorRest, otlpIngestRest).provideMiddlewareContext(…).withDoors(…).withEventing(traceProcessingEventing).withEventing(traceProjectMilestonesEventing).withEventing(traceCollectorEvaluationsEventing).withEventing(traceIngestSourceBillingEventing).withMigrations(…).withIdIndexes(TRACE_ID_INDEXES, …)`, `src/trace.module.ts:91`.
+`defineProcessModule("trace").withRepositories(traceRepositories).withChannels(traceChannels).withApi(TraceModule).withTransports(tracesTrpcTransport, sharedTraceTrpcTransport, spansTrpcTransport, exportProgressTrpcTransport, traceEditOverlayTrpcTransport, traceRemovalTrpcTransport, traceExportRest, traceLegacyRest, tracesRest, trackedEventRest, trackedEventLegacyPathRest, collectorRest, otlpIngestRest).provideMiddlewareContext(…).withDoors(…).withEventing(traceProcessingEventing).withEventing(traceProjectMilestonesEventing).withEventing(traceCollectorEvaluationsEventing).withEventing(traceIngestSourceBillingEventing).withEventing(traceRemovalEventing).withEventing(traceErasureEventing).withMigrations(…).withIdIndexes(TRACE_ID_INDEXES, …)`, `src/trace.module.ts:96`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:206`; nothing else in this package is public.
-It extends `TraceOtlpIngestApi`.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:238`; nothing else in this package is public.
+It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
 
@@ -129,6 +129,14 @@ getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan
 
 ```typescript
 getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
+```
+
+#### `getEvaluationMatchSpans`
+
+One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239).
+
+```typescript
+getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
 ```
 
 #### `getById`
@@ -433,15 +441,15 @@ readThreadTraces(input: { projectId: string; threadId: string; protections: unkn
 
 #### `readThreadsTraces`
 
-Every trace of the named threads. `maxTraces` is the ceiling across all of them together: a caller asking for many threads at once sizes it by the threads, because a ceiling below what they hold drops the rest silently.
+The named threads' newest traces. `maxTraces` is the ceiling across all of them together; `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
 
 ```typescript
-readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; }): Promise<Trace[]>;
+readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
 ```
 
 #### `readThreadsTraceIds`
 
-The trace ids of the named threads, one list per thread, oldest first. Reads the trace summaries' keys only: no content, so it needs no protections. `maxTraces` is the ceiling across all of the threads together.
+The newest trace ids of the named threads, one list per thread, oldest first. Reads the trace summaries' keys only: no content, so it needs no protections. `maxTraces` is the ceiling across all of the threads together.
 
 ```typescript
 readThreadsTraceIds(input: { projectId: string; threadIds: string[]; maxTraces?: number; }): Promise<ThreadTraceIds[]>;
@@ -483,10 +491,74 @@ The same redactions for a REST credential: an API key reads the public branch of
 resolveApiKeyProtections(input: { projectId: string; principal: PrincipalRef | null; /** The read's proof, folded in for an access token as for its person (ADR-177 decision 9). */ authorization?: Authorization; }): Promise<Protections>;
 ```
 
+#### `resolveAdminProtections`
+
+The redactions for a system reader standing in for the project's Admins: a scenario run's judge reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
+
+```typescript
+resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+```
+
+#### `hideRestrictedContent`
+
+Trace text for a message whose reader is unknown (an alert, a scheduled report): what the project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged. A limit on any content category hides input, output, custom metadata and event details whole.
+
+```typescript
+hideRestrictedContent(input: { projectId: string; contents: readonly Content[]; marker: TraceOutgoingMarker; }): Promise<Content[]>;
+```
+
+#### `setTraceLabels`
+
+Adds and removes platform labels on one trace for one source; idempotent.
+
+```typescript
+setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+```
+
+#### `findTraceLabels`
+
+The platform labels one trace holds now, with who wrote each.
+
+```typescript
+findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
+```
+
 #### `findExistingTraceIds`
 
 ```typescript
 findExistingTraceIds(input: { projectId: string; traceIds: readonly string[]; }): Promise<string[]>;
+```
+
+#### `listTraceCandidates`
+
+One page of the project's stored traces in the range, newest first.
+
+```typescript
+listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+```
+
+#### `countTraceCandidates`
+
+The range's distinct stored traces.
+
+```typescript
+countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+```
+
+#### `findTraceCandidateSample`
+
+A spread of the range's stored traces by the hash of their ids, for an estimate.
+
+```typescript
+findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+```
+
+#### `countLateTraces`
+
+Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after they started, counted from each moment of `since` (epoch ms), in the order asked.
+
+```typescript
+countLateTraces(input: LateTraceCountInput): Promise<number[]>;
 ```
 
 #### `findTraceCosts`
@@ -495,6 +567,14 @@ Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown i
 
 ```typescript
 findTraceCosts(input: { projectId: string; traceIds: readonly string[]; occurredAt: { from: number; to: number }; }): Promise<TraceCost[]>;
+```
+
+#### `findTraceHeadlines`
+
+Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent.
+
+```typescript
+findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
 ```
 
 #### `loadTraces`
@@ -817,6 +897,30 @@ The filter compiled against the LangWatchQL trace view, for a statement a caller
 compileLangWatchQLTraceFilter(input: { filter: string }): LangWatchQLTraceFilter;
 ```
 
+#### `compileLangWatchQLTraceConditions`
+
+The filter as a trace statement's WHERE conditions, one per top-level conjunct, values as literals; an evaluator group becomes an evaluations subquery (ADR-258).
+
+```typescript
+compileLangWatchQLTraceConditions(input: { filter: string }): LangWatchQLTraceConditions;
+```
+
+#### `translateLegacyFiltersToQuery`
+
+A legacy `filters` document in the filter language, where its in-memory reading is equal.
+
+```typescript
+translateLegacyFiltersToQuery(input: { filters: Readonly<Record<string, unknown>>; }): LegacyFiltersQuery;
+```
+
+#### `sameTraceFilterTree`
+
+Whether two filters are valid and parse to the same canonical tree, so the in-memory matcher answers the same for both on every trace (ADR-258).
+
+```typescript
+sameTraceFilterTree(input: { left: string; right: string }): boolean;
+```
+
 #### `findTraceIdsForFilter`
 
 The trace ids a filter selects, newest first and capped: the predicate the Explorer's table shows. What an Instant Eval run started from the Explorer judges when its own dialect cannot compile the filter.
@@ -887,8 +991,10 @@ readDiscover(params: { authorization: Authorization; timeRange: { from: number; 
 
 #### `readFacetValues`
 
+With `protections`, a facet the viewer may not list answers no values.
+
 ```typescript
-readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; }): Promise<FacetValuesResult>;
+readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; protections?: Protections; }): Promise<FacetValuesResult>;
 ```
 
 #### `aiQuery`
@@ -896,7 +1002,7 @@ readFacetValues(params: { authorization: Authorization; timeRange: { from: numbe
 A sentence to a trace query, on the project's `traces.ai_search` model.
 
 ```typescript
-aiQuery(input: { projectId: string; authorization: Authorization; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
+aiQuery(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
 ```
 
 #### `aiAction`
@@ -904,7 +1010,7 @@ aiQuery(input: { projectId: string; authorization: Authorization; prompt: string
 A sentence to an applied query or a new lens.
 
 ```typescript
-aiAction(input: { projectId: string; authorization: Authorization; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
+aiAction(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
 ```
 
 #### `routeSearch`
@@ -912,7 +1018,7 @@ aiAction(input: { projectId: string; authorization: Authorization; prompt: strin
 Enter on a sentence: a filter, a judgement, a phrase or the assistant.
 
 ```typescript
-routeSearch(input: RouteSearchInput & { authorization: Authorization }): Promise<RouteSearchResult>;
+routeSearch(input: RouteSearchInput & { authorization: Authorization; protections: Protections }): Promise<RouteSearchResult>;
 ```
 
 #### `authorizationForTrace`
@@ -979,6 +1085,14 @@ With a proof, the trace member's runs, content gated for the viewer (ADR-177 blo
 
 ```typescript
 readEvaluationRuns(input: | { tenantId: string; traceId: string } | { projectId: string; traceId: string; tenantId?: string | undefined; authorization: Authorization; viewerUserId: string; }): Promise<unknown>;
+```
+
+#### `readInstantEvalResults`
+
+The trace member's kept Instant Evals results, asked of instant-eval over the trace's time window (ADR-189 section 3); empty where its flag is off or no member holds the trace.
+
+```typescript
+readInstantEvalResults(input: { projectId: string; traceId: string; tenantId?: string | undefined; occurredFrom: number; occurredUntil: number; authorization: Authorization; viewerUserId: string; }): Promise<InstantEvalTraceResultWire[]>;
 ```
 
 #### `readCodingAgentTranscript`
@@ -1129,6 +1243,14 @@ Sends trace_processing's assignTopic command; refuses where this process registe
 assignTopic(input: AssignTopicCommandData): Promise<void>;
 ```
 
+#### `assignEvaluationTopic`
+
+Labels one trace with a topic its project's default topic evaluation found (ADR-266).
+
+```typescript
+assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
+```
+
 #### `deriveScenarioRoleMetrics`
 
 ```typescript
@@ -1140,7 +1262,7 @@ deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRole
 A saved query against one folded trace, in memory; fails closed on anything it cannot read.
 
 ```typescript
-matchesFilterQuery(input: { query: string; foldState: TraceSummaryData; evaluations: TraceQueryEvaluationRun[] | null; events: DerivedTraceEvent[] | null; }): boolean;
+matchesFilterQuery(input: { query: string; foldState: TraceSummaryData; evaluations: TraceQueryEvaluationRun[] | null; events: DerivedTraceEvent[] | null; /** The trace's spans; absent or null, span fields fail closed. */ spans?: TraceQuerySpanRow[] | null; }): boolean;
 ```
 
 #### `matchesTraceFilters`
@@ -1163,6 +1285,30 @@ readTopicClusteringCounts(input: { projectId: string }): Promise<TraceTopicClust
 readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
 ```
 
+#### `readTopicLabelCounts`
+
+Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves.
+
+```typescript
+readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
+```
+
+#### `readTopicAssignmentPage`
+
+Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move.
+
+```typescript
+readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+```
+
+#### `readConversationPresence`
+
+Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids.
+
+```typescript
+readConversationPresence(input: { projectId: string; occurredSinceMs: number; occurredBeforeMs: number; }): Promise<TraceConversationPresence>;
+```
+
 #### `countTracesInLastDay`
 
 The project's distinct traces over the last 24 hours.
@@ -1173,7 +1319,7 @@ countTracesInLastDay(input: { projectId: string }): Promise<number>;
 
 #### `countIngestionByProject`
 
-A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range takes every day it touches.
+A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range takes every day it touches. The projects are one organization's, read as one set.
 
 ```typescript
 countIngestionByProject(input: { projectIds: string[]; since: number; until: number; }): Promise<TraceIngestionCount[]>;
@@ -1185,6 +1331,14 @@ Whether a trace id is stored in the project, with counts and arrival times only 
 
 ```typescript
 findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
+```
+
+#### `findTraceStartTimes`
+
+A staff investigation's trace start times (ADR-202, ADR-087): each named trace's latest summary `EarliestSpanStartMs`, or `OccurredAt` on a pre-anchor row or a trace with no span yet. The window `occurredAt` is matched on `OccurredAt`; unknown ids are absent.
+
+```typescript
+findTraceStartTimes(input: { projectId: string; traceIds: readonly string[]; occurredAt: { from: number; to: number }; }): Promise<TraceStartTime[]>;
 ```
 
 #### `hasTraceWithAttribute`
@@ -1370,7 +1524,7 @@ type Response = unknown;
 
 |             |                                      |
 | ----------- | ------------------------------------ |
-| Declared at | `src/transport/traces.rest.ts:310`   |
+| Declared at | `src/transport/traces.rest.ts:307`   |
 | Base URL    | `/api/traces`, twin `/api/v1/traces` |
 | Addressing  | dated                                |
 | Credential  | project                              |
@@ -1380,13 +1534,13 @@ type Response = unknown;
 
 Search traces for a project
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:314`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:311`.
 
 Answers at `/api/traces/search`, `/api/v1/traces/search`; also, undocumented, `/api/traces/2026-08-07/search`, `/api/v1/traces/2026-08-07/search`, `/api/traces/latest/search`, `/api/v1/traces/latest/search`.
 
 ```typescript
 type Body = z.infer<typeof traceSearchBodySchema>; // ../contract/src/trace-rest.schemas.ts:131
-// Response: inline, src/transport/traces.rest.ts:319
+// Response: inline, src/transport/traces.rest.ts:316
 type Response = unknown;
 ```
 
@@ -1394,7 +1548,7 @@ type Response = unknown;
 
 Recommended trace wait for a scenario judge
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:341`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:338`.
 
 Answers at `/api/traces/settle-settings`, `/api/v1/traces/settle-settings`; also, undocumented, `/api/traces/2026-08-07/settle-settings`, `/api/v1/traces/2026-08-07/settle-settings`, `/api/traces/latest/settle-settings`, `/api/v1/traces/latest/settle-settings`.
 
@@ -1411,7 +1565,7 @@ interface Response {
 
 Discover what the trace filter fields hold
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:365`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:362`.
 
 Answers at `/api/traces/facets`, `/api/v1/traces/facets`; also, undocumented, `/api/traces/2026-08-07/facets`, `/api/v1/traces/2026-08-07/facets`, `/api/traces/latest/facets`, `/api/v1/traces/latest/facets`.
 
@@ -1433,7 +1587,7 @@ type Response = Record<string, unknown>;
 
 Derived coding-agent transcript for a trace: what the agent did, in order, with per-call token and cost economics. Empty entries for traces without coding-agent content.
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:398`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:395`.
 
 Answers at `/api/traces/:traceId/transcript`, `/api/v1/traces/:traceId/transcript`; also, undocumented, `/api/traces/2026-08-07/:traceId/transcript`, `/api/v1/traces/2026-08-07/:traceId/transcript`, `/api/traces/latest/:traceId/transcript`, `/api/v1/traces/latest/:traceId/transcript`.
 
@@ -1449,7 +1603,7 @@ type Response = z.infer<typeof transcriptRestResponseSchema>; // ../contract/src
 
 Update metadata on a trace after creation. Inserts a synthetic span carrying the new attributes through the standard ingestion pipeline. New keys are added, existing keys are updated, missing keys are preserved. Labels replace entirely.
 
-Permission `traces:update`. Declared at `src/transport/traces.rest.ts:437`.
+Permission `traces:update`. Declared at `src/transport/traces.rest.ts:434`.
 
 Answers at `/api/traces/:traceId/metadata`, `/api/v1/traces/:traceId/metadata`; also, undocumented, `/api/traces/2026-08-07/:traceId/metadata`, `/api/v1/traces/2026-08-07/:traceId/metadata`, `/api/traces/latest/:traceId/metadata`, `/api/v1/traces/latest/:traceId/metadata`.
 
@@ -1469,7 +1623,7 @@ interface Response {
 
 Get a single trace by ID.
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:463`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:460`.
 
 Answers at `/api/traces/:traceId`, `/api/v1/traces/:traceId`; also, undocumented, `/api/traces/2026-08-07/:traceId`, `/api/v1/traces/2026-08-07/:traceId`, `/api/traces/latest/:traceId`, `/api/v1/traces/latest/:traceId`.
 
@@ -1562,7 +1716,7 @@ type Output = z.infer<typeof exportProgressEventSchema>; // ../contract/src/feat
 
 ### `sharedTrace`
 
-Contract `../contract/src/traces.trpc.ts:667`, router `src/transport/shared-trace.trpc.ts:30`.
+Contract `../contract/src/traces.trpc.ts:707`, router `src/transport/shared-trace.trpc.ts:30`.
 
 | Procedure         | Kind  | Gate                                                                                                                                                | Input                       | Output                 |
 | ----------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------------- |
@@ -1570,16 +1724,16 @@ Contract `../contract/src/traces.trpc.ts:667`, router `src/transport/shared-trac
 
 ```typescript
 // sharedTrace.get
-// Input: sharedTraceGetInputSchema, ../contract/src/traces.trpc.ts:665
+// Input: sharedTraceGetInputSchema, ../contract/src/traces.trpc.ts:705
 interface Input {
   token: string;
 }
-type Output = z.infer<typeof sharedTraceDtoSchema>; // ../contract/src/trace-share.schemas.ts:218
+type Output = z.infer<typeof sharedTraceDtoSchema>; // ../contract/src/trace-share.schemas.ts:221
 ```
 
 ### `spans`
 
-Contract `../contract/src/traces.trpc.ts:676`, router `src/transport/spans.trpc.ts:10`.
+Contract `../contract/src/traces.trpc.ts:716`, router `src/transport/spans.trpc.ts:10`.
 
 | Procedure                  | Kind  | Gate                     | Input              | Output                   |
 | -------------------------- | ----- | ------------------------ | ------------------ | ------------------------ |
@@ -1588,7 +1742,7 @@ Contract `../contract/src/traces.trpc.ts:676`, router `src/transport/spans.trpc.
 
 ```typescript
 // spans.getAllForTrace
-// Input: traceScopeSchema, ../contract/src/traces.trpc.ts:133
+// Input: traceScopeSchema, ../contract/src/traces.trpc.ts:160
 interface Input {
   projectId: string;
   traceId: string;
@@ -1596,7 +1750,7 @@ interface Input {
 type Output = z.infer<typeof spansForTraceSchema>; // ../contract/src/trace.responses.ts:63
 
 // spans.getForPromptStudio
-// Input: inline, ../contract/src/traces.trpc.ts:683
+// Input: inline, ../contract/src/traces.trpc.ts:723
 interface Input {
   projectId: string;
   spanId: string;
@@ -1634,9 +1788,129 @@ type Output = z.infer<typeof traceEditOverlayDtoSchema>; // ../contract/src/trac
 type Input = z.infer<typeof traceScopeSchema>; // ../contract/src/features/edit-overlay/trace-edit-overlay.trpc.ts:12
 ```
 
+### `traceRemoval`
+
+Contract `../contract/src/traces.trpc.ts:752`, router `src/transport/trace-removal.trpc.ts:19`.
+
+| Procedure                          | Kind     | Gate                                                                                                                                                                                                                                                                                        | Input                            | Output                       |
+| ---------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------- |
+| `traceRemoval.archive`             | mutation | Permission `traces:delete`                                                                                                                                                                                                                                                                  | `traceSelectionInputSchema`      | `traceArchiveResultSchema`   |
+| `traceRemoval.restore`             | mutation | Permission `traces:delete`                                                                                                                                                                                                                                                                  | `traceSelectionInputSchema`      | `traceRestoreResultSchema`   |
+| `traceRemoval.requestErasure`      | mutation | Permission `traces:delete`                                                                                                                                                                                                                                                                  | `traceErasureInputSchema`        | `traceErasureFiledSchema`    |
+| `traceRemoval.listTracesByUser`    | query    | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; nothing is hidden or deleted                                       | `tracesByUserInputSchema`        | `tracesByUserSchema`         |
+| `traceRemoval.requestUserErasure`  | mutation | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; projects the caller named outside that set are left out            | `userErasureInputSchema`         | `traceErasureFiledSchema`    |
+| `traceRemoval.listErasureRequests` | query    | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; only requests touching one of those projects are listed            | `erasureOrganizationInputSchema` | `erasureRequestListSchema`   |
+| `traceRemoval.getErasureRequest`   | query    | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; a request touching none of those projects is answered as not found | `erasureRequestInputSchema`      | `erasureRequestDetailSchema` |
+| `traceRemoval.retryErasure`        | mutation | Service-authorized: traces:delete; a person's traces span every project of the organization, so the application keeps only the projects where the caller holds traces:delete and refuses as forbidden when none is left; a request touching none of those projects is answered as not found | `erasureRequestInputSchema`      | `erasureRetryResultSchema`   |
+| `traceRemoval.removalState`        | query    | Permission `traces:view`                                                                                                                                                                                                                                                                    | `traceRemovalStateInputSchema`   | `traceRemovalStateSchema`    |
+
+```typescript
+// traceRemoval.archive
+// Input: traceSelectionInputSchema, ../contract/src/trace.ts:127
+interface Input {
+  projectId: string;
+  traceIds: string[];
+}
+// Output: traceArchiveResultSchema, ../contract/src/trace.ts:139
+interface Output {
+  archived: number;
+  eraseAt: number | null;
+}
+
+// traceRemoval.restore
+type Input = z.infer<typeof traceSelectionInputSchema>; // ../contract/src/trace.ts:127
+// Output: traceRestoreResultSchema, ../contract/src/trace.ts:149
+interface Output {
+  restored: number;
+}
+
+// traceRemoval.requestErasure
+// Input: traceErasureInputSchema, ../contract/src/trace.ts:159
+interface Input {
+  projectId: string;
+  traceIds: string[];
+  reference?: string;
+  source: "drawer" | "table";
+}
+// Output: traceErasureFiledSchema, ../contract/src/trace.ts:167
+interface Output {
+  requestId: string;
+  traceCount: number;
+}
+
+// traceRemoval.listTracesByUser
+// Input: tracesByUserInputSchema, ../contract/src/trace.ts:175
+interface Input {
+  organizationId: string;
+  userId: string;
+}
+// Output: tracesByUserSchema, ../contract/src/trace.ts:192
+interface Output {
+  total: number;
+  firstOccurredAt: number | null;
+  lastOccurredAt: number | null;
+  projects: {
+    projectId: string;
+    projectName: string;
+    count: number;
+  }[];
+}
+
+// traceRemoval.requestUserErasure
+// Input: userErasureInputSchema, ../contract/src/trace.ts:203
+interface Input {
+  organizationId: string;
+  userId: string;
+  projectIds?: string[];
+  reference?: string;
+}
+type Output = z.infer<typeof traceErasureFiledSchema>; // ../contract/src/trace.ts:167
+
+// traceRemoval.listErasureRequests
+// Input: erasureOrganizationInputSchema, ../contract/src/trace.ts:211
+interface Input {
+  organizationId: string;
+}
+type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:270
+
+// traceRemoval.getErasureRequest
+// Input: erasureRequestInputSchema, ../contract/src/trace.ts:222
+interface Input {
+  organizationId: string;
+  requestId: string;
+}
+type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:300
+
+// traceRemoval.retryErasure
+type Input = z.infer<typeof erasureRequestInputSchema>; // ../contract/src/trace.ts:222
+// Output: erasureRetryResultSchema, ../contract/src/trace.ts:234
+interface Output {
+  requestId: string;
+  retriedChunkCount: number;
+}
+
+// traceRemoval.removalState
+// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:311
+interface Input {
+  projectId: string;
+  traceId: string;
+}
+// Output: traceRemovalStateSchema, ../contract/src/trace.ts:323
+interface Output {
+  state: "visible" | "archived" | "deleted";
+  removedAt: number | null;
+  removedBy: {
+    id: string;
+    name: string | null;
+  } | null;
+  eraseAt: number | null;
+  requestId: string | null;
+}
+```
+
 ### `traces`
 
-Contract `../contract/src/traces.trpc.ts:190`, router `src/transport/traces.trpc.ts:33`.
+Contract `../contract/src/traces.trpc.ts:217`, router `src/transport/traces.trpc.ts:33`.
 
 | Procedure                              | Kind         | Gate                                                                  | Input                           | Output                             |
 | -------------------------------------- | ------------ | --------------------------------------------------------------------- | ------------------------------- | ---------------------------------- |
@@ -1671,6 +1945,7 @@ Contract `../contract/src/traces.trpc.ts:190`, router `src/transport/traces.trpc
 | `traces.changeName`                    | mutation     | Permission `traces:update`                                            | inline                          | `tracesChangedNameSchema`          |
 | `traces.changeMetadata`                | mutation     | Permission `traces:update`                                            | inline                          | `traceMetadataResponseSchema`      |
 | `traces.evals`                         | query        | Permission `traces:view`                                              | inline                          | `tracesEvaluationRunsSchema`       |
+| `traces.instantEvalResults`            | query        | Permission `traces:view`                                              | inline                          | inline                             |
 | `traces.traceLogs`                     | query        | Permission `traces:view`                                              | inline                          | `tracesTraceLogsSchema`            |
 | `traces.spansPaginated`                | query        | Permission `traces:view`                                              | inline                          | `tracesSpansPageSchema`            |
 | `traces.spansDelta`                    | query        | Permission `traces:view`                                              | inline                          | `tracesSpansDeltaSchema`           |
@@ -1690,11 +1965,11 @@ Contract `../contract/src/traces.trpc.ts:190`, router `src/transport/traces.trpc
 
 ```typescript
 // traces.getAllForProject
-type Input = z.infer<typeof traceListInputSchema>; // ../contract/src/traces.trpc.ts:124
+type Input = z.infer<typeof traceListInputSchema>; // ../contract/src/traces.trpc.ts:151
 type Output = z.infer<typeof tracesForProjectResultSchema>; // ../contract/src/trace-read.contract.ts:202
 
 // traces.getById
-// Input: inline, ../contract/src/traces.trpc.ts:198
+// Input: inline, ../contract/src/traces.trpc.ts:225
 interface Input {
   projectId: string;
   traceId: string;
@@ -1703,24 +1978,24 @@ interface Input {
 type Output = z.infer<typeof traceSchema>; // ../contract/src/trace-format.schemas.ts:855
 
 // traces.getEvaluations
-// Input: inline, ../contract/src/traces.trpc.ts:202
+// Input: inline, ../contract/src/traces.trpc.ts:229
 interface Input {
   projectId: string;
   traceId: string;
   tenantId?: string;
 }
-// Output: evaluationSchema.array().optional() (inline, ../contract/src/traces.trpc.ts:203)
+// Output: evaluationSchema.array().optional() (inline, ../contract/src/traces.trpc.ts:230)
 
 // traces.getEvaluationsMultiple
-// Input: inline, ../contract/src/traces.trpc.ts:206
+// Input: inline, ../contract/src/traces.trpc.ts:233
 interface Input {
   projectId: string;
   traceIds: string[];
 }
-// Output: z.record(z.string(), evaluationSchema.array()) (inline, ../contract/src/traces.trpc.ts:207)
+// Output: z.record(z.string(), evaluationSchema.array()) (inline, ../contract/src/traces.trpc.ts:234)
 
 // traces.getCustomersAndLabels
-type Input = z.infer<typeof traceFilterInputSchema>; // ../contract/src/traces.trpc.ts:112
+type Input = z.infer<typeof traceFilterInputSchema>; // ../contract/src/traces.trpc.ts:139
 // Output: customersAndLabelsResultSchema, ../contract/src/trace-read.contract.ts:219
 interface Output {
   customers: string[];
@@ -1728,51 +2003,51 @@ interface Output {
 }
 
 // traces.getTracesByThreadId
-// Input: inline, ../contract/src/traces.trpc.ts:214
+// Input: inline, ../contract/src/traces.trpc.ts:241
 interface Input {
   projectId: string;
   threadId: string;
 }
-// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:215)
+// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:242)
 
 // traces.getTracesWithSpans
-// Input: inline, ../contract/src/traces.trpc.ts:219
+// Input: inline, ../contract/src/traces.trpc.ts:246
 interface Input {
   projectId: string;
   traceIds: string[];
   withEditOverlay?: boolean;
 }
-// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:225)
+// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:252)
 
 // traces.getFormattedSpansDigest
-// Input: inline, ../contract/src/traces.trpc.ts:229
+// Input: inline, ../contract/src/traces.trpc.ts:256
 interface Input {
   projectId: string;
   traceIds: string[];
   withEditOverlay?: boolean;
 }
-// Output: inline, ../contract/src/traces.trpc.ts:235
+// Output: inline, ../contract/src/traces.trpc.ts:262
 type Output = Record<string, string>;
 
 // traces.getTracesWithSpansByThreadIds
-// Input: inline, ../contract/src/traces.trpc.ts:239
+// Input: inline, ../contract/src/traces.trpc.ts:266
 interface Input {
   projectId: string;
   threadIds: string[];
   withEditOverlay?: boolean;
 }
-// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:245)
+// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:272)
 
 // traces.getSampleTracesDataset
-// Input: z.object({ ...traceFilterInputSchema.shape, ...sampleExtrasSchema.shape }) (inline, ../contract/src/traces.trpc.ts:248)
-// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:249)
+// Input: z.object({ ...traceFilterInputSchema.shape, ...sampleExtrasSchema.shape }) (inline, ../contract/src/traces.trpc.ts:275)
+// Output: traceSchema.array() (inline, ../contract/src/traces.trpc.ts:276)
 
 // traces.getSampleTraces
-// Input: z.object({ ...traceFilterInputSchema.shape, ...sampleExtrasSchema.shape, query: z.string(… (inline, ../contract/src/traces.trpc.ts:253)
-// Output: z.object({ ...traceSchema.shape, passesPreconditions: z.boolean() }).array() (inline, ../contract/src/traces.trpc.ts:262)
+// Input: z.object({ ...traceFilterInputSchema.shape, ...sampleExtrasSchema.shape, query: z.string(… (inline, ../contract/src/traces.trpc.ts:280)
+// Output: z.object({ ...traceSchema.shape, passesPreconditions: z.boolean() }).array() (inline, ../contract/src/traces.trpc.ts:289)
 
 // traces.getFieldNames
-// Input: inline, ../contract/src/traces.trpc.ts:265
+// Input: inline, ../contract/src/traces.trpc.ts:292
 interface Input {
   projectId: string;
   startDate: number;
@@ -1781,7 +2056,7 @@ interface Input {
 type Output = z.infer<typeof distinctFieldNamesResultSchema>; // ../contract/src/trace-read.contract.ts:232
 
 // traces.getFieldRedactionStatus
-// Input: inline, ../contract/src/traces.trpc.ts:270
+// Input: inline, ../contract/src/traces.trpc.ts:297
 interface Input {
   projectId: string;
 }
@@ -1798,23 +2073,23 @@ interface Output {
 }
 
 // traces.getAllForDownload
-// Input: z.object({ ...traceListInputSchema.shape, ...downloadExtrasSchema.shape, pageSize: z.numb… (inline, ../contract/src/traces.trpc.ts:275)
+// Input: z.object({ ...traceListInputSchema.shape, ...downloadExtrasSchema.shape, pageSize: z.numb… (inline, ../contract/src/traces.trpc.ts:302)
 type Output = z.infer<typeof tracesForProjectResultSchema>; // ../contract/src/trace-read.contract.ts:202
 
 // traces.onTraceUpdate
-// Input: inline, ../contract/src/traces.trpc.ts:288
+// Input: inline, ../contract/src/traces.trpc.ts:315
 interface Input {
   projectId: string;
 }
-// Output: inline, ../contract/src/traces.trpc.ts:289
+// Output: inline, ../contract/src/traces.trpc.ts:316
 type Output = unknown;
 
 // traces.list
-// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, sort: sortSchema, page: z.n… (inline, ../contract/src/traces.trpc.ts:297)
+// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, sort: sortSchema, page: z.n… (inline, ../contract/src/traces.trpc.ts:324)
 type Output = z.infer<typeof tracesListPageSchema>; // ../contract/src/trace.responses.ts:126
 
 // traces.listEvents
-// Input: inline, ../contract/src/traces.trpc.ts:320
+// Input: inline, ../contract/src/traces.trpc.ts:347
 interface Input {
   projectId: string;
   traceIds: string[];
@@ -1839,14 +2114,14 @@ type Output = Record<
 >;
 
 // traces.newCount
-// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, since: z.number(), query: z… (inline, ../contract/src/traces.trpc.ts:330)
+// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, since: z.number(), query: z… (inline, ../contract/src/traces.trpc.ts:357)
 // Output: tracesNewCountSchema, ../contract/src/trace.responses.ts:159
 interface Output {
   count: number;
 }
 
 // traces.suggest
-// Input: inline, ../contract/src/traces.trpc.ts:342
+// Input: inline, ../contract/src/traces.trpc.ts:369
 interface Input {
   projectId: string;
   field: string;
@@ -1859,7 +2134,7 @@ interface Output {
 }
 
 // traces.conversationContext
-// Input: inline, ../contract/src/traces.trpc.ts:358
+// Input: inline, ../contract/src/traces.trpc.ts:385
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1868,23 +2143,23 @@ interface Input {
 type Output = z.infer<typeof tracesConversationContextSchema>; // ../contract/src/trace.responses.ts:189
 
 // traces.discover
-// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, query: z.string().nullish()… (inline, ../contract/src/traces.trpc.ts:374)
+// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, query: z.string().nullish()… (inline, ../contract/src/traces.trpc.ts:401)
 type Output = z.infer<typeof discoverResultSchema>; // ../contract/src/features/list/trace-list-view.ts:173
 
 // traces.facets
-// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, query: z.string().nullish()… (inline, ../contract/src/traces.trpc.ts:386)
+// Input: z.object({ projectId: z.string(), timeRange: timeRangeSchema, query: z.string().nullish()… (inline, ../contract/src/traces.trpc.ts:413)
 type Output = z.infer<typeof discoverResultSchema>; // ../contract/src/features/list/trace-list-view.ts:173
 
 // traces.onDiscoverUpdate
-// Input: inline, ../contract/src/traces.trpc.ts:401
+// Input: inline, ../contract/src/traces.trpc.ts:428
 interface Input {
   projectId: string;
 }
-// Output: inline, ../contract/src/traces.trpc.ts:402
+// Output: inline, ../contract/src/traces.trpc.ts:429
 type Output = unknown;
 
 // traces.facetValues
-// Input: inline, ../contract/src/traces.trpc.ts:406
+// Input: inline, ../contract/src/traces.trpc.ts:433
 interface Input {
   projectId: string;
   timeRange: {
@@ -1908,7 +2183,7 @@ interface Output {
 }
 
 // traces.aiQuery
-// Input: inline, ../contract/src/traces.trpc.ts:420
+// Input: inline, ../contract/src/traces.trpc.ts:447
 interface Input {
   projectId: string;
   prompt: string;
@@ -1933,7 +2208,7 @@ type Output =
     };
 
 // traces.aiAction
-// Input: inline, ../contract/src/traces.trpc.ts:431
+// Input: inline, ../contract/src/traces.trpc.ts:458
 interface Input {
   projectId: string;
   prompt: string;
@@ -1962,7 +2237,7 @@ type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features
 type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:134
 
 // traces.header
-// Input: inline, ../contract/src/traces.trpc.ts:450
+// Input: inline, ../contract/src/traces.trpc.ts:477
 interface Input {
   projectId: string;
   traceId: string;
@@ -1973,7 +2248,7 @@ interface Input {
 type Output = z.infer<typeof traceHeaderSchema>; // ../contract/src/trace-view.contract.ts:154
 
 // traces.changeName
-// Input: inline, ../contract/src/traces.trpc.ts:462
+// Input: inline, ../contract/src/traces.trpc.ts:489
 interface Input {
   projectId: string;
   traceId: string;
@@ -1986,7 +2261,7 @@ interface Output {
 }
 
 // traces.changeMetadata
-// Input: inline, ../contract/src/traces.trpc.ts:472
+// Input: inline, ../contract/src/traces.trpc.ts:499
 interface Input {
   projectId: string;
   traceId: string;
@@ -1995,7 +2270,7 @@ interface Input {
 type Output = z.infer<typeof traceMetadataResponseSchema>; // ../contract/src/trace-rest.schemas.ts:261
 
 // traces.evals
-// Input: inline, ../contract/src/traces.trpc.ts:482
+// Input: inline, ../contract/src/traces.trpc.ts:509
 interface Input {
   projectId: string;
   traceId: string;
@@ -2003,8 +2278,19 @@ interface Input {
 }
 type Output = z.infer<typeof tracesEvaluationRunsSchema>; // ../contract/src/trace.responses.ts:216
 
+// traces.instantEvalResults
+// Input: inline, ../contract/src/traces.trpc.ts:520
+interface Input {
+  projectId: string;
+  traceId: string;
+  occurredFrom: number;
+  occurredUntil: number;
+  tenantId?: string;
+}
+// Output: instantEvalTraceResultSchema.array() (inline, ../contract/src/traces.trpc.ts:528)
+
 // traces.traceLogs
-// Input: inline, ../contract/src/traces.trpc.ts:492
+// Input: inline, ../contract/src/traces.trpc.ts:532
 interface Input {
   projectId: string;
   traceId: string;
@@ -2025,7 +2311,7 @@ type Output = {
 }[];
 
 // traces.spansPaginated
-// Input: inline, ../contract/src/traces.trpc.ts:502
+// Input: inline, ../contract/src/traces.trpc.ts:542
 interface Input {
   projectId: string;
   traceId: string;
@@ -2037,7 +2323,7 @@ interface Input {
 type Output = z.infer<typeof tracesSpansPageSchema>; // ../contract/src/trace.responses.ts:203
 
 // traces.spansDelta
-// Input: inline, ../contract/src/traces.trpc.ts:514
+// Input: inline, ../contract/src/traces.trpc.ts:554
 interface Input {
   projectId: string;
   traceId: string;
@@ -2048,7 +2334,7 @@ interface Input {
 type Output = z.infer<typeof tracesSpansDeltaSchema>; // ../contract/src/trace.responses.ts:208
 
 // traces.spanTreePaginated
-// Input: inline, ../contract/src/traces.trpc.ts:529
+// Input: inline, ../contract/src/traces.trpc.ts:569
 interface Input {
   projectId: string;
   traceId: string;
@@ -2064,7 +2350,7 @@ interface Input {
 type Output = z.infer<typeof spanTreePageSchema>; // ../contract/src/trace.ts:50
 
 // traces.spanTreeDelta
-// Input: inline, ../contract/src/traces.trpc.ts:538
+// Input: inline, ../contract/src/traces.trpc.ts:578
 interface Input {
   projectId: string;
   traceId: string;
@@ -2075,7 +2361,7 @@ interface Input {
 type Output = z.infer<typeof tracesSpanTreeNodesSchema>; // ../contract/src/trace.responses.ts:224
 
 // traces.spanTree
-// Input: inline, ../contract/src/traces.trpc.ts:548
+// Input: inline, ../contract/src/traces.trpc.ts:588
 interface Input {
   projectId: string;
   traceId: string;
@@ -2085,7 +2371,7 @@ interface Input {
 type Output = z.infer<typeof tracesSpanTreeNodesSchema>; // ../contract/src/trace.responses.ts:224
 
 // traces.spanLangwatchSignals
-// Input: inline, ../contract/src/traces.trpc.ts:563
+// Input: inline, ../contract/src/traces.trpc.ts:603
 interface Input {
   projectId: string;
   traceId: string;
@@ -2102,7 +2388,7 @@ type Output = {
 }[];
 
 // traces.spansFull
-// Input: inline, ../contract/src/traces.trpc.ts:578
+// Input: inline, ../contract/src/traces.trpc.ts:618
 interface Input {
   projectId: string;
   traceId: string;
@@ -2112,17 +2398,17 @@ interface Input {
 type Output = z.infer<typeof tracesSpanDetailsSchema>; // ../contract/src/trace.responses.ts:237
 
 // traces.agentCallGraph
-// Input: inline, ../contract/src/traces.trpc.ts:589
+// Input: inline, ../contract/src/traces.trpc.ts:629
 interface Input {
   projectId: string;
   traceId: string;
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:278
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:311
 
 // traces.spanDetail
-// Input: inline, ../contract/src/traces.trpc.ts:599
+// Input: inline, ../contract/src/traces.trpc.ts:639
 interface Input {
   projectId: string;
   traceId: string;
@@ -2134,7 +2420,7 @@ interface Input {
 type Output = z.infer<typeof spanDetailSchema>; // ../contract/src/trace-view.contract.ts:297
 
 // traces.resourceInfo
-// Input: inline, ../contract/src/traces.trpc.ts:617
+// Input: inline, ../contract/src/traces.trpc.ts:657
 interface Input {
   projectId: string;
   traceId: string;
@@ -2144,7 +2430,7 @@ interface Input {
 type Output = z.infer<typeof traceResourceInfoSchema>; // ../contract/src/trace-view.contract.ts:358
 
 // traces.traceEvents
-// Input: inline, ../contract/src/traces.trpc.ts:631
+// Input: inline, ../contract/src/traces.trpc.ts:671
 interface Input {
   projectId: string;
   traceId: string;
@@ -2219,28 +2505,28 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `trace_processing` (aggregate `trace`)
 
-Declared at `src/eventing/trace-processing-projections.pipeline.ts:132`. Events: `spanReceivedEventSchema`, `spanRecordedEventSchema`, `topicAssignedEventSchema`, `logRecordReceivedEventSchema`, `logContributedEventSchema`, `metricDataPointCorrelatedEventSchema`, `originResolvedEventSchema`, `annotationAddedEventSchema`, `annotationRemovedEventSchema`, `annotationsBulkSyncedEventSchema`, `traceNameChangedEventSchema`, `evaluationOutcomeRecordedEventSchema`.
+Declared at `src/eventing/trace-processing-projections.pipeline.ts:133`. Events: `spanReceivedEventSchema`, `spanRecordedEventSchema`, `topicAssignedEventSchema`, `logRecordReceivedEventSchema`, `logContributedEventSchema`, `metricDataPointCorrelatedEventSchema`, `originResolvedEventSchema`, `annotationAddedEventSchema`, `annotationRemovedEventSchema`, `annotationsBulkSyncedEventSchema`, `traceNameChangedEventSchema`, `evaluationOutcomeRecordedEventSchema`.
 
 | Kind                           | Name                                                                                           | Handles                                                                 | Declared at                                                 |
 | ------------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
-| command                        | –                                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:188` |
-| command                        | `assignTopic`                                                                                  | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:194` |
-| command                        | `recordLogContribution`                                                                        | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:195` |
-| command                        | `recordMetricCorrelation`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:198` |
-| command                        | `resolveOrigin`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:201` |
-| command                        | `addAnnotation`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:202` |
-| command                        | `removeAnnotation`                                                                             | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:205` |
-| command                        | `bulkSyncAnnotations`                                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:208` |
-| command                        | `changeTraceName`                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:211` |
-| command                        | `recordEvaluationOutcome`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:212` |
-| peer subscriber                | `evaluationCompletedOutcome`                                                                   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md) | `src/eventing/trace-processing-projections.pipeline.ts:215` |
-| peer subscriber                | `evaluationReportedOutcome`                                                                    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)  | `src/eventing/trace-processing-projections.pipeline.ts:235` |
-| projection payload preparation | `≈ options.prepareEventForProjection`                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:152` |
-| ClickHouse fold projection     | `≈ TraceSummaryFoldProjection.create({ store: options.summaryStore, traceCanonicalisation: o…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:153` |
-| ClickHouse fold projection     | `≈ TraceAnalyticsFoldProjection.create({ store: options.derivedStore, traceCanonicalisation:…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:160` |
-| ClickHouse map projection      | `≈ SpanStorageMapProjection.create({ store: options.spanStore, spanCostService: runtime.span…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:167` |
-| ClickHouse map projection      | `≈ SpanAnalyticsMapProjection.create({ store: options.spanAnalyticsStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:174` |
-| ClickHouse map projection      | `≈ TraceAnalyticsRollupMapProjection.create({ store: options.rollupStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:181` |
+| command                        | –                                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:189` |
+| command                        | `assignTopic`                                                                                  | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:195` |
+| command                        | `recordLogContribution`                                                                        | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:196` |
+| command                        | `recordMetricCorrelation`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:199` |
+| command                        | `resolveOrigin`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:202` |
+| command                        | `addAnnotation`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:203` |
+| command                        | `removeAnnotation`                                                                             | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:206` |
+| command                        | `bulkSyncAnnotations`                                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:209` |
+| command                        | `changeTraceName`                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:212` |
+| command                        | `recordEvaluationOutcome`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:213` |
+| peer subscriber                | `evaluationCompletedOutcome`                                                                   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md) | `src/eventing/trace-processing-projections.pipeline.ts:218` |
+| peer subscriber                | `evaluationReportedOutcome`                                                                    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)  | `src/eventing/trace-processing-projections.pipeline.ts:238` |
+| projection payload preparation | `≈ options.prepareEventForProjection`                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:153` |
+| ClickHouse fold projection     | `≈ TraceSummaryFoldProjection.create({ store: options.summaryStore, traceCanonicalisation: o…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:154` |
+| ClickHouse fold projection     | `≈ TraceAnalyticsFoldProjection.create({ store: options.derivedStore, traceCanonicalisation:…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:161` |
+| ClickHouse map projection      | `≈ SpanStorageMapProjection.create({ store: options.spanStore, spanCostService: runtime.span…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:168` |
+| ClickHouse map projection      | `≈ SpanAnalyticsMapProjection.create({ store: options.spanAnalyticsStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:175` |
+| ClickHouse map projection      | `≈ TraceAnalyticsRollupMapProjection.create({ store: options.rollupStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:182` |
 
 ### Pipeline `trace_project_milestones` (aggregate `trace_project_milestone`)
 
@@ -2257,12 +2543,13 @@ Declared at `src/eventing/trace-project-milestones.pipeline.ts:28`. Events: `fir
 
 ### Pipeline `trace_collector_evaluations` (aggregate `trace_collector_evaluation`)
 
-Declared at `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:18`. Events: `collectorEvaluationReceivedEventSchema`.
+Declared at `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:26`. Events: `collectorEvaluationReceivedEventSchema`.
 
-| Kind      | Name                        | Handles | Declared at                                                                  |
-| --------- | --------------------------- | ------- | ---------------------------------------------------------------------------- |
-| command   | `recordCollectorEvaluation` | –       | `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:23` |
-| retention | `≈ retention`               | –       | `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:24` |
+| Kind             | Name                                   | Handles | Declared at                                                                  |
+| ---------------- | -------------------------------------- | ------- | ---------------------------------------------------------------------------- |
+| command          | `recordCollectorEvaluation`            | –       | `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:31` |
+| event store gate | `≈ erasedTraceEventGate(erasedWrites)` | –       | `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:32` |
+| retention        | `≈ retention`                          | –       | `src/features/ingestion/eventing/trace-collector-evaluations.pipeline.ts:33` |
 
 ### Pipeline `trace_ingest_source_billing` (aggregate `global`)
 
@@ -2271,6 +2558,43 @@ Declared at `src/features/ingestion/eventing/trace-ingest-source-billing.pipelin
 | Kind            | Name                               | Handles                                                                                                        | Declared at                                                                  |
 | --------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | peer subscriber | `traceIngestSourceBillingRecorded` | `lw.obs.coding_assistant_billing.recorded` from [governance](../../../enterprise/modules/governance/README.md) | `src/features/ingestion/eventing/trace-ingest-source-billing.pipeline.ts:38` |
+
+### Pipeline `trace_removal` (aggregate `trace_removal`)
+
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:87`. Events: `traceArchivedEventSchema`, `traceRestoredEventSchema`.
+
+| Kind                      | Name                                             | Handles | Declared at                                                  |
+| ------------------------- | ------------------------------------------------ | ------- | ------------------------------------------------------------ |
+| command                   | `recordTracesArchived`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:92` |
+| command                   | `recordTracesRestored`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:93` |
+| ClickHouse map projection | `≈ TraceRemovalsMapProjection.create({ store })` | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:94` |
+| retention                 | `≈ retention`                                    | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:95` |
+
+### Pipeline `trace_erasure` (aggregate `trace_erasure`)
+
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:133`. Events: `traceErasureRequestedEventSchema`, `traceErasureTracesMarkedEventSchema`, `traceErasureErasingStartedEventSchema`, `traceErasureTracesErasedEventSchema`, `traceErasureCompletedEventSchema`, `traceErasureFailedEventSchema`, `traceErasureRetriedEventSchema`, `traceErasureMarkingFinishedEventSchema`, `traceErasureMarkingFailedEventSchema`.
+
+| Kind                      | Name                                                 | Handles                                                     | Declared at                                                   |
+| ------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |
+| command                   | `requestErasure`                                     | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:148` |
+| command                   | `markTraces`                                         | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:149` |
+| command                   | `recordErasingStarted`                               | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:150` |
+| command                   | `recordTracesErased`                                 | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:151` |
+| command                   | `completeErasure`                                    | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:152` |
+| command                   | `recordErasureFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:153` |
+| command                   | `retryErasure`                                       | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:154` |
+| command                   | `finishMarking`                                      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:155` |
+| command                   | `recordMarkingFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:156` |
+| subscriber                | `markPersonsTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:159` |
+| subscriber                | `completeMarkedRequest`                              | ≈ `traceErasureMarkingFinishedEventSchema.shape.type.value` | `src/features/removal/eventing/trace-removal.pipeline.ts:183` |
+| subscriber                | `eraseMarkedTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:190` |
+| subscriber                | `completeErasedRequest`                              | ≈ `traceErasureTracesErasedEventSchema.shape.type.value`    | `src/features/removal/eventing/trace-removal.pipeline.ts:204` |
+| subscriber                | `notifyErasureCompleted`                             | ≈ `traceErasureCompletedEventSchema.shape.type.value`       | `src/features/removal/eventing/trace-removal.pipeline.ts:211` |
+| subscriber                | `eraseMarkedTraceMedia`                              | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:221` |
+| peer subscriber           | `≈ `record_${lane}_rows_erased``                     | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].erased`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:238` |
+| peer subscriber           | `≈ `record_${lane}_rows_erase_failed``               | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].failed`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:243` |
+| ClickHouse map projection | `≈ TraceErasureMarksMapProjection.create({ store })` | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:157` |
+| Postgres projection       | `≈ traceErasureRequestProjection({ requests })`      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:158` |
 
 ## Configuration
 

@@ -8,10 +8,14 @@ import type { GatewayCacheRuleRepository } from "./gateway-cache-rule.repository
 import type { GatewayChangeEventsRepository } from "./gateway-change-event.repository.ts";
 import type { GatewayConnectUpstreamRepository } from "./gateway-connect-upstream.repository.ts";
 import type { GatewayGuardrailRepository } from "./gateway-guardrail.repository.ts";
+import type { GatewayInternalNonceRepository } from "./gateway-internal-nonce.repository.ts";
 import type { GatewayInternalStoreRepository } from "./gateway-internal-store.repository.ts";
 import type { GatewayKeyBudgetRepository } from "./gateway-key-budget.repository.ts";
+import type { GatewayLangWatchModelsSpendRepository } from "./gateway-langwatch-models-spend.repository.ts";
+import type { GatewayModelsOrgLimitRepository } from "./gateway-models-org-limit.repository.ts";
 import type { GatewayOpenAdmissionsRepository } from "./gateway-open-admissions.repository.ts";
 import type { GatewayOrganizationDirectoryRepository } from "./gateway-organization-directory.repository.ts";
+import type { GatewayPiiRedactionLedgerRepository } from "./gateway-pii-redaction-ledger.repository.ts";
 import type { GatewayPrincipalSpendRepository } from "./gateway-principal-spend.repository.ts";
 import type { GatewayProviderLabelRepository } from "./gateway-provider-label.repository.ts";
 import type { GatewayRealtimeSessionRepository } from "./gateway-realtime-session.repository.ts";
@@ -70,9 +74,17 @@ export interface GatewayRepositories {
   readonly spendEvents: GatewaySpendEventsRepository;
   /** The settlement sweep's read of every server's open admissions. */
   readonly openAdmissions: GatewayOpenAdmissionsRepository;
+  /** The staff read of every server's PII redaction ledger rows. */
+  readonly piiRedactionLedger: GatewayPiiRedactionLedgerRepository;
+  /** The Models Usage page's read of confirmed LangWatch model rows, per tenant. */
+  readonly langwatchModelsSpend: GatewayLangWatchModelsSpendRepository;
   readonly agentCache: GatewayAgentCacheEntryRepository;
   /** gateway_spend's warm fold state. */
   readonly spendFoldCache: GatewaySpendFoldCacheRepository;
   /** The advisory window that keeps a busy project from a BUDGET_UPDATED per debit. */
   readonly budgetChangeDedupe: GatewayBudgetChangeDedupeRepository;
+  /** The one-time values signed internal calls carry (ADR-224 decision 8). */
+  readonly internalNonces: GatewayInternalNonceRepository;
+  /** Each organisation's window of LangWatch models runs the app makes itself (ADR-276 d8). */
+  readonly modelsOrgLimit: GatewayModelsOrgLimitRepository;
 }

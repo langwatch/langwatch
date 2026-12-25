@@ -1,12 +1,15 @@
-import type { AppPage } from "@langwatch/auth-contract";
+import type { AppPage, SignUpBlockedEventData } from "@langwatch/auth-contract";
+import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import type { OrganizationUserRole } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
 
 import type {
   RecordAppPageOpenedCommandData,
+  RecordSessionRenewedCommandData,
   RecordSessionStartedCommandData,
   RecordSignedUpCommandData,
+  RecordSignUpBlockedCommandData,
   RecordSsoAutoAddedCommandData,
 } from "../eventing/auth-lifecycle.events.ts";
 
@@ -17,12 +20,14 @@ export type AuthLifecycleSenders = Readonly<{
   recordSsoAutoAdded: Sender<RecordSsoAutoAddedCommandData>;
   recordSignedUp: Sender<RecordSignedUpCommandData>;
   recordAppPageOpened: Sender<RecordAppPageOpenedCommandData>;
+  recordSignUpBlocked: Sender<RecordSignUpBlockedCommandData>;
+  recordSessionRenewed: Sender<RecordSessionRenewedCommandData>;
 }>;
 
 /**
- * Where a sign-up, a session and a domain auto-join are recorded as auth's events, which the
- * worker hands to nurturing (§9). The senders arrive once the pipeline registers, and a record
- * that fails is reported, never thrown: a sign-in never fails because it was not announced.
+ * Records sign-ups, sessions minted or renewed and domain auto-joins as auth events the worker
+ * hands to nurturing (§9). Senders arrive once the pipeline registers; a failed record is
+ * reported, never thrown, so a sign-in never fails for want of an announcement.
  */
 export class AuthLifecycleNoticeService {
   static create(dependencies: {
@@ -56,6 +61,15 @@ export class AuthLifecycleNoticeService {
     });
   }
 
+  /** A member used a session Better Auth renewed: their use of the app, at most daily. */
+  sessionRenewed(input: Readonly<{ userId: string }>): void {
+    this.#send(this.#senders?.recordSessionRenewed, {
+      tenantId: input.userId,
+      occurredAt: this.#now(),
+      userId: input.userId,
+    });
+  }
+
   /** A person opened an app page in the browser; ids and the page only. */
   appPageOpened(input: Readonly<{ userId: string; page: AppPage }>): void {
     this.#send(this.#senders?.recordAppPageOpened, {
@@ -64,6 +78,11 @@ export class AuthLifecycleNoticeService {
       userId: input.userId,
       page: input.page,
     });
+  }
+
+  /** A sign-up auth refused as abuse: ids and enums, never the address (ADR-228). */
+  signUpBlocked(input: SignUpBlockedEventData): void {
+    this.#send(this.#senders?.recordSignUpBlocked, { tenantId: PLATFORM_TENANT_ID, ...input });
   }
 
   ssoAutoAdded(

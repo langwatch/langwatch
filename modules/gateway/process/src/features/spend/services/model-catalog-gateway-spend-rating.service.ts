@@ -8,6 +8,14 @@ import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:gateway-spend:rating");
 
+/** What a rating prices; `promptTokensForTier` is one call's prompt when the usage sums calls. */
+export interface SpendRatingInput {
+  model: string;
+  usage: SpendUsage;
+  rateVersion?: string;
+  promptTokensForTier?: number;
+}
+
 const FAULT_MESSAGES = {
   "spend_rating.unpriced_quantities":
     "rate rule prices none of the quantities this request reported; spend rated at zero",
@@ -26,7 +34,7 @@ export class ModelCatalogGatewaySpendRatingService implements GatewaySpendRating
     return new ModelCatalogGatewaySpendRatingService();
   }
 
-  rate(input: { model: string; usage: SpendUsage; rateVersion?: string }): {
+  rate(input: SpendRatingInput): {
     costNanoUsd: number;
     rateVersion: string;
   } {
@@ -37,7 +45,7 @@ export class ModelCatalogGatewaySpendRatingService implements GatewaySpendRating
     return currentRegistryRateVersion();
   }
 
-  rateSpendNanoUsd(input: { model: string; usage: SpendUsage; rateVersion?: string }): {
+  rateSpendNanoUsd(input: SpendRatingInput): {
     costNanoUsd: number;
     rateVersion: string;
   } {
@@ -59,7 +67,7 @@ export class ModelCatalogGatewaySpendRatingService implements GatewaySpendRating
  * how two money surfaces come to disagree.
  */
 export interface GatewaySpendRating {
-  rate(input: { model: string; usage: SpendUsage; rateVersion?: string }): {
+  rate(input: SpendRatingInput): {
     costNanoUsd: number;
     rateVersion: string;
   };

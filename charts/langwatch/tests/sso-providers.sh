@@ -70,7 +70,7 @@ sso_env_of() {
   awk '
     $0 ~ "^# Source: langwatch/templates/app/deployment.yaml" { grab=1; next }
     grab && /^# Source:/ { grab=0 }
-    grab && /- name: (AUTH_PROVIDER|AUTH0_|AZURE_AD_|COGNITO_|GITHUB_CLIENT|GITLAB_|GOOGLE_|OKTA_|ONELOGIN_|OIDC_)/ {
+    grab && /- name: (AUTH_PROVIDER|AUTH0_|AZURE_AD_|CLAUDE_|COGNITO_|GITHUB_CLIENT|GITLAB_|GOOGLE_|OKTA_|ONELOGIN_|OIDC_)/ {
       gsub(/^[ -]*name: /, ""); print
     }
   ' "$(render "$flags")" | sort -u
@@ -166,6 +166,48 @@ test_client_secret_can_come_from_a_secret_reference() {
   fi
 }
 
+# Claude has no issuer: its discovery document is fixed in the app (ADR-268).
+# @scenario "The Helm chart hands Claude's id and secret to the app container"
+test_claude_credentials_reach_the_container() {
+  local flags actual expected value secret name
+  flags="$BASE \
+    --set app.nextAuth.provider=claude \
+    --set app.nextAuth.providers.claude.clientId.value=id-claude \
+    --set app.nextAuth.providers.claude.clientSecret.value=secret-claude"
+  actual=$(sso_env_of "$flags")
+  expected=$(printf '%s\n' AUTH_PROVIDER CLAUDE_CLIENT_ID CLAUDE_CLIENT_SECRET | sort -u)
+  if [[ "$actual" != "$expected" ]]; then
+    fail "claude env" "expected exactly:
+$expected
+got:
+$actual"
+  fi
+  value=$(env_value_of "$flags" CLAUDE_CLIENT_ID)
+  [[ "$value" == "id-claude" ]] || fail "claude client id" "CLAUDE_CLIENT_ID is '$value'"
+  value=$(env_value_of "$flags" CLAUDE_CLIENT_SECRET)
+  [[ "$value" == "secret-claude" ]] || fail "claude client secret" "CLAUDE_CLIENT_SECRET is '$value'"
+
+  flags="$BASE \
+    --set app.nextAuth.provider=claude \
+    --set app.nextAuth.providers.claude.clientId.secretKeyRef.name=langwatch-sso \
+    --set app.nextAuth.providers.claude.clientId.secretKeyRef.key=claudeClientId \
+    --set app.nextAuth.providers.claude.clientSecret.secretKeyRef.name=langwatch-sso \
+    --set app.nextAuth.providers.claude.clientSecret.secretKeyRef.key=claudeClientSecret"
+  actual=$(sso_env_of "$flags")
+  if [[ "$actual" != "$expected" ]]; then
+    fail "claude secretKeyRef env" "expected exactly:
+$expected
+got:
+$actual"
+  fi
+  for name in CLAUDE_CLIENT_ID CLAUDE_CLIENT_SECRET; do
+    secret=$(env_secret_of "$flags" "$name")
+    if [[ "$secret" != "langwatch-sso" ]]; then
+      fail "claude secretKeyRef" "$name reads from '$secret', expected 'langwatch-sso'"
+    fi
+  done
+}
+
 # A provider left at its defaults must contribute nothing, or an operator who
 # configured one identity provider would ship empty credentials for every
 # other one the chart declares.
@@ -210,6 +252,7 @@ $actual"
 
 test_provider_env_reaches_the_container
 test_client_secret_can_come_from_a_secret_reference
+test_claude_credentials_reach_the_container
 test_unconfigured_providers_emit_nothing
 test_provider_in_extra_envs_is_not_overridden
 

@@ -4,7 +4,7 @@ services:
   app:
     image: langwatch/langwatch:latest
     environment:
-      DATABASE_URL: postgresql://prisma:prisma@postgres:5432/mydb?schema=mydb
+      DATABASE_URL: postgresql://prisma:${POSTGRES_PASSWORD:-prisma}@postgres:5432/mydb?schema=mydb
       CLICKHOUSE_URL: http://default:${CLICKHOUSE_PASSWORD:-langwatch}@clickhouse:8123/langwatch
       # This compose stack runs a plain ClickHouse with no backups, so
       # system.backup_log does not exist here. Backup-status collection is on by
@@ -43,7 +43,7 @@ services:
     command: ["pnpm", "run", "start"]
     working_dir: /app/apps/worker
     environment:
-      DATABASE_URL: postgresql://prisma:prisma@postgres:5432/mydb?schema=mydb
+      DATABASE_URL: postgresql://prisma:${POSTGRES_PASSWORD:-prisma}@postgres:5432/mydb?schema=mydb
       CLICKHOUSE_URL: http://default:${CLICKHOUSE_PASSWORD:-langwatch}@clickhouse:8123/langwatch
       # This compose stack runs a plain ClickHouse with no backups, so
       # system.backup_log does not exist here. Backup-status collection is on by
@@ -93,15 +93,22 @@ services:
     environment:
       - LANGWATCH_ENDPOINT=http://app:5560
       - SERVER_ADDR=:5561
+      # The engine verifies private endpoint bindings and must never sign them (ADR-203):
+      # blank the signing key the shared .env files hold.
+      - LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY=
+      # It never connects to the datastores, so it does not get their passwords.
+      - POSTGRES_PASSWORD=
+      - CLICKHOUSE_PASSWORD=
 
   langevals:
     image: langwatch/langevals:latest
-    ports:
-      - "5562:5562"
+    # No host port: the app and workers reach it as "langevals:5562" on the
+    # compose network, and it runs evaluators for any request it receives.
     restart: always
     pull_policy: always
     environment:
       - DISABLE_EVALUATORS_PRELOAD=true
+      - LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561
 
   postgres:
     image: postgres:16
@@ -109,9 +116,16 @@ services:
     environment:
       POSTGRES_DB: mydb
       POSTGRES_USER: prisma
-      POSTGRES_PASSWORD: prisma
+      # Set POSTGRES_PASSWORD in .env before the first start (openssl rand -hex 24;
+      # URL-safe, it is part of DATABASE_URL above). Postgres applies it only when
+      # it creates the volume; the `prisma` fallback keeps existing installs
+      # starting and goes in the next major release.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prisma}
+    # Loopback only: host tools (psql, pg_dump) still connect on localhost:5432.
+    # Docker Engine 28+ refuses other machines; older engines let hosts on the
+    # same L2 network in. A port on every interface bypasses ufw entirely.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -137,8 +151,9 @@ services:
       # part of CLICKHOUSE_URL above). The `langwatch` fallback keeps existing
       # installs starting; the server warns at boot and the next major drops it.
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-langwatch}
+    # Loopback only, like postgres above.
     ports:
-      - "8123:8123"
+      - "127.0.0.1:8123:8123"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
     deploy:

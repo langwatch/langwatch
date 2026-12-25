@@ -14,20 +14,18 @@ export const PII_REDACTION_SPEND_EVENT_VERSION = "2026-11-11" as const;
 /** The request type every PII redaction row carries on `gateway_spend`, the one the meter sums. */
 export const PII_REDACTION_REQUEST_TYPE = "pii_redaction";
 
-/** The model the ledger names for a PII redaction call. */
-export const PII_REDACTION_SPEND_MODEL = "pii-redaction-model";
+/**
+ * The model the ledger names for a PII redaction call: the public id it is listed under. Earlier
+ * rows keep `pii-redaction-model`; no backfill.
+ */
+export const PII_REDACTION_SPEND_MODEL = "langwatch/pii-redaction-1";
 
 /**
- * Above this many characters in a batch's texts combined (one span's), the batch skips the model
- * and goes to Presidio: the process routes by it and the settings page names it.
+ * The most characters a batch's texts (one span's) hold together to go to the model in one call. A
+ * longer one is split across calls, or goes to Presidio where splitting is off (ADR-207): the
+ * process routes by it and the settings page names it.
  */
 export const PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS = 8_000;
-
-/**
- * Above this many characters a batch goes to Presidio even where splitting is on; from
- * 8,001 up to this, it is split across calls (ADR-207).
- */
-export const PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS = 32_000;
 
 /** The published price: 0.00005 dollars per 100 characters sent to the model. */
 export const PII_REDACTION_NANO_USD_PER_CHARACTER = 500;
@@ -51,6 +49,10 @@ const piiRedactionSpendPricedEventDataSchemaDefinition = z.object({
   priceNanoUsd: z.number().int().nonnegative(),
   /** Our own estimated cost in integer nano-USD, for margin reports only. */
   costNanoUsd: z.number().int().nonnegative(),
+  /** The online evaluation a check was made for (ADR-275); trace redaction names none. */
+  onlineEvaluation: z
+    .object({ id: z.string().min(1), name: z.string(), backfillId: z.string().optional() })
+    .optional(),
 });
 export interface PiiRedactionSpendPricedEventDataSchema extends Named<
   typeof piiRedactionSpendPricedEventDataSchemaDefinition

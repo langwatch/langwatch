@@ -7,6 +7,7 @@ import { nowInstant } from "@langwatch/time";
 import {
   DEFAULT_PII_REDACTION_LEVEL,
   isStorableSpanTimeMs,
+  REST_COLLECTOR_INSTRUMENTATION_SCOPE,
   type Span,
   SPAN_MAX_PAST_MS,
 } from "@langwatch/trace-contract";
@@ -103,25 +104,25 @@ function partitionFreshSpans(
 }
 
 /**
- * `ingestNormalizedSpan` catches its own errors and RESOLVES with
- * `{ status: "failed", error }` (never rejects), so inspect the resolved
- * status — the allSettled "rejected" wrapper would miss it. "deduped" is a success.
+ * `ingestNormalizedSpan` resolves with `{ status: "failed", error }` and does not reject, so the
+ * resolved status is read too; "deduped" is a success. A failure is stated by its error's type,
+ * since its sentence can quote the span.
  */
-function ingestionFailureDetails(
+function ingestionFailureTypes(
   results: PromiseSettledResult<Readonly<{ status: string; error?: string | undefined }>>[],
 ): string[] {
-  const details: string[] = [];
+  const types: string[] = [];
   for (const result of results) {
     if (result.status === "rejected") {
-      details.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
+      types.push(result.reason instanceof Error ? result.reason.name : typeof result.reason);
       continue;
     }
     if (result.value.status === "failed") {
-      details.push(result.value.error ?? "span ingestion failed");
+      types.push("SpanIngestionFailed");
     }
   }
 
-  return details;
+  return types;
 }
 
 async function fanOutSpans(
@@ -137,6 +138,7 @@ async function fanOutSpans(
     reservedTraceMetadata: input.metadata.reservedTraceMetadata,
     customMetadata: input.metadata.customMetadata,
     expectedOutput: input.expectedOutput,
+    origin: input.metadata.origin,
   });
 
   const results = await Promise.allSettled(
@@ -149,13 +151,13 @@ async function fanOutSpans(
         tenantId: input.projectId,
         span: TraceCollectorSpanService.convertSpanToOtlp(span),
         resource,
-        instrumentationScope: { name: "langwatch.rest.collector" },
+        instrumentationScope: { name: REST_COLLECTOR_INSTRUMENTATION_SCOPE },
         piiRedactionLevel: DEFAULT_PII_REDACTION_LEVEL,
       }),
     ),
   );
 
-  return ingestionFailureDetails(results);
+  return ingestionFailureTypes(results);
 }
 
 async function dispatchSpans(
@@ -185,15 +187,15 @@ async function dispatchSpans(
   const droppedSpans = droppedOldSpans + droppedUnstorableSpans;
 
   try {
-    const failureDetails = await fanOutSpans(freshSpans, input);
-    const failureErrors = failureDetails.map(() => SPAN_INGESTION_FAILED);
+    const failureTypes = await fanOutSpans(freshSpans, input);
+    const failureErrors = failureTypes.map(() => SPAN_INGESTION_FAILED);
     if (failureErrors.length > 0) {
       logger.error(
         {
           projectId,
           traceId,
-          failureCount: failureDetails.length,
-          errors: failureDetails,
+          failureCount: failureTypes.length,
+          errorTypes: [...new Set(failureTypes)],
         },
         "Error dispatching collector spans to event sourcing",
       );

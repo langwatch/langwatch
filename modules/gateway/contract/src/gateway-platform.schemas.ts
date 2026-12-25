@@ -14,6 +14,10 @@ import {
   resourceMetadataSchema,
 } from "./gateway.resource-metadata.ts";
 import { virtualKeyConfigPatchSchema } from "./virtual-key-config.ts";
+import {
+  gatewayVirtualKeyProviderCredentialDtoSchema,
+  virtualKeyProviderCredentialInputSchema,
+} from "./virtual-key-provider-credential.ts";
 
 export const gatewayVkScopeTypeSchema = z.enum(["organization", "team", "project"]);
 
@@ -67,6 +71,7 @@ const gatewayVirtualKeyDtoSchemaDefinition = z.object({
   routing_policy_id: z.string().nullable(),
   routing_mode: gatewayRoutingModeWireSchema,
   config: z.unknown(),
+  provider_credential: gatewayVirtualKeyProviderCredentialDtoSchema.nullable(),
   revision: z.string(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
@@ -301,6 +306,11 @@ const gatewayCreateVirtualKeySchemaDefinition = z.object({
   external_id: externalIdSchema.nullable().optional(),
   metadata: resourceMetadataSchema.optional(),
   purpose: z.literal("user").optional(),
+  provider_credential: virtualKeyProviderCredentialInputSchema
+    .optional()
+    .describe(
+      "The key's own provider credential. The key then routes only to it, never to the project, team or organization providers. Write-only: reads show its kind, base URL and models.",
+    ),
 });
 export interface GatewayCreateVirtualKeySchema extends Named<
   typeof gatewayCreateVirtualKeySchemaDefinition
@@ -320,6 +330,12 @@ const gatewayUpdateVirtualKeySchemaDefinition = z.object({
   config: virtualKeyConfigPatchSchema.optional(),
   external_id: externalIdSchema.nullable().optional(),
   metadata: resourceMetadataSchema.optional(),
+  provider_credential: virtualKeyProviderCredentialInputSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Omit to keep the key's own provider credential; send one to replace it in place (same key, budget and spend); send null to clear it.",
+    ),
 });
 export interface GatewayUpdateVirtualKeySchema extends Named<
   typeof gatewayUpdateVirtualKeySchemaDefinition
@@ -539,13 +555,28 @@ export const gatewayVirtualKeyCallerSchema: GatewayVirtualKeyCallerSchema =
 
 export type GatewayVirtualKeyCaller = z.infer<typeof gatewayVirtualKeyCallerSchema>;
 
+/** The API key and the person a create came in as: where a new key's lineage starts (ADR-210). */
+const gatewayCredentialRequesterSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1).nullable(), userId: z.string().min(1).nullable() })
+  .readonly();
+export interface GatewayCredentialRequesterSchema extends Named<
+  typeof gatewayCredentialRequesterSchemaDefinition
+> {}
+export const gatewayCredentialRequesterSchema: GatewayCredentialRequesterSchema =
+  gatewayCredentialRequesterSchemaDefinition;
+
+export type GatewayCredentialRequester = z.infer<typeof gatewayCredentialRequesterSchema>;
+
 /**
  * A virtual key caller the application resolved. `projectId` is the one project the credential
  * acts in, or null for a key that names none and so reaches whatever its grants reach.
  */
 const gatewayAuthorizedVirtualKeyCallerSchemaDefinition = gatewayAuthorizedKeyCallerSchema
   .unwrap()
-  .extend({ projectId: z.string().min(1).nullable() })
+  .extend({
+    projectId: z.string().min(1).nullable(),
+    requestedBy: gatewayCredentialRequesterSchema,
+  })
   .readonly();
 export interface GatewayAuthorizedVirtualKeyCallerSchema extends Named<
   typeof gatewayAuthorizedVirtualKeyCallerSchemaDefinition
@@ -556,3 +587,39 @@ export const gatewayAuthorizedVirtualKeyCallerSchema: GatewayAuthorizedVirtualKe
 export type GatewayAuthorizedVirtualKeyCaller = z.infer<
   typeof gatewayAuthorizedVirtualKeyCallerSchema
 >;
+
+const langwatchModelPriceTierSchema = z.object({
+  below_input_tokens: z.number().optional(),
+  input_per_1m_tokens_usd: z.number(),
+  pricing_version: z.string().optional(),
+  charged_from: z.string().optional(),
+});
+
+/** One LangWatch model exactly as the gateway's `/v1/models` lists it (ADR-280). */
+const langwatchModelListSchemaDefinition = z.object({
+  object: z.literal("list"),
+  data: z.array(
+    z.object({
+      id: z.string(),
+      object: z.literal("model"),
+      created: z.literal(0),
+      owned_by: z.literal("langwatch"),
+      pricing: z.union([
+        z.object({
+          is_average: z.boolean(),
+          pricing_version: z.string().optional(),
+          input_per_1m_tokens_usd: z.number(),
+          output_per_1m_tokens_usd: z.number(),
+          tiers: z.array(langwatchModelPriceTierSchema).optional(),
+        }),
+        z.object({ is_average: z.literal(false), per_1m_characters_usd: z.number() }),
+      ]),
+    }),
+  ),
+});
+export interface LangwatchModelListSchema extends Named<
+  typeof langwatchModelListSchemaDefinition
+> {}
+export const langwatchModelListSchema: LangwatchModelListSchema =
+  langwatchModelListSchemaDefinition;
+export type LangwatchModelList = z.infer<typeof langwatchModelListSchema>;

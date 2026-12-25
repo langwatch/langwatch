@@ -457,10 +457,15 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("facetValues")
     .withPermission("traces:view")
-    .handle(async ({ app, input, authorization }) =>
+    .handle(async ({ app, input, actor, authorization }) =>
       facetValuesResultSchema.parse(
         await app.readFacetValues({
           authorization,
+          protections: await app.resolveViewerProtections({
+            projectId: input.projectId,
+            userId: actor.id,
+            authorization,
+          }),
           timeRange: input.timeRange,
           facetKey: input.facetKey,
           prefix: input.prefix,
@@ -470,31 +475,55 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
       ),
     )
 
+    // Each asks the project's model, as translate does: held under sign-up review (ADR-223).
     .procedure("aiQuery")
+    .spends()
     .withPermission("traces:view")
-    .handle(({ app, input, authorization }) =>
+    .handle(async ({ app, input, actor, authorization }) =>
       app.aiQuery({
         projectId: input.projectId,
         authorization,
+        protections: await app.resolveViewerProtections({
+          projectId: input.projectId,
+          userId: actor.id,
+          authorization,
+        }),
         prompt: input.prompt,
         timeRange: { from: input.timeRange.from, to: input.timeRange.to },
       }),
     )
 
     .procedure("aiAction")
+    .spends()
     .withPermission("traces:view")
-    .handle(({ app, input, authorization }) =>
+    .handle(async ({ app, input, actor, authorization }) =>
       app.aiAction({
         projectId: input.projectId,
         authorization,
+        protections: await app.resolveViewerProtections({
+          projectId: input.projectId,
+          userId: actor.id,
+          authorization,
+        }),
         prompt: input.prompt,
         timeRange: { from: input.timeRange.from, to: input.timeRange.to },
       }),
     )
 
     .procedure("routeSearch")
+    .spends()
     .withPermission("traces:view")
-    .handle(({ app, input, authorization }) => app.routeSearch({ ...input, authorization }))
+    .handle(async ({ app, input, actor, authorization }) =>
+      app.routeSearch({
+        ...input,
+        authorization,
+        protections: await app.resolveViewerProtections({
+          projectId: input.projectId,
+          userId: actor.id,
+          authorization,
+        }),
+      }),
+    )
 
     .procedure("header")
     .withPermission("traces:view")
@@ -528,6 +557,12 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
       tracesEvaluationRunsSchema.parse(
         await app.readEvaluationRuns({ ...input, authorization, viewerUserId: actor.id }),
       ),
+    )
+
+    .procedure("instantEvalResults")
+    .withPermission("traces:view")
+    .handle(({ app, input, authorization, actor }) =>
+      app.readInstantEvalResults({ ...input, authorization, viewerUserId: actor.id }),
     )
 
     .procedure("traceLogs")

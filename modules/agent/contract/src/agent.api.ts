@@ -4,6 +4,7 @@ import type { Instant } from "@langwatch/time";
 import type {
   AgentCaller,
   AgentLabel,
+  AgentRequestKey,
   AgentVersions,
   AgentVersionSelector,
   AssignAgentLabelInput,
@@ -46,6 +47,8 @@ import type { AgentPresence } from "./connected-agent.view.ts";
 /** Callable capability exposed by the composed Agent application. */
 export interface AgentApi {
   listWorkflowConfigs(input: AgentWorkflowInput): Promise<AgentWorkflowConfig[]>;
+  /** Ids of the workflows the project's live agents run, read in one query. */
+  listLinkedWorkflowIds(input: { projectId: string }): Promise<string[]>;
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void>;
   getPresence(input: {
     projectId: string;
@@ -126,6 +129,11 @@ export interface AgentApi {
     } & AgentVersionSelector,
   ): Promise<AgentOverview>;
   list(input: { projectId: string; page: number; limit: number }): Promise<AgentPage>;
+  /**
+   * Asked before a REST write, whose own permission only runs the project: in a closed personal
+   * project the key must be able to see inside too (ADR-272).
+   */
+  authorizeContentWrite(input: { projectId: string; key: AgentRequestKey }): Promise<void>;
   /** `caller` authors version 1 and is recorded as the creator. */
   create(input: CreateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields>;
   /** Appends a version authored by `caller`; the row stays the latest. */

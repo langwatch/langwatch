@@ -37,6 +37,9 @@ const pemArmour = (edge: "BEGIN" | "END", label: string) =>
 const pemBlock = (label: string, body: string) =>
   `${pemArmour("BEGIN", label)}\n${body}\n${pemArmour("END", label)}`;
 
+// These scan megabytes, which takes longer than the default limit on a busy machine.
+const LARGE_TEXT = { timeout: 60_000 };
+
 describe("redactSecretsInText", () => {
   describe("given a built-in provider or cloud key", () => {
     // Provider keys use realistic base64url bodies (`_` and `-`, no inner word
@@ -189,6 +192,142 @@ describe("redactSecretsInText", () => {
       const { text, redactedCount } = redact(input);
       expect(text).not.toContain("MIIEvQIBADANBgkqh");
       expect(redactedCount).toBe(1);
+    });
+
+    // A short text is never cut, so what it becomes there is what a cut must not change.
+    const acrossCut = [
+      ...["", "RSA ", "EC ", "DSA ", "OPENSSH ", "ENCRYPTED "].map((kind) => ({
+        name: `a ${kind}private key`,
+        secret: pemBlock(`${kind}PRIVATE KEY`, "MIIEvQIBADANBgkqh\nMIIEvQIBADANBgkqh"),
+      })),
+      { name: "a PGP key", secret: pemBlock("PGP PRIVATE KEY BLOCK", "lQOYBGQxMIIEvQ\n\n=aB3d") },
+      {
+        name: "a PuTTY key",
+        secret: `PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n${BODY}\nPrivate-MAC: ${HEX}\n\n`,
+      },
+      { name: "a bearer token", secret: `Bearer ${BODY}` },
+      { name: "a bearer token on the next line", secret: `Bearer \n ${BODY}` },
+      { name: "basic credentials", secret: `Basic ${BODY}` },
+      { name: "an authorization scheme", secret: `Authorization: Token ${HEX}` },
+      { name: "a labelled password", secret: "password here now: tr0ub4dor-and-3-horses" },
+      { name: "a client key", secret: `client-key-data: ${BODY}` },
+    ];
+    const surroundings = [
+      { place: "a text of one line", wrap: (text: string) => text },
+      { place: "a JSON text", wrap: (text: string) => JSON.stringify({ content: text }) },
+    ];
+
+    /** @scenario "A label and its secret on two sides of a cut are read together" */
+    it.each(
+      acrossCut.flatMap((value) =>
+        surroundings.map((surrounding) => ({ ...value, ...surrounding })),
+      ),
+    )("masks $name across every cut in $place", ({ secret, wrap }) => {
+      const short = redact(wrap(`word ${secret} tail`)).text;
+      expect(short).toContain("[SECRET]");
+      const breaks = [...secret.matchAll(/\s|-----$/g)].map(({ index }) => index);
+      const differing = breaks.flatMap((at) =>
+        [-2, 0, 2].filter((offset) => {
+          const filler = "word ".repeat(Math.floor((SCAN_BUDGET - at + offset) / 5));
+          const { text } = redact(wrap(`${filler}${secret} tail`));
+          return text !== short.replace("word ", filler);
+        }),
+      );
+      expect(differing).toEqual([]);
+    });
+
+    /** @scenario "A label and its secret on two sides of a cut are read together" */
+    it("masks a value that a custom pattern finds by the label beside it", () => {
+      const value = "Zq7Lm2Xw9Rt4";
+      const custom = compileSecretPatterns([
+        String.raw`(?<=customer-key: )\w+`,
+        String.raw`\w+(?= is the customer key)`,
+      ]);
+      const image = "a".repeat(300_000);
+      const stored = [`customer-key: ${value}`, `${value} is the customer key`].map(
+        (words) =>
+          redact(JSON.stringify({ content: `the user sent ${words}`, image }), custom).text,
+      );
+      expect(stored).toEqual([
+        JSON.stringify({ content: "the user sent customer-key: [SECRET]", image }),
+        JSON.stringify({ content: "the user sent [SECRET] is the customer key", image }),
+      ]);
+    });
+
+    it("masks the password of a URL whose scheme is before the cut", () => {
+      const filler = "a,".repeat(125_000 + 2_048).slice("https".length);
+      const { text } = redact(`${filler}https://svc:tr0ub4dor@db.example.com`);
+      expect(text).toBe(`${filler}https://svc:[SECRET]@db.example.com`);
+    });
+
+    it("masks all of a token of thousands of characters after a cut", () => {
+      const token = BODY.repeat(300);
+      const filler = "word ".repeat(SCAN_BUDGET / 5 - 2);
+      expect(redact(`${filler}Bearer ${token} tail`).text).toBe(`${filler}Bearer [SECRET] tail`);
+    });
+
+    it.each([1_000, 5_000, 20_000])("masks a token at a second cut %i characters on", (gap) => {
+      const start = `${"word ".repeat(SCAN_BUDGET / 5 - 100)}${"a".repeat(gap)}`;
+      const image = "a".repeat(300_000);
+      const text = JSON.stringify({ content: `${start} Bearer ${BODY}`, image });
+      expect(redact(text).text).toBe(
+        JSON.stringify({ content: `${start} Bearer [SECRET]`, image }),
+      );
+    });
+
+    it(
+      "scans open PuTTY keys about as fast as other words when their rule is off",
+      LARGE_TEXT,
+      () => {
+        const cpuTime = (words: string) => {
+          const text = words.repeat(24_000_000 / words.length);
+          const before = process.cpuUsage();
+          redactSecretsInText({ text, skipRuleIds: ["putty_private_key"] });
+          return process.cpuUsage(before).user;
+        };
+        const plain = cpuTime("PuTTY-User-Key-Name-3: words here ");
+        expect(cpuTime("PuTTY-User-Key-File-3: words here ") / plain).toBeLessThan(2);
+      },
+    );
+
+    it("masks a key wherever the cut falls in a text without whitespace", () => {
+      const key = `ghp_${"aB3dEf7gHi2j".repeat(3)}`;
+      const start = '{"a":"","b":"'.length;
+      const survived = [2, 5, 20, 39].filter((at) => {
+        const filler = "a".repeat(SCAN_BUDGET + 4_096 - start - at);
+        const { text } = redact(`{"a":"${filler}","b":"${key}","c":"${"a".repeat(9_000)}"}`);
+        return text.includes(key);
+      });
+      expect(survived).toEqual([]);
+    });
+
+    it("scans many unfinished key blocks in time that grows with the text", LARGE_TEXT, () => {
+      const text = "-----BEGIN PRIVATE KEY----- words here ".repeat(50_000);
+      const before = process.cpuUsage();
+      expect(redact(text).text === text).toBe(true);
+      expect(process.cpuUsage(before).user / 1_000).toBeLessThan(6_000);
+    });
+
+    it("masks a key block that is longer than a slice", () => {
+      const lines = `${BODY}\n`.repeat(12_000);
+      for (const block of [
+        `PuTTY-User-Key-File-3: ssh-rsa\n${lines}\n`,
+        pemBlock("RSA PRIVATE KEY", lines),
+      ]) {
+        const { text } = redact(`${"word ".repeat(45_000)}${block} tail`);
+        expect(text.startsWith("word ".repeat(45_000) + "[SECRET]")).toBe(true);
+        expect(text.endsWith("tail")).toBe(true);
+        expect(text).not.toContain(BODY);
+      }
+    });
+
+    it("leaves a text without secrets as it is around a cut", () => {
+      const prose = "the bearer of the basic password reset token is a user \n ".repeat(12_000);
+      // The window around the cut starts inside a word here, where `sk-` starts no word.
+      const words = "ask-x ".repeat(90_000);
+      for (const text of [prose, words]) {
+        expect(redact(text, compileSecretPatterns(["sk-.*"])).text === text).toBe(true);
+      }
     });
   });
 
@@ -425,6 +564,29 @@ describe("redactSecretsInText, beyond the known-vendor list", () => {
       expect(text).toBe("Authorization: Basic [SECRET]");
     });
   });
+
+  describe("given a typed password holding symbols that also mark templates", () => {
+    /** @scenario "A typed password keeps its symbols and is redacted whole" */
+    it("redacts a password that starts with $ and holds a lone >", () => {
+      const result = redact("Login for me \n\nPassword: $hjkvbn=Tr7>Plmqa3%@wxyz");
+      expect(result).toEqual({ text: "Login for me \n\nPassword: [SECRET]", redactedCount: 1 });
+    });
+
+    it("redacts a password holding a lone < or ]", () => {
+      expect(redact("pwd: Lp4<Rt7#Zk1Xq9mWv2").text).toBe("pwd: [SECRET]");
+      expect(redact("passphrase=Rt7]Zk1#Xq9mWv2Lp4").text).toBe("passphrase=[SECRET]");
+    });
+
+    it("keeps the brackets that close the code around the password", () => {
+      expect(redact("login(password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3)").text).toBe(
+        "login(password=[SECRET])",
+      );
+      expect(redact("password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3!(old)").text).toBe("password=[SECRET](old)");
+      expect(redact("<td>password=h9Kd2Lm4Nq7Pr1Ts5Vw8Xz3</td>").text).toBe(
+        "<td>password=[SECRET]</td>",
+      );
+    });
+  });
 });
 
 /**
@@ -467,6 +629,12 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
       "a hugging face style model id",
       "Qwen/Qwen3-VL-235B-A22B-Instruct-FP8-dottxt and Meta-Llama-4-Maverick-17B-128E-Instruct-FP8",
     ],
+    ["a password read from a call", "password = getPasswordFromVault()"],
+    ["a password placeholder in angle brackets", "password: <your-password-goes-here>"],
+    ["a braced env reference", "api_key: ${OPENAI_API_KEY_PRODUCTION}"],
+    ["a command substitution", "token=$(cat /run/secrets/api_token)"],
+    ["a command substitution with arguments", "password=$(getPasswordFromVault --project prod)"],
+    ["a template variable", "password: {{database_password_value}}"],
     ["semver bumps", "bumped langwatch from 1.2.1 to 2.6.0 and web to 3.9.0"],
     [
       "a subresource integrity hash",
@@ -641,6 +809,149 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
       "export ACME_API_KEY=$ACME_API_KEY",
     );
   });
+
+  /** @scenario "Ordinary identifiers are never mistaken for secrets" */
+  it("keeps a snake case name that only contains sk- after an underscore", () => {
+    const text = "model=cache_sk-learn-random-forest-v2";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+});
+
+describe("redactSecretsInText, given chat workspace record ids", () => {
+  const ID_BODY = "000000DSUx4UGfCpVOBd4uE0mwEL2";
+  const recordIds = ["agent", "message", "channel", "workspace", "feeditem"].map(
+    (prefix) => `${prefix}_${ID_BODY}`,
+  );
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it.each(recordIds)("keeps %s whole in free text", (recordId) => {
+    const text = `replied to ${recordId} in the thread`;
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it.each([
+    ["a URL path", `GET /agents/agent_${ID_BODY}/messages/message_${ID_BODY}`],
+    ["a word after the id", `channel_${ID_BODY}_reply`],
+    ["a word before the id", `reply_message_${ID_BODY}`],
+  ])("keeps ids joined into %s", (_label, text) => {
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key written next to a record id", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId} ${key}`).text).toBe(`${recordId} [SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a key caught on shape alone next to a record id", () => {
+    const key = `zyq_${BODY.slice(0, 30)}`;
+    const recordId = `channel_${ID_BODY}`;
+
+    expect(redact(`${recordId},${key}`).text).toBe(`${recordId},[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key joined to a record id by an underscore", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId}_${key}`).text).toBe(`${recordId}_[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key joined to a record id by a hyphen", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId}-${key}`).text).toBe(`${recordId}-[SECRET]`);
+  });
+
+  /** @scenario "A chat workspace record id survives secret redaction" */
+  it("still redacts a provider key written straight after a hyphen", () => {
+    const key = `sk-proj-${BODY.slice(0, 40)}`;
+    const recordId = `message_${ID_BODY}`;
+
+    expect(redact(`${recordId} -${key}`).text).toBe(`${recordId} -[SECRET]`);
+  });
+});
+
+describe("redactSecretsInText, given a key that starts with a chat workspace word", () => {
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each([
+    ["a key named after the word", `agent_token_${BODY.slice(0, 40)}`],
+    ["a secret named after the word", `workspace_secret_${BODY.slice(0, 40)}`],
+    ["a body longer than a record id", `agent_${BODY.slice(0, 40)}`],
+    ["a 30 character body", `agent_${BODY.slice(0, 30)}`],
+    ["a 32 character body", `message_${BODY.slice(0, 32)}`],
+    ["an upper case prefix", `WORKSPACE_${BODY.slice(0, 29)}`],
+    ["a hyphen after the word", `channel-${BODY.slice(0, 29)}`],
+    ["an id-length body with one leading zero", `workspace_0${BODY.slice(0, 28)}`],
+  ])("redacts %s", (_label, key) => {
+    expect(redact(`use ${key} here`).text).toBe("use [SECRET] here");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["_", "__", "/", "_x_"])("redacts a bare key glued to a record id by %s", (glue) => {
+    const text = `message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${BODY.slice(0, 40)}`;
+
+    expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each(["/", "_", "+"])("redacts a key holding slashes glued to a record id by %s", (glue) => {
+    const key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+
+    expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glue}${key}`).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it.each([
+    "+ABCDEFGH12+IJKLMNOP34+Qrstuvw56",
+    "_Abc1_Def2_Ghi3_Jkl4_Mno5_Pqr6_Stu7",
+    "_abcd1234_efgh5678_ijkl9012_mnop3456",
+    "/Abcdefghijklmnop/Qrstuvwxyzabcdef",
+  ])("redacts a key built from word-like pieces glued to a record id (%s)", (glued) => {
+    expect(redact(`message_000000DSUx4UGfCpVOBd4uE0mwEL2${glued}`).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("keeps a lower case word of up to 16 letters after a record id", () => {
+    const text = "channel_000000DSUx4UGfCpVOBd4uE0mwEL2_conversationlogs";
+
+    expect(redact(text)).toEqual({ text, redactedCount: 0 });
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("redacts a lower case run longer than 16 letters after a record id", () => {
+    const text = "channel_000000DSUx4UGfCpVOBd4uE0mwEL2_internationalization";
+
+    expect(redact(text).text).toBe("[SECRET]");
+  });
+
+  /** @scenario "A key that only starts with a chat workspace word is still redacted" */
+  it("redacts a shape-only key joined to a record id by a hyphen", () => {
+    const key = `zyq_${BODY.slice(0, 30)}`;
+
+    expect(redact(`channel_000000DSUx4UGfCpVOBd4uE0mwEL2-${key}`).text).toBe("[SECRET]");
+  });
+});
+
+describe("redactSecretsInText, given a long run of separators after a short prefix", () => {
+  /** @scenario "A large payload is scanned within the ingestion budget" */
+  it("completes well inside the ingestion budget", () => {
+    const text = `ab_${"-".repeat(64_000)}Xy12Ab34Cd56Ef78Gh90Ij12Kl`;
+
+    const started = performance.now();
+    redact(text);
+
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe("redactSecretsInText, given a payload the size of the scan budget", () => {
@@ -666,6 +977,7 @@ describe("redactSecretsInText, given a payload the size of the scan budget", () 
       ["a long hyphen run", "a-".repeat(50_000)],
       ["a keyword followed by filler", `api_key: ${"a".repeat(100_000)}`],
       ["repeated keywords", "password=".repeat(20_000)],
+      ["a keyword followed by unclosed brackets", `password: ${"<(".repeat(50_000)}`],
       ["repeated open quotes", `${'api_key:"'.repeat(20_000)}x`],
       // Lowercase prose is the worst case for the connection-URL rule, whose
       // scheme is a run of letters. With the scheme leading the match every

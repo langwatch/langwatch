@@ -4,6 +4,7 @@
  * (dashboards-v2.feature). `organization-curated.screen.tsx` opens it at the organization level.
  */
 
+import { curatedBoardPointerId } from "@langwatch/analytics-catalogue";
 import { UiPageNotFound } from "@langwatch/browser/page-fallbacks";
 import { Button, VStack } from "@langwatch/design-system/primitives";
 import { LayoutTemplate } from "lucide-react";
@@ -13,7 +14,7 @@ import {
   useDashboardAutoRefresh,
 } from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
-import { DashboardRefreshedAtContext } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
+import { DashboardRefreshProvider } from "../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
 import { useBlockPickerAddress } from "../../behavior/use-block-picker-address.ts";
 import { useBoardReader } from "../../behavior/use-board-access.ts";
@@ -35,7 +36,7 @@ import {
   widgetPromptDraft,
 } from "../../langy/model/board-langy.ts";
 import { BoardLangy } from "../../langy/ui/sections/board-langy.tsx";
-import { CURATED_SEGMENT } from "../../model/boards.ts";
+import { boardPeriodKey } from "../../model/board-period.ts";
 import { type CuratedBoard, curatedBoardById } from "../../model/curated-boards.ts";
 import { AddBlockCard } from "../blocks/blank-board.tsx";
 import { BoardHeader } from "../blocks/board-header.tsx";
@@ -81,9 +82,10 @@ function OpenCuratedBoard({
   const { grain, custom, period, setRange, setCustom, setGrain } = useBoardPeriod({
     refreshedAt: autoRefresh.refreshedAt,
   });
+  const boardPointerId = curatedBoardPointerId(board.templateId);
   const subject = boardSubject({
     board: {
-      id: `${CURATED_SEGMENT}/${board.templateId}`,
+      id: boardPointerId,
       name: board.name,
       templateId: board.templateId,
     },
@@ -142,6 +144,7 @@ function OpenCuratedBoard({
           pointer={{
             boardKind: "template",
             boardId: board.templateId,
+            boardPointerId,
             widgetCount: board.widgets.length,
           }}
           action={
@@ -179,7 +182,10 @@ function OpenCuratedBoard({
         {...(mayCreate ? { onOpenPicker: openPicker } : {})}
       />
       <DashboardRefetchIntervalContext.Provider value={autoRefresh.refetchInterval}>
-        <DashboardRefreshedAtContext.Provider value={autoRefresh.refreshedAt}>
+        <DashboardRefreshProvider
+          refreshedAt={autoRefresh.refreshedAt}
+          refreshNows={autoRefresh.refreshNows}
+        >
           <VStack align="stretch" gap={4}>
             <EmptyWidgetsBanner
               emptyWidgetNames={emptyWidgetNames}
@@ -201,7 +207,7 @@ function OpenCuratedBoard({
               boardName={board.name}
               widgets={board.widgets}
               period={period}
-              periodKey={`${range}:${grain}`}
+              periodKey={boardPeriodKey({ range, grain, period })}
               langyFor={
                 langy.enabled
                   ? (widget) => ({
@@ -238,7 +244,7 @@ function OpenCuratedBoard({
             />
             {mayEdit && <AddBlockCard onClick={addWidget} />}
           </VStack>
-        </DashboardRefreshedAtContext.Provider>
+        </DashboardRefreshProvider>
       </DashboardRefetchIntervalContext.Provider>
       {mayCreate && picker.isOpen && !saved.isLoading && (
         <BlockPickerDialog

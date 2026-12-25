@@ -2,6 +2,8 @@ import { defineModuleVitestConfig } from "@langwatch/vitest-config";
 
 export default defineModuleVitestConfig({
   kind: "jsdom",
+  // One file stands in for Web Push; a shared registry would hand the others its real module.
+  isolate: true,
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],

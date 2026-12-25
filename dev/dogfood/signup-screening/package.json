@@ -1,0 +1,21 @@
+{
+  "name": "signup-screening-evals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Measures the sign-up screening's decision model on the eval dataset in our LangWatch project, through LangWatch experiments",
+  "type": "module",
+  "scripts": {
+    "eval": "node --env-file-if-exists=.env eval.ts",
+    "test": "vitest run",
+    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc --noEmit"
+  },
+  "dependencies": {
+    "@langwatch/organization-contract": "file:../../../modules/organization/contract",
+    "langwatch": "file:../../../sdks/typescript"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.0.0"
+  }
+}

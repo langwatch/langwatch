@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ConnectedWorkspace } from "../../repositories/langy-local-presence.repository.ts";
 import { LangyMemoryStore } from "../../repositories/memory/langy-memory.store.ts";
 import { LangyLocalPresenceMemoryRepository } from "../../repositories/memory/memory.langy-local-presence.repository.ts";
+import type { ControlTurnStarter } from "../../rules/langy-local-session-contract.rules.ts";
 import { createLocalConnectTurnSubscriber } from "../langy-local-connect-turn.subscriber.ts";
 import {
   agentRespondedEvent,
@@ -22,7 +23,10 @@ import {
 const context: EventSubscriberContext = { tenantId: PROJECT_ID, aggregateId: CONVERSATION_ID };
 
 let presence: LangyLocalPresenceMemoryRepository;
-let startedTurns: { userId: string; text: string; idempotencyKey: string }[];
+let startedTurns: Pick<
+  Parameters<ControlTurnStarter["start"]>[0],
+  "userId" | "text" | "idempotencyKey" | "startedByApiKeyId"
+>[];
 let turnStartOutcome: "ok" | "in_progress";
 let folded: ProjectionCursor;
 let status: string;
@@ -48,9 +52,14 @@ function subscriber() {
     presence: () => presence,
     conversations: { getById: async () => ({ cursor: folded, status }) },
     turns: {
-      async start({ userId, text, idempotencyKey }) {
+      async start({ userId, text, idempotencyKey, startedByApiKeyId }) {
         if (turnStartOutcome === "in_progress") throw new LangyTurnInProgressError();
-        startedTurns.push({ userId, text, idempotencyKey });
+        startedTurns.push({
+          userId,
+          text,
+          idempotencyKey,
+          ...(startedByApiKeyId ? { startedByApiKeyId } : {}),
+        });
       },
     },
   });
@@ -96,6 +105,21 @@ describe("given a folder that connected while the turn before still read as in f
       await subscriber().handle(turnEnded(), context);
       await subscriber().handle(turnEnded("evt_3"), context);
       expect(startedTurns).toHaveLength(1);
+    });
+
+    /** @scenario "Sharing a folder from the terminal names the key it was approved with" */
+    it("starts it under the session key the folder connected with", async () => {
+      await presence.oweConnectTurn({
+        conversationId: CONVERSATION_ID,
+        projectId: PROJECT_ID,
+        userId: "user_1",
+        requestId: "lcr_1",
+        startedByApiKeyId: "session-key",
+      });
+
+      await subscriber().handle(turnEnded(), context);
+
+      expect(startedTurns).toMatchObject([{ startedByApiKeyId: "session-key" }]);
     });
 
     it("keeps the debt while the ended turn's admission is still held, and pays it on the retry", async () => {

@@ -11,7 +11,6 @@ import {
   RestHost,
 } from "@langwatch/api/rest";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
-import { AuthApi } from "@langwatch/auth-contract";
 import { AutomationApi } from "@langwatch/automation-contract";
 import { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
@@ -155,6 +154,7 @@ describe("the api process installation", () => {
         enabled: true,
         customKeys: { ELEVENLABS_API_KEY: "xi-invented" },
         scopes: [{ scopeType: "ORGANIZATION", scopeId: organization.id }],
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       await expect(
@@ -188,33 +188,48 @@ describe("the api process installation", () => {
 
   /** @scenario "The api answers the CLI device flow routes main serves" */
   it("answers every CLI device-flow route from the installed auth module", async () => {
-    const { runtime } = await bootApi();
+    const closed = {
+      authenticate: () => {
+        throw new Error("the device flow authenticates its caller itself.");
+      },
+    };
+    const host = RestHost.create({
+      authz: restTestAuthorization().forRequest(),
+      identities: {
+        project: closed,
+        organization: closed,
+        api_key: closed,
+        instance_admin: closed,
+        browser: closed,
+      },
+      bearers: () => closed,
+      audit: { record: async () => {} },
+    });
+    const hono = host.app;
+    const mountNothing = { mount: () => {} };
+    let mounted = false;
+    // The booted process mounts the family with the middleware context its module provides.
+    const deviceFlowOnly: FeatureRestHost<unknown> = {
+      mount: (declaration, app, options) => {
+        if (restFamilySchema.parse(declaration).namespace !== "auth-cli") return;
+        mounted = true;
+        host.mount(declaration, app, options);
+      },
+    };
+    const { runtime } = await bootApi({
+      surface: () => ({
+        hosts: {
+          rest: deviceFlowOnly,
+          trpc: mountNothing,
+          websocket: mountNothing,
+          rawhttp: mountNothing,
+        },
+        serve: () => void 0,
+      }),
+    });
 
     try {
-      const closed = {
-        authenticate: () => {
-          throw new Error("the device flow authenticates its caller itself.");
-        },
-      };
-      const host = RestHost.create({
-        authz: restTestAuthorization().forRequest(),
-        identities: {
-          project: closed,
-          organization: closed,
-          api_key: closed,
-          instance_admin: closed,
-          browser: closed,
-        },
-        bearers: () => closed,
-        audit: { record: async () => {} },
-      });
-      const hono = host.app;
-      const deviceFlow = processModules
-        .filter((module) => module.apiContract === AuthApi)
-        .flatMap((module) => module.transports ?? [])
-        .find((transport) => transport.protocol === "rest" && transport.namespace === "auth-cli");
-      if (!deviceFlow) throw new Error("no installed module declares the auth-cli family");
-      host.mount(deviceFlow.router(), () => runtime.service(AuthApi));
+      if (!mounted) throw new Error("no installed module declares the auth-cli family");
       const post = (path: string, body: object) =>
         new Request(`http://api.test${path}`, {
           method: "POST",
@@ -497,30 +512,30 @@ describe("the api process installation", () => {
     }
   });
 
-  it("installs the governance tools on a hosted MCP session", async () => {
+  it("installs on each hosted MCP session only the governance tools its caller can use", async () => {
     const { runtime } = await bootApi();
 
     try {
-      const registered: string[] = [];
-      runtime.service(GovernanceRestApi).registerMcpTools({
-        server: {
-          tool: (name) => {
-            registered.push(name);
-            return undefined;
+      const registeredFor = (callerUserId: string | undefined) => {
+        const registered: string[] = [];
+        runtime.service(GovernanceRestApi).registerMcpTools({
+          server: {
+            tool: (name) => {
+              registered.push(name);
+              return undefined;
+            },
           },
-        },
-        projectId: "project-1",
-        callerUserId: undefined,
-      });
+          projectId: "project-1",
+          callerUserId,
+        });
+        return registered;
+      };
 
-      expect(registered).toEqual([
+      expect(registeredFor(undefined)).toEqual([
         "governance_ingestion_templates_list",
-        "governance_ingestion_templates_admin_list",
         "governance_ingestion_templates_get",
-        "governance_ingestion_templates_create",
-        "governance_ingestion_templates_update_ottl_rules",
-        "governance_ingestion_templates_clone_from_platform",
-        "governance_ingestion_templates_archive",
+      ]);
+      expect(registeredFor("user-1")).toEqual([
         "governance_ingestion_keys_list",
         "governance_ingestion_keys_mint",
         "governance_ingestion_keys_revoke",

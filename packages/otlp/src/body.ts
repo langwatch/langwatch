@@ -324,7 +324,7 @@ export function parseOtlpLogs(
     return { ok: true, request: { resourceLogs: [] } };
   }
   const parsed = parseWithFallback<IExportLogsServiceRequest>(body, contentType, logRequestType);
-  if (parsed.ok && contentType !== "application/json") {
+  if (parsed.ok && !namesJson(contentType)) {
     restoreEventNames({ request: parsed.request, body });
   }
   return parsed;
@@ -358,6 +358,11 @@ export function parseOtlpMetrics(
   return parseWithFallback<IExportMetricsServiceRequest>(body, contentType, metricsRequestType);
 }
 
+/** A JSON `Content-Type`, whatever its case and parameters (`application/json; charset=utf-8`). */
+function namesJson(contentType: string | null | undefined): boolean {
+  return contentType?.split(";", 1)[0]?.trim().toLowerCase() === "application/json";
+}
+
 function parseWithFallback<T>(
   body: ArrayBuffer,
   contentType: string | null | undefined,
@@ -368,7 +373,7 @@ function parseWithFallback<T>(
 ): OtlpParseResult<T> {
   let request: T;
   try {
-    if (contentType === "application/json") {
+    if (namesJson(contentType)) {
       request = JSON.parse(Buffer.from(body).toString("utf-8")) as T;
     } else {
       request = protoType.decode(new Uint8Array(body));

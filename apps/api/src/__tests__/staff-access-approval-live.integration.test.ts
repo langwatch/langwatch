@@ -23,8 +23,12 @@ import {
   callTrpc,
   liveStoresConfigured,
   openLivePrisma,
+  removeSeededTraces,
   removeSignedUpRows,
+  seedEvaluationRun,
+  seedOrganization,
   seedProject,
+  seedTraceSummary,
   signUpSession,
   type LiveApi,
   type LiveSession,
@@ -179,6 +183,81 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
     }
   }
 
+  /** Enrols an agent of the operator's with the passkey and answers its requester key. */
+  async function enrolAgent(name: string): Promise<string> {
+    const origin = api.baseUrl;
+    // A void mutation goes without a body, as the tRPC client sends it.
+    const enrolOptions = await api.fetch("/api/trpc/staffAccess.enrolOptions", {
+      method: "POST",
+      headers: { ...operator.headers, "content-type": "application/json" },
+    });
+    const enrolOptionsBody = await enrolOptions.text();
+    expect(enrolOptions.status, enrolOptionsBody).toBe(200);
+    const enrolChallenge = optionsSchema.parse(
+      z.object({ result: z.object({ data: z.unknown() }) }).parse(JSON.parse(enrolOptionsBody))
+        .result.data,
+    );
+    expect(enrolChallenge.rpId).toBe(new URL(origin).hostname);
+    const enrolled = await callTrpc({
+      api,
+      path: "staffAccess.enrol",
+      kind: "mutation",
+      session: operator,
+      input: {
+        name,
+        assertion: authenticator.assert({ ...enrolChallenge, origin }),
+      },
+    });
+    expect(enrolled.status, enrolled.body).toBe(200);
+    return enrolledSchema.parse(enrolled.data).requesterKey;
+  }
+
+  /** The agent's request, approved by the operator with a real passkey signature. */
+  async function approvedRequest({
+    requesterKey,
+    ask,
+  }: {
+    requesterKey: string;
+    ask: Readonly<{ scopes: string[]; functions: string[]; organization?: string }>;
+  }) {
+    const origin = api.baseUrl;
+    const asked = await rest({
+      path: "/api/staff-access/requests",
+      bearer: requesterKey,
+      ip: AGENT_IP,
+      body: {
+        ...ask,
+        reason: REASON,
+        codeChallenge: CODE_CHALLENGE,
+        codeChallengeMethod: "S256",
+        machine: "operator-macbook",
+      },
+    });
+    expect(asked.status, asked.text).toBe(200);
+    const { requestId } = createdSchema.parse(asked.json);
+    requestIds.push(requestId);
+
+    const choice = { requestId, spendApproved: false };
+    const approvalOptions = await callTrpc({
+      api,
+      path: "staffAccess.approvalOptions",
+      kind: "mutation",
+      session: operator,
+      input: choice,
+    });
+    expect(approvalOptions.status, approvalOptions.body).toBe(200);
+    const approvalChallenge = optionsSchema.parse(approvalOptions.data);
+    const approved = await callTrpc({
+      api,
+      path: "staffAccess.approve",
+      kind: "mutation",
+      session: operator,
+      input: { ...choice, assertion: authenticator.assert({ ...approvalChallenge, origin }) },
+    });
+    expect(approved.status, approved.body).toBe(200);
+    return { requestId, approvalChallenge };
+  }
+
   beforeAll(async () => {
     ({ prisma, close: closePrisma } = openLivePrisma({ label: "staff-access-approval-live" }));
     flagBefore = await prisma.featureFlag.findUnique({ where: { key: FLAG } });
@@ -291,69 +370,12 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
       const ready = await untilOperator(operator);
       expect(ready.status, ready.body).toBe(200);
       expect(overviewSchema.parse(ready.data).hasPasskey).toBe(true);
-      const origin = api.baseUrl;
+      const requesterKey = await enrolAgent("laptop agent");
 
-      // A void mutation goes without a body, as the tRPC client sends it.
-      const enrolOptions = await api.fetch("/api/trpc/staffAccess.enrolOptions", {
-        method: "POST",
-        headers: { ...operator.headers, "content-type": "application/json" },
+      const { requestId, approvalChallenge } = await approvedRequest({
+        requesterKey,
+        ask: { scopes: ["org:metadata"], organization: acme.slug, functions: ["org.snapshot"] },
       });
-      const enrolOptionsBody = await enrolOptions.text();
-      expect(enrolOptions.status, enrolOptionsBody).toBe(200);
-      const enrolChallenge = optionsSchema.parse(
-        z.object({ result: z.object({ data: z.unknown() }) }).parse(JSON.parse(enrolOptionsBody))
-          .result.data,
-      );
-      expect(enrolChallenge.rpId).toBe(new URL(origin).hostname);
-      const enrolled = await callTrpc({
-        api,
-        path: "staffAccess.enrol",
-        kind: "mutation",
-        session: operator,
-        input: {
-          name: "laptop agent",
-          assertion: authenticator.assert({ ...enrolChallenge, origin }),
-        },
-      });
-      expect(enrolled.status, enrolled.body).toBe(200);
-      const { requesterKey } = enrolledSchema.parse(enrolled.data);
-
-      const asked = await rest({
-        path: "/api/staff-access/requests",
-        bearer: requesterKey,
-        ip: AGENT_IP,
-        body: {
-          scopes: ["org:metadata"],
-          organization: acme.slug,
-          reason: REASON,
-          codeChallenge: CODE_CHALLENGE,
-          codeChallengeMethod: "S256",
-          machine: "operator-macbook",
-          functions: ["org.snapshot"],
-        },
-      });
-      expect(asked.status, asked.text).toBe(200);
-      const { requestId } = createdSchema.parse(asked.json);
-      requestIds.push(requestId);
-
-      const choice = { requestId, spendApproved: false };
-      const approvalOptions = await callTrpc({
-        api,
-        path: "staffAccess.approvalOptions",
-        kind: "mutation",
-        session: operator,
-        input: choice,
-      });
-      expect(approvalOptions.status, approvalOptions.body).toBe(200);
-      const approvalChallenge = optionsSchema.parse(approvalOptions.data);
-      const approved = await callTrpc({
-        api,
-        path: "staffAccess.approve",
-        kind: "mutation",
-        session: operator,
-        input: { ...choice, assertion: authenticator.assert({ ...approvalChallenge, origin }) },
-      });
-      expect(approved.status, approved.body).toBe(200);
 
       const row = await prisma.staffAccessRequest.findUniqueOrThrow({ where: { id: requestId } });
       expect(row.status).toBe("approved");
@@ -391,6 +413,121 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
       expect(redeemed.json).not.toHaveProperty("apiKey");
       expect(answer.organizationId).toBe(acme.id);
       expect(answer.functions).toEqual(["org.snapshot"]);
+    }, 90_000);
+  });
+
+  describe("when projects of two organizations and a deleted one ran one evaluator type", () => {
+    const evaluatorType = `test/projects-by-type-${ns}`;
+    const goneProjectId = `test-gone-project-${ns}`;
+    let globex: Awaited<ReturnType<typeof seedOrganization>>;
+    let monitorId: string;
+
+    beforeAll(async () => {
+      globex = await seedOrganization({ prisma, label: "globex-projects-by-type" });
+      await prisma.organizationUser.create({
+        data: { organizationId: globex.organization.id, userId: operator.userId, role: "MEMBER" },
+      });
+      const monitor = await prisma.monitor.create({
+        data: {
+          projectId: acme.projectId,
+          checkType: evaluatorType,
+          name: "PII check",
+          slug: `pii-check-${ns}`,
+          preconditions: [],
+          parameters: {},
+        },
+      });
+      monitorId = monitor.id;
+      const runs = [
+        { tenantId: acme.projectId, evaluatorId: monitorId },
+        { tenantId: acme.projectId, evaluatorId: monitorId },
+        { tenantId: globex.project.id, evaluatorId: "evaluator_called_by_api" },
+        { tenantId: goneProjectId, evaluatorId: "evaluator_of_gone_project" },
+      ];
+      for (const run of runs) await seedEvaluationRun({ ...run, evaluatorType });
+      await seedTraceSummary({ tenantId: acme.projectId, traceId: `trace-acme-${ns}` });
+      for (const n of [1, 2]) {
+        await seedTraceSummary({ tenantId: globex.project.id, traceId: `trace-globex-${n}-${ns}` });
+      }
+    }, 60_000);
+
+    afterAll(async () => {
+      if (monitorId) {
+        await prisma.monitor.deleteMany({ where: { id: monitorId, projectId: acme.projectId } });
+      }
+      if (!globex) return;
+      await removeSeededTraces({ tenantIds: [acme.projectId, globex.project.id, goneProjectId] });
+      await removeSignedUpRows({
+        prisma,
+        userIds: [],
+        organizationIds: [globex.organization.id],
+      });
+    }, 60_000);
+
+    /** @scenario "evaluators.projects_by_type answers projects of several organizations on one page" */
+    it("answers every project on one page with its own organization's facts and traces", async () => {
+      const ready = await untilOperator(operator);
+      expect(ready.status, ready.body).toBe(200);
+      const requesterKey = await enrolAgent("platform agent");
+      const { requestId } = await approvedRequest({
+        requesterKey,
+        ask: { scopes: ["ops:read"], functions: ["evaluators.projects_by_type"] },
+      });
+      const redeemed = await rest({
+        path: `/api/staff-access/requests/${requestId}/redeem`,
+        bearer: requesterKey,
+        ip: AGENT_IP,
+        body: { codeVerifier: VERIFIER },
+      });
+      expect(redeemed.status, redeemed.text).toBe(200);
+      const { opsToken } = z.looseObject({ opsToken: z.string() }).parse(redeemed.json);
+
+      const answered = await rest({
+        path: "/api/staff-access/functions/evaluators.projects_by_type",
+        bearer: opsToken,
+        ip: AGENT_IP,
+        body: {
+          input: { evaluatorType, since: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() },
+        },
+      });
+
+      expect(answered.status, answered.text).toBe(200);
+      const { output } = z
+        .looseObject({
+          output: z.looseObject({ items: z.array(z.looseObject({ projectId: z.string() })) }),
+        })
+        .parse(answered.json);
+      expect(output).toMatchObject({ total: 3, truncated: false, nextCursor: null });
+      const rows = new Map(output.items.map((row) => [row.projectId, row]));
+      expect(rows.get(acme.projectId)).toMatchObject({
+        organizationId: acme.id,
+        kinds: ["monitor"],
+        monitors: 1,
+        enabledMonitors: 1,
+        runs: 2,
+        traces: 1,
+        members: 0,
+        membersActiveSince: 0,
+      });
+      expect(rows.get(globex.project.id)).toMatchObject({
+        organizationId: globex.organization.id,
+        kinds: ["api"],
+        monitors: 0,
+        runs: 1,
+        traces: 2,
+        members: 1,
+        membersActiveSince: 1,
+      });
+      expect(rows.get(goneProjectId)).toMatchObject({
+        organizationId: null,
+        plan: null,
+        runs: 1,
+        traces: 0,
+        lastTraceAt: null,
+        members: null,
+      });
+      expect(answered.text).not.toContain(globex.project.slug);
+      expect(answered.text).not.toContain(globex.organization.slug);
     }, 90_000);
   });
 

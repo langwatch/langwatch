@@ -72,7 +72,7 @@ describe("UserService notification preference", () => {
         const { service, id } = await createPerson();
         await expect(
           service.setNotificationPreference({ id, topic: "langy", choice: "enabled" }),
-        ).resolves.toEqual({ topic: "langy", choice: "enabled" });
+        ).resolves.toEqual({ topic: "langy", choice: "enabled", isAnyTopicEnabled: true });
         await expect(service.getNotificationPreference({ id, topic: "langy" })).resolves.toEqual({
           topic: "langy",
           choice: "enabled",
@@ -84,6 +84,27 @@ describe("UserService notification preference", () => {
           topic: "langy",
           choice: "declined",
         });
+      });
+    });
+  });
+
+  describe("given a person with two features' notifications on", () => {
+    describe("when they turn them off one by one", () => {
+      /** @scenario "Saving a choice says whether any notification is still on" */
+      it("says one is still on, then none", async () => {
+        const { service, id } = await createPerson();
+        await service.setNotificationPreference({ id, topic: "langy", choice: "enabled" });
+        await service.setNotificationPreference({ id, topic: "staff-access", choice: "enabled" });
+
+        await expect(
+          service.setNotificationPreference({ id, topic: "langy", choice: "declined" }),
+        ).resolves.toMatchObject({ isAnyTopicEnabled: true });
+        await expect(
+          service.setNotificationPreference({ id, topic: "staff-access", choice: "declined" }),
+        ).resolves.toMatchObject({ isAnyTopicEnabled: false });
+        await expect(
+          service.getNotificationPreference({ id, topic: "langy" }),
+        ).resolves.toMatchObject({ choice: "declined" });
       });
     });
   });

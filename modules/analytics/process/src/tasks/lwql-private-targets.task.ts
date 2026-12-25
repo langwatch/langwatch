@@ -4,17 +4,26 @@
  * policies, and is what the routed executor signs in as.
  * @see specs/lwql/api.feature
  */
+import type { ClickHouseServerKind } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
+  type LwqlPushedKeyMapTable,
 } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LangWatchQLProvisioningRepository } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import { clickHouseErrorSummary } from "../rules/langwatch-ql-config-store.rules.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import { privateTenantSettingOf } from "../rules/lwql-managed-server.rules.ts";
+import {
+  keyMapModeOf,
+  LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
+  type LwqlKeyMapMode,
+  type LwqlPrivateKeyMapModes,
+} from "../rules/lwql-private-key-map-mode.rules.ts";
 import { unguardedTables } from "../rules/lwql-private-policies.rules.ts";
 import {
   type LwqlPrivateReader,
@@ -29,6 +38,7 @@ import {
   readServerAddress,
 } from "../rules/lwql-private-route.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
+import { LwqlManagedServerUnprovenError } from "../services/langwatch-ql-managed-server-guard.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 import type { LwqlConvergencePlan } from "./lwql-provision.task.ts";
@@ -77,6 +87,25 @@ export class LwqlPrivateDatabaseNotReplicatedError extends Error {
   }
 }
 
+/**
+ * A private server whose `system.replicas` reports more replicas than its widest cluster
+ * reaches, so no read through that cluster proves the collection on each replica.
+ */
+export class LwqlPrivateReplicasUnreachableError extends Error {
+  readonly replicaCount: number;
+  readonly reached: number;
+
+  constructor({ replicaCount, reached }: { replicaCount: number; reached: number }) {
+    super(
+      `the server reports ${replicaCount} replicas but its widest cluster reaches ${reached} ` +
+        "hosts, so the collection cannot be read on each",
+    );
+    this.name = "LwqlPrivateReplicasUnreachableError";
+    this.replicaCount = replicaCount;
+    this.reached = reached;
+  }
+}
+
 type RowReader = Pick<LangWatchQLProvisioningRepository, "queryRows">;
 
 /** Every access store holding the reader, from `system.users`; none while the server lacks it. */
@@ -120,13 +149,45 @@ export async function assertRenderedPrivateServer({
   );
   if (hostCount <= 1) return;
   const database = sqlText.assertIdentifier(names.database, "database");
-  const [row] = await query(
-    `SELECT engine FROM system.databases WHERE name = ${clickHouseLiteral(database)}`,
-  );
-  const engine = typeof row?.engine === "string" ? row.engine : "absent";
+  const engine = (await findDatabaseEngine({ repository, database })) ?? "absent";
   if (engine !== "Replicated") {
     throw new LwqlPrivateDatabaseNotReplicatedError({ database, engine, hostCount });
   }
+}
+
+/** The database's `system.databases.engine`; undefined where the server has no such database. */
+async function findDatabaseEngine({
+  repository,
+  database,
+}: {
+  repository: RowReader;
+  database: string;
+}): Promise<string | undefined> {
+  const name = sqlText.assertIdentifier(database, "database");
+  const [row] = await repository.queryRows(
+    `SELECT engine FROM system.databases WHERE name = ${clickHouseLiteral(name)}`,
+  );
+  return typeof row?.engine === "string" ? row.engine : undefined;
+}
+
+/** What a pushed server's key map is built from: its database's engine and the table it holds. */
+export async function readPushedKeyMapTable({
+  repository,
+  names,
+}: {
+  repository: RowReader;
+  names: LangWatchQLNames;
+}): Promise<LwqlPushedKeyMapTable> {
+  const database = sqlText.assertIdentifier(names.database, "database");
+  const table = sqlText.assertIdentifier(names.keyMapTable, "keyMapTable");
+  const [row] = await repository.queryRows(
+    `SELECT engine FROM system.tables ` +
+      `WHERE database = ${clickHouseLiteral(database)} AND name = ${clickHouseLiteral(table)}`,
+  );
+  return {
+    databaseEngine: await findDatabaseEngine({ repository, database }),
+    existingEngine: typeof row?.engine === "string" ? row.engine : undefined,
+  };
 }
 
 /** Bounds each request, not each target, so one unresponsive server cannot hold the deploy. */
@@ -138,6 +199,8 @@ const SINGLE_NODE_BYPASS = "LWQL_ACCESS_MODEL_SQL_SINGLE_NODE";
 export interface LwqlPrivateEndpoint {
   readonly organizationId?: string;
   readonly url: string;
+  /** Absent is a self-run server. */
+  readonly serverKind?: ClickHouseServerKind;
 }
 
 /** A private server's names: its database, its organisation's reader and the tenant setting. */
@@ -154,33 +217,40 @@ export function privateNamesOf({
     database,
     restrictedUser: reader.username,
     settingsProfile: reader.settingsProfile,
-    // A PostgreSQL-engine table over the scoped project keys: no key row lives on this server.
+    // In postgres mode a PostgreSQL-engine table over the scoped project keys; pushed, a local one.
     keyMapTable: LWQL_PROJECT_KEYS_VIEW,
     tenantSetting,
   };
 }
 
 /**
- * The shared plan, re-aimed at one private server: its database, the organisation's reader as the
- * restricted identity, and the same tenant setting the router sends. The admin URL only opens the
- * repository; no statement names its user, and no shared Postgres credential comes along.
+ * The shared plan, re-aimed at one private server: its database, the organisation's reader and the
+ * tenant setting the router sends. The admin URL only opens the repository, and no shared Postgres
+ * credential comes along. A managed server mounts no users.d, so it is always in sql mode.
  */
 export function privatePlanOf({
   shared,
   endpoint,
   address,
   reader,
+  keyMapMode,
 }: {
   shared: LwqlConvergencePlan;
   endpoint: LwqlPrivateEndpoint;
   address: LwqlServerAddress;
   reader: LwqlPrivateReader;
+  /** The organisation's own `LWQL_PRIVATE_KEY_MAP__` mode, already read as admissible. */
+  keyMapMode: LwqlKeyMapMode;
 }): LwqlConvergencePlan {
   const { database } = address;
+  const { serverKind = "self-run" } = endpoint;
   // A private server is judged by its own access store, never by the shared run's bypass.
-  const settings = Object.fromEntries(
-    Object.entries(shared.settings).filter(([name]) => name !== SINGLE_NODE_BYPASS),
-  );
+  const settings = {
+    ...Object.fromEntries(
+      Object.entries(shared.settings).filter(([name]) => name !== SINGLE_NODE_BYPASS),
+    ),
+    ...(serverKind === "managed" ? { LWQL_ACCESS_MODEL_MODE: "sql" } : {}),
+  };
   return {
     ...shared,
     request: {
@@ -196,7 +266,13 @@ export function privatePlanOf({
       // The shared Postgres is never named to a customer's server; its login is the config's.
       endpoint: { host: "", port: 0, database: "" },
     },
-    names: privateNamesOf({ database, reader, tenantSetting: shared.names.tenantSetting }),
+    names: privateNamesOf({
+      database,
+      reader,
+      tenantSetting: privateTenantSettingOf({ shared: shared.names.tenantSetting, serverKind }),
+    }),
+    keyMapMode,
+    serverKind,
     settings,
     sourceDatabase: () => database,
     openRepository: () =>
@@ -287,8 +363,8 @@ function warnNotProvisioned({
 }): void {
   if (error instanceof LwqlPrivateCollectionAbsentError) {
     logger.warn(
-      { organizationId },
-      "LangWatchQL private provisioning stopped: the organisation's ClickHouse holds no lwql_postgres named collection; its queries stay refused until infra mounts it",
+      { organizationId, cause: clickHouseErrorSummary(error.cause) },
+      "LangWatchQL private provisioning stopped: the organisation's ClickHouse could not read through the lwql_postgres named collection (absent, or its Postgres unreachable or refusing the login); its queries stay refused until that read succeeds",
     );
     return;
   }
@@ -304,6 +380,24 @@ function warnNotProvisioned({
     logger.warn(
       { organizationId, database, engine, hostCount },
       "LangWatchQL private provisioning stopped: the organisation's ClickHouse has more than one host and its database does not use the Replicated engine, so the views would reach one host only. The server is not converged until the database is Replicated",
+    );
+    return;
+  }
+  if (error instanceof LwqlPrivateReplicasUnreachableError) {
+    const { replicaCount, reached } = error;
+    logger.warn(
+      { organizationId, replicaCount, reached },
+      "LangWatchQL private provisioning stopped: system.replicas reports more replicas than " +
+        "any cluster holding this host reaches, so the lwql_postgres collection cannot be " +
+        "proven on each; define a cluster spanning every replica",
+    );
+    return;
+  }
+  if (error instanceof LwqlManagedServerUnprovenError) {
+    const { created, seenOn, replicas } = error;
+    logger.warn(
+      { organizationId, created, seenOn, replicas },
+      "LangWatchQL private provisioning stopped: the organisation's managed ClickHouse did not show a new access entity on every replica, so the access model could be partial; its queries stay refused",
     );
     return;
   }
@@ -398,12 +492,40 @@ function warnReaderFallback({
   }
 }
 
+/** Variables that change nothing: no organisation named, or pushed with no route. Names only. */
+function warnIgnoredKeyMapVariables({
+  endpoints,
+  keyMapModes,
+}: {
+  endpoints: readonly LwqlPrivateEndpoint[];
+  keyMapModes: LwqlPrivateKeyMapModes;
+}): void {
+  for (const variable of keyMapModes.ignored) {
+    logger.warn(
+      { variable },
+      "LangWatchQL ignored a key map variable that names no organisation; nothing changes",
+    );
+  }
+  const routed = new Set(endpoints.map((endpoint) => endpoint.organizationId));
+  for (const [organizationId, mode] of keyMapModes.modes) {
+    if (mode !== "pushed" || routed.has(organizationId)) continue;
+    logger.warn(
+      {
+        organizationId,
+        variable: `${LWQL_PRIVATE_KEY_MAP_ENV_PREFIX}<label>__${organizationId}`,
+      },
+      "LangWatchQL ignored a pushed key map for an organisation with no private route; nothing changes",
+    );
+  }
+}
+
 /** Each endpoint in turn, claimed then converged as its organisation's reader; none throws. */
 async function provisionInOrder({
   ordered,
   sharedOrigins,
   keyPepper,
   readerPasswords,
+  keyMapModes,
   shared,
   converge,
 }: {
@@ -411,6 +533,7 @@ async function provisionInOrder({
   sharedOrigins: readonly string[];
   keyPepper: string | undefined;
   readerPasswords: LwqlPrivateReaderPasswords;
+  keyMapModes: LwqlPrivateKeyMapModes;
   shared: LwqlConvergencePlan;
   converge: (plan: LwqlConvergencePlan) => Promise<void>;
 }): Promise<void> {
@@ -420,6 +543,14 @@ async function provisionInOrder({
     if ("skipped" in claimed) continue;
     const { organizationId } = endpoint;
     if (organizationId === undefined) continue;
+    const keyMap = keyMapModeOf({ organizationId, parsed: keyMapModes });
+    if (keyMap.kind === "refused") {
+      logger.warn(
+        { organizationId, variables: keyMap.variables },
+        "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, or is set twice; nothing runs on its server and it stays refused",
+      );
+      continue;
+    }
     const resolved = resolvePrivateReader({
       organizationId,
       passwords: readerPasswords,
@@ -429,7 +560,13 @@ async function provisionInOrder({
     if (resolved.kind !== "own" && resolved.kind !== "derived") continue;
     const { reader } = resolved;
     try {
-      const plan = privatePlanOf({ shared, endpoint, address: claimed.claimed, reader });
+      const plan = privatePlanOf({
+        shared,
+        endpoint,
+        address: claimed.claimed,
+        reader,
+        keyMapMode: keyMap.mode,
+      });
       await provisionOne({ plan, reader, organizationId, converge });
     } catch (error) {
       warnNotProvisioned({ organizationId, error });
@@ -447,6 +584,7 @@ export async function provisionLwqlPrivateTargets({
   sharedUrl,
   keyPepper,
   readerPasswords,
+  keyMapModes,
   shared,
   converge,
 }: {
@@ -455,9 +593,12 @@ export async function provisionLwqlPrivateTargets({
   keyPepper: string | undefined;
   /** Each organisation's own reader password, which wins over the key pepper's. */
   readerPasswords: LwqlPrivateReaderPasswords;
+  /** Each organisation's key map mode; one no variable names is postgres. */
+  keyMapModes: LwqlPrivateKeyMapModes;
   shared: LwqlConvergencePlan;
   converge: (plan: LwqlConvergencePlan) => Promise<void>;
 }): Promise<void> {
+  warnIgnoredKeyMapVariables({ endpoints, keyMapModes });
   if (endpoints.length === 0) return;
   if (keyPepper === undefined && readerPasswords.passwords.size === 0) {
     logger.warn(
@@ -473,5 +614,13 @@ export async function provisionLwqlPrivateTargets({
   const ordered = [...endpoints].toSorted((a, b) =>
     compareCodePoints({ left: a.organizationId ?? "", right: b.organizationId ?? "" }),
   );
-  await provisionInOrder({ ordered, sharedOrigins, keyPepper, readerPasswords, shared, converge });
+  await provisionInOrder({
+    ordered,
+    sharedOrigins,
+    keyPepper,
+    readerPasswords,
+    keyMapModes,
+    shared,
+    converge,
+  });
 }

@@ -8,14 +8,18 @@ import {
   type AutomationUsageCount,
 } from "@langwatch/automation-contract";
 import { generate } from "@langwatch/ksuid";
-import { nowInstant, toDate } from "@langwatch/time";
+import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
+import { startsRefusalsOver } from "../../rules/trigger-query-save.rules.ts";
 import {
   TriggerRepository,
   type ReportScheduleTarget,
   type TriggerJsonColumn,
   type TriggerJsonText,
   type TriggerJsonTextOutcome,
+  type TriggerQueryMigrationExpected,
+  type TriggerQueryMigrationWrite,
 } from "../trigger.repository.ts";
 import type { MemoryAutomationStore } from "./memory.automation.store.ts";
 
@@ -27,7 +31,7 @@ const EMPTY_TEMPLATES = {
 };
 
 export class MemoryTriggerRepository extends TriggerRepository {
-  private constructor(private readonly memory: MemoryAutomationStore) {
+  protected constructor(private readonly memory: MemoryAutomationStore) {
     super();
   }
 
@@ -84,7 +88,9 @@ export class MemoryTriggerRepository extends TriggerRepository {
 
   claimSend(input: { triggerId: string; traceId: string; projectId: string }): Promise<boolean> {
     if (this.claimed(input)) return Promise.resolve(false);
-    this.memory.sends.push({ ...input });
+    const kept = this.memory.sends.filter((send) => !sameSend(send, input));
+    this.memory.sends.splice(0, this.memory.sends.length, ...kept);
+    this.memory.sends.push({ ...input, createdAt: nowInstant() });
     return Promise.resolve(true);
   }
 
@@ -94,6 +100,21 @@ export class MemoryTriggerRepository extends TriggerRepository {
     projectId: string;
   }): Promise<boolean> {
     return Promise.resolve(this.claimed(input));
+  }
+
+  eraseSendsOfTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    const before = this.memory.sends.length;
+    const kept = this.memory.sends.filter(
+      (send) => !(send.projectId === projectId && traceIds.includes(send.traceId)),
+    );
+    this.memory.sends.splice(0, before, ...kept);
+    return Promise.resolve(before - kept.length);
   }
 
   findClaimedTraceIds(input: {
@@ -106,10 +127,28 @@ export class MemoryTriggerRepository extends TriggerRepository {
         (send) =>
           send.triggerId === input.triggerId &&
           send.projectId === input.projectId &&
-          input.traceIds.includes(send.traceId),
+          input.traceIds.includes(send.traceId) &&
+          isCurrentSend(send),
       )
       .map((send) => send.traceId);
     return Promise.resolve(new Set(claimed));
+  }
+
+  findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>> {
+    const lapsed = this.memory.sends.filter(
+      (send) =>
+        send.triggerId === input.triggerId &&
+        send.projectId === input.projectId &&
+        input.traceIds.includes(send.traceId) &&
+        !isCurrentSend(send),
+    );
+    return Promise.resolve(
+      new Map(lapsed.map((send) => [send.traceId, send.createdAt.epochMilliseconds])),
+    );
   }
 
   /** One column, read and written in the same tick, as Prisma's column update is. */
@@ -225,6 +264,41 @@ export class MemoryTriggerRepository extends TriggerRepository {
     return Promise.resolve("unwrapped");
   }
 
+  findQueryMigrationPage({ after, limit }: { after?: string; limit: number }): Promise<Trigger[]> {
+    return Promise.resolve(
+      this.rows()
+        .filter(
+          (row) =>
+            !row.deleted &&
+            row.triggerKind !== "REPORT" &&
+            ((row.query ?? null) === null || (row.queryMigration ?? null) !== null) &&
+            (after === undefined || row.id > after),
+        )
+        .toSorted((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
+        .slice(0, limit),
+    );
+  }
+
+  recordQueryMigration(input: {
+    triggerId: string;
+    projectId: string;
+    expected: TriggerQueryMigrationExpected;
+    write: TriggerQueryMigrationWrite;
+  }): Promise<boolean> {
+    const row = this.memory.triggers.get(input.triggerId);
+    const { expected } = input;
+    const unchanged =
+      row?.projectId === input.projectId &&
+      row.filterQuery === expected.filterQuery &&
+      JSON.stringify(row.filters) === JSON.stringify(expected.filters) &&
+      (row.query ?? null) === expected.query;
+    if (row && unchanged) {
+      this.write({ ...row, ...input.write });
+      this.memory.queryRefusedAt.delete(row.id);
+    }
+    return Promise.resolve(unchanged);
+  }
+
   findAllByProjectId(input: { projectId: string }): Promise<Trigger[]> {
     return Promise.resolve(
       this.rows()
@@ -256,6 +330,15 @@ export class MemoryTriggerRepository extends TriggerRepository {
     );
   }
 
+  findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]> {
+    return Promise.resolve(
+      this.rows().filter(
+        (row) =>
+          row.projectId === input.projectId && row.monitorId === input.monitorId && !row.deleted,
+      ),
+    );
+  }
+
   create(input: CreateTriggerCommand): Promise<Trigger> {
     const command: Record<string, unknown> = { ...input };
     const now = toDate(nowInstant());
@@ -268,6 +351,10 @@ export class MemoryTriggerRepository extends TriggerRepository {
       alertType: null,
       customGraphId: null,
       filterQuery: null,
+      query: null,
+      monitorId: null,
+      matchPlan: null,
+      queryMigration: null,
       notificationCadence: "immediate",
       traceDebounceMs: 0,
       templates: EMPTY_TEMPLATES,
@@ -292,6 +379,7 @@ export class MemoryTriggerRepository extends TriggerRepository {
     });
     const row = triggerSchema.parse({ ...stored, ...changes, updatedAt: toDate(nowInstant()) });
     this.write(row);
+    if (startsRefusalsOver(input)) this.memory.queryRefusedAt.delete(row.id);
     this.dropJsonText({
       triggerId: row.id,
       columns: (["filters", "actionParams"] as const).filter(
@@ -302,12 +390,7 @@ export class MemoryTriggerRepository extends TriggerRepository {
   }
 
   private claimed(input: { triggerId: string; traceId: string; projectId: string }): boolean {
-    return this.memory.sends.some(
-      (send) =>
-        send.triggerId === input.triggerId &&
-        send.traceId === input.traceId &&
-        send.projectId === input.projectId,
-    );
+    return this.memory.sends.some((send) => sameSend(send, input) && isCurrentSend(send));
   }
 
   /** A write stores an object, as the live tier does, so the column no longer holds text. */
@@ -332,4 +415,19 @@ export class MemoryTriggerRepository extends TriggerRepository {
   private write(row: Trigger): void {
     this.memory.triggers.set(row.id, row);
   }
+}
+
+type SendKey = { triggerId: string; traceId: string; projectId: string };
+
+function sameSend(send: SendKey, input: SendKey): boolean {
+  return (
+    send.triggerId === input.triggerId &&
+    send.traceId === input.traceId &&
+    send.projectId === input.projectId
+  );
+}
+
+/** A fire older than the reuse window belongs to an earlier trace with the same id. */
+function isCurrentSend(send: { createdAt: Instant }): boolean {
+  return send.createdAt.epochMilliseconds >= traceFireReuseCutoff(nowInstant()).epochMilliseconds;
 }

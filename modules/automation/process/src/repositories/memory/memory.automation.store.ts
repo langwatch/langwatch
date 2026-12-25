@@ -14,6 +14,7 @@ interface StoredTriggerSend {
   triggerId: string;
   traceId: string;
   projectId: string;
+  createdAt: Instant;
 }
 
 /** One graph-alert incident, open until it is resolved or the claim is dropped. */
@@ -23,7 +24,19 @@ interface StoredGraphTriggerSent {
   projectId: string;
   customGraphId: string;
   source: AnalyticsMetricSource | undefined;
+  createdAt: Instant;
   resolvedAt: Instant | null;
+}
+
+/** One incident of an alert on a query's value: per trigger and group, kept once resolved. */
+interface StoredValueAlertIncident {
+  id: string;
+  triggerId: string;
+  projectId: string;
+  groupKey: string;
+  createdAt: Instant;
+  resolvedAt: Instant | null;
+  sendPendingAt: Instant | null;
 }
 
 /**
@@ -37,6 +50,8 @@ export class MemoryAutomationStore {
   }
 
   readonly triggers = new Map<string, Trigger>();
+  /** When the first refusal in a row of a trigger's query was, by trigger id (epoch ms). */
+  readonly queryRefusedAt = new Map<string, number>();
   /**
    * Columns an earlier release stored as JSON text, by trigger id: what Postgres holds as a jsonb
    * string. The row in `triggers` is what reading it answers; a test seeds the text here.
@@ -52,6 +67,7 @@ export class MemoryAutomationStore {
    */
   readonly privateDashboardIds = new Set<string>();
   readonly graphTriggerSent: StoredGraphTriggerSent[] = [];
+  readonly valueAlertIncidents: StoredValueAlertIncident[] = [];
   /** The project names an unsubscribe page renders, by project id. */
   readonly projectNames = new Map<string, string>();
 }

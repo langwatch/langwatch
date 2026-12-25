@@ -9,6 +9,14 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  countDefaultsByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
+  findOpsFactsForOrganization(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   countEnabledInScopes(): Promise<number> {
     return Promise.resolve(0);
   }
@@ -62,8 +70,20 @@ export class TestModelProviderService implements ModelProviderApi {
   prepareExecution(): Promise<Record<string, string>> {
     return Promise.resolve({});
   }
-  prepareEvaluatorModelEnv(): Promise<Record<string, string>> {
-    return Promise.resolve({});
+  prepareLangevalsExecution(): Promise<{
+    parameters: Record<string, string>;
+    headers: Record<string, string>;
+  }> {
+    return Promise.resolve({ parameters: {}, headers: {} });
+  }
+  assertEvaluatorModelEnabled(): Promise<void> {
+    return Promise.resolve();
+  }
+  prepareEvaluatorModelEnv(): Promise<{
+    env: Record<string, string>;
+    headers: Record<string, string>;
+  }> {
+    return Promise.resolve({ env: {}, headers: {} });
   }
 
   runPlaygroundCompletion(): Promise<never> {
@@ -71,6 +91,12 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   generateStructured(): Promise<never> {
+    throw new Error("Not used by Workflow tests.");
+  }
+  embedTexts(): Promise<never> {
+    throw new Error("Not used by these tests.");
+  }
+  judgeStructured(): Promise<never> {
     throw new Error("Not used by Workflow tests.");
   }
 
@@ -202,6 +228,10 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Workflow tests.");
   }
 
+  createUnattributed(): Promise<never> {
+    throw new Error("Not used by Workflow tests.");
+  }
+
   validateStoredKey(): Promise<ModelProviderCredentialVerdict> {
     return Promise.resolve({
       outcome: "unchecked",
@@ -211,10 +241,6 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   startCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Workflow tests.");
-  }
-
-  pollCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Workflow tests.");
   }
 
@@ -236,5 +262,49 @@ export class TestModelProviderService implements ModelProviderApi {
 
   applyCodexCodingDefaults(): Promise<void> {
     return Promise.resolve();
+  }
+
+  privateEndpointBindingsForOrganization(): Promise<[]> {
+    return Promise.resolve([]);
+  }
+
+  privateEndpointBindingsForProject(): Promise<[]> {
+    return Promise.resolve([]);
+  }
+
+  privateEndpointsHeadersForProject(): Promise<Record<string, string>> {
+    return Promise.resolve({});
+  }
+
+  listPrivateEndpointsForOrganization(): Promise<[]> {
+    return Promise.resolve([]);
+  }
+
+  listPrivateEndpointsForStaff(): Promise<[]> {
+    return Promise.resolve([]);
+  }
+
+  bindPrivateEndpointHostname(): Promise<never> {
+    return Promise.reject(new Error("Not used by Workflow tests."));
+  }
+
+  rebindPrivateEndpointHostname(): Promise<never> {
+    return Promise.reject(new Error("Not used by Workflow tests."));
+  }
+
+  unbindPrivateEndpointHostname(): Promise<never> {
+    return Promise.reject(new Error("Not used by Workflow tests."));
+  }
+
+  registerPrivateEndpoint(): Promise<never> {
+    return Promise.reject(new Error("Not used by Workflow tests."));
+  }
+
+  updatePrivateEndpoint(): Promise<never> {
+    return Promise.reject(new Error("Not used by Workflow tests."));
+  }
+
+  removePrivateEndpoint(): Promise<never> {
+    return Promise.reject(new Error("Not used by Workflow tests."));
   }
 }
