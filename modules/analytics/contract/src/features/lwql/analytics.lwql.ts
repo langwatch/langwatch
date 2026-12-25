@@ -411,6 +411,9 @@ export const LWQL_PASS_NEWEST_SINCE_PARAMETER = "lwql_pass_newest_since_ms";
 /** The parameter a newest-first pass ends its window at. */
 export const LWQL_PASS_NEWEST_UNTIL_PARAMETER = "lwql_pass_newest_until_ms";
 
+/** The column a statement outputs its rows' time under, for a `newest` pass to order by. */
+export const LWQL_PASS_ROW_TIME_COLUMN = "lwql_row_time";
+
 const passRowCountSchema = z.number().int().positive();
 const passKeyColumnsSchema = z.array(langWatchQLPassKeyColumnSchema).readonly();
 
@@ -437,6 +440,13 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       newestSinceMs: z.number().int().nonnegative().optional(),
       /** With `newestSinceMs`: only the traces before this time. */
       newestUntilMs: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** The newest traces, each once, by the time the statement outputs as `lwql_row_time`. */
+      kind: z.literal("newest"),
+      limit: passRowCountSchema,
     })
     .strict(),
   z
