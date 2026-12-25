@@ -11,7 +11,7 @@ export type BatchItemRow = Readonly<{
   conversations: ReadonlyMap<string, string>;
 }>;
 
-/** The judge command for one row: its variables, its window and its evaluator as saved. ADR-261 §8. */
+/** The judge command for one row, with its window and its evaluator as saved. ADR-261 §8. */
 export function batchItemOf({
   monitor,
   plan,

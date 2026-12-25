@@ -155,7 +155,7 @@ export class EvaluationBatchLateTracesService {
   }
 
   private async judgeWindows(input: LateTracesInput): Promise<void> {
-    const { projectId, id: monitorId } = input.monitor;
+    const { projectId } = input.monitor;
     const open = await this.openWindows(input);
     if (open.length === 0 || (await input.isSpent())) return;
     const arrivals = await this.deps.traces.findLateArrivals({
