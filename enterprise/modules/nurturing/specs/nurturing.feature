@@ -371,6 +371,13 @@ Feature: Nurturing sends the signals its owners record
     And in a call about several people, only those whose own hold cannot be read are left out
 
   @unit
+  Scenario: Single hold reads after a failed read of several go a few at a time
+    Given whether several people are held cannot be read in one read
+    When each person's hold is read on their own instead
+    Then only a few of those reads run at once
+    And once every read in a group fails, the rest are not read and nothing is sent to them
+
+  @unit
   Scenario: A one-time send dropped on a failed hold read is sent by a later fact
     Given whether a person is held cannot be read as a once-only or coding-agent send goes out
     When a later fact of the same kind is delivered once the read works

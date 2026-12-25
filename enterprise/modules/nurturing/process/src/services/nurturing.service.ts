@@ -20,8 +20,8 @@ type HoldLogger = Readonly<{
   error(payload: Readonly<Record<string, unknown>>, message: string): void;
 }>;
 
-/** Single reads tried after a failed read of several, before the rest are read one by one. */
-const HOLD_PROBE_READS = 3;
+/** Single reads run at once after a failed read of several: a database under strain gets few. */
+const HOLD_READ_GROUP = 3;
 
 /** Who is held among some people, and whose hold could not be read, with the read's failure. */
 type HoldRead = Readonly<{ held: Set<string>; unread: Set<string>; failure: unknown }>;
@@ -342,14 +342,14 @@ export class NurturingService {
       if (!isolating || userIds.length === 1) {
         return { held: new Set(), unread: new Set(userIds), failure };
       }
-      const readEach = (ids: readonly string[]) =>
-        Promise.allSettled(ids.map((userId) => this.readHeld([userId])));
-      // The first few go alone: if they all fail too, the store is down and the rest go unread.
-      const probe = await readEach(userIds.slice(0, HOLD_PROBE_READS));
-      const rest = userIds.slice(HOLD_PROBE_READS);
-      const reads = probe.some((read) => read.status === "fulfilled")
-        ? [...probe, ...(await readEach(rest))]
-        : probe;
+      const reads: PromiseSettledResult<Set<string>>[] = [];
+      // A group at a time: once a whole group fails, the store is down and the rest go unread.
+      for (let start = 0; start < userIds.length; start += HOLD_READ_GROUP) {
+        const group = userIds.slice(start, start + HOLD_READ_GROUP);
+        const settled = await Promise.allSettled(group.map((userId) => this.readHeld([userId])));
+        reads.push(...settled);
+        if (settled.every((read) => read.status === "rejected")) break;
+      }
       const unread = new Set(userIds.filter((_, index) => reads[index]?.status !== "fulfilled"));
       const held = reads.flatMap((read) => (read.status === "fulfilled" ? [...read.value] : []));
       return { held: new Set(held), unread, failure };
