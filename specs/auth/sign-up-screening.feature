@@ -313,7 +313,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: A founder who signs in with Google is shown to the decision model so when they create a company
     Given SIGN_UP_SCREENING_MODEL is "enforce"
-    And the account "sam.jones@acme.io" signs in with Google
+    And the account "sam.jones@acme.io" signs in with Google, directly or through Auth0
     When the founder creates the company "123"
     Then the classifier's text says the sign-in is a Google account
     And the same holds for an account made before screening, at its first gated door

@@ -23,8 +23,14 @@ export type SignUpSignIn = Readonly<{
 
 /** Where an existing account's sign-in methods are read. */
 export type SignUpLinkedAccounts = Readonly<{
-  listLinkedAccounts(input: { userId: string }): Promise<readonly Readonly<{ provider: string }>[]>;
+  listLinkedAccounts(input: { userId: string }): Promise<readonly LinkedAccount[]>;
 }>;
+
+type LinkedAccount = Readonly<{ provider: string; providerAccountId: string }>;
+
+/** Google through Auth0 is stored as `auth0`, and only its account id says so. */
+const isGoogleAccount = ({ provider, providerAccountId }: LinkedAccount): boolean =>
+  provider === "google" || (provider === "auth0" && providerAccountId.startsWith("google-oauth2|"));
 
 export class SignUpGoogleSignInService {
   static create(dependencies: {
@@ -61,7 +67,7 @@ export class SignUpGoogleSignInService {
     try {
       const read = this.dependencies.users.listLinkedAccounts({ userId });
       const linked = await Promise.race([read, limit]);
-      const google = linked.some((account) => account.provider === "google");
+      const google = linked.some(isGoogleAccount);
       return { googleAccount: google ? { hostedDomain: null } : null };
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });

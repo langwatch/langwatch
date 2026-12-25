@@ -52,8 +52,11 @@ the key's Bedrock provider answers. A key serves one of them at a time.
 
 To roll back, set `SIGN_UP_SCREENING_MODEL=watch` and move the `production` tag
 back to the version without `googleSignIn`. Then restore the old secrets and the
-previous image and deploy. That image has no results counter, so set `enforce`
-again only once new sign-ups' screening facts carry a model answer.
+previous image and deploy. That image has no results counter, so read the
+screening facts instead. Set `enforce` again only after an hour in which the
+facts of both a sign-up and a company carry a model answer, and none that asked
+the model carries a reason for a missing one. When no company is created in that
+hour, create one as in step 4.
 
 ## What you set up
 

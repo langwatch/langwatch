@@ -72,7 +72,7 @@ export function screeningWorld() {
       ["user_sam", { email: "sam.jones@acme.io", name: "Sam Jones" }],
     ]),
     /** The providers Sam's account signs in with; a suite may make the read fail. */
-    linkedAccounts: async (): Promise<{ provider: string }[]> => [],
+    linkedAccounts: async (): Promise<{ provider: string; providerAccountId: string }[]> => [],
   };
 
   const prompts = screeningPrompt({ reported, now: () => world.clock });

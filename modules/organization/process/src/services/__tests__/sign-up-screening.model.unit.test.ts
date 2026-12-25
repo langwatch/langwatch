@@ -68,18 +68,40 @@ describe("SignUpScreeningService score and decision model", () => {
     });
 
     /** @scenario "A founder who signs in with Google is shown to the decision model so when they create a company" */
-    it("tells the model of a founder's Google account, on a company and at a first gated door", async () => {
+    it.each([
+      ["Google", { provider: "google", providerAccountId: "1234" }],
+      ["Google through Auth0", { provider: "auth0", providerAccountId: "google-oauth2|1234" }],
+    ])(
+      "tells the model of a founder's %s account, on a company and at a first gated door",
+      async (_, account) => {
+        w.answers(0.1);
+        w.linkedAccounts = async () => [
+          { provider: "credential", providerAccountId: "user_sam" },
+          account,
+        ];
+
+        await w
+          .screening({ modelMode: "enforce" })
+          .screenCompany({ userId: "user_sam", companyName: "123" });
+        expect(signInLine()).toBe("sign-in: Google account");
+
+        await w.screening({ modelMode: "enforce" }).screenExisting({ userId: "user_sam" });
+        expect(w.modelAsked()).toBe(2);
+        expect(signInLine()).toBe("sign-in: Google account");
+      },
+    );
+
+    /** @scenario "A founder who signs in with Google is shown to the decision model so when they create a company" */
+    it("has no sign-in line for a founder whose Auth0 account is not Google's", async () => {
       w.answers(0.1);
-      w.linkedAccounts = async () => [{ provider: "credential" }, { provider: "google" }];
+      w.linkedAccounts = async () => [{ provider: "auth0", providerAccountId: "github|1234" }];
 
       await w
         .screening({ modelMode: "enforce" })
         .screenCompany({ userId: "user_sam", companyName: "123" });
-      expect(signInLine()).toBe("sign-in: Google account");
 
-      await w.screening({ modelMode: "enforce" }).screenExisting({ userId: "user_sam" });
-      expect(w.modelAsked()).toBe(2);
-      expect(signInLine()).toBe("sign-in: Google account");
+      expect(w.modelAsked()).toBe(1);
+      expect(signInLine()).toBeUndefined();
     });
 
     /** @scenario "A founder who signs in with Google is shown to the decision model so when they create a company" */
