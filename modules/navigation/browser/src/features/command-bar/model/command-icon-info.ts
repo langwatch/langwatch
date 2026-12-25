@@ -1,4 +1,4 @@
-import { Folder } from "lucide-react";
+import { Folder, LayoutDashboard } from "lucide-react";
 
 import { type FeatureKey, featureIcons } from "../../../model/feature-icons.ts";
 import { iconColors } from "./command-bar-constants.ts";
@@ -61,6 +61,9 @@ export function getIconInfo(item: ListItem) {
           break;
         case "evaluator":
           Icon = featureIcons.evaluators.icon;
+          break;
+        case "dashboard":
+          Icon = LayoutDashboard;
           break;
         case "project":
           Icon = Folder;
