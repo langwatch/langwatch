@@ -1,5 +1,12 @@
-/** A scan that stops after each slice of a long text; a text of one slice has no stops. */
+import { MAX_SCAN_LENGTH } from "./jsonEscapes.ts";
+
+/** A scan that stops between the steps of a long text; a shorter text has no stops. */
 export type ScanSteps<Result> = Generator<undefined, Result, undefined>;
+
+/** A stop before the next step, when the text is long. */
+export function* pauseIn(text: string): ScanSteps<void> {
+  if (text.length > MAX_SCAN_LENGTH) yield;
+}
 
 /** Runs a scan to its end without a stop. */
 export function inOneGo<Result>(steps: ScanSteps<Result>): Result {

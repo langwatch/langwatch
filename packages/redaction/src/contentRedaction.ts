@@ -12,7 +12,7 @@ import {
 } from "./essentialPii.ts";
 import { reservesTraceAddress } from "./identifierHoldout.ts";
 import { mayHoldJson, TextScan } from "./jsonEscapes.ts";
-import { inOneGo, inTurns, type ScanSteps } from "./scanSteps.ts";
+import { inOneGo, inTurns, pauseIn, type ScanSteps } from "./scanSteps.ts";
 import {
   compileSecretPatterns,
   isSensitiveAttributeKey,
@@ -78,6 +78,7 @@ function* redactJsonText({
     // A password masked with the text after it may end inside a number, so look once more.
     if (scan.edits.length > edits && piiOptions) yield* maskEssentialPii({ scan, ...piiOptions });
   }
+  yield* pauseIn(text);
   return { text: scan.redacted(), redactedCount };
 }
 
@@ -139,6 +140,7 @@ function* redactString({
   if (!piiOptions || typeof text !== "string" || text.length === 0) return secrets;
   const scan = new TextScan(secrets.text);
   const redactedCount = yield* maskEssentialPii({ scan, ...piiOptions });
+  yield* pauseIn(text);
   return { text: scan.redacted(), redactedCount: secrets.redactedCount + redactedCount };
 }
 

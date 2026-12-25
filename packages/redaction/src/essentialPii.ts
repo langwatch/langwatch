@@ -17,7 +17,7 @@ import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
 import { scanNationalIds } from "./nationalIdScan.ts";
 import { PhoneSearch } from "./phoneSearch.ts";
-import { inOneGo, type ScanSteps } from "./scanSteps.ts";
+import { inOneGo, pauseIn, type ScanSteps } from "./scanSteps.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -1316,9 +1316,10 @@ function* spansAsSent({
   const options = { allowed, exceptPatterns, isIdentifierShaped };
   const findings: SliceFindings[] = [];
   for (const slice of slicesOf(scan)) {
-    if (findings.length > 0) yield;
+    yield* pauseIn(scan.text);
     findings.push(findingsIn({ slice, options }));
   }
+  yield* pauseIn(scan.text);
   const spans = findings.flatMap((found) => found.spans);
   const matches = findings.flatMap((found) => found.matches);
   const excepted = findings.flatMap((found) => found.excepted);
