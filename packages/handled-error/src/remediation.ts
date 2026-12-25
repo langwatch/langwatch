@@ -1855,8 +1855,8 @@ const registry = {
   },
   account_under_review: {
     tips: [
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
     ],
   },
   banned_email_domain_invalid: {

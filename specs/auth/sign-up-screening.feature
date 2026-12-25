@@ -584,7 +584,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING is "enforce"
     And "xkqzvbtw@gmail.com" signed up and the screening put the account under review
     When the account asks a door that spends, mints a credential or sends to a URL
-    Then the door refuses it with code "account_under_review" and the words "Your account is being reviewed; this unlocks shortly."
+    Then the door refuses it with code "account_under_review" and the words "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai."
+    And a self-hosted install, which reviews its own accounts, says "Questions? Ask your administrator." instead
+    And neither says why the account is held
+
+  @integration
+  Scenario: A held person can email support from the message
+    When the app shows a held person that their account is being reviewed
+    Then "support@langwatch.ai" in the message is a link that opens an email to it
 
   @unit
   Scenario: Every route and procedure that spends, mints a credential or sends to a URL asks the door about its caller's account
