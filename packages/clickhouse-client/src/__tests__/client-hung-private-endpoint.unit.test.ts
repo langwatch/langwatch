@@ -393,7 +393,11 @@ describe("ClickHouseQueryClient", () => {
       expect(warned).toEqual([
         {
           message: "ClickHouse query failed",
-          fields: expect.objectContaining({ operation: "query", queryError: refusal }),
+          fields: expect.objectContaining({
+            operation: "query",
+            cluster: "unresolved",
+            queryError: refusal,
+          }),
         },
       ]);
     });

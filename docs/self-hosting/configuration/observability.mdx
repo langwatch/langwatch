@@ -118,16 +118,16 @@ histogram_quantile(0.95, sum by (le, target) (rate(clickhouse_query_duration_sec
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the app's and workers' own traces to an OpenTelemetry collector.
 
-Traces show every ClickHouse read, insert and command that failed or took ten seconds or more. Of those that took one to ten seconds, 1 in 10 gets a span. Of the faster ones, 1 in 100 does. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans.
+Traces show every ClickHouse read, insert and command that failed or took ten seconds or more. Of those that took one to ten seconds, 1 in 10 gets a span. Of the faster ones, 1 in 100 does. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans. With `OTEL_TRACES_SAMPLER_ARG` set, this holds only for the traces that are kept.
 
 | Span attribute                                | Value                                                                              |
 | --------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `langwatch.clickhouse.target`                 | The same as the metric's `target`                                                  |
 | `server.address`                              | Host name of the ClickHouse endpoint                                               |
-| `db.sql.table`, `db.operation`                | The table, and `read`, `insert` or `command`                                       |
+| `db.sql.table`, `db.operation`                | `read`, `insert` or `command`, and the table where the code names it              |
 | `langwatch.tenant_id`                         | The project                                                                        |
 | `error.type`                                  | ClickHouse's error code, when the statement failed                                 |
-| `langwatch.clickhouse.span_share`             | On a fast statement, the share it was kept at. Divide a count by it for an estimate |
+| `langwatch.clickhouse.span_share`             | On a statement kept at a share, that share. Divide a count by it for an estimate   |
 
 A span never holds the SQL, its parameters or your data.
 

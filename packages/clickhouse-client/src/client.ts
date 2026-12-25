@@ -184,7 +184,14 @@ class TimeoutNotRetriedInPlace extends Error {
 /** One statement bound and the inserts coalescing under it. */
 interface StatementSlots {
   limiter: ClickHouseStatementAdmission;
-  coalescer: InsertCoalescer<InsertRequest>;
+  coalescer: InsertCoalescer<PlacedInsert>;
+}
+
+/** An insert with the target its caller was answered; inserts that join one another share it. */
+interface PlacedInsert {
+  readonly request: InsertRequest;
+  readonly rows: InsertRequest["rows"];
+  readonly target: string;
 }
 
 /** Raw SQL, a statement the typed builder built, or its server-metadata read (ADR-272). */
@@ -260,7 +267,7 @@ export class ClickHouseQueryClient {
   private readonly systemAbsent: SystemIdentityAbsentErrorFactory | undefined;
   private readonly shadow: ShadowSampler | undefined;
   private readonly idIndexRegistry: IdIndexRegistry;
-  private readonly coalescer: InsertCoalescer<InsertRequest> | undefined;
+  private readonly coalescer: InsertCoalescer<PlacedInsert> | undefined;
   private readonly insertCoalesceMaxRows: number;
 
   constructor({
@@ -313,12 +320,12 @@ export class ClickHouseQueryClient {
   }
 
   /** Inserts that would wait for one of `limiter`'s slots, joined into one statement (ADR-187). */
-  private coalescerUnder(limiter: ClickHouseStatementAdmission): InsertCoalescer<InsertRequest> {
-    return new InsertCoalescer<InsertRequest>(
+  private coalescerUnder(limiter: ClickHouseStatementAdmission): InsertCoalescer<PlacedInsert> {
+    return new InsertCoalescer<PlacedInsert>(
       {
         admitsNow: () => limiter.admitsNow("insert"),
         admit: (task, callers) => limiter.run({ operation: "insert", task, callers }),
-        send: (requests) => this.sendInsert(coalescedRequest(requests)),
+        send: (inserts) => this.sendInsert(coalescedInsert(inserts)),
       },
       this.insertCoalesceMaxRows,
     );
@@ -851,26 +858,27 @@ export class ClickHouseQueryClient {
       operation: "insert",
       params: { table: request.table },
     });
-    const coalesced = slots?.coalescer.submit(request, coalesceKeyOf(request));
+    const insert = { request, rows: request.rows, target: place.target };
+    const coalesced = slots?.coalescer.submit(insert, coalesceKeyOf(request));
     if (coalesced !== undefined && coalesced !== null) return coalesced;
-    return this.insertAlone(request, slots?.limiter);
+    return this.insertAlone(insert, slots?.limiter);
   }
 
   /** One insert in a statement of its own, under its own slot. */
   private async insertAlone(
-    request: InsertRequest,
+    insert: PlacedInsert,
     limiter: ClickHouseStatementAdmission | undefined,
   ): Promise<void> {
-    if (limiter === undefined) return this.sendInsert(request);
+    if (limiter === undefined) return this.sendInsert(insert);
     await limiter.run({
       operation: "insert",
-      task: () => this.sendInsert(request),
-      signal: request.signal,
+      task: () => this.sendInsert(insert),
+      signal: insert.request.signal,
     });
   }
 
   /** One insert statement under the slot already held: retried only when refused, and reported. */
-  private async sendInsert(request: InsertRequest): Promise<void> {
+  private sendInsert({ request, target }: PlacedInsert): Promise<void> {
     const driver = this.inserterFor({ table: request.table });
     const runOnce = () => driver.insert(request);
     const refusedOnly = async (): Promise<void> => {
@@ -905,7 +913,6 @@ export class ClickHouseQueryClient {
         throw error;
       }
     };
-    const { target } = await this.placeOf(request);
     return this.reported({
       operation: "insert",
       target,
@@ -1041,11 +1048,12 @@ export class ClickHouseQueryClient {
  * One statement carrying every request's rows. They share a coalescing key, so the route, the
  * tenant set and the settings are the first's; each request passed the tenant guard on its own.
  */
-function coalescedRequest(requests: readonly InsertRequest[]): InsertRequest {
-  const [first, ...rest] = requests;
+function coalescedInsert(inserts: readonly PlacedInsert[]): PlacedInsert {
+  const [first, ...rest] = inserts;
   if (first === undefined) throw new Error("A coalesced insert carries at least one request.");
   if (rest.length === 0) return first;
-  return { ...first, rows: requests.flatMap((request) => request.rows) };
+  const rows = inserts.flatMap((insert) => insert.rows);
+  return { ...first, rows, request: { ...first.request, rows } };
 }
 
 /** A braided proof that has expired authorises nothing, before its read or after it. */

@@ -117,7 +117,7 @@ export const storesOwner = {
       "CLICKHOUSE_STATEMENT_LANE_RESERVE_SHARE",
       z.preprocess(readLaneReserveShare, z.number().optional()),
     ),
-    /** Share of fast ClickHouse statements that get a span; slow and failed ones always do. */
+    /** Share of fast ClickHouse statements that get a span; very slow and failed ones always do. */
     clickhouseFastStatementTraceShare: c.env(
       "CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE",
       z.preprocess(

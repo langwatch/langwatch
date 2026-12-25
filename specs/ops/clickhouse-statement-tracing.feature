@@ -13,6 +13,12 @@ Feature: A ClickHouse statement is a span that names its server
     And it carries no login, statement or parameter
 
   @unit
+  Scenario: A process sends the host name of its server, and no login
+    Given a ClickHouse URL with a user and a password
+    When the process that opened it reads
+    Then the span that reaches the exporter names the host alone
+
+  @unit
   Scenario: An insert and a command are spans too
     When the app inserts rows or sends a command
     Then the span names the table, the target and, for an insert, how many rows it carried

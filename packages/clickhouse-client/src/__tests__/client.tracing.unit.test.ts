@@ -29,6 +29,7 @@ function tracedClient({
 } = {}) {
   const spans: RecordedSpan[] = [];
   const counts: Parameters<StatementMetrics["incrementCount"]>[0][] = [];
+  const durations: Parameters<StatementMetrics["observeDuration"]>[0][] = [];
   const client = new ClickHouseQueryClient({
     tenantGuard: new TenantGuard(),
     driver: {
@@ -38,7 +39,10 @@ function tracedClient({
       ...driver,
     },
     reporter: new StatementReporter({
-      metrics: { observeDuration: () => undefined, incrementCount: (input) => counts.push(input) },
+      metrics: {
+        observeDuration: (input) => durations.push(input),
+        incrementCount: (input) => counts.push(input),
+      },
     }),
     privateRoutes: new Map([[ACME, "https://writer:secret-login@acme.example:8443/langwatch"]]),
     organizationOf: async (tenantId) => (tenantId === "project_acme" ? ACME : "organization_other"),
@@ -65,7 +69,7 @@ function tracedClient({
     }),
     ...options,
   });
-  return { client, spans, counts };
+  return { client, spans, counts, durations };
 }
 
 const read = (tenantId: string) => ({
@@ -115,7 +119,7 @@ describe("ClickHouseQueryClient spans", () => {
 
     /** @scenario "The statement metrics name the target" */
     it("checks the metrics of a read and an insert name the organization", async () => {
-      const { client, counts } = tracedClient();
+      const { client, counts, durations } = tracedClient();
 
       await client.query(read("project_acme"));
       await client.insert({
@@ -127,6 +131,10 @@ describe("ClickHouseQueryClient spans", () => {
       expect(counts).toEqual([
         { queryType: "SELECT", target: ACME, outcome: "success" },
         { queryType: "INSERT", target: ACME, outcome: "success" },
+      ]);
+      expect(durations).toEqual([
+        expect.objectContaining({ table: "trace_summaries", target: ACME }),
+        expect.objectContaining({ table: "suite_runs", target: ACME }),
       ]);
     });
 
@@ -191,7 +199,11 @@ describe("ClickHouseQueryClient spans", () => {
       });
 
       await expect(written).rejects.toBe(failure);
-      expect(spans[0]).toMatchObject({ errors: [{ name: "Error", code: "241" }], ended: true });
+      expect(spans[0]).toMatchObject({
+        attributes: { "db.operation.batch.size": 1 },
+        errors: [{ name: "Error", code: "241" }],
+        ended: true,
+      });
       expect(JSON.stringify(spans)).not.toContain("made-up customer text");
     });
   });

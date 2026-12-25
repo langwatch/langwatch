@@ -166,11 +166,6 @@ export class QueryTracer {
       statement: write,
       place,
       task,
-      onSuccess: ({ span }) => {
-        if (write.rowCount !== undefined) {
-          span?.setAttribute(SPAN_ATTRIBUTES.batchSize, write.rowCount);
-        }
-      },
     });
   }
 
@@ -188,7 +183,7 @@ export class QueryTracer {
     statement: TracedWrite;
     place: StatementPlace | undefined;
     task: () => Promise<Result>;
-    onSuccess: (input: { span: Span | undefined; result: Result }) => void;
+    onSuccess?: ((input: { span: Span | undefined; result: Result }) => void) | undefined;
     onFailure?: ((error: unknown) => void) | undefined;
   }): Promise<Result> {
     let span: Span | undefined;
@@ -201,7 +196,7 @@ export class QueryTracer {
 
     try {
       const result = await task();
-      quietly(() => onSuccess({ span, result }));
+      quietly(() => onSuccess?.({ span, result }));
       return result;
     } catch (error) {
       quietly(() => {
@@ -230,6 +225,10 @@ function describeStatement({
   span.setAttribute(SPAN_ATTRIBUTES.tenant, statement.tenantId);
   span.setAttribute(SPAN_ATTRIBUTES.operation, operation);
   if (statement.table !== undefined) span.setAttribute(SPAN_ATTRIBUTES.table, statement.table);
+  // Known before the statement runs, so a failed insert says its size too.
+  if (statement.rowCount !== undefined) {
+    span.setAttribute(SPAN_ATTRIBUTES.batchSize, statement.rowCount);
+  }
   if (place !== undefined) span.setAttribute(SPAN_ATTRIBUTES.target, place.target);
   if (place?.serverAddress !== undefined) {
     span.setAttribute(SPAN_ATTRIBUTES.server, place.serverAddress);
