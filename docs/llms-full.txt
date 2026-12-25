@@ -73005,7 +73005,7 @@ A command that runs without a question runs git with the repository's hooks turn
 
 Edits and git run without a question because Langy works on its own branch: it commits in your git identity on a `langy/*` branch, your working state and your default branch stay untouched, and the pull request is where you review the change. Which git form asks is decided by reading the command itself, not by what Langy says about it.
 
-When you allow a call, the CLI judges it again before it runs: if it would now be refused, it is refused, and if it would now ask something else, a new question opens.
+When you allow a call, the CLI judges it again before it runs. If it would now be refused, or a path in it now leads somewhere else, it does not run, and Langy asks again.
 
 When the CLI refuses an action, it tells Langy why, so Langy finds another way inside the folder or says what it could not do.
 
@@ -73025,9 +73025,15 @@ The card expires after 10 minutes without an answer. Langy then ends its turn an
 
 ### Skip permission checks
 
-The permission card has a switch, **Skip all permission checks this session (I accept the risk)**, that turns approvals off for the rest of the connection. The switch is on the card only, not in the terminal selector. Refusals for paths outside the folder and for `sudo` still apply.
+The permission card has a switch, **Skip all permission checks this session (I accept the risk)**, that turns approvals off for the rest of the connection. The switch is on the card only, not in the terminal selector. Refusals for paths outside the folder and for `sudo` still apply. Langy then refuses the outside paths it can recognise, but this is not a sandbox, so only use it in a folder and on a machine you trust.
 
-Those refusals cover the words of a simple brace list and the matches of a wildcard too. A wildcard past the match limit is refused when the matches read up to it show one outside the folder. A path known only once the line runs, such as one a command substitution prints, cannot be judged beforehand.
+Those refusals cover every word a brace list writes out and the matches of a wildcard too. A brace list that writes out more than 50 words is refused, and one the CLI cannot write out is refused when a written part of it leads outside the folder. A wildcard past the match limit is refused when the matches read up to it show one outside the folder.
+
+A command that keeps a link as it is, such as `ls` or `rm`, keeps its answer for a wildcard, unless a match goes through a link or `..` before its last step or ends in a slash. Git keeps a link as it is only in commands that work on the paths it tracks, such as `git add`, `git status` or `git log`.
+
+A value stuck to an option or behind an equals sign keeps its answer, unless it names a link in the folder or goes through one.
+
+A path known only once the line runs cannot be judged beforehand: one a command substitution prints, one the code of a script (`node -e`, `python -c`) opens, or one a command finds while it walks a folder and follows links (`grep -R`, `find -L` with `-exec`, `tar h`, `zip -r`, `rsync -L`).
 
 The switch is enabled only for models your provider settings allow. Open the provider in **Settings > Model providers**, section **Advanced**, field **Models allowed to skip Langy permission checks**, and enter one pattern per line. Each pattern is a regular expression matched against the model name without the provider prefix. When the conversation's model matches none of them, the switch is disabled and says so.
 
@@ -73048,7 +73054,7 @@ The same choice is visible in **Settings > Integrations**, next to the GitHub co
 - The connection is outbound only, from your machine to LangWatch. The CLI opens no listening port and accepts no inbound connection.
 - The CLI receives a key scoped to the one conversation. Ctrl-C ends it. You can also disconnect from the chat.
 - A command stops after 5 minutes unless Langy asks for a longer limit, up to 60 minutes.
-- Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path. That folder holds its own `.gitignore`, so git leaves it out. When that place goes through a link, the command runs without a log and the terminal says so.
+- Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path. That folder holds its own `.gitignore`, so git leaves it out. When that place goes through a link, or the `.gitignore` there is not a plain file, the command runs without a log and the terminal says so.
 - Processes Langy starts in the background, such as a development server, keep running after the CLI exits. Langy reports the process id and the log path.
 - You do not install the CLI globally: `npx langwatch@latest` runs it through npm.
 

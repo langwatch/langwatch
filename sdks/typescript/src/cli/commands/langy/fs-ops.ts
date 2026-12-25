@@ -98,18 +98,20 @@ export function writeInside({
   root: string;
   content: string;
 }): void {
-  const rootReal = fs.realpathSync(root);
+  const rootReal = fs.realpathSync.native(root);
   let fd: number;
   try {
     makeFolders({ folder: path.dirname(place), rootReal });
+    if (isFolder(place)) throw wrongKind({ step: place });
     const now = writePlace({ target: place, root });
     if (now !== place || !stepsArePlain({ place, rootReal })) {
       throw changedSince({ target: place, now });
     }
     fd = openPlain({ place, flags: WRITE_FLAGS });
   } catch (error) {
-    if (error instanceof NotAPlainStep) throw changedSince({ target: place, now: error.step });
-    throw error;
+    if (!(error instanceof NotAPlainStep)) throw error;
+    if (error.kind === "wrong kind") throw wrongKind({ step: error.step });
+    throw changedSince({ target: place, now: error.step });
   }
   try {
     fs.writeFileSync(fd, content, "utf8");
@@ -119,6 +121,21 @@ export function writeInside({
 }
 
 const WRITE_FLAGS = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+
+const isFolder = (place: string): boolean => {
+  try {
+    return fs.lstatSync(place).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** A folder where the file goes, or a file where a folder on the way goes. */
+const wrongKind = ({ step }: { step: string }): LocalCallFailure =>
+  new LocalCallFailure({
+    code: "exec_failed",
+    message: `${step} is ${isFolder(step) ? "a folder" : "not a folder"}, so nothing was written there.`,
+  });
 
 /** The text of a place, or null when it is not there; a link at its last step is not followed. */
 function currentText(place: string): string | null {
@@ -130,6 +147,9 @@ function currentText(place: string): string | null {
   }
   try {
     return fs.readFileSync(fd, "utf8");
+  } catch {
+    // A folder opens but cannot be read as text: there is no such file.
+    return null;
   } finally {
     fs.closeSync(fd);
   }

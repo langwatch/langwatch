@@ -495,7 +495,14 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a write through a link that loops or cannot be read is refused, and a read of it asks
       And the words of a simple brace list are judged like the words written out
       And a write goes to the place that was decided on, and is refused when that place changed since
-      And a call allowed on a card is judged again before it runs: refused when it would now be refused, asked again when it would now ask another question
+      And a call allowed on a card is judged again before it runs: refused when it would now be refused, or when it would now ask another question or reach another place, so Langy asks again
+      And a link's text is followed step by step, a link before a parent step included
+      And a path carried inside a word is judged when it is, or goes through, a link in the folder: a value stuck to a short option, the value of a key and value word, an output operand, and a file a sed or awk script writes
+      And a value stuck to an option or behind an equals sign without a link keeps the answer it had before
+      And every word a brace list writes out is judged before any refusal, a list past the limit is refused, and one that cannot be written out is refused with checks off when a written part leads outside
+      And a command that keeps a link as it is keeps its answer for a wildcard, unless it is told to open a file or follows links
+      And every command judges a match that goes through a link or a parent step before its last step, or ends in a slash
+      And git keeps a link as it is only in commands that work on the paths it tracks, and judges its path variables
 
     @unit
     Scenario: A command that changes directory outside the folder is refused

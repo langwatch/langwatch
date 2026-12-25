@@ -304,21 +304,46 @@ the folder.
   read, a write, a redirect, the file tools), through chains and folder links,
   and every rule judges the place it leads to: outside it is refused in every
   mode, in the git directory or on a secret name it asks as that place does. A
-  link that loops or cannot be read refuses a write and asks for a read. A
-  wildcard's matches and the words of a simple brace list meet the same
-  refusal; past the match limit, the matches read up to it still count. The
+  link that loops or cannot be read refuses a write and asks for a read. The
+  text of a link is walked step by step from its folder, with the kernel's
+  real path, so a link before a parent step is followed first. A wildcard's
+  matches meet the same refusal when the step opens or changes what they lead
+  to; a step that keeps a link (`ls`, `rm`, `mv`, `echo`, `stat`, `file`, git
+  on the paths it tracks) keeps its answer, unless an option names a file it reads or
+  writes, it follows links (`du -L`), or it is `chmod`, `touch`, `truncate`, or
+  `chown` and `chgrp` without `-h`. Every step judges a match that goes through a
+  link or `..` before its last step, or ends in a slash. Git keeps a link only in
+  add, rm, mv, status, diff without `--no-index`, log, show, checkout, restore,
+  reset, stash, ls-files and check-ignore; elsewhere its words and its path
+  variables (`GIT_DIR`, `GIT_WORK_TREE`) are judged. Past the match limit, the matches read up to
+  it still count. Brace lists are written out once per word before any refusal,
+  administrator rights included; a list past the limit is refused, and with
+  checks off one this reading cannot write out is refused when a written part
+  leads outside. A path inside a word that is not read as a path is judged only
+  when it is, or goes through, a link in the folder, so plain text keeps its
+  answer: a value stuck to a short option (each reading up to one that starts
+  like a path or with a name in the folder), the value of a `key=value` word, an
+  output operand (`find -fprint`, `tree -o`,
+  `git --output`, `git bundle create`) and the file a sed `w` or an awk `>`
+  writes; git messages, search patterns and printed text stay out. A call
+  allowed on a card is judged again before it runs; when it would now ask
+  another question or reach another place, it is refused with one line and
+  Langy asks again, so no second card shares a call id. The
   file tools write to the place decided on: missing folders are made one step at
   a time, every step is checked again, the file is opened without following a
   link, and a place that changed since the decision is refused. The command log
   is kept only on a path with no link on the way and a plain call id; otherwise
   the command runs without it and the session says so. The log folder keeps
   itself out of git with its own ignore file, written the same safe way, so
-  Langy writes nothing under the git directory. After `--`
+  Langy writes nothing under the git directory; when that name holds a link or
+  anything but a plain file, no log is kept. After `--`
   every word but `-` is also a file name, on top of what it names as an option.
   A command that prints no content (`ls`, `stat`) and a git step that keeps a
   link as its text are judged by the link itself. After one plain `cd` into the
   folder, by relative or full path, later words are read from there by the same
-  rules; after any other folder change, a later read that prints a file asks. `printf` runs only
+  rules, stuck values too; after any other folder change, a later read that
+  prints a file asks. A folder removed before a command starts is made again,
+  as 3.4.0 did. `printf` runs only
   with a written format that prints, and `date` only when it reads.
 - **A command that ran without a card says which hooks it left out.** When a
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in

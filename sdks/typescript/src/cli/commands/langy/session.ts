@@ -36,7 +36,7 @@ import {
   writeLangwatchEnv,
   writePlace,
 } from "./fs-ops";
-import { decide } from "./policy";
+import { decide, placesOf } from "./policy";
 import { RelayClient } from "./relay-client";
 import { hooksNotice, mergeSkippedHooks, skippedHooks, withNotice } from "./skipped-hooks";
 import { conversationLink, createUi, settledLine, type LangyUi } from "./ui";
@@ -89,8 +89,8 @@ interface PendingPermission {
   reason: string;
   grants: ReadonlySet<string>;
   skipPermissions: boolean;
-  /** Where a write led when the card was made. */
-  place: string | undefined;
+  /** Where every path of the call led when the card was made. */
+  places: string;
   /** Closes the selector when the card answered first. */
   closeSelector?: () => void;
 }
@@ -129,7 +129,7 @@ class SharedFolderSession {
   private readonly pending = new Map<string, PendingPermission>();
   /** Where each write led when it was decided, so the write refuses if that changes. */
   private readonly decidedPlaces = new Map<string, string>();
-  private readonly background: { pid: number; logPath: string }[] = [];
+  private readonly background: { pid: number; logPath?: string }[] = [];
   private readonly askQueue: TerminalAsk[] = [];
   private selectorOpen = false;
   private skipPermissions = false;
@@ -379,7 +379,10 @@ class SharedFolderSession {
     try {
       const output = await command.result;
       if (call.params.background === true && output.pid !== undefined) {
-        this.background.push({ pid: output.pid, logPath: output.logPath ?? "" });
+        this.background.push({
+          pid: output.pid,
+          ...(output.logPath === undefined ? {} : { logPath: output.logPath }),
+        });
       }
       stopSpinner();
       const notice = joinNotices([noticeAfterRun(), command.logNote]);
@@ -441,7 +444,7 @@ class SharedFolderSession {
       reason: decision.reason,
       grants: new Set(this.grants),
       skipPermissions: this.skipPermissions,
-      place: this.decidedPlaces.get(call.callId),
+      places: placesOf({ call: call as LocalToolCall, root: this.root }),
     });
     this.client.send({
       type: "permission_required",
@@ -579,9 +582,9 @@ class SharedFolderSession {
   }
 
   /**
-   * Whether the answer allowed the call. An allowed one is judged again as the
-   * card was made: a refusal now is refused, another question is asked anew,
-   * and only the same question or a run goes ahead.
+   * Whether the answer allowed the call, judged again as the card was made: a call
+   * that is now refused, asks something else or reaches another place is refused
+   * with one line, so Langy asks again with a card of its own.
    */
   private runIfAllowed({
     waiting,
@@ -598,17 +601,15 @@ class SharedFolderSession {
       grants: waiting.grants,
       skipPermissions: waiting.skipPermissions,
     });
-    const place = decidedPlace({ call, root: this.root });
-    if (now.kind === "refuse") {
+    const changed =
+      placesOf({ call: call as LocalToolCall, root: this.root }) !== waiting.places ||
+      (now.kind === "ask" && !sameQuestion({ waiting, now }));
+    if (now.kind === "refuse" || changed) {
+      const message = now.kind === "refuse" ? now.message : CHANGED_SINCE_ASKED;
+      const code = now.kind === "refuse" ? now.code : "path_refused";
       this.decidedPlaces.delete(call.callId);
-      this.ui.callRefused({ call, message: now.message });
-      this.sendFailure({ callId: call.callId, code: now.code, message: now.message });
-      return true;
-    }
-    if (place === undefined) this.decidedPlaces.delete(call.callId);
-    else this.decidedPlaces.set(call.callId, place);
-    if (now.kind === "ask" && !sameQuestion({ waiting, now, place })) {
-      this.askPermission({ call, decision: now });
+      this.ui.callRefused({ call, message });
+      this.sendFailure({ callId: call.callId, code, message });
       return true;
     }
     if (decision === "allow_pattern") {
@@ -721,20 +722,20 @@ function joinNotices(notices: (string | null | undefined)[]): string | null {
   return kept.length === 0 ? null : kept.join(" ");
 }
 
-/** Where a write call's path leads now, or undefined for a call that writes no file. */
-/** True when a call judged again asks what its card asked, about the same place. */
+/** The line a call gets when a path in it changed between its card and the answer. */
+const CHANGED_SINCE_ASKED =
+  "A path in this call changed since the developer was asked, so it did not run. Ask again for it.";
+
+/** True when a call judged again asks what its card asked. */
 function sameQuestion({
   waiting,
   now,
-  place,
 }: {
   waiting: PendingPermission;
   now: Extract<ReturnType<typeof decide>, { kind: "ask" }>;
-  place: string | undefined;
 }): boolean {
   return (
     now.reason === waiting.reason &&
-    place === waiting.place &&
     now.patterns.length === waiting.patterns.length &&
     now.patterns.every((pattern, index) => pattern === waiting.patterns[index])
   );
@@ -747,6 +748,7 @@ function writeTargetOf(call: LocalCall): string | undefined {
   return undefined;
 }
 
+/** Where a write call's path leads now, or undefined for a call that writes no file. */
 function decidedPlace({ call, root }: { call: LocalCall; root: string }): string | undefined {
   const target = writeTargetOf(call);
   if (target === undefined) return undefined;

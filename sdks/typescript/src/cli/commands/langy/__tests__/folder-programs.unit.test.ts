@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalToolCall } from "../../../../agent/local-control-protocol";
 import { gitFindsWorkTree, startCommand } from "../executor";
 import { folderAnswers, pathOutsideFolder, programOutsideFolder } from "../folder-programs";
-import { insideRoot, writeFile, writeInside } from "../fs-ops";
+import { editFile, insideRoot, writeFile, writeInside } from "../fs-ops";
 import { decide, LINE_LIMITS, type PolicyDecision } from "../policy";
 
 describe("given a shared folder on disk", () => {
@@ -112,8 +112,8 @@ describe("given a shared folder on disk", () => {
         "head s*/notes.md",
         "cat par*/notes.txt",
         "cat src/note[rs].md",
-        "git log -- src/n*.md",
       ]);
+      expectAsk(["git log -- src/n*.md"]);
       expectAsk(
         ["git log -- 'src/n*.md'"],
         "This uses a wildcard that can lead outside this folder.",
@@ -152,9 +152,9 @@ describe("given a shared folder on disk", () => {
         "cat .?/notes.txt",
         "cat .[.]/notes.txt",
         "head -5 .[.]/notes.txt",
-        "ls .?",
         "git add .?/notes.txt",
       ]);
+      expectAsk(["ls .?"]);
       expectRun(["cat src/.?/app.ts", "ls src"]);
       expectAsk(["git add .en[v]", "git add .en?", "git stash push .en[v]"]);
       expectRun(["git log -- src/*.ts", "git branch --list 'langy/*'"]);
@@ -725,7 +725,9 @@ describe("given a shared folder on disk", () => {
         "head ./-x",
         "cat -- --k=v",
       ]);
-      expectRefuse([...reads.map((read) => `${read} -- -*`), "cat *"]);
+      const opening = reads.filter((read) => read !== "file");
+      expectRefuse([...opening.map((read) => `${read} -- -*`), "cat *"]);
+      expectAsk(["file -- -*"]);
       fs.symlinkSync(".env", path.join(root, "-"));
       expectRun(["cat -- -"]);
       for (const command of ["cat -- -o", "wc -- -o", "ls -l -- -o", "git log -- -o"]) {
@@ -824,7 +826,8 @@ describe("given a shared folder on disk", () => {
         grants: new Set(["git add with a wildcard"]),
         skipPermissions: false,
       });
-      expect(leaving).toMatchObject({ kind: "refuse" });
+      // The match passes through a link before its last step: git reaches outside.
+      expect(leaving).toMatchObject({ kind: "refuse", code: "path_refused" });
       expectRun(["git log -- src/*.ts", "git commit -m 'fix *'", "git worktree list"]);
     });
 
@@ -1356,7 +1359,7 @@ describe("given a shared folder with links that cannot be followed", () => {
     /** @scenario "A path outside the folder is refused" */
     it("refuses a wildcard whose match leads outside, at the top and after a plain cd", () => {
       expectRefusedInEveryMode(
-        ["cat o*", "head -n 1 o?", "wc -l sub/o*", "cat od/*", "cat o*/x.txt", "ls o*"],
+        ["cat o*", "head -n 1 o?", "wc -l sub/o*", "cat od/*", "cat o*/x.txt"],
         `${top}/out`,
       );
       expectRefusedInEveryMode(["cd sub && cat o2*", "cd sub && cat */x.txt"], `${top}/out`);
@@ -1585,10 +1588,400 @@ describe("given a shared folder with links that cannot be followed", () => {
       expect(decideWith({ command: "cat near/*", skipPermissions: true }).kind).toBe("run");
     });
 
-    const refused = /Only paths inside|cannot be read to its end|changed since/;
+    const refused = /Only paths inside|cannot be read to its end|changed since|is a folder/;
 
     const refusedEverywhere = (commands: readonly string[]): void =>
       expectRefusedEverywhere({ root, commands, grants: ["* *", "cat *", "cp *"] });
+  });
+});
+
+describe("given a folder whose links lead outside in more ways", () => {
+  let top: string;
+  let root: string;
+
+  beforeEach(() => {
+    top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "langy-ways-")));
+    root = path.join(top, "acme");
+    fs.mkdirSync(path.join(root, "sub"), { recursive: true });
+    fs.mkdirSync(path.join(top, "out", "dir"), { recursive: true });
+    fs.writeFileSync(path.join(top, "out", "exist.txt"), "outside\n");
+    fs.writeFileSync(path.join(root, "ok.txt"), "ok\n");
+    execFileSync("git", ["init", "-q", root]);
+    for (const [text, link] of [
+      ["../out/new.txt", "bro"],
+      ["../out/exist.txt", "e2"],
+      ["../out/dir", "f"],
+      ["f/../new.txt", "l"],
+      ["f/../exist.txt", "le"],
+      ["ok.txt", "good"],
+    ] as const) {
+      fs.symlinkSync(text, path.join(root, link));
+    }
+  });
+
+  afterEach(() => {
+    fs.rmSync(top, { recursive: true, force: true });
+  });
+
+  const kinds = (command: string): string[] => [
+    bashIn({ root, command }).kind,
+    bashIn({ root, command, skipPermissions: true }).kind,
+  ];
+
+  /** @scenario "A path outside the folder is refused" */
+  it("follows a link's text step by step, through a folder link before a parent step", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: ["cp ok.txt l", "echo x > l", "cat le", "tee l < ok.txt"],
+      grants: ["* *", "cat *", "cp *", "tee *"],
+      place: `${top}/out`,
+    });
+    for (const call of [
+      { tool: "local_write", params: { path: "l", content: "x" } },
+      { tool: "local_read", params: { path: "le" } },
+    ] as const) {
+      const decision = decide({ call, root, grants: new Set(), skipPermissions: true });
+      expect(decision, call.tool).toMatchObject({ kind: "refuse" });
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("refuses a path carried inside a word: an attached value, a key and value, an output operand or a script", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "sort -obro ok.txt",
+        "sort -oe2 ok.txt",
+        "tar -cfbro ok.txt",
+        "curl -obro http://127.0.0.1:1/",
+        "dd if=e2",
+        "dd if=ok.txt of=bro",
+        "find . -fprint bro",
+        "find . -fprintf bro %p",
+        "find . -fls bro",
+        "tree -o bro",
+        "git diff --output=bro",
+        "git diff --output=e2",
+        "git diff --output bro",
+        "git log --output=bro",
+        "git show --output bro",
+        "git format-patch --output=bro HEAD~1",
+        "git archive -o bro HEAD",
+        "git archive --output=bro HEAD",
+        "git bundle create bro HEAD",
+        "git format-patch -o f HEAD~1",
+        "sed -n 'w bro' ok.txt",
+        "awk '{print > \"bro\"}' ok.txt",
+      ],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("reads shell signs stuck to a word as the shell does", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "(cp ok.txt bro)",
+        "(cat e2)",
+        "echo x>|bro",
+        "echo x 2>|bro",
+        "cat $'e2'",
+        "cat $'\\x65'2",
+      ],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+  });
+
+  /** @scenario "A wildcard that can lead outside the folder asks" */
+  it("keeps the answer of a command that keeps links or prints names for a wildcard", () => {
+    for (const [command, answer] of [
+      ["echo *", ["run", "run"]],
+      ["ls *", ["ask", "run"]],
+      ["ls -l *", ["ask", "run"]],
+      ["rm *", ["ask", "run"]],
+      ["file *", ["ask", "run"]],
+      ["basename *", ["ask", "run"]],
+      ["git add *", ["ask", "run"]],
+    ] as const) {
+      expect(kinds(command), command).toEqual(answer);
+    }
+    expectRefusedEverywhere({ root, commands: ["cat *", "grep x *", "cp * sub"], grants: ["* *"] });
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("writes where a link's text really leads when a link comes before its parent step", () => {
+    fs.mkdirSync(path.join(root, "real", "deep"), { recursive: true });
+    fs.symlinkSync("real/deep", path.join(root, "alias"));
+    fs.symlinkSync("alias/../new.txt", path.join(root, "al"));
+    writeFile({ params: { path: "al", content: "x" }, root });
+    expect(fs.readFileSync(path.join(root, "real", "new.txt"), "utf8")).toBe("x");
+    expect(fs.existsSync(path.join(root, "new.txt"))).toBe(false);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("judges the steps written after a link that cannot be followed", () => {
+    fs.symlinkSync("../out/gonedir", path.join(root, "m"));
+    expect(kinds("cat m/../../acme/ok.txt")[1]).toBe("run");
+    expectRefusedEverywhere({
+      root,
+      commands: ["cat m/x.txt"],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("writes out every brace list before any refusal, administrator rights included", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "cat {ok.txt,e2}",
+        "cat x {ok.txt,e2}",
+        "echo x > {bro,ok.txt}",
+        "cp ok.txt {sub,f}",
+      ],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+    for (const command of ["{sudo,echo} ls", "echo {a,sudo} x", "x{y,} {sudo,echo} ls"]) {
+      for (const skipPermissions of [false, true]) {
+        expect(bashIn({ root, command, skipPermissions }), command).toMatchObject({
+          kind: "refuse",
+          code: "command_refused",
+        });
+      }
+    }
+    expect(kinds("cat {ok.txt,good}")).toEqual(["ask", "run"]);
+    expect(kinds("cat '{ok.txt,e2}' {ok.txt,good}")[1]).toBe("run");
+    expectRefusedEverywhere({ root, commands: ["cat '{ok.txt,e2}' {ok.txt,e2}"], grants: ["* *"] });
+    expect(kinds("cat \\{ok.txt,e2\\}")[1]).toBe("run");
+  });
+
+  /** @scenario "A line is read where bash ends it" */
+  it("refuses a brace list past the limit, and judges the written parts of one it cannot write out", () => {
+    const many = `cat ${"{a,b}".repeat(6)}`;
+    for (const skipPermissions of [false, true]) {
+      expect(bashIn({ root, command: many, skipPermissions }), many).toMatchObject({
+        kind: "refuse",
+      });
+    }
+    expect(kinds("cat {1..3}../out/exist.txt")).toEqual(["ask", "refuse"]);
+    expect(kinds("cat {1..3}.txt")).toEqual(["ask", "run"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("keeps every link-keeping command's answer for a link, and opens the files it is told to read or write", () => {
+    for (const command of [
+      "ls bro",
+      "rm bro",
+      "readlink bro",
+      "unlink bro",
+      "mv bro x",
+      "stat bro",
+      "ls -l bro",
+    ]) {
+      expect(kinds(command)[1], command).toBe("run");
+    }
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "du --files0-from=bro",
+        "du -X bro",
+        "file -f bro",
+        "tree --fromfile bro",
+        "mv ok.txt f*",
+        "touch e*",
+        "chmod 600 e*",
+        "chown 1 e*",
+        "truncate -s 0 e*",
+        "du -L *",
+      ],
+      grants: ["* *"],
+    });
+    expect(kinds("chown -h 1 e*")[1]).toBe("run");
+  });
+
+  /** @scenario "A secret file asks even for a read" */
+  it("asks before a shell read of a link that loops", () => {
+    fs.symlinkSync("l2", path.join(root, "l1"));
+    fs.symlinkSync("l1", path.join(root, "l2"));
+    expect(kinds("cat l1")[0]).toBe("ask");
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("follows every match of a wildcard step and collects what the later steps reach outside", () => {
+    fs.symlinkSync("../out/dir", path.join(root, "sa"));
+    fs.mkdirSync(path.join(root, "sb"));
+    fs.symlinkSync("../../out/exist.txt", path.join(root, "sb", "new.txt"));
+    expectRefusedEverywhere({
+      root,
+      commands: ["cat s*/new.txt"],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+  });
+
+  /** @scenario "A wildcard that can lead outside the folder asks" */
+  it("leaves out a stale link inside the folder in the middle of a wildcard", () => {
+    fs.mkdirSync(path.join(root, "da"));
+    fs.writeFileSync(path.join(root, "da", "x.txt"), "x\n");
+    fs.symlinkSync("gone", path.join(root, "dz"));
+    expect(kinds("cat d*/x.txt")).toEqual(["run", "run"]);
+  });
+
+  /** @scenario "Editing a file inside the folder runs at once" */
+  it("writes under a name that starts with two dots, and names the real reason a write fails", () => {
+    writeFile({ params: { path: "..notes/a.txt", content: "x" }, root });
+    expect(fs.readFileSync(path.join(root, "..notes", "a.txt"), "utf8")).toBe("x");
+    fs.writeFileSync(path.join(root, "long.txt"), "a much longer text\n");
+    writeFile({ params: { path: "long.txt", content: "short" }, root });
+    expect(fs.readFileSync(path.join(root, "long.txt"), "utf8")).toBe("short");
+    expect(() => writeFile({ params: { path: "sub", content: "x" }, root })).toThrow(/is a folder/);
+    expect(() => writeFile({ params: { path: "ok.txt/x", content: "x" }, root })).toThrow(
+      /not a folder/,
+    );
+    let code = "";
+    try {
+      editFile({ params: { path: "sub", edits: [{ oldText: "a", newText: "b" }] }, root });
+    } catch (error) {
+      code = (error as { code: string }).code;
+    }
+    expect(code).toBe("not_found");
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("keeps the 3.4.0 answer for everyday commands with a value stuck to an option", () => {
+    fs.mkdirSync(path.join(root, "sub", "deep"));
+    fs.writeFileSync(path.join(root, "sub", "a.c"), "int x;\n");
+    const asked = [
+      "gcc -Isub -Lsub/deep sub/a.c",
+      "cc -I./sub sub/a.c",
+      `gcc -I${root}/sub -c sub/a.c`,
+      `gcc -L${root}/sub sub/a.c`,
+      `make -C${root}/sub`,
+      `make -f${root}/ok.txt`,
+      "go test -run='A/B' ./...",
+      "go test -run=X/Y",
+      "docker run -v$PWD:/app img",
+      "cd sub && gcc -I.. a.c",
+      "tar -xzf a.tgz -Csub",
+      "tar -cf x.tar sub",
+      "tsc -psub",
+      "pytest --cov=sub",
+      "sed -e 's/a/b/' ok.txt",
+      "sed 's/a\\/b/c/' ok.txt",
+      `curl -d '{"a":"../b"}' https://acme.example`,
+    ];
+    for (const command of asked) expect(kinds(command), command).toEqual(["ask", "run"]);
+    for (const command of ["sort -t: -k2 ok.txt", "git log --format=%h/%s", "date +%d/%m"]) {
+      expect(kinds(command), command).toEqual(["run", "run"]);
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("reads escaped braces as one plain file name", () => {
+    expect(kinds("cat \\{a,bro\\}")).toEqual(["ask", "run"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("judges a value stuck to an option or behind an equals sign only where it is a link", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: ["tar -cfbro sub", "gcc -obro sub/a.c", "ln -sfe2 x", "dd if=ok.txt of=bro"],
+      grants: ["* *"],
+    });
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("judges a match that passes through a link or a parent step before its last step, for every command", () => {
+    fs.mkdirSync(path.join(top, "od"));
+    fs.writeFileSync(path.join(top, "od", "n"), "outside\n");
+    fs.writeFileSync(path.join(top, "OUT"), "outside\n");
+    fs.symlinkSync("../od", path.join(root, "ld"));
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "rm */n",
+        "rm l*/n",
+        "unlink l?/n",
+        "mv l*/n got",
+        "mv */n got",
+        "rm -rf */",
+        "rm -rf ld*/",
+        "rm -rf */*",
+        "mv l*/ got",
+        "find l*/ -delete",
+        "rm .?/OUT",
+        "rm .[.]/OUT",
+        "rm -r .?/od",
+        "mv .?/OUT got",
+        "git diff --no-index ok.txt .?/OUT",
+        "rm {ld,sub}/n",
+      ],
+      grants: ["* *"],
+      place: `${top}/`,
+    });
+    for (const command of ["rm *", "rm l*", "ls *", "ls -l l*"]) {
+      expect(kinds(command), command).toEqual(["ask", "run"]);
+    }
+    expect(kinds("echo *")).toEqual(["run", "run"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("lets git keep a link only where it works on tracked paths, and judges its path variables", () => {
+    fs.writeFileSync(path.join(top, "OUT"), "outside\n");
+    fs.mkdirSync(path.join(top, "od"));
+    fs.symlinkSync("../OUT", path.join(root, "lk"));
+    fs.symlinkSync("../od", path.join(root, "ld"));
+    fs.mkdirSync(path.join(root, "sub", "a"), { recursive: true });
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "git config --file lk a.b c",
+        "git config -f lk a.b c",
+        "git merge-file lk ok.txt sub/a",
+        "git mailinfo lk x",
+        "git blame --contents lk ok.txt",
+        "git merge-file -p lk ok.txt sub/a",
+        "git interpret-trailers lk",
+        "git hash-object -w lk",
+        "GIT_WORK_TREE=ld git clean -fdx",
+        "GIT_DIR=ld git status",
+        "GIT_INDEX_FILE=lk git status",
+        "GIT_OBJECT_DIRECTORY=ld git status",
+      ],
+      grants: ["* *"],
+      place: `${top}/`,
+    });
+    for (const command of ["git add lk", "git rm lk", "git rm --cached lk", "git status lk"]) {
+      expect(kinds(command), command).toEqual(["run", "run"]);
+    }
+    // A path after `--` is judged by where it leads, as on 3.4.0.
+    for (const command of ["git log -- lk", "git checkout -- lk"]) {
+      expect(kinds(command), command).toEqual(["refuse", "refuse"]);
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("leaves ordinary words, messages, patterns and printed text alone", () => {
+    for (const command of [
+      "echo a=../x e2=f -oe2",
+      "printf '%s\\n' of=bro",
+      'git commit -m "of=bro and -oe2"',
+      "grep -e bro -c ok.txt",
+      "sed -n 's/bro/w/p' ok.txt",
+      "awk '{print $1}' ok.txt",
+      "dd if=ok.txt of=copy.txt",
+      "sort -r ok.txt",
+      "tar -cf x.tar ok.txt",
+      "find . -name bro",
+      "( cat ok.txt )",
+    ]) {
+      expect(kinds(command)[1], command).toBe("run");
+    }
   });
 });
 
@@ -1628,13 +2021,8 @@ function expectRefusedEverywhere({
       bashIn({ root, command, grants }),
       bashIn({ root, command, skipPermissions: true }),
     ]) {
-      expect(decision, command).toMatchObject({ kind: "refuse" });
-      if (place !== undefined) {
-        expect(decision, command).toMatchObject({
-          code: "path_refused",
-          message: expect.stringContaining(place),
-        });
-      }
+      const named = { code: "path_refused", message: expect.stringContaining(place ?? "") };
+      expect(decision, command).toMatchObject({ kind: "refuse", ...named });
     }
   }
 }

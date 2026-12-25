@@ -1592,8 +1592,14 @@ export interface CommandPart {
   globbed?: boolean[];
   /** True at the index of a token with a wildcard outside its quotes, which the shell expands. */
   expands?: boolean[];
+  /** True at the index of a token with a brace list outside its quotes, which the shell expands. */
+  braced?: boolean[];
   /** The part sends output to a file or reads one in. */
   hasRedirect: boolean;
+  /** The folder a plain `cd` moved this part to, relative to the top folder. */
+  movedTo?: string;
+  /** A plain `cd` moved this part: its stuck values are judged only from there. */
+  judgedWhereMoved?: boolean;
 }
 
 export interface ParsedCommand {
@@ -1743,6 +1749,38 @@ function readHeredocBody(command: string, start: number, heredoc: PendingHeredoc
   return command.length;
 }
 
+const ANSI_ESCAPES: Readonly<Record<string, string>> = {
+  a: "\x07",
+  b: "\b",
+  e: "\x1b",
+  E: "\x1b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+  "\\": "\\",
+  "'": "'",
+  '"': '"',
+  "?": "?",
+};
+
+/** The text one backslash escape of `$'...'` stands for, or null for one not read here. */
+function ansiEscapeAt(command: string, at: number): { text: string; width: number } | null {
+  const letter = command[at + 1] ?? "";
+  const simple = ANSI_ESCAPES[letter];
+  if (simple !== undefined) return { text: simple, width: 2 };
+  const coded =
+    /^(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/.exec(
+      command.slice(at + 1),
+    );
+  if (coded === null) return null;
+  const value = parseInt(coded[1] ?? coded[2] ?? coded[3] ?? "", 16);
+  const code = coded[4] === undefined ? value : parseInt(coded[4], 8);
+  if (!Number.isFinite(code) || code > 0x10ffff || code === 0) return null;
+  return { text: String.fromCodePoint(code), width: coded[0].length + 1 };
+}
+
 /** One pass over a command, holding the part and token being read. */
 class CommandScanner {
   private readonly command: string;
@@ -1757,12 +1795,14 @@ class CommandScanner {
   private redirectTarget: boolean[] = [];
   private globbed: boolean[] = [];
   private expands: boolean[] = [];
+  private braced: boolean[] = [];
   private token = "";
   private tokenOpen = false;
   private tokenQuoted = false;
   private tokenBare = false;
   private tokenGlobbed = false;
   private tokenExpands = false;
+  private tokenBraced = false;
   private redirectPending = false;
   private hasRedirect = false;
   private index = 0;
@@ -1792,6 +1832,12 @@ class CommandScanner {
     if (char === "'") return this.readSingleQuoted();
     if (char === '"') return this.readDoubleQuoted();
     if (char === "\\" && this.index + 1 < this.command.length) return this.readEscaped();
+    if (char === "$" && this.next === "'") return this.readAnsiQuoted();
+    if (char === "$" && this.next === '"') {
+      this.hasExpansion = true;
+      this.index += 1;
+      return this.readDoubleQuoted();
+    }
     if (char === "`" || (char === "$" && this.next === "(")) {
       this.hasSubstitution = true;
       return this.appendBare(char, 1);
@@ -1838,13 +1884,22 @@ class CommandScanner {
       if (!this.tokenOpen && this.tokens.length === 0) this.partStart = this.index;
       return;
     }
+    // A bare parenthesis is a word of its own to bash, stuck to a word or not.
+    if (char === "(" || char === ")") {
+      this.endToken();
+      this.appendBare(char, 1);
+      return this.endToken();
+    }
     this.markExpansion(char);
     this.appendBare(char, 1);
   }
 
   /** A brace list, a `~user` or a leading wildcard, read where the word is bare. */
   private markExpansion(char: string): void {
-    if (char === "{" && startsBraceList(this.command.slice(this.index))) this.hasExpansion = true;
+    if (char === "{" && startsBraceList(this.command.slice(this.index))) {
+      this.hasExpansion = true;
+      this.tokenBraced = true;
+    }
     // A wildcard can make an option when nothing but a dash, or nothing at all, comes before it.
     const optionShaped = this.token === "" || this.token.startsWith("-");
     const wildcard = char === "*" || char === "?" || char === "[";
@@ -1884,6 +1939,27 @@ class CommandScanner {
     this.tokenOpen = true;
     this.tokenQuoted = true;
     this.index = end + 1;
+  }
+
+  /** `$'...'`: quoted text with backslash escapes, decoded as bash decodes them. */
+  private readAnsiQuoted(): void {
+    const { command } = this;
+    this.hasExpansion = true;
+    let cursor = this.index + 2;
+    while (cursor < command.length && command[cursor] !== "'") {
+      if (command[cursor] !== "\\") {
+        this.token += command[cursor];
+        cursor += 1;
+        continue;
+      }
+      const escape = ansiEscapeAt(command, cursor);
+      if (escape === null) this.unclear = true;
+      this.token += escape?.text ?? "";
+      cursor += escape?.width ?? 2;
+    }
+    this.tokenOpen = true;
+    this.tokenQuoted = true;
+    this.index = cursor + 1;
   }
 
   private readDoubleQuoted(): void {
@@ -1943,6 +2019,8 @@ class CommandScanner {
     this.hasRedirect = true;
     this.redirectPending = true;
     this.index += width;
+    // `>|` writes over a file as `>` does; the bar belongs to the redirect.
+    if (this.command[this.index - 1] === ">" && this.command[this.index] === "|") this.index += 1;
   }
 
   /** Whether a `<<` here opened a here-document; a malformed one reads as a redirect. */
@@ -1978,12 +2056,14 @@ class CommandScanner {
     this.redirectTarget.push(this.redirectPending);
     this.globbed.push(this.tokenGlobbed);
     this.expands.push(this.tokenExpands);
+    this.braced.push(this.tokenBraced);
     this.token = "";
     this.tokenOpen = false;
     this.tokenQuoted = false;
     this.tokenBare = false;
     this.tokenGlobbed = false;
     this.tokenExpands = false;
+    this.tokenBraced = false;
     this.redirectPending = false;
   }
 
@@ -1991,14 +2071,24 @@ class CommandScanner {
     this.endToken();
     const text = this.command.slice(this.partStart, end).trim();
     if (this.tokens.length > 0 || text !== "") {
-      const { tokens, quoted, redirectTarget, globbed, expands, hasRedirect } = this;
-      this.parts.push({ text, tokens, quoted, redirectTarget, globbed, expands, hasRedirect });
+      const { tokens, quoted, redirectTarget, globbed, expands, braced, hasRedirect } = this;
+      this.parts.push({
+        text,
+        tokens,
+        quoted,
+        redirectTarget,
+        globbed,
+        expands,
+        braced,
+        hasRedirect,
+      });
     }
     this.tokens = [];
     this.quoted = [];
     this.redirectTarget = [];
     this.globbed = [];
     this.expands = [];
+    this.braced = [];
     this.redirectPending = false;
     this.hasRedirect = false;
   }
@@ -2364,6 +2454,7 @@ export function isReadOnlyEnv(part: CommandPart): boolean {
       redirectTarget: part.redirectTarget.slice(start),
       globbed: part.globbed?.slice(start),
       expands: part.expands?.slice(start),
+      braced: part.braced?.slice(start),
     },
   });
 }
@@ -2669,7 +2760,7 @@ const defaultRealpath = (target: string): string => {
   const suffix: string[] = [];
   for (;;) {
     try {
-      return path.join(fs.realpathSync(current), ...suffix.reverse());
+      return path.join(fs.realpathSync.native(current), ...suffix.reverse());
     } catch {
       const parent = path.dirname(current);
       if (parent === current) return path.resolve(target);
@@ -2737,7 +2828,7 @@ function stepAt(step: string): Step {
   }
   if (!stat.isSymbolicLink()) return "plain";
   try {
-    fs.realpathSync(step);
+    fs.realpathSync.native(step);
     return "followed";
   } catch {
     return "broken";
@@ -2809,8 +2900,10 @@ function beyondLink({
   } catch {
     return { kind: "unclear" };
   }
-  const expanded = [path.resolve(path.dirname(broken.at), text), ...broken.rest].join("/");
-  const walk = walkPath({ expanded, start: "/", realpath });
+  // The text is walked from the link's folder step by step: a link before `..` is followed first.
+  const expanded = [text, ...broken.rest].join("/");
+  const start = path.isAbsolute(text) ? "/" : path.dirname(broken.at);
+  const walk = walkPath({ expanded, start, realpath });
   if (walk.broken !== null) {
     if (hops >= MAX_LINK_HOPS) return { kind: "unclear" };
     return beyondLink({ broken: walk.broken, realpath, hops: hops + 1 });
@@ -3257,7 +3350,7 @@ function refusalOf({
   realpath?: (value: string) => string;
   homedir?: string;
   /** The paths a word stands for: itself, and the matches of a wildcard the shell expands. */
-  reaches: (word: string) => string[];
+  reaches: (word: string, keeps: boolean) => string[];
 }): PolicyDecision | null {
   for (const part of parts) {
     const privileged = part.tokens.find((token) => PRIVILEGE_COMMANDS.has(token));
@@ -3634,24 +3727,34 @@ function wildcardsRead({
   return read;
 }
 
-/** The words a simple brace list stands for, as bash writes them out; at most 50 per word. */
-export function braceWords(word: string): string[] {
+/**
+ * The words a brace list stands for, as bash writes them out, innermost list
+ * first; more than LINE_LIMITS.wildcards words is too many, and a range or a
+ * list left after that is one this reading does not write out.
+ */
+export function braceWords(
+  word: string,
+): { words: string[] } | { tooMany: true } | { unreadable: true } {
   const list = /\{([^{}]*,[^{}]*)\}/;
   let words = [word];
-  for (let round = 0; round < LINE_LIMITS.wildcards; round += 1) {
-    if (!words.some((each) => list.test(each))) break;
-    words = words
-      .flatMap((each) => {
-        const found = list.exec(each);
-        if (found === null) return [each];
-        const [whole, choices = ""] = found;
-        const before = each.slice(0, found.index);
-        const after = each.slice(found.index + whole.length);
-        return choices.split(",").map((choice) => `${before}${choice}${after}`);
-      })
-      .slice(0, LINE_LIMITS.wildcards);
+  while (words.some((each) => list.test(each))) {
+    words = words.flatMap((each) => {
+      const found = list.exec(each);
+      if (found === null) return [each];
+      const [whole, choices = ""] = found;
+      const before = each.slice(0, found.index);
+      const after = each.slice(found.index + whole.length);
+      return choices.split(",").map((choice) => `${before}${choice}${after}`);
+    });
+    if (words.length > LINE_LIMITS.wildcards) return { tooMany: true };
   }
-  return words;
+  return words.some(leavesAList) ? { unreadable: true } : { words };
+}
+
+/** True when a written-out word still holds a list, such as a range, this reading leaves. */
+function leavesAList(word: string): boolean {
+  const open = word.indexOf("{");
+  return open !== -1 && startsBraceList(word.slice(open));
 }
 
 /** True while the wildcards' matches together stay within the limit; stops once past it. */
@@ -3795,6 +3898,18 @@ function plainFolder({
   return check.inside && check.link === "none" && isFolder ? relative : null;
 }
 
+/** The parts as written, those a `cd` moved marked so, and each moved part read from there. */
+const judgedParts = ({
+  parts,
+  movedOf,
+}: {
+  parts: CommandPart[];
+  movedOf: Map<CommandPart, CommandPart>;
+}): CommandPart[] => [
+  ...parts.map((part) => (movedOf.has(part) ? { ...part, judgedWhereMoved: true } : part)),
+  ...movedOf.values(),
+];
+
 /** Each part a plain `cd` moved, read from there; its wildcards count as the shell's too. */
 function movedParts({
   folders,
@@ -3821,47 +3936,98 @@ function partIn({ part, folder }: { part: CommandPart; folder: string }): Comman
   const tokens = part.tokens.map((token) =>
     paths.has(token) && !/^[~/]/.test(token) ? `${folder}/${token}` : token,
   );
-  return { ...part, tokens };
+  return { ...part, tokens, movedTo: folder };
 }
 
 /**
- * The refusal a line meets, with every word read as the paths it stands for: the
- * words of a brace list, and the matches the wildcard follower cannot vouch for,
- * read while within LINE_LIMITS.
+ * The refusal a line meets, every brace list written out first, administrator rights
+ * included; with checks off, a list not written out is judged by its written parts.
  */
 function refusalOfLine({
-  parts,
-  unquotedWildcards,
+  parts: written,
   folder,
   root,
   realpath,
   homedir,
+  checksOff,
 }: {
   parts: CommandPart[];
-  unquotedWildcards: ReadonlySet<string>;
   folder: FolderAnswers;
   root: string;
   realpath: (value: string) => string;
   homedir: string | undefined;
+  checksOff: boolean;
 }): PolicyDecision | null {
-  const quotedWords = new Set(
-    parts.flatMap((part) => part.tokens.filter((_, index) => part.quoted[index] === true)),
+  const expanded = written.map(withBracesWrittenOut);
+  const tooMany = expanded.find((each) => each.tooMany !== null)?.tooMany;
+  if (tooMany !== undefined && tooMany !== null) return refusePath(tooManyWordsMessage(tooMany));
+  const parts = expanded.map((each) => each.part);
+  const unquoted = new Set(
+    parts.flatMap((part) => part.tokens.filter((_, index) => part.expands?.[index] === true)),
   );
-  const wordsOf = (word: string): string[] => (quotedWords.has(word) ? [word] : braceWords(word));
-  const patternsOf = (word: string): string[] =>
-    unquotedWildcards.has(word) ? wordsOf(word).filter((each) => isWildcard(each)) : [];
   const read = wildcardsRead({
-    patterns: parts.flatMap((part) => part.tokens.flatMap(patternsOf)),
+    patterns: parts.flatMap((part) => part.tokens.filter((token) => unquoted.has(token))),
     folder,
   });
-  const reaches = (word: string): string[] =>
-    wordsOf(word).flatMap((each) => [
-      each,
-      ...(read.has(each) && unquotedWildcards.has(word) ? folder.wildcardOutside(each) : []),
-    ]);
+  // A command that keeps links still goes through those before a match's last step.
+  const reaches = (word: string, keeps: boolean): string[] => {
+    if (!read.has(word) || !unquoted.has(word)) return [word];
+    const all = !keeps || word.endsWith("/");
+    return [word, ...(all ? folder.wildcardOutside(word) : folder.wildcardThrough(word))];
+  };
   const resolve = realpath === defaultRealpath ? cachedRealpath() : realpath;
-  return refusalOf({ parts, root, realpath: resolve, homedir, reaches });
+  const refusal = refusalOf({ parts, root, realpath: resolve, homedir, reaches });
+  if (refusal !== null || !checksOff) return refusal;
+  const odd = expanded.flatMap((each) => each.unread);
+  const escape = hiddenOutside({ targets: odd, root, realpath: resolve, homedir });
+  return escape === null ? null : refusePath(escape);
 }
+
+const tooManyWordsMessage = (word: string): string =>
+  `"${word}" writes out more than ${LINE_LIMITS.wildcards} words, more than the rules read, so it is not run.`;
+
+/**
+ * A part with each brace list written out in place, every word keeping the flags of
+ * its token; the token of a list past the limit, and the written parts of lists
+ * this reading cannot write out, which stay as they are.
+ */
+function withBracesWrittenOut(part: CommandPart): {
+  part: CommandPart;
+  tooMany: string | null;
+  unread: { target: string; linksOnly: boolean }[];
+} {
+  const out: CommandPart = {
+    ...part,
+    tokens: [],
+    quoted: [],
+    redirectTarget: [],
+    globbed: [],
+    expands: [],
+    braced: [],
+  };
+  let tooMany: string | null = null;
+  const unread: { target: string; linksOnly: boolean }[] = [];
+  for (const [index, token] of part.tokens.entries()) {
+    const list = part.braced?.[index] === true ? braceWords(token) : { words: [token] };
+    if ("tooMany" in list) tooMany ??= token;
+    if ("unreadable" in list) {
+      unread.push(...writtenParts(token).map((target) => ({ target, linksOnly: false })));
+    }
+    for (const word of "words" in list ? list.words : [token]) {
+      out.tokens.push(word);
+      out.quoted.push(part.quoted[index] === true);
+      out.redirectTarget.push(part.redirectTarget[index] === true);
+      out.globbed!.push(part.globbed?.[index] === true);
+      out.expands!.push(part.expands?.[index] === true && isWildcard(word));
+      out.braced!.push(false);
+    }
+  }
+  return { part: out, tooMany, unread };
+}
+
+/** The written parts of a brace list: the text between its braces and commas. */
+const writtenParts = (token: string): string[] =>
+  token.split(/[{},]/).filter((piece) => piece !== "" && piece !== "..");
 
 /** The decision for a command: the refusals first, then the read-only set. */
 function decideBash({
@@ -3875,10 +4041,13 @@ function decideBash({
   isGitRepository = gitFindsWorkTree,
   folder = folderAnswers(root),
   homedir,
+  checksOff = false,
 }: {
   command: string;
   root: string;
   grants: ReadonlySet<string>;
+  /** Permission checks are off: a brace list that cannot be written out is judged by its parts. */
+  checksOff?: boolean;
   realpath?: (value: string) => string;
   isDirectory?: (target: string) => boolean;
   isFile?: (target: string) => boolean;
@@ -3935,12 +4104,12 @@ function decideBash({
 
   // Refusals hold in every mode, so they are decided before anything else.
   const refusal = refusalOfLine({
-    parts: [...parsed.parts, ...moved],
-    unquotedWildcards,
+    parts: judgedParts({ parts: parsed.parts, movedOf }),
     folder,
     root,
     realpath,
     homedir,
+    checksOff,
   });
   if (refusal !== null) return refusal;
   const tooLong = tooLongToRead({ command, parts: parsed.parts, moved, folder });
@@ -4481,33 +4650,290 @@ function boundaryEscape({
   root: string;
   realpath?: (value: string) => string;
   homedir?: string;
-  reaches: (word: string) => string[];
+  reaches: (word: string, keeps: boolean) => string[];
 }): string | null {
   const redirected = new Set(part.tokens.filter((_, index) => part.redirectTarget[index] === true));
   const opens = opensLinks(part);
   const reads = READ_ONLY_COMMANDS.has(commandWords(part)[0] ?? "");
+  const opened = new Set([...messageFilesOf(part), ...openedWordsOf(part)]);
   for (const word of pathTokensOf(part)) {
-    const opensLink = opens || redirected.has(word);
-    for (const target of reaches(word)) {
+    const opensLink = opens || redirected.has(word) || opened.has(word);
+    // A command that keeps links reads the names a wildcard matches, never what they lead to.
+    for (const target of reaches(word, !opensLink)) {
       const check = resolvePathInsideRoot({ target, root, realpath, homedir });
-      const outside = readingOutside({ check, root, realpath, opensLink });
+      const follows = opensLink || target !== word;
+      const outside = readingOutside({ check, root, realpath, opensLink: follows });
       if (outside !== null) return outsideMessage({ target, resolved: outside, root });
       const writes = redirected.has(word) || !reads;
       if (opensLink && writes && leadsNowhereKnown(check)) return unclearLinkMessage(target);
     }
   }
+  return hiddenEscape({ part, root, realpath, homedir });
+}
+
+/** The path a part leaves the folder through inside a word that is not read as a path. */
+function hiddenEscape({
+  part,
+  root,
+  realpath,
+  homedir,
+}: {
+  part: CommandPart;
+  root: string;
+  realpath?: (value: string) => string;
+  homedir?: string;
+}): string | null {
+  return hiddenOutside({ targets: hiddenPathsOf({ part, root }), root, realpath, homedir });
+}
+
+/**
+ * The first of these words that leads outside: one written as a path where that
+ * counts, or one that is, or goes through, a link in the folder.
+ */
+function hiddenOutside({
+  targets,
+  root,
+  realpath,
+  homedir,
+}: {
+  targets: { target: string; linksOnly: boolean }[];
+  root: string;
+  realpath?: (value: string) => string;
+  homedir?: string;
+}): string | null {
+  for (const { target, linksOnly } of targets) {
+    const written = !linksOnly && WRITTEN_AS_A_PATH.test(target);
+    if (!written && !passesLinkInFolder({ target, root })) continue;
+    const check = resolvePathInsideRoot({ target, root, realpath, homedir });
+    const outside = readingOutside({ check, root, realpath, opensLink: true });
+    if (outside !== null) return outsideMessage({ target, resolved: outside, root });
+  }
   return null;
 }
 
-/** Commands that handle a link as the link itself and never open what it names. */
+/** True when the word, read step by step from the folder, is or goes through a link in it. */
+function passesLinkInFolder({ target, root }: { target: string; root: string }): boolean {
+  if (target.startsWith("~")) return false;
+  let place = path.isAbsolute(target) ? "/" : root;
+  for (const step of target.split("/")) {
+    if (step === "" || step === ".") continue;
+    place = step === ".." ? path.dirname(place) : path.join(place, step);
+    const inFolder = place.startsWith(`${root}/`);
+    if (inFolder && linkAt(place) !== "none") return true;
+  }
+  return false;
+}
+
+/** Commands that handle a link as the link itself and never open or change what it names. */
 const KEEPS_LINKS: ReadonlySet<string> = new Set(
-  "git rm unlink mv ln readlink find test [".split(" "),
+  "git rm unlink mv ln readlink find test [ echo printf file".split(" "),
 );
 
-/** True when the command opens the files it names, through a link that cannot be followed too. */
+/** The options that make a command that keeps links follow them instead. */
+const FOLLOWS_WITH: Readonly<Record<string, RegExp>> = {
+  du: /^(?:-[A-Za-z]*[LD]|--dereference.*)$/,
+  tree: /^-[A-Za-z]*l$/,
+  find: /^-(?:L|H|follow)$/,
+  stat: /^(?:-[A-Za-z]*L|--dereference)$/,
+  file: /^(?:-[A-Za-z]*L|--dereference)$/,
+};
+
+/** `chown` and `chgrp` change the link itself only with `-h`. */
+const CHANGES_LINK_WITH_H: ReadonlySet<string> = new Set(["chown", "chgrp"]);
+
+/** True when the command opens or changes the files it names, through a link too. */
 function opensLinks(part: CommandPart): boolean {
-  const name = commandWords(part)[0] ?? "";
-  return !NAMES_ONLY_COMMANDS.has(name) && !KEEPS_LINKS.has(name);
+  const [name = "", ...rest] = commandWords(part);
+  if (name === "git") return !gitKeepsLinks(rest);
+  if (CHANGES_LINK_WITH_H.has(name)) return !rest.some((word) => /^-[A-Za-z]*h/.test(word));
+  if (!NAMES_ONLY_COMMANDS.has(name) && !KEEPS_LINKS.has(name)) return true;
+  const follows = FOLLOWS_WITH[name];
+  return follows !== undefined && rest.some((word) => follows.test(word));
+}
+
+/** The git commands that work on the paths git tracks, a link as the link itself. */
+const GIT_TRACKED_PATH_COMMANDS: ReadonlySet<string> = new Set(
+  "add rm mv status diff log show checkout restore reset stash ls-files check-ignore".split(" "),
+);
+
+/** True when this git command keeps links; `diff --no-index` reads files as any command does. */
+function gitKeepsLinks(args: string[]): boolean {
+  const { subcommand, rest } = readGitCommandLine(args);
+  if (subcommand === undefined || !GIT_TRACKED_PATH_COMMANDS.has(subcommand)) return false;
+  return !(subcommand === "diff" && rest.includes("--no-index"));
+}
+
+/** Options of commands that keep links whose value is a file they open: a list or an output. */
+const OPENED_VALUES: Readonly<Record<string, ReadonlySet<string>>> = {
+  du: new Set(["--files0-from", "-X", "--exclude-from"]),
+  tree: new Set(["-o", "--fromfile"]),
+  file: new Set(["-f", "--files-from", "-m", "--magic-file"]),
+  find: new Set(["-fprint", "-fprint0", "-fprintf", "-fls", "-files0-from"]),
+  mv: new Set(["-t", "--target-directory"]),
+  ln: new Set(["-t", "--target-directory"]),
+};
+
+/**
+ * The words a step that keeps links still opens: the value of an option that names
+ * a file list or an output, and the target folder of `mv` and `ln`, which they write into.
+ */
+function openedWordsOf(part: CommandPart): string[] {
+  const [name = "", ...rest] = commandWords(part);
+  const options = OPENED_VALUES[name];
+  const opened: string[] = [];
+  for (const [index, word] of rest.entries()) {
+    const equals = /^(--[A-Za-z0-9-]+)=(.+)$/.exec(word);
+    if (equals !== null && options?.has(equals[1]!) === true) opened.push(equals[2]!);
+    if (options?.has(word) === true && rest[index + 1] !== undefined) opened.push(rest[index + 1]!);
+  }
+  const operands = rest.filter((word) => !word.startsWith("-"));
+  if ((name === "mv" || name === "ln") && operands.length > 1) opened.push(operands.at(-1)!);
+  return opened;
+}
+
+/** Commands whose words are search patterns or text, never a path carried inside a word. */
+const NO_HIDDEN_PATHS: ReadonlySet<string> = new Set(
+  "echo printf grep egrep fgrep rg ag".split(" "),
+);
+
+/** Options whose next word a command writes to, though it is not read as a path. */
+const OUTPUT_OPERANDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  find: new Set(["-fprint", "-fprint0", "-fprintf", "-fls"]),
+  tree: new Set(["-o"]),
+  git: new Set(["--output", "-o", "--output-directory"]),
+};
+
+/**
+ * Words that carry a path the part may read or write without it being read as one:
+ * a value stuck to a short option, the value of a `key=value` word, an output
+ * operand, a git bundle file and the files a sed or awk script writes.
+ */
+function hiddenPathsOf({
+  part,
+  root,
+}: {
+  part: CommandPart;
+  root: string;
+}): { target: string; linksOnly: boolean }[] {
+  const start = part.tokens.findIndex((token) => !ASSIGNMENT.test(token));
+  const name = start === -1 ? "" : part.tokens[start]!;
+  if (NO_HIDDEN_PATHS.has(name) || part.judgedWhereMoved === true) return [];
+  const found = wordsCarryingPaths({ part, start, name, root });
+  // Only a word that is, or goes through, a link counts: plain text keeps its old answer.
+  return [...found.filter((each) => each !== ""), ...scriptWrites(part)].map((target) => ({
+    target: fromFolder({ target, part }),
+    linksOnly: true,
+  }));
+}
+
+/** The words of a part, from its command name on, that may carry a path. */
+function wordsCarryingPaths({
+  part,
+  start,
+  name,
+  root,
+}: {
+  part: CommandPart;
+  start: number;
+  name: string;
+  root: string;
+}): string[] {
+  const skipped = new Set([
+    start,
+    ...(name === "git" ? gitMessageIndices(part) : []),
+    ...scriptText(part).text,
+  ]);
+  const end = part.tokens.indexOf("--");
+  const base = path.resolve(root, part.movedTo ?? ".");
+  // Git opens a link it does not track as the file it names: each of its words may be one.
+  const gitOpens = name === "git" && !gitKeepsLinks(part.tokens.slice(start + 1));
+  const found: string[] = [];
+  for (const [index, token] of part.tokens.entries()) {
+    if (skipped.has(index)) continue;
+    const opened = gitOpens && index > start && part.redirectTarget[index] !== true;
+    if (opened) found.push(token);
+    // After `--` a word is a path of its own, judged as one, never an option carrying one.
+    if (end === -1 || index < end) found.push(...stuckValue({ token, base }));
+    found.push(...operandOf({ part, name, index }));
+  }
+  return found;
+}
+
+/** The word after an output option, or the file of `git bundle create`. */
+function operandOf({ part, name, index }: { part: CommandPart; name: string; index: number }) {
+  const token = part.tokens[index]!;
+  const bundle = name === "git" && token === "create" && part.tokens[index - 1] === "bundle";
+  const output = OUTPUT_OPERANDS[name]?.has(token) === true;
+  return bundle || output ? [part.tokens[index + 1] ?? ""] : [];
+}
+
+/** A variable set for one command, `NAME=value`, before its name. */
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/** A relative word read from the folder a plain `cd` moved its part to. */
+const fromFolder = ({ target, part }: { target: string; part: CommandPart }): string =>
+  part.movedTo === undefined || /^[~/]/.test(target) ? target : `${part.movedTo}/${target}`;
+
+/**
+ * The readings of a word that may carry a path: a `key=value` value, and each tail of a
+ * short option up to one that starts like a path or with a name the folder has. Only one
+ * that is, or goes through, a link in the folder is judged: plain text keeps its answer.
+ */
+function stuckValue({ token, base }: { token: string; base: string }): string[] {
+  const readings: string[] = [];
+  const equals = token.indexOf("=");
+  if (equals > 0) readings.push(token.slice(equals + 1));
+  if (!/^-[^-]./.test(token)) return readings;
+  // A last reading of one letter is an option of its own far more often than a file name.
+  for (let at = 2; at < token.length - 1; at += 1) {
+    const reading = token.slice(at);
+    readings.push(reading);
+    // A reading that starts like a path, or with a name the folder has, is the value.
+    const named = stepAt(path.resolve(base, reading.split("/")[0]!)) !== "missing";
+    if (named || /^[./~]/.test(reading)) break;
+  }
+  return readings;
+}
+
+/** The indices of a git message: the value of `-m` or `--message`, stuck to it or not. */
+function gitMessageIndices(part: CommandPart): Set<number> {
+  const indices = new Set<number>();
+  for (const [index, token] of part.tokens.entries()) {
+    if (/^-[A-Za-z]*m/.test(token) || token.startsWith("--message")) indices.add(index);
+    if (/^-[A-Za-z]*m$/.test(token) || token === "--message") indices.add(index + 1);
+  }
+  return indices;
+}
+
+const SCRIPT_WRITERS: ReadonlySet<string> = new Set(["sed", "gsed", "awk", "gawk", "mawk"]);
+
+/** The files a sed or awk script writes: sed's `w` and awk's `>` and `>>` targets. */
+function scriptWrites(part: CommandPart): string[] {
+  const [name = ""] = part.tokens;
+  if (!SCRIPT_WRITERS.has(name)) return [];
+  const writes = name.endsWith("sed") ? /(?:^|[^A-Za-z\\])[wW]\s*([^\s;}]+)/g : />>?\s*"([^"]+)"/g;
+  const texts = [...scriptText(part).text].map((index) => part.tokens[index] ?? "");
+  return texts.flatMap((text) => [...text.matchAll(writes)].map((match) => match[1]!));
+}
+
+/**
+ * Where every path a call names leads now, as one text: the same text later means
+ * the call still reaches the same places. Used to check a call again after its card.
+ */
+export function placesOf({ call, root }: { call: LocalToolCall; root: string }): string {
+  const targets =
+    call.tool === "local_bash"
+      ? parseCommand(call.params.command).parts.flatMap(pathTokensOf)
+      : [
+          ("path" in call.params ? call.params.path : undefined) ??
+            (call.tool === "local_langwatch_env" ? ".env" : "."),
+        ];
+  return targets
+    .map((target) => {
+      const check = resolvePathInsideRoot({ target, root });
+      return `${target}>${check.resolved}>${placeOf(check)}`;
+    })
+    .join("\n");
 }
 
 /**
@@ -4542,6 +4968,7 @@ export function decide({
           isGitDirectory,
           folder,
           homedir,
+          checksOff: skipPermissions,
         })
       : decideFileTool({ call, root, realpath, isGitDirectory, homedir });
 

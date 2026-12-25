@@ -463,6 +463,48 @@ describe("given a shared folder", () => {
     });
   });
 
+  describe("when the log folder's ignore file is not a plain file", () => {
+    /** @scenario "The log directory is kept out of git" */
+    it("keeps no log when the ignore file is a link or a folder, and keeps a plain one as it is", async () => {
+      const logs = path.join(root, ".langwatch", "langy-logs");
+      fs.mkdirSync(logs, { recursive: true });
+      fs.symlinkSync("elsewhere", path.join(logs, ".gitignore"));
+      const linked = await startCommand({ command: "echo hi", root, callId: "call-g1" }).result;
+      expect(linked).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+      expect(linked.logPath).toBeUndefined();
+      fs.rmSync(path.join(logs, ".gitignore"));
+      fs.mkdirSync(path.join(logs, ".gitignore"));
+      expect(
+        (await startCommand({ command: "echo hi", root, callId: "call-g2" }).result).logPath,
+      ).toBeUndefined();
+      fs.rmSync(path.join(logs, ".gitignore"), { recursive: true });
+      fs.writeFileSync(path.join(logs, ".gitignore"), "");
+      const plain = await startCommand({ command: "echo hi", root, callId: "call-g3" }).result;
+      expect(plain.logPath).toBeDefined();
+      expect(fs.readFileSync(path.join(logs, ".gitignore"), "utf8")).toBe("");
+    });
+  });
+
+  describe("when the folder is gone before a background command starts", () => {
+    it("makes the folder again and starts the command, as 3.4.0 did", async () => {
+      const gone = fs.mkdtempSync(path.join(os.tmpdir(), "langy-gone-"));
+      fs.rmSync(gone, { recursive: true });
+      try {
+        const command = startCommand({
+          command: "echo hi",
+          root: gone,
+          callId: "call-bg",
+          background: true,
+        });
+        const output = await command.result;
+        expect(output.pid).toEqual(expect.any(Number));
+        expect(fs.statSync(gone).isDirectory()).toBe(true);
+      } finally {
+        fs.rmSync(gone, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("when the folder is not a git repository", () => {
     it("runs the command anyway", async () => {
       const command = startCommand({ command: "echo hi", root, callId: "call-9" });

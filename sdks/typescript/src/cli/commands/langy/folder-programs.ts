@@ -22,6 +22,8 @@ export interface FolderAnswers {
    * be followed, and folders outside it a later segment is read in.
    */
   wildcardOutside: (pattern: string) => string[];
+  /** The places outside a wildcard reaches through a match before its last step. */
+  wildcardThrough: (pattern: string) => string[];
   /** True when one segment of a wildcard matches more names than the rules read. */
   wildcardTooMany: (pattern: string) => boolean;
 }
@@ -34,7 +36,7 @@ const MAX_MATCHES = 5_000;
 
 const realpathOf = (target: string): string => {
   try {
-    return fs.realpathSync(target);
+    return fs.realpathSync.native(target);
   } catch {
     return path.resolve(target);
   }
@@ -116,6 +118,7 @@ interface FollowedWildcard {
   tooMany: boolean;
   found: string[];
   outside: string[];
+  through: string[];
 }
 
 const hasWildcard = (segment: string): boolean => /[*?[]/.test(segment);
@@ -160,12 +163,49 @@ const isFolder = (entry: string): boolean => {
   }
 };
 
+/** Every place a wildcard reaches outside, from each step; its inside matches are followed on. */
+function followWildcard({ pattern, root }: { pattern: string; root: string }): FollowedWildcard {
+  const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
+  let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
+  if (segments.includes("..")) {
+    return { leaves: true, tooMany: false, found, outside: [], through: [] };
+  }
+  const folder = realpathOf(root);
+  const outside: string[] = [];
+  const through: string[] = [];
+  let leaves = false;
+  for (const [index, segment] of segments.entries()) {
+    const { next, tooMany, seen } = followSegment({ found, segment });
+    const rest = segments.slice(index + 1);
+    const before = rest.length > 0 ? through : [];
+    if (next === null) {
+      const away = seen.filter((entry) => !isInFolder({ entry, root, folder }));
+      const reached = reachedOutside({ away, rest });
+      outside.push(...reached);
+      before.push(...reached);
+      return { leaves: true, tooMany, found, outside, through };
+    }
+    const step = hasWildcard(segment) ? stepOutside({ next, rest, root, folder }) : null;
+    if (step !== null) {
+      outside.push(...step.outside);
+      before.push(...step.outside);
+      leaves ||= step.leaves;
+    }
+    found = step === null ? next : step.inside;
+  }
+  // A link that leads nowhere is still a name the shell expands.
+  found = found.filter((entry) => isPresent(entry));
+  const away = found.filter((entry) => !isInFolder({ entry, root, folder }));
+  outside.push(...away, ...found.filter(isBrokenLink));
+  return { leaves: leaves || away.length > 0, tooMany: false, found, outside, through };
+}
+
 /**
- * Where the shell goes past the matches of one wildcard segment when it leaves
- * the folder: matches outside, or links leading nowhere that a later segment reads
- * through, judged by the place they lead to. Null when it stays inside.
+ * One wildcard step's matches split: those that stay inside, followed on, and the
+ * places outside the rest of the pattern reaches through the others. A link that
+ * leads nowhere, read through by a later step, is judged by where it leads.
  */
-function leadsOff({
+function stepOutside({
   next,
   rest,
   root,
@@ -175,41 +215,21 @@ function leadsOff({
   rest: string[];
   root: string;
   folder: string;
-}): string[] | null {
+}): { inside: string[]; outside: string[]; leaves: boolean } {
   const away = next.filter((entry) => !isInFolder({ entry, root, folder }));
-  if (away.length > 0) return reachedOutside({ away, rest });
   const through = rest.length > 0 ? next.filter(isBrokenLink) : [];
-  return through.length > 0 ? through : null;
-}
-
-/** Follows a wildcard through the folder, segment by segment, as the shell expands it. */
-function followWildcard({ pattern, root }: { pattern: string; root: string }): FollowedWildcard {
-  const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
-  let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
-  if (segments.includes("..")) return { leaves: true, tooMany: false, found, outside: [] };
-  const folder = realpathOf(root);
-  for (const [index, segment] of segments.entries()) {
-    const { next, tooMany, seen } = followSegment({ found, segment });
-    const rest = segments.slice(index + 1);
-    if (next === null) {
-      const away = seen.filter((entry) => !isInFolder({ entry, root, folder }));
-      return { leaves: true, tooMany, found, outside: reachedOutside({ away, rest }) };
-    }
-    const outside = hasWildcard(segment) ? leadsOff({ next, rest, root, folder }) : null;
-    if (outside !== null) return { leaves: true, tooMany: false, found, outside };
-    found = next;
-  }
-  // A link that leads nowhere is still a name the shell expands.
-  found = found.filter((entry) => isPresent(entry));
-  const away = found.filter((entry) => !isInFolder({ entry, root, folder }));
-  const outside = [...away, ...found.filter(isBrokenLink)];
-  return { leaves: away.length > 0, tooMany: false, found, outside };
+  const inside = next.filter((entry) => !away.includes(entry) && !through.includes(entry));
+  return {
+    inside,
+    outside: [...reachedOutside({ away, rest }), ...through],
+    leaves: away.length > 0,
+  };
 }
 
 const isBrokenLink = (entry: string): boolean => {
   try {
     if (!fs.lstatSync(entry).isSymbolicLink()) return false;
-    fs.realpathSync(entry);
+    fs.realpathSync.native(entry);
     return false;
   } catch {
     return true;
@@ -283,6 +303,8 @@ export function folderAnswers(root: string): FolderAnswers {
     wildcardMatches: (pattern) => follow(pattern).found.map((entry) => path.relative(root, entry)),
     wildcardOutside: (pattern) =>
       follow(pattern).outside.map((entry) => path.relative(root, entry)),
+    wildcardThrough: (pattern) =>
+      follow(pattern).through.map((entry) => path.relative(root, entry)),
     wildcardTooMany: (pattern) => follow(pattern).tooMany,
   };
 }

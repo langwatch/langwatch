@@ -11,10 +11,18 @@ export const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
 /** A step on the way to a file that is not a plain folder, or a file that is not plain. */
 export class NotAPlainStep extends Error {
-  constructor(readonly step: string) {
+  constructor(
+    readonly step: string,
+    /** A link nobody judged, or an entry of the wrong kind, such as a file where a folder goes. */
+    readonly kind: "link" | "wrong kind" = "link",
+  ) {
     super(`${step} is not a plain folder or file`);
   }
 }
+
+/** True when a relative path climbs out of its folder: a `..` step, not a name like `..notes`. */
+export const leavesFolder = (relative: string): boolean =>
+  path.isAbsolute(relative) || relative.split(path.sep)[0] === "..";
 
 const statOf = (target: string): fs.Stats | null => {
   try {
@@ -30,25 +38,28 @@ const statOf = (target: string): fs.Stats | null => {
  */
 export function makeFolders({ folder, rootReal }: { folder: string; rootReal: string }): void {
   const relative = path.relative(rootReal, folder);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new NotAPlainStep(folder);
+  if (leavesFolder(relative)) throw new NotAPlainStep(folder);
   let current = rootReal;
   for (const step of relative.split(path.sep).filter((each) => each !== "")) {
     current = path.join(current, step);
     if (statOf(current) === null) {
       try {
         fs.mkdirSync(current);
-      } catch {
-        // Another program made it first; the check below reads what is there now.
+      } catch (error) {
+        // Another program may have made it first; anything else is the real reason.
+        if (statOf(current) === null) throw error;
       }
     }
-    if (statOf(current)?.isDirectory() !== true) throw new NotAPlainStep(current);
+    const stat = statOf(current);
+    if (stat?.isSymbolicLink() === true) throw new NotAPlainStep(current);
+    if (stat?.isDirectory() !== true) throw new NotAPlainStep(current, "wrong kind");
   }
 }
 
 /** True when every folder on the way to `place` is a plain folder and `place` is not a link. */
 export function stepsArePlain({ place, rootReal }: { place: string; rootReal: string }): boolean {
   const relative = path.relative(rootReal, place);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return false;
+  if (leavesFolder(relative)) return false;
   const steps = relative.split(path.sep).filter((each) => each !== "");
   let current = rootReal;
   for (const [index, step] of steps.entries()) {

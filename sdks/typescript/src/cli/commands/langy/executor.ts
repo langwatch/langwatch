@@ -254,11 +254,11 @@ function openLog({
 }): { fd: number; logPath: string } | { note: string } {
   if (!PLAIN_CALL_ID.test(callId)) return { note: NO_LOG_NOTE };
   try {
-    const rootReal = fs.realpathSync(root);
+    const rootReal = fs.realpathSync.native(root);
     const place = path.join(rootReal, LOCAL_LOG_DIR, `${callId}.log`);
     makeFolders({ folder: path.dirname(place), rootReal });
     if (!stepsArePlain({ place, rootReal })) return { note: NO_LOG_NOTE };
-    ignoreLogFolder({ folder: path.dirname(place) });
+    if (!ignoreLogFolder({ folder: path.dirname(place) })) return { note: NO_LOG_NOTE };
     const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND;
     return { fd: openPlain({ place, flags }), logPath: logPathFor({ root, callId }) };
   } catch {
@@ -267,11 +267,11 @@ function openLog({
 }
 
 /**
- * Keeps the log folder out of git with an ignore file of its own, written once
- * and never through a link, so `.git` is left alone in worktrees and submodules too.
- * The caller has checked every folder on the way.
+ * Keeps the log folder out of git with an ignore file of its own, written once and
+ * never through a link, so `.git` is left alone; false when the name holds a link or
+ * anything but a plain file. The caller has checked every folder on the way.
  */
-function ignoreLogFolder({ folder }: { folder: string }): void {
+function ignoreLogFolder({ folder }: { folder: string }): boolean {
   const place = path.join(folder, ".gitignore");
   try {
     const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL;
@@ -281,9 +281,13 @@ function ignoreLogFolder({ folder }: { folder: string }): void {
     } finally {
       fs.closeSync(fd);
     }
+    return true;
   } catch {
-    // Already there, or a link where it goes: the command runs all the same.
-    void 0;
+    try {
+      return fs.lstatSync(place).isFile();
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -353,6 +357,8 @@ export function startCommand({
   background = false,
   answered = false,
 }: StartCommandInput): RunningCommand {
+  // A folder removed since the call came in is made again, so the command still starts.
+  fs.mkdirSync(root, { recursive: true });
   const log = openLog({ root, callId });
   const startedAt = Date.now();
   const env = environmentFor({ answered, root });
@@ -396,20 +402,28 @@ function startBackground({
   }
   child.unref();
   const pid = child.pid;
-  return {
-    pid,
-    logPath,
-    cancel: () => killGroup(pid),
-    result: Promise.resolve({
+  // A start that fails, as in a folder that is gone, reports itself as an error event.
+  const result = new Promise<BashOutput>((resolve, reject) => {
+    child.once("error", (error) =>
+      reject(
+        new LocalCallFailure({
+          code: "exec_failed",
+          message: `The command could not start: ${error.message}`,
+        }),
+      ),
+    );
+    if (pid === undefined) return;
+    resolve({
       exitCode: null,
       stdout: "",
       stderr: "",
       truncated: false,
       ...(logPath === undefined ? {} : { logPath }),
-      ...(pid === undefined ? {} : { pid }),
+      pid,
       durationMs: Date.now() - startedAt,
-    }),
-  };
+    });
+  });
+  return { pid, logPath, cancel: () => killGroup(pid), result };
 }
 
 function endLog({ log, done }: { log: fs.WriteStream | null; done: () => void }): void {

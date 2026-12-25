@@ -473,7 +473,7 @@ export interface LangyUi {
   reconnected: () => void;
   disconnected: (input: { reason: string }) => void;
   leaving: () => void;
-  backgroundKept: (input: { pid: number; logPath: string }[]) => void;
+  backgroundKept: (input: { pid: number; logPath?: string }[]) => void;
   note: (text: string) => void;
   /** Holds transcript lines back while a question owns the bottom of the screen. */
   hold: () => void;
@@ -654,13 +654,14 @@ const showBackgroundKept = ({
   processes,
 }: {
   transcript: Transcript;
-  processes: { pid: number; logPath: string }[];
+  processes: { pid: number; logPath?: string }[];
 }): void => {
   if (processes.length === 0) return;
   transcript.emit("");
   transcript.notice("These processes Langy started keep running:");
   for (const entry of processes) {
-    transcript.emit(continuationRow(`process ${entry.pid}, log ${entry.logPath}`));
+    const log = entry.logPath === undefined ? "" : `, log ${entry.logPath}`;
+    transcript.emit(continuationRow(`process ${entry.pid}${log}`));
   }
   transcript.detail(
     `Stop one with: kill ${processes.map((entry) => entry.pid).join(" ")}`,
