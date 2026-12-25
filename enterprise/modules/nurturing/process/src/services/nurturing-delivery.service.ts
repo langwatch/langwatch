@@ -38,15 +38,12 @@ import {
   memberFactTraits,
 } from "../rules/nurturing-member-facts.rules.ts";
 import {
-  fireInviteAccepted,
   fireMemberAdmitted,
   fireMemberRoleChanged,
-  fireSsoAutoAdded,
 } from "../rules/nurturing-membership-join-service.rules.ts";
 import {
   fireEvaluationCompany,
   fireEvaluationCompleted,
-  fireFirstTraceIntegrated,
   fireSimulationRunFinished,
 } from "../rules/nurturing-milestone-calls.rules.ts";
 import {
@@ -59,6 +56,7 @@ import {
   createdPersonTraits,
   fireSignup,
 } from "../rules/nurturing-signup-identification-service.rules.ts";
+import { NurturingAwaitedSendService } from "./nurturing-awaited-send.service.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingClaimedCallsDeliveryService } from "./nurturing-claimed-calls-delivery.service.ts";
 import { NurturingCustomerIoSenderService } from "./nurturing-customer-io-sender.service.ts";
@@ -124,11 +122,14 @@ export class NurturingDeliveryService {
       customerIoSender: NurturingCustomerIoSenderService | undefined;
       memberIdentify: NurturingMemberIdentifyService | undefined;
       preReleaseWarning: NurturingPreReleaseBudgetWarningService;
+      awaitedSend: NurturingAwaitedSendService;
     }>,
   ) {}
 
   static create(deps: NurturingDeliveryService["deps"]): NurturingDeliveryService {
-    const { claims, customerIo, posthog } = deps;
+    const { claims, customerIo, posthog, memberFacts } = deps;
+    const customerIoSender =
+      customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo });
     return new NurturingDeliveryService(deps, {
       postHogDelivery: posthog && NurturingPostHogDeliveryService.create(posthog),
       ownCodingDelivery:
@@ -144,10 +145,10 @@ export class NurturingDeliveryService {
       }),
       erasedPeople: NurturingErasedPeopleService.create(deps.erasedUsers),
       debounce: NurturingDeliveryDebounceService.create({ claims, customerIo }),
-      customerIoSender:
-        customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo }),
+      customerIoSender,
       memberIdentify: customerIo && NurturingMemberIdentifyService.create({ claims, customerIo }),
       preReleaseWarning: NurturingPreReleaseBudgetWarningService.create(claims),
+      awaitedSend: NurturingAwaitedSendService.create({ sender: customerIoSender, memberFacts }),
     });
   }
 
@@ -182,12 +183,9 @@ export class NurturingDeliveryService {
     if (await this.parts.debounce.within({ signal, deliveredClaim }))
       return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
-    const sent = await this.toCustomerIo({
-      signal,
-      deliveredClaim,
-      windowSeconds,
-      deliveryAttempt,
-    });
+    const sent = await this.toCustomerIo({ signal, deliveredClaim, windowSeconds, deliveryAttempt })
+      // A failed send still tells the members: its retry finds their window spent.
+      .catch((error: unknown) => this.rethrowAfterMembers({ error, memberBatch }));
     // Unconfirmed when nothing went, so the claim lapses and a later debit or redelivery retries.
     if (lease.kind === "until_sent" && sent) {
       await this.deps.claims.confirm(deliveredClaim, windowSeconds);
@@ -342,7 +340,9 @@ export class NurturingDeliveryService {
       case "workflow_created":
         return this.sendCustomerIoCalls(fireWorkflowCreated(signal));
       case "first_trace_integrated":
-        return this.sendCustomerIoCalls(fireFirstTraceIntegrated(signal));
+      case "invite_accepted":
+      case "sso_auto_added":
+        return this.parts.awaitedSend.deliver({ signal, deliveredClaim });
       case "simulation_run_finished":
         return this.sendCustomerIoCalls(fireSimulationRunFinished(signal));
       case "evaluation_completed":
@@ -365,20 +365,10 @@ export class NurturingDeliveryService {
         return this.deps.signupAccepted?.deliver({ signal, deliveredClaim, deliveryAttempt });
       case "team_member_invited":
         return this.teamMemberInvited(signal);
-      case "invite_accepted":
-        return this.sendWithTraces({
-          ...signal,
-          callsFor: (traces) => fireInviteAccepted({ signal, traces }),
-        });
       case "member_role_changed":
         return this.sendCustomerIoCalls(fireMemberRoleChanged(signal));
       case "member_admitted":
         return this.sendCustomerIoCalls(fireMemberAdmitted(signal));
-      case "sso_auto_added":
-        return this.sendWithTraces({
-          ...signal,
-          callsFor: (traces) => fireSsoAutoAdded({ signal, traces }),
-        });
       case "integration_method_chosen":
         return this.sendCustomerIoCalls(
           fireIntegrationMethod({
@@ -416,19 +406,12 @@ export class NurturingDeliveryService {
     }
   }
 
-  /** A join's calls, with what the person's organizations already know of traces. */
-  private sendWithTraces({
-    userId,
-    organizationId,
-    callsFor,
-  }: {
-    userId: string;
-    organizationId: string;
-    callsFor: (traces: KnownTraces | null) => CioBatchCall[];
-  }): void {
-    void this.tracesOrNull({ userId, organizationId })
-      .then((traces) => this.sendCustomerIoCalls(callsFor(traces)))
-      .catch(reportFailure);
+  private rethrowAfterMembers({
+    error,
+    memberBatch,
+  }: Readonly<{ error: unknown; memberBatch: MemberBatch | null }>): never {
+    if (memberBatch) this.parts.memberIdentify?.inBatches(memberBatch);
+    throw error;
   }
 
   /** Null when the read fails: a person's join or email must not be lost to it. */

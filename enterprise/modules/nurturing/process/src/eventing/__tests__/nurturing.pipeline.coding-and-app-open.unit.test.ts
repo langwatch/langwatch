@@ -4,7 +4,7 @@
  * @see enterprise/modules/nurturing/specs/coding-agent-signals.feature
  * @see enterprise/modules/nurturing/specs/app-opened.feature
  */
-import { APP_PAGE_OPENED_EVENT_TYPE } from "@langwatch/auth-contract";
+import { APP_PAGE_OPENED_EVENT_TYPE, SSO_AUTO_ADDED_EVENT_TYPE } from "@langwatch/auth-contract";
 import {
   CODING_AGENT_SESSION_STORED_EVENT_TYPE,
   type CodingAgentSessionStoredEventData,
@@ -12,7 +12,9 @@ import {
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
 import { LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE } from "@langwatch/langy-contract";
+import { INVITE_ACCEPTED_EVENT_TYPE } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { FIRST_TRACE_RECORDED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { buildNurturingPipeline } from "../nurturing.pipeline.ts";
@@ -162,5 +164,21 @@ describe("nurturing pipeline once-per-person lanes", () => {
         ).toEqual(["dead-letter"]);
       },
     );
+  });
+
+  describe("when a first trace, coding session or join delivery uses up its retries", () => {
+    /** @scenario "A spent first trace, coding-agent session or join does not hold back its lane" */
+    it.each([
+      FIRST_TRACE_RECORDED_EVENT_TYPE,
+      CODING_AGENT_SESSION_STORED_EVENT_TYPE,
+      INVITE_ACCEPTED_EVENT_TYPE,
+      SSO_AUTO_ADDED_EVENT_TYPE,
+    ])("dead-letters the %s job", (type) => {
+      expect(
+        nurturing()
+          .lanesOf(type)
+          .map((lane) => lane.options?.onExhausted),
+      ).toEqual(["dead-letter"]);
+    });
   });
 });
