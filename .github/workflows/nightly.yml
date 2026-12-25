@@ -441,8 +441,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Upgrade lab: the last release upgraded to head under traffic, judged on its
   # invariants. tools/upgradelab/README.md; specs/upgrade/upgrade-matrix.feature.
-  # The cell manages its own redis-server; Postgres and ClickHouse are service
-  # containers handed to it directly, since haven's native datastores are
+  # The cell manages its own redis-server; Postgres (a service container)
+  # and ClickHouse (a step) are handed to it directly, since haven's native datastores are
   # brew-managed and do not run on Linux.
 
   upgrade-lab:
@@ -460,19 +460,6 @@ jobs:
           POSTGRES_PASSWORD: prisma
         options: >-
           --health-cmd "pg_isready -U prisma"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      clickhouse:
-        image: clickhouse/clickhouse-server:26.8.36.3
-        ports:
-          - 8123:8123
-        env:
-          CLICKHOUSE_DB: default
-          CLICKHOUSE_USER: default
-          CLICKHOUSE_PASSWORD: ci_password
-        options: >-
-          --health-cmd "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -496,15 +483,15 @@ jobs:
             !/docs/images/
           sparse-checkout-cone-mode: false
 
-      # As in migration-compat.yml: head's upgrade provisions the LangWatchQL access model. Give the server what our
-      # ClickHouse ships (haven's clickhouse.go, infra/clickhouse-serverless): the admin grants
-      # and the custom_ settings prefix, which only a restart applies.
-      - name: Configure ClickHouse as the shipped image does for LangWatchQL
+      # Head's upgrade makes ClickHouse read the cell's Postgres at localhost:5433 for LangWatchQL, so the server
+      # runs on the host's network, which a service container cannot. The grants and the custom_ settings prefix
+      # are what our ClickHouse ships (haven's clickhouse.go, infra/clickhouse-serverless).
+      - name: Start ClickHouse as the shipped image configures it
         run: |
           set -euo pipefail
-          container="${{ job.services.clickhouse.id }}"
-          docker exec -i "$container" \
-            sh -c 'cat > /etc/clickhouse-server/users.d/zz-lwql-access-management.xml' <<'XML'
+          config="$RUNNER_TEMP/clickhouse"
+          mkdir -p "$config"
+          cat > "$config/users.xml" <<'XML'
           <clickhouse>
             <users>
               <default>
@@ -515,18 +502,23 @@ jobs:
             </users>
           </clickhouse>
           XML
-          docker exec -i "$container" \
-            sh -c 'cat > /etc/clickhouse-server/config.d/zz-lwql-custom-settings.xml' <<'XML'
+          cat > "$config/config.xml" <<'XML'
           <clickhouse>
             <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
           </clickhouse>
           XML
-          docker restart "$container"
+          docker run -d --name clickhouse --network host \
+            -e CLICKHOUSE_DB=default -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=ci_password \
+            -v "$config/users.xml:/etc/clickhouse-server/users.d/zz-lwql-access-management.xml:ro" \
+            -v "$config/config.xml:/etc/clickhouse-server/config.d/zz-lwql-custom-settings.xml:ro" \
+            clickhouse/clickhouse-server:26.8.36.3
+          url=http://default:ci_password@localhost:8123/
           for _ in $(seq 1 60); do
-            curl -fsS "http://default:ci_password@localhost:8123/ping" > /dev/null 2>&1 && break
+            curl -fsS "$url" --data-binary "SELECT 1" > /dev/null 2>&1 && break
             sleep 2
           done
-          curl -fsS "http://default:ci_password@localhost:8123/" --data-binary "SELECT 1 SETTINGS custom_lwql_probe = 1"
+          curl -fsS "$url" --data-binary "SELECT 1 SETTINGS custom_lwql_probe = 1"
+          curl -fsS "$url" --data-binary "SELECT * FROM postgresql('localhost:5433', 'postgres', 'pg_tables', 'prisma', 'prisma', 'pg_catalog') LIMIT 1 FORMAT Null"
 
       # The last release is the newest manifest in packages/upgrade/releases, as
       # migration-compat's previous-release job reads it; its tag is v<version>.
