@@ -65,8 +65,8 @@ export class ServerMemoryGate {
     await assertCanRead({ what, read: () => this.fullReplicas() });
   }
 
-  /** Waits until every replica of every server is below the part of its limit. */
-  async untilRoom(): Promise<void> {
+  /** Waits until each replica of every server is below its part, or throws once it is aborted. */
+  async untilRoom(signal?: AbortSignal): Promise<void> {
     const deadline = performance.now() + this.options.waitAtMostMs;
     for (let isSaid = false; ; isSaid = true) {
       const full = await this.fullReplicas();
@@ -77,6 +77,7 @@ export class ServerMemoryGate {
         throw new CopyMemoryError(`${names}. --max-server-memory-percent sets how much it may use`);
       }
       await pause(this.options.pollMs);
+      signal?.throwIfAborted();
     }
   }
 

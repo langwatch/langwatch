@@ -291,6 +291,25 @@ describe("given the disks of a target of three replicas", () => {
   });
 
   /** @scenario "The fullest replica decides whether a copy fits" */
+  it("names each disk that would not, also the one with more bytes free", async () => {
+    const GIB = 1024 ** 3;
+    const rows = [
+      { replica: "r1, policy default", free: 100 * GIB, total: 10_240 * GIB },
+      { replica: "r1, policy small", free: 50 * GIB, total: 100 * GIB },
+    ];
+    const client = { query: async () => ({ json: async () => rows }) } as never;
+
+    await expect(
+      assertFits({
+        target: { client, database: "shared", cluster: "main" },
+        tables: ["event_log"],
+        bytes: 5 * GIB,
+        minFreePercent: 10,
+      }),
+    ).rejects.toThrow("r1, policy default has 100.0 of 10240.0 GiB free. --min-free");
+  });
+
+  /** @scenario "The fullest replica decides whether a copy fits" */
   it("stops where none says how much it has", async () => {
     await expect(fits()).rejects.toThrow("does not say how much disk space it has");
   });

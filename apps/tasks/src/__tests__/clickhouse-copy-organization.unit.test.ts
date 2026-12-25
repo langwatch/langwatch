@@ -29,6 +29,15 @@ describe("given clickhouse-copy-organization with an organization and a label", 
     });
 
     /** @scenario "The copy takes little of the shared server unless told otherwise" */
+    it("takes another part of the server's memory, and lifts one given 0", () => {
+      const partOf = (flag: string) =>
+        parseCopyOrganizationArguments(["--org", "o", "--label", "a", flag]).maxServerMemoryPercent;
+
+      expect(partOf("--max-server-memory-percent=60")).toBe(60);
+      expect(partOf("--max-server-memory-percent=0")).toBe(0);
+    });
+
+    /** @scenario "The copy takes little of the shared server unless told otherwise" */
     it("limits threads, disk reads and memory by default, takes other limits, and lifts one given 0", () => {
       const limits = (...flags: string[]) =>
         readLimitSettingsOf(

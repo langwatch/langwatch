@@ -9,7 +9,9 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { OrganizationCopyRefusedError } from "../organization-copy.errors.ts";
+import { bytesOf } from "../organization-copy.fit.ts";
 import { ServerMemoryGate } from "../organization-copy.memory.ts";
+import { rowsOf } from "../organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
@@ -406,6 +408,23 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
         copyBack({ replaceExisting: true, minFreeDiskPercent: 100 }).copy(),
       ).rejects.toThrow(/needs 0\.0 GiB and must leave 100% free, and .+ has [\d.]+ of [\d.]+ GiB/);
       expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "A copy that does not fit beside the old rows is refused" */
+    it("counts the part of each table that is the organization's", async () => {
+      const [stored] = await rowsOf<{ bytes: number; rows: number }>({
+        client: own,
+        query: `SELECT toFloat64(sum(bytes_on_disk)) AS bytes, toFloat64(sum(rows)) AS rows
+          FROM system.parts WHERE database = currentDatabase() AND active AND table = 'trace_summaries'`,
+        params: {},
+      });
+      const { bytes, rows: count } = stored ?? { bytes: 0, rows: 0 };
+      const rowsByTable = new Map([["trace_summaries", count / 2]]);
+
+      const needed = await bytesOf({ client: own, database: ownDatabase, rowsByTable });
+
+      expect(bytes).toBeGreaterThan(0);
+      expect(needed).toBeCloseTo(bytes / 2);
     });
 
     /** @scenario "A target table with a projection is refused before any row is deleted" */

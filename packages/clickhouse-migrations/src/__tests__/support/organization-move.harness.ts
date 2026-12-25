@@ -5,6 +5,7 @@
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { nowInstant } from "@langwatch/time";
 
+import type { ServerMemoryGate } from "../../organization-copy.memory.ts";
 import { rowsOf } from "../../organization-copy.replicas.ts";
 import { ClickHouseOrganizationCopy } from "../../organization-copy.ts";
 import { OrganizationMoveContents } from "../../organization-move.contents.ts";
@@ -98,6 +99,7 @@ interface DriverOptions {
   readonly signal?: AbortSignal;
   /** How the organization's own server is reached, where not as its administrator. */
   readonly ownAs?: ClickHouseClient;
+  readonly memory?: Pick<ServerMemoryGate, "assertReadable" | "untilRoom">;
   /** Changes the copy a step runs. */
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
@@ -292,6 +294,7 @@ export class MoveHarness {
     timing,
     signal,
     ownAs = this.own,
+    memory,
     copyOf = ({ copy }) => copy,
   }: DriverOptions): Promise<OrganizationMove> {
     const [shared, own] = [await this.server("shared"), await this.server("own", ownAs)];
@@ -310,7 +313,9 @@ export class MoveHarness {
         settings: {},
         tablesAtOnce: 8,
       }),
-      copyOf: (request) => copyOf({ request, copy: this.copyBetween({ source, target, request }) }),
+      copyOf: (request) =>
+        copyOf({ request, copy: this.copyBetween({ source, target, request, memory }) }),
+      ...(memory === undefined ? {} : { memory }),
       say: (line) => {
         this.said.push(line);
         for (const heard of this.listeners) heard(line);
@@ -351,11 +356,13 @@ export class MoveHarness {
   private copyBetween({
     source,
     target,
-    request: { kind, tenantIds, window, only, replaced, limit },
+    request: { kind, tenantIds, window, only, replaced, limit, signal },
+    memory,
   }: {
     source: OrganizationMoveServer;
     target: OrganizationMoveServer;
     request: MoveCopyRequest;
+    memory: DriverOptions["memory"];
   }): ClickHouseOrganizationCopy {
     return ClickHouseOrganizationCopy.create({
       source: source.client,
@@ -370,6 +377,8 @@ export class MoveHarness {
       targetMigrated: true,
       isComparedLater: kind !== "full",
       tablesAtOnce: 8,
+      signal,
+      ...(kind === "last" ? {} : { memory }),
       ...(only === undefined ? {} : { only }),
       ...(replaced === undefined ? {} : { replaced }),
       ...(limit === undefined ? {} : { limit }),

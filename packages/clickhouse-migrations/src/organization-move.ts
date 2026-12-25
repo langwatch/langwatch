@@ -68,6 +68,8 @@ export interface MoveCopyRequest {
   readonly replaced?: readonly string[];
   /** Set where writes wait for the copy. */
   readonly limit?: CopyLimit;
+  /** Ends the copy once the move may not write any more. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface MoveCopy {
@@ -232,6 +234,7 @@ export class OrganizationMove {
   async run(): Promise<MoveOutcome> {
     const { ledger } = this.options;
     const record = await ledger.read();
+    this.assertServedHere(record);
     if (this.isSwitched(record)) {
       this.say(
         "Already switched by an earlier run: this one only drops leftovers. If that run did not end, rows written late to the old server were not looked for",
@@ -281,6 +284,14 @@ export class OrganizationMove {
     await ledger.undo({ note });
   }
 
+  /** The rows of an organization that a third server serves are on neither of these two. */
+  private assertServedHere({ recordedLabel }: MoveRecord): void {
+    if (recordedLabel === null || recordedLabel === this.options.label) return;
+    throw new OrganizationMoveStoppedError(
+      `the organization is served by the server labelled ${recordedLabel}, not ${this.options.label}`,
+    );
+  }
+
   private async readTenants(): Promise<void> {
     for (const id of await this.options.tenantIds()) this.tenants.add(id);
   }
@@ -289,10 +300,24 @@ export class OrganizationMove {
     if (this.options.signal?.aborted === true) throw this.leaseLost();
   }
 
-  private leaseLost(): OrganizationMoveStoppedError {
-    return new OrganizationMoveStoppedError("the upgrade lease was lost, so an upgrade may run", {
-      cause: this.options.signal?.reason,
-    });
+  /** Work that the loss of the lease ends, and that then fails by that name. */
+  private async whileLeased<Result>(
+    work: (signal: AbortSignal | undefined) => Promise<Result>,
+  ): Promise<Result> {
+    this.assertLeased();
+    try {
+      const result = await work(this.options.signal);
+      this.options.signal?.throwIfAborted();
+      return result;
+    } catch (error) {
+      if (this.options.signal?.aborted !== true) throw error;
+      throw this.leaseLost(`: ${messageOf(error)}`);
+    }
+  }
+
+  private leaseLost(how = ""): OrganizationMoveStoppedError {
+    const reason = `the upgrade lease was lost, so an upgrade may run${how}`;
+    return new OrganizationMoveStoppedError(reason, { cause: this.options.signal?.reason });
   }
 
   /** How long the hold would take now, measured with reads only: nothing is written. */
@@ -300,7 +325,9 @@ export class OrganizationMove {
     const { ledger } = this.options;
     await this.assertReadable();
     await this.readTenants();
-    const { copiedSince, direction } = await ledger.read();
+    const record = await ledger.read();
+    this.assertServedHere(record);
+    const { copiedSince, direction } = record;
     const recent = (await ledger.now()).subtract({ milliseconds: SHORT_DELTA_MS });
     const isCopied = copiedSince !== null && direction === this.options.direction;
     return this.estimateFrom({ since: recent, readsTarget: isCopied });
@@ -342,12 +369,10 @@ export class OrganizationMove {
     await this.readTenants();
     const since = await ledger.now();
     await source.settle({ tables: await source.tables() });
-    const report = await copyOf({
-      kind: "full",
-      tenantIds: [...this.tenants],
-      window: {},
-    }).copy();
     this.assertLeased();
+    const report = await this.whileLeased((signal) =>
+      copyOf({ kind: "full", tenantIds: [...this.tenants], window: {}, signal }).copy(),
+    );
     this.say(`Full copy ended; ${report.shortfalls.length} tables still behind`);
     await ledger.recordCopied({ direction, since });
     await this.options.afterStep?.("copied");
@@ -468,22 +493,28 @@ export class OrganizationMove {
       await this.readTenants();
       const { copiedSince } = await ledger.read();
       if (copiedSince === null) throw new OrganizationMoveStoppedError("no full copy is recorded");
-      await this.options.memory?.untilRoom();
+      await this.whileLeased(async (signal) => this.options.memory?.untilRoom(signal));
       const began = performance.now();
       const since = await ledger.now();
       await source.settle({ tables: await source.tables() });
       const settledAt = performance.now();
-      const { incomplete } = await this.repeatMutations({ since: copiedSince });
+      const { incomplete } = await this.repeatMutations({
+        since: copiedSince,
+        signal: this.options.signal,
+      });
       const repeatedAt = performance.now();
       const replacedNow = [...new Set([...replaced, ...incomplete])];
       const changed = await source.changedSince({ since: earlier(copiedSince) });
-      await copyOf({
-        kind: "delta",
-        tenantIds: [...this.tenants],
-        window: windowFrom(copiedSince),
-        only: [...new Set([...changed.keys(), ...replacedNow])],
-        replaced: replacedNow,
-      }).copy();
+      await this.whileLeased((signal) =>
+        copyOf({
+          kind: "delta",
+          tenantIds: [...this.tenants],
+          window: windowFrom(copiedSince),
+          only: [...new Set([...changed.keys(), ...replacedNow])],
+          replaced: replacedNow,
+          signal,
+        }).copy(),
+      );
       replaced = [];
       await ledger.recordCopied({ direction, since });
       const ended = performance.now();
@@ -531,7 +562,7 @@ export class OrganizationMove {
     since: Instant;
     withinMs?: number;
     /** Set where writes wait: what was given up on repeats no statement afterwards. */
-    signal?: AbortSignal;
+    signal?: AbortSignal | undefined;
   }) {
     const { source, target } = this.options;
     const tenantIds = [...this.tenants];
@@ -561,6 +592,7 @@ export class OrganizationMove {
   }): Promise<void> {
     const deadline = performance.now() + withinMs;
     for (;;) {
+      this.assertLeased();
       const left = await this.options.source.pendingOf({ mutations });
       if (left.length === 0) return;
       if (performance.now() > deadline) {

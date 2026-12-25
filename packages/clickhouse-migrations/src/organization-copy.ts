@@ -3,6 +3,8 @@
  * The target pulls them with remote(), or the source pushes them. No password is ever logged.
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
+import { randomUUID } from "node:crypto";
+
 import type { ClickHouseClient } from "@clickhouse/client";
 
 import { eachAtOnce } from "./each-at-once.ts";
@@ -55,6 +57,7 @@ import {
 import { type RepeatSettings, repeatSettingsOf } from "./organization-copy.servers.ts";
 import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
 import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
+import { killStatement, unlessAborted } from "./organization-copy.stop.ts";
 
 /** An insert's memory grows with its block, and customers' statements run beside the copy. */
 const COPY_BLOCK_BYTES = String(32 * 1024 * 1024);
@@ -120,6 +123,8 @@ export class ClickHouseOrganizationCopy {
       tablesAtOnce: number;
       isComparedLater: boolean;
       limit: CopyLimit | undefined;
+      signal: AbortSignal | undefined;
+      sourceCluster: string | undefined;
       memory: Pick<ServerMemoryGate, "untilRoom"> | undefined;
       minFreeDiskPercent: number;
     },
@@ -183,6 +188,10 @@ export class ClickHouseOrganizationCopy {
     isComparedLater?: boolean;
     /** For a copy that writes wait for. */
     limit?: CopyLimit | undefined;
+    /** Once aborted no statement begins, and the insert that runs is ended on its server. */
+    signal?: AbortSignal | undefined;
+    /** The source's cluster, where a pushed insert is found to end it. */
+    sourceCluster?: string | undefined;
     /** Asked before each table is deleted from or copied; a copy that writes wait for has none. */
     memory?: Pick<ServerMemoryGate, "untilRoom"> | undefined;
     /** What a full copy of a table must leave free on each replica's disk; 0 does not ask. */
@@ -216,6 +225,8 @@ export class ClickHouseOrganizationCopy {
       tablesAtOnce: options.tablesAtOnce ?? 1,
       isComparedLater: options.isComparedLater ?? false,
       limit: options.limit,
+      signal: options.signal,
+      sourceCluster: options.sourceCluster,
       memory: options.memory,
       minFreeDiskPercent: options.minFreeDiskPercent ?? 0,
     });
@@ -225,7 +236,11 @@ export class ClickHouseOrganizationCopy {
     items: readonly Item[];
     run: (item: Item) => Promise<Result>;
   }): Promise<Result[]> {
-    return eachAtOnce({ ...options, atOnce: this.options.tablesAtOnce });
+    const run = async (item: Item) => {
+      this.options.signal?.throwIfAborted();
+      return options.run(item);
+    };
+    return eachAtOnce({ items: options.items, run, atOnce: this.options.tablesAtOnce });
   }
 
   /** Whether the target database is Replicated, read by each plan before a helper table is made. */
@@ -292,7 +307,7 @@ export class ClickHouseOrganizationCopy {
     const planned = await this.planWith({ migrated: true, isCounted });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
     await this.probeSource({ planned });
-    await this.options.memory?.untilRoom();
+    await this.untilRoom();
     await this.assertTargetTakes({ planned });
     await beforeWrite?.();
     await this.settleApplying();
@@ -301,7 +316,7 @@ export class ClickHouseOrganizationCopy {
       items: planned.tables,
       run: async ({ plan }) => {
         if (plan.action !== "copy") return;
-        await this.options.memory?.untilRoom();
+        await this.untilRoom();
         await this.copyTable({ plan });
       },
     });
@@ -319,6 +334,14 @@ export class ClickHouseOrganizationCopy {
     const closed = this.options.window.until !== undefined;
     if (closed && shortfalls.length > 0) throw new OrganizationCopyShortfallError(report);
     return report;
+  }
+
+  /** Waits for a server's memory, and before the next write learns whether it may go on. */
+  private async untilRoom(): Promise<void> {
+    const { memory, signal } = this.options;
+    signal?.throwIfAborted();
+    await memory?.untilRoom(signal);
+    signal?.throwIfAborted();
   }
 
   /**
@@ -433,6 +456,7 @@ export class ClickHouseOrganizationCopy {
       ]),
     ];
     for (const query of statements) {
+      this.options.signal?.throwIfAborted();
       await this.options.target.command({ query, clickhouse_settings: COPY_SETTINGS });
     }
   }
@@ -448,6 +472,7 @@ export class ClickHouseOrganizationCopy {
     );
     for (const name of tables.keys()) {
       if (!prefixes.some((prefix) => name.startsWith(prefix))) continue;
+      this.options.signal?.throwIfAborted();
       await this.options.target.command({
         query: `DROP TABLE IF EXISTS ${this.targetTable({ table: name })} SYNC`,
         clickhouse_settings: COPY_SETTINGS,
@@ -772,32 +797,47 @@ export class ClickHouseOrganizationCopy {
     for (const statement of statements) {
       const { query, runsOn, apply } = statement;
       const pendingId = apply ? await this.pendingIdOf({ table }) : undefined;
-      const client = runsOn === "source" ? this.options.source : this.options.target;
+      const { source, target, sourceCluster, targetCluster } = this.options;
+      const [client, cluster] =
+        runsOn === "source" ? [source, sourceCluster] : [target, targetCluster];
+      const queryId =
+        pendingId === undefined ? `langwatch-copy-${randomUUID()}` : applyQueryIdOf({ pendingId });
       const command = {
         query,
         query_params: params,
-        ...(pendingId === undefined ? {} : { query_id: applyQueryIdOf({ pendingId }) }),
+        query_id: queryId,
         clickhouse_settings: this.settingsOf(statement),
       };
       await this.withinLimit({
         table,
         send: (limits) => client.command({ ...command, ...limits }),
+        kill: () => killStatement({ client, cluster, queryId }),
       });
-      await this.untilReplicasFollow({ table, statement });
+      const { signal } = this.options;
+      await unlessAborted({ signal, work: this.untilReplicasFollow({ table, statement }) });
     }
   }
 
-  /** Sends one statement, and gives up on it by itself: a server can wait far longer unasked. */
+  /**
+   * Sends one statement, and gives up on it by itself: a server can wait far longer unasked. One
+   * under a limit ends on its server by its own time; without one it is ended there by name.
+   */
   private async withinLimit({
     table,
     send,
+    kill,
   }: {
     table: string;
     send: (limits: { abort_signal?: AbortSignal }) => Promise<unknown>;
+    kill: () => Promise<void>;
   }): Promise<void> {
-    const { limit } = this.options;
+    const { limit, signal } = this.options;
+    signal?.throwIfAborted();
     if (limit === undefined) {
-      await send({});
+      await send(signal === undefined ? {} : { abort_signal: signal }).catch(async (error) => {
+        if (signal?.aborted === true) await kill();
+        throw error;
+      });
       return;
     }
     limit.signal.throwIfAborted();
@@ -877,7 +917,7 @@ export class ClickHouseOrganizationCopy {
     tenantColumn: string;
   }): Promise<void> {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
-    await this.options.memory?.untilRoom();
+    await this.untilRoom();
     const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
     await this.options.target.command({
       query: markedAsOwn({ command }),

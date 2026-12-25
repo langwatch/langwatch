@@ -338,6 +338,22 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the flip is refused and names that process
     And no label is recorded for "org_1"
 
+  # An upgrade provisions LangWatchQL, and it waits for the lease a move holds until the move ends.
+  @integration
+  Scenario: LangWatchQL answers on the staged server from the switch on
+    Given a staged managed server with the rows of "org_1" and of another organization
+    When the move provisions LangWatchQL there and writes the project keys of "org_1"
+    Then a LangWatchQL read with the key of a project of "org_1" gets the rows of that project
+    And it gets no row of the other organization, and the other organization's key gets no row
+    And a project made after that has its key there once the move prepares the switch
+
+  @integration
+  Scenario: A move stops before the copy when LangWatchQL is not ready on the staged server
+    Given a staged server LangWatchQL cannot be provisioned on, or a task without its settings
+    When the move runs
+    Then it fails, and names LangWatchQL
+    And no row was copied and the organization is where it was
+
   @integration
   Scenario: A project made while its organization moves is moved with it
     Given the first copy has ended
@@ -458,6 +474,33 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given a move that runs
     When another run takes the upgrade lease
     Then the move switches nothing and opens the organization where it was
+
+  # A server runs an insert to its end after its caller has gone, so the move ends it by name.
+  @integration
+  Scenario: A full copy ends when its move loses the upgrade lease
+    Given a move whose full copy inserts rows
+    When another run takes the upgrade lease
+    Then the insert that runs is ended on its server
+    And no other statement of the copy begins, and no full copy is recorded
+
+  @integration
+  Scenario: A move waits for memory before each delta and never while writes wait
+    Given a move that is given the memory limit of the two servers
+    When the move runs
+    Then it waits for memory before the full copy and before each delta
+    And from the hold to the switch it does not
+
+  @integration
+  Scenario: A server that does not say what memory it uses stops the move
+    Given a server that does not say how much memory it uses
+    When the move runs
+    Then it stops before anything is copied or recorded
+
+  @integration
+  Scenario: An organization recorded under another label is not moved
+    Given "org_1" is recorded under the label "globex"
+    When a move of "org_1" is planned or run for the label "acme"
+    Then it stops before anything is copied or recorded, and names the label "globex"
 
   @unit
   Scenario: The move task runs only what its flags say

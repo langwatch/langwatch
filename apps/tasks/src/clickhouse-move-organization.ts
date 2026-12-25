@@ -44,13 +44,18 @@ import {
   type MoveOrganizationArguments,
   parseMoveOrganizationArguments,
 } from "./clickhouse-move-organization.arguments.ts";
+import type { TaskInput } from "./config.ts";
+import { type LwqlProvisioningDatabase, openStagedLwql } from "./lwql-provision.ts";
 import type { LeasedRun } from "./migration-lock.ts";
 
 export interface MoveOrganizationInput extends CopyOrganizationInput {
+  readonly config?: Pick<TaskInput["config"], "skipLwqlProvision">;
+  /** The secrets the app boots with, so LangWatchQL's reader gets the password the app sends. */
+  readonly chain?: Pick<TaskInput["chain"], "fetch" | "fetchFamily">;
   readonly connections: {
     readonly database?:
       | (NonNullable<CopyOrganizationInput["connections"]["database"]> & {
-          readonly client: OrganizationMoveClient;
+          readonly client: OrganizationMoveClient & LwqlProvisioningDatabase;
           /** Where the upgrade ledger, and the roster of serving processes in it, are found. */
           readonly sql: UpgradePostgres;
           /** The upgrade lease: migrations and a move change the same tables, so one runs. */
@@ -200,15 +205,10 @@ async function move({
   signal: AbortSignal | undefined;
 }): Promise<void> {
   const { organizationId, label, direction, goneAfterMs, action } = parsed;
-  if (action === "run" && direction === "out") {
-    // The same schema as shared, and the app's own user of a managed server.
-    await migrateClickHouseEndpoint({
-      url: endpoints.staged.url,
-      appUrl: endpoints.staged.appUrl,
-      source: { ...input.environment },
-      serverKind: endpoints.isStagedManaged ? "managed" : "self-run",
-    });
-  }
+  const lwql =
+    action === "run" && direction === "out"
+      ? await makeStagedReady({ endpoints, input, organizationId })
+      : undefined;
   const [staged, shared] = [await open.staged(), await open.shared()];
   const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
   await assertDistinctCopyServers({
@@ -241,10 +241,52 @@ async function move({
     say,
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
-    ...(afterStep === undefined ? {} : { afterStep }),
+    afterStep: async (step) => {
+      if (step === "prepared") await lwql?.fillProjectKeys().catch(sayKeysAreLate);
+      await afterStep?.(step);
+    },
   });
   if (action === "plan") await planMove({ driver, ledger });
   else await runMove({ driver });
+}
+
+/**
+ * What the staged server needs before anything is copied there: the shared server's schema, the
+ * app's own user of a managed server, and LangWatchQL, which it returns where that is turned on.
+ */
+async function makeStagedReady({
+  endpoints: { staged, isStagedManaged },
+  input,
+  organizationId,
+}: {
+  endpoints: OrganizationMoveEndpoints;
+  input: MoveOrganizationInput;
+  organizationId: string;
+}): ReturnType<typeof openStagedLwql> {
+  const client = input.connections.database?.client;
+  const lwql = await openStagedLwql({ ...input, client, organizationId });
+  await migrateClickHouseEndpoint({
+    url: staged.url,
+    appUrl: staged.appUrl,
+    source: { ...input.environment },
+    serverKind: isStagedManaged ? "managed" : "self-run",
+  });
+  if (lwql === undefined) {
+    say("LangWatchQL is not provisioned on the staged server: SKIP_LWQL_PROVISION is set");
+    return undefined;
+  }
+  // An upgrade waits for the lease this move holds, so no other run provisions the server in time.
+  await lwql.provision();
+  say(`LangWatchQL is ready there; ${await lwql.fillProjectKeys()} project keys written`);
+  return lwql;
+}
+
+/** Projects made while the full copy ran get their keys here, or from the app soon after. */
+function sayKeysAreLate(error: unknown): void {
+  const reason = error instanceof Error ? error.name : "unknown error";
+  say(
+    `LangWatchQL refuses projects made since the copy began until the app writes keys: ${reason}`,
+  );
 }
 
 async function planMove({
@@ -354,7 +396,7 @@ function copyOf({
   memory: ServerMemoryGate;
   parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, replaced, limit } = request;
+  const { kind, tenantIds, window, only, replaced, limit, signal } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -371,6 +413,8 @@ function copyOf({
     replaceExisting: kind === "full",
     targetMigrated: true,
     tablesAtOnce: TABLES_AT_ONCE[kind],
+    signal,
+    sourceCluster: source.server.cluster,
     // The move says what the full copy fell short of, and compares every other one itself.
     isComparedLater: kind !== "full",
     ...(isLast ? {} : { memory, minFreeDiskPercent }),

@@ -117,6 +117,42 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
     expect(created).toEqual([]);
   }, 120_000);
 
+  /** @scenario "A move stops before the copy when LangWatchQL is not ready on the staged server" */
+  it("stops before it writes to the staged server when it has no LangWatchQL settings", async () => {
+    const before = await ledger.read();
+    const staged = new URL(CH_URL ?? "");
+    staged.pathname = `/langwatch_none_${RUN}`;
+
+    await expect(
+      clickhouseMoveOrganization({
+        input: inputWith({ staged: staged.toString() }),
+        args: ["--org", ORG, "--label", LABEL, "--dry-run=false"],
+      }),
+    ).rejects.toThrow(/LangWatchQL is not ready on the staged server: .* no LangWatchQL settings/);
+
+    expect(await ledger.read()).toEqual(before);
+    expect(await databasesNamed(`langwatch_none_${RUN}`)).toEqual([]);
+  }, 60_000);
+
+  /** @scenario "A move stops before the copy when LangWatchQL is not ready on the staged server" */
+  it("stops before the copy when the staged server cannot be provisioned", async () => {
+    const before = await ledger.read();
+    const staged = new URL(CH_URL ?? "");
+    staged.pathname = `/langwatch_none_${RUN}`;
+    // Staged on the shared server's own origin, which LangWatchQL refuses to provision for one.
+    const lwql = { DATABASE_URL: DB_URL, API_KEY_PEPPER: "made-up-pepper" };
+    const input = inputWith({ staged: staged.toString() });
+    const moving = clickhouseMoveOrganization({
+      input: { ...input, environment: { ...input.environment, ...lwql } },
+      args: ["--org", ORG, "--label", LABEL, "--dry-run=false"],
+    });
+
+    await expect(moving).rejects.toThrow(/LangWatchQL is not ready .* provisioning failed/);
+    await admin.command({ query: `DROP DATABASE langwatch_none_${RUN} SYNC` });
+    expect(await ledger.read()).toEqual(before);
+    expect(said.join("")).not.toMatch(/copy/i);
+  }, 240_000);
+
   /** @scenario "A move is undone while the staged server is down" */
   it("opens the organization where it is served, and says what may be left", async () => {
     await clickhouseMoveOrganization({

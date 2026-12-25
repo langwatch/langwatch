@@ -46,6 +46,16 @@ describe("given the flags of an operator", () => {
     expect(flags(...given)).toMatchObject({ organizationId: "org_1", label: "acme", ...meant });
   });
 
+  /** @scenario "The copy takes little of the shared server unless told otherwise" */
+  it.each([
+    [[], { maxServerMemoryPercent: 80, minFreeDiskPercent: 10 }],
+    [["--max-server-memory-percent=60"], { maxServerMemoryPercent: 60, minFreeDiskPercent: 10 }],
+    [["--min-free-disk-percent=5"], { maxServerMemoryPercent: 80, minFreeDiskPercent: 5 }],
+    [["--max-server-memory-percent=0"], { maxServerMemoryPercent: 0 }],
+  ])("reads the server limits of %j", (given, limits) => {
+    expect(flags(...given)).toMatchObject(limits);
+  });
+
   /** @scenario "The move task runs only what its flags say" */
   it.each([
     ["no organization", () => parseMoveOrganizationArguments(["--label", "acme"]), /^Usage/],

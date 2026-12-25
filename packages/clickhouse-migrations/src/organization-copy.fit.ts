@@ -91,7 +91,7 @@ export async function assertFits({
   );
 }
 
-/** On each replica, the fullest of the first volumes the tables write to: never a cold one. */
+/** On each replica, the first volume of each policy the tables write by: never a cold one. */
 async function disksOf({
   target: { client, database, cluster },
   tables,
@@ -102,8 +102,8 @@ async function disksOf({
   const everywhere = (table: string) => everyReplicaOf({ cluster, table });
   const rows = await rowsOf<{ replica: string; free: number; total: number }>({
     client,
-    query: `SELECT replica, min(space) AS free, argMin(size, space) AS total FROM (
-        SELECT volumes.replica AS replica, sum(disks.space) AS space, sum(disks.size) AS size
+    query: `SELECT concat(volumes.replica, ', policy ', volumes.policy) AS replica,
+          sum(disks.space) AS free, sum(disks.size) AS total
         FROM (
           SELECT ${REPLICA} AS replica, policy_name AS policy, arrayJoin(disks) AS disk
           FROM ${everywhere("system.storage_policies")}
@@ -116,8 +116,7 @@ async function disksOf({
             toFloat64(total_space) AS size
           FROM ${everywhere("system.disks")}
         ) AS disks ON volumes.replica = disks.replica AND volumes.disk = disks.disk
-        GROUP BY volumes.replica, volumes.policy
-      ) GROUP BY replica ORDER BY replica`,
+        GROUP BY volumes.replica, volumes.policy ORDER BY replica`,
     params: { database, tables: [...tables] },
   });
   if (rows.length > 0) return rows;
