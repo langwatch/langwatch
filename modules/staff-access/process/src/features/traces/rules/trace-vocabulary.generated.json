@@ -3340,6 +3340,7 @@
     "GET /api/gateway/v1/cache-rules",
     "GET /api/gateway/v1/cache-rules/:id",
     "GET /api/gateway/v1/end-users/:id/spend",
+    "GET /api/gateway/v1/langwatch-models",
     "GET /api/gateway/v1/providers",
     "GET /api/gateway/v1/spend-events",
     "GET /api/gateway/v1/spend-summaries",
