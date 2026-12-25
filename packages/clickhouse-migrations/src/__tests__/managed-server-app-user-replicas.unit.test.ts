@@ -18,6 +18,7 @@ describe("given a managed server that has the app's user", () => {
   let urls: { adminUrl: string; appUrl: string };
   let sent: string[];
   let lacking: Lacking;
+  let hasEveryRight: boolean;
   let onStatement: (query: string, response: ServerResponse) => void;
   let onRead: (query: string, response: ServerResponse) => void;
 
@@ -37,6 +38,7 @@ describe("given a managed server that has the app's user", () => {
     });
     return [
       ...(lacking === "user" ? [] : [right(false, "SELECT")]),
+      ...(hasEveryRight ? [{ ...right(false, "ALL"), database: null }] : []),
       ...(lacking === "role" ? [] : MANAGED_APP_WRITE_RIGHTS.map((name) => right(true, name))),
     ];
   }
@@ -53,6 +55,7 @@ describe("given a managed server that has the app's user", () => {
   beforeEach(async () => {
     sent = [];
     lacking = "role";
+    hasEveryRight = false;
     onStatement = (_query, response) => response.end();
     onRead = (_query, response) => response.end();
     server = createServer(async (request, response) => {
@@ -85,6 +88,25 @@ describe("given a managed server that has the app's user", () => {
     await expect(provisionManagedAppUser(urls)).resolves.toEqual({ statements: 1 });
 
     expect(sent).toEqual([expect.stringMatching(/^GRANT INSERT, .* TO app_write WITH REPLACE/)]);
+  });
+
+  /** @scenario "The app's user is brought back to its rights" */
+  it("keeps the system reads in the statement that takes a right to everything away", async () => {
+    lacking = undefined;
+    hasEveryRight = true;
+    onStatement = (_query, response) => {
+      hasEveryRight = false;
+      response.end();
+    };
+
+    await expect(provisionManagedAppUser(urls)).resolves.toEqual({ statements: 1 });
+
+    expect(sent).toEqual([
+      "GRANT SELECT ON langwatch.*, SELECT ON system.disks, SELECT ON system.mutations, " +
+        "SELECT ON system.parts, SELECT ON system.parts_columns, SELECT ON system.replicas, " +
+        "SELECT ON system.server_settings, SELECT ON system.storage_policies TO app " +
+        "WITH REPLACE OPTION",
+    ]);
   });
 
   /** @scenario "The app's user is brought back to its rights" */
