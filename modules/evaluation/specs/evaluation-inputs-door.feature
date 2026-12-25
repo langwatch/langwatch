@@ -17,6 +17,12 @@ Feature: An evaluation's inputs are read on the evaluations namespace
     Then it is answered with no inputs
 
   @unit
+  Scenario: A viewer who cannot see tool calls is answered no inputs
+    Given a viewer who may read input and output but cannot see tool calls
+    When the trace drawer asks evaluations for an evaluation's inputs
+    Then it is answered with no inputs, since they can quote a tool call, and none are read
+
+  @unit
   Scenario: Inputs kept only as a preview are answered as that preview
     Given an evaluation whose inputs were too large and whose offload failed or can no longer be read
     When the trace drawer asks evaluations for that evaluation's inputs

@@ -16,6 +16,11 @@ This product includes a changed copy of third-party software:
       Licence text: services/third_party/lingua-go/LICENSE
       What was changed: services/third_party/lingua-go/VENDORED.md
 
+      One function in its detector.go follows shopspring/decimal, MIT License,
+      Copyright (c) 2015 Spring, Inc.
+      https://github.com/shopspring/decimal
+      Licence text: services/third_party/lingua-go/LICENSE-shopspring-decimal
+
       Its README says its language models come from the Wortschatz corpora of the
       Leipzig Corpora Collection, Leipzig University
       (https://wortschatz.uni-leipzig.de). We read that as the corpora offered

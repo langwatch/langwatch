@@ -13,6 +13,7 @@ import {
   LangWatchQLSourceUnavailableError,
   LangWatchQLUnavailableError,
   LangWatchQLUnknownIdentifierError,
+  QueryTimeoutError,
 } from "@langwatch/analytics-contract";
 import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
@@ -47,6 +48,7 @@ import {
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
   isClickHousePostgresConnectionError,
+  isClickHousePostgresStatementTimeoutError,
   isClickHouseRequestTimeout,
   isClickHouseResultTooLargeError,
   isClickHouseTooManyQueriesError,
@@ -219,6 +221,15 @@ function statementRefusalFor({
   // An engine table gave no connection before the statement read a row: retry, not unknown.
   if (isClickHousePostgresConnectionError(error)) {
     return new LangWatchQLSourceUnavailableError({ reasons: [toError(error)] });
+  }
+
+  // PostgreSQL cancelled an engine table's read: the query ran too long, as ClickHouse's own 159.
+  // Named as the one that stopped it, so the advice is for its read and not a ClickHouse one's.
+  if (isClickHousePostgresStatementTimeoutError(error)) {
+    return new QueryTimeoutError(durationMs, {
+      stoppedBy: "postgresql",
+      reasons: [toError(error)],
+    });
   }
 
   // A twin not provisioned yet is read as a table function the server lacks: the

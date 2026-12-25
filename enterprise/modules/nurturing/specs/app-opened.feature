@@ -91,3 +91,33 @@ Feature: App opens reach Customer.io on the opening user
     When nurturing delivers it
     Then Customer.io identifies saw_langy_first_message true on that person
     And the send is claimed once per person, so a later answer in another project sends nothing
+
+  @unit
+  Scenario: A failed once-per-person send is sent by the retry
+    Given Customer.io refuses the first send of usage_page_viewed or saw_langy_first_message
+    When the queue retries the delivery
+    Then Customer.io receives it once
+
+  @unit
+  Scenario: A sent once-per-person signal is never sent again
+    Given Customer.io took usage_page_viewed or saw_langy_first_message
+    When the same event is processed again, even after its week-long delivery claim lapsed
+    Then nothing more is sent
+
+  @unit
+  Scenario: A resent once-per-person track is the same event to Customer.io
+    Given Customer.io took usage_page_viewed but its reply timed out
+    When the queue retries the delivery
+    Then the track carries the same messageId, which Customer.io deduplicates
+
+  @unit
+  Scenario: A permanently refused once-per-person send is not retried
+    Given Customer.io answers 400 or 401 to usage_page_viewed
+    When the delivery runs
+    Then it does not fail, and a later page open sends it
+
+  @unit
+  Scenario: A person's later facts are not held behind a spent send
+    Given an app page open or first Langy message used up its retries
+    When the queue gives up on it
+    Then the job is dead-lettered and the person's lane drains on
