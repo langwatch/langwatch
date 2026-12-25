@@ -27,6 +27,7 @@ import type { EventUpcastReader } from "@langwatch/eventing";
 import { READ_HINT_BROADCAST_CHANNEL } from "@langwatch/eventing/server";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import { z } from "zod";
 
 import { TASKS_APP_DIRECTORY } from "../gate/first-install-upgrade.ts";
 import {
@@ -786,6 +787,35 @@ async function administratorMissing({
   }
 }
 
+/**
+ * A run that holds a managed server's administrator is the only one that can migrate it: no worker
+ * catches the server up later, so holding it back fails the run. Every other target is done.
+ */
+export function heldAsFailure({
+  inputs,
+  outcome,
+}: {
+  inputs: Pick<ImageUpgradeInputs, "environment">;
+  outcome: UpgradeOutcome;
+}): UpgradeOutcome {
+  if (outcome.code !== "done") return outcome;
+  const { heldTargets } = heldTargetsSchema.parse(outcome.detail);
+  const administered = clickhouseTargets(inputs)
+    .config.privateEndpoints.filter(({ appUrl }) => appUrl !== undefined)
+    .map(({ organizationId = "unknown" }) => `${PRIVATE_TARGET_PREFIX}${organizationId}`);
+  const failed = heldTargets.filter((target) => administered.includes(target));
+  if (failed.length === 0) return outcome;
+  const { runId, detail } = outcome;
+  return upgradeOutcome({
+    code: "schema_failed",
+    message: `not migrated: ClickHouse target ${failed.join(", ")}, whose administrator only this upgrade has; every other target is done`,
+    runId,
+    detail,
+  });
+}
+
+const heldTargetsSchema = z.object({ heldTargets: z.array(z.string()).default([]) });
+
 /** One upgrade run, narrated from first line to closing lines; a failed run is an outcome. */
 export async function runImageUpgrade({
   inputs,
@@ -799,7 +829,7 @@ export async function runImageUpgrade({
     use: async ({ runner, withClickHouse }) => {
       if (!withClickHouse) writeUpgradeLine(noClickHouseLine());
       const refusal = await administratorMissing({ inputs });
-      const outcome = refusal ?? (await runner.run({ signal }));
+      const outcome = refusal ?? heldAsFailure({ inputs, outcome: await runner.run({ signal }) });
       const baseHost = inputs.environment.BASE_HOST;
       for (const line of closingLines({ outcome, baseHost })) writeUpgradeLine(line);
       return outcome;
