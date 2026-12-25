@@ -117,3 +117,55 @@ describe("given an organization with the plan", () => {
     expect(await isOn(id)).toBe(true);
   });
 });
+
+describe("given an organization with the plan and the PII price", () => {
+  const confirmedAt = async (
+    app: ReturnType<typeof appWithPlan>["app"],
+    id: string,
+  ): Promise<Date | null> =>
+    (await app.getById({ id, projectId: PROJECT_ID })).piiPriceConfirmedAt ?? null;
+
+  /** @scenario "A yes to the price is saved on the evaluation it was given for" */
+  it.each<["toggle" | "create" | "update"]>([["toggle"], ["create"], ["update"]])(
+    "saves the yes a %s carries, on that evaluation alone",
+    async (write) => {
+      const { app } = appWithPlan({ kind: "available" });
+      const other = await app.create(creation());
+      const { id } = await app.create(
+        creation(write === "create" ? { confirmsPiiPrice: true } : { enabled: true }),
+      );
+      if (write === "toggle") {
+        await app.toggle({ id, projectId: PROJECT_ID, enabled: true, confirmsPiiPrice: true });
+      }
+      if (write === "update") await app.update({ ...creation(), id, confirmsPiiPrice: true });
+
+      expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
+      expect(await confirmedAt(app, other.id)).toBeNull();
+    },
+  );
+
+  /** @scenario "PII detection switched on without a yes has none saved" */
+  it("switches on without a yes, and saves none", async () => {
+    const { app, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation({ enabled: false }));
+
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+    expect(await isOn(id)).toBe(true);
+    expect(await confirmedAt(app, id)).toBeNull();
+  });
+
+  /** @scenario "A yes to the price is saved on the evaluation it was given for" */
+  it("tells the gateway of a guardrail's yes, and saves none on another evaluator", async () => {
+    const { app } = appWithPlan({ kind: "available" });
+    await app.create(creation({ executionMode: "AS_GUARDRAIL", confirmsPiiPrice: true }));
+    const { id } = await app.create({ ...judge(), confirmsPiiPrice: true });
+
+    const [guardrail] = await app.listEnabledGuardrailMonitors({
+      projectId: PROJECT_ID,
+      evaluatorIds: ["pii"],
+    });
+    expect(guardrail?.piiPriceConfirmedAt).toBeInstanceOf(Date);
+    expect(await confirmedAt(app, id)).toBeNull();
+  });
+});

@@ -225,12 +225,14 @@ every row the move writes, and so does this release with the editor flag turned 
       install with any steady tenant runs one pass an hour, which `identity:secret-heal` now does
       as well.
 
-13. **PII detection is switched off once.** It runs on a paid model, and nobody had to accept its
+13. **PII detection is switched off once.** It runs on a paid model, and its owner never had to accept the
     price before. In a project it does not hold, the monitor step switches off every enabled PII
     evaluation and guardrail, whatever the plan, and notes `pii_switched_off`. Switching one on, or
     creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
     `pii_model_plan_required` without the paid plan or the licence, and otherwise stores
-    `Monitor.piiEnabledAt`. A row that has it is left on by every later pass.
+    `Monitor.piiEnabledAt`. A row that has it is left on by every later pass. A yes to the price given
+    in the app is stored as `Monitor.piiPriceConfirmedAt` on that monitor alone. A write without one is
+    not refused, since the API, the MCP server and the CLI never ask, and the step clears it.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
 ## Rollback

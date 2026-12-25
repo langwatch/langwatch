@@ -37,6 +37,8 @@ const monitorApiToggleInputSchemaDefinition = z.object({
   id: z.string(),
   projectId: z.string(),
   enabled: z.boolean(),
+  /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
+  confirmsPiiPrice: z.literal(true).optional(),
 });
 export interface MonitorApiToggleInputSchema extends Named<
   typeof monitorApiToggleInputSchemaDefinition
@@ -93,6 +95,8 @@ const monitorApiCreateInputSchemaDefinition = z.object({
   level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
   evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
+  confirmsPiiPrice: z.literal(true).optional(),
   ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiCreateInputSchema extends Named<
@@ -118,6 +122,8 @@ const monitorApiUpdateInputSchemaDefinition = z.object({
   level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
   evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
+  confirmsPiiPrice: z.literal(true).optional(),
   ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiUpdateInputSchema extends Named<

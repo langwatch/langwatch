@@ -118,6 +118,7 @@ type MonitorTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
+  onConfirmPrice: (monitorId: string) => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -301,6 +302,7 @@ export default function OnlineEvaluationsScreen() {
               onEdit={editMonitor}
               onReplicate={actions.replicate}
               onToggle={actions.toggle}
+              onConfirmPrice={actions.confirmPrice}
               onDelete={actions.confirmDelete}
             />
           </VStack>

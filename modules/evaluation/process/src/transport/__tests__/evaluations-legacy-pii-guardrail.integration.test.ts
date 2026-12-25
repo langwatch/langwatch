@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * A PII guardrail that could not check its text never answers passed (ADR-213 v4).
+ * A PII guardrail that failed never answers passed; one that is not paid for does (ADR-213).
  * @see ../../../../specs/pii-evaluator-on-model.feature
  */
 import {
@@ -16,7 +16,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { piiEvaluationErrorOf } from "../../rules/pii-evaluation-on-model.rules.ts";
+import {
+  piiEvaluationErrorOf,
+  piiNotPaidResultOf,
+} from "../../rules/pii-evaluation-on-model.rules.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -25,7 +28,13 @@ const EXACT_MATCH_GUARDRAIL_PATH = "/api/guardrails/langevals%2Fexact_match/eval
 
 type RunEvaluator = (input: RunEvaluatorInput) => Promise<SingleEvaluationResult>;
 
-function guardrailDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
+function guardrailDoor({
+  runEvaluator,
+  failsClosed = false,
+}: {
+  runEvaluator: RunEvaluator;
+  failsClosed?: boolean;
+}) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
@@ -42,7 +51,7 @@ function guardrailDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
-        guardrailCallsFailClosed: async () => false,
+        guardrailCallsFailClosed: async () => failsClosed,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
@@ -82,21 +91,38 @@ describe("given a PII guardrail on a deployment without the PII model", () => {
   });
 });
 
-describe("given a PII guardrail for an organization without the plan", () => {
-  /** @scenario "A PII guardrail refused for its plan does not pass" */
-  it("answers the error with passed false and names the licence", async () => {
+describe.each([
+  { flag: "on", failsClosed: true },
+  { flag: "off", failsClosed: false },
+])("given a PII guardrail that is not paid for, with the editor flag $flag", ({ failsClosed }) => {
+  /** @scenario "A PII guardrail that is not paid for lets text through" */
+  it("answers skipped with passed true, and the reason", async () => {
+    const { message } = new PiiModelPlanRequiredError({ selfHosted: true });
     const call = guardrailDoor({
-      runEvaluator: async () => {
-        throw new PiiModelPlanRequiredError({ selfHosted: true });
-      },
+      failsClosed,
+      runEvaluator: async () => piiNotPaidResultOf({ message }),
     });
 
     const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
 
     expect(response.status).toBe(200);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ status: "error", passed: false });
-    expect(String(body.details)).toContain("Enterprise licence");
+    await expect(response.json()).resolves.toEqual({
+      status: "skipped",
+      details: message,
+      passed: true,
+    });
+  });
+
+  /** @scenario "A PII guardrail on a deployment without the model does not pass" */
+  it("still blocks when the check fails", async () => {
+    const call = guardrailDoor({
+      failsClosed,
+      runEvaluator: async () => piiEvaluationErrorOf("error"),
+    });
+
+    const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
+
+    await expect(response.json()).resolves.toMatchObject({ status: "error", passed: false });
   });
 });
 

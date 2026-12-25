@@ -6,10 +6,10 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
-import { nowInstant, type Instant } from "@langwatch/time";
+import { nowInstant } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import { runsPiiDetection } from "../rules/monitor-pii.rules.ts";
+import { runsPiiDetection, type PiiSwitch } from "../rules/monitor-pii.rules.ts";
 
 type Deps = Readonly<{
   repository: Pick<MonitorRepository, "findById" | "findByExperiment">;
@@ -17,12 +17,17 @@ type Deps = Readonly<{
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
 }>;
 
-/** What a write that switches PII detection on stores; empty for every other write. */
-type SwitchedOn = { piiEnabledAt?: Instant };
+type PriceAnswer = Pick<MonitorToggleInput, "confirmsPiiPrice">;
+
+/** The yes to the price a write carries, as it is stored. */
+function confirmedOf({ confirmsPiiPrice }: PriceAnswer): PiiSwitch {
+  return confirmsPiiPrice ? { piiPriceConfirmedAt: nowInstant() } : {};
+}
 
 /**
  * PII detection is paid, so a write that switches it on needs the paid plan or the licence, and
- * records when it did. @see modules/monitor/specs/monitor-pii-switched-on.feature
+ * records when it did. A yes to the price is kept, and never asked for here.
+ * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 export class MonitorPiiSwitchService {
   static create(deps: Deps): MonitorPiiSwitchService {
@@ -33,24 +38,24 @@ export class MonitorPiiSwitchService {
 
   async onCreate(
     input: MonitorCreateInput & Pick<Parameters<typeof runsPiiDetection>[0], "evaluator">,
-  ): Promise<SwitchedOn> {
+  ): Promise<PiiSwitch> {
     if (input.enabled === false || !runsPiiDetection(input)) return {};
     return this.switchOn(input);
   }
 
-  async onToggle(input: MonitorToggleInput): Promise<SwitchedOn> {
+  async onToggle(input: MonitorToggleInput): Promise<PiiSwitch> {
     if (!input.enabled) return {};
     const monitor = await this.deps.repository.findById(input);
     return monitor && runsPiiDetection(monitor) ? this.switchOn(input) : {};
   }
 
-  /** A save of PII detection that is already on switches nothing on. */
-  async onUpdate(input: MonitorUpdateInput & { keepsCheckType?: true }): Promise<SwitchedOn> {
+  /** A save of PII detection that is already on switches nothing on, and may confirm its price. */
+  async onUpdate(input: MonitorUpdateInput & { keepsCheckType?: true }): Promise<PiiSwitch> {
     const { projectId, evaluatorId } = input;
     if (input.enabled === false) return {};
     const existing = await this.deps.repository.findById(input);
     if (!existing || !(input.enabled ?? existing.enabled)) return {};
-    if (existing.enabled && runsPiiDetection(existing)) return {};
+    if (existing.enabled && runsPiiDetection(existing)) return confirmedOf(input);
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
       : existing.evaluator;
@@ -58,7 +63,7 @@ export class MonitorPiiSwitchService {
     return runsPiiDetection({ checkType, evaluator }) ? this.switchOn(input) : {};
   }
 
-  async onPublish(input: MonitorExperimentUpsertInput): Promise<SwitchedOn> {
+  async onPublish(input: MonitorExperimentUpsertInput): Promise<PiiSwitch> {
     if (!input.enabled || !runsPiiDetection(input)) return {};
     const [existing] = await this.deps.repository.findByExperiment(input);
     if (existing?.enabled && runsPiiDetection(existing)) return {};
@@ -66,11 +71,12 @@ export class MonitorPiiSwitchService {
   }
 
   /** Access that cannot be read lets the switch through: the run asks again and never bills. */
-  private async switchOn({ projectId }: { projectId: string }): Promise<SwitchedOn> {
+  private async switchOn(input: PriceAnswer & { projectId: string }): Promise<PiiSwitch> {
+    const { projectId } = input;
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });
     if (access.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: access.selfHosted });
     }
-    return { piiEnabledAt: nowInstant() };
+    return { piiEnabledAt: nowInstant(), ...confirmedOf(input) };
   }
 }

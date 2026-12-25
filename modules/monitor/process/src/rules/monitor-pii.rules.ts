@@ -4,6 +4,21 @@
  */
 import { PII_DETECTION_EVALUATOR, type Evaluator } from "@langwatch/evaluator-contract";
 import type { Monitor } from "@langwatch/monitor-contract";
+import { toDate, type Instant } from "@langwatch/time";
+
+/** What a write that switches PII detection on, or confirms its price, stores. */
+export type PiiSwitch = { piiEnabledAt?: Instant; piiPriceConfirmedAt?: Instant };
+
+/** Those as columns, each absent when the write leaves it as stored. */
+export function piiSwitchOf({
+  piiEnabledAt,
+  piiPriceConfirmedAt,
+}: PiiSwitch): Partial<Pick<Monitor, "piiEnabledAt" | "piiPriceConfirmedAt">> {
+  return {
+    ...(piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {}),
+    ...(piiPriceConfirmedAt ? { piiPriceConfirmedAt: toDate(piiPriceConfirmedAt) } : {}),
+  };
+}
 
 /** The evaluator type an evaluator's config names, else the fallback. */
 export function evaluatorTypeOr({

@@ -2375,6 +2375,7 @@ model Monitor {
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
   evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
   piiEnabledAt      DateTime? // When paid PII detection was last switched on; null, the move switches it off
+  piiPriceConfirmedAt DateTime? // When a member said yes to its PII price in the app; the move clears it
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])

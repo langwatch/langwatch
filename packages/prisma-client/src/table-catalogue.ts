@@ -1197,6 +1197,7 @@ export const prismaModelFieldCatalogue = {
     "batchStartsAt",
     "evaluatorSince",
     "piiEnabledAt",
+    "piiPriceConfirmedAt",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [

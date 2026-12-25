@@ -1,4 +1,4 @@
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { PiiModelPlanRequiredError, type DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   type EvaluatorApi,
   PII_DETECTION_EVALUATOR,
@@ -12,6 +12,7 @@ import {
   piiEvaluationResultOf,
   piiEvaluationSettingsOf,
   piiEvaluationTextOf,
+  piiNotPaidResultOf,
 } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 
@@ -23,7 +24,7 @@ type EvaluationPiiModelDeps = {
 
 /**
  * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a free
- * organization's refusal is thrown as the plan error, and no other detector is called.
+ * organization's refusal is thrown as the plan error, or skips a guardrail, which passes it.
  */
 export class EvaluationPiiModelService {
   static create(deps: EvaluationPiiModelDeps): EvaluationPiiModelService {
@@ -39,6 +40,7 @@ export class EvaluationPiiModelService {
     settings,
     idempotencyKey,
     signal,
+    guardrail,
     droppedCategories,
     onlineEvaluation,
   }: {
@@ -47,12 +49,19 @@ export class EvaluationPiiModelService {
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
+    /** The check runs as a guardrail: one that is not paid for never blocks the text. */
+    guardrail: boolean;
     droppedCategories: readonly string[];
     /** The online evaluation the check's spend row names (ADR-275). */
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const call = { projectId, data, settings, idempotencyKey, signal, onlineEvaluation };
-    const result = await this.#check(call);
+    const result = await this.#check(call).catch((error: unknown) => {
+      if (guardrail && error instanceof PiiModelPlanRequiredError) return piiNotPaidResultOf(error);
+      throw error;
+    });
+    // Augmenting could turn the skip into a failure, which blocks a guardrail's traffic.
+    if (result.status === "skipped") return result;
     return this.deps.evaluators.augmentResult({
       evaluatorType: PII_DETECTION_EVALUATOR,
       mappedData: data,

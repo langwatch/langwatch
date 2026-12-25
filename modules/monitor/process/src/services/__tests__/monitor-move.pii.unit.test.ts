@@ -38,6 +38,21 @@ describe("given PII detection that is on when the move runs", () => {
     expect(itemOf(report.items, "judge")?.query.notes).toEqual([]);
   });
 
+  /** @scenario "The move clears a yes to the price" */
+  it("clears a yes to the price given before", async () => {
+    const { stored, move } = await harness({
+      seed: [{ ...evaluation(), piiPriceConfirmedAt: new Date("2026-12-20T00:00:00.000Z") }],
+      evaluators: { pii: PII },
+    });
+
+    await move();
+
+    expect(await stored("pii-evaluation")).toMatchObject({
+      enabled: false,
+      piiPriceConfirmedAt: null,
+    });
+  });
+
   /** @scenario "The move switches PII detection off whether or not the project may run it" */
   it.each([
     ["with the plan", { kind: "available" } as const],

@@ -4,6 +4,7 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { toEpochMs } from "@langwatch/time";
 
 import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
+import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useModelNotices } from "./use-model-notices.ts";
 
@@ -25,6 +26,8 @@ type ListedMonitor = Pick<
   evaluator: OnlineEvaluationSummaryRow["evaluator"];
   /** ISO, as the list query hands it over the wire. */
   createdAt?: string;
+  /** Read only for whether it is there. */
+  piiPriceConfirmedAt?: unknown;
 };
 
 /** Every evaluation's row with its last seven days; nothing is read while `enabled` is false. */
@@ -57,6 +60,7 @@ export function useOnlineEvaluationSummaries({
     autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
     autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
     executionMode: monitor.executionMode,
+    piiStatus: piiStatusOf(monitor),
     createdByName: monitor.createdBy?.name ?? null,
     createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,
     evaluator: monitor.evaluator,

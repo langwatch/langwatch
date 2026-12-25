@@ -451,6 +451,28 @@ describe("given the PII evaluator on the PII model", () => {
       ).rejects.toMatchObject({ code: "pii_model_plan_required" });
       expect(run.langevalsCalls).toEqual([]);
     });
+
+    /** @scenario "A PII guardrail that is not paid for lets text through" */
+    it.each([
+      { door: "the guardrails API", as: { isGuardrail: true } },
+      { door: "the gateway", as: { guardrailDirection: "request" as const } },
+    ])("skips a guardrail called through $door, with the reason", async ({ as }) => {
+      const run = await executionOver({ paid: false });
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+        ...as,
+      });
+
+      expect(result).toEqual({
+        status: "skipped",
+        details: expect.stringContaining("PII detection runs on the LangWatch PII model"),
+      });
+      expect(run.langevalsCalls).toEqual([]);
+    });
   });
 
   describe("when data-privacy refuses the check for its length", () => {

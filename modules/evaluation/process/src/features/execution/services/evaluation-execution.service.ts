@@ -475,10 +475,11 @@ export class EvaluationExecutionService {
       return this.nativeRun.run({ ...native, droppedCategories });
     }
 
-    const { onlineEvaluation } = params;
+    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
     const check = { projectId, data: data.data, settings, idempotencyKey, signal };
     const run = { ...check, onlineEvaluation, droppedCategories };
-    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
+    const guardrail = isGuardrail === true || guardrailDirection !== undefined;
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
       return this.languageDetection.run({ ...run, evaluator });
     }

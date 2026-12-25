@@ -36,6 +36,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
+import { piiSwitchOf, type PiiSwitch } from "../../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -46,10 +47,6 @@ const NOT_AUTO_PAUSED = {
   autoPausedReason: null,
   autoPausedCause: null,
 } as const;
-
-function piiSwitchOf({ piiEnabledAt }: { piiEnabledAt?: Instant }) {
-  return piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {};
-}
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -184,6 +181,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           parameters: row.parameters,
           evaluatorLabel: row.evaluatorLabel ?? null,
           mappings: row.mappings ?? null,
+          piiPriceConfirmedAt: row.piiPriceConfirmedAt ?? null,
           workflowId: row.evaluator?.type === "workflow" ? row.evaluator.workflowId : null,
         }),
       );
@@ -233,7 +231,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput & { piiEnabledAt?: Instant }): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     const row = this.#require(input);
     Object.assign(row, {
       enabled: input.enabled,
@@ -271,6 +269,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -318,6 +317,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       batchStartsAt: null,
       evaluatorSince: null,
       piiEnabledAt: null,
+      piiPriceConfirmedAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -372,7 +372,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.query && row.query != null) return false;
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
-    if (input.switchOff) row.enabled = false;
+    if (input.switchOff) Object.assign(row, { enabled: false, piiPriceConfirmedAt: null });
     if (input.queryOnlyPreconditions) {
       row.preconditions = structuredClone(input.queryOnlyPreconditions);
     }
@@ -407,6 +407,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -476,6 +477,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {

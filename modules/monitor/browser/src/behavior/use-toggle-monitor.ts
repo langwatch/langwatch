@@ -11,7 +11,7 @@ export function useToggleMonitor({
 }) {
   const utils = monitorApi.useUtils();
   const mutation = monitorApi.monitors.toggle.useMutation({
-    onSuccess: (_result, { projectId: project, id, enabled }) => {
+    onSuccess: (_result, { projectId: project, id, enabled, confirmsPiiPrice }) => {
       // A resume clears the automatic pause on the server, so the cache drops it too.
       const confirmed = enabled
         ? { enabled, autoPausedAt: null, autoPausedReason: null, autoPausedCause: null }
@@ -22,6 +22,10 @@ export function useToggleMonitor({
       utils.monitors.getById.setData({ projectId: project, id }, (monitor) =>
         monitor ? { ...monitor, ...confirmed } : monitor,
       );
+      if (confirmsPiiPrice) {
+        void utils.monitors.getAllForProject.invalidate({ projectId: project });
+        void utils.monitors.getById.invalidate({ projectId: project, id });
+      }
       // Whether it can be backfilled depends on its status.
       void utils.evaluations.getOnlineEvaluationBackfill.invalidate({
         projectId: project,
@@ -31,8 +35,8 @@ export function useToggleMonitor({
     onError,
   });
   return {
-    setEnabled: ({ id, enabled }: { id: string; enabled: boolean }) => {
-      if (projectId) mutation.mutate({ id, projectId, enabled });
+    setEnabled: (change: { id: string; enabled: boolean; confirmsPiiPrice?: true }) => {
+      if (projectId) mutation.mutate({ ...change, projectId });
     },
   };
 }

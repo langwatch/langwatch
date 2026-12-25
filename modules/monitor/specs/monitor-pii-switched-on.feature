@@ -55,7 +55,41 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member switches an LLM judge on
     Then it is on
 
+  # --- The yes to its price ---
+
+  @unit
+  Scenario: A yes to the price is saved on the evaluation it was given for
+    Given an organization with the paid plan
+    When a member confirms the price while switching PII detection on, creating it or saving it
+    Then that evaluation or guardrail keeps when the yes was given, and no other one does
+
+  @unit
+  Scenario: PII detection switched on without a yes has none saved
+    Given an organization with the paid plan
+    When the API, the MCP server or the CLI switches PII detection on
+    Then it is on and no yes is saved
+
+  @unit
+  Scenario: The move clears a yes to the price
+    Given PII detection that is on with a yes
+    When the move switches it off
+    Then its yes is gone
+
   # --- On the page ---
+
+  @integration
+  Scenario: PII detection that is on without a yes offers its price again
+    Given PII detection that is on with no yes to its price
+    When a member opens the list or its page
+    Then it offers to confirm the price, in the same dialog
+    And confirming saves the yes and leaves it on
+
+  @integration
+  Scenario: A PII guardrail that is off says what that means
+    Given a PII guardrail that is off
+    When a member opens its page or the price dialog
+    Then it says "Off. This guardrail checks nothing and lets everything through."
+    And an evaluation that is off does not say it
 
   @integration
   Scenario: Switching PII detection on shows its price first

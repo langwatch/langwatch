@@ -49,7 +49,10 @@ const { state, calls } = vi.hoisted(() => ({
 }));
 
 type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
-type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+type Written = {
+  setData: (input: unknown, update: (held: unknown) => unknown) => void;
+  invalidate: () => void;
+};
 /** The slice of the monitor client the details page calls, and nothing more. */
 type DetailsClient = {
   useUtils: () => {
@@ -78,6 +81,7 @@ type DetailsClient = {
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
+  invalidate: () => {},
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
@@ -819,6 +823,43 @@ describe("given PII detection that is switched off", () => {
       id: "mon_judge",
       projectId: "proj-1",
       enabled: true,
+      confirmsPiiPrice: true,
+    });
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("says a guardrail that is off lets everything through, on the page and in the dialog", async () => {
+    const line = "Off. This guardrail checks nothing and lets everything through.";
+    state.monitor = { ...state.monitor, executionMode: "AS_GUARDRAIL" };
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(screen.getByTestId("pii-guardrail-off")).toHaveTextContent(line);
+    expect(dialog).toHaveTextContent(line);
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("does not say it of an evaluation that is off", async () => {
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(screen.queryByTestId("pii-guardrail-off")).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+  });
+
+  /** @scenario "PII detection that is on without a yes offers its price again" */
+  it("offers the price again on one that is on without a yes", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = { ...state.monitor, enabled: true };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    await user.click(screen.getByTestId("pii-confirm-price"));
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+      confirmsPiiPrice: true,
     });
   });
 

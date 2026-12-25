@@ -10,7 +10,11 @@ import { useEffect, useRef, useState } from "react";
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
-import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
+import {
+  asksPiiPriceOnSave,
+  type EditOrigin,
+  type SavedMonitor,
+} from "../model/online-evaluation-edit.ts";
 import {
   endRuleOf,
   hasEndRuleIssues,
@@ -456,6 +460,8 @@ export function useOnlineEvaluationForm({
     write,
     savedWrite,
     isJudgeChanged,
+    // Save asks for the price first wherever this is true, so reaching a write is the yes.
+    confirms: priceAnswerOf({ judge, origin }),
     fields: {
       projectId,
       name: name.trim(),
@@ -639,6 +645,8 @@ type SaveWriter = Readonly<{
   write: JudgeWrite;
   savedWrite: JudgeWrite | undefined;
   isJudgeChanged: boolean;
+  /** The yes to the PII price, given in the dialog Save opened. */
+  confirms: Readonly<{ confirmsPiiPrice?: true }>;
   /** The online evaluation's fields, the same for a new one and an edit. */
   fields: Readonly<{
     projectId: string;
@@ -673,6 +681,11 @@ type SaveWriter = Readonly<{
   /** One part of an edit is stored, whether or not the rest of the save is. */
   onWritten: (part: keyof WrittenForm) => void;
 }>;
+
+/** The yes to the PII price a save sends, where Save asked for one. */
+function priceAnswerOf(asked: Parameters<typeof asksPiiPriceOnSave>[0]): SaveWriter["confirms"] {
+  return asksPiiPriceOnSave(asked) ? { confirmsPiiPrice: true } : {};
+}
 
 /** The settings object an online evaluation stores. */
 type StoredSettings = Extract<NonNullable<SavedMonitor["parameters"]>, Record<string, unknown>>;
@@ -823,6 +836,7 @@ async function saveNew({
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
+      ...writer.confirms,
       checkType: checkTypeOf({ write: writer.write, evaluatorId: id }),
       preconditions: [],
       evaluatorId: id,
@@ -944,6 +958,7 @@ async function updateSavedMonitor({
   try {
     await writer.api.updateMonitor.mutateAsync({
       ...writer.fields,
+      ...writer.confirms,
       checkType,
       id: saved.monitor.id,
       preconditions: sentConditionsOf(writer.conditions),

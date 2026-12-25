@@ -3,25 +3,37 @@
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import { Dialog } from "@langwatch/design-system/dialog";
+import { Text } from "@langwatch/design-system/primitives";
 
 import type { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
-import { PII_DETECTION_PRICE } from "../../model/pii-price-words.ts";
+import { PII_DETECTION_PRICE, PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
 
-type Asked = Pick<ReturnType<typeof usePiiPriceConfirm>, "isAsking" | "confirm" | "close">;
+type Asked = Pick<ReturnType<typeof usePiiPriceConfirm>, "pending" | "confirm" | "close">;
 
 export function PiiPriceDialog({ projectId, asked }: { projectId: string; asked: Asked }) {
-  if (!asked.isAsking) return null;
-  return <OpenPiiPriceDialog projectId={projectId} asked={asked} />;
+  if (!asked.pending) return null;
+  return <OpenPiiPriceDialog projectId={projectId} asked={{ ...asked, pending: asked.pending }} />;
 }
 
-function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: Asked }) {
+function questionOf({ isOn }: { isOn: boolean | undefined }): string {
+  return isOn ? "Confirm the price of PII detection?" : "Switch on PII detection?";
+}
+
+function OpenPiiPriceDialog({
+  projectId,
+  asked,
+}: {
+  projectId: string;
+  asked: Asked & { pending: NonNullable<Asked["pending"]> };
+}) {
+  const { isOn, isOffGuardrail } = asked.pending;
   const unavailable = usePiiModelUnavailability({ projectId, enabled: true });
   return (
     <Dialog
       open
       onClose={asked.close}
-      title={unavailable ? "PII detection cannot run here" : "Switch on PII detection?"}
+      title={unavailable ? "PII detection cannot run here" : questionOf({ isOn })}
       description={
         unavailable ? `${unavailable.reason} ${unavailable.howToEnable}` : PII_DETECTION_PRICE
       }
@@ -29,12 +41,14 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
         ? {}
         : {
             primaryAction: {
-              label: "Switch on",
+              label: isOn ? "Confirm price" : "Switch on",
               onClick: asked.confirm,
               "data-testid": "pii-switch-on",
             },
           })}
       data-testid="pii-price-dialog"
-    />
+    >
+      {isOffGuardrail && <Text textStyle="sm">{PII_GUARDRAIL_OFF}</Text>}
+    </Dialog>
   );
 }

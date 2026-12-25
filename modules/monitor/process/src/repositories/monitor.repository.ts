@@ -19,6 +19,8 @@ import type {
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
+
 /** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
 export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
 
@@ -42,7 +44,7 @@ export interface MonitorRepository {
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
   /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
-  setEnabled(input: MonitorToggleInput & { piiEnabledAt?: Instant }): Promise<void>;
+  setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void>;
   /**
    * Disables a monitor still enabled at `revision` (its `updatedAt`), recording when and why it
    * paused itself; false when it is already off or was changed since.
@@ -105,6 +107,7 @@ export interface MonitorRepository {
       preconditionsAfterQuery?: true;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -125,6 +128,7 @@ export interface MonitorRepository {
       keepsCheckType?: true;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       /** The row as the caller read it; one a write changed since refuses. */
       read?: MonitorRead;
     },
@@ -144,6 +148,7 @@ export interface MonitorRepository {
       executionMode: MonitorExecutionMode;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       /** The published row as the caller read it; one gone or changed since refuses. */
       read?: MonitorRead;
     },

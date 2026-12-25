@@ -270,11 +270,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it is unpaid
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
     judge outage does not block the caller's traffic. A PII check that did not run has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop.
+    text, so letting it through would leak exactly what the guardrail is there to stop. One that is not
+    paid for is skipped instead: a price that was never accepted must not stop the caller's traffic.
 
     @integration
     Scenario: A PII guardrail on a deployment without the model does not pass
@@ -284,11 +285,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the details say the deployment has no PII model configured
 
     @integration
-    Scenario: A PII guardrail refused for its plan does not pass
-      Given a self-hosted organization without an Enterprise licence
-      When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false
-      And the details say PII detection needs an Enterprise licence
+    Scenario: A PII guardrail that is not paid for lets text through
+      Given an organization without the paid plan or the licence
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true, with the editor flag on or off
+      And the details say what PII detection needs
+      And an evaluation outside a guardrail still fails with pii_model_plan_required
 
     @integration
     Scenario: A switched-off PII guardrail lets text through

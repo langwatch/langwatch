@@ -90,6 +90,11 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
   };
 }
 
+/** A guardrail that is not paid for: skipped with the reason, and its text goes through unchecked. */
+export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
+  return { status: "skipped", details: message };
+}
+
 /** An empty input and output: nothing to look for, so a pass with no call. */
 export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   status: "processed",

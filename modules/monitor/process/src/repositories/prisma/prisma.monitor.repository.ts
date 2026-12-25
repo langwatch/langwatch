@@ -35,6 +35,7 @@ import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
+import { piiSwitchOf, type PiiSwitch } from "../../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -67,6 +68,7 @@ const guardrailSelect = {
   parameters: true,
   evaluatorLabel: true,
   mappings: true,
+  piiPriceConfirmedAt: true,
   evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
@@ -76,10 +78,6 @@ const NOT_AUTO_PAUSED = {
   autoPausedReason: null,
   autoPausedCause: null,
 } as const;
-
-function piiSwitchOf({ piiEnabledAt }: { piiEnabledAt?: Instant }) {
-  return piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {};
-}
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -351,7 +349,7 @@ export class PrismaMonitorRepository
     return row?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput & { piiEnabledAt?: Instant }): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     await whenPresent(input.id, () =>
       this.prisma.monitor.update({
         where: { id: input.id, projectId: input.projectId },
@@ -397,6 +395,7 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -508,7 +507,7 @@ export class PrismaMonitorRepository
       data: {
         checkType: input.checkType,
         updatedAt: revision,
-        ...(input.switchOff ? { enabled: false } : {}),
+        ...(input.switchOff ? { enabled: false, piiPriceConfirmedAt: null } : {}),
         ...(queryOnlyPreconditions
           ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
           : {}),
@@ -550,6 +549,7 @@ export class PrismaMonitorRepository
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -612,6 +612,7 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
       piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {

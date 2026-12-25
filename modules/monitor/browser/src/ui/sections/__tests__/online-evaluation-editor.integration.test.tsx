@@ -3753,6 +3753,7 @@ describe("given PII detection", () => {
     expect(store.writes).toEqual([]);
     await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   /** @scenario "A deployment with no PII model says so and Save is refused" */
