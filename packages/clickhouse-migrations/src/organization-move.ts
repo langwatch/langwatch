@@ -3,6 +3,8 @@
  * any time at most one server accepts its writes, and a driver that dies leaves it on the old one.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
+import { type Instant, Temporal } from "@langwatch/time";
+
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
 import {
@@ -24,9 +26,9 @@ export type MoveDirection = "out" | "back";
 /** What the driver needs of the move's record in Postgres. */
 export interface MoveLedger {
   read(): Promise<MoveRecord>;
-  now(): Promise<Date>;
+  now(): Promise<Instant>;
   prepare(input: { from: MoveRecord; direction: MoveDirection; way: MoveWay }): Promise<number>;
-  recordCopied(input: { direction: MoveDirection; since: Date }): Promise<void>;
+  recordCopied(input: { direction: MoveDirection; since: Instant }): Promise<void>;
   hold(input: { number: number; forMs: number }): Promise<number>;
   renew(input: { number: number; forMs: number; maxMs: number }): Promise<void>;
   flip(input: {
@@ -46,7 +48,7 @@ export interface MoveRecord {
   readonly writeRole: string | null;
   readonly direction: MoveDirection | null;
   readonly recordedLabel: string | null;
-  readonly copiedSince: Date | null;
+  readonly copiedSince: Instant | null;
   readonly note: string | null;
 }
 
@@ -95,8 +97,10 @@ export const MOVE_TIMING: MoveTiming = {
   watchLateMs: 11 * 60_000,
 };
 
-/** Writes stamped by a process's own clock, or stamped before a retry, are looked for this far back. */
+/** How far back writes are looked for: their stamps come from another clock, or an earlier try. */
 const DELTA_MARGIN_MS = 10 * 60_000;
+/** Before any statement of any server. */
+const EVER = Temporal.Instant.fromEpochMilliseconds(0);
 /** Deltas before the hold: each is shorter than the one before, until one is short enough. */
 const MOST_DELTAS = 6;
 const SHORT_DELTA_MS = 60_000;
@@ -173,7 +177,7 @@ interface Opened {
 /** What the deltas before the hold leave for it. */
 interface Prepared extends Opened {
   /** Rows written before this are on the target already. */
-  readonly since: Date;
+  readonly since: Instant;
 }
 
 export class OrganizationMove {
@@ -242,7 +246,7 @@ export class OrganizationMove {
   async estimate(): Promise<MoveEstimate> {
     const { ledger } = this.options;
     const { copiedSince, direction } = await ledger.read();
-    const recent = new Date((await ledger.now()).getTime() - SHORT_DELTA_MS);
+    const recent = (await ledger.now()).subtract({ milliseconds: SHORT_DELTA_MS });
     const isCopied = copiedSince !== null && direction === this.options.direction;
     return this.estimateFrom({ since: recent, readsTarget: isCopied });
   }
@@ -260,7 +264,7 @@ export class OrganizationMove {
     const { ledger, direction, copyOf, source, tenantIds } = this.options;
     if (record.copiedSince !== null && record.direction === direction) return;
     // One that began before the copy and ends in the middle of it is in no delta.
-    const { mutations } = await source.mutationsSince({ since: new Date(0), tenantIds });
+    const { mutations } = await source.mutationsSince({ since: EVER, tenantIds });
     await this.waitForMutations({ mutations, withinMs: MUTATIONS_END_WITHIN_MS });
     const since = await ledger.now();
     await source.settle({ tables: await source.tables() });
@@ -299,7 +303,6 @@ export class OrganizationMove {
   private async waitForFollowers({ number }: { number: number }): Promise<void> {
     const { goneAfterMs } = this;
     const { ledger } = this.options;
-    const { followWithinMs } = this.timing;
     const behindSince = new Map<string, number>();
     let saidSilent = "";
     for (;;) {
@@ -307,30 +310,43 @@ export class OrganizationMove {
         ({ state }) => state !== "follows",
       );
       if (waiting.length === 0) return;
-      const now = performance.now();
-      const silent = waiting.filter(({ state }) => state === "silent");
-      const names = silent.map(({ processId }) => processId).join(", ");
-      if (names !== saidSilent) {
-        saidSilent = names;
-        const left = Math.max(0, ...silent.map(({ silentForMs }) => goneAfterMs - silentForMs));
-        if (names !== "") {
-          this.say(`Waiting up to ${seconds(left)} until silent processes have died: ${names}`);
-        }
-      }
-      for (const { processId, state } of waiting) {
-        if (state === "behind") behindSince.set(processId, behindSince.get(processId) ?? now);
-        else behindSince.delete(processId);
-      }
-      const never = waiting.filter(
-        ({ processId, state }) =>
-          state === "behind" && now - (behindSince.get(processId) ?? now) > followWithinMs,
-      );
+      saidSilent = this.saySilent({ waiting, said: saidSilent });
+      const never = this.behindTooLong({ waiting, behindSince });
       if (never.length > 0) throw notFollowed(never);
       await pause(500);
     }
   }
 
-  /** Deltas until the rest is small, then the hold; a change the hold cannot take in repeats both. */
+  /** Names the silent processes once for each change of them; answers the names it said last. */
+  private saySilent({ waiting, said }: { waiting: readonly Follower[]; said: string }): string {
+    const silent = waiting.filter(({ state }) => state === "silent");
+    const names = silent.map(({ processId }) => processId).join(", ");
+    if (names === said || names === "") return names;
+    const left = silent.map(({ silentForMs }) => this.goneAfterMs - silentForMs);
+    const longest = seconds(Math.max(0, ...left));
+    this.say(`Waiting up to ${longest} until silent processes have died: ${names}`);
+    return names;
+  }
+
+  /** The live processes that did not follow for longer than one may take. */
+  private behindTooLong({
+    waiting,
+    behindSince,
+  }: {
+    waiting: readonly Follower[];
+    behindSince: Map<string, number>;
+  }): Follower[] {
+    const now = performance.now();
+    const behind = waiting.filter(({ state }) => state === "behind");
+    const ids = new Set(behind.map(({ processId }) => processId));
+    for (const id of behindSince.keys()) if (!ids.has(id)) behindSince.delete(id);
+    for (const id of ids) behindSince.set(id, behindSince.get(id) ?? now);
+    return behind.filter(
+      ({ processId }) => now - (behindSince.get(processId) ?? now) > this.timing.followWithinMs,
+    );
+  }
+
+  /** Deltas until the rest is small, then the hold; a change it cannot take in repeats both. */
   private async switchWithin({
     preparedAt,
   }: {
@@ -363,7 +379,7 @@ export class OrganizationMove {
    * Brings the target up to date while writes run, and compares every partition: rows deleted or
    * changed on the source are repeated there, and a table that still differs is replaced in full.
    */
-  private async catchUp(asked: { replaced: readonly string[] }): Promise<Date> {
+  private async catchUp(asked: { replaced: readonly string[] }): Promise<Instant> {
     const { ledger, source, direction, copyOf, contents } = this.options;
     let { replaced } = asked;
     for (let round = 1; round <= MOST_DELTAS; round += 1) {
@@ -415,7 +431,7 @@ export class OrganizationMove {
     since,
     withinMs = MUTATIONS_END_WITHIN_MS,
   }: {
-    since: Date;
+    since: Instant;
     withinMs?: number;
   }) {
     const { source, target, tenantIds } = this.options;
@@ -458,7 +474,7 @@ export class OrganizationMove {
     since,
     readsTarget,
   }: {
-    since: Date;
+    since: Instant;
     readsTarget: boolean;
   }): Promise<MoveEstimate> {
     const { source, contents, copyOf } = this.options;
@@ -518,7 +534,7 @@ export class OrganizationMove {
   }
 
   /** Copies what was written since the last delta, and proves each replica of the target has it. */
-  private async takeOver({ since, withinMs }: { since: Date; withinMs: number }): Promise<void> {
+  private async takeOver({ since, withinMs }: { since: Instant; withinMs: number }): Promise<void> {
     const { source, target, copyOf, contents } = this.options;
     const changed = await source.changedSince({ since: earlier(since) });
     const only = [...changed.keys()];
@@ -597,12 +613,12 @@ function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedErr
 }
 
 /** A time some minutes earlier, so a row stamped by a clock that is behind is still in. */
-function earlier(time: Date): Date {
-  return new Date(time.getTime() - DELTA_MARGIN_MS);
+function earlier(time: Instant): Instant {
+  return time.subtract({ milliseconds: DELTA_MARGIN_MS });
 }
 
-function windowFrom(time: Date): CopyWindow {
-  return { since: earlier(time).toISOString() };
+function windowFrom(time: Instant): CopyWindow {
+  return { since: earlier(time).toString({ smallestUnit: "millisecond" }) };
 }
 
 async function timed(run: () => Promise<unknown>): Promise<number> {

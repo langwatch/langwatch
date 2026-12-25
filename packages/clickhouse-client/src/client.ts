@@ -977,7 +977,7 @@ export class ClickHouseQueryClient {
     operation: StatementOperation;
     params: Record<string, unknown>;
     task: () => Promise<T>;
-    /** The move's database or role of a write: its refusal once dropped is a wait, not a failure. */
+    /** The move's database or role of a write: its refusal once dropped is a wait, no failure. */
     moveName?: string | undefined;
   }): Promise<T> {
     const reporter = this.reporter;

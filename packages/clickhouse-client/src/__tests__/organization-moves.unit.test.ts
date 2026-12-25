@@ -343,11 +343,11 @@ describe("given an organization that moves between servers", () => {
       const failure = refusalOf("app: Not enough privileges", "497");
 
       const write = insertWith(moves, () => Promise.reject(failure));
-      const outcome = expect(write).rejects.toBe(failure);
+      const outcome = write.catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(250);
       moves.follow({ states: [direct] });
 
-      await outcome;
+      expect(await outcome).toBe(failure);
     });
   });
 

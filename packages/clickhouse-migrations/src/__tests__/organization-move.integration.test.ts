@@ -6,6 +6,7 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { nowInstant } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
@@ -43,7 +44,7 @@ class MemoryLedger implements MoveLedger {
   }
 
   read = async () => this.record;
-  now = async () => new Date();
+  now = async () => nowInstant();
   prepare: MoveLedger["prepare"] = async ({ direction, way }) =>
     this.change({ direction, writeDatabase: way.writeDatabase, writeRole: way.writeRole });
   recordCopied: MoveLedger["recordCopied"] = async ({ direction, since }) => {

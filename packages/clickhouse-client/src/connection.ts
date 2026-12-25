@@ -77,12 +77,26 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   private readonly routes: ReadonlyMap<string, string>;
   private state: "open" | "closing" | "closed" = "open";
 
-  private constructor(
-    private readonly configuration: ClickHouseConfiguration,
-    private readonly router: TenantRouter,
-    private readonly clientFactory: ClickHouseClientFactory<Client>,
-    private readonly moving: MovingOrganizations | undefined,
-  ) {
+  private readonly configuration: ClickHouseConfiguration;
+  private readonly router: TenantRouter;
+  private readonly clientFactory: ClickHouseClientFactory<Client>;
+  private readonly moving: MovingOrganizations | undefined;
+
+  private constructor({
+    configuration,
+    router,
+    clientFactory,
+    moving,
+  }: {
+    configuration: ClickHouseConfiguration;
+    router: TenantRouter;
+    clientFactory: ClickHouseClientFactory<Client>;
+    moving?: MovingOrganizations | undefined;
+  }) {
+    this.configuration = configuration;
+    this.router = router;
+    this.clientFactory = clientFactory;
+    this.moving = moving;
     this.routes =
       moving?.routes ??
       new Map([...configuration.privateRoutes].map(([id, { url }]) => [id, url] as const));
@@ -121,8 +135,7 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
     clientFactory: ClickHouseClientFactory<Client>;
     moving?: MovingOrganizations | undefined;
   }): ClickHouseConnection<Client> {
-    const { configuration, router, clientFactory, moving } = input;
-    return new ClickHouseConnection(configuration, router, clientFactory, moving);
+    return new ClickHouseConnection(input);
   }
 
   async resolve(tenantId: string): Promise<Client> {

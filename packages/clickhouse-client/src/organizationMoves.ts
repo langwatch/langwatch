@@ -161,8 +161,8 @@ export class OrganizationMoves {
       } else {
         this.routes.delete(state.organizationId);
       }
-      if (changed) for (const wake of [...entry.waiting]) wake();
-      for (const wake of [...entry.readers]) wake();
+      if (changed) for (const wake of Array.from(entry.waiting)) wake();
+      for (const wake of Array.from(entry.readers)) wake();
     }
   }
 
@@ -184,7 +184,7 @@ export class OrganizationMoves {
     );
   }
 
-  /** Refuses an organization whose record this process has never read: it cannot name its server. */
+  /** Refuses an organization whose record this process never read: it cannot name its server. */
   assertKnown({ organizationId }: { organizationId: string }): void {
     const entry = this.followed.get(organizationId);
     if (entry !== undefined && entry.state === undefined) {

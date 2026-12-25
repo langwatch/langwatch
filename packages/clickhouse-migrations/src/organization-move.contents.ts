@@ -4,6 +4,7 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseSettings } from "@clickhouse/client";
+import { nowEpochMs } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { copyCatalogueOf } from "./organization-copy.catalogue.ts";
@@ -49,7 +50,7 @@ function engineArgumentsOf({ createQuery }: { createQuery: string }): string[] {
     .map((part) => part.replaceAll("`", ""));
 }
 
-/** The expression that ends a row, read from the table's own TTL; moves between disks are not one. */
+/** The expression that ends a row, read from the table's own TTL; moves between disks do not. */
 export function expiresAtOf({ createQuery }: { createQuery: string }): string | null {
   const ttl = /\sTTL (.+?)(?:\sSETTINGS\s|$)/s.exec(createQuery)?.[1];
   if (ttl === undefined) return null;
@@ -139,7 +140,7 @@ interface PartitionContent {
 
 export class OrganizationMoveContents {
   /** Fixed by a full comparison, so the ones after it leave out the same rows. */
-  private expiryBound = new Date(Date.now() + EXPIRY_MARGIN_MS);
+  private expiryBoundMs = nowEpochMs() + EXPIRY_MARGIN_MS;
 
   private constructor(
     private readonly options: {
@@ -186,7 +187,7 @@ export class OrganizationMoveContents {
     withLimits: boolean;
   }): Promise<{ differences: ContentDifference[]; source: SourceContents }> {
     const settings = withLimits ? this.options.settings : {};
-    if (partitions === undefined) this.expiryBound = new Date(Date.now() + EXPIRY_MARGIN_MS);
+    if (partitions === undefined) this.expiryBoundMs = nowEpochMs() + EXPIRY_MARGIN_MS;
     const found = await eachAtOnce({
       items: this.tablesIn({ partitions }),
       atOnce: this.options.tablesAtOnce,
@@ -265,7 +266,7 @@ export class OrganizationMoveContents {
       params: {
         tenants: [...this.options.tenantIds],
         partitions: [...(only ?? [])],
-        expiry: Math.floor(this.expiryBound.getTime() / 1_000),
+        expiry: Math.floor(this.expiryBoundMs / 1_000),
       },
       settings,
     });

@@ -338,6 +338,7 @@ function unrepeatableDeltaOf({
   timeColumn: string | null;
   versionedReplacing: boolean;
 }): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } | { skipped: string } {
+  if (!delta.windowed) return { replace: false, catchUp: null };
   // Nothing writes to a staged target, so the table is replaced and its base kept.
   if (!delta.targetTakesWrites) return { replace: true, catchUp: null };
   if (delta.applying.has(table.name)) {
@@ -411,10 +412,10 @@ function planTable({
     delta.windowed && !SIGN_COLLAPSING_ENGINE.test(table.engine)
       ? writeTimeColumnOf({ table })
       : null;
-  const mode =
-    delta.windowed && (!repeatable || delta.replaced.has(table.name))
-      ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
-      : { replace: false, catchUp: null };
+  const isReplaced = !repeatable || delta.replaced.has(table.name);
+  const mode = isReplaced
+    ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
+    : { replace: false, catchUp: null };
   if ("blocked" in mode) return { table: table.name, action: "blocked", reason: mode.blocked };
   if ("skipped" in mode) return { table: table.name, action: "skip", reason: mode.skipped };
   const { replace, catchUp } = mode;

@@ -19005,6 +19005,9 @@ importers:
       '@langwatch/task':
         specifier: workspace:*
         version: link:../task
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../time
     devDependencies:
       '@types/node':
         specifier: ^26.0.1

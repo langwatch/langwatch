@@ -144,6 +144,21 @@ function readerConfigOf(reader: ClickHouseReaderSecrets) {
   };
 }
 
+function privateRoutesConfigOf({
+  clickhouseRoutes: { routes, malformed, retired },
+  stagedRoutes,
+}: {
+  clickhouseRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  stagedRoutes: readonly ClickHousePrivateRoute[];
+}) {
+  return {
+    ...(routes.length > 0 ? { privateRoutes: routes } : {}),
+    ...(malformed.length > 0 ? { malformedRoutes: malformed } : {}),
+    ...(retired.length > 0 ? { retiredRoutes: retired } : {}),
+    ...(stagedRoutes.length > 0 ? { stagedRoutes } : {}),
+  };
+}
+
 /** A deployment whose every tenant is private names no shared URL, and still has ClickHouse. */
 function clickhouseConfigOf({
   config,
@@ -158,20 +173,14 @@ function clickhouseConfigOf({
   stagedRoutes: readonly ClickHousePrivateRoute[];
   reader: ClickHouseReaderSecrets;
 }) {
-  return url || clickhouseRoutes.routes.length > 0 || reader.url || reader.routes.routes.length > 0
+  const hasRoutes = [clickhouseRoutes, reader.routes].some(({ routes }) => routes.length > 0);
+  return url || reader.url || hasRoutes
     ? {
         clickhouse: {
-          ...(url ? { url: url } : {}),
+          ...(url ? { url } : {}),
           ...readerConfigOf(reader),
           ...(config.clickhousePasswordFile ? { passwordFile: config.clickhousePasswordFile } : {}),
-          ...(clickhouseRoutes.routes.length > 0 ? { privateRoutes: clickhouseRoutes.routes } : {}),
-          ...(clickhouseRoutes.malformed.length > 0
-            ? { malformedRoutes: clickhouseRoutes.malformed }
-            : {}),
-          ...(clickhouseRoutes.retired.length > 0
-            ? { retiredRoutes: clickhouseRoutes.retired }
-            : {}),
-          ...(stagedRoutes.length > 0 ? { stagedRoutes } : {}),
+          ...privateRoutesConfigOf({ clickhouseRoutes, stagedRoutes }),
           poolSizing: config.clickhousePool,
           shadowSampleRate: config.clickhouseShadowSampleRate,
           ...(config.clickhouseStatementLaneReserveShare === undefined

@@ -34,8 +34,8 @@ interface Batch<Request> {
 }
 
 /**
- * The batch key of an insert that may travel with others, or null when it must run alone: the
- * route, database and columns, so a batch routes and is guarded as each insert, and an explicit async insert
+ * The batch key of an insert that may travel with others, or null when it must run alone: its
+ * route, database and columns, so a batch is guarded as each insert, and an explicit async insert
  * that waits for the flush with deduplication off, whose identity a batch cannot change (ADR-187).
  */
 export function coalesceKeyOf(request: InsertRequest): string | null {

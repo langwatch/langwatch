@@ -517,7 +517,7 @@ function sharedAnswerOf({ connection }: { connection: { shared(): ClickHouseClie
   };
 }
 
-/** Ready once shared answers and the record of moves was looked at; a failed look blocks nothing. */
+/** Ready once shared answers and the record of moves was read; a failed read blocks nothing. */
 function answerOf({
   shared,
   watch,

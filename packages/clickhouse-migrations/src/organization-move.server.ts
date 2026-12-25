@@ -5,6 +5,7 @@
  */
 import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
+import type { Instant } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
@@ -35,14 +36,26 @@ export interface MoveMutation {
 }
 
 export class OrganizationMoveServer {
-  private constructor(
-    readonly client: ClickHouseClient,
-    readonly database: string,
-    readonly cluster: string | undefined,
-    /** The replicas that take the organization's writes, each of which must answer. */
-    readonly replicas: number,
-    private readonly aliasSettings: ClickHouseSettings,
-  ) {}
+  readonly client: ClickHouseClient;
+  readonly database: string;
+  readonly cluster: string | undefined;
+  /** The replicas that take the organization's writes, each of which must answer. */
+  readonly replicas: number;
+  private readonly aliasSettings: ClickHouseSettings;
+
+  private constructor(server: {
+    client: ClickHouseClient;
+    database: string;
+    cluster: string | undefined;
+    replicas: number;
+    aliasSettings: ClickHouseSettings;
+  }) {
+    this.client = server.client;
+    this.database = server.database;
+    this.cluster = server.cluster;
+    this.replicas = server.replicas;
+    this.aliasSettings = server.aliasSettings;
+  }
 
   /** Reads what the server is; tables with replicas and no cluster to reach them are refused. */
   static async open({
@@ -64,18 +77,20 @@ export class OrganizationMoveServer {
       params: { cluster: named ?? "", database, setting: ALIAS_SETTING },
     });
     const { replicas = 0, copies = 0, knowsAlias = 0 } = row ?? {};
-    if (named === undefined ? copies > 1 : replicas < Math.max(1, copies)) {
+    const reached = named === undefined ? 1 : replicas;
+    if (reached < Math.max(1, copies)) {
+      const by = named === undefined ? "no cluster is configured" : `the cluster "${named}"`;
       throw new Error(
-        `The tables of ${database} have ${copies} replicas and ${named === undefined ? "no cluster is configured" : `the cluster "${named}" names ${replicas}`}: a move must reach every one`,
+        `The tables of ${database} have ${copies} replicas and ${by}, which reaches ${reached}: a move must reach every one`,
       );
     }
-    return new OrganizationMoveServer(
+    return new OrganizationMoveServer({
       client,
       database,
-      named,
-      named === undefined ? 1 : replicas,
-      knowsAlias > 0 ? { [ALIAS_SETTING]: 1 } : {},
-    );
+      cluster: named,
+      replicas: reached,
+      aliasSettings: knowsAlias > 0 ? { [ALIAS_SETTING]: 1 } : {},
+    });
   }
 
   /** Every table a write of the organization may name. */
@@ -249,32 +264,32 @@ export class OrganizationMoveServer {
    * The partitions of each table with a part written since `since` on any replica. A merge writes a
    * part too, so this names more than what changed, and never less.
    */
-  async changedSince({ since }: { since: Date }): Promise<Map<string, string[]>> {
+  async changedSince({ since }: { since: Instant }): Promise<Map<string, string[]>> {
     const rows = await rowsOf<{ table: string; partitions: string[] }>({
       client: this.client,
       query: `SELECT table, groupUniqArray(partition_id) AS partitions
         FROM ${this.everywhere("system.parts")}
         WHERE database = {database:String} AND active
           AND modification_time >= toDateTime({since:UInt32}) GROUP BY table`,
-      params: { database: this.database, since: Math.floor(since.getTime() / 1_000) },
+      params: { database: this.database, since: Math.floor(since.epochMilliseconds / 1_000) },
     });
     return new Map(rows.map(({ table, partitions }) => [table, partitions]));
   }
 
   /**
    * The statements that changed or deleted the organization's rows since `since`, oldest first.
-   * The server keeps only so many finished ones: `incomplete` names the tables where some may be gone.
+   * The server keeps only so many finished ones: `incomplete` names the tables that may lack some.
    */
   async mutationsSince({
     since,
     tenantIds,
   }: {
-    since: Date;
+    since: Instant;
     tenantIds: readonly string[];
   }): Promise<{ mutations: MoveMutation[]; incomplete: string[] }> {
     const params = {
       database: this.database,
-      since: Math.floor(since.getTime() / 1_000),
+      since: Math.floor(since.epochMilliseconds / 1_000),
       tenants: [...tenantIds],
     };
     // A statement reaches each replica in its own time, so every one of them is asked.
@@ -335,7 +350,7 @@ export class OrganizationMoveServer {
     return `${quoted({ identifier: this.database })}.${quoted({ identifier: table })}`;
   }
 
-  /** What a statement reads to see every replica's own answer; one replica that is away fails it. */
+  /** What a statement reads to see each replica's own answer; one that is away fails it. */
   everywhere(table: string): string {
     return this.cluster === undefined
       ? table

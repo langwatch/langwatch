@@ -169,22 +169,36 @@ async function moveUnderLease({
       timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
       ...(afterStep === undefined ? {} : { afterStep }),
     });
-    if (parsed.action === "undo") {
-      await move.undo({ note: "Undone by the operator" });
-      say("Opened on the server that serves the organization now");
-    } else if (parsed.action === "plan") {
-      const record = await ledger.read();
-      say(`Now: ${record.recordedLabel ?? "shared"}, ${record.phase}, change ${record.number}`);
-      if (record.note !== null) say(`Last change: ${record.note}`);
-      say(describeEstimate(await move.estimate()));
-      say("dry run: nothing was written");
-    } else {
-      const { late } = await move.run();
-      if (late.length > 0) throw new LateRowsError(late.length);
-      say("The move has ended");
-    }
+    await act({ action: parsed.action, move, ledger, say });
   } finally {
     await Promise.allSettled(clients.map((client) => client.close()));
+  }
+}
+
+async function act({
+  action,
+  move,
+  ledger,
+  say,
+}: {
+  action: MoveOrganizationArguments["action"];
+  move: OrganizationMove;
+  ledger: OrganizationMoveLedger;
+  say: (line: string) => void;
+}): Promise<void> {
+  if (action === "undo") {
+    await move.undo({ note: "Undone by the operator" });
+    say("Opened on the server that serves the organization now");
+  } else if (action === "plan") {
+    const record = await ledger.read();
+    say(`Now: ${record.recordedLabel ?? "shared"}, ${record.phase}, change ${record.number}`);
+    if (record.note !== null) say(`Last change: ${record.note}`);
+    say(describeEstimate(await move.estimate()));
+    say("dry run: nothing was written");
+  } else {
+    const { late } = await move.run();
+    if (late.length > 0) throw new LateRowsError(late.length);
+    say("The move has ended");
   }
 }
 

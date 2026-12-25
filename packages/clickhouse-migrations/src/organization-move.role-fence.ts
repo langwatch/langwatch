@@ -1,7 +1,6 @@
 /**
- * The fence of a managed server. The organization's own user may only read; its default role holds
- * the write rights. A move gives its writes a role of its own, takes the default role's rights away
- * and closes by dropping the move's role, so the server refuses whatever still tries to write.
+ * The fence of a managed server, whose default role holds the app's write rights. A move gives its
+ * writes a role of its own, takes the default role's rights away and closes by dropping its role.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";

@@ -5,6 +5,7 @@
  */
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
+import { fromDate, type Instant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import { DATABASE_NOW, type OrganizationMoveRows } from "./organization-move-records.ts";
@@ -20,7 +21,7 @@ export interface OrganizationMoveRecord {
   readonly direction: OrganizationMoveDirection | null;
   readonly recordedLabel: string | null;
   /** When the copy the move builds on began; null where no full copy ended for its direction. */
-  readonly copiedSince: Date | null;
+  readonly copiedSince: Instant | null;
   readonly note: string | null;
 }
 
@@ -59,9 +60,12 @@ const recordSchema = z.object({
   writeRole: z.string().nullable(),
   direction: z.enum(["out", "back"]).nullable(),
   recordedLabel: z.string().nullable(),
-  copiedSince: z.date().nullable(),
+  copiedSince: z.date().transform(fromDate).nullable(),
   note: z.string().nullable(),
 });
+
+const nowSchema = z.object({ now: z.date().transform(fromDate) });
+const heldSchema = z.object({ heldForMs: z.number() });
 
 const followerSchema = z.object({
   processId: z.string(),
@@ -117,11 +121,11 @@ export class OrganizationMoveLedger {
   }
 
   /** The database's own time, which `copiedSince` and every deadline are compared with. */
-  async now(): Promise<Date> {
+  async now(): Promise<Instant> {
     const rows = await this.options.prisma.$queryRaw<unknown[]>(
       Prisma.sql`${OWN_ROW} SELECT ${DATABASE_NOW} AS "now"`,
     );
-    return z.object({ now: z.date() }).parse(rows[0]).now;
+    return nowSchema.parse(rows[0]).now;
   }
 
   /** Sends the organization's writes through the move's own way from the next number on. */
@@ -137,7 +141,8 @@ export class OrganizationMoveLedger {
     const { organizationId, label } = this.options;
     const number = from.number + 1;
     // A full copy serves one direction: the way back begins with a copy of its own.
-    const copiedSince = from.direction === direction ? from.copiedSince : null;
+    const continued = from.direction === direction ? from.copiedSince : null;
+    const copiedSince = continued === null ? null : toDate(continued);
     const changed = await this.options.prisma.$executeRaw(Prisma.sql`
       INSERT INTO "ClickHouseServerMove"
         ("organizationId", "label", "number", "phase", "writeDatabase", "writeRole", "returnRole",
@@ -163,14 +168,14 @@ export class OrganizationMoveLedger {
     since,
   }: {
     direction: OrganizationMoveDirection;
-    since: Date;
+    since: Instant;
   }): Promise<void> {
     const { organizationId, label } = this.options;
     await this.options.prisma.$executeRaw(Prisma.sql`
       INSERT INTO "ClickHouseServerMove"
         ("organizationId", "label", "number", "phase", "direction", "copiedSince", "createdAt",
          "updatedAt")
-      VALUES (${organizationId}, ${label}, 0, 'open', ${direction}, ${since}, ${DATABASE_NOW},
+      VALUES (${organizationId}, ${label}, 0, 'open', ${direction}, ${toDate(since)}, ${DATABASE_NOW},
               ${DATABASE_NOW})
       ON CONFLICT ("organizationId") DO UPDATE
       SET "copiedSince" = EXCLUDED."copiedSince", "direction" = EXCLUDED."direction",
@@ -238,7 +243,7 @@ export class OrganizationMoveLedger {
         FOR UPDATE
       `);
       if (rows.length === 0) throw this.lost({ number });
-      const { heldForMs } = z.object({ heldForMs: z.number() }).parse(rows[0]);
+      const { heldForMs } = heldSchema.parse(rows[0]);
       const followers = await followersOf({
         client,
         rosterTable,
@@ -255,20 +260,21 @@ export class OrganizationMoveLedger {
       await client.$executeRaw(Prisma.sql`
         UPDATE "ClickHouseServerMove"
         SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
-            "returnRole" = NULL, "direction" = NULL, "copiedSince" = NULL, "heldSince" = NULL, "heldUntil" = NULL, "note" = 'Switched',
-            "updatedAt" = ${DATABASE_NOW}
+            "returnRole" = NULL, "direction" = NULL, "copiedSince" = NULL, "heldSince" = NULL,
+            "heldUntil" = NULL, "note" = 'Switched', "updatedAt" = ${DATABASE_NOW}
         WHERE "organizationId" = ${organizationId}
       `);
       return { heldForMs, notFollowing: [] };
     });
   }
 
-  /** Opens the organization again where it is served now; a move that is switched stays switched. */
+  /** Opens the organization again where it is served now; a switched move stays switched. */
   async undo({ note }: { note: string }): Promise<boolean> {
     const changed = await this.options.prisma.$executeRaw(Prisma.sql`
       UPDATE "ClickHouseServerMove"
       SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
-          "returnRole" = NULL, "heldSince" = NULL, "heldUntil" = NULL, "note" = ${note}, "updatedAt" = ${DATABASE_NOW}
+          "returnRole" = NULL, "heldSince" = NULL, "heldUntil" = NULL, "note" = ${note},
+          "updatedAt" = ${DATABASE_NOW}
       WHERE "organizationId" = ${this.options.organizationId}
         AND ("phase" = 'held' OR COALESCE("writeDatabase", "writeRole") IS NOT NULL)
     `);
