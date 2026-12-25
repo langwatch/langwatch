@@ -359,8 +359,11 @@ jobs:
             exit 0
           fi
 
-          BASE="${{ github.event.pull_request.base.sha }}"
-          if [ -z "$BASE" ] || ! git cat-file -e "$BASE" 2>/dev/null; then
+          # The main this merge commit is built on: the event's base SHA can be
+          # older. Empty (not a merge commit) runs everything.
+          BASE=$(bash .github/scripts/pull-request-diff-base.sh)
+          BASE=${BASE#sha=}
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "apps=$ALL" >> "$GITHUB_OUTPUT"
             echo "narrowed=false" >> "$GITHUB_OUTPUT"
             echo "Base commit unavailable — running all three applications." >> "$GITHUB_STEP_SUMMARY"
@@ -710,9 +713,13 @@ jobs:
       - name: Decide the lint scope
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' }}
         id: lint-scope
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          # The main this merge commit is built on; empty lints everything.
+          BASE=
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE=$(bash .github/scripts/pull-request-diff-base.sh)
+            BASE=${BASE#sha=}
+          fi
           if [ -n "$BASE" ] && git cat-file -e "$BASE" 2>/dev/null && ! git diff --name-only "$BASE" HEAD \
             | grep -qE '^(\.oxlintrc(\.[a-z]+)?\.jsonc|packages/oxlint-rules/|pnpm-workspace\.yaml|nx\.json|tsconfig(\.[a-z]+)?\.json|dev/nx/)' \
             && ! git diff "$BASE" HEAD -- pnpm-lock.yaml | grep -qE '^[-+].*oxlint'; then
