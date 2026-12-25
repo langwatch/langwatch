@@ -427,6 +427,14 @@ Feature: Nurturing sends the signals its owners record
     Then it replays everything again, "joined_organization" included
     And every track either job sends carries the same fixed message id, so Customer.io keeps one
 
+  # Each accepted fact queues in its own group, so a job whose retries ran out blocks only itself.
+  @unit
+  Scenario: A second Accept is sent while the first one's job is blocked
+    Given an Accept whose job used every retry and blocked its queue group
+    When staff accept again, publishing a second fact on the same screening
+    Then the second fact's job runs in its own group and sends the whole replay
+    And two Accepts delivered at the same moment send each call once: one replays, the other skips on its lease
+
   @unit
   Scenario: An Accept sends what was held back about an onboarded sign-up, in order
     Given a held sign-up that created an organization during onboarding

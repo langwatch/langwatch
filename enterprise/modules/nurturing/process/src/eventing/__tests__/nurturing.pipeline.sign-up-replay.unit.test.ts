@@ -109,6 +109,9 @@ async function world({
     Parameters<NonNullable<typeof pipeline.globalProjections>[number]["register"]>[0]
   >({ registerEventSubscriber: (subscriber) => void subscribers.push(subscriber) });
   for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
+  const settle = async () => {
+    for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
   const deliver = async ({ type, data }: { type: string; data: Record<string, unknown> }) => {
     const event = {
       id: `evt-${type}`,
@@ -125,7 +128,7 @@ async function world({
     for (const subscriber of subscribers.filter(({ eventTypes }) => eventTypes.includes(type))) {
       await subscriber.handle(event, { tenantId: event.tenantId, aggregateId: event.aggregateId });
     }
-    for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
   };
   const sent = (): Call[] =>
     fetchFn.mock.calls.flatMap(([, init]) => {
@@ -164,6 +167,8 @@ async function world({
     organizations,
     repositories,
     sent,
+    settle,
+    subscribers,
   };
 }
 
@@ -381,6 +386,104 @@ describe("given an Accept's job that hangs past its lease", () => {
       expect({ event, ids }).toEqual({ event, ids: [ids[0], ids[0]] });
       expect(ids[0]).toEqual(expect.any(String));
     }
+  });
+});
+
+/** An accepted fact as organization records it: on its screening, one event per Accept. */
+const acceptedEvent = ({ id, occurredAt }: { id: string; occurredAt: number }) =>
+  ({
+    id,
+    aggregateId: "s_1",
+    aggregateType: "sign_up_screening",
+    tenantId: createTenantId("platform"),
+    createdAt: occurredAt,
+    occurredAt,
+    type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+    version: "2026-12-04",
+    data: { screeningId: "s_1", userId: "user-1", operatorId: "user_ops", occurredAt },
+    idempotencyKey: "s_1:accepted",
+  }) as Event;
+
+/**
+ * The queue's groups, transcribed: the lane's own group key, else the event's aggregate. A job
+ * whose every attempt failed blocks its group, and a later job in it waits behind.
+ */
+function groupQueue({
+  lane,
+  settle,
+}: {
+  lane: EventSubscriberDefinition<Event>;
+  settle: () => Promise<void>;
+}) {
+  const blocked = new Set<string>();
+  const groupOf = (event: Event) =>
+    lane.options?.groupKeyFn?.(event) ?? `${event.aggregateType}:${event.aggregateId}`;
+  return {
+    async run(event: Event, { attempts = 1 } = {}): Promise<"done" | "blocked" | "waiting"> {
+      const group = groupOf(event);
+      if (blocked.has(group)) return "waiting";
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        try {
+          await lane.handle(event, { tenantId: event.tenantId, aggregateId: event.aggregateId });
+          await settle();
+          return "done";
+        } catch {
+          // Retried until its attempts run out.
+        }
+      }
+      blocked.add(group);
+      return "blocked";
+    },
+  };
+}
+
+describe("given an Accept whose job blocked its queue group", () => {
+  /** @scenario A second Accept is sent while the first one's job is blocked */
+  it("runs a second Accept on the same screening in its own group and sends the whole replay", async () => {
+    const { hold, onboard, sent, settle, subscribers } = await world({
+      memberships: [membership],
+    });
+    await onboard();
+    const lane = subscribers.find(({ eventTypes }) =>
+      eventTypes.includes(SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE),
+    );
+    const queue = groupQueue({ lane: lane!, settle });
+
+    const first = acceptedEvent({ id: "evt-accept-1", occurredAt: 91_000 });
+    await expect(queue.run(first, { attempts: 3 })).resolves.toBe("blocked");
+    hold.active = false;
+    const second = acceptedEvent({ id: "evt-accept-2", occurredAt: 95_000 });
+    await expect(queue.run(second)).resolves.toBe("done");
+
+    expect(names(sent())).toEqual([
+      "identify",
+      "identify",
+      "identify",
+      "group",
+      "signed_up",
+      "identify",
+      "signup_accepted",
+    ]);
+  });
+
+  /** @scenario A second Accept is sent while the first one's job is blocked */
+  it("sends each call once for two Accepts at the same moment: one replays, the other skips on its lease", async () => {
+    const { acceptedFact, hold, onboard, sent } = await world({ memberships: [membership] });
+    await onboard();
+    hold.active = false;
+
+    await Promise.all([acceptedFact(), acceptedFact({ screeningId: "s_2" })]);
+
+    // Both under the same message ids would show every track twice: the later one sent nothing.
+    expect(names(sent())).toEqual([
+      "identify",
+      "identify",
+      "identify",
+      "group",
+      "signed_up",
+      "identify",
+      "signup_accepted",
+    ]);
   });
 });
 

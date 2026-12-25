@@ -552,10 +552,12 @@ export function buildNurturingPipeline(deps: {
         },
       })
       // A held sign-up is not sent at creation; staff's Accept sends it here (ADR-223). Whether
-      // anything was held back is nurturing's own mark, so the fact says nothing of it.
+      // anything was held back is nurturing's own mark, so the fact says nothing of it. Each fact
+      // in its own group: a second Accept never waits behind a first whose retries blocked it.
       .withPeerSubscriber("signUpAccepted", {
         eventType: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
         data: signUpScreeningAcceptedEventDataSchema,
+        options: { groupKeyFn: (event) => event.id },
         handle: (data) => deliverSignal(signUpAcceptedSignal({ data })),
       })
       .withPeerSubscriber("authSignedUp", {
