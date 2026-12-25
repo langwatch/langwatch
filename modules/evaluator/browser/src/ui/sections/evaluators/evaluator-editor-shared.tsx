@@ -380,6 +380,7 @@ export function useEvaluatorEditorController(
   });
 
   const savedFormValuesRef = useRef<EvaluatorFormValues | null>(null);
+  const submittedValuesRef = useRef<EvaluatorFormValues | null>(null);
   const onLocalConfigChangeRef = useRef(onLocalConfigChange);
   onLocalConfigChangeRef.current = onLocalConfigChange;
   const initializedForEvaluatorRef = useRef<string | null>(null);
@@ -464,7 +465,8 @@ export function useEvaluatorEditorController(
         name: evaluator.name,
         settings: config?.settings ?? {},
       };
-      setHasUnsavedChanges(false);
+      // The form stays editable while it saves, so what was typed since then is still unsaved.
+      setHasUnsavedChanges(differsFromSaved(form.getValues(), submittedValuesRef.current));
       navigateAfterSave({
         saved: { id: evaluator.id, name: evaluator.name },
         isPage,
@@ -491,6 +493,9 @@ export function useEvaluatorEditorController(
 
   const handleSave = useCallback(() => {
     if (!project?.id || holdAttempt({ held: isSaving, isValid, form, name, setAttempted })) return;
+    // A refusal belongs to the attempt that met it, not to this one.
+    form.clearErrors();
+    submittedValuesRef.current = structuredClone(form.getValues());
     submitEvaluator({
       projectId: project.id,
       evaluatorId,

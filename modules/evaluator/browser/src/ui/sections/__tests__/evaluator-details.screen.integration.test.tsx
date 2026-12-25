@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  * @see modules/evaluator/specs/evaluator-pages.feature
  */
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,12 @@ const calls = vi.hoisted(() => ({
   readVersionsAgain: vi.fn(),
 }));
 const page = vi.hoisted(() => ({ hasUnsavedChanges: (): boolean => false }));
-const saved = vi.hoisted(() => ({ evaluator: undefined as unknown }));
+type Save = { accept: () => void; refuse: (error: unknown) => void };
+const saved = vi.hoisted(() => ({
+  evaluator: undefined as unknown,
+  /** Answers a save by hand; without it a save is accepted at once. */
+  answer: undefined as ((save: Save) => void) | undefined,
+}));
 
 vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
   UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
@@ -40,6 +45,9 @@ vi.mock("@langwatch/browser-host/toaster", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   toaster: { create: vi.fn() },
 }));
+vi.mock("../checks/evaluator-llm-config-field.tsx", () => ({
+  EvaluatorLLMConfigField: () => <input aria-label="Model choice" />,
+}));
 vi.mock("../evaluators/evaluator-code-editor.tsx", () => ({
   EvaluatorCodeEditor: ({ code }: { code: string }) => <div data-testid="code-editor">{code}</div>,
 }));
@@ -54,7 +62,7 @@ vi.mock("../../../behavior/evaluator-api.ts", () => ({
   },
 }));
 vi.mock("@langwatch/evaluator-client", () => {
-  type Options = { onSuccess?: (saved: unknown) => void };
+  type Options = { onSuccess?: (saved: unknown) => void; onError?: (error: unknown) => void };
   const read = (invalidate: () => void = vi.fn()) => ({ invalidate });
   const row = (version: number, labels: string[]) => ({
     id: `version_${version}`,
@@ -104,8 +112,12 @@ vi.mock("@langwatch/evaluator-client", () => {
         update: {
           useMutation: (options?: Options) => ({
             mutate: (input: Record<string, unknown>, own?: Options) => {
-              const next = update(options)(input);
-              own?.onSuccess?.(next);
+              const accept = () => {
+                const next = update(options)(input);
+                own?.onSuccess?.(next);
+              };
+              if (!saved.answer) return accept();
+              saved.answer({ accept, refuse: (error) => options?.onError?.(error) });
             },
             mutateAsync: async (input: Record<string, unknown>) => update(options)(input),
             isPending: false,
@@ -128,6 +140,16 @@ const builtIn = {
   type: "evaluator",
   config: { evaluatorType: "langevals/exact_match", settings: {} },
 };
+const judge = {
+  id: "evaluator_3",
+  projectId: "proj-1",
+  name: "Follows the policy",
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5", prompt: "Answer true when it does." },
+  },
+};
 const code = {
   id: "evaluator_2",
   projectId: "proj-1",
@@ -138,6 +160,14 @@ const code = {
     inputs: [{ identifier: "output", type: "str" }],
     outputs: [{ identifier: "passed", type: "bool" }],
   },
+};
+
+const REFUSED = {
+  code: "validation_error",
+  httpStatus: 422,
+  meta: {},
+  fault: "customer",
+  retryable: false,
 };
 
 function open(evaluator: { id: string } | null) {
@@ -152,7 +182,10 @@ function open(evaluator: { id: string } | null) {
   return page.host;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  saved.answer = undefined;
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -248,6 +281,50 @@ describe("an evaluator's page", () => {
     expect(page.hasUnsavedChanges()).toBe(true);
     await user.click(screen.getByTestId("save-code-evaluator"));
     await waitFor(() => expect(page.hasUnsavedChanges()).toBe(false));
+  });
+
+  /** @scenario "What is typed while an evaluator's page saves is still unsaved" */
+  it("still has something to lose when the name changed during the save", async () => {
+    const user = userEvent.setup();
+    const saves: Save[] = [];
+    saved.answer = (save) => void saves.push(save);
+    open(builtIn);
+    await rename(user);
+    await user.click(screen.getByTestId("save-evaluator-button"));
+    await user.type(screen.getByTestId("evaluator-name-input"), " again");
+    act(() => saves[0]!.accept());
+
+    expect(calls.update).toHaveBeenCalledWith(expect.objectContaining({ name: "Same words" }));
+    expect(screen.getByTestId("evaluator-name-input")).toHaveValue("Same words again");
+    expect(page.hasUnsavedChanges()).toBe(true);
+  });
+
+  /** @scenario "A save that works takes away the error of the one before" */
+  it("shows a refused save until the next one works", async () => {
+    const user = userEvent.setup();
+    saved.answer = ({ refuse }) => refuse(REFUSED);
+    open(builtIn);
+    await rename(user);
+    await user.click(screen.getByTestId("save-evaluator-button"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    saved.answer = undefined;
+    await user.click(screen.getByTestId("save-evaluator-button"));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByTestId("evaluator-name-input")).toHaveValue("Same words");
+  });
+
+  /** @scenario "Every field of an evaluator's page starts at the same place" */
+  it("puts each setting under its label", async () => {
+    open(judge);
+    const prompt = await screen.findByText("Prompt");
+    for (const label of [prompt, screen.getByText("Model")]) {
+      expect(getComputedStyle(label.closest("label")!.parentElement!.parentElement!)).toMatchObject(
+        {
+          flexDirection: "column",
+        },
+      );
+    }
   });
 
   /** @scenario "The page of an evaluator the project does not have says so" */

@@ -4,7 +4,7 @@
  */
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
@@ -90,6 +90,7 @@ vi.mock("@langwatch/evaluator-client", () => {
   };
 });
 
+import { EvaluatorHostProvider } from "../../../model/evaluator-host.ts";
 import NewEvaluatorScreen from "../new-evaluator.screen.tsx";
 import { FakeEvaluatorHost, renderWithEvaluatorHost } from "./testing.tsx";
 
@@ -101,29 +102,61 @@ function openAt(query: Record<string, string> = {}) {
   return page.host;
 }
 
+/** A host whose addresses are the browser's own, so Back is the real one. */
+class BrowsingEvaluatorHost extends FakeEvaluatorHost {
+  override navigate(to: string): void {
+    super.navigate(to);
+    window.history.pushState(null, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+}
+
+function onAddressChange(changed: () => void) {
+  window.addEventListener("popstate", changed);
+  return () => window.removeEventListener("popstate", changed);
+}
+
+function NewEvaluatorAtAddress() {
+  const search = useSyncExternalStore(onAddressChange, () => window.location.search);
+  const query = Object.fromEntries(new URLSearchParams(search));
+  return (
+    <EvaluatorHostProvider value={new BrowsingEvaluatorHost({ query, hasEvaluatorPages: true })}>
+      <NewEvaluatorScreen />
+    </EvaluatorHostProvider>
+  );
+}
+
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe("the new evaluator page", () => {
   /** @scenario "A new evaluator goes from its category to its settings" */
-  it("moves on in the address with each pick", async () => {
+  it("moves on in the address with each pick, and Back returns to the step before", async () => {
     const user = userEvent.setup();
-    const category = openAt();
-    await user.click(screen.getByTestId("evaluator-category-safety"));
-    await user.click(screen.getByTestId("evaluator-category-code"));
-    expect(category.navigations).toEqual([
-      "/web-app/evaluators/new?category=safety",
-      "/web-app/evaluators/new?kind=code",
-    ]);
+    window.history.pushState(null, "", "/web-app/evaluators/new");
+    renderWithEvaluatorHost(<NewEvaluatorAtAddress />);
 
-    cleanup();
-    const type = openAt({ category: "quality" });
-    await user.click(screen.getAllByTestId(/^evaluator-type-/)[0]!);
-    expect(type.navigations[0]).toMatch(/evaluators\/new\?category=quality&type=.+/);
+    await user.click(screen.getByTestId("evaluator-category-quality"));
+    expect(window.location.search).toBe("?category=quality");
+    await user.click((await screen.findAllByTestId(/^evaluator-type-/))[0]!);
+    expect(window.location.search).toMatch(/^\?category=quality&type=.+/);
+    expect(await screen.findByTestId("evaluator-name-input")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New evaluator" })).toHaveAttribute(
       "href",
       "/web-app/evaluators/new",
     );
+
+    window.history.back();
+    expect((await screen.findAllByTestId(/^evaluator-type-/)).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("evaluator-name-input")).not.toBeInTheDocument();
+    window.history.back();
+    expect(await screen.findByTestId("evaluator-category-quality")).toBeInTheDocument();
+  });
+
+  it("goes to the code step from its category", async () => {
+    const host = openAt();
+    await userEvent.click(screen.getByTestId("evaluator-category-code"));
+    expect(host.navigations).toEqual(["/web-app/evaluators/new?kind=code"]);
   });
 
   /** @scenario "Leaving a new evaluator that was started asks first" */

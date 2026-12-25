@@ -87,6 +87,24 @@ Feature: Evaluators are created and edited on their own pages
       And once the changes are saved it asks nothing
 
     @integration
+    Scenario: What is typed while an evaluator's page saves is still unsaved
+      Given the page of an evaluator whose save has not been answered
+      When the member types on and the save works
+      Then what was typed stays, and leaving the page asks first
+
+    @integration
+    Scenario: A save that works takes away the error of the one before
+      Given the page of an evaluator whose save was refused
+      When the member saves again and it works
+      Then the error is no longer shown and the fields keep their values
+
+    @integration
+    Scenario: Every field of an evaluator's page starts at the same place
+      Given the page of an evaluator with a model and a prompt
+      When it opens
+      Then each setting is under its label, as wide as the evaluator's name
+
+    @integration
     Scenario: The page of an evaluator the project does not have says so
       Given an address naming an evaluator the project does not have
       When the member opens it
@@ -126,8 +144,14 @@ Feature: Evaluators are created and edited on their own pages
       When the member picks New Evaluation
       Then the new evaluator page opens, and without the flag the drawer opens instead
 
-    @unit
+    @integration
     Scenario: A visited evaluator page is kept in Recent
       Given the page of an evaluator and the new evaluator page
       When each is visited
       Then the evaluator is kept in Recent, and the new evaluator page is not
+
+    @unit
+    Scenario: An evaluator address that cannot be read is not kept in Recent
+      Given an evaluator address with a percent sign that encodes nothing
+      When it is visited
+      Then the page opens as it would and nothing is kept in Recent
