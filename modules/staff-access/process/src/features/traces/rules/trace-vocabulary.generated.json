@@ -1477,6 +1477,7 @@
     "TraceCapabilityUnavailableError",
     "TraceDataPendingError",
     "TraceDeletedError",
+    "TraceErasureMarksBehindError",
     "TraceErasureRequestBehindError",
     "TraceErasureRequestNotFoundError",
     "TraceEventPayloadFieldNotFoundError",
