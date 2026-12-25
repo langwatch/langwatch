@@ -10,6 +10,7 @@ import type {
 import type { Trigger } from "@langwatch/automation-contract";
 import { moduleApi } from "@langwatch/module";
 
+import type { DashboardIcon } from "./board-icon.ts";
 import type {
   Board,
   BoardSummary,
@@ -61,6 +62,8 @@ export interface CreateBoardInput {
   createdById?: string;
   scope?: DashboardScope;
   homeProduct?: DashboardHomeProduct;
+  /** No icon (the default glyph) when absent. */
+  icon?: DashboardIcon;
   /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
   starred?: boolean;
   /** Checked as `setBoardDataFrom` checks it, for `createdById`, before the board is made. */
@@ -158,8 +161,8 @@ export interface DashboardApi {
    */
   createBoard(input: CreateBoardInput): Promise<Board>;
   /**
-   * The board's name and description, an absent field left as it is; `dashboards_not_enabled`
-   * while `release_dashboards` is off.
+   * The board's name, description and icon (`null` resets it), an absent field left as it is;
+   * `dashboards_not_enabled` while `release_dashboards` is off.
    */
   updateBoard(input: {
     projectId: string;
@@ -167,6 +170,7 @@ export interface DashboardApi {
     viewer?: DashboardViewer;
     name?: string;
     description?: string | null;
+    icon?: DashboardIcon | null;
   }): Promise<Board>;
   /**
    * The board, its widgets, every star on it and its stale legacy copy (AC199b);

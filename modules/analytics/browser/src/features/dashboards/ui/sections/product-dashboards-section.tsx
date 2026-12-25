@@ -49,6 +49,7 @@ import {
   SidebarLinkRow,
   type SidebarRowDrag,
 } from "../blocks/sidebar-link-row.tsx";
+import { BoardIconGlyph } from "../elements/board-icon-glyph.tsx";
 import { NewDashboardButton } from "../elements/new-dashboard-button.tsx";
 import { StarredRowIcon } from "../elements/sidebar-star.tsx";
 import { AddExistingDialog } from "./add-existing-dialog.tsx";
@@ -317,7 +318,7 @@ function BoardRow({
       delete: onDelete,
     },
   });
-  const Icon = board.scope === "PRIVATE" ? Lock : LayoutDashboard;
+  const Fallback = board.scope === "PRIVATE" ? Lock : LayoutDashboard;
   const renaming = {
     onCommit: (name: string) => {
       setIsRenaming(false);
@@ -329,7 +330,15 @@ function BoardRow({
     <SidebarLinkRow
       name={board.name}
       href={href}
-      icon={icon ?? <Icon size={SIDEBAR_ROW_ICON_SIZE} />}
+      icon={
+        icon ?? (
+          <BoardIconGlyph
+            icon={board.icon}
+            size={SIDEBAR_ROW_ICON_SIZE}
+            fallback={<Fallback size={SIDEBAR_ROW_ICON_SIZE} />}
+          />
+        )
+      }
       iconTitle={sharingTitle(board)}
       isActive={isOpen}
       menu={

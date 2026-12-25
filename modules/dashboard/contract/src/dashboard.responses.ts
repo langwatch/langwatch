@@ -5,6 +5,7 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { storedDashboardIconSchema } from "./board-icon.ts";
 import {
   boardSchema,
   boardSummarySchema,
@@ -40,6 +41,7 @@ const boardTrpcSummarySchemaDefinition = z
   .object({
     ...dashboardTrpcSummarySchema.shape,
     homeProduct: dashboardHomeProductSchema,
+    icon: storedDashboardIconSchema,
     myDashboardOfUserId: boardSchema.shape.myDashboardOfUserId,
     dataFrom: boardSchema.shape.dataFrom,
     dataFromAggregateName: boardSummarySchema.shape.dataFromAggregateName,

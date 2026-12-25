@@ -9,6 +9,7 @@ import { type UiAnalytics, useUiAnalytics } from "@langwatch/browser-host/analyt
 import { defineSlice } from "@langwatch/browser-host/global-store";
 import type {
   DashboardHomeProduct,
+  DashboardIcon,
   DashboardProject,
   DashboardScope,
 } from "@langwatch/dashboard-contract";
@@ -35,6 +36,7 @@ import type { SavedBoard } from "./use-saved-dashboards.ts";
 export type DraftEdit = {
   name?: string;
   description?: string | null;
+  icon?: DashboardIcon | null;
   pin?: boolean;
   templateId?: string;
 };
@@ -62,6 +64,7 @@ type DraftState = DraftFrame & {
   projectId: string | undefined;
   name: string | undefined;
   description: string | null;
+  icon: DashboardIcon | null;
   pin: boolean;
   /** The board this draft became, once stored. */
   savedId: string | undefined;
@@ -74,6 +77,7 @@ type DraftState = DraftFrame & {
 const FRESH = {
   name: void 0,
   description: null,
+  icon: null,
   pin: false,
   savedId: void 0,
   saving: void 0,
@@ -202,19 +206,20 @@ function storedBoardPath({
 async function applyEdit({
   writer,
   dashboardId,
-  edit: { name, description, pin },
+  edit: { name, description, icon, pin },
 }: {
   writer: DraftWriter;
   dashboardId: string;
   edit: DraftEdit;
 }): Promise<void> {
   const { utils, projectId, host } = writer;
-  if (name !== void 0 || description !== void 0) {
+  if (name !== void 0 || description !== void 0 || icon !== void 0) {
     await utils.client.boards.update.mutate({
       projectId,
       dashboardId,
       ...(name === void 0 ? {} : { name }),
       ...(description === void 0 ? {} : { description }),
+      ...(icon === void 0 ? {} : { icon }),
     });
   }
   if (!pin) return;
@@ -242,7 +247,14 @@ async function storeDraft({
 }): Promise<string> {
   const { utils, projectId, host, analytics, takenNames } = writer;
   const name = edit.name ?? at.name ?? untitledBoardName({ takenNames });
-  const made = { projectId, name, homeProduct: at.homeProduct };
+  // Made with the board, so a refused icon stores no board and the next edit sends it again.
+  const icon = edit.icon === void 0 ? at.icon : edit.icon;
+  const made = {
+    projectId,
+    name,
+    homeProduct: at.homeProduct,
+    ...(icon === null ? {} : { icon }),
+  };
   // Another scope also asks analytics:update, so a seat refused it is refused before a write.
   const created =
     at.scope === "PROJECT"
@@ -288,6 +300,7 @@ function materialiseDraft({ writer, edit }: { writer: DraftWriter; edit: DraftEd
   useDraftStore.setState({
     ...(edit.name === void 0 ? {} : { name: edit.name }),
     ...(edit.description === void 0 ? {} : { description: edit.description }),
+    ...(edit.icon === void 0 ? {} : { icon: edit.icon }),
     ...(edit.pin ? { pin: true } : {}),
   });
   const { saving } = at;
@@ -342,6 +355,7 @@ export function useDraftBoard({ takenNames }: { takenNames: readonly string[] })
     projectId,
     name: held.name ?? untitledBoardName({ takenNames }),
     description: held.description,
+    icon: held.icon,
     createdById: host.userId() ?? null,
     scope: held.scope,
     homeProduct: held.homeProduct,

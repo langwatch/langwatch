@@ -63,6 +63,7 @@ export const row = ({
   id,
   name,
   description,
+  icon: null,
   createdById,
   ownerName,
   scope,

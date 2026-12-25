@@ -34,6 +34,7 @@ import {
   type DashboardDataFrom,
   type DashboardDataFromSources,
   type DashboardHomeProduct,
+  type DashboardIcon,
   type DashboardProject,
   type DashboardScope,
   type DashboardScopeImpact,
@@ -555,13 +556,14 @@ export class DashboardModule implements DashboardApi {
     return this.#boards.createBoard(input);
   }
 
-  /** A board's inline name and description. */
+  /** A board's inline name, description and icon. */
   async updateBoard(input: {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
     name?: string;
     description?: string | null;
+    icon?: DashboardIcon | null;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#boards.updateBoard(input);

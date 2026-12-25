@@ -2,6 +2,7 @@ import type {
   Board,
   DashboardDataFrom,
   DashboardHomeProduct,
+  DashboardIcon,
   DashboardScope,
   DashboardSidebarArea,
   DashboardSidebarPlacement,
@@ -22,7 +23,7 @@ export type BoardRecord = Board;
 
 /** The stored summary: `graphCount` is its widgets; stars and the owner are per reader. */
 export type BoardSummaryRecord = DashboardSummary &
-  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom">;
+  Pick<Board, "homeProduct" | "icon" | "myDashboardOfUserId" | "dataFrom">;
 
 /** The editable fields of a stored board; an absent key is left as it is. */
 export type BoardUpdate = Readonly<{
@@ -32,6 +33,7 @@ export type BoardUpdate = Readonly<{
   scope?: DashboardScope;
   organizationId?: string;
   homeProduct?: DashboardHomeProduct;
+  icon?: DashboardIcon | null;
   /** Marks the board as this member's own My dashboard. */
   myDashboardOfUserId?: string;
   /** Where its widgets read; once picked, a board always has one. */
@@ -86,6 +88,8 @@ export interface BoardRepository {
     createdById?: string | null;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    /** No icon (the default glyph) when absent. */
+    icon?: DashboardIcon | null;
     /** The member whose own My dashboard it is; null on every other board. */
     myDashboardOfUserId?: string | null;
     /** Stamped on an Organization board, as setting that scope stamps it. */

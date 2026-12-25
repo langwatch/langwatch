@@ -965,6 +965,7 @@ export interface LwqlPrismaRows {
     readonly scope: "DashboardScope";
     readonly organizationId: "String?";
     readonly homeProduct: "String";
+    readonly icon: "String?";
     readonly myDashboardOfUserId: "String?";
     readonly excludedOrigins: "Json?";
     readonly dataFrom: "Json?";

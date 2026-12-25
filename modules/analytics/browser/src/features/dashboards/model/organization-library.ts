@@ -6,6 +6,7 @@
 
 import {
   type DashboardHomeProduct,
+  type DashboardIcon,
   type DashboardProject,
   type DashboardScope,
   isMyDashboardOf,
@@ -24,6 +25,8 @@ export type LibraryBoard = {
   readonly id: string;
   readonly name: string;
   readonly description: string | null;
+  /** The board's icon; null draws the default glyph. */
+  readonly icon?: DashboardIcon | null;
   readonly createdById: string | null;
   /** Set to the reader's id on their own My dashboard; absent from an older server. */
   readonly myDashboardOfUserId?: string | null;
@@ -47,6 +50,7 @@ export function libraryBoardOf({
   id,
   name,
   description,
+  icon,
   createdById,
   myDashboardOfUserId,
   ownerName,
@@ -61,6 +65,7 @@ export function libraryBoardOf({
     id,
     name,
     description,
+    icon,
     createdById,
     myDashboardOfUserId,
     ownerName,

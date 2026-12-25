@@ -71,6 +71,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         name: input.name,
         createdById: actor.id,
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
+        ...(input.icon === undefined ? {} : { icon: input.icon }),
         ...(input.starred === true ? { starred: true } : {}),
       }),
     )
@@ -86,6 +87,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         scope: input.scope,
         ...(input.dataFrom === undefined ? {} : { dataFrom: input.dataFrom }),
         ...(input.homeProduct === undefined ? {} : { homeProduct: input.homeProduct }),
+        ...(input.icon === undefined ? {} : { icon: input.icon }),
         ...(input.starred === true ? { starred: true } : {}),
       }),
     )
@@ -99,6 +101,7 @@ export const boardTrpcTransport: TrpcRouterDeclaration<DashboardApi, typeof boar
         viewer: { userId: actor.id },
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.description === undefined ? {} : { description: input.description }),
+        ...(input.icon === undefined ? {} : { icon: input.icon }),
       }),
     )
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardDataFrom,
   type DashboardHomeProduct,
+  type DashboardIcon,
   type DashboardScope,
   type DashboardSidebarPlacement,
   type DashboardStar,
@@ -72,6 +73,7 @@ export class MemoryBoardRepository implements BoardRepository {
     createdById?: string | null;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    icon?: DashboardIcon | null;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
     dataFrom?: DashboardDataFrom;

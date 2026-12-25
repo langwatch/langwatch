@@ -5,6 +5,7 @@ import {
   dashboardDetailsUpdateSchema,
   DashboardHomeNeedsOrgScopeError,
   dashboardHomeProductSchema,
+  dashboardIconSchema,
   dashboardIdSchema,
   DashboardNotFoundError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
@@ -15,6 +16,7 @@ import {
   type Board,
   type DashboardDataFrom,
   type DashboardHomeProduct,
+  type DashboardIcon,
   type DashboardScope,
   type BoardSummary,
   type DashboardViewer,
@@ -115,6 +117,7 @@ export class BoardService {
     createdById?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    icon?: DashboardIcon;
     starred?: boolean;
     dataFrom?: DashboardDataFrom;
   }): Promise<Board> {
@@ -122,6 +125,7 @@ export class BoardService {
       createdById,
       scope: asked,
       homeProduct: home,
+      icon,
       starred = false,
       dataFrom: picked,
       ...fields
@@ -156,6 +160,7 @@ export class BoardService {
       createdById: createdById ?? null,
       scope,
       homeProduct,
+      icon: icon === undefined ? null : dashboardIconSchema.parse(icon),
       organizationId,
       myDashboardOfUserId,
       ...(dataFrom === undefined ? {} : { dataFrom }),
@@ -171,15 +176,16 @@ export class BoardService {
     return board;
   }
 
-  /** The board's name and description; an absent field is left as it is. */
+  /** The board's name, description and icon; an absent field is left as it is. */
   async updateBoard(
-    input: BoardRef & { name?: string; description?: string | null },
+    input: BoardRef & { name?: string; description?: string | null; icon?: DashboardIcon | null },
   ): Promise<Board> {
     const ref = boardRef(input);
     await this.#access.getWritable({ ...ref, viewer: input.viewer });
     const details = dashboardDetailsUpdateSchema.parse({
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
+      ...(input.icon === undefined ? {} : { icon: input.icon }),
     });
 
     return this.#repository.updateBoard({

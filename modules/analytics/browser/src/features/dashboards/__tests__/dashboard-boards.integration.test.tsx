@@ -1642,6 +1642,32 @@ describe("a member's board", () => {
       });
     });
 
+    /** @scenario "An icon picked on a new board is stored with the board, or not at all" */
+    it("stores no board when one made with an icon is refused, and sends the icon again", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const server = inMemoryServer({ boards: OWN_BOARDS, refuseBoardCreates: 1 });
+      const { host } = openBoard({
+        server,
+        dashboardId: "new",
+        projectPermissions: { "proj-1": ["analytics:update"] },
+      });
+
+      await user.click(await screen.findByRole("button", { name: "Change icon" }));
+      await user.click(await screen.findByRole("button", { name: "Rocket" }));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.fallbackTitle).toBe("Couldn't save the dashboard");
+      expect(host.replacements).toEqual([]);
+
+      await user.click(screen.getByRole("button", { name: "Add a description" }));
+      await user.type(screen.getByRole("textbox", { name: "Dashboard description" }), "Q{Enter}");
+
+      await waitFor(() => expect(callsTo(server, "boards.create")).toHaveLength(2));
+      expect(callsTo(server, "boards.create").map(({ input }) => input)).toEqual([
+        expect.objectContaining({ icon: "rocket" }),
+        expect.objectContaining({ icon: "rocket" }),
+      ]);
+    });
+
     /** @scenario "AC162d Renaming, describing or pinning a new board stores it with that edit" */
     it("keeps the board it stored when the description is refused, and stores no second one", async () => {
       const user = userEvent.setup();

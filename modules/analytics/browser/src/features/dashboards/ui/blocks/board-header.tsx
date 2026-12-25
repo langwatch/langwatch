@@ -8,11 +8,13 @@ import { type BoardHeaderActionProps, BoardHeaderActionToken } from "@langwatch/
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { IsolatedErrorBoundary } from "@langwatch/browser-host/isolated-error-boundary";
 import { useLentAll } from "@langwatch/browser-host/lent";
+import type { DashboardIcon } from "@langwatch/dashboard-contract";
 import { Box, Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Sparkles } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 
 import { InlineTextField } from "../elements/inline-text-field.tsx";
+import { BoardIconPicker, BoardTitleIcon } from "./board-icon-picker.tsx";
 
 /** The width the title and an editable description ask for before controls may share their line. */
 const TEXT_MIN_WIDTH = "200px";
@@ -22,6 +24,8 @@ export function BoardHeader({
   description,
   isFromLangWatch = false,
   scope,
+  icon = null,
+  onPickIcon,
   onRename,
   onDescribe,
   pointer,
@@ -35,6 +39,10 @@ export function BoardHeader({
   isFromLangWatch?: boolean;
   /** A stored board's scope control, beside the title. */
   scope?: ReactNode;
+  /** A stored board's icon; none draws the default glyph where it may be changed. */
+  icon?: DashboardIcon | null;
+  /** Absent where the reader may not change the icon: it is then shown, not a button. */
+  onPickIcon?: (icon: DashboardIcon | null) => void;
   /** Absent where the reader may not rename the board: its title is then plain text. */
   onRename?: (name: string) => void;
   /** Absent where the reader cannot edit the board. */
@@ -52,16 +60,18 @@ export function BoardHeader({
       {/* Beside less than the title's minimum, the actions drop to a line of their own.
           Wrapping follows the board's width, which a docked Langy panel narrows. */}
       <HStack columnGap={3} rowGap={2} flexWrap="wrap">
-        <HStack
-          columnGap={2.5}
-          rowGap={1}
-          flex={`1 1 ${TEXT_MIN_WIDTH}`}
-          minWidth={0}
-          flexWrap="wrap"
-        >
-          <BoardTitle name={name} onRename={onRename} />
-          {isFromLangWatch && <FromLangWatchBadge />}
-          {scope}
+        <HStack gap={2.5} flex={`1 1 ${TEXT_MIN_WIDTH}`} minWidth={0}>
+          {/* Outside the wrapping box, so a long title never drops below its icon. */}
+          {onPickIcon ? (
+            <BoardIconPicker icon={icon} onPick={onPickIcon} />
+          ) : (
+            icon && <BoardTitleIcon icon={icon} />
+          )}
+          <HStack columnGap={2.5} rowGap={1} flex={1} minWidth={0} flexWrap="wrap">
+            <BoardTitle name={name} onRename={onRename} />
+            {isFromLangWatch && <FromLangWatchBadge />}
+            {scope}
+          </HStack>
         </HStack>
         <HStack flexShrink={0} gap={2} maxWidth="full" flexWrap="wrap">
           {pointer && <LentBoardActions boardName={name} {...pointer} />}

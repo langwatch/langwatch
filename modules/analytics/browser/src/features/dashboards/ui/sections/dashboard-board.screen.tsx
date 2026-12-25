@@ -37,6 +37,7 @@ import { useBoardDataFrom, useShareDataWarning } from "../../behavior/use-board-
 import { useBoardEditor } from "../../behavior/use-board-editor.ts";
 import { useBoardFromTemplate } from "../../behavior/use-board-from-template.ts";
 import { type UnsavedBoard, useBoardHeaderEdits } from "../../behavior/use-board-header-edits.ts";
+import { useBoardTitleIcon } from "../../behavior/use-board-icon.ts";
 import { useBoardPeriod, useBoardRange } from "../../behavior/use-board-period.ts";
 import { useBoardProjects } from "../../behavior/use-board-projects.ts";
 import { useBoardScope } from "../../behavior/use-board-scope.ts";
@@ -330,6 +331,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
   const isEmpty = stage.showsEmpty && boardWidgets.status === "success" && widgets.length === 0;
   const isMyDashboard = myDashboardId({ boards: [board], userId: host.userId() }) === board.id;
   const renameBoard = useBoardTitleRename({ board, unsaved, organizationArea });
+  const titleIcon = useBoardTitleIcon({ board, unsaved });
   const fromTemplate = useApplyTemplate({
     board,
     unsaved,
@@ -355,6 +357,7 @@ function OpenBoard({ board, unsaved }: { board: SavedBoard; unsaved?: UnsavedBoa
                 onPick={shareWarning.pickScope}
               />
             }
+            {...titleIcon}
             onRename={renameBoard}
             onDescribe={canEdit && !isMyDashboard ? saveDescription : void 0}
             {...boardPointer({ board, unsaved, boardWidgets })}

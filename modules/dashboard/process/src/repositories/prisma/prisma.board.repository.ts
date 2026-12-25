@@ -7,6 +7,7 @@ import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardDataFrom,
   type DashboardHomeProduct,
+  type DashboardIcon,
   type DashboardScope,
   type DashboardSidebarPlacement,
   type DashboardStar,
@@ -92,6 +93,7 @@ const boardRow = (row: DashboardsV2): BoardRecord =>
     scope: row.scope,
     organizationId: row.organizationId,
     homeProduct: homeProductOf(row.homeProduct),
+    icon: row.icon,
     myDashboardOfUserId: row.myDashboardOfUserId,
     dataFrom: parseDataFrom(row.dataFrom),
     createdAt: row.createdAt,
@@ -168,6 +170,7 @@ export class PrismaBoardRepository
     createdById?: string | null;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    icon?: DashboardIcon | null;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
     dataFrom?: DashboardDataFrom;

@@ -232,7 +232,7 @@ function libraryRow({
   ownerName: string | null;
   isStarred: boolean;
 }): OrganizationBoard {
-  const { id, name, description, createdById, scope, homeProduct, updatedAt } = board;
+  const { id, name, description, createdById, scope, homeProduct, icon, updatedAt } = board;
   return {
     id,
     name,
@@ -240,6 +240,7 @@ function libraryRow({
     createdById,
     scope,
     homeProduct,
+    icon,
     myDashboardOfUserId: board.myDashboardOfUserId ?? null,
     updatedAt,
     project,
