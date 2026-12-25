@@ -9,7 +9,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   when it stored none. The editor reads the same mappings through the same function.
 
   # The kinds: a trace-level and a conversation-level LLM judge, PII detection, a yes/no, a score
-  # and a category judge, a code evaluator, and a workflow evaluator shown read only.
+  # and a category judge, a code evaluator, and a workflow evaluator.
 
   @integration
   Scenario: How to judge names what a moved evaluation reads
@@ -39,10 +39,11 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     When its drafted query selects no variable
     Then How to judge says nothing reaches the judge yet
     And Save writes nothing and Test it stays blocked
+    And Test it lists no trace and says nothing failed to load
 
   @integration
   Scenario: Test it lists and judges what a moved evaluation reads
-    Given a moved evaluation of each kind the editor can write
+    Given a moved evaluation of each kind
     When the member opens it and runs the test
     Then the preview and the test name the evaluation's own mappings
     And the preview names the judge's model and token limit, so a long trace is cut as the run cuts it

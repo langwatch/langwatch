@@ -435,6 +435,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
           evaluators: {
             listVersions: invalidate,
+            getAll: invalidate,
             getCreationAllowance: {
               invalidate: (input: unknown, filters: unknown) => {
                 store.allowanceReads.push({ input, filters });
@@ -516,6 +517,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             }),
             getCreationAllowance: { useQuery: () => answered(store.allowance) },
             listVersions: { useQuery: () => answered(store.versions) },
+            getAll: {
+              useQuery: () =>
+                answered([{ id: "evaluator_safety", name: "Unsafe content", type: "code" }]),
+            },
           } as never,
           "monitorApi.evaluators",
         ),
@@ -2133,8 +2138,8 @@ describe("given Save on a new evaluation", () => {
     ).toBeInTheDocument();
   });
 
-  /** @scenario "Specialised model opens the form for ready-made evaluators" */
-  it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
+  /** @scenario "Specialised model lists the project's evaluators" */
+  it("lists the project's evaluators from Specialised model and opens no drawer", async () => {
     const view = renderNew({ editorEnabled: true });
     await user().hover(screen.getByTestId("engine-hint-specialised"));
     expect(
@@ -2142,8 +2147,8 @@ describe("given Save on a new evaluation", () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
     await user().click(screen.getByTestId("engine-specialised"));
-    expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
-    expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
+    expect(screen.getByTestId("saved-evaluators")).toHaveTextContent("Unsafe content");
+    expect(view.host.overlays).toEqual([]);
   });
 
   /** @scenario "The editor has no Cancel button" */
@@ -2519,44 +2524,6 @@ ORDER BY StartTime DESC`;
     expect(screen.getByTestId("edit-failed")).toHaveTextContent(
       "This online evaluation does not exist anymore.",
     );
-  });
-
-  /** @scenario "An evaluation the editor cannot write back whole is not edited here" */
-  it("says why and offers the drawer for no query and a guardrail", async () => {
-    const cases = [{ query: null }, { executionMode: "AS_GUARDRAIL" }];
-    for (const overrides of cases) {
-      store.saved = { kind: "found", monitor: savedMonitor(overrides) };
-      const view = renderEdit();
-      expect(screen.getByTestId("edit-not-here")).toHaveTextContent(
-        "This online evaluation cannot be edited here.",
-      );
-      expect(screen.queryByTestId("how-to-judge")).not.toBeInTheDocument();
-      await user().click(screen.getByRole("button", { name: "Open the drawer" }));
-      expect(view.host.overlays.at(-1)).toEqual({
-        drawer: "onlineEvaluation",
-        params: { monitorId: "monitor_1" },
-      });
-      view.unmount();
-    }
-  });
-
-  /** @scenario "A judge the editor cannot read shows How to judge as read only" */
-  it("shows a workflow judge read only and saves only the evaluation", async () => {
-    store.saved = {
-      kind: "found",
-      monitor: savedMonitor({
-        checkType: "custom/wf_1",
-        evaluator: { ...SAVED_JUDGE, type: "workflow", config: {}, workflowId: "wf_1" },
-      }),
-    };
-    renderEdit();
-    expect(screen.getByTestId("judge-read-only")).toHaveTextContent(
-      "How to judge cannot be edited here.",
-    );
-    await save();
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("evaluators.update")).toEqual([]);
-    expect(wrote("monitors.update")[0]).toMatchObject({ checkType: "custom/wf_1" });
   });
 
   /** @scenario "Changing How to judge saves a new version with a message" */
