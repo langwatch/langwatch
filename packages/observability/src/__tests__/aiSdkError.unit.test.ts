@@ -321,14 +321,14 @@ describe("logging an AI SDK error", () => {
   it("keeps the sentence and the field, and drops the value", () => {
     class ValidationError extends Error {
       override readonly name = "ValidationError";
-      readonly [Symbol.for("langwatch.own-sentence")] = true;
       readonly field = "events";
       readonly value = { said: MARKER };
       readonly context = { value: MARKER };
     }
-    const { line, parsed } = logged((logger) =>
-      logger.warn({ error: new ValidationError("The handler returned undefined") }, "refused"),
-    );
+    const error = Object.assign(new ValidationError("The handler returned undefined"), {
+      [Symbol.for("langwatch.own-sentence")]: true,
+    });
+    const { line, parsed } = logged((logger) => logger.warn({ error }, "refused"));
 
     expect(parsed.error).toMatchObject({
       type: "ValidationError",
