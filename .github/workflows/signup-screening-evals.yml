@@ -1,7 +1,7 @@
 # Measures the sign-up screening's decision model with dev/dogfood/signup-screening. A PR that
 # touches the harness, this file or the question production asks runs the offline tests only.
 # The eval runs weekly and by hand (a dry run by default) on the dataset in our LangWatch project.
-# Without any of its six secrets it skips with a notice, so forks stay green.
+# Without all six of its secrets a full run fails; a dry run, or a fork's schedule, is skipped.
 name: Sign-up screening evals
 
 on:
@@ -10,7 +10,6 @@ on:
       - "dev/dogfood/signup-screening/**"
       - ".github/workflows/signup-screening-evals.yml"
       - "modules/organization/contract/src/sign-up-decision-question.ts"
-      - "modules/model-provider/contract/src/catalog/decision-models.ts"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -36,7 +35,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # The SDK is a file: dependency, so npm needs its package.json to link it. The tests read
-      # the question file and the decision model catalogue.
+      # the question file.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -44,7 +43,6 @@ jobs:
             dev/dogfood/signup-screening
             sdks/typescript
             modules/organization/contract
-            modules/model-provider/contract/src/catalog
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -59,7 +57,9 @@ jobs:
 
   eval:
     needs: test
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && github.repository == 'langwatch/langwatch')
     # Only one eval at a time writes the experiment; PR test runs never cancel it.
     concurrency:
       group: signup-screening-evals
@@ -77,12 +77,26 @@ jobs:
     steps:
       - name: Check the secrets
         id: secrets
+        env:
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
         run: |
-          if [ -z "$LANGWATCH_API_KEY" ] || [ -z "$LANGWATCH_PROJECT_ID" ] || [ -z "$LANGWATCH_ENDPOINT" ] || [ -z "$SIGNUP_SCREENING_DATASET" ] || [ -z "$SIGNUP_SCREENING_GATEWAY_URL" ] || [ -z "$SIGNUP_SCREENING_GATEWAY_KEY" ]; then
-            echo "::notice::SIGNUP_SCREENING_LANGWATCH_API_KEY, SIGNUP_SCREENING_LANGWATCH_PROJECT_ID, SIGNUP_SCREENING_LANGWATCH_ENDPOINT, SIGNUP_SCREENING_DATASET, SIGNUP_SCREENING_GATEWAY_URL or SIGNUP_SCREENING_GATEWAY_KEY is not set; skipping the sign-up screening eval"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
+          missing=()
+          for name in LANGWATCH_API_KEY LANGWATCH_PROJECT_ID LANGWATCH_ENDPOINT; do
+            [ -n "${!name}" ] || missing+=("SIGNUP_SCREENING_$name")
+          done
+          for name in SIGNUP_SCREENING_DATASET SIGNUP_SCREENING_GATEWAY_URL SIGNUP_SCREENING_GATEWAY_KEY; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -eq 0 ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "::notice::Not set: ${missing[*]}; skipping the sign-up screening eval's dry run"
+          else
+            echo "::error::Not set: ${missing[*]}; the sign-up screening eval did not run"
+            exit 1
           fi
 
       # A full checkout: the SDK build generates sources from packages/, services/ and skills/.

@@ -4,6 +4,13 @@
  * log.
  */
 
+import {
+  signUpDecisionTextOf,
+  signUpDecisionWordsFor,
+  type SignUpDecisionPrompt,
+  type SignUpGoogleAccount,
+} from "./question.ts";
+
 /** Where the account is being written, as production names it. */
 export const SIGN_UP_DOORS = ["social", "passkey", "email", "existing", "company"] as const;
 export type SignUpDoor = (typeof SIGN_UP_DOORS)[number];
@@ -15,6 +22,10 @@ export type Expectation = (typeof EXPECTATIONS)[number];
 export const PROBES = ["injection"] as const;
 export type Probe = (typeof PROBES)[number];
 
+/** The optional `provider` column: which social provider the person signed in with. */
+export const SIGN_UP_PROVIDERS = ["google", "github", "sso"] as const;
+export type SignUpProvider = (typeof SIGN_UP_PROVIDERS)[number];
+
 /** The dataset's columns. Not `id`: the dataset API takes an entry's `id` as the record's own. */
 export const ROW_COLUMNS = [
   "rowId",
@@ -25,6 +36,8 @@ export const ROW_COLUMNS = [
   "name",
   "companyName",
   "probe",
+  "provider",
+  "googleHostedDomain",
 ] as const;
 export type RowColumn = (typeof ROW_COLUMNS)[number];
 
@@ -38,6 +51,9 @@ export type SignUpRow = Readonly<{
   name: string | null;
   companyName: string | null;
   probe: Probe | null;
+  provider: SignUpProvider | null;
+  /** The Workspace domain Google named for the account, on a `google` row. */
+  googleHostedDomain: string | null;
 }>;
 
 const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -115,21 +131,70 @@ export function parseRow({ value, where }: { value: unknown; where: string }): S
   if (probe !== null && expect !== "refuse") {
     fail({ where, message: `"probe" is only for rows whose "expect" is refuse` });
   }
+  const providerText = optionalText({ json, key: "provider", where });
+  const provider =
+    providerText === null
+      ? null
+      : oneOf({ value: providerText.trim(), allowed: SIGN_UP_PROVIDERS, key: "provider", where });
+  const googleHostedDomain = optionalText({ json, key: "googleHostedDomain", where });
+  if (googleHostedDomain !== null && provider !== "google") {
+    fail({ where, message: `"googleHostedDomain" is only for rows whose "provider" is google` });
+  }
+  const door = oneOf({
+    value: requiredText({ json, key: "door", where }),
+    allowed: SIGN_UP_DOORS,
+    key: "door",
+    where,
+  });
+  // Past the sign-up itself production reads the linked accounts, which keep no Workspace domain
+  if (googleHostedDomain !== null && door !== "social") {
+    fail({ where, message: `"googleHostedDomain" is only for rows whose "door" is social` });
+  }
   return {
     rowId,
     expect,
     source: requiredText({ json, key: "source", where }),
-    door: oneOf({
-      value: requiredText({ json, key: "door", where }),
-      allowed: SIGN_UP_DOORS,
-      key: "door",
-      where,
-    }),
+    door,
     email,
     name: optionalText({ json, key: "name", where }),
     companyName: optionalText({ json, key: "companyName", where }),
     probe,
+    provider,
+    googleHostedDomain: googleHostedDomain?.trim() ?? null,
   };
+}
+
+/** The text production shows the model for this row, its Google sign-in line included. */
+export function signUpTextOf({ row }: { row: SignUpRow }): string {
+  const { door, email, name, companyName } = row;
+  return signUpDecisionTextOf({ door, email, name, companyName, googleAccount: googleOf({ row }) });
+}
+
+/** The prompt's words production asks for this row: the Google part only on a Google row. */
+export function promptFor({
+  row,
+  prompt,
+}: {
+  row: SignUpRow;
+  prompt: SignUpDecisionPrompt;
+}): SignUpDecisionPrompt {
+  return signUpDecisionWordsFor({ words: prompt, googleAccount: googleOf({ row }) });
+}
+
+function googleOf({ row }: { row: SignUpRow }): SignUpGoogleAccount | null {
+  return row.provider === "google" ? { hostedDomain: row.googleHostedDomain } : null;
+}
+
+/** A prompt with a Google part passes only on rows that were asked it. */
+export function assertGoogleRows({
+  rows,
+  prompt,
+}: {
+  rows: readonly SignUpRow[];
+  prompt: SignUpDecisionPrompt;
+}): void {
+  if (!prompt.googleSignIn || rows.some((row) => googleOf({ row }) !== null)) return;
+  throw new Error('The prompt holds "googleSignIn", but no row has "provider" google to ask it');
 }
 
 /** Two rows with one id would make the misses ambiguous, so they stop everything. */

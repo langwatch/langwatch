@@ -4,7 +4,6 @@
  */
 import { createHash } from "node:crypto";
 
-import type { InstantEvalGatewayTrace } from "@langwatch/instant-eval-judge-contract";
 import type {
   SignUpDoor,
   SignUpModelNoAnswerReason,
@@ -14,6 +13,12 @@ import { DEFAULT_PII_REDACTION_LEVEL, type RecordSpanCommandData } from "@langwa
 
 /** A screening's trace and the span the gateway's span nests under. */
 export type SignUpScreeningTrace = Readonly<{ traceId: string; spanId: string }>;
+
+/** A W3C traceparent the gateway's span joins, and its `X-LangWatch-Metadata`: ids, no text. */
+export type SignUpScreeningGatewayTrace = Readonly<{
+  traceparent: string;
+  metadata: Readonly<Record<string, string>>;
+}>;
 
 /**
  * Per no-answer: whether the model was asked, with a key and a prompt, so the check is a trace
@@ -52,7 +57,7 @@ export function signUpScreeningGatewayTraceOf({
   screeningId: string;
   door: SignUpDoor;
   prompt: Readonly<{ handle: string; version: number }>;
-}): InstantEvalGatewayTrace {
+}): SignUpScreeningGatewayTrace {
   const { traceId, spanId } = signUpScreeningTraceOf({ screeningId });
   return {
     traceparent: `00-${traceId}-${spanId}-01`,

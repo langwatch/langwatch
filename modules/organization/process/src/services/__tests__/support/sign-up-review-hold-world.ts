@@ -147,7 +147,7 @@ export function holdWorld() {
       attempts: world.attempts,
       reviews: store,
       addressHolds: review(),
-      users,
+      users: { ...users, listLinkedAccounts: async () => [] },
       memberships: memberships(),
       plans,
       modelMode,

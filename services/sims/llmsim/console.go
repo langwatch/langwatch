@@ -52,7 +52,8 @@ type Settings struct {
 	NextJSON json.RawMessage `json:"nextJson,omitempty"`
 	// RetiredModels answer a 404 with Bedrock's end-of-life sentence, as a retired id does.
 	RetiredModels []string `json:"retiredModels,omitempty"`
-	// SystemOneRefuse is the refuse probability a System One classify call answers (unset: 0.1).
+	// SystemOneRefuse is the refuse probability a System One call or the sign-up screening's
+	// answer tool gets (unset: 0.1).
 	SystemOneRefuse *float64 `json:"systemOneRefuse,omitempty"`
 }
 

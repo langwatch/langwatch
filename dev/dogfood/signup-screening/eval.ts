@@ -36,7 +36,7 @@ import {
   targetOutputOf,
   type CandidateResult,
 } from "./src/report.ts";
-import { assertUniqueRowIds, parseRow, type SignUpRow } from "./src/rows.ts";
+import { assertGoogleRows, assertUniqueRowIds, parseRow, type SignUpRow } from "./src/rows.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { dryRun } = parseFlags({ argv: process.argv.slice(2) });
@@ -86,6 +86,7 @@ async function readRows(): Promise<SignUpRow[]> {
     parseRow({ value: entry, where: `record ${id}` }),
   );
   assertUniqueRowIds({ rows });
+  assertGoogleRows({ rows, prompt: prompt.words });
   return rows;
 }
 

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -12,39 +11,16 @@ import {
 
 const plan = readRunPlan({ file: fileURLToPath(new URL("../run-plan.json", import.meta.url)) });
 
-// The platform's decision model catalogue, read as data: nothing of model-provider is imported.
-const catalogue = readFileSync(
-  new URL(
-    "../../../../modules/model-provider/contract/src/catalog/decision-models.ts",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const hostedModelId = /export const LANGWATCH_DECISION_MODEL_ID = "([^"]+)"/.exec(catalogue)?.[1];
-const catalogueIds = new Set([...catalogue.matchAll(/\bid: "([^"]+)"/g)].map((match) => match[1]));
-
 describe("the committed run plan", () => {
-  it("gates on what production asks: Jev through the AI gateway on the screening alias", () => {
+  it("gates on what production asks: Claude Haiku on Bedrock EU through the AI gateway on the screening alias", () => {
     expect(productionCandidateOf({ plan })).toMatchObject({
       model: SIGN_UP_DECISION_GATEWAY_MODEL,
       via: "gateway",
     });
   });
 
-  it("keeps the hosted model as a comparison", () => {
-    expect(hostedModelId).toBe("langwatch/instant-preview");
-    expect(plan.candidates.find(({ model }) => model === hostedModelId)).toMatchObject({
-      production: false,
-      via: "evaluate",
-    });
-  });
-
-  it("names only decision models the platform's catalogue lists on the evaluate route", () => {
-    const evaluated = plan.candidates.filter((candidate) => candidate.via === "evaluate");
-    expect(evaluated.length).toBeGreaterThan(0);
-    expect(
-      evaluated.filter(({ model }) => !catalogueIds.has(model) && model !== hostedModelId),
-    ).toEqual([]);
+  it("sends the dataset's rows to no other provider", () => {
+    expect(plan.candidates.filter(({ via }) => via !== "gateway")).toEqual([]);
   });
 
   it("reads answers at production's two bands, so the gate measures what production does", () => {

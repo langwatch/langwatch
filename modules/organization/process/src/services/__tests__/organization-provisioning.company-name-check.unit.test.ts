@@ -72,6 +72,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
     users: {
       findById: async ({ id }) =>
         id === "user_sam" ? { email: "sam.jones@acme.io", name: "Sam Jones" } : null,
+      listLinkedAccounts: async () => [],
     },
     memberships,
     plans: { getActivePlan: async () => ({ free: true }) },

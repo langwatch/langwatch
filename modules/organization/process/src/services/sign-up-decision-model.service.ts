@@ -1,5 +1,5 @@
 /**
- * The sign-up screening's decision model (ADR-223 decision 6): the hosted Jev classifier, asked
+ * The sign-up screening's decision model (ADR-223 decision 6): Claude Haiku on Bedrock EU, asked
  * in the tagged prompt's words, answers allow, unsure or refuse with a probability, or gives no
  * answer; it never throws or overruns its limit. Spec: specs/auth/sign-up-screening.feature
  */
@@ -7,10 +7,13 @@ import type {
   InstantEvalJudgement,
   InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
+import { counter } from "@langwatch/observability/metrics";
 import {
   SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
   signUpDecisionTextOf,
+  signUpDecisionWordsFor,
+  signUpModelNoAnswerReasonSchema,
   type SignUpDecisionSubject,
   type SignUpDoor,
   type SignUpModelAnswerValue,
@@ -22,12 +25,33 @@ import { getLangWatchTracer } from "langwatch";
 
 import type { SignUpDecisionModelChannel } from "../channels/sign-up-decision-model.channel.ts";
 import { refuseProbabilityOf } from "../rules/sign-up-decision-model.rules.ts";
+import {
+  signUpScreeningSubjectOf,
+  type SignUpScreeningSubject,
+} from "../rules/sign-up-screening-gateway.rules.ts";
 import { signUpScreeningGatewayTraceOf } from "../rules/sign-up-screening-trace.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpDecisionPromptService } from "./sign-up-decision-prompt.service.ts";
 
 /** How long a sign-up waits on the model before the address stays unsure. */
 export const SIGN_UP_MODEL_TIMEOUT_MS = 2_000;
+
+const SIGN_UP_MODEL_RESULTS = [
+  "allow",
+  "unsure",
+  "refuse",
+  ...signUpModelNoAnswerReasonSchema.options,
+] as const;
+
+/** The metric name is an external interface: an alert reads the share of no answers from it. */
+const signUpScreeningModelResultsTotal = counter({
+  name: "langwatch_sign_up_screening_model_results_total",
+  description:
+    "Sign-up screening decision model calls by result: the answer, or why there was none",
+  zeroSeries: (["sign_ups", "companies"] satisfies SignUpScreeningSubject[]).flatMap((subject) =>
+    SIGN_UP_MODEL_RESULTS.map((result) => ({ subject, result })),
+  ),
+});
 
 /** The screening id names the trace the gateway call joins; it is never shown to the model. */
 export type SignUpModelQuestion = SignUpDecisionSubject &
@@ -89,6 +113,10 @@ export class SignUpDecisionModelService {
         } else {
           span.setAttribute("signup.screening.model.reason", answer.reason);
         }
+        signUpScreeningModelResultsTotal.inc({
+          subject: signUpScreeningSubjectOf({ door: question.door }),
+          result: answer.outcome === "answered" ? answer.answer : answer.reason,
+        });
         return answer;
       },
     );
@@ -116,7 +144,10 @@ export class SignUpDecisionModelService {
       const call = this.dependencies.channel.ask({
         door: question.door,
         text: signUpDecisionTextOf(question),
-        question: current.question,
+        question: signUpDecisionWordsFor({
+          words: current.question,
+          googleAccount: question.googleAccount,
+        }),
         signal: stop.signal,
         gatewayTrace: signUpScreeningGatewayTraceOf({
           screeningId: question.screeningId,

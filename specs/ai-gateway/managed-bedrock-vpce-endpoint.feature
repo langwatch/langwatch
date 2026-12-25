@@ -109,6 +109,12 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       Then the assistant message carries the text first and then both tool uses
 
     @unit
+    Scenario: Numbers in a tool call's arguments stay numbers
+      Given a Converse answer that calls a tool with a whole number, a fraction and a nested number
+      When the answer is mapped back for the caller
+      Then the tool call's arguments hold each of them as a JSON number, never as a string
+
+    @unit
     Scenario: An empty assistant message does not leave two user messages adjacent
       Given an assistant message with no content between two user messages
       When the Converse request is built

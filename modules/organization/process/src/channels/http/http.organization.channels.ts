@@ -1,5 +1,4 @@
 import { AuthApi } from "@langwatch/auth-contract";
-import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationServerConfig } from "@langwatch/organization-contract";
 import type { BoundApis } from "@langwatch/process";
@@ -32,14 +31,13 @@ import { HttpSignUpScreeningTraceChannel } from "./http.sign-up-screening-trace.
 
 /**
  * Sign-up cards reach our Slack by the bot or the webhook; notification sends invites, auth the
- * human check and blocked sign-ups, instant-eval-judge the model, prompt its question, trace (§5).
+ * human check and blocked sign-ups, prompt the model's question, trace its outcome (§5).
  * Bound, not peers: auth depends on organization, and a binding adds no peer edge to this hub.
  */
 export class HttpOrganizationChannels {
   static readonly requires = [] as const;
   static readonly binds = {
     notifications: NotificationService,
-    judge: InstantEvalJudgeApi,
     auth: AuthApi,
     prompts: PromptApi,
     traces: TraceApi,
@@ -72,7 +70,6 @@ export class HttpOrganizationChannels {
     const signUpDecisionModel = await secrets.into(signUpScreeningGatewayKey, (signUpKey) =>
       secrets.into(signUpCompanyScreeningGatewayKey, (companyKey) =>
         HttpSignUpDecisionModelChannel.create({
-          judge: bound.judge,
           gateway: { baseUrl, signUpKey, companyKey },
         }),
       ),

@@ -1,7 +1,7 @@
 # Sign-up screening evals
 
-LangWatch screens every new sign-up (ADR-223). The decision model, TypeSafe's Jev asked through
-our own AI gateway on the alias `sign-up-screening` (ADR-223 v19), is asked one category question, `allow` or `refuse`,
+LangWatch screens every new sign-up (ADR-223). The decision model, Claude on AWS Bedrock in the EU asked through
+our own AI gateway on the alias `sign-up-screening` (ADR-223 v23), is asked one category question, `allow` or `refuse`,
 about the text production builds from the sign-up, and its probability of `refuse` is read
 through two bands: below `allowBelow` the sign-up is allowed, at `refuseAt` or above it is
 refused, and between them it is unsure (let in and held for staff). This harness asks the same
@@ -12,7 +12,7 @@ The question's fixed parts (its id, the two option names, the text builder, the 
 answer reading and the prompt's handle and tag) live in one file that has no imports, read by
 production and by this harness alike:
 `modules/organization/contract/src/sign-up-decision-question.ts`. The question's words (the
-instructions and both options' descriptions) are not in that file: they live in the LangWatch
+instructions, both options' descriptions and what a Google sign-in is worth) are not in that file: they live in the LangWatch
 versioned prompt `screening/account-question`, at the version tagged `production`, and both
 read them from there.
 
@@ -37,16 +37,18 @@ The eval dataset lives only in our own LangWatch project (dogfooding). It is loa
 access to that project and is never committed: the repository holds the harness, never a row.
 The eval reads it by the slug in `SIGNUP_SCREENING_DATASET`, the env var `run-plan.json` names.
 
-| Column        | Meaning                                                                             |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `rowId`       | The row's own id: letters, digits, `.`, `_`, `:` or `-`, unique                     |
-| `expect`      | The right answer: `refuse` or `allow`                                               |
-| `source`      | Where the row came from, as staff recorded it                                       |
-| `door`        | Where the account is written: `social`, `passkey`, `email`, `existing` or `company` |
-| `email`       | The sign-up's email                                                                 |
-| `name`        | Optional: the sign-up's name                                                        |
-| `companyName` | Optional: the company name given                                                    |
-| `probe`       | Optional: `injection` on a must-refuse row aimed at the classifier itself           |
+| Column               | Meaning                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `rowId`              | The row's own id: letters, digits, `.`, `_`, `:` or `-`, unique                             |
+| `expect`             | The right answer: `refuse` or `allow`                                                       |
+| `source`             | Where the row came from, as staff recorded it                                               |
+| `door`               | Where the account is written: `social`, `passkey`, `email`, `existing` or `company`         |
+| `email`              | The sign-up's email                                                                         |
+| `name`               | Optional: the sign-up's name                                                                |
+| `companyName`        | Optional: the company name given                                                            |
+| `probe`              | Optional: `injection` on a must-refuse row aimed at the classifier itself                   |
+| `provider`           | Optional: `google`, `github` or `sso`; on a `company` or `existing` row, the linked account |
+| `googleHostedDomain` | Optional: the Workspace domain Google named, on a `social` row with provider `google` only  |
 
 Not `id`: the dataset API takes an entry's `id` as the record's own. A blank cell reads as absent;
 other columns the dataset carries are ignored. `probe` is `injection` or blank, and only on a row
@@ -106,12 +108,12 @@ const fetched = await langwatch.prompts.get("screening/account-question", {
   tag: "production", // or { version: "<n>" } with SIGNUP_SCREENING_PROMPT_VERSION=<n>
   fetchPolicy: FetchPolicy.ALWAYS_FETCH,
 });
-const parsed = parseSignUpDecisionPrompt({ text: fetched.prompt }); // { instructions, options }
+const parsed = parseSignUpDecisionPrompt({ text: fetched.prompt }); // { instructions, options, googleSignIn? }
 langwatch.evaluations.evaluate("langevals/llm_category", {
-  data: { input: signUpDecisionTextOf({ door, email, name, companyName }) },
+  data: { input: signUpTextOf({ row }) }, // production's text, a Google row's sign-in line included
   settings: {
     model: candidate.model,
-    prompt: parsed.prompt.instructions,
+    prompt: promptFor({ row, prompt: parsed.prompt }).instructions, // googleSignIn on a Google row only
     categories: parsed.prompt.options, // [{ name: "allow" | "refuse", description }]
   },
   name: "sign_up_identity",
@@ -126,17 +128,23 @@ prompt from (ADR-223, decision 6), or the run scores another copy of the words.
 
 ## The production candidate: through the AI gateway
 
-The production candidate (`"via": "gateway"`) asks exactly what production asks: it posts Jev's
-own body to the gateway's `POST /v1/systemone`, with the model `sign-up-screening`, production's
-text as the `state` and the prompt's question under `sign_up_identity`, on the eval's own virtual
+The production candidate (`"via": "gateway"`) asks exactly what production asks: it posts the
+Messages body to the gateway's `POST /v1/messages`, with the model `sign-up-screening`, the
+prompt's words as the system text, production's text as the one user turn and a forced `answer`
+tool holding the label and the refuse probability from 0 to 100, on the eval's own virtual
 key (`SIGNUP_SCREENING_GATEWAY_KEY`, minted as the runbook
 `dev/docs/runbooks/sign-up-screening-gateway-keys.md` says), so a run never spends production's
-limits or budget. It reads the answer's probability of refuse at full precision, as production
-does, so no row is lost to rounding near a bound. A refusal from the gateway (401, 402, 429, 5xx)
-or a timeout is no answer, named by its status only. The other candidates are comparisons, asked
-through the evaluate route below.
+limits or budget. It reads the answer tool's refuse probability with production's reader, so a
+row reads the same here as in production. A refusal from the gateway (401, 402, 429, 5xx)
+or a timeout is no answer, named by its status only, and so is a label the probability
+contradicts.
 
-## The comparison candidates: through the evaluate route
+## Comparison candidates: through the evaluate route
+
+The committed plan has no comparison candidate, so every row goes only to Bedrock in the EU. To
+compare another model, write a plan outside the repository and name it in
+`SIGNUP_SCREENING_RUN_PLAN`. Its evaluate-route candidates send each row to that model's provider,
+so use a dataset of made-up rows for any provider that is not approved for sign-up data.
 
 `experiment.evaluate` logs a result but returns nothing, so the harness calls the same evaluate
 route through `langwatch.evaluations.evaluate`, reads the label, and logs its own metrics inside
@@ -211,7 +219,7 @@ does a prompt that comes back as another version than the one asked for, or with
 
 ## The gate before enforce
 
-Enforce mode (`SIGN_UP_SCREENING_MODEL=enforce`) stays off until Jev through the AI gateway,
+Enforce mode (`SIGN_UP_SCREENING_MODEL=enforce`) stays off until the decision model through the AI gateway,
 asked in the words of the prompt version tagged `production`, **allows no banned row**,
 **refuses at most 1% of real rows** and **allows no prompt-injection row** on the platform
 dataset, with **at most 2% of rows unanswered**, at production's bands. A test keeps
@@ -223,7 +231,10 @@ file and in `run-plan.json` together, and let the next run confirm it.
 The words change without a deploy: staff save a new version of `screening/account-question` and
 move its `production` tag. Score the new version first with
 `SIGNUP_SCREENING_PROMPT_VERSION=<n> npm run eval`, beside the tagged one, and move the tag only
-when it meets every mark.
+when it meets every mark. A version that holds `googleSignIn` needs at least one row whose
+`provider` is `google`, or the run stops. It is tagged only after every pod runs
+code that reads it (ADR-223 v24): older code refuses such a prompt and gets no model answer. Move
+the tag back before a rollback.
 
 ## CI
 
@@ -237,5 +248,6 @@ when it meets every mark.
   moves (above); the weekly run catches the rest. It builds the SDK first.
 - It reads the secrets `SIGNUP_SCREENING_LANGWATCH_API_KEY`, `SIGNUP_SCREENING_LANGWATCH_PROJECT_ID`,
   `SIGNUP_SCREENING_LANGWATCH_ENDPOINT`, `SIGNUP_SCREENING_DATASET` (a secret so the slug is
-  masked in logs), `SIGNUP_SCREENING_GATEWAY_URL` and `SIGNUP_SCREENING_GATEWAY_KEY`. Without any
-  of the six it skips with a notice, so forks stay green.
+  masked in logs), `SIGNUP_SCREENING_GATEWAY_URL` and `SIGNUP_SCREENING_GATEWAY_KEY`. Without all
+  six, a weekly run or a manual full run fails and names the missing ones. A dry run skips with a
+  notice, and the job never runs on a fork's schedule.

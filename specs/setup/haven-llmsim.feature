@@ -200,10 +200,17 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     And with no setting it answers "allow" at refuse 0.1, and a value outside 0 to 1 is refused
 
   @unit
-  Scenario: haven seeds a TypeSafe provider at llmsim for the sign-up AI judge
-    Given a stack that runs the llm lane and names no TypeSafe key
+  Scenario: The sign-up screening's forced answer tool gets the refuse probability the settings name
+    Given llmsim's settings name systemOneRefuse 0.93
+    When the AI gateway sends the sign-up screening's /v1/messages call to llmsim as Bedrock Converse
+    Then the answer tool is called with label "refuse" and refuse_probability 93, a number
+    And with no setting it is called with label "allow" and refuse_probability 10
+
+  @unit
+  Scenario: haven seeds the sign-up screening model on the Bedrock provider at llmsim
+    Given a stack that runs the llm lane and names no AWS access keys
     When haven runs the storage seed for it
-    Then a TypeSafe provider row points at llmsim and offers the model "sign-up-screening"
+    Then the Bedrock provider row points at llmsim and offers the model "sign-up-screening"
     And the sign-up AI judge reaches llmsim once SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_SCREENING_PROMPT_PROJECT name that organisation's gateway key and prompt project
 
   @unit

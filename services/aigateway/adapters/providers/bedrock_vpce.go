@@ -1216,16 +1216,13 @@ func toolSchemaDocument(params *bfschemas.ToolFunctionParameters) map[string]any
 }
 
 // documentToJSONString serializes a Bedrock input document into a JSON string,
-// matching OpenAI's stringified tool-call arguments format.
+// matching OpenAI's stringified tool-call arguments format. Unmarshalling into any would
+// turn each number into the SDK's document.Number, a string type that marshals quoted.
 func documentToJSONString(doc brdocument.Interface) string {
 	if doc == nil {
 		return "{}"
 	}
-	var decoded any
-	if err := doc.UnmarshalSmithyDocument(&decoded); err != nil {
-		return "{}"
-	}
-	b, err := sonic.Marshal(decoded)
+	b, err := doc.MarshalSmithyDocument()
 	if err != nil {
 		return "{}"
 	}

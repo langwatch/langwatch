@@ -6,11 +6,10 @@
 import {
   SIGN_UP_DECISION_OPTION_NAMES,
   SIGN_UP_DECISION_QUESTION_ID,
-  signUpDecisionTextOf,
   type SignUpDecisionOption,
   type SignUpDecisionPrompt,
 } from "./question.ts";
-import type { SignUpRow } from "./rows.ts";
+import { promptFor, signUpTextOf, type SignUpRow } from "./rows.ts";
 
 export const LLM_CATEGORY_EVALUATOR = "langevals/llm_category";
 
@@ -40,8 +39,7 @@ export function llmCategorySettingsOf({
 
 /** The evaluator's data: the row as production writes it, mapped to the judge's input. */
 export function evaluationDataOf({ row }: { row: SignUpRow }): { input: string } {
-  const { door, email, name, companyName } = row;
-  return { input: signUpDecisionTextOf({ door, email, name, companyName }) };
+  return { input: signUpTextOf({ row }) };
 }
 
 /** What the evaluate route answers; the SDK's `EvaluationResult` fits it. */
@@ -122,7 +120,7 @@ export async function askDecisionModel({
   try {
     const reply = await evaluate(LLM_CATEGORY_EVALUATOR, {
       data: evaluationDataOf({ row }),
-      settings: { ...llmCategorySettingsOf({ model, prompt }) },
+      settings: { ...llmCategorySettingsOf({ model, prompt: promptFor({ row, prompt }) }) },
       name: EVALUATION_NAME,
     });
     return verdictOf({ reply });

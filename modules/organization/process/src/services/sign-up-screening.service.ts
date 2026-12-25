@@ -35,6 +35,7 @@ import {
 } from "../rules/sign-up-screening.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpModelAnswer } from "./sign-up-decision-model.service.ts";
+import type { SignUpLinkedAccounts } from "./sign-up-google-sign-in.service.ts";
 import type { SignUpReviewService } from "./sign-up-review.service.ts";
 import {
   type SignUpDecisionModel,
@@ -57,6 +58,7 @@ type ScreeningRequest = Readonly<{
   email: string;
   name?: string | null;
   door: SignUpDoor;
+  provider?: SignUpScreeningRequest["provider"];
   providerFacts?: SignUpProviderFacts;
   /** A paying organization's member, or an account staff accepted: never held, nor asked about. */
   exempt?: boolean;
@@ -103,7 +105,8 @@ type SignUpScreeningDependencies = Readonly<{
       email: string | null;
       name: string | null;
     }> | null>;
-  }>;
+  }> &
+    SignUpLinkedAccounts;
   /**
    * An existing account that belongs to an organization on a paid plan is screened for the record
    * but never held: the hold is for free accounts, not a paying customer's traffic.
@@ -366,6 +369,7 @@ export class SignUpScreeningService {
       name,
       companyName,
       series,
+      provider: request.provider,
       providerFacts: request.providerFacts,
       userId,
       facts,

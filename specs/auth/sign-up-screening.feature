@@ -13,9 +13,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # verdict as a SignUpScreened fact and the address and name in the attempt store, and refuses
   # nobody; enforce refuses what the score or the model refuses (see the refusals below).
   # Unset, LangWatch Cloud watches and a self-hosted installation is off. The decision
-  # model is Jev, asked one category question ("allow" or "refuse") through instant-eval-judge's
-  # classify, sent through our own AI gateway on a LangWatch-owned virtual key (ADR-223, the
-  # gateway revision), never on JEV_API_KEY, within 2 seconds, in the words
+  # model is Claude Haiku on AWS Bedrock in the EU, asked one choice question ("allow" or
+  # "refuse") with a forced answer tool through our own AI gateway's Messages route on a
+  # LangWatch-owned virtual key (ADR-223, the gateway revision), within 2 seconds, in the words
   # of the versioned prompt "screening/account-question" tagged "production" in the project
   # SIGN_UP_SCREENING_PROMPT_PROJECT names. Its probability of refuse reads through two bands:
   # below 0.40 allow, 0.75 or more refuse, unsure between. SIGN_UP_SCREENING_MODEL switches it:
@@ -228,7 +228,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   @unit
   Scenario: A prompt that is not the question's shape gives the decision model no answer
-    Given the tagged version's text is not JSON holding instructions and exactly the options "allow" and "refuse"
+    Given the tagged version's text is not JSON holding instructions, exactly the options "allow" and "refuse", and at most the words on a Google sign-in
     When the sign-up screening asks the decision model
     Then the classifier is not asked and the model gives no answer, so the score's bands decide
     And the failure names why the prompt was refused without quoting its text
@@ -298,27 +298,48 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the classifier is asked the one sign-up question about a text holding the door, the address and the first 200 characters of the name, one field per line
     And a line break typed into the name cannot start a field of its own
 
+  # The line only says how the person signed in. What it is worth is the versioned prompt's to say:
+  # strong on a company's own domain, weak on a free mailbox, and never an automatic allow.
+  @unit
+  Scenario: The decision model is told when the person signed in with Google
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    When "sam@acme.io" signs up through Google, whose profile names the hosted domain "acme.io"
+    Then the classifier's text says the sign-in is a Google Workspace account on the email's own domain
+    And with no hosted domain, or another one, it says only that the sign-in is a Google account
+    And a sign-up through GitHub, a passkey or email has no sign-in line
+    And only a Google account's question carries the prompt's own words on what the sign-in is worth
+    And a refuse from the decision model still decides
+
+  @unit
+  Scenario: A founder who signs in with Google is shown to the decision model so when they create a company
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    And the account "sam.jones@acme.io" signs in with Google, directly or through Auth0
+    When the founder creates the company "123"
+    Then the classifier's text says the sign-in is a Google account
+    And the same holds for an account made before screening, at its first gated door
+    But when the account's sign-in methods cannot be read within half a second, the text has no sign-in line and the failure is reported
+
   @unit
   Scenario: The decision model's call is traced with ids and enums only
     When the decision model answers "refuse" with a refuse probability of 0.9
     Then a span records the door, the outcome, the answer and the refuse probability
     And the span holds neither the address nor the name
 
-  # The decision model goes through our own AI gateway (ADR-223, the gateway revision). The Jev
-  # provider key lives once, as a model provider in the screening prompt's project; organization
-  # holds two virtual keys minted there by an operator: SIGN_UP_SCREENING_GATEWAY_KEY for
-  # sign-ups and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY for companies, each with its own rate
-  # limit, budget and pinned Jev version behind the alias "sign-up-screening". There is no
-  # fallback to JEV_API_KEY. A call the gateway refuses or cannot answer is no answer, and the
-  # score's bands decide, as on every no-answer (ADR-223 v18).
+  # The decision model goes through our own AI gateway (ADR-223, the gateway revision). The AWS
+  # Bedrock provider (EU regions only) lives once, as a model provider in the screening prompt's
+  # project; organization holds two virtual keys minted there by an operator:
+  # SIGN_UP_SCREENING_GATEWAY_KEY for sign-ups and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY for
+  # companies, each with its own rate limit, budget and pinned EU Claude model behind the alias
+  # "sign-up-screening". There is no fallback to another key or model. A call the gateway refuses
+  # or cannot answer is no answer, and the score's bands decide, as on every no-answer (ADR-223 v18).
 
   @unit
-  Scenario: The decision model asks Jev through the AI gateway on the sign-up screening key
+  Scenario: The decision model asks Claude on Bedrock EU through the AI gateway on the sign-up screening key
     Given SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY are set
     When the sign-up screening asks the decision model
-    Then instant-eval-judge's classify is called with the one category question, in the prompt's words, with options "allow" and "refuse", and a 2-second stop signal
-    And with a decision model on the gateway's "/v1/systemone", on the System One wire, naming the model "sign-up-screening" and carrying the sign-up screening key
-    And marked as metered by the gateway, so the judge writes no spend row of its own
+    Then one Messages call is sent to the gateway's "/v1/messages", naming the model "sign-up-screening" and carrying the sign-up screening key, with a 2-second stop signal
+    And it holds the one category question in the prompt's words, with options "allow" and "refuse", and a forced "answer" tool
+    And the gateway meters it, so the screening writes no spend row of its own
     And a company created or renamed is asked on the company screening key, so renames cannot spend the sign-ups' rate limit or budget
 
   @unit
@@ -338,19 +359,19 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   Scenario: A company with no company screening gateway key gets no model answer
     Given SIGN_UP_SCREENING_GATEWAY_KEY is set and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is not
     When a company is screened
-    Then instant-eval-judge is not called
+    Then the gateway is not called
     And the decision model gives no answer with reason "model_unavailable", so the score's bands decide
 
   @unit
-  Scenario: The decision model never falls back to the direct classifier key
+  Scenario: The decision model never falls back to another key or model
     Given the gateway gives no answer for a sign-up
     When the sign-up screening asks the decision model
-    Then instant-eval-judge is asked once, through the gateway, and never on LangWatch's own classifier key
+    Then the gateway is asked once, on the sign-up screening key, and nothing else is asked
 
   @unit
   Scenario Outline: A gateway that refuses or cannot answer gives no model answer
     Given SIGN_UP_SCREENING_MODEL is "enforce"
-    And the gateway <fails>, which the judge reports as "<skip>"
+    And the gateway <fails>, which the channel reads as "<skip>"
     When "xkqzvbtw@gmail.com" signs up
     Then the decision model gives no answer with reason "<reason>"
     And the score's bands decide, as on every no-answer
@@ -361,7 +382,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
       | is down or unreachable                                 | classifier_provider_unavailable | model_failed  | reported     |
       | answers 429, the key past its rate limit               | classifier_rate_limited         | model_capped  | not reported |
       | answers 402 "budget_exceeded", the key over its budget | classifier_rate_limited         | model_capped  | not reported |
-      | relays a 402 from TypeSafe, our account out of credit  | classifier_key_invalid          | model_failed  | reported     |
+      | relays a 402, the provider account out of credit      | classifier_key_invalid          | model_failed  | reported     |
       | answers 401, the key unknown or revoked                | classifier_key_invalid          | model_failed  | reported     |
       | answers 404, a route or alias it does not serve        | classifier_failed               | model_failed  | reported     |
 
@@ -421,10 +442,25 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And neither key's value appears in the answer
 
   @unit
-  Scenario: The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back
-    When the sign-up question is put on the hosted classifier's wire
-    Then it is one "choice" question whose criteria are "allow" and "refuse"
-    And the classifier's probabilities for "allow" and "refuse" read back as the refuse probability
+  Scenario: The sign-up question goes to the gateway as a forced answer tool call and its refuse probability is read back
+    When the sign-up question is put in a Messages body
+    Then the system text holds the prompt's instructions and the "allow" and "refuse" options, each with its description
+    And the one tool is "answer", holding a label of "allow" or "refuse" and a refuse probability from 0 to 100, and the model must call it
+    And the answer tool's refuse probability reads back as a share from 0 to 1, and an answer without it reads back as none
+
+  # A model answering on a 0 to 1 scale would read as almost certain to allow.
+  @unit
+  Scenario: An answer whose label its refuse probability contradicts gives no model answer
+    When the model answers "refuse" with a probability below the allow band, "allow" with one past the refuse band, or no known label
+    Then the answer reads back as none, so the score's bands decide and it is reported
+    And between the two bands either label is accepted and the answer is unsure
+
+  @unit
+  Scenario: Every decision model call is counted by its result
+    When the sign-up screening asks the decision model
+    Then one count is recorded under "allow", "unsure" or "refuse", or under the reason there was no answer
+    And sign-ups and companies are counted apart
+    And a timeout and a spent rate or budget are counted too, though neither is reported as an error
 
   @unit
   Scenario: An established GitHub account weighs against a random-looking address

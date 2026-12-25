@@ -7,6 +7,10 @@ import {
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import {
+  createRecordingMeterProvider,
+  type RecordingMeterProvider,
+} from "@langwatch/observability/metrics/testing";
+import {
   SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
 } from "@langwatch/organization-contract";
@@ -120,7 +124,8 @@ describe("SignUpDecisionModelService", () => {
       expect(channel.asked[0]?.question).toEqual({
         id: "sign_up_identity",
         kind: "category",
-        ...PROMPT_WORDS,
+        instructions: PROMPT_WORDS.instructions,
+        options: PROMPT_WORDS.options,
       });
     });
 
@@ -337,6 +342,49 @@ describe("SignUpDecisionModelService", () => {
     expect(recorded).not.toContain("Sam Jones");
   });
 
+  describe("when its calls are counted", () => {
+    let meter: RecordingMeterProvider;
+    beforeEach(() => {
+      meter = createRecordingMeterProvider();
+      meter.install();
+    });
+    afterEach(() => {
+      meter.uninstall();
+    });
+
+    /** @scenario "Every decision model call is counted by its result" */
+    it("counts the answer, or the reason there was none", async () => {
+      channel.reply = judged(0.9);
+      await model().decide(QUESTION);
+      channel.reply = async () => instantEvalSkipped("classifier_rate_limited");
+      await model().decide(QUESTION);
+      await model().decide({ ...QUESTION, door: "company", companyName: "Northwind Traders" });
+
+      const counted = (subject: string, result: string) =>
+        meter.valueOf("langwatch_sign_up_screening_model_results_total", { subject, result });
+      expect(counted("sign_ups", "refuse")).toBe(1);
+      expect(counted("sign_ups", "model_capped")).toBe(1);
+      expect(counted("companies", "model_capped")).toBe(1);
+      expect(counted("companies", "refuse")).toBe(0);
+    });
+
+    /** @scenario "Every decision model call is counted by its result" */
+    it("counts a call that never answers as timed out", async () => {
+      vi.useFakeTimers();
+      channel.reply = () => new Promise(() => undefined);
+      const decided = model().decide(QUESTION);
+      await vi.advanceTimersByTimeAsync(SIGN_UP_MODEL_TIMEOUT_MS);
+      await decided;
+
+      expect(
+        meter.valueOf("langwatch_sign_up_screening_model_results_total", {
+          subject: "sign_ups",
+          result: "model_timed_out",
+        }),
+      ).toBe(1);
+    });
+  });
+
   describe("when the AI gateway refuses or cannot answer", () => {
     /** @scenario "A gateway that refuses or cannot answer gives no model answer" */
     it.each([
@@ -349,7 +397,7 @@ describe("SignUpDecisionModelService", () => {
         0,
       ],
       [
-        "relays a 402 from TypeSafe, our account out of credit",
+        "relays a 402, the provider account out of credit",
         "classifier_key_invalid",
         "model_failed",
         1,

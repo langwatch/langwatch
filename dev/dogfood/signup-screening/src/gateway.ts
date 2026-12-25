@@ -1,15 +1,15 @@
 import type { Verdict } from "./decision.ts";
 /**
- * The production candidate's route (ADR-223 v19): Jev asked through our own AI gateway's System One
- * route, on the eval's own virtual key, in the body production sends. The answer's probability of
- * refuse is read at full precision, as production reads it.
+ * The production candidate's route (ADR-223 v23): Claude on AWS Bedrock in the EU, asked through
+ * our own AI gateway's `/v1/messages` on the eval's own virtual key, in the body production sends
+ * and read with production's reader.
  */
 import {
-  SIGN_UP_DECISION_QUESTION_ID,
-  signUpDecisionTextOf,
+  signUpDecisionMessagesBodyOf,
+  signUpDecisionToolAnswerOf,
   type SignUpDecisionPrompt,
 } from "./question.ts";
-import type { SignUpRow } from "./rows.ts";
+import { promptFor, signUpTextOf, type SignUpRow } from "./rows.ts";
 
 export type GatewayConfig = Readonly<{ endpoint: string; apiKey: string }>;
 
@@ -17,8 +17,10 @@ export type GatewayFetch = (url: string, init?: RequestInit) => Promise<Response
 
 /** How long one row waits on the gateway; production waits 2 s, the eval measures the model. */
 const GATEWAY_TIMEOUT_MS = 30_000;
+/** The Messages API version the gateway's `/v1/messages` is spoken in, as production sends it. */
+const ANTHROPIC_VERSION = "2023-06-01";
 
-/** The gateway's System One route and the eval key, or null when no candidate asks through it. */
+/** The gateway's Messages route and the eval key, or null when no candidate asks through it. */
 export function gatewayConfigOf({
   env,
   needed,
@@ -37,10 +39,10 @@ export function gatewayConfigOf({
     .map(([name]) => name);
   if (missing.length > 0) throw new Error(`${missing.join(", ")} must be set`);
   const origin = url.replace(/\/+$/, "").replace(/\/v1$/, "");
-  return { endpoint: `${origin}/v1/systemone`, apiKey };
+  return { endpoint: `${origin}/v1/messages`, apiKey };
 }
 
-/** Jev's body: the model, the row's text as production builds it, the prompt's one question. */
+/** Production's Messages body for the row: the prompt's words, the row's text, a forced tool. */
 export function gatewayRequestBodyOf({
   model,
   row,
@@ -50,59 +52,27 @@ export function gatewayRequestBodyOf({
   row: SignUpRow;
   prompt: SignUpDecisionPrompt;
 }): Record<string, unknown> {
-  const { door, email, name, companyName } = row;
-  return {
+  return signUpDecisionMessagesBodyOf({
     model,
-    state: signUpDecisionTextOf({ door, email, name, companyName }),
-    questions: {
-      [SIGN_UP_DECISION_QUESTION_ID]: {
-        type: "choice",
-        instructions: prompt.instructions,
-        criteria: Object.fromEntries(
-          prompt.options.map(({ name: option, description }) => [option, description]),
-        ),
-      },
-    },
-  };
+    prompt: promptFor({ row, prompt }),
+    text: signUpTextOf({ row }),
+  });
 }
 
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function isProbability(value: unknown): value is number {
-  return typeof value === "number" && value >= 0 && value <= 1;
-}
-
-const NO_ANSWER: Verdict = {
-  kind: "no_answer",
-  reason: "unknown_label",
-  details: "no answer to the sign-up question",
-};
-
-/**
- * The answer's probability of refuse, read as production reads it: an answer with any probability
- * outside 0 to 1 is no answer; refuse, else one minus allow, else the choice; a refusal names
- * its status only.
- */
+/** The answer tool's refuse probability, read as production reads it; a refusal names a status. */
 export function gatewayVerdictOf({ status, body }: { status: number; body: unknown }): Verdict {
   if (status < 200 || status >= 300) {
     return { kind: "no_answer", reason: "error", details: `gateway answered ${status}` };
   }
-  const answer = recordOf(recordOf(recordOf(body)?.answers)?.[SIGN_UP_DECISION_QUESTION_ID]);
-  if (!answer) return NO_ANSWER;
-  const probabilities = recordOf(answer.probabilities);
-  if (probabilities && !Object.values(probabilities).every(isProbability)) return NO_ANSWER;
-  const { refuse, allow } = probabilities ?? {};
-  let refuseProbability: number | undefined;
-  if (isProbability(refuse)) refuseProbability = refuse;
-  else if (isProbability(allow)) refuseProbability = 1 - allow;
-  else if (answer.choice === "refuse" || answer.choice === "allow") {
-    refuseProbability = answer.choice === "refuse" ? 1 : 0;
+  const read = signUpDecisionToolAnswerOf({ body });
+  if (read.kind === "no_answer") {
+    return {
+      kind: "no_answer",
+      reason: "unknown_label",
+      details: "no answer to the sign-up question",
+    };
   }
-  if (refuseProbability === undefined) return NO_ANSWER;
+  const { refuseProbability } = read;
   const label = refuseProbability >= 0.5 ? "refuse" : "allow";
   return { kind: "answered", label, refuseProbability, exact: true };
 }
@@ -124,7 +94,11 @@ export async function askThroughGateway({
   try {
     const response = await fetch(config.endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.apiKey}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${config.apiKey}`,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+      },
       body: JSON.stringify(gatewayRequestBodyOf({ model, row, prompt })),
       redirect: "error",
       signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),

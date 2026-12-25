@@ -1,12 +1,12 @@
 import type {
   InstantEvalCategoryQuestion,
-  InstantEvalGatewayTrace,
   InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import type { SignUpDoor, SignUpScreeningGatewayKeyState } from "@langwatch/organization-contract";
 import { Secret } from "@langwatch/secrets";
 
 import type { SignUpScreeningSubject } from "../rules/sign-up-screening-gateway.rules.ts";
+import type { SignUpScreeningGatewayTrace } from "../rules/sign-up-screening-trace.rules.ts";
 
 /** The AI gateway key sign-ups are asked on (ADR-223): minted by an operator, never in code. */
 export const signUpScreeningGatewayKey = Secret.load("SIGN_UP_SCREENING_GATEWAY_KEY", {
@@ -26,12 +26,12 @@ export type SignUpDecisionModelRequest = Readonly<{
   question: InstantEvalCategoryQuestion;
   signal: AbortSignal;
   /** The screening's trace for the gateway to join, and its ids-only metadata. */
-  gatewayTrace: InstantEvalGatewayTrace;
+  gatewayTrace: SignUpScreeningGatewayTrace;
 }>;
 
 /**
- * The decision model (ADR-223 decision 6): Jev, asked the one sign-up question through
- * instant-eval-judge's `classify`, sent through our own AI gateway on the screening keys.
+ * The decision model (ADR-223 decision 6): Claude on Bedrock EU, asked the one sign-up question
+ * as a forced tool call, sent through our own AI gateway on the screening keys.
  */
 export abstract class SignUpDecisionModelChannel {
   abstract ask(request: SignUpDecisionModelRequest): Promise<InstantEvalJudgement>;
