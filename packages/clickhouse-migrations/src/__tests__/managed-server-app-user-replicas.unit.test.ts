@@ -87,7 +87,7 @@ describe("given a managed server that has the app's user", () => {
 
     await expect(provisionManagedAppUser(urls)).resolves.toEqual({ statements: 1 });
 
-    expect(sent).toEqual([expect.stringMatching(/^GRANT INSERT, .* TO app_write WITH REPLACE/)]);
+    expect(sent).toEqual([expect.stringMatching(/^GRANT INSERT, .* TO app_write$/)]);
   });
 
   /** @scenario "The app's user is brought back to its rights" */

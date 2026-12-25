@@ -41,6 +41,55 @@ const APP_SYSTEM_TABLES = [
   "storage_policies",
 ];
 
+/** An administrator of users and of one database, who may give one read of a system table. */
+async function limitedAdministrator({
+  admin,
+  adminUrl,
+  user,
+  database,
+}: {
+  admin: ClickHouseClient;
+  adminUrl: string;
+  user: string;
+  database: string;
+}): Promise<string> {
+  const limited = new URL(adminUrl);
+  limited.username = `${user}_admin`;
+  limited.password = "made-up";
+  for (const query of [
+    `CREATE USER ${user}_admin IDENTIFIED BY 'made-up'`,
+    `GRANT ACCESS MANAGEMENT ON *.* TO ${user}_admin`,
+    `GRANT SELECT ON system.* TO ${user}_admin`,
+    `GRANT SELECT ON system.disks TO ${user}_admin WITH GRANT OPTION`,
+    `GRANT INSERT ON system.parts TO ${user}_admin WITH GRANT OPTION`,
+    `GRANT SELECT, INSERT, ALTER, OPTIMIZE ON ${database}.* TO ${user}_admin WITH GRANT OPTION`,
+    `GRANT SELECT ON ${database}*.* TO ${user}_admin WITH GRANT OPTION`,
+  ]) {
+    await admin.command({ query });
+  }
+  return limited.toString();
+}
+
+/** Every answer the app gets to its statements while something else runs. */
+async function answersWhile({
+  answerTo,
+  statements,
+  run,
+}: {
+  answerTo: (statement: string) => Promise<unknown>;
+  statements: readonly string[];
+  run: () => Promise<unknown>;
+}): Promise<unknown[]> {
+  let isDone = false;
+  const answers = new Set<unknown>();
+  const senders = statements.map(async (statement) => {
+    while (!isDone) answers.add(await answerTo(statement));
+  });
+  await run().finally(() => (isDone = true));
+  await Promise.all(senders);
+  return [...answers];
+}
+
 describe("given the app's user the upgrade made on a managed server", () => {
   let admin: ClickHouseClient;
   let app: ClickHouseClient;
@@ -100,6 +149,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
   }
 
   const provision = () => provisionManagedAppUser({ adminUrl, appUrl });
+
+  const limitedAdminUrl = () => limitedAdministrator({ admin, adminUrl, user, database });
   const ownAccess = () =>
     [
       `${user} SELECT ${database}.*`,
@@ -144,8 +195,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
 
   afterEach(async () => {
     await app?.close();
-    await admin.command({ query: `DROP USER IF EXISTS ${user}` });
-    await admin.command({ query: `DROP ROLE IF EXISTS ${role}` });
+    await admin.command({ query: `DROP USER IF EXISTS ${user}, ${user}_admin` });
+    await admin.command({ query: `DROP ROLE IF EXISTS ${role}, ${user}_other` });
     await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
     await admin.close();
   });
@@ -310,17 +361,11 @@ describe("given the app's user the upgrade made on a managed server", () => {
       await admin.command({ query: `DROP ROLE ${role}` });
       const buffered =
         "INSERT INTO spans SETTINGS async_insert = 1, wait_for_async_insert = 1, async_insert_use_adaptive_busy_timeout = 0, async_insert_busy_timeout_max_ms = 1000";
-      let isDone = false;
-      const answers = new Set<unknown>();
-      const writers = Array.from({ length: 4 }, async (_each, writer) => {
-        while (!isDone) answers.add(await answerTo(`${buffered} VALUES ('t', 'w${writer}', 1)`));
-      });
+      const statements = ["a", "b", "c", "d"].map((id) => `${buffered} VALUES ('t', '${id}', 1)`);
 
-      await provision();
-      isDone = true;
-      await Promise.all(writers);
+      const answers = await answersWhile({ answerTo, statements, run: provision });
 
-      expect([...answers]).toEqual(["accepted"]);
+      expect(answers).toEqual(["accepted"]);
       expect(await accessOf()).toEqual(ownAccess());
     });
 
@@ -346,25 +391,138 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await accessOf()).toEqual(ownAccess());
     });
 
-    /** @scenario "A system table the administrator may not give does not stop the upgrade" */
-    it("goes on without the system tables an administrator may not give", async () => {
-      const limited = new URL(adminUrl);
-      limited.username = `${user}_admin`;
-      limited.password = "made-up";
+    /** @scenario "The app reads while its user is corrected" */
+    it.each([
+      [
+        "a role of its own",
+        () => [
+          `GRANT ${user}_other TO ${user}`,
+          `ALTER USER ${user} DEFAULT ROLE ${user}_other`,
+          `DROP ROLE ${role}`,
+        ],
+        () => `${user}_other`,
+      ],
+      [
+        "a role inside its write role",
+        () => [`GRANT ${user}_other TO ${role}`],
+        () => `${user}_other`,
+      ],
+      ["its write role", () => [], () => role],
+    ])("refuses no read and no insert while the reads go from %s", async (_from, given, holder) => {
       for (const query of [
-        `DROP USER ${user}`,
-        `DROP ROLE ${role}`,
-        `CREATE USER ${user}_admin IDENTIFIED BY 'made-up'`,
-        `GRANT ACCESS MANAGEMENT ON *.* TO ${user}_admin`,
-        `GRANT SELECT ON system.* TO ${user}_admin`,
-        `GRANT SELECT ON system.disks TO ${user}_admin WITH GRANT OPTION`,
-        `GRANT INSERT ON system.parts TO ${user}_admin WITH GRANT OPTION`,
-        `GRANT SELECT, INSERT, ALTER, OPTIMIZE ON ${database}.* TO ${user}_admin WITH GRANT OPTION`,
+        `CREATE ROLE ${user}_other`,
+        `GRANT INSERT ON ${database}.* TO ${user}_other`,
+        ...given(),
+        `GRANT SELECT ON ${database}.*, SELECT ON system.parts TO ${holder()}`,
+        `REVOKE SELECT ON *.* FROM ${user}`,
+        `GRANT TRUNCATE ON ${database}.* TO ${user}`,
       ]) {
         await admin.command({ query });
       }
+      const statements = [
+        "SELECT count() FROM spans",
+        "SELECT count() FROM system.parts",
+        "INSERT INTO spans VALUES ('t', 'r', 1)",
+      ];
 
-      await provisionManagedAppUser({ adminUrl: limited.toString(), appUrl });
+      const answers = await answersWhile({ answerTo, statements, run: provision });
+
+      expect(answers).toEqual(["accepted"]);
+      expect(await accessOf()).toEqual(ownAccess());
+      expect(await provision()).toEqual({ statements: 0 });
+    });
+
+    /** @scenario "A right the administrator lacks does not stop the correction of the others" */
+    it.each([
+      ["a right to write", () => [`GRANT INSERT ON ${database}.* TO ${user}`]],
+      [
+        "a right to give its reads on",
+        () => [`GRANT SELECT ON ${database}.* TO ${user} WITH GRANT OPTION`],
+      ],
+      [
+        "two rights to write, and a table it cannot read",
+        () => [
+          `GRANT INSERT(Id, Cost), ALTER UPDATE ON ${database}.spans TO ${user}`,
+          `REVOKE SELECT ON ${database}.totals FROM ${user}`,
+        ],
+      ],
+    ])("corrects %s beside a read it may not give", async (_drift, given) => {
+      const limited = await limitedAdminUrl();
+      for (const query of [...given(), `GRANT SELECT ON system.parts TO ${user}`]) {
+        await admin.command({ query });
+      }
+      const statements = ["SELECT count() FROM spans", "SELECT count() FROM system.parts"];
+
+      const answers = await answersWhile({
+        answerTo,
+        statements,
+        run: () => provisionManagedAppUser({ adminUrl: limited, appUrl }),
+      });
+
+      expect(answers).toEqual(["accepted"]);
+      expect(await accessOf()).toEqual(ownAccess());
+      expect(warn).not.toHaveBeenCalled();
+      expect(await provisionManagedAppUser({ adminUrl: limited, appUrl })).toEqual({
+        statements: 0,
+      });
+    });
+
+    /** @scenario "A right the administrator lacks does not stop the correction of the others" */
+    it.each([
+      ["a read of every table", () => `SELECT ON *.*`, () => user],
+      ["a read of names that start alike", () => `SELECT ON ${database}*.*`, () => user],
+      ["a read of a system table by its role", () => "SELECT ON system.parts", () => role],
+    ])("leaves %s and names it in the log", async (_what, read, holder) => {
+      const limited = await limitedAdminUrl();
+      await admin.command({ query: `GRANT ${read()} TO ${holder()}` });
+      await admin.command({ query: `GRANT SELECT ON system.parts TO ${holder()}` });
+      const statements = ["SELECT count() FROM spans", "SELECT count() FROM system.parts"];
+
+      const answers = await answersWhile({
+        answerTo,
+        statements,
+        run: () => provisionManagedAppUser({ adminUrl: limited, appUrl }),
+      });
+
+      expect(answers).toEqual(["accepted"]);
+      expect(warn.mock.calls.map(([fields]) => fields)).toEqual([{ user, reads: [read()] }]);
+      expect(await provisionManagedAppUser({ adminUrl: limited, appUrl })).toEqual({
+        statements: 0,
+      });
+    });
+
+    /** @scenario "A right the administrator lacks does not stop the correction of the others" */
+    it.each([
+      ["the user", () => user],
+      ["its role", () => role],
+    ])("stops where %s keeps a right to write that is not its own", async (_who, holder) => {
+      const limited = await limitedAdminUrl();
+      await admin.command({ query: `GRANT INSERT ON *.* TO ${holder()}` });
+
+      await expect(provisionManagedAppUser({ adminUrl: limited, appUrl })).rejects.toMatchObject({
+        code: ACCESS_DENIED,
+      });
+    });
+
+    /** @scenario "A right the administrator lacks does not stop the correction of the others" */
+    it("stops before it takes a right that holds those of the role inside it", async () => {
+      const limited = await limitedAdminUrl();
+      await admin.command({ query: `GRANT ALTER ON ${database}.* TO ${role}` });
+      await admin.command({ query: `GRANT SELECT ON system.parts TO ${role}` });
+
+      await expect(provisionManagedAppUser({ adminUrl: limited, appUrl })).rejects.toMatchObject({
+        code: ACCESS_DENIED,
+      });
+      expect(await answerTo("ALTER TABLE spans DELETE WHERE Id = 'a'")).toBe("accepted");
+    });
+
+    /** @scenario "A system table the administrator may not give does not stop the upgrade" */
+    it("goes on without the system tables an administrator may not give", async () => {
+      const limited = await limitedAdminUrl();
+      await admin.command({ query: `DROP USER ${user}` });
+      await admin.command({ query: `DROP ROLE ${role}` });
+
+      await provisionManagedAppUser({ adminUrl: limited, appUrl });
 
       expect(await accessOf()).toEqual(ownAccess());
       expect(await answerTo("INSERT INTO spans VALUES ('t', 'f', 1)")).toBe("accepted");
@@ -375,9 +533,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
       ]);
       // A later correction asks for no read the user did not have.
       await admin.command({ query: `GRANT INSERT ON system.parts TO ${user}` });
-      await provisionManagedAppUser({ adminUrl: limited.toString(), appUrl });
+      await provisionManagedAppUser({ adminUrl: limited, appUrl });
       expect(await accessOf()).toEqual(ownAccess());
-      await admin.command({ query: `DROP USER ${user}_admin` });
     });
 
     /** @scenario "The app's user is brought back to its rights" */

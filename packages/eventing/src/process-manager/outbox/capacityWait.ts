@@ -7,10 +7,9 @@ import {
 } from "../../services/errorHandling.ts";
 
 /**
- * What refused a delivery for want of capacity, which clears as the load drains: a queue over its
- * tenant backlog bound (ADR-093), ClickHouse with no statement slot or memory, or a receiver's
- * rate limit. Also a store it must check first that does not answer, and a write held while its
- * organization moves to another ClickHouse server.
+ * What refused a delivery for want of capacity, which clears by itself: a full tenant backlog
+ * (ADR-093), a busy ClickHouse, a receiver's rate limit, a store that cannot be checked first, or
+ * a write held while its organization moves to another ClickHouse server.
  */
 export type CapacityRefusal =
   | "tenant_backlog"

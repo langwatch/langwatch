@@ -208,6 +208,23 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then no insert is refused, because the role is given before the user's own rights are taken
 
   @integration
+  Scenario: The app reads while its user is corrected
+    Given the app's user reads its rows and a system table by a role of its own, or by its write role
+    When the upgrade runs while the app reads
+    Then no read is refused, because the user has each read itself before a role is taken
+
+  # A server lets an administrator neither give nor take a right that administrator lacks, and
+  # refuses a whole statement for one such right.
+  @integration
+  Scenario: A right the administrator lacks does not stop the correction of the others
+    Given another administrator let the app's user read a system table, or every table
+    And the administrator of the upgrade may neither give nor take that read
+    When the upgrade corrects the user
+    Then each other right it should not have is taken, and no read is refused meanwhile
+    And a read that is more than its own stays and is named in the log
+    And a right to write that cannot be taken stops the upgrade
+
+  @integration
   Scenario: A system table the administrator may not give does not stop the upgrade
     Given an administrator without the right to give a read of a system table
     When the upgrade makes the app's user
