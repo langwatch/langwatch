@@ -471,6 +471,13 @@ function quietOf({
   return quietSinceWordsOf({ ...read, enabled, level, now: nowEpochMs() });
 }
 
+/** Whether the evaluation judges traces as they arrive: it is on and has no schedule. */
+function isJudgingArrivals(
+  monitor: { enabled: boolean; level: string } | undefined | null,
+): boolean {
+  return monitor?.enabled === true && monitor.level !== "batch";
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -498,12 +505,11 @@ export default function OnlineEvaluationDetailsScreen() {
     refreshMs,
   });
 
-  const isJudgingArrivals = monitor.data?.enabled === true && monitor.data.level !== "batch";
   const lastRunAt = useLastRunAt({
     projectId,
     monitorId,
     timeZone,
-    enabled: editor === true && isJudgingArrivals,
+    enabled: editor === true && isJudgingArrivals(monitor.data),
   });
 
   const toggle = useToggleMonitor({

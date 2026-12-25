@@ -572,6 +572,11 @@ function batchLimitNoteFor({
   });
 }
 
+function batchOverlapNoteFor(what: WhatToEvaluate): string | undefined {
+  if (!what.isBatch) return undefined;
+  return batchOverlapNoteOf({ schedule: what.schedule, item: what.level });
+}
+
 /** Says why Save did nothing, once Save was pressed. */
 function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm> }) {
   if (!form.hasAttempted || (form.canSave && !hasIssues(form.issues))) return null;
@@ -630,6 +635,19 @@ function modelPriceOf({
   if (estimate.status !== "estimated" || estimate.engine !== engine) return undefined;
   if (estimate.engine === "code") return undefined;
   return pricePerThousand(estimate.estimate.costPerCallUsd);
+}
+
+/** Whether the judge's call is sized, but no cost rule or catalogue entry prices it. */
+function isUnpricedJudge({
+  estimate,
+  engine,
+}: {
+  estimate: ReturnType<typeof useOnlineEvaluationEstimate>;
+  engine: string | null;
+}): boolean {
+  if (estimate.status !== "estimated" || estimate.engine !== "llm_judge") return false;
+  const { basis, tokensPerCall } = estimate.estimate.pricing;
+  return engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
 }
 
 export function OnlineEvaluationEditor({
@@ -812,11 +830,7 @@ export function OnlineEvaluationEditor({
                   sampleError={issues.sample}
                   batchItems={batchItemsOf(what)}
                   batchLimitNote={batchLimitNoteFor({ what, estimate })}
-                  batchOverlapNote={
-                    what.isBatch
-                      ? batchOverlapNoteOf({ schedule: what.schedule, item: what.level })
-                      : undefined
-                  }
+                  batchOverlapNote={batchOverlapNoteFor(what)}
                   followUps={
                     hasFollowUps ? (
                       <LentFollowUpActions
@@ -880,13 +894,7 @@ export function OnlineEvaluationEditor({
                     onChange: form.setDailyCap,
                     error: issues.dailyCap,
                     isWorkflow: picked?.type === "workflow",
-                    // A sized judge call no cost rule or catalogue entry prices.
-                    isUnpriced:
-                      estimate.status === "estimated" &&
-                      estimate.engine === "llm_judge" &&
-                      running.engine === "llm_judge" &&
-                      estimate.estimate.pricing.basis === "unpriced" &&
-                      estimate.estimate.pricing.tokensPerCall !== null,
+                    isUnpriced: isUnpricedJudge({ estimate, engine: running.engine }),
                   }
             }
           />

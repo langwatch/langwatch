@@ -32,7 +32,6 @@ import {
   judgeWriteOf,
   withLevelPrompt,
   withPromptOverLevel,
-  type JudgeBase,
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";

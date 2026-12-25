@@ -45,7 +45,8 @@ describe("creating an evaluator from the editor", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     const step = getFlowCallbacks("workflowSelectorForEvaluator");
-    expect((step?.readInputs as () => readonly string[])()).toEqual(["input", "output"]);
+    const readInputs = step?.readInputs as (() => readonly string[]) | undefined;
+    expect(readInputs?.()).toEqual(["input", "output"]);
   });
 
   /** @scenario "An evaluator created from the editor comes back picked" */
