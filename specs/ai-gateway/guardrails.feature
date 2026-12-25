@@ -191,6 +191,14 @@ Feature: Guardrails wrap every gateway dispatch
       But an allow every guardrail granted carries no reason and no mark
 
     @unit
+    Scenario: a stream chunk let through without a verdict marks the span and the log
+      Given a stream whose chunk guardrail gives no verdict in time, or answers allow with a reason
+      When the chunks pass through
+      Then every chunk reaches the client
+      And the first one is logged as fail open and marks the span `langwatch.guardrail.fail_open=true`
+      And later chunks of the same stream add no log line and no event
+
+    @unit
     Scenario: the caller's cancellation reaches the evaluator
       Given the data plane abandons a guardrail check while its evaluator runs
       Then the evaluator's run is told to stop

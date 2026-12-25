@@ -26,7 +26,6 @@ type InstantRouteCall = Readonly<{
   projectId: string;
   text: string;
   questions: readonly InstantEvalQuestion[];
-  isGuardrail: boolean;
   flags: EvaluationRouteFlags;
 }>;
 
@@ -83,7 +82,6 @@ export class EvaluationJudgeRouteService {
   private async routeOf({
     isHostedModel,
     isRoutable,
-    isGuardrail,
     text,
     questions,
     call,
@@ -91,19 +89,18 @@ export class EvaluationJudgeRouteService {
     if (!isHostedModel) return undefined;
     const flags = await this.flagsOf({ isRoutable, call });
     if (flags.isJudgeRouted) return LLM_JUDGE_ROUTE;
-    return this.instantRouteOf({ projectId: call.projectId, text, questions, isGuardrail, flags });
+    return this.instantRouteOf({ projectId: call.projectId, text, questions, flags });
   }
 
   /**
    * A leaf read that throws leaves the call unrouted, as runs and the door do. The leaf is asked
-   * with every flag off too: it may have no classifier and route anyway. While a classifier is
-   * there, only the every-call flag moves a guardrail off it.
+   * with every flag off too: it may have no classifier and route anyway. A guardrail reads the
+   * same flags the same way, so it is judged by the model of the same check run directly.
    */
   private async instantRouteOf({
     projectId,
     text,
     questions,
-    isGuardrail,
     flags: { isEveryCall, isInstant },
   }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     try {
@@ -114,7 +111,7 @@ export class EvaluationJudgeRouteService {
       });
       if (routed.outcome !== "routed") return undefined;
       // With no hosted classifier here the call is routed anyway: recall it as one.
-      const isSwitchedOn = isEveryCall || (isInstant && !isGuardrail);
+      const isSwitchedOn = isEveryCall || isInstant;
       return isSwitchedOn || routed.isOnlyAnswer ? SEARCH_ROUTE : undefined;
     } catch (error) {
       logger.warn({ error, projectId }, "routed Instant read failed; unrouted");

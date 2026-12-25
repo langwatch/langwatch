@@ -50,7 +50,7 @@ export interface InstantEvalLlmJudgeRequest {
 /**
  * The question's answer (`verdict` for yes or no, `score`, or `label`) with the tokens it billed,
  * or a skip; a skip after a send still bills its tokens. `isUsageUnread`: the call went out but no
- * usage came back (a timeout or a lost socket), so what the provider charged is unknown.
+ * usage came back, so what the provider charged is unknown. `isTimedOut`: `timeoutMs` ran out.
  */
 export type InstantEvalLlmJudgeAnswer =
   | (Readonly<{ outcome: "answered"; inputTokens: number; outputTokens: number }> &
@@ -61,6 +61,7 @@ export type InstantEvalLlmJudgeAnswer =
       inputTokens: number;
       outputTokens: number;
       isUsageUnread?: boolean;
+      isTimedOut?: true;
     }>;
 
 /** A caller's own tool call, sent whole: the scenario judge's verdict or its turn decision. */

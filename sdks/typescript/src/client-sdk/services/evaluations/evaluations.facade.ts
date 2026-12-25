@@ -43,9 +43,21 @@ function toEvaluationResult(responseData: EvaluateResponse): EvaluationResult {
  */
 const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set(["presidio/pii_detection"]);
 
-/** Whether LangWatch, or the edge in front of it, ran out of time: the text was never judged. */
+/** What Node's fetch gives as the cause of a call that ran out of time. */
+const TIMEOUT_CAUSES: ReadonlySet<unknown> = new Set([
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "ETIMEDOUT",
+]);
+
+/** Whether the call ran out of time, here or at LangWatch: the text was never judged. */
 function isTimeout(error: unknown): boolean {
-  return error instanceof EvaluationsApiError && [504, 524].includes(error.statusCode);
+  if (error instanceof EvaluationsApiError) return [504, 524].includes(error.statusCode);
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError") return true;
+  const { cause } = error;
+  return cause instanceof Error && "code" in cause && TIMEOUT_CAUSES.has(cause.code);
 }
 
 function throwEvaluationFailure({

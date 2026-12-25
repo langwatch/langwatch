@@ -133,7 +133,10 @@ describe("InstantEvalSearchRoutingService", () => {
   /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
   it("reads a query's bounds for every kind, and gives none where the leaf cannot say", async () => {
     const { routing, routedSearchCall } = routingWith({});
-    const request = { projectId: "project-1", text: "hello", questions: [SCORE] };
+    const request = {
+      projectId: "project-1",
+      requests: [{ text: "hello", questions: [SCORE] }],
+    };
 
     expect(await routing.getQueryBounds(request)).toEqual({
       outcome: "bounded",
@@ -143,6 +146,25 @@ describe("InstantEvalSearchRoutingService", () => {
     expect(await routing.getQueryBounds(request)).toEqual({ outcome: "unbounded" });
     routedSearchCall.mockRejectedValueOnce(new Error("leaf down"));
     expect(await routing.getQueryBounds(request)).toEqual({ outcome: "unbounded" });
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("takes the dearest request, not the one with the longest text", async () => {
+    const { routing, routedSearchCall } = routingWith({});
+    routedSearchCall.mockImplementation(async ({ questions }) => ({
+      outcome: "routed",
+      ceilingNanoUsd: questions.length * 1_000,
+    }));
+
+    const bounds = await routing.getQueryBounds({
+      projectId: "project-1",
+      requests: [
+        { text: "short", questions: Array.from({ length: 5 }, () => YES_NO) },
+        { text: "long ".repeat(500), questions: [YES_NO] },
+      ],
+    });
+
+    expect(bounds).toMatchObject({ outcome: "bounded", oneRequestNanoUsd: 5_000 });
   });
 
   /** @scenario "A judged query or run is routed where no hosted classifier can answer" */

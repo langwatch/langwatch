@@ -145,8 +145,8 @@ export interface InstantEvalJudgedSize {
   /** Input tokens with each text counted once per question. */
   readonly judgedTokens: number;
   readonly askedQuestions: number;
-  /** The request with the most tokens, or none where no row holds a text. */
-  readonly longest?: Pick<InstantEvalJudgementUnit, "text" | "questions">;
+  /** Each set of questions asked together, with its longest text; one of these costs the most. */
+  readonly largest: readonly Pick<InstantEvalJudgementUnit, "text" | "questions">[];
 }
 
 export function instantEvalJudgedSizeOf({
@@ -159,17 +159,14 @@ export function instantEvalJudgedSizeOf({
   let requestTokens = 0;
   let judgedTokens = 0;
   let askedCount = 0;
-  let longest: InstantEvalJudgementUnit | undefined;
-  let longestTokens = 0;
+  const largest = new Map<string, { unit: InstantEvalJudgementUnit; tokens: number }>();
   for (const unit of units) {
     const { text } = unit;
     const questions = askedQuestions(unit.questions);
     const tokens = estimateInstantEvalRequestTokens({ text, questions, limits });
     requestTokens += tokens;
-    if (!longest || tokens > longestTokens) {
-      longest = unit;
-      longestTokens = tokens;
-    }
+    const asked = JSON.stringify(unit.questions.map(({ id }) => id));
+    if (tokens > (largest.get(asked)?.tokens ?? 0)) largest.set(asked, { unit, tokens });
     for (const question of questions) {
       judgedTokens += estimateInstantEvalRequestTokens({ text, questions: [question], limits });
     }
@@ -180,7 +177,7 @@ export function instantEvalJudgedSizeOf({
     requestTokens,
     judgedTokens,
     askedQuestions: askedCount,
-    ...(longest ? { longest } : {}),
+    largest: [...largest.values()].map(({ unit }) => unit),
   };
 }
 

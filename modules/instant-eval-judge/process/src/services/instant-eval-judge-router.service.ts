@@ -61,21 +61,18 @@ export class InstantEvalJudgeRouterService {
   }
 
   /**
-   * A guardrail check answers within its limit, or is a skip that says it ran out of time and
-   * carries what its sends paid. Any other call keeps each backend's own timeout alone.
+   * A guardrail check answers within its limit, or is a skip that says a model or the whole check
+   * ran out of time and carries what its sends paid. Any other call keeps its backends' timeouts.
    */
   async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
     if (!input.route.isGuardrail) return this.routed(input);
-    const { totalMs, firstSendMs } = GUARDRAIL_JUDGE_LIMITS;
-    const startedAt = performance.now();
-    const limit = AbortSignal.timeout(totalMs);
+    const limit = AbortSignal.timeout(GUARDRAIL_JUDGE_LIMITS.totalMs);
     const signal = input.signal ? AbortSignal.any([input.signal, limit]) : limit;
     try {
       const judgement = await this.routed({ ...input, signal });
-      const isSendTimedOut =
-        judgement.skippedReason === "classifier_provider_unavailable" &&
-        performance.now() - startedAt >= firstSendMs;
-      return isSendTimedOut ? { ...judgement, skippedReason: "classifier_timed_out" } : judgement;
+      const isTimedOut = judgement.isTimedOut || (limit.aborted && !input.signal?.aborted);
+      if (!judgement.skippedReason || !isTimedOut) return judgement;
+      return { ...judgement, isTimedOut: true, skippedReason: "classifier_timed_out" };
     } catch (error) {
       if (!limit.aborted || input.signal?.aborted) throw error;
       const skipped = instantEvalSkipped("classifier_timed_out");

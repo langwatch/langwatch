@@ -372,6 +372,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given a routed query, its rows, and the worst case and rates the judge names for them
     When its ceiling is set
     Then it covers every row at those rates plus one worst case, so no row is skipped for the flat rate
+    And the worst case is that of the dearest request, which may ask many questions of a short text
     And it leaves room for all the sends at once, up to the token budget at the flat rate
     And a query the judge names no worst case for keeps the token budget at the flat rate
 

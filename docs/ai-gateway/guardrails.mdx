@@ -34,7 +34,7 @@ An evaluation has a time limit, after which the failure mode decides:
 | Response     | 12 seconds      | 15 seconds                  |
 | Stream chunk | 50 milliseconds | 50 milliseconds             |
 
-A guardrail on LangWatch Instant or LangWatch Evals is judged by the same model as the same evaluation run directly. When that model has not answered after 5 seconds, a second model is asked once, within the same limit.
+A guardrail on LangWatch Instant or LangWatch Evals is judged by the same model as the same evaluation run directly. When that model fails, or has not answered after 5 seconds, a fallback is asked once, where the route has one, within the same limit.
 
 On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When it takes longer, the request is refused with the retryable `503` below.
 
@@ -51,7 +51,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 - **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, or the check does not answer within the timeout, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
-Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause.
+Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
 
 Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
 

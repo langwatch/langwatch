@@ -60,29 +60,35 @@ export class InstantEvalJudgeBackendSendService {
     return new InstantEvalJudgeBackendSendService(input);
   }
 
-  /** `text` in place of the plan's view is the gate's framing of the case. */
+  /**
+   * `text` in place of the plan's view is the gate's framing of the case. `limitMs` shortens the
+   * backend's own timeout, for a guardrail's first try.
+   */
   async send({
     backend,
     questions,
     text,
+    limitMs = Infinity,
     paid,
   }: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
     text?: string | undefined;
+    limitMs?: number | undefined;
     paid: (spend: InstantEvalJudgeSendSpend) => void;
   }): Promise<Leg> {
     const config = this.input.table.backends[backend];
     if (!config) return { outcome: "failed", reason: "classifier_provider_unavailable" };
     // Switched off, by the table or at start for want of a price or a key: never called.
     if (!config.enabled) return { outcome: "failed", reason: "classifier_not_configured" };
+    const timeoutMs = Math.min(config.timeoutMs, limitMs);
     if (config.kind !== "jev" && config.kind !== "decisions") {
       return this.askLlm({
         backend,
         wire: config.kind,
         model: config.model,
         questions,
-        timeoutMs: this.timeoutOf({ backend, timeoutMs: config.timeoutMs }),
+        timeoutMs,
         reasoningEffort: config.reasoningEffort,
         maxOutputTokens: config.maxOutputTokens,
         paid,
@@ -102,15 +108,7 @@ export class InstantEvalJudgeBackendSendService {
       paid,
     });
     const { kind, model } = config;
-    const timeoutMs = this.timeoutOf({ backend, timeoutMs: config.timeoutMs });
     return leg.ask({ backend, kind, model, timeoutMs, questions, text });
-  }
-
-  /** The backend's own timeout, or the plan's shorter one while a fallback can still be asked. */
-  private timeoutOf({ backend, timeoutMs }: { backend: string; timeoutMs: number }): number {
-    const { firstSendLimitMs = timeoutMs, fallbacks } = this.input.plan;
-    const isFallbackLeft = (fallbacks[backend] ?? []).length > 0;
-    return isFallbackLeft ? Math.min(timeoutMs, firstSendLimitMs) : timeoutMs;
   }
 
   /** One LLM call per question, in parallel; its answer is taken as sure. */
@@ -155,8 +153,10 @@ export class InstantEvalJudgeBackendSendService {
       logger,
       paid: (spend) => paid({ backend, ...spend }),
     });
-    const { answers, reason } = await leg.ask({ call, questions });
-    if (answers.size === 0) return { outcome: "failed", reason };
+    const { answers, reason, isTimedOut } = await leg.ask({ call, questions });
+    if (answers.size === 0) {
+      return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}) };
+    }
     if (answers.size < questions.length) this.input.flag(`${backend}_partial:${reason}`);
     return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
   }

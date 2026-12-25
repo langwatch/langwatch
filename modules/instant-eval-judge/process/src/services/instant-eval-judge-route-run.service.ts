@@ -42,6 +42,7 @@ import { isUnsureAnswer } from "../rules/instant-eval-judge-sureness.rules.ts";
 import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend-send.service.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
+import { InstantEvalJudgeGuardrailTriesService } from "./instant-eval-judge-guardrail-tries.service.ts";
 import type { InstantEvalScenarioLlmVerdictService } from "./instant-eval-scenario-llm-verdict.service.ts";
 
 export type InstantEvalJudgeRouteRunDeps = Readonly<{
@@ -85,7 +86,9 @@ export class InstantEvalJudgeRouteRunService {
   private readonly scenario: InstantEvalJudgeScenarioLeg | undefined;
   private readonly ceilingSend: InstantEvalJudgeCeilingSendService | undefined;
   private readonly backends: InstantEvalJudgeBackendSendService;
+  private readonly tries: InstantEvalJudgeGuardrailTriesService;
   private readonly flags: string[] = [];
+  private isTimedOut = false;
   private inputTokens = 0;
   private outputTokens = 0;
   private costNanoUsd = 0;
@@ -98,6 +101,10 @@ export class InstantEvalJudgeRouteRunService {
     this.logger = input.logger;
     this.scenario = input.scenario;
     const { costCeiling, logger, scenario } = input;
+    this.tries = InstantEvalJudgeGuardrailTriesService.create({
+      plan: input.plan,
+      table: input.deps.table,
+    });
     this.backends = InstantEvalJudgeBackendSendService.create({
       ...input.deps,
       projectId: input.projectId,
@@ -149,6 +156,7 @@ export class InstantEvalJudgeRouteRunService {
       return {
         ...instantEvalSkipped("classifier_failed"),
         ...this.spent(),
+        ...(this.isTimedOut ? { isTimedOut: true } : {}),
         routing: this.routing({}),
       };
     }
@@ -156,13 +164,17 @@ export class InstantEvalJudgeRouteRunService {
 
   /** The plan's first send for these questions: the primary, or both legs of a pair at once. */
   async firstLeg(questions: readonly InstantEvalQuestion[]): Promise<InstantEvalJudgeFirstLeg> {
-    const { primary, pairWith } = this.plan;
-    if (!pairWith) return { primary: await this.ask({ backend: primary, questions }) };
-    const a = this.ask({ backend: primary, questions, skip: [pairWith] });
-    const b = this.ask({ backend: pairWith, questions, skip: [primary] });
+    const { primary, pairWith, escalateTo } = this.plan;
+    const isFirstTry = true;
+    if (!pairWith) {
+      const leg = await this.ask({ backend: primary, questions, isFirstTry, next: escalateTo });
+      return { primary: leg, tried: this.tries.state };
+    }
+    const a = this.ask({ backend: primary, questions, skip: [pairWith], isFirstTry });
+    const b = this.ask({ backend: pairWith, questions, skip: [primary], isFirstTry });
     // Both settle before a stop is rethrown, so a leg answering after the other stopped is billed.
     await Promise.allSettled([a, b]);
-    return { primary: await a, pairWith: await b };
+    return { primary: await a, pairWith: await b, tried: this.tries.state };
   }
 
   private async judgeLegs({
@@ -173,13 +185,19 @@ export class InstantEvalJudgeRouteRunService {
     firstSend: InstantEvalJudgeFirstLeg;
   }): Promise<InstantEvalJudgement> {
     const { primary, escalateTo } = this.plan;
+    this.tries.resume(firstSend.tried);
     if (firstSend.pairWith)
       return this.pair({ questions, a: firstSend.primary, b: firstSend.pairWith });
     const first = await this.ownAnswer({ questions, first: firstSend.primary });
     if (first.outcome === "failed") {
-      if (!escalateTo) return this.nothingAnswered(first);
+      if (!escalateTo || !this.tries.isRetryLeft) return this.nothingAnswered(first);
       this.flags.push("primary_failed");
-      const second = await this.ask({ backend: escalateTo, questions, skip: [primary] });
+      const second = await this.ask({
+        backend: escalateTo,
+        questions,
+        skip: [primary],
+        isFirstTry: this.tries.state === "none",
+      });
       if (second.outcome === "failed") return this.nothingAnswered(second);
       return this.result({ questions, legs: [second], escalated: second.answers.size });
     }
@@ -203,7 +221,8 @@ export class InstantEvalJudgeRouteRunService {
       logger: this.logger,
       flag: (flag) => this.flags.push(flag),
       ask: (input) => this.ask(input),
-      askOne: (input) => this.askOne(input),
+      askGate: (input) => this.askOne({ ...input, limitMs: this.tries.shortLimitMs }),
+      isRetryLeft: () => this.tries.isRetryLeft,
       taskOf: (question) => this.scenario?.criterionText ?? question.instructions,
     }).ask(questions);
     const legs = asked.filter(isInstantEvalJudgeLegAnswered);
@@ -244,6 +263,10 @@ export class InstantEvalJudgeRouteRunService {
             isUnsureAnswer({ sureness: first.answers.get(q.id)?.sureness ?? 0, threshold }),
           );
     if (!escalateTo || unsure.length === 0) return this.result({ questions, legs: [first] });
+    if (!this.tries.isRetryLeft) {
+      this.flags.push("escalation_skipped");
+      return this.result({ questions, legs: [first] });
+    }
     // The escalation's fallbacks never ask the primary again: it already answered or failed.
     const second = await this.ask({
       backend: escalateTo,
@@ -287,21 +310,23 @@ export class InstantEvalJudgeRouteRunService {
     backend,
     questions,
     skip = [],
+    isFirstTry = false,
+    next,
   }: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
     skip?: readonly string[];
+    isFirstTry?: boolean;
+    next?: string | undefined;
   }): Promise<Leg> {
-    const candidates = [backend, ...(this.plan.fallbacks[backend] ?? [])].filter(
-      (candidate) => !skip.includes(candidate),
-    );
     let last: Leg = { outcome: "failed", reason: "classifier_provider_unavailable" };
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
     let pending = questions;
-    for (const candidate of candidates) {
-      const leg = await this.askOne({ backend: candidate, questions: pending });
+    for (const { candidate, limitMs } of this.tries.turnsOf({ backend, skip, isFirstTry, next })) {
+      const leg = await this.askOne({ backend: candidate, questions: pending, limitMs });
       last = leg;
       if (leg.outcome === "failed") {
+        this.isTimedOut ||= leg.isTimedOut === true;
         this.flags.push(`${candidate}_failed:${leg.reason}`);
         continue;
       }
@@ -326,6 +351,8 @@ export class InstantEvalJudgeRouteRunService {
     questions: readonly InstantEvalQuestion[];
     /** A decision model's own text in place of the plan's view: the gate's framing of the case. */
     text?: string;
+    /** Shorter than the backend's own timeout: a guardrail's first try. */
+    limitMs?: number | undefined;
   }): Promise<Leg> {
     const { ceilingSend } = this;
     const { backend, questions, text } = input;
@@ -406,11 +433,17 @@ export class InstantEvalJudgeRouteRunService {
 
   /**
    * Nothing answered: the platform's skip reason, carrying any paid legs' spend. A channel's throw
-   * is rethrown, as an unrouted call does, only when nothing was paid.
+   * is rethrown, as an unrouted call does, only when nothing was paid and no guardrail timed out.
    */
   private nothingAnswered(leg: Extract<Leg, { outcome: "failed" }>): InstantEvalJudgement {
-    if (leg.error !== undefined && !this.isPaid()) throw leg.error;
-    return { ...instantEvalSkipped(leg.reason), ...this.spent(), routing: this.routing({}) };
+    const isGuardrailTimeout = this.isTimedOut && this.tries.isGuardrail;
+    if (leg.error !== undefined && !this.isPaid() && !isGuardrailTimeout) throw leg.error;
+    return {
+      ...instantEvalSkipped(leg.reason),
+      ...this.spent(),
+      ...(this.isTimedOut ? { isTimedOut: true } : {}),
+      routing: this.routing({}),
+    };
   }
 
   /**

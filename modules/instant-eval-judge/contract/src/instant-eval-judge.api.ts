@@ -460,6 +460,8 @@ export interface InstantEvalJudgement {
   /** One per question asked, in the order asked. Empty when skipped. */
   readonly verdicts: readonly InstantEvalVerdict[];
   readonly skippedReason?: InstantEvalSkipReason;
+  /** Set on a routed skip when a model asked for it ran out of its time. */
+  readonly isTimedOut?: true;
   /** Input tokens the classifier billed for. Zero for a skip. */
   readonly inputTokens: number;
   /**

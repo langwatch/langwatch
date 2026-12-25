@@ -26,7 +26,8 @@ For batch experiments, use `langwatch.experiment` instead.
 import builtins
 import json
 import warnings
-from typing import Any, Dict, List, Literal, Optional, Union, cast, TYPE_CHECKING
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Literal, Optional, Union, cast, TYPE_CHECKING
 from uuid import UUID
 
 import httpx
@@ -211,7 +212,8 @@ def evaluate(
         @_retry_evaluator_call
         def _post() -> httpx.Response:
             with create_client(timeout=900) as client:
-                response = settled_evaluate_response(client.post(**request_params))
+                with refusals.noting_timeouts():
+                    response = settled_evaluate_response(client.post(**request_params))
                 refusals.note(response)
                 better_raise_for_status(response)
                 return response
@@ -293,9 +295,10 @@ async def async_evaluate(
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
             async with create_async_client(timeout=900) as client:
-                response = settled_evaluate_response(
-                    await client.post(**request_params)
-                )
+                with refusals.noting_timeouts():
+                    response = settled_evaluate_response(
+                        await client.post(**request_params)
+                    )
                 refusals.note(response)
                 better_raise_for_status(response)
                 return response
@@ -464,7 +467,7 @@ _FAIL_CLOSED_GUARDRAILS = frozenset({"presidio/pii_detection"})
 
 
 class _GuardrailRefusals:
-    """Whether any attempt of one guardrail call carried LangWatch's own answer that nothing passed."""
+    """Whether any attempt of one guardrail call was answered as not passed, or ran out of time."""
 
     def __init__(self, as_guardrail: bool, asks_thread: bool):
         self._as_guardrail = as_guardrail
@@ -477,8 +480,21 @@ class _GuardrailRefusals:
         # A thread the API key may not read is refused before the guardrail runs.
         if self._asks_thread and response.status_code in (401, 403):
             self.received = True
-        elif response.is_error and _answers_not_passed(response):
+        elif response.is_error and (
+            response.status_code in _TIMEOUT_STATUS_CODES
+            or _answers_not_passed(response)
+        ):
             self.received = True
+
+    @contextmanager
+    def noting_timeouts(self) -> Iterator[None]:
+        """Keeps a try that ran out of time, whatever a later try fails with."""
+        try:
+            yield
+        except httpx.TimeoutException:
+            if self._as_guardrail:
+                self.received = True
+            raise
 
 
 def _answers_not_passed(response: httpx.Response) -> bool:

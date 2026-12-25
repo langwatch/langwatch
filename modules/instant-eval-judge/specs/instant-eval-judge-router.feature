@@ -508,15 +508,36 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When 5 seconds pass
     Then the fallback is asked, with the time that is left of the 12 seconds
     And its answer is the guardrail's answer
-    But a model with no fallback left keeps its own timeout within the 12 seconds
+    But a model with no other model left to ask keeps its own timeout within the 12 seconds
+
+  @unit
+  Scenario: A guardrail's first try is short only while another model can still be asked
+    Given a guardrail whose route may ask fallbacks, a pair or an escalation
+    When its first model is asked
+    Then it has 5 seconds where a fallback or the escalation can still be asked after it
+    And it keeps its own timeout where the only ones named are switched off or asked beside it
+
+  @unit
+  Scenario: A guardrail asks at most two models in turn
+    Given a guardrail whose first model has a fallback and an escalation
+    When the first model and the fallback fail, or the fallback's answer is unsure
+    Then no third model is asked, and an unsure answer is the guardrail's answer
+    And the same check run directly still asks the escalation
+
+  @unit
+  Scenario: A model that runs out of its time says so, and a slow refusal does not
+    Given a model that sends no headers, stops in the middle of its answer or answers 503 late
+    When its time runs out, or its 503 arrives
+    Then the first two are timeouts, whatever the clock says, and the 503 is a failure of the provider
 
   @unit
   Scenario: A guardrail with no answer in 12 seconds is not judged
     Given a guardrail whose first model and fallback both give no answer
     When 12 seconds pass
     Then the check is skipped as timed out, never passed, and what its sends paid is kept
+    And a model whose own shorter limit ran out is a timeout too
     And a first try that ran out of time before a failing fallback is a timeout too
-    But two models that fail at once say their provider is unavailable
+    But two models that fail, however slowly, say their provider is unavailable
     And a stop by the caller is the caller's stop, not a timeout
 
   @unit
@@ -740,15 +761,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own model reads no flag and asks the table nothing
 
   @unit
-  Scenario: The routed Instant flag alone moves no guardrail
+  Scenario: The routed Instant flag alone moves a guardrail as it moves the direct check
     Given the routed Instant flag is on for the project's organization and the every-call flag is off
     And a request or response guardrail whose judge is LangWatch Instant (preview)
     When the guardrail runs where a hosted classifier can answer
-    Then the judge call carries no route
+    Then the judge call carries the "search" route, marked as a guardrail
 
   @unit
   Scenario: A guardrail sends the route of the same check run directly, marked as a guardrail
-    Given the every-call flag is on for the project's organization, or the table names no hosted classifier
+    Given any combination of the judge router, routed Instant and every-call flags
     When a guardrail runs on LangWatch Instant (preview) or on LangWatch Evals (preview)
     Then the judge call carries the route the direct check sends: llm_judge where the judge router flag is on, else search
     And the route is marked as a guardrail, which only sets its time limits

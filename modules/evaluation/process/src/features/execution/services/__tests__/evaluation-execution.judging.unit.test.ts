@@ -855,9 +855,9 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
   });
 
   describe("given a guardrail on LangWatch Instant (preview) with the flag on", () => {
-    /** @scenario "The routed Instant flag alone moves no guardrail" */
+    /** @scenario "The routed Instant flag alone moves a guardrail as it moves the direct check" */
     it.each(["request", "response"] as const)(
-      "sends no route on the %s direction",
+      "sends the direct check's route on the %s direction",
       async (direction) => {
         const { service, calls } = buildService({ isInstantRouted: true });
         const { check } = guardrailCheckWith(service);
@@ -871,7 +871,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
           guardrail,
         });
 
-        expect(calls[0]).not.toHaveProperty("route");
+        expect(calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
       },
     );
   });
@@ -897,6 +897,26 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
       await run(service, model);
 
       expect(calls.map(({ route }) => route)).toEqual([{ job, isGuardrail: true }, { job }]);
+    });
+
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
+    it.each(
+      [INSTANT_PREVIEW, LANGWATCH_EVALS_MODEL_ID].flatMap((model) =>
+        [0, 1, 2, 3, 4, 5, 6, 7].map((bits) => ({
+          model,
+          isRouted: (bits & 1) > 0,
+          isInstantRouted: (bits & 2) > 0,
+          isEveryCallRouted: (bits & 4) > 0,
+        })),
+      ),
+    )("sends the direct check's route for %o", async ({ model, ...flags }) => {
+      const { service, calls } = buildService(flags);
+
+      await guardrailOn(service, model);
+      await run(service, model);
+
+      const [guarded, direct] = calls.map(({ route }) => route);
+      expect(guarded).toEqual(direct && { ...direct, isGuardrail: true });
     });
 
     /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
@@ -983,8 +1003,8 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
   });
 
   describe("given a guardrail run over REST or the SDK with the flag on", () => {
-    /** @scenario "The routed Instant flag alone moves no guardrail" */
-    it("sends no route when the run is marked as a guardrail", async () => {
+    /** @scenario "The routed Instant flag alone moves a guardrail as it moves the direct check" */
+    it("sends the route when the run is marked as a guardrail", async () => {
       const { service, calls } = buildService({ isInstantRouted: true });
 
       await service.executeForData({
@@ -995,7 +1015,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
         isGuardrail: true,
       });
 
-      expect(calls[0]).not.toHaveProperty("route");
+      expect(calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
     });
   });
 

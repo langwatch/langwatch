@@ -29,10 +29,11 @@ type InstantEvalJudgeLlmCall = Pick<
   "wire" | "model" | "timeoutMs" | "reasoningEffort" | "maxOutputTokens"
 >;
 
-/** The answers read, and the last reason a question went unanswered. */
+/** The answers read, the last reason one is missing, and whether any ran out of time. */
 type InstantEvalJudgeLlmLegAnswers = Readonly<{
   answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
   reason: InstantEvalSkipReason;
+  isTimedOut?: true;
 }>;
 
 type InstantEvalJudgeLlmLegInput = Readonly<{
@@ -69,6 +70,7 @@ export class InstantEvalJudgeLlmLegService {
     const sent = await Promise.all(sends);
     const answers = new Map<string, InstantEvalJudgeRoutedAnswer>();
     let reason: InstantEvalSkipReason = "classifier_provider_unavailable";
+    const isTimedOut = sent.some((answer) => answer.outcome === "skipped" && answer.isTimedOut);
     sent.forEach((answer, at) => {
       if (answer.outcome !== "answered") {
         reason = answer.reason;
@@ -79,7 +81,7 @@ export class InstantEvalJudgeLlmLegService {
       if (verdict) answers.set(question.id, { verdict, sureness: 1 });
       else reason = "classifier_failed";
     });
-    return { answers, reason };
+    return { answers, reason, ...(isTimedOut ? { isTimedOut } : {}) };
   }
 
   /** One question; each is a send of the full text, so each one draws on the limiter. */
