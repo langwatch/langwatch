@@ -133,12 +133,13 @@ func (g *schemaGen) fitsType(s map[string]any, value any, depth int) bool {
 
 // fitsObject wants every required property, and each property the schema knows in its own shape.
 func (g *schemaGen) fitsObject(s, value map[string]any, depth int) bool {
-	for _, name := range asSlice(s["required"]) {
-		if key, ok := name.(string); ok {
-			if _, given := value[key]; !given {
-				return false
-			}
-		}
+	missing := func(name any) bool {
+		key, _ := name.(string)
+		_, given := value[key]
+		return !given
+	}
+	if slices.ContainsFunc(asSlice(s["required"]), missing) {
+		return false
 	}
 	props, _ := s["properties"].(map[string]any)
 	for name, each := range value {
