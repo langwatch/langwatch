@@ -96,6 +96,7 @@ import {
 import {
   deriveStoredResultsEngine,
   findMissingGuardrailVariables,
+  GUARDRAIL_COST_WAIT_MS,
   GUARDRAIL_DEADLINE_MS,
   GUARDRAIL_FLAG_WAIT_MS,
   GUARDRAIL_JUDGE_DEADLINE_MS,
@@ -1279,7 +1280,7 @@ async function runAndReport({
       params,
       isGuardrail,
       result,
-      costId: (await costing).costId,
+      costId: await costIdInTime({ costing, projectId }),
     });
 
   const { callerWaiting } = wait;
@@ -1443,6 +1444,29 @@ async function resultBesideCost({
   failsClosed: boolean;
 }): Promise<SingleEvaluationResult> {
   return failsClosed ? ran : (await costing).result;
+}
+
+/** The cost's id once it is written; a write that does not settle must not lose the verdict. */
+async function costIdInTime({
+  costing,
+  projectId,
+}: {
+  costing: Promise<{ costId: string | undefined }>;
+  projectId: string;
+}): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<{ costId: undefined }>((resolve) => {
+    timer = setTimeout(() => {
+      logger.warn({ projectId }, "the evaluation cost took too long; recording without it");
+      resolve({ costId: undefined });
+    }, GUARDRAIL_COST_WAIT_MS);
+  });
+
+  try {
+    return (await Promise.race([costing, stalled])).costId;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The verdict, on the pipeline every other evaluation travels on. */

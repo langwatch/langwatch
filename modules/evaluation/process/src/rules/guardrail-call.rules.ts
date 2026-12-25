@@ -36,6 +36,9 @@ export const GUARDRAIL_JUDGE_DEADLINE_MS = 28_000;
 /** How long a verdict waits for its record; after that it is answered and recorded behind it. */
 export const GUARDRAIL_RECORD_WAIT_MS = 1_000;
 
+/** How long a verdict's record waits for its cost; after that it is recorded without one. */
+export const GUARDRAIL_COST_WAIT_MS = 10_000;
+
 /** How long the call waits to learn its project's flag; one that cannot be read reads as off. */
 export const GUARDRAIL_FLAG_WAIT_MS = 2_000;
 

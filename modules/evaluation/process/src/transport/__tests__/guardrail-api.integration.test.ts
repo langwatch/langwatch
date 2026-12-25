@@ -541,7 +541,7 @@ describe("given a guardrail that must answer in time", () => {
       const { post, reportEvaluation } = door({
         runEvaluator: async () => COSTED,
         recordEvaluationCost: ({ id }) =>
-          new Promise((resolve) => setTimeout(() => resolve({ id }), 40_000)),
+          new Promise((resolve) => setTimeout(() => resolve({ id }), 9_000)),
       });
       const answered = post(JUDGE_PATH, { order: ORDER });
 
@@ -549,9 +549,25 @@ describe("given a guardrail that must answer in time", () => {
 
       expect((await answered).body).toMatchObject({ status: "processed", passed: true });
       expect(reportEvaluation).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(39_000);
+      await vi.advanceTimersByTimeAsync(8_000);
       expect(reportEvaluation).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ passed: true, costId: expect.any(String) }),
+      );
+    });
+
+    /** @scenario "A cost that is never written does not lose the verdict" */
+    it("records the verdict without a cost when the write never settles", async () => {
+      const { post, reportEvaluation } = door({
+        runEvaluator: async () => COSTED,
+        recordEvaluationCost: () => new Promise(() => undefined),
+      });
+      const answered = post(JUDGE_PATH, { order: ORDER });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect((await answered).body).toMatchObject({ status: "processed", passed: true });
+      expect(reportEvaluation).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ passed: true, costId: null }),
       );
     });
   });

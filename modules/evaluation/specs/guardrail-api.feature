@@ -191,6 +191,13 @@ Feature: Any evaluation answers as a guardrail
     And the verdict is recorded once the cost write settles
 
   @integration
+  Scenario: A cost that is never written does not lose the verdict
+    Given an evaluator that passes the content at a cost
+    And a cost write that never settles
+    When 10 seconds pass after a guardrail call runs it
+    Then the verdict is recorded without a cost
+
+  @integration
   Scenario: A guardrail cut by a deploy can be sent again and does not pass
     Given a guardrail call whose request is cut while its evaluator runs
     When the evaluator stops
