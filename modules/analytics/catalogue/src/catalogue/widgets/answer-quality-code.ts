@@ -53,8 +53,8 @@ export const OUTCOMES_CODE = widgetCode({
   const series = FAILURES.map(([key, label, colour]) => ({ key, label, colour }));
   const label = "of " + count(closed) + " finished conversations were resolved";
   // A bad ending grew: its share in the last bucket is a point or more above the first.
-  signalProblem(FAILURES.some(([key]) =>
-    num(latest(points, key)) > num(earliest(points, key)) + 0.01));
+  signalProblem(FAILURES.some(([key]) => comparable(points, key) &&
+    latest(points, key) > earliest(points, key) + 0.01));
   return (
     <Panel>
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "1fr 16rem",
@@ -277,7 +277,8 @@ export const EMPTY_RETRIEVAL_CODE = widgetCode({
   }));
   const label = "of " + count(questions) + " searches found nothing. " +
     count(sum("empty_errored")) + " of those also ended in an error";
-  signalProblem(num(latest(points, "rate")) > num(earliest(points, "rate")));
+  signalProblem(comparable(points, "rate") &&
+    latest(points, "rate") > earliest(points, "rate"));
   return (
     <Panel>
       <Headline value={pct(ratio(empty, questions), 1)} label={label} />

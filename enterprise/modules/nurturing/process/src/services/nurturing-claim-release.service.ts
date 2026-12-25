@@ -4,11 +4,11 @@ import type { NurturingClaimRepository } from "../repositories/nurturing-claim.r
 
 /** Gives claims back when the work they guard failed, so its retry acts. */
 export class NurturingClaimReleaseService {
-  static create(claims: NurturingClaimRepository): NurturingClaimReleaseService {
+  static create(claims: Pick<NurturingClaimRepository, "release">): NurturingClaimReleaseService {
     return new NurturingClaimReleaseService(claims);
   }
 
-  private constructor(private readonly claims: NurturingClaimRepository) {}
+  private constructor(private readonly claims: Pick<NurturingClaimRepository, "release">) {}
 
   /** Gives every claim back; the reasons a release failed, so the caller's error carries them. */
   async releasedAll(keys: readonly string[]): Promise<unknown[]> {

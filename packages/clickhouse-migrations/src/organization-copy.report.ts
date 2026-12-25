@@ -4,9 +4,9 @@
  */
 import type { TableCopyPlan } from "./organization-copy.plan.ts";
 
-/** How the target server reaches the shared one over the native protocol. */
+/** How the server that runs the copy reaches the other one over the native protocol. */
 export interface CopySourceAccess {
-  /** `host:port` of the shared server's native port, as the target server resolves it. */
+  /** `host:port` of the other server's native port, as the one that runs the copy resolves it. */
   readonly address: string;
   /** `remoteSecure()` over TLS, or `remote()` in the clear. */
   readonly secure: boolean;

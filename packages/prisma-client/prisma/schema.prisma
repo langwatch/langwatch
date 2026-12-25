@@ -2373,6 +2373,7 @@ model Monitor {
   matchPlan         Json? // Derived from query, level and endRule on every write
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
+  evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])

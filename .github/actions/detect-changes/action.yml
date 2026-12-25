@@ -78,6 +78,9 @@ outputs:
   feature-parity:
     description: "'true' if feature-parity-relevant paths changed, or if the event is neither a PR nor a diff-mode push."
     value: ${{ steps.filter.outputs.feature-parity || steps.sha.outputs.feature-parity || steps.force.outputs.feature-parity }}
+  sdk-clients:
+    description: "'true' if the Python client or what generates it changed, or if the event is neither a PR nor a diff-mode push. Used by langwatch-app-ci's clients job, which regenerates the SDK clients."
+    value: ${{ steps.filter.outputs.sdk-clients || steps.sha.outputs.sdk-clients || steps.force.outputs.sdk-clients }}
   lambda-image:
     description: "'true' if Lambda-image-relevant paths changed, or if the event is neither a PR nor a diff-mode push. Used by langwatch-nlp-ci's LWA-readiness job — covers Go-binary source + Dockerfile + entrypoint, which aren't matched by the Python-only `relevant` filter."
     value: ${{ steps.filter.outputs.lambda-image || steps.sha.outputs.lambda-image || steps.force.outputs.lambda-image }}
@@ -194,6 +197,7 @@ runs:
       run: |
         echo "relevant=true" >> "$GITHUB_OUTPUT"
         echo "feature-parity=true" >> "$GITHUB_OUTPUT"
+        echo "sdk-clients=true" >> "$GITHUB_OUTPUT"
         echo "lambda-image=true" >> "$GITHUB_OUTPUT"
         echo "ingest=true" >> "$GITHUB_OUTPUT"
         echo "codeql-javascript=true" >> "$GITHUB_OUTPUT"

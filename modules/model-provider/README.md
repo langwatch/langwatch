@@ -11,7 +11,7 @@ Model providers: the providers configured per project and organisation, which on
 | Classification | core (`modules/catalogue.json`)                                                                                                  |
 | Subjects       | model-provider                                                                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                                      |
-| Api token      | `ModelProviderApi` = `moduleApi<ModelProviderApi>()("model-provider")`, `contract/src/model-provider.api.ts:537` (72 operations) |
+| Api token      | `ModelProviderApi` = `moduleApi<ModelProviderApi>()("model-provider")`, `contract/src/model-provider.api.ts:542` (73 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                                       |
 
 ## What model-provider owns
@@ -43,6 +43,6 @@ Anything else model-provider needs belongs to another module and is reached thro
 
 ## Who depends on model-provider
 
-[enterprise-gateway](../../enterprise/modules/enterprise-gateway/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [instant-eval](../instant-eval/README.md), [langy](../langy/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [prompt](../prompt/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md), [workflow](../workflow/README.md) (as a peer).
+[enterprise-gateway](../../enterprise/modules/enterprise-gateway/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [instant-eval](../instant-eval/README.md), [langy](../langy/README.md), [monitor](../monitor/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [prompt](../prompt/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md), [workflow](../workflow/README.md) (as a peer).
 
 <!-- readme:generated:end -->

@@ -4,7 +4,11 @@
  * eventing's store/queue factory and the process store a process-manager role supplies.
  */
 import type { PoolSizingInput } from "@langwatch/clickhouse-client";
-import type { EventingParticipation, ExecutionTarget } from "@langwatch/eventing";
+import type {
+  EventingParticipation,
+  ExecutionTarget,
+  OutboxDatabasePressureOptions,
+} from "@langwatch/eventing";
 import type { EventLogRetentionClassifier } from "@langwatch/eventing/server";
 import type { GroupQueuePolicy, GroupQueueStorage } from "@langwatch/group-queue";
 
@@ -28,6 +32,8 @@ export interface ClickHousePrivateRoute {
   /** The variable's human label and its name, never its value. */
   readonly label?: string;
   readonly variable?: string;
+  /** A managed service runs it, as `CLICKHOUSE_SERVER_KIND__<label>__<orgId>` declares. */
+  readonly isManaged?: boolean;
 }
 
 /** A private route or S3 account variable present but unusable: its organization is refused. */
@@ -146,6 +152,8 @@ export interface EventingConfig {
   readonly executionTarget: ExecutionTarget;
   /** Whether this role runs the process managers its pipelines declare. */
   readonly processManagerMode?: "run" | "producer-only";
+  /** The gate over the outboxes of a role that runs process managers (ADR-279). */
+  readonly outboxDatabasePressure?: OutboxDatabasePressureOptions;
   /** Overrides the half this process's role would otherwise install. */
   readonly participation?: EventingParticipation;
 }

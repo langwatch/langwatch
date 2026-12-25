@@ -37,17 +37,24 @@ import {
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
+import { useTestReads } from "../../behavior/use-test-reads.ts";
 import {
   UpstreamEvaluationsProvider,
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
-import { testWindowLineOf } from "../../model/online-evaluation-batch-words.ts";
+import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
-import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
+import {
+  estimateEngineOf,
+  sentenceReadingOf,
+  unreadVariablesOf,
+} from "../../model/online-evaluation-judge.ts";
+import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
+import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   conditionsApplyOf,
   hasKeptConditions,
@@ -55,6 +62,11 @@ import {
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
+import {
+  testCutNoteOf,
+  type TestEstimate,
+  testPlanLineOf,
+} from "../../model/online-evaluation-test-range.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
 import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
@@ -63,7 +75,7 @@ import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
-import { VersionHistoryDialog } from "./version-history-dialog.tsx";
+import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
 
@@ -134,7 +146,30 @@ function previewOf({
   return isError ? { status: "failed", retry } : { status: "loading" };
 }
 
-/** Test it for the editor: the run, why it cannot start, and how to start it. */
+/** The scores a score judge answers with; undefined for any other result or engine. */
+function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
+  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
+  if (!isJudge || judge.resultType !== "score") return undefined;
+  return { min: judge.scoreMin, max: judge.scoreMax };
+}
+
+/** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
+function testEstimateOf({
+  estimate,
+  engine,
+}: {
+  estimate: CostEstimate;
+  engine: OnlineEvaluationForm["judge"]["engine"];
+}): TestEstimate {
+  if (estimate.status !== "estimated") return {};
+  const { matched, window, costPerCallUsd } = estimate.estimate;
+  const isWholeCount = window.days === 7 && !matched.isAtLeast;
+  return {
+    ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
+    ...(estimate.engine === engine && costPerCallUsd !== null ? { costPerCallUsd } : {}),
+  };
+}
+
 /** How Test it reads a verdict: the failing answers and whether answers are categories. */
 function readingOf(judge: OnlineEvaluationForm["judge"]) {
   const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
@@ -145,27 +180,33 @@ function readingOf(judge: OnlineEvaluationForm["judge"]) {
   };
 }
 
+/** Test it for the editor: the run, why it cannot start, and how to start it. */
 function useEditorTest({
   projectId,
   edit,
   what,
   form,
+  estimate,
 }: {
   projectId: string;
   edit: EditContext | undefined;
   what: WhatToEvaluate;
   form: OnlineEvaluationForm;
+  estimate: TestEstimate;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
+  const picks = useTestReads({ isBatch: what.isBatch });
+  const { range, reads } = picks;
   const level = what.savedLevel;
   const schedule = what.isBatch ? what.schedule : undefined;
-  const parses = what.isConfirmed;
+  const parses = what.isConfirmed && picks.issue === undefined;
   const preview = useOnlineEvaluationPreview({
     projectId,
     statement: what.sentStatement,
     level,
     schedule,
     ownInputs: form.ownInputs,
+    ...reads,
     parses,
   });
   const savedCode = savedCodeOf(edit);
@@ -195,19 +236,47 @@ function useEditorTest({
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
-  const run = test.runFor(draft);
-  const runWindow = run.status === "done" ? run.result.window : undefined;
+  const input = { draft, reads };
+  const run = test.runFor(input);
+  const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
+  const isLatestBatch = schedule !== undefined && reads.window === undefined;
+  const noun = level === "conversation" ? "conversations" : "traces";
   return {
     run,
     rows: test.rowsOf(draft),
     preview: listed,
-    windowLine: testWindowLineOf({
-      window: schedule ? (runWindow ?? preview.data?.window) : undefined,
-      timeZone: schedule?.timezone ?? "UTC",
-    }),
+    reads: {
+      controls: {
+        range,
+        onRangeChange: picks.setRange,
+        // Topics are found over the whole range, so there is no number of examples to pick.
+        ...(form.judge.engine === "topics" ? {} : { count: picks.count }),
+        onCountChange: picks.setCount,
+        hasLatestBatch: what.isBatch,
+        noun: batchItemsOf(what) ?? noun,
+      },
+      batchLine:
+        isLatestBatch && batchWindow
+          ? testBatchLineOf({ window: batchWindow, timeZone: schedule.timezone })
+          : undefined,
+      planLine: testPlanLineOf({
+        listed: preview.data?.traces.length ?? 0,
+        hasMore: preview.data?.hasMore ?? false,
+        range,
+        estimate,
+      }),
+      cutNote: testCutNoteOf(preview.data?.cutToDays),
+    },
+    noun: batchItemsOf(what) ?? noun,
     blockedReason,
-    onRun: () => void test.start(draft),
-    onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
+    runBlockedReason: blockedReason ?? picks.issue,
+    // Listed rows run side by side; a batch is judged as one window, so it runs whole.
+    onRun: () =>
+      void (!what.isBatch && listed.status === "ready" && listed.traces.length > 0
+        ? test.startAll(input, listed.traces)
+        : test.start(input)),
+    onRunOne: (row: ListedRow) => void test.startOne(input, row),
+    draft,
   };
 }
 
@@ -348,9 +417,11 @@ function VersionDialogs({
   onVersionClose,
   isHistoryOpen,
   onHistoryClose,
+  uses,
 }: {
   projectId: string;
   origin: EditOrigin;
+  uses: UsesVersion;
   form: OnlineEvaluationForm;
   nextVersion: number | null;
   isVersionOpen: boolean;
@@ -379,6 +450,7 @@ function VersionDialogs({
         onClose={onHistoryClose}
         projectId={projectId}
         evaluatorId={origin.evaluatorId}
+        uses={uses}
       />
     </>
   );
@@ -497,7 +569,8 @@ export function OnlineEvaluationEditor({
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
     sample: judgedShareOf({ what, sample: form.sample }),
   });
-  const test = useEditorTest({ projectId, edit, what, form });
+  const testEstimate = testEstimateOf({ estimate, engine: form.judge.engine });
+  const test = useEditorTest({ projectId, edit, what, form, estimate: testEstimate });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -550,6 +623,7 @@ export function OnlineEvaluationEditor({
                 what={what}
                 reading={sentenceReadingOf(form.judge)}
                 endRuleIssues={form.issues.endRule}
+                unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
               />
               {hasKeptConditions(form.conditions) && (
                 <OnlyWhenConditions
@@ -564,6 +638,7 @@ export function OnlineEvaluationEditor({
                 projectId={projectId}
                 judge={form.judge}
                 onChange={form.setJudge}
+                defaultModel={form.defaultModel}
                 variables={form.variables}
                 ownInputs={form.ownInputs}
                 issues={issues.judge}
@@ -598,16 +673,9 @@ export function OnlineEvaluationEditor({
                       showIssues={form.hasAttempted}
                       onBlockedChange={followUps.setBlocked}
                       isBatch={what.isBatch}
+                      scoreRange={scoreRangeOf(form.judge)}
                     />
                   ) : undefined
-                }
-                uses={
-                  origin && {
-                    value: form.label,
-                    onChange: form.setLabel,
-                    labels: versions.labels,
-                    latestVersion: versions.latest,
-                  }
                 }
               />
             </VStack>
@@ -617,12 +685,28 @@ export function OnlineEvaluationEditor({
               run={test.run}
               rows={test.rows}
               preview={test.preview}
-              windowLine={test.windowLine}
+              reads={test.reads}
               canViewCost={canViewCost}
-              blockedReason={test.blockedReason}
+              blockedReason={test.runBlockedReason}
               reading={readingOf(form.judge)}
+              judgedOn={judgedOnOf({ judge: form.judge, statement: what.statement })}
+              statement={what.statement}
               onRun={test.onRun}
               onRunOne={test.onRunOne}
+              backtest={{
+                projectId,
+                draft: test.draft,
+                variables: form.variables,
+                optionalVariables: optionalInputsOf({
+                  ownInputs: form.ownInputs,
+                  judge: form.judge,
+                }),
+                blockedReason: test.blockedReason,
+                canViewCost,
+                monitorId: origin?.monitor.id,
+                estimate: testEstimate,
+                noun: test.noun,
+              }}
             />
             <KeptConditionsTestNote conditions={form.conditions} />
           </Box>
@@ -661,6 +745,12 @@ export function OnlineEvaluationEditor({
           onVersionClose={() => setIsVersionOpen(false)}
           isHistoryOpen={isHistoryOpen}
           onHistoryClose={() => setIsHistoryOpen(false)}
+          uses={{
+            value: form.label,
+            onChange: form.setLabel,
+            labels: versions.labels,
+            latestVersion: versions.latest,
+          }}
         />
       )}
     </UpstreamEvaluationsProvider>

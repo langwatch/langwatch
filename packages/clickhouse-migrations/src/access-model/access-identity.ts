@@ -31,6 +31,11 @@ export interface AccessRowPolicy {
   readonly database: string;
   readonly table: string;
   readonly predicate: string;
+  /**
+   * Joined with AND to the server's other policies, where a plain one is joined with OR. SQL
+   * access stores only: a config store has no such form, and its emitter refuses one.
+   */
+  readonly restrictive?: boolean;
 }
 
 /** One ClickHouse identity: its user, the profile it carries, its grants and row policies. */
@@ -138,7 +143,7 @@ export function renderIdentityDdl({ identity }: { identity: AccessIdentity }): s
     ...identity.rowPolicies.map(
       (policy) =>
         `CREATE ROW POLICY OR REPLACE ${policy.name} ON ${policy.database}.${policy.table}\n` +
-        `  USING ${policy.predicate}\n` +
+        `  USING ${policy.predicate}${policy.restrictive ? " AS RESTRICTIVE" : ""}\n` +
         `  TO ${user}`,
     ),
     privileges === ""
@@ -169,6 +174,9 @@ export function renderIdentitiesUsersD({
     }
     const databases: Record<string, Record<string, YamlValue>> = {};
     for (const policy of identity.rowPolicies) {
+      if (policy.restrictive) {
+        throw new Error(`access model: a config store cannot hold restrictive ${policy.name}`);
+      }
       const tables = (databases[policy.database] ??= {});
       tables[policy.table] = { filter: policy.predicate };
     }
