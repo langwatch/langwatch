@@ -156,6 +156,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then they stop with the names of both routes, before any server is touched
     And a user for each organization is accepted
 
+  @unit
+  Scenario: Organizations that share one user of a managed server get it made once
+    Given two organizations whose routes are one URL, each with the administrator set
+    And a third one with a user of its own on that server
+    When the upgrade runs
+    Then it makes the shared user once and the third organization's user once
+
   @integration
   Scenario: The app's user of a managed server reads and writes rows and nothing more
     Given the upgrade made the app's user on a managed server
@@ -176,14 +183,17 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given the app's user was given more, may give its rights on, or lost some
     When the upgrade runs again
     Then it has exactly its own rights
+    And no read of a system table is refused meanwhile, because one statement replaces them all
 
+  # The upgrade cannot tell which password the running app uses, so it takes none away.
   @integration
   Scenario: A new password does not stop the running app
     Given the route names a new password for the app's user, and the running app has the old one
     When the upgrade runs
     Then both passwords sign in, and no read of the running app is refused
-    And an upgrade repeated after a failure, or within the hour, keeps both
-    And a later upgrade takes the old password away
+    And no later upgrade takes one of them away, also when the route names the old one again
+    And while more than one signs in, each upgrade says so in the log, with the user's name and
+      the statement that keeps the route's password alone
 
   @integration
   Scenario: The app writes while its user is corrected

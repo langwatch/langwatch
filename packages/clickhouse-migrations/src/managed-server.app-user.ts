@@ -107,9 +107,20 @@ interface ManagedAppUserState {
   readonly hasWildcard: { readonly user: boolean; readonly role: boolean };
 }
 
+/** The system tables the user reads by the rights it has, a wider one included. */
+function systemReadsOf(held: readonly HeldRight[]): string[] {
+  const reads = held.filter(
+    ({ right, database }) =>
+      ["SELECT", "ALL"].includes(right) && (database === null || database === "system"),
+  );
+  return APP_SYSTEM_TABLES.filter((name) =>
+    reads.some(({ table }) => table === null || table === name),
+  );
+}
+
 /**
- * What gives one holder its rights on the database and no other, in one statement: a write that
- * runs meanwhile is never without them.
+ * What gives one holder its rights on the database and no other, in one statement: a write or a
+ * read of a system table that runs meanwhile is never without them.
  */
 function rightsStatements({
   holder,
@@ -140,7 +151,12 @@ function rightsStatements({
     held.every((each) => isWanted(each) || isSystemRead(each)) &&
     wanted.every((right) => held.some((each) => each.right === right && isWanted(each)));
   if (isRight) return [];
-  return [`GRANT ${wanted.join(", ")} ON ${database}.* TO ${holder} WITH REPLACE OPTION`];
+  const system = systemReadsOf(held.filter((each) => !each.isRole));
+  const rights = [
+    `${wanted.join(", ")} ON ${database}.*`,
+    ...system.map((name) => `SELECT ON system.${name}`),
+  ];
+  return [`GRANT ${rights.join(", ")} TO ${holder} WITH REPLACE OPTION`];
 }
 
 /** What makes the write role the user's one default role, before any right of its own is taken. */
@@ -350,13 +366,11 @@ async function refusalOf({
   }
 }
 
-/** Whether the app's URL signs in; false where the server refuses its password. */
+/** Whether the app's URL signs in; false only where the server refuses its password. */
 async function signsIn({ appUrl }: { appUrl: string }): Promise<boolean> {
   const client = createClient({ url: appUrl, log: { level: ClickHouseLogLevel.OFF } });
   try {
-    const refusal = await refusalOf({ client, query: "SELECT 1" });
-    if (refusal === undefined || refusal === AUTHENTICATION_FAILED) return refusal === undefined;
-    throw new Error(`The app's user cannot read: code ${refusal}`);
+    return (await refusalOf({ client, query: "SELECT 1" })) !== AUTHENTICATION_FAILED;
   } finally {
     await client.close();
   }
@@ -402,28 +416,6 @@ async function grantSystemReads({
   return given;
 }
 
-/**
- * What makes the route's password sign in. The old one stays beside it, since the running app still
- * signs in with that until its restart.
- */
-function passwordStatements({
-  user,
-  passwordSha256Hex,
-  isAccepted,
-  signIns,
-  hasRestarted,
-}: {
-  user: string;
-  passwordSha256Hex: string;
-  isAccepted: boolean;
-  signIns: number;
-  hasRestarted: boolean;
-}): string[] {
-  const password = `IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`;
-  if (!isAccepted) return [`ALTER USER ${user} ADD ${password}`];
-  return signIns > 1 && hasRestarted ? [`ALTER USER ${user} ${password}`] : [];
-}
-
 /** Sends one correction, and answers what is asked for once every replica has it. */
 async function settled({
   client,
@@ -451,17 +443,15 @@ async function settled({
 
 /**
  * Makes the app's user as its route names it, or corrects it. It reads first and sends nothing
- * when all is right, so an alert on user changes stays quiet on a normal upgrade.
+ * when all is right, so an alert on user changes stays quiet on a normal upgrade. It adds the
+ * route's password and takes none away, since it cannot tell which one the running app uses.
  */
 export async function provisionManagedAppUser({
   adminUrl,
   appUrl,
-  isRolledOut = false,
 }: {
   adminUrl: string;
   appUrl: string;
-  /** The app restarted since the last upgrade, so an old password beside the route's may go. */
-  isRolledOut?: boolean;
 }): Promise<{ statements: number }> {
   const app = new URL(appUrl);
   const user = decodeURIComponent(app.username);
@@ -470,21 +460,14 @@ export async function provisionManagedAppUser({
     .digest("hex");
   const database = app.pathname.replace(/^\//, "");
   const client = createClient({ url: adminUrl });
-  let hasAdded = false;
+  let signIns = 0;
   const correctionNow = async (): Promise<Correction> => {
     const state = await stateOf({ client, user });
     const { given, taken } = managedAppUserStatements({ user, passwordSha256Hex, database, state });
-    if (!state.hasUser) return { given, taken };
-    const isAccepted = await signsIn({ appUrl });
-    hasAdded ||= !isAccepted;
-    const password = passwordStatements({
-      user,
-      passwordSha256Hex,
-      isAccepted,
-      signIns: state.signIns,
-      hasRestarted: isRolledOut && !hasAdded,
-    });
-    return { given, taken: [...taken, ...password] };
+    signIns = state.signIns;
+    if (!state.hasUser || (await signsIn({ appUrl }))) return { given, taken };
+    const password = `ALTER USER ${user} ADD IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`;
+    return { given: [...given, password], taken };
   };
   try {
     let correction = await correctionNow();
@@ -503,6 +486,12 @@ export async function provisionManagedAppUser({
       logger.info(
         { user, statements: sent },
         "Set the rights of the app's own user on a managed ClickHouse",
+      );
+    }
+    if (signIns > 1) {
+      logger.warn(
+        { user, passwords: signIns },
+        `More than one password signs in as the app's user of a managed ClickHouse. Once every process runs with the route's, keep that one alone: ALTER USER ${user} IDENTIFIED BY '<the route's password>'`,
       );
     }
     return { statements: sent };

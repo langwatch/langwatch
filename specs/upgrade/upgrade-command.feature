@@ -458,13 +458,6 @@ Feature: The upgrade command
     Then both reconcilers run after every schema step
     And the run is recorded failed naming the failing reconciler
 
-  @integration
-  Scenario: A reconciler is told that a rollout ended, unless the upgrade before it failed
-    Given an upgrade that succeeded, one an hour later that failed, and a third an hour after that
-    When the reconcilers run
-    Then those of the second are told that every process restarted since the upgrade before it
-    And those of the first and the third are not
-
   # Record §9: each declared event upcast is a background step, level-triggered on its stored events.
   @integration
   Scenario: An upgrade run records each declared event upcast in the ledger

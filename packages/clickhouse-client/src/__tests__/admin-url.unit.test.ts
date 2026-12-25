@@ -160,6 +160,10 @@ describe("given two organizations on one managed server", () => {
       { CLICKHOUSE_URL__beta__org_2: "https://app:app-secret@managed:8443/other" },
     ],
     [
+      "another organization's administrator",
+      { CLICKHOUSE_ADMIN_URL__beta__org_2: "https://app:other-secret@managed/other" },
+    ],
+    [
       "the shared server's own URL",
       { CLICKHOUSE_URL: "http://app:app-secret@managed:8123/shared" },
     ],

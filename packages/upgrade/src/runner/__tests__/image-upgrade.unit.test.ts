@@ -5,7 +5,6 @@
  */
 import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
 import type * as ClickHouseMigrations from "@langwatch/clickhouse-migrations";
-import { Temporal, toDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -23,12 +22,13 @@ import {
   upcastStepsOf,
 } from "../image-upgrade.ts";
 import { upgradeOutcome } from "../upgrade-outcome.ts";
-import { isRolledOutSince } from "../upgrade-runner.ts";
 
 const reconcileTTL = vi.hoisted(() => vi.fn());
+const provisionManagedAppUser = vi.hoisted(() => vi.fn());
 vi.mock("@langwatch/clickhouse-migrations", async (importOriginal) => ({
   ...(await importOriginal<typeof ClickHouseMigrations>()),
   reconcileTTL,
+  provisionManagedAppUser,
 }));
 
 /** A ClickHouse client whose every query fails with the server error given. */
@@ -354,6 +354,35 @@ describe("clickHouseRunOptions()", () => {
     expect(administeredTargetsOf({ environment: routes })).toEqual(new Set());
   });
 
+  /** @scenario "Organizations that share one user of a managed server get it made once" */
+  it("makes the app's user once where two organizations have one URL", async () => {
+    const route = "https://app:pw@managed:443/langwatch";
+    const admin = "https://admin:pw@managed:443/langwatch";
+    const reconcilers = imageReconcilers({
+      inputs: {
+        environment: {
+          CLICKHOUSE_URL__acme__org_1: route,
+          CLICKHOUSE_ADMIN_URL__acme__org_1: admin,
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+          CLICKHOUSE_URL__beta__org_2: route,
+          CLICKHOUSE_ADMIN_URL__beta__org_2: admin,
+          CLICKHOUSE_SERVER_KIND__beta__org_2: "managed",
+          CLICKHOUSE_URL__gamma__org_3: route.replace("app", "app_three"),
+          CLICKHOUSE_ADMIN_URL__gamma__org_3: admin,
+          CLICKHOUSE_SERVER_KIND__gamma__org_3: "managed",
+        },
+      },
+    });
+    const steps = reconcilers.filter(({ name }) => name.startsWith("clickhouse-app-user:"));
+    for (const step of steps) await step.run({ signal: new AbortController().signal });
+
+    expect(steps.map(({ target }) => target)).toEqual(["private:org_1", "private:org_3"]);
+    expect(provisionManagedAppUser.mock.calls).toEqual([
+      [{ adminUrl: admin, appUrl: route }],
+      [{ adminUrl: admin, appUrl: route.replace("app", "app_three") }],
+    ]);
+  });
+
   /** @scenario "A managed server rewrites parts for expired rows once a day at most" */
   /** @scenario "A self-run server keeps its own interval for expired rows" */
   it("reconciles the TTLs of a managed server as managed and of no other", async () => {
@@ -378,20 +407,6 @@ describe("clickHouseRunOptions()", () => {
       ["https://managed:8443/langwatch", true],
       ["http://own:8123/langwatch", false],
     ]);
-  });
-
-  /** @scenario "A new password does not stop the running app" */
-  it("holds a rollout for ended an hour after an upgrade that succeeded", () => {
-    const now = Date.parse("2026-12-25T12:00:00Z");
-    const after = (minutes: number, outcome: "succeeded" | "failed" | null = "succeeded") => {
-      const endedAt = toDate(Temporal.Instant.fromEpochMilliseconds(now - minutes * 60_000));
-      const last = { kind: "upgrade", startedAt: endedAt, finishedAt: endedAt, outcome } as const;
-      return isRolledOutSince({ runs: [last], now });
-    };
-
-    expect([after(2), after(59), after(61)]).toEqual([false, false, true]);
-    expect([after(61, "failed"), after(61, null)]).toEqual([false, false]);
-    expect(isRolledOutSince({ runs: [], now })).toBe(false);
   });
 
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */
