@@ -531,9 +531,12 @@ function kickoffHeldWhileBusy() {
 /** What each order leaves to check: the kickoff, the board's first create and its follow-up. */
 type Asked = { kickoff: LoggedRequest; boardStart: LoggedRequest; followUp: LoggedRequest };
 
-/** The board asks while its first create is held, a kickoff queues, then the create ends. */
+/**
+ * The board asks while its first create is held, a kickoff queues, then the create ends.
+ * The `ending` is how that held create finishes: with its ids, or in a failure.
+ */
 const heldBoardQuestionThenKickoff = (ending: FirstSendEnding) => ({
-  order: `a board question waiting for its ids, then a kickoff, then its start ends ${ending}`,
+  order: `held board ask, kickoff, ends ${ending === "with its ids" ? "with ids" : "failed"}`,
   followUpPath: "createConversation",
   run: async (board: BoardAsk): Promise<Asked> => {
     const firstSend = holdNextCreate();
