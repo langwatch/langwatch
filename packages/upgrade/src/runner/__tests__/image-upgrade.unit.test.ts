@@ -367,7 +367,9 @@ describe("clickHouseRunOptions()", () => {
         },
       },
     });
-    for (const { run } of reconcilers) await run({ signal: new AbortController().signal });
+    for (const reconciler of reconcilers) {
+      await reconciler.run({ signal: new AbortController().signal });
+    }
 
     expect(
       reconcileTTL.mock.calls.map(([{ connectionUrl, managed }]) => [connectionUrl, managed]),
