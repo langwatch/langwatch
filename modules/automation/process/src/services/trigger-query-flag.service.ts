@@ -62,7 +62,7 @@ export class TriggerQueryFlagService {
         : { kind: "read", isOn: state === "on" };
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project's triggers match by query; reading off",
       );
       return { kind: "unreadable" };

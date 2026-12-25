@@ -49,7 +49,7 @@ export class AutomationScheduledIntentsService extends AutomationScheduledIntent
       this.heartbeat.decide(now),
       this.valueAlerts.sweep.decide(now).catch((error: unknown) => {
         logger.warn(
-          { error: error instanceof Error ? error.message : error },
+          { error },
           "The value alert sweep could not list its candidates; the next tick tries again",
         );
         return [];
