@@ -1,0 +1,90 @@
+/**
+ * How the rows of a save line up with the stored ones: which are still at their place, and which
+ * stored rows are not.
+ * Spec: modules/experiment/specs/experiment-board-save.feature
+ */
+import {
+  EMPTY_ROW,
+  isEmptyRow,
+  isRowCopy,
+  type ResultRow,
+} from "./experiment-result-rows.rules.ts";
+import { type DisplacedRows, displacedRows } from "./experiment-unidentified-rows.rules.ts";
+
+type Columns<Column> = ReadonlyMap<string, Column>;
+
+/** One column of a save beside the stored one. */
+export type ComparedColumn = Readonly<{
+  sent: readonly ResultRow[];
+  stored: readonly ResultRow[];
+  isVerdict: boolean;
+  /** Which rows sent are the stored one at their place, or an incomplete copy of it. */
+  isCopied: readonly boolean[];
+}>;
+
+/** What the whole save tells about a row, whichever column it is in. */
+export type SaveContext = Readonly<{
+  isOtherRun: boolean;
+  /** Whether a placeholder of the stored run may be the answer an empty row waits for. */
+  mayAnswer: boolean;
+  displaced: DisplacedRows;
+  byTraceId: ReadonlyMap<string | undefined, ResultRow>;
+}>;
+
+export const rowsByTraceId = (rows: readonly ResultRow[]): SaveContext["byTraceId"] =>
+  new Map(rows.map((row) => [row.metadata?.traceId, row] as const));
+
+/** Each column sent beside the stored one of the same id. */
+export const comparedColumns = ({
+  sent,
+  held,
+  plain,
+}: Readonly<{
+  sent: Columns<readonly ResultRow[]>;
+  held: Columns<readonly ResultRow[]>;
+  plain: ReadonlySet<string>;
+}>): Map<string, ComparedColumn> =>
+  new Map(
+    [...sent].map(([id, own]) => {
+      const isVerdict = !plain.has(id);
+      const stored = held.get(id) ?? [];
+      const isCopied = own.map((row, index) =>
+        isRowCopy({ sent: row, stored: stored[index] ?? EMPTY_ROW, isVerdict }),
+      );
+      return [id, { sent: own, stored, isVerdict, isCopied }] as const;
+    }),
+  );
+
+/** What a save tells about its rows, from every stored row that is no longer at its place. */
+export function saveContext({
+  held,
+  columns,
+  isNamedRun,
+  isOtherRun,
+}: Readonly<{
+  held: Columns<readonly ResultRow[]>;
+  columns: Columns<ComparedColumn>;
+  isNamedRun: boolean;
+  isOtherRun: boolean;
+}>): SaveContext {
+  const moved = [...held].flatMap(([id, own]) => {
+    const column = columns.get(id);
+    return own.filter((row, index) => {
+      const isKept = column?.isCopied[index] && !isEmptyRow(column.sent[index] ?? EMPTY_ROW);
+      return !isKept && !isEmptyRow(row);
+    });
+  });
+  const sentTraceIds = new Set(
+    [...columns.values()].flatMap(({ sent }) => sent.map(({ metadata }) => metadata?.traceId)),
+  );
+  // A placeholder without a trace id may be a stored result whose trace the save holds nowhere.
+  const isAnyGone = moved.some(
+    ({ metadata }) => !!metadata?.traceId && !sentTraceIds.has(metadata.traceId),
+  );
+  return {
+    isOtherRun,
+    mayAnswer: isNamedRun && !isAnyGone,
+    displaced: displacedRows(moved),
+    byTraceId: rowsByTraceId([...held.values()].flat()),
+  };
+}

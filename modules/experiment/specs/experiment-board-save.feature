@@ -1,6 +1,6 @@
 Feature: A board saved over a stored one keeps its complete results
   An experiment's board is saved whole, its results included. A save can hold incomplete
-  results: a cell without its cost, or with "[REDACTED]" where its text was. When a board
+  results: a cell without its cost, or with "[REDACTED]" where a text was, at any depth. When a board
   is saved over a stored one, each result cell is compared with the stored cell at its own place,
   the same column and the same row.
 
@@ -8,10 +8,11 @@ Feature: A board saved over a stored one keeps its complete results
   of another run or with a trace of its own, keeps the stored row whole until the run writes its
   result. So does a placeholder of the stored run where that run's cell is still empty, or its
   verdict still running. Any other placeholder refuses the save, and so does an incomplete row that
-  is stored at another place: another row, or a column the save holds nothing of. A row lacks some
-  of its result when a text in it, a cost or an explanation is left out. Everything
-  else is saved as sent. A refused save changes nothing: read the board again and save from that
-  copy.
+  is stored at another place: another row, or another column. A row lacks some of its result when a
+  text in it, a cost or an explanation is left out. A cost or an explanation is known to be left out
+  only while the row keeps its trace id and duration, and a placeholder that is stored itself at the
+  same place in the cell is no text left out. Everything else is saved as sent. A refused save
+  changes nothing: read the board again and save from that copy.
 
   Results stay at their places when dataset rows are added, deleted or reordered. A save that
   moves a run's incomplete results to other rows is refused each time.
@@ -71,6 +72,7 @@ Feature: A board saved over a stored one keeps its complete results
     Given a stored board with a row that holds no result
     When a save holds "[REDACTED]" in that row for another run
     Then the save is accepted with the placeholders of that row empty
+    And a cell that shows other values beside the placeholder is saved as sent
 
   @unit
   Scenario: A board is saved each time while a run's result is awaited
@@ -100,9 +102,10 @@ Feature: A board saved over a stored one keeps its complete results
   @unit
   Scenario: A placeholder that may stand for another result refuses the save
     Given a stored board with results
-    When a save holds "[REDACTED]" that is no copy of the stored cell
+    When a save holds "[REDACTED]", alone or beside other values, that is no copy of the stored cell
     And its trace is stored at another row, or it has no trace and the save names no other run
     And it is no answer to an empty cell or a running verdict of the run the save names
+    Or it is in an empty cell while a stored trace is no longer in the save
     Then the save is refused, says to reload or read the board again, and changes nothing
 
   @unit
@@ -113,6 +116,18 @@ Feature: A board saved over a stored one keeps its complete results
     Then the save is refused
 
   @unit
+  Scenario: An incomplete row that many stored rows look like refuses the save
+    Given a stored board without trace ids, whose rows share each of their values with many others
+    When a save changes many rows and holds the rest without a text
+    Then the save is refused without comparing each row with all that look like it
+
+  @unit
+  Scenario: A save that needs too many comparisons is refused
+    Given a stored board without trace ids and with many columns
+    When a save holds incomplete rows that each look like a few changed ones, too many in total
+    Then the save is refused before all of them are compared
+
+  @unit
   Scenario: An incomplete row that is stored at another place refuses the save
     Given stored rows of one column, with or without trace ids
     When a save deletes or reorders them, and its rows lack a text, a cost or an explanation
@@ -121,12 +136,14 @@ Feature: A board saved over a stored one keeps its complete results
   @unit
   Scenario: An incomplete column that is stored under another name refuses the save
     Given a stored column with results, with or without trace ids
-    When a save holds its incomplete rows under another name and nothing under the stored one
+    When a save holds its incomplete rows under another name, new or of another stored column
     Then the save is refused
 
   @unit
   Scenario: A large board is settled without comparing every row with every other
     Given a stored board of 1,000 distinct rows by 20 columns that carries no trace ids or durations
+    And whose rows may be told apart only by a value inside their outputs
+    And whose columns may each have an evaluator of their own
     When a save holds new results in half of each column and incomplete copies in the rest
     Then the save is accepted after reading each stored output only a few times
 
@@ -166,6 +183,13 @@ Feature: A board saved over a stored one keeps its complete results
     When this save names no version
     Then each result it holds as it was first read, complete or not, is the one now stored
     And each result it changed or cleared is stored as this save holds it
+
+  @unit
+  Scenario: A save over a board that moved keeps a newer result over an incomplete one
+    Given a stored result that another writer replaces while this save is prepared
+    When this save names no version and holds the earlier result with another error
+    And that result lacks a text or its cost
+    Then the newer result stays
 
   @unit
   Scenario: A save gives up when the board keeps moving

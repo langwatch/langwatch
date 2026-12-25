@@ -1,14 +1,15 @@
 /**
- * A sent board brought up to date with one stored since it was read: a result that the save left
- * as it was read, complete or not, is the stored one, and a result it changed is the one sent.
+ * A sent board brought up to date with one stored since it was read: a result the save changed is
+ * the one sent, unless it is an incomplete copy of one replaced since. Any other is the stored one.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
 import type { PersistedEvaluationsV3State } from "@langwatch/experiment-contract";
 
-import { isCellCopy } from "./experiment-incomplete-cells.rules.ts";
+import { isCellCopy, isMetadataCopy } from "./experiment-incomplete-cells.rules.ts";
 import {
   EMPTY_ROW,
   isRowCopy,
+  isRowCutShort,
   plainColumns,
   type ResultRow,
   resultsWithRows,
@@ -33,7 +34,15 @@ function rebasedRow({
   stored,
   isVerdict,
 }: Versions<ResultRow> & Readonly<{ isVerdict: boolean }>): ResultRow {
-  const isUnchanged = isRowCopy({ sent: { ...sent, verdicts: {} }, stored: read, isVerdict });
+  const own = { ...sent, verdicts: {} };
+  const isUnchanged = isRowCopy({ sent: own, stored: read, isVerdict });
+  const isReplaced = !isRowCopy({ sent: { ...stored, verdicts: {} }, stored: read, isVerdict });
+  // Without a trace id, metadata beside another output or error may be another run's.
+  const metadata = sent.metadata?.traceId ? sent.metadata : read.metadata;
+  const isIncomplete =
+    isMetadataCopy({ sent: sent.metadata, stored: read.metadata }) &&
+    isRowCutShort({ sent: { ...own, metadata }, stored: read, isVerdict });
+  const keepsStored = isUnchanged || (isReplaced && isIncomplete);
   const names = heldNames({
     sent: Object.keys(sent.verdicts),
     read: Object.keys(read.verdicts),
@@ -44,7 +53,7 @@ function rebasedRow({
     const isCopied = isCellCopy({ ...cell, isVerdict: true });
     return [name, isCopied ? stored.verdicts[name] : cell.sent] as const;
   });
-  return { ...(isUnchanged ? stored : sent), verdicts: Object.fromEntries(verdicts) };
+  return { ...(keepsStored ? stored : sent), verdicts: Object.fromEntries(verdicts) };
 }
 
 /** The board to save once another writer has stored over the one that was read. */

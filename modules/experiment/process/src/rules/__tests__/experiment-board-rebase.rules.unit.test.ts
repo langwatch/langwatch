@@ -75,6 +75,40 @@ describe("given a run stored its results after the board was read", () => {
   });
 });
 
+describe("given a save that changed the error of an incomplete result", () => {
+  const edited = (row: Row): Row => ({ ...row, error: "Edited" });
+  const metadata = { cost: 0.02, duration: 120, traceId: "trace-1" };
+  const partial: Row = { output: { reply: "Paris", score: 1 }, metadata };
+  const textless: Row = { output: { reply: PLACEHOLDER, score: 1 }, metadata };
+
+  /** @scenario "A save over a board that moved keeps a newer result over an incomplete one" */
+  it.each([
+    { lacking: "its cost", read: FIRST, sent: FIRST_COSTLESS },
+    { lacking: "one text", read: partial, sent: textless },
+    {
+      lacking: "one text, and has no trace",
+      read: { output: partial.output },
+      sent: { output: textless.output },
+    },
+  ])("takes the newer result over one without $lacking", ({ read, sent }) => {
+    const stored = resultsOf([NEWER], "run-7");
+
+    expect(rebased({ sent: resultsOf([edited(sent)]), read: resultsOf([read]), stored })).toEqual(
+      stored,
+    );
+  });
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it("keeps the change where the result was not replaced", () => {
+    const { errors } = rebased({
+      sent: resultsOf([edited(FIRST_COSTLESS), SECOND]),
+      stored: resultsOf([FIRST, NEWER], "run-7"),
+    });
+
+    expect(errors).toEqual({ agent: ["Edited", null] });
+  });
+});
+
 describe("given a column that got its first results after the board was read", () => {
   /** @scenario "A save over a board that moved reads the stored results again" */
   it("adds them to the save", () => {

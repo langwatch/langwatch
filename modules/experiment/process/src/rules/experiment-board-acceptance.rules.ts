@@ -8,42 +8,34 @@ import { isDeepStrictEqual } from "node:util";
 import type { PersistedEvaluationsV3State } from "@langwatch/experiment-contract";
 
 import {
-  holdsPlaceholder,
   isCellCopy,
+  isLeftOut,
   isMetadataCopy,
   isPresent,
+  lacksText,
 } from "./experiment-incomplete-cells.rules.ts";
 import {
   type ComparedRow,
   EMPTY_ROW,
   isEmptyRow,
   isErrorCopy,
-  isRowCopy,
   isRowCutShort,
   plainColumns,
   type ResultRow,
   resultsWithRows,
+  rowLacksText,
   rowsByColumn,
 } from "./experiment-result-rows.rules.ts";
 import {
-  type CopiedRows,
-  holdsAmbiguousRow,
-  rowsCopiedBy,
-} from "./experiment-unidentified-rows.rules.ts";
+  type ComparedColumn,
+  comparedColumns,
+  rowsByTraceId,
+  type SaveContext,
+  saveContext,
+} from "./experiment-save-context.rules.ts";
+import { holdsAmbiguousRow } from "./experiment-unidentified-rows.rules.ts";
 
 type Board = PersistedEvaluationsV3State;
-
-/** One column of a save beside the stored one. */
-type ComparedColumn = Readonly<{
-  sent: readonly ResultRow[];
-  stored: readonly ResultRow[];
-  isVerdict: boolean;
-  isOtherRun: boolean;
-  isNamedRun: boolean;
-}>;
-
-/** The stored rows of the columns that a save holds nothing of. */
-type DroppedRows = Readonly<{ rows: readonly ResultRow[]; copiedBy: CopiedRows }>;
 
 /** The save cannot be stored without losing or misplacing a result. */
 type Refused = Readonly<{ kind: "refused" }>;
@@ -58,20 +50,18 @@ type Awaited = Readonly<{ kind: "awaited"; value: ResultRow }>;
 /** The rows to store in one column, and which of them wait for a run to write its own result. */
 type SettledColumn = Settled<readonly ResultRow[]> & Readonly<{ awaited: ReadonlySet<number> }>;
 
-/** The cell to store, refused when it is a placeholder for anything but the stored one. */
+/** The cell to store, refused when a text was left out of anything but a copy of the stored one. */
 function settledCell<Value>({
   sent,
   stored,
   isCopied,
-  isVerdict,
 }: {
   sent: Value;
   stored: Value;
   isCopied: boolean;
-  isVerdict: boolean;
 }): Settled<Value> | Refused {
   if (isCopied) return { kind: "settled", value: stored };
-  return holdsPlaceholder({ value: sent, isVerdict }) ? REFUSED : { kind: "settled", value: sent };
+  return lacksText({ sent, stored }) ? REFUSED : { kind: "settled", value: sent };
 }
 
 /** Whether a placeholder is the answer of an evaluator still stored as running. */
@@ -80,7 +70,7 @@ const isAwaitedVerdict = ({ sent, stored }: { sent: unknown; stored: unknown }):
   stored !== null &&
   "status" in stored &&
   stored.status === "running" &&
-  holdsPlaceholder({ value: sent, isVerdict: true });
+  lacksText({ sent, stored });
 
 /** The verdicts of a row, each beside the stored one of the same evaluator. */
 function settledVerdicts({
@@ -98,7 +88,7 @@ function settledVerdicts({
     const isCopied = isSameRun
       ? isCellCopy({ ...cell, isVerdict: true }) || isAwaitedVerdict(cell)
       : isDeepStrictEqual(cell.sent, cell.stored);
-    const settled = settledCell({ ...cell, isCopied, isVerdict: true });
+    const settled = settledCell({ ...cell, isCopied });
     if (settled.kind === "refused") return REFUSED;
     verdicts[name] = settled.value;
   }
@@ -116,15 +106,9 @@ function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow
     sent: sent.output,
     stored: stored.output,
     isCopied: isOutputCopied,
-    isVerdict,
   });
   const isErrorCopied = isSameRun ? isErrorCopy({ sent, stored }) : sent.error === stored.error;
-  const error = settledCell({
-    sent: sent.error,
-    stored: stored.error,
-    isCopied: isErrorCopied,
-    isVerdict: false,
-  });
+  const error = settledCell({ sent: sent.error, stored: stored.error, isCopied: isErrorCopied });
   if (output.kind === "refused" || error.kind === "refused") return REFUSED;
 
   const verdicts = settledVerdicts({ sent: sent.verdicts, stored: stored.verdicts, isSameRun });
@@ -146,42 +130,46 @@ function rowWithoutPlaceholders({
   row: ResultRow;
   isVerdict: boolean;
 }): ResultRow {
-  const output = holdsPlaceholder({ value: row.output, isVerdict }) ? null : row.output;
-  const error = holdsPlaceholder({ value: row.error, isVerdict: false }) ? null : row.error;
+  const output = isLeftOut({ value: row.output, isVerdict }) ? null : row.output;
+  const error = isLeftOut({ value: row.error, isVerdict: false }) ? null : row.error;
   const isEmptied = output !== row.output || error !== row.error;
   const isLeftEmpty = isEmptied && !isPresent(output) && !isPresent(error);
   const verdicts = Object.fromEntries(
     Object.entries(row.verdicts).map(([name, value]) => [
       name,
-      holdsPlaceholder({ value, isVerdict: true }) ? null : value,
+      isLeftOut({ value, isVerdict: true }) ? null : value,
     ]),
   );
   return { output, error, metadata: isLeftEmpty ? null : row.metadata, verdicts };
 }
+
+/** A row beside the stored one, with what tells whether it is stored elsewhere. */
+type RowInSave = ComparedRow & Readonly<{ save: SaveContext; inColumn: SaveContext["byTraceId"] }>;
 
 /** The row to store at one place, refused when it is an incomplete copy of one stored elsewhere. */
 function placedRow({
   sent,
   stored,
   isVerdict,
-  isOtherRun,
-  isNamedRun,
-  byTraceId,
-}: ComparedRow &
-  Readonly<{
-    isOtherRun: boolean;
-    isNamedRun: boolean;
-    byTraceId: ReadonlyMap<string | undefined, ResultRow>;
-  }>): Settled<ResultRow> | Awaited | Refused {
+  save,
+  inColumn,
+}: RowInSave): Settled<ResultRow> | Awaited | Refused {
   const traceId = sent.metadata?.traceId;
   const elsewhere =
-    traceId && traceId !== stored.metadata?.traceId ? byTraceId.get(traceId) : undefined;
-  if (elsewhere && isRowCutShort({ sent, stored: elsewhere, isVerdict })) return REFUSED;
+    traceId && traceId !== stored.metadata?.traceId
+      ? (inColumn.get(traceId) ?? save.byTraceId.get(traceId))
+      : undefined;
+  if (elsewhere) {
+    const isIncomplete =
+      isRowCutShort({ sent, stored: elsewhere, isVerdict }) ||
+      rowLacksText({ sent, stored: elsewhere });
+    return isIncomplete ? REFUSED : { kind: "settled", value: sent };
+  }
   const row = settledRow({ sent, stored, isVerdict });
   if (row.kind === "settled") return row;
-  const isNewer = isOtherRun || !!traceId;
+  const isNewer = save.isOtherRun || !!traceId;
   const isEmpty = isEmptyRow(stored);
-  if (elsewhere || !(isNewer || (isNamedRun && isEmpty))) return REFUSED;
+  if (!isNewer && !(save.mayAnswer && isEmpty)) return REFUSED;
 
   // The stored row stays whole until the run writes its own. An empty one takes the rest of a
   // newer result only: nothing else would tell the next save that the row is still awaited.
@@ -189,31 +177,21 @@ function placedRow({
   return { kind: "awaited", value: held };
 }
 
-/**
- * The rows to store in one column, unless the save has to be refused. `dropped` holds
- * the stored rows of columns sent without results: this one may be one of them, renamed.
- */
+/** The rows to store in one column, unless the save has to be refused. */
 function settledColumn({
-  dropped,
-  ...column
-}: ComparedColumn & Readonly<{ dropped: DroppedRows }>): SettledColumn | Refused {
-  const { sent, stored, isVerdict, isOtherRun, isNamedRun } = column;
+  sent,
+  stored,
+  isVerdict,
+  isCopied,
+  save,
+}: ComparedColumn & Readonly<{ save: SaveContext }>): SettledColumn | Refused {
   const awaited = new Set<number>();
-  const isCopied = sent.map((row, index) =>
-    isRowCopy({ sent: row, stored: stored[index] ?? EMPTY_ROW, isVerdict }),
-  );
+  const { isOtherRun, displaced } = save;
   // A save that names another run holds that run's changes, not moved rows.
-  if (!isOtherRun) {
-    const copiedBy = stored.every(isEmptyRow)
-      ? dropped.copiedBy
-      : rowsCopiedBy(stored.filter((row, index) => !isCopied[index] && !isEmptyRow(row)));
-    if (holdsAmbiguousRow({ sent, stored, isVerdict, copiedBy })) return REFUSED;
-  }
+  if (!isOtherRun && holdsAmbiguousRow({ sent, stored, isVerdict, displaced })) return REFUSED;
   if (isCopied.every(Boolean)) return { kind: "settled", value: stored, awaited };
 
-  const byTraceId = new Map(
-    [...dropped.rows, ...stored].map((row) => [row.metadata?.traceId, row] as const),
-  );
+  const inColumn = rowsByTraceId(stored);
   const rows: ResultRow[] = [];
   for (const [index, row] of sent.entries()) {
     const own = stored[index] ?? EMPTY_ROW;
@@ -221,14 +199,7 @@ function settledColumn({
       rows.push(own);
       continue;
     }
-    const placed = placedRow({
-      sent: row,
-      stored: own,
-      isVerdict,
-      isOtherRun,
-      isNamedRun,
-      byTraceId,
-    });
+    const placed = placedRow({ sent: row, stored: own, isVerdict, save, inColumn });
     if (placed.kind === "refused") return REFUSED;
     rows.push(placed.value);
     if (placed.kind === "awaited") awaited.add(index);
@@ -268,24 +239,14 @@ export function acceptedBoard({
     ? results.runId !== storedRunId
     : [...held.values()].every((own) => own.every(isEmptyRow));
 
-  const sentRows = rowsByColumn(results);
-  const droppedRows = [...held].flatMap(([id, own]) =>
-    sentRows.get(id)?.some((row) => !isEmptyRow(row)) ? [] : own.filter((row) => !isEmptyRow(row)),
-  );
-  const dropped = { rows: droppedRows, copiedBy: rowsCopiedBy(droppedRows) };
-
   const plain = plainColumns([sent, stored]);
+  const columns = comparedColumns({ sent: rowsByColumn(results), held, plain });
+  const save = saveContext({ held, columns, isNamedRun, isOtherRun });
+
   const rows = new Map<string, readonly ResultRow[]>();
   const wholeRows = new Map<string, ReadonlySet<number>>();
-  for (const [id, own] of sentRows) {
-    const settled = settledColumn({
-      sent: own,
-      stored: held.get(id) ?? [],
-      isVerdict: !plain.has(id),
-      isOtherRun,
-      isNamedRun,
-      dropped,
-    });
+  for (const [id, column] of columns) {
+    const settled = settledColumn({ ...column, save });
     if (settled.kind === "refused") return REFUSED;
     rows.set(id, settled.value);
     if (settled.awaited.size > 0) wholeRows.set(id, settled.awaited);

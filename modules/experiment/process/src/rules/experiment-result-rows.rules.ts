@@ -9,10 +9,11 @@ import type {
 } from "@langwatch/experiment-contract";
 
 import {
-  holdsPlaceholder,
   isCellCopy,
   isMetadataCopy,
   isPresent,
+  lacksText,
+  PLACEHOLDER_TEXT,
 } from "./experiment-incomplete-cells.rules.ts";
 
 /** What one column holds for one row, its verdicts by evaluator. */
@@ -162,7 +163,7 @@ export function resultsWithRows({
 /** A copy of a cell that failed with a code only may hold a placeholder as its error. */
 export const isErrorCopy = ({ sent, stored }: Omit<ComparedRow, "isVerdict">): boolean =>
   isCellCopy({ sent: sent.error, stored: stored.error, isVerdict: false }) ||
-  (!!stored.metadata?.domainError && holdsPlaceholder({ value: sent.error, isVerdict: false }));
+  (!!stored.metadata?.domainError && sent.error === PLACEHOLDER_TEXT);
 
 /** Whether a row is the stored one, or an incomplete copy of it. */
 export const isRowCopy = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
@@ -173,16 +174,13 @@ export const isRowCopy = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
     isCellCopy({ sent: verdict, stored: stored.verdicts[name], isVerdict: true }),
   );
 
-export const rowHoldsPlaceholder = ({
-  row,
-  isVerdict,
-}: {
-  row: ResultRow;
-  isVerdict: boolean;
-}): boolean =>
-  holdsPlaceholder({ value: row.output, isVerdict }) ||
-  holdsPlaceholder({ value: row.error, isVerdict: false }) ||
-  Object.values(row.verdicts).some((value) => holdsPlaceholder({ value, isVerdict: true }));
+/** Whether any cell sent holds a placeholder where the stored row's holds none. */
+export const rowLacksText = ({ sent, stored }: Omit<ComparedRow, "isVerdict">): boolean =>
+  lacksText({ sent: sent.output, stored: stored.output }) ||
+  lacksText({ sent: sent.error, stored: stored.error }) ||
+  Object.entries(sent.verdicts).some(([name, verdict]) =>
+    lacksText({ sent: verdict, stored: stored.verdicts[name] }),
+  );
 
 /** Whether any cell sent is a copy of the stored row's that lacks some of it. */
 export function isRowCutShort({ sent, stored, isVerdict }: ComparedRow): boolean {

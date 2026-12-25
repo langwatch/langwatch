@@ -149,6 +149,85 @@ describe.each(IDENTITIES)("given stored rows $rows", ({ idOf }) => {
   });
 });
 
+describe.each(IDENTITIES)("given two stored columns with results $rows", ({ idOf }) => {
+  const inColumns = (columns: Record<string, Row[]>): PersistedResults => {
+    const each = <Cell>(pick: (row: Row) => Cell | undefined): Record<string, (Cell | null)[]> =>
+      Object.fromEntries(
+        Object.entries(columns).map(([id, rows]) => [id, rows.map((row) => pick(row) ?? null)]),
+      );
+    return {
+      runId: "run-1",
+      targetOutputs: each(({ output }) => output),
+      targetMetadata: each(({ metadata }) => metadata),
+      errors: each(({ error }) => error),
+      evaluatorResults: {},
+    };
+  };
+  const cut: Numbered = (row) => ({
+    output: `Answer ${row}`,
+    metadata: { duration: row, ...idOf(row) },
+  });
+  const whole: Numbered = (row) => ({
+    output: `Answer ${row}`,
+    metadata: { duration: row, cost: row, ...idOf(row) },
+  });
+  const stored = inColumns({ agent: [whole(1)], other: [whole(2)] });
+  const CHANGES = [
+    { change: "renamed over the other", columnsOf: (of: Numbered) => ({ other: [of(1)] }) },
+    { change: "swapped", columnsOf: (of: Numbered) => ({ agent: [of(2)], other: [of(1)] }) },
+  ];
+
+  /** @scenario "An incomplete column that is stored under another name refuses the save" */
+  it.each(CHANGES)("refuses rows without their cost when one is $change", ({ columnsOf }) => {
+    const sent = boardWith(inColumns(columnsOf(cut)));
+
+    expect(acceptedBoard({ sent, stored: boardWith(stored) })).toEqual(REFUSED);
+  });
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it.each(CHANGES)("saves complete rows when one is $change", ({ columnsOf }) => {
+    const sent = inColumns(columnsOf(whole));
+
+    const answer = acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) });
+
+    expect(asStored(answer)).toEqual(sent);
+  });
+});
+
+describe("given rows with trace ids whose own text reads as a placeholder", () => {
+  const literal: Row = { output: PLACEHOLDER, metadata: { duration: 4, traceId: "trace-3" } };
+  const nested: Row = {
+    output: { reply: PLACEHOLDER, score: 1 },
+    metadata: { duration: 5, traceId: "trace-4" },
+  };
+  const stored = [literal, SECOND, nested];
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it.each([
+    { change: "reordered", sent: [nested, literal, SECOND] },
+    { change: "deleted", sent: [SECOND, nested] },
+    { change: "cleared", sent: [literal, {}, nested] },
+  ])("saves the complete rows when some are $change", ({ sent }) => {
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(sent));
+  });
+
+  /** @scenario "An incomplete row that is stored at another place refuses the save" */
+  it("refuses a row without its text at the place of one that reads the same", () => {
+    const sent = [{ ...SECOND, output: PLACEHOLDER }, literal, nested];
+
+    expect(savedOver({ stored, sent })).toEqual(REFUSED);
+  });
+});
+
+describe("given a placeholder without a trace in a new row of the stored run", () => {
+  /** @scenario "A placeholder that may stand for another result refuses the save" */
+  it("refuses the save when a stored trace is held nowhere", () => {
+    const sent = [NEW, { output: PLACEHOLDER, metadata: {} }];
+
+    expect(savedOver({ stored: [FIRST], sent })).toEqual(REFUSED);
+  });
+});
+
 describe("given an evaluator column whose verdicts moved", () => {
   const judge = (verdicts: Record<string, unknown>[]): PersistedResults => ({
     ...EMPTY,
@@ -265,6 +344,20 @@ describe("given a large column whose rows are alike and carry nothing that ident
   });
 });
 
+/** Outputs that count how often their text is read. */
+const countedReplies = () => {
+  let count = 0;
+  const counted = (text: string): object =>
+    Object.defineProperty({}, "reply", {
+      enumerable: true,
+      get: () => {
+        count += 1;
+        return text;
+      },
+    });
+  return { counted, reads: () => count };
+};
+
 describe("given a large board of distinct rows without metadata, half of them run again", () => {
   const ROWS = 1000;
   const columns = Array.from({ length: 20 }, (_none, at) => `column-${at}`);
@@ -279,6 +372,16 @@ describe("given a large board of distinct rows without metadata, half of them ru
     };
   };
   const verdictOf = (score: number) => ({ status: "processed", score, details: "Close" });
+  /** The same verdicts, each column's by an evaluator of its own. */
+  const judgedApart = (results: PersistedResults): PersistedResults => ({
+    ...results,
+    evaluatorResults: Object.fromEntries(
+      Object.entries(results.evaluatorResults).map(([id, { exact = [] }]) => [
+        id,
+        { [`exact-${id}`]: exact },
+      ]),
+    ),
+  });
 
   /** @scenario "A large board is settled without comparing every row with every other" */
   it.each<{ copy: string; scoreOf: (row: number) => number; cut: Numbered }>([
@@ -296,15 +399,7 @@ describe("given a large board of distinct rows without metadata, half of them ru
       cut: (row) => ({ output: { reply: `Answer ${row}` }, verdict: verdictOf(1) }),
     },
   ])("reads each stored output a few times when the rest is a copy $copy", ({ scoreOf, cut }) => {
-    let reads = 0;
-    const counted = (text: string): object =>
-      Object.defineProperty({}, "reply", {
-        enumerable: true,
-        get: () => {
-          reads += 1;
-          return text;
-        },
-      });
+    const { counted, reads } = countedReplies();
     const stored = everyColumn((row) => ({
       output: counted(`Answer ${row}`),
       verdict: { ...verdictOf(scoreOf(row)), cost: COST },
@@ -318,6 +413,118 @@ describe("given a large board of distinct rows without metadata, half of them ru
     const answer = acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) });
 
     expect(answer.kind).toBe("accepted");
-    expect(reads / (ROWS * columns.length)).toBeLessThan(20);
+    expect(reads() / (ROWS * columns.length)).toBeLessThan(20);
+  });
+
+  /** @scenario "A large board is settled without comparing every row with every other" */
+  it("reads each stored output a few times when each column has its own evaluator", () => {
+    const { counted, reads } = countedReplies();
+    const stored = everyColumn((row) => ({
+      output: counted(`Answer ${row}`),
+      verdict: { ...verdictOf(row), cost: COST },
+    }));
+    const sent = everyColumn((row) => ({
+      output: { reply: row % 2 === 0 ? `New ${row}` : PLACEHOLDER },
+      verdict: verdictOf(row),
+    }));
+
+    const answer = acceptedBoard({
+      sent: boardWith(judgedApart(sent)),
+      stored: boardWith(judgedApart(stored)),
+    });
+
+    expect(answer.kind).toBe("accepted");
+    // About 7 with one lookup for the save, and 15 with one for each column.
+    expect(reads() / (ROWS * columns.length)).toBeLessThan(10);
+  });
+
+  /** @scenario "A large board is settled without comparing every row with every other" */
+  it("reads each stored output a few times when only a value inside it tells rows apart", () => {
+    const { counted, reads } = countedReplies();
+    const stored = everyColumn((row) => ({
+      output: [{ id: row, said: counted(`Answer ${row}`) }],
+    }));
+    const sent = everyColumn((row) => ({
+      output: [{ id: row, said: { reply: row % 2 === 0 ? `New ${row}` : PLACEHOLDER } }],
+    }));
+
+    const answer = acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) });
+
+    expect(answer.kind).toBe("accepted");
+    expect(reads() / (ROWS * columns.length)).toBeLessThan(20);
+  });
+});
+
+describe("given a large column whose rows share each of their values with many others", () => {
+  const SIDE = 50;
+  const rowsOf = (replyOf: (cell: { isChanged: boolean; row: number }) => string): Row[] =>
+    Array.from({ length: SIDE * SIDE }, (_none, row) => {
+      const [across, down] = [row % SIDE, Math.floor(row / SIDE)];
+      const reply = replyOf({ isChanged: (across + down) % 2 === 0, row });
+      return { output: { across, down, reply } };
+    });
+  const stored = rowsOf(({ row }) => `Answer ${row}`);
+
+  /** @scenario "An incomplete row that many stored rows look like refuses the save" */
+  it("refuses incomplete rows beside many changed ones", () => {
+    const sent = rowsOf(({ isChanged, row }) => (isChanged ? `New ${row}` : PLACEHOLDER));
+
+    expect(savedOver({ stored, sent })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A cell that differs is saved as sent" */
+  it("saves complete rows beside many changed ones", () => {
+    const sent = rowsOf(({ isChanged, row }) => (isChanged ? `New ${row}` : `Answer ${row}`));
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(sent));
+  });
+});
+
+describe("given large columns whose incomplete rows each look like 20 changed ones", () => {
+  const SIDE = 40;
+  type Place = { across: number; down: number };
+  const inColumns = ({
+    count,
+    outputOf,
+  }: {
+    count: number;
+    outputOf: (place: Place) => unknown;
+  }): PersistedResults => {
+    const outputs = Array.from({ length: SIDE * SIDE }, (_none, row) =>
+      outputOf({ across: row % SIDE, down: Math.floor(row / SIDE) }),
+    );
+    const columns = Array.from({ length: count }, (_none, at) => [`column-${at}`, outputs]);
+    return { ...EMPTY, targetOutputs: Object.fromEntries(columns) };
+  };
+  const savedColumns = (count: number) => {
+    const { counted, reads } = countedReplies();
+    const stored = inColumns({
+      count,
+      outputOf: ({ across, down }) => ({ across, down: counted(`Down ${down}`), said: "Yes" }),
+    });
+    const sent = inColumns({
+      count,
+      outputOf: ({ across, down }) => ({
+        across,
+        down: { reply: `Down ${down}` },
+        said: (across + down) % 2 === 0 ? "New" : PLACEHOLDER,
+      }),
+    });
+    const answer = acceptedBoard({ sent: boardWith(sent), stored: boardWith(stored) });
+    return { answer, readsPerOutput: reads() / (SIDE * SIDE * count) };
+  };
+
+  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
+  it("saves one such column", () => {
+    expect(savedColumns(1).answer.kind).toBe("accepted");
+  });
+
+  /** @scenario "A save that needs too many comparisons is refused" */
+  it("refuses twenty of them before comparing them all", () => {
+    const { answer, readsPerOutput } = savedColumns(20);
+
+    expect(answer).toEqual(REFUSED);
+    // About 6 with the limit for the whole save, and 25 without it.
+    expect(readsPerOutput).toBeLessThan(10);
   });
 });

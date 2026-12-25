@@ -82,6 +82,16 @@ export function isMetadataCopy({ sent, stored }: { sent: Metadata; stored: Metad
   );
 }
 
+/** Whether a cell sent holds a placeholder, at any depth, where the stored one holds none. */
+export function lacksText({ sent, stored }: ComparedCell): boolean {
+  if (sent === PLACEHOLDER_TEXT) return stored !== PLACEHOLDER_TEXT;
+  if (!isFields(sent)) return false;
+  const held: Readonly<Record<string, unknown>> = isFields(stored) ? stored : {};
+  return Object.entries(sent).some(([name, value]) =>
+    lacksText({ sent: value, stored: held[name] }),
+  );
+}
+
 /** Whether every text and value in it was left out, at any depth. */
 function isAllPlaceholders(value: unknown): boolean {
   if (value === PLACEHOLDER_TEXT) return true;
@@ -90,12 +100,6 @@ function isAllPlaceholders(value: unknown): boolean {
   return held.length > 0 && held.every(isAllPlaceholders);
 }
 
-/** Whether a value holds placeholders where its text was, so it is no result of its own. */
-export const holdsPlaceholder = ({
-  value,
-  isVerdict,
-}: {
-  value: unknown;
-  isVerdict: boolean;
-}): boolean =>
+/** Whether so much of a value was left out that it says nothing of its own. */
+export const isLeftOut = ({ value, isVerdict }: { value: unknown; isVerdict: boolean }): boolean =>
   isAllPlaceholders(value) || (isVerdict && isFields(value) && value.details === PLACEHOLDER_TEXT);

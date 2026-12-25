@@ -108,6 +108,10 @@ const UNPLACED: { name: string; sent: Partial<PersistedResults> }[] = [
   { name: "a new row", sent: { targetOutputs: { agent: [null, null, null, null, PLACEHOLDER] } } },
   { name: "another column", sent: { targetOutputs: { late: [{ a: PLACEHOLDER }] } } },
   { name: "a nested output", sent: { targetOutputs: { late: [{ a: { b: PLACEHOLDER } }] } } },
+  {
+    name: "a text beside other values",
+    sent: { targetOutputs: { agent: [{ name: PLACEHOLDER, answer: "Forty three" }] } },
+  },
   { name: "an error", sent: { errors: { agent: [PLACEHOLDER, null, null, null] } } },
   {
     name: "a verdict",
@@ -190,13 +194,6 @@ describe("given a stored board with results", () => {
   it.each(UNPLACED)("refuses $name whose placeholder stands for nothing stored", ({ sent }) => {
     expect(accepted(sent)).toEqual(REFUSED);
   });
-
-  /** @scenario "A cell that differs is saved as sent" */
-  it("saves an output that has a placeholder among real values", () => {
-    const targetOutputs = { agent: [{ name: PLACEHOLDER, answer: "Forty three" }] };
-
-    expect(saved({ targetOutputs }).targetOutputs).toEqual(targetOutputs);
-  });
 });
 
 describe("given a save that holds the whole results", () => {
@@ -274,6 +271,46 @@ describe("given a run's placeholder row before the run has written its own", () 
     const result = savedOver({ stored: running, sent: [{ ...FIRST, verdict: NEWER_VERDICT }] });
 
     expect(asStored(result)).toEqual(resultsOf(running));
+  });
+});
+
+describe("given a stored output of several values, and a save with one text left out", () => {
+  const metadata = { traceId: "trace-1", cost: 0.02 };
+  const paris: Row = { output: { reply: "Paris", score: 1 }, metadata };
+  const cut = (score: number) => ({ output: { reply: PLACEHOLDER, score } });
+
+  /** @scenario "A placeholder that may stand for another result refuses the save" */
+  it.each([1, 2])("refuses it without its trace when it shows the score %i", (score) => {
+    const sent = [{ ...cut(score), metadata: {} }];
+
+    expect(savedOver({ stored: [paris], sent })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A run's placeholder keeps the stored result until the run writes its own" */
+  it.each([
+    { name: "another run", metadata: {}, runId: "run-2" },
+    { name: "a new trace in the same run", metadata: { traceId: "trace-9" }, runId: "run-1" },
+  ])("keeps the stored row for $name", ({ metadata: newer, runId }) => {
+    const sent = [{ ...cut(2), metadata: newer }];
+
+    expect(asStored(savedOver({ stored: [paris], sent, runId }))).toEqual(resultsOf([paris]));
+  });
+
+  /** @scenario "A run's placeholder over an empty cell is saved empty" */
+  it("saves the values a newer run shows where nothing is stored", () => {
+    const sent = [FIRST, { ...cut(2), metadata: { traceId: "trace-9" } }];
+
+    const result = savedOver({ stored: [FIRST, {}], sent, runId: "run-2" });
+
+    expect(asStored(result)).toEqual(resultsOf(sent));
+  });
+
+  /** @scenario "An output that reads as a placeholder is kept" */
+  it("saves another value beside a placeholder that is stored itself", () => {
+    const stored = [{ ...cut(1), metadata }];
+    const sent = [{ ...cut(2), metadata }];
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(sent));
   });
 });
 
