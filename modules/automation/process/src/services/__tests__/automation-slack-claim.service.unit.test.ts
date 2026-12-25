@@ -15,9 +15,12 @@ function claimRig() {
   });
   const stored: { row: Trigger; isReadable: boolean } = { row: before, isReadable: true };
   const claim = { isHeld: true };
+  const held = new Set([JSON.stringify(before.actionParams)]);
   const claims = AutomationSlackClaimService.create({
     slackConnections: {
-      updateConnectionClaim: async ({ after }) => {
+      updateConnectionClaim: async ({ before: from, after }) => {
+        if (from?.active) held.delete(JSON.stringify(from.actionParams));
+        if (after?.active) held.add(JSON.stringify(after.actionParams));
         claim.isHeld = after?.active ?? false;
       },
     },
@@ -28,7 +31,7 @@ function claimRig() {
       },
     },
   });
-  return { before, stored, claim, claims };
+  return { before, stored, claim, held, claims };
 }
 
 describe("AutomationSlackClaimService.releasingFirst", () => {
@@ -52,6 +55,27 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
 
     expect(written).toBe(after);
     expect(claim.isHeld).toBe(false);
+  });
+
+  /** @scenario "Switching off releases the Slack connection an automation moved to just before" */
+  it.each([
+    ["switched off", { active: false }],
+    ["deleted", { active: false, deleted: true }],
+  ])("releases the connection it moved to just before it is %s", async (_what, change) => {
+    const { before, stored, held, claims } = claimRig();
+    const moved = { ...before, actionParams: { slackIntegrationId: "slack-2" } };
+    held.add(JSON.stringify(moved.actionParams));
+
+    await claims.releasingFirst({
+      before,
+      released: { ...before, ...change },
+      write: async () => {
+        stored.row = { ...moved, ...change };
+        return stored.row;
+      },
+    });
+
+    expect([...held]).toEqual([]);
   });
 
   it("keeps it released after a change that is written, when the row cannot be read", async () => {
