@@ -75,7 +75,11 @@ async function foldedRun(
     refold: () => executor.refoldRemaining(fold, context),
     refoldAfterMiss: () =>
       executor.execute(
-        { ...fold, options: { ...options, refoldOnStoreMiss: true }, store: new MemoryFoldStore<Notes>() },
+        {
+          ...fold,
+          options: { ...options, refoldOnStoreMiss: true },
+          store: new MemoryFoldStore<Notes>(),
+        },
         events.at(-1)!,
         context,
       ),
