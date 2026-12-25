@@ -150,14 +150,14 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation that has not run this week
       And 120 traces of the project arrived more than 3 days after they ran
       When the viewer opens the online evaluations list
-      Then its last seven days read "120 traces in this project arrived more than 3 days after they ran, so they weren't judged"
+      Then its last seven days read "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival"
       And an evaluation with no late traces still reads "Waiting for traces"
 
     @integration
     Scenario: The Results tab says how many traces arrived too late to be judged
       Given 120 traces of the project arrived more than 3 days after they ran within the window
       When the viewer opens an evaluation's Results tab
-      Then it reads "120 traces in this project arrived more than 3 days after they ran, so they weren't judged"
+      Then it reads "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival"
       And it says so whether or not the evaluation judged anything in the window
       And nothing is said when no trace arrived too late
 

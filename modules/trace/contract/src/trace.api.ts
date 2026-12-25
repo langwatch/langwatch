@@ -113,6 +113,12 @@ import type {
   ModelUsageStatsRow,
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
+import type {
+  TraceCandidate,
+  TraceCandidatePageInput,
+  TraceCandidateRange,
+  TraceCandidateSampleInput,
+} from "./trace-candidates.contract.ts";
 import type { Trace, Span, ElasticSearchEvent } from "./trace-format.schemas.ts";
 import type {
   TraceFullReadInput,
@@ -583,6 +589,12 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     projectId: string;
     traceIds: readonly string[];
   }): Promise<string[]>;
+  /** One page of the project's stored traces in the range, newest first. */
+  listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+  /** The range's distinct stored traces. */
+  countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+  /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
+  findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
   /**
    * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
    * they started, counted from each moment of `since` (epoch ms), in the order asked.
