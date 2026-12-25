@@ -105,6 +105,7 @@ export class ModelProviderUsageMeteringService {
           call,
           usage: result.usage,
           responseId: result.response?.id,
+          responseBody: result.response?.body,
           startedAt,
         });
         return result;
@@ -131,14 +132,17 @@ export class ModelProviderUsageMeteringService {
     call,
     usage,
     responseId,
+    responseBody,
     startedAt,
   }: {
     call: MeteredCall;
     usage: ProviderCallUsage | undefined;
     responseId: string | undefined;
+    responseBody?: unknown;
     startedAt: number;
   }): Promise<void> {
-    await this.write({ call, quantities: vercelSpendUsageOf(usage), responseId, startedAt });
+    const quantities = vercelSpendUsageOf({ usage, responseBody });
+    await this.write({ call, quantities, responseId, startedAt });
   }
 
   /** One answered embeddings call: its input tokens, written as a chat call's are. */
@@ -151,7 +155,7 @@ export class ModelProviderUsageMeteringService {
     tokens: number;
     startedAt: number;
   }): Promise<void> {
-    const quantities = { ...vercelSpendUsageOf(undefined), input_tokens: tokens };
+    const quantities = { ...vercelSpendUsageOf({ usage: undefined }), input_tokens: tokens };
     await this.write({ call, quantities, responseId: undefined, startedAt });
   }
 

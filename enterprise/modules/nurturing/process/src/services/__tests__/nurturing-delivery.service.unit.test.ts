@@ -1,7 +1,7 @@
 import type { NurturingSignal, NurturingSignalOf } from "@langwatch/enterprise-nurturing-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
@@ -15,6 +15,7 @@ import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/m
 import { MemoryNurturingOrganizationMemberRepository } from "../../repositories/memory/memory.nurturing-organization-member.repository.ts";
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingErasedUserRepository } from "../../repositories/nurturing-erased-user.repository.ts";
+import { resetCache } from "../../rules/nurturing-activity-tracking-service.rules.ts";
 import { NurturingDeliveryService } from "../nurturing-delivery.service.ts";
 import { NurturingService } from "../nurturing.service.ts";
 import { memberCopyOf, unplacedMemberFacts } from "./nurturing-member-facts.test-helpers.ts";
@@ -1401,6 +1402,9 @@ describe("NurturingDeliveryService", () => {
   });
 
   describe("given Customer.io fails while a rule's decision is sent", () => {
+    // app_active is debounced per person in module state that other files share.
+    beforeEach(() => resetCache());
+
     /** @scenario "Activity tracking failure does not break the login flow" */
     it("session_started: returns normally and reports the failure", async () => {
       const cio = customerIo(500);

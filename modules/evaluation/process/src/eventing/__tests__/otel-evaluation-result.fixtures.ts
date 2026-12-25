@@ -34,6 +34,7 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { spanReceivedEventSchema, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -131,6 +132,7 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
     "feature-flag": createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     evaluator: createApiFixture<EvaluatorApi>(),
     monitor: createApiFixture<MonitorApi>({ getEnabledOnMessageMonitors: async () => [] }),
+    "stored-object": createApiFixture<StoredObjectApi>(),
     dataset: createApiFixture<DatasetApi>(),
     "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
     analytics: createApiFixture<AnalyticsApi>({

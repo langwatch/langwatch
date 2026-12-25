@@ -126,6 +126,8 @@ export interface CliDeviceFlowCollaborators {
   featureFlags: () => Pick<FeatureFlagApi, "isEnabled">;
   /** The deployment's public origin, or none. */
   publicBaseUrl: () => string | undefined;
+  /** A self-hosted install: a held account is sent to its administrator, not to our support. */
+  selfHosted?: boolean;
   /**
    * Mails the approver that a device was signed in. Never throws: a mail that fails is the
    * wiring's to report, and an approval never fails because its notice did not send.

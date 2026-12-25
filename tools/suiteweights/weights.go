@@ -237,14 +237,17 @@ func renderScripts(out *strings.Builder, scripts map[Script]float64) {
 	}
 }
 
-// renderParts writes each part's own seconds, sorted by package, script, then part.
+// renderParts writes each part's own seconds, sorted by package, script, then part. A part that
+// rounds to 0 gets no line: cmd/packagesuites refuses a file that holds a zero.
 func renderParts(out *strings.Builder, parts map[ScriptPart]float64) {
-	if len(parts) == 0 {
-		return
-	}
 	lines := make([]string, 0, len(parts))
 	for p, seconds := range parts {
-		lines = append(lines, fmt.Sprintf("%s  %s  %s  %d\n", p.Package, p.Script.Script, p.Part, int(math.Round(seconds))))
+		if rounded := int(math.Round(seconds)); rounded > 0 {
+			lines = append(lines, fmt.Sprintf("%s  %s  %s  %d\n", p.Package, p.Script.Script, p.Part, rounded))
+		}
+	}
+	if len(lines) == 0 {
+		return
 	}
 	slices.Sort(lines)
 	out.WriteString("\n# Each part of those scripts, measured on its own.\n")

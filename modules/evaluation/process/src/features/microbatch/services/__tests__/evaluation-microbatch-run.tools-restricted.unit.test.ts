@@ -54,6 +54,7 @@ describe("given an evaluation whose query selects tool calls the project restric
         maxQueued: 10,
       });
       const sent: ExecuteEvaluationCommandData[] = [];
+      const refused: string[] = [];
       const runner = EvaluationMicrobatchRunService.create({
         queue,
         flag: { isOnStrictly: async () => true },
@@ -87,6 +88,11 @@ describe("given an evaluation whose query selects tool calls the project restric
           }),
         }),
         traces: createApiFixture<TraceApi>({ findExistingTraceIds: async () => [] }),
+        lifecycle: {
+          monitorQueryRefused: async ({ monitorId }) => {
+            refused.push(monitorId);
+          },
+        },
         dispatch: async (data) => {
           sent.push(data);
         },
@@ -96,6 +102,7 @@ describe("given an evaluation whose query selects tool calls the project restric
       await runner.runProject({ projectId: PROJECT });
 
       expect(sent.map((data) => data.traceId)).toEqual(["trace-1"]);
+      expect(refused).toEqual([]);
     });
   });
 });
