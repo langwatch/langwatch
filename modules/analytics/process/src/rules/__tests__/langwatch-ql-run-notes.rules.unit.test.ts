@@ -11,6 +11,8 @@ const INTERNAL_TERMS = /\b(origins?|traces?|spans?|buckets?|LangWatchQL|LWQL)\b|
 describe("given a run the server limited in every way it can", () => {
   const notes = runNotes({
     memberWindows: [{ projectId: "project-1", from: 1_700_000_000_000 }],
+    projectIds: ["project-1", "project-2"],
+    collapsesSharedRows: false,
     sources: ["application"],
     followsSources: false,
     granularity: { granularitySeconds: 3600, coarsenedFromSeconds: 60 },
@@ -20,6 +22,7 @@ describe("given a run the server limited in every way it can", () => {
   it("says each limit with no placeholder and no request-internal term", () => {
     expect(notes.map((note) => note.code)).toEqual([
       "SHARE_WINDOW_LIMITED",
+      "SHARE_WINDOW_MISSING",
       "SOURCES_IGNORED",
       "GRANULARITY_COARSENED",
     ]);

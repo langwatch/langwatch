@@ -11,6 +11,7 @@ import {
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 
+import { collapsesSharedRows } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
 import type { ValidatedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
@@ -50,6 +51,8 @@ export class LangWatchQLProjectSetRunService {
     ...run
   }: LangWatchQLProjectSetRunInput): Promise<LangWatchQLQueryResult> {
     const { validation, granularity, memberWindows, executor, tenantCapability, database } = run;
+    const { views } = this.deps;
+    const projectIds = run.projects.map((project) => project.id);
     // Only a statement that follows the window reads within it; one with its own range, such
     // as month to date, would lose Langy traces older than the window from the origin lookup.
     const followedWindow = validation.followsTimeWindow ? timeWindow : void 0;
@@ -60,10 +63,10 @@ export class LangWatchQLProjectSetRunService {
     const assessed = await completeness.assess({
       executor,
       tenantCapability,
-      projectIds: run.projects.map((project) => project.id),
+      projectIds,
       validation,
       database,
-      views: this.deps.views,
+      views,
       ...(memberWindows ? { memberWindows } : {}),
       timeWindow: followedWindow,
       granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
@@ -76,6 +79,13 @@ export class LangWatchQLProjectSetRunService {
       granularity,
       followedWindow,
       memberWindows,
+      projectIds,
+      collapsesSharedRows: collapsesSharedRows({
+        tables: validation.tables,
+        views,
+        database,
+        projectIds,
+      }),
       sources,
     });
     if (assessed.kind !== "reported") return limited;

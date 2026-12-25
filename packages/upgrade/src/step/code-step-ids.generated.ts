@@ -12,6 +12,7 @@ export type CodeStepId =
   | "analytics:reprovision-lwql-conversations-origin"
   | "analytics:reprovision-lwql-session-events-unjoined-twin"
   | "analytics:reprovision-lwql-traces-window-twin"
+  | "analytics:reprovision-lwql-shared-row-views"
   | "analytics:fill-id-indexes"
   | "annotation:record-trace-annotations"
   | "authz:engine"

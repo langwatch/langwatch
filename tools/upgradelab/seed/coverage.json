@@ -62,6 +62,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
     },
+    "analytics:reprovision-lwql-shared-row-views": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "writes nothing; the run's LangWatchQL reconciler replaces the views, so nothing to seed"
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

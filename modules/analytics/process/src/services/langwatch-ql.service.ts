@@ -31,8 +31,8 @@ import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-r
 import {
   assertNoUnsupportedTableModifiers,
   isScopingWindow,
-  readableMemberWindows,
   scopeLangWatchQL,
+  windowsNaming,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
 import {
   assertNoReservedNameAssigned,
@@ -423,9 +423,9 @@ export class LangWatchQLService {
     LangWatchQLMemberScope &
     LangWatchQLPlacedRun): Promise<LangWatchQLQueryResult> {
     const projectIds = projects.map((project) => project.id);
-    // Both the run and its completeness read take their windows from here, never the request's.
+    // The scope drops these windows too; the run notes need the same readable set.
     const memberWindows =
-      requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
+      requestedWindows && windowsNaming({ memberWindows: requestedWindows, projectIds });
     const route = await this.route.admittedRoute({ tenantIds: projectIds, placement });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
