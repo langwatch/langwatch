@@ -100,6 +100,8 @@ interface HeldRole {
 interface ManagedAppUserState {
   readonly hasUser: boolean;
   readonly hasRole: boolean;
+  /** How many passwords sign the user in. */
+  readonly signIns: number;
   readonly rights: readonly HeldRight[];
   readonly roles: readonly HeldRole[];
   /** Which holder has a right on every name that starts alike, as `org_*.*`. */
@@ -236,9 +238,11 @@ async function stateOf({
     });
     return result.json<Row>();
   };
-  const [known] = await rows<{ hasUser: boolean; hasRole: boolean }>(
+  const [known] = await rows<{ hasUser: boolean; hasRole: boolean; signIns: number }>(
     `SELECT (SELECT count() FROM system.users WHERE name = {user:String}) > 0 AS hasUser,
-      (SELECT count() FROM system.roles WHERE name = {role:String}) > 0 AS hasRole`,
+      (SELECT count() FROM system.roles WHERE name = {role:String}) > 0 AS hasRole,
+      (SELECT toUInt32(max(length(auth_type))) FROM system.users WHERE name = {user:String})
+        AS signIns`,
   );
   const rights = await rows<HeldRight>(
     `SELECT role_name IS NOT NULL AS isRole, toString(access_type) AS right, database, table,
@@ -262,6 +266,7 @@ async function stateOf({
   return {
     hasUser: Boolean(known?.hasUser),
     hasRole: Boolean(known?.hasRole),
+    signIns: known?.signIns ?? 0,
     hasWildcard: {
       user: await hasWildcard(known?.hasUser, user),
       role: await hasWildcard(known?.hasRole, role),
@@ -402,15 +407,65 @@ async function grantSystemReads({
 }
 
 /**
+ * What makes the route's password sign in. The old one stays beside it, since the running app still
+ * signs in with that until its restart.
+ */
+function passwordStatements({
+  user,
+  passwordSha256Hex,
+  isAccepted,
+  signIns,
+  hasRestarted,
+}: {
+  user: string;
+  passwordSha256Hex: string;
+  isAccepted: boolean;
+  signIns: number;
+  hasRestarted: boolean;
+}): string[] {
+  const password = `IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`;
+  if (!isAccepted) return [`ALTER USER ${user} ADD ${password}`];
+  return signIns > 1 && hasRestarted ? [`ALTER USER ${user} ${password}`] : [];
+}
+
+/** Sends one correction, and answers what is asked for once every replica has it. */
+async function settled({
+  client,
+  correction,
+  correctionNow,
+}: {
+  client: ClickHouseClient;
+  correction: Correction;
+  correctionNow: () => Promise<Correction>;
+}): Promise<Correction> {
+  const { given, taken } = correction;
+  for (const query of given) await client.command({ query });
+  if (given.length > 0 && taken.length > 0) await sleep(BUFFERED_INSERTS_MS);
+  for (const query of taken) await client.command({ query });
+  const sent = new Set([...given, ...taken]);
+  let next = await correctionNow();
+  // A replica the change has not reached asks for the same statements again.
+  for (let wait = 1; wait < REPLICA_WAITS; wait += 1) {
+    if (![...next.given, ...next.taken].some((query) => sent.has(query))) break;
+    await sleep(REPLICA_WAIT_MS);
+    next = await correctionNow();
+  }
+  return next;
+}
+
+/**
  * Makes the app's user as its route names it, or corrects it. It reads first and sends nothing
  * when all is right, so an alert on user changes stays quiet on a normal upgrade.
  */
 export async function provisionManagedAppUser({
   adminUrl,
   appUrl,
+  isRolledOut = false,
 }: {
   adminUrl: string;
   appUrl: string;
+  /** The app restarted since the last upgrade, so an old password beside the route's may go. */
+  isRolledOut?: boolean;
 }): Promise<{ statements: number }> {
   const app = new URL(appUrl);
   const user = decodeURIComponent(app.username);
@@ -419,36 +474,33 @@ export async function provisionManagedAppUser({
     .digest("hex");
   const database = app.pathname.replace(/^\//, "");
   const client = createClient({ url: adminUrl });
+  let hasAdded = false;
   const correctionNow = async (): Promise<Correction> => {
     const state = await stateOf({ client, user });
     const { given, taken } = managedAppUserStatements({ user, passwordSha256Hex, database, state });
-    if (!state.hasUser || (await signsIn({ appUrl }))) return { given, taken };
-    const password = `ALTER USER ${user} IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`;
-    return { given, taken: [...taken, password] };
-  };
-  const send = async (statements: readonly string[]) => {
-    for (const query of statements) await client.command({ query });
+    if (!state.hasUser) return { given, taken };
+    const isAccepted = await signsIn({ appUrl });
+    hasAdded ||= !isAccepted;
+    const password = passwordStatements({
+      user,
+      passwordSha256Hex,
+      isAccepted,
+      signIns: state.signIns,
+      hasRestarted: isRolledOut && !hasAdded,
+    });
+    return { given, taken: [...taken, ...password] };
   };
   try {
-    let { given, taken } = await correctionNow();
+    let correction = await correctionNow();
     let sent = 0;
-    for (let round = 1; given.length + taken.length > 0; round += 1) {
+    for (let round = 1; correction.given.length + correction.taken.length > 0; round += 1) {
       if (round > ROUNDS) {
         throw new Error(
           `The app's user "${user}" of a managed ClickHouse server still lacks or exceeds its rights after ${sent} statements`,
         );
       }
-      const sending = new Set([...given, ...taken]);
-      await send(given);
-      if (given.length > 0 && taken.length > 0) await sleep(BUFFERED_INSERTS_MS);
-      await send(taken);
-      sent += sending.size;
-      // A replica the change has not reached asks for the same statements again.
-      for (let wait = 0; wait < REPLICA_WAITS; wait += 1) {
-        if (wait > 0) await sleep(REPLICA_WAIT_MS);
-        ({ given, taken } = await correctionNow());
-        if (![...given, ...taken].some((query) => sending.has(query))) break;
-      }
+      sent += correction.given.length + correction.taken.length;
+      correction = await settled({ client, correction, correctionNow });
     }
     sent += await grantSystemReads({ client, appUrl, user });
     if (sent > 0) {

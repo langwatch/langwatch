@@ -21,6 +21,7 @@ import {
 } from "../managed-server.app-user.ts";
 
 const ACCESS_DENIED = "497";
+const AUTHENTICATION_FAILED = "516";
 
 describe("given the app's user the upgrade made on a managed server", () => {
   let admin: ClickHouseClient;
@@ -79,7 +80,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
     return grants.flat(2).filter((grant) => /\w\*/.test(grant));
   }
 
-  const provision = () => provisionManagedAppUser({ adminUrl, appUrl });
+  const provision = ({ isRolledOut = true } = {}) =>
+    provisionManagedAppUser({ adminUrl, appUrl, isRolledOut });
   const ownAccess = () =>
     [
       `${user} SELECT ${database}.*`,
@@ -315,19 +317,38 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await answerTo("INSERT INTO spans VALUES ('t', 'e', 1)")).toBe("accepted");
     });
 
-    /** @scenario "The app's user is brought back to its rights" */
-    it("signs in with the password the route names now", async () => {
+    /** @scenario "A new password does not stop the running app" */
+    it("keeps the old password until the app has restarted with the new one", async () => {
+      await app.close();
+      // The running app has the old password, and signs in anew for each of its reads.
+      app = createClient({ url: appUrl, keep_alive: { enabled: false } });
       const moved = new URL(appUrl);
       moved.password = randomBytes(12).toString("hex");
       appUrl = moved.toString();
+      let isDone = false;
+      const answers = new Set<unknown>();
+      const reads = (async () => {
+        while (!isDone) answers.add(await answerTo("SELECT count() FROM spans"));
+      })();
 
-      expect(await provision()).toEqual({ statements: 1 });
+      const added = await provision();
+      isDone = true;
+      await reads;
+      const restarted = createClient({ url: appUrl });
+      const readsNow = await rowsOf({ client: restarted, query: "SELECT currentUser() AS name" });
+      const repeated = await provision({ isRolledOut: false });
+      const oldAnswer = await answerTo("SELECT count() FROM spans");
+      const replaced = await provision();
 
-      const client = createClient({ url: appUrl });
-      expect(await rowsOf({ client, query: "SELECT currentUser() AS name" })).toEqual([
-        { name: user },
-      ]);
-      await client.close();
+      expect([...answers]).toEqual(["accepted"]);
+      expect(added).toEqual({ statements: 1 });
+      expect(readsNow).toEqual([{ name: user }]);
+      expect([repeated, oldAnswer]).toEqual([{ statements: 0 }, "accepted"]);
+      expect(replaced).toEqual({ statements: 1 });
+      expect(await answerTo("SELECT count() FROM spans")).toBe(AUTHENTICATION_FAILED);
+      expect(await provision()).toEqual({ statements: 0 });
+      expect(await rowsOf({ client: restarted, query: "SELECT 1 AS n" })).toEqual([{ n: 1 }]);
+      await restarted.close();
     });
   });
 
