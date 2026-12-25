@@ -495,6 +495,8 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
     subject: z.enum(["schedule", "alert", "automation"]),
     /** Set when the platform paused it, null when a person switched it off. */
     pausedReason: z.string().nullable(),
+    /** When it stopped acting, for a platform pause; null when a person switched it off. */
+    pausedAt: z.date().nullable(),
   }),
   z.object({ kind: z.literal("schedule"), nextRunAt: z.date().nullable() }),
   z.object({

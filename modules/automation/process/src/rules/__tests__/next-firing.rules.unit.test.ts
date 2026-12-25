@@ -29,6 +29,7 @@ function subject(overrides: Partial<NextFiringSubject> = {}): NextFiringSubject 
     traceDebounceMs: 45_000,
     active: true,
     pausedReason: null,
+    pausedAt: null,
     ...overrides,
   };
 }
@@ -78,7 +79,12 @@ describe("describeNextFiring", () => {
           },
         });
 
-        expect(next).toEqual({ kind: "paused", subject: "schedule", pausedReason: null });
+        expect(next).toEqual({
+          kind: "paused",
+          subject: "schedule",
+          pausedReason: null,
+          pausedAt: null,
+        });
       });
     });
   });
@@ -88,7 +94,12 @@ describe("describeNextFiring", () => {
       it("says nothing happens next, rather than quoting its cadence", () => {
         const next = nextFiring({ trigger: subject({ customGraphId: "graph_1", active: false }) });
 
-        expect(next).toEqual({ kind: "paused", subject: "alert", pausedReason: null });
+        expect(next).toEqual({
+          kind: "paused",
+          subject: "alert",
+          pausedReason: null,
+          pausedAt: null,
+        });
       });
     });
 
@@ -98,6 +109,7 @@ describe("describeNextFiring", () => {
           trigger: subject({
             active: false,
             pausedReason: "runaway_volume",
+            pausedAt: new Date("2026-08-12T11:00:00.000Z"),
             notificationCadence: "5min_digest",
           }),
         });
@@ -106,6 +118,7 @@ describe("describeNextFiring", () => {
           kind: "paused",
           subject: "automation",
           pausedReason: "runaway_volume",
+          pausedAt: new Date("2026-08-12T11:00:00.000Z"),
         });
       });
     });
@@ -195,7 +208,12 @@ describe("describeNextFiring", () => {
           }),
         });
 
-        expect(next).toEqual({ kind: "paused", subject: "alert", pausedReason: null });
+        expect(next).toEqual({
+          kind: "paused",
+          subject: "alert",
+          pausedReason: null,
+          pausedAt: null,
+        });
       });
     });
   });

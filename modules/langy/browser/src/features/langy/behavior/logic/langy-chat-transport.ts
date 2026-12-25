@@ -120,15 +120,15 @@ export interface LangyChatTransportDeps {
   /**
    * Forward a live-only navigate instruction, bare passthrough — dedup (the
    * stream carries no entry id) and routing live in the panel, which alone
-   * holds both the router and the active turn id the dedup key needs.
+   * holds the router. `turnId` is the turn whose stream delivered it, which can lag the store's.
    */
-  onNavigate?: (entry: Extract<LangyStreamWireEntry, { type: "navigate" }>) => void;
+  onNavigate?: (entry: Extract<LangyStreamWireEntry, { type: "navigate" }>, turnId: string) => void;
   /**
    * Forward a live-only UI action for the page to claim and execute, bare
    * passthrough like `onNavigate` — dedup, the claim race, and the handler
-   * lookup all live in the panel's orchestration (`executeUiAction`).
+   * lookup all live in the panel's orchestration (`executeUiAction`). `turnId` as for `onNavigate`.
    */
-  onUiAction?: (entry: Extract<LangyStreamWireEntry, { type: "ui" }>) => void;
+  onUiAction?: (entry: Extract<LangyStreamWireEntry, { type: "ui" }>, turnId: string) => void;
   /**
    * A card the developer has to answer while the turn runs (ADR-129), fast path for putting it
    * on screen before the durable `user_wait_started` tail arrives.
@@ -380,8 +380,8 @@ type Controller = ReadableStreamDefaultController<UIMessageChunk>;
 /** Where a turn stream's entries go besides the message chunks. */
 type TurnStreamHandlers = {
   onSignal: (signal: LangyTurnSignalEntry) => void;
-  onNavigate?: (entry: Extract<LangyStreamWireEntry, { type: "navigate" }>) => void;
-  onUiAction?: (entry: Extract<LangyStreamWireEntry, { type: "ui" }>) => void;
+  onNavigate?: (entry: Extract<LangyStreamWireEntry, { type: "navigate" }>, turnId: string) => void;
+  onUiAction?: (entry: Extract<LangyStreamWireEntry, { type: "ui" }>, turnId: string) => void;
   onLocalWait?: (
     entry: Extract<LangyStreamWireEntry, { type: "local_permission" | "question" }>,
   ) => void;
@@ -478,10 +478,13 @@ class TurnStreamSink {
  */
 function routeStreamEntry({
   entry,
+  turnId,
   sink,
   handlers,
 }: {
   entry: LangyStreamWireEntry;
+  /** The turn this entry's subscription is for. */
+  turnId: string;
   sink: TurnStreamSink;
   handlers: TurnStreamHandlers;
 }): void {
@@ -499,9 +502,9 @@ function routeStreamEntry({
     case "milestone":
       return handlers.onSignal(entry);
     case "navigate":
-      return handlers.onNavigate?.(entry);
+      return handlers.onNavigate?.(entry, turnId);
     case "ui":
-      return handlers.onUiAction?.(entry);
+      return handlers.onUiAction?.(entry, turnId);
     case "local_permission":
     case "question":
       return handlers.onLocalWait?.(entry);
@@ -590,7 +593,7 @@ class TurnSubscription {
     }
     this.reattaches = 0;
     this.target.handlers.onWireEntry?.(entry, this.target.turnId);
-    routeStreamEntry({ entry, sink, handlers: this.target.handlers });
+    routeStreamEntry({ entry, turnId: this.target.turnId, sink, handlers: this.target.handlers });
   }
 
   private lose(err: unknown): void {

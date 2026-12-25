@@ -303,10 +303,12 @@ function LangyPanel({
     if (projectId) useLangyStore.getState().resetForProject(projectId);
   }, [projectId]);
 
+  const foreignTurnIdRef = useRef<string | null>(null);
   const { transport, refs } = useLangyPanelTransport({
     projectId,
     organizationId,
     actionHandlersRef,
+    foreignTurnIdRef,
   });
   const model = useLangyComposerModel({ projectId });
   const makeDefault = useLangyMakeDefault({ resolvedDefault: model.resolvedDefault });
@@ -376,6 +378,8 @@ function LangyPanel({
   useLangyAdoptedTurnResume({
     dispatchedTurnIdRef: refs.dispatchedTurnIdRef,
     resumedTurnIdRef: refs.resumedTurnIdRef,
+    foreignTurnIdRef,
+    readerUserId: team.currentUserId,
     foldInFlightTurnId: history.inFlightTurnId,
     historyMessageCount: history.messages.length,
     isFetchingHistory: history.isFetching,

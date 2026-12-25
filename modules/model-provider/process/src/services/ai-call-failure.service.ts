@@ -68,8 +68,21 @@ const firedFilterSchema = z.union([
   z.object({ detected: z.literal(true) }),
 ]);
 
-/** A filter's name as providers write one; anything else in its place is not logged. */
-const FILTER_NAME = /^\w{1,64}$/;
+/** The filters a refusal is logged as naming; any other name in the answer is free text. */
+const FILTER_NAMES: ReadonlySet<string> = new Set([
+  "custom_blocklists",
+  "hate",
+  "indirect_attack",
+  "jailbreak",
+  "personally_identifiable_information",
+  "profanity",
+  "protected_material_code",
+  "protected_material_text",
+  "self_harm",
+  "sexual",
+  "task_adherence",
+  "violence",
+]);
 
 /** The names of the filters that fired, never the body: it is the provider's free text. */
 function firedFiltersOf(body: string): string[] {
@@ -82,7 +95,7 @@ function firedFiltersOf(body: string): string[] {
   const verdicts = filterVerdictsSchema.safeParse(answer);
   if (!verdicts.success) return [];
   return Object.entries(verdicts.data.error.innererror.content_filter_result)
-    .filter(([name, verdict]) => FILTER_NAME.test(name) && firedFilterSchema.validate(verdict))
+    .filter(([name, verdict]) => FILTER_NAMES.has(name) && firedFilterSchema.validate(verdict))
     .map(([name]) => name);
 }
 

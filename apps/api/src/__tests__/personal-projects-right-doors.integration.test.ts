@@ -369,6 +369,20 @@ async function storedSpans({ projectId, traceId }: { projectId: string; traceId:
   return Number(row?.n);
 }
 
+/** The summary projection writes this row apart from the spans; counts by user read it. */
+async function storedSummaries({ projectId, traceId }: { projectId: string; traceId: string }) {
+  const { client } = await startMigratedClickHouseEndpoint();
+  const answer = await client.query({
+    query:
+      "SELECT uniqExact(TraceId) AS n FROM trace_summaries " +
+      "WHERE TenantId = {projectId:String} AND TraceId = {traceId:String}",
+    query_params: { projectId, traceId },
+    format: "JSONEachRow",
+  });
+  const [row] = await answer.json<{ n: string }>();
+  return Number(row?.n);
+}
+
 /** Every answer has the status; a failure names the read and shows what it said. */
 function expectStatus({
   answers,
@@ -459,10 +473,13 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       ],
     });
     expect(answer.status, answer.body).toBe(200);
-    await vi.waitFor(async () => expect(await storedSpans({ projectId, traceId })).toBe(1), {
-      timeout: 60_000,
-      interval: 500,
-    });
+    await vi.waitFor(
+      async () => {
+        expect(await storedSpans({ projectId, traceId })).toBe(1);
+        expect(await storedSummaries({ projectId, traceId })).toBe(1);
+      },
+      { timeout: 60_000, interval: 500 },
+    );
     return traceId;
   }
 

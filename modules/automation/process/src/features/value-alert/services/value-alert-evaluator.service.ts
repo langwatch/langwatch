@@ -225,7 +225,7 @@ export class ValueAlertEvaluatorService {
       return redactGroupLabels({ groups, output, readable, marker });
     } catch (error) {
       this.deps.logger.warn(
-        { ...request, error: String(error) },
+        { ...request, error },
         "value alert group names are hidden: the project's privacy rules could not be read",
       );
       return redactGroupLabels({ groups, output, readable: [], marker });
