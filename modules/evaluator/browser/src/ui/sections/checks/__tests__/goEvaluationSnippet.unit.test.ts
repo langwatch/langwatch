@@ -171,6 +171,18 @@ describe("buildGoEvaluationSnippet", () => {
       expect(snippet).toContain("return");
     });
 
+    it("checks the HTTP status before decoding passed", () => {
+      const snippet = guardrail();
+      const statusCheck = snippet.indexOf("resp.StatusCode < 200 || resp.StatusCode >= 300");
+      const decode = snippet.indexOf("json.NewDecoder(resp.Body).Decode(&guardrail)");
+      const errorBranch = snippet.slice(statusCheck, decode);
+
+      expect(statusCheck).toBeGreaterThan(-1);
+      expect(decode).toBeGreaterThan(statusCheck);
+      // jsdom snippet tests pin the generated source; they do not compile or run Go.
+      expect(errorBranch).toContain("panic(");
+    });
+
     it("drops the io import it no longer uses", () => {
       const snippet = guardrail();
 

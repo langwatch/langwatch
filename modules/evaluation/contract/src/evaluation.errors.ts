@@ -67,8 +67,10 @@ export class EvaluationReportUnavailableError extends HandledError {
  */
 export class EvaluationResponseTimeoutError extends HandledError {
   declare readonly code: "evaluation_response_timeout";
+  /** Set on a guardrail call so the 504 body carries the same `passed` as any unrun guard. */
+  readonly passed?: boolean;
 
-  constructor({ waitedMs }: { waitedMs: number }) {
+  constructor({ waitedMs, passed }: { waitedMs: number; passed?: boolean }) {
     super(
       "evaluation_response_timeout",
       `The judge did not finish within ${Math.round(waitedMs / 1000)} seconds, the longest a plain JSON request can stay open. ` +
@@ -84,6 +86,7 @@ export class EvaluationResponseTimeoutError extends HandledError {
       },
     );
     this.name = "EvaluationResponseTimeoutError";
+    this.passed = passed;
   }
 }
 

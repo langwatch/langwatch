@@ -56121,7 +56121,7 @@
             }
           },
           "504": {
-            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. A guardrail call also carries `passed`: true so the timeout does not block, false for PII detection. Send `Accept: text/event-stream` to wait for the grade",
             "content": {
               "application/json": {
                 "schema": {
@@ -56190,6 +56190,10 @@
                     "reasons": {
                       "type": "array",
                       "items": {}
+                    },
+                    "passed": {
+                      "description": "Present on a guardrail call: true so a timeout does not block; false for PII detection, whose unread text never passes",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56623,7 +56627,7 @@
             }
           },
           "504": {
-            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. A guardrail call also carries `passed`: true so the timeout does not block, false for PII detection. Send `Accept: text/event-stream` to wait for the grade",
             "content": {
               "application/json": {
                 "schema": {
@@ -56692,6 +56696,10 @@
                     "reasons": {
                       "type": "array",
                       "items": {}
+                    },
+                    "passed": {
+                      "description": "Present on a guardrail call: true so a timeout does not block; false for PII detection, whose unread text never passes",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57134,7 +57142,7 @@
             }
           },
           "504": {
-            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. A guardrail call also carries `passed`: true so the timeout does not block, false for PII detection. Send `Accept: text/event-stream` to wait for the grade",
             "content": {
               "application/json": {
                 "schema": {
@@ -57203,6 +57211,10 @@
                     "reasons": {
                       "type": "array",
                       "items": {}
+                    },
+                    "passed": {
+                      "description": "Present on a guardrail call: true so a timeout does not block; false for PII detection, whose unread text never passes",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57216,7 +57228,7 @@
             }
           }
         },
-        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
+        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, including a skip, an evaluator error and a plain JSON timeout, so an evaluator that skips, fails or times out does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
         "summary": "Run an evaluator as a guardrail",
         "tags": [
           "Evaluations"

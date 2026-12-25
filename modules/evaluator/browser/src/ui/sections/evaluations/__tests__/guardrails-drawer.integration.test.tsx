@@ -134,6 +134,26 @@ describe("GuardrailsDrawer", () => {
       expect(container.textContent).not.toContain('"pii-check-abc12"');
     });
 
+    /** @scenario "The Go snippet treats an error status as an error" */
+    it("checks the HTTP status in the Go snippet before decoding passed", async () => {
+      const container = document.body;
+      await screen.findByText("Python (async)");
+      await user.selectOptions(container.querySelector("select")!, "go");
+
+      await waitFor(() =>
+        expect(container.textContent).toContain("resp.StatusCode < 200 || resp.StatusCode >= 300"),
+      );
+      const snippet = container.textContent ?? "";
+      const statusCheck = snippet.indexOf("resp.StatusCode < 200 || resp.StatusCode >= 300");
+      const decode = snippet.indexOf("json.NewDecoder(resp.Body).Decode(&guardrail)");
+      const errorBranch = snippet.slice(statusCheck, decode);
+
+      expect(statusCheck).toBeGreaterThan(-1);
+      expect(decode).toBeGreaterThan(statusCheck);
+      // jsdom drawer tests pin the rendered snippet; they do not compile or run Go.
+      expect(errorBranch).toContain('return "", fmt.Errorf');
+    });
+
     /** @scenario "API key placeholder in code" */
     it("includes a placeholder for the API key rather than a literal secret", async () => {
       await waitFor(() => {

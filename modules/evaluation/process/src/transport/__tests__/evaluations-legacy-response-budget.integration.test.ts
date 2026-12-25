@@ -33,6 +33,7 @@ const ERROR_LEVEL = 50;
 const PROJECT_ID = "project-1";
 const EVALUATE_PATH = "/api/evaluations/langevals/exact_match/evaluate";
 const GUARDRAIL_PATH = "/api/guardrails/langevals%2Fexact_match/evaluate";
+const PII_GUARDRAIL_PATH = "/api/guardrails/presidio%2Fpii_detection/evaluate";
 const PLAIN_JSON_WAIT_MS = 95_000;
 const RESULT_PREFIX = "event: result\ndata: ";
 
@@ -54,7 +55,14 @@ const timedOutResult = {
 function slowJudgeDoor({
   refusedReports = 0,
   holdFirstReport = false,
-}: { refusedReports?: number; holdFirstReport?: boolean } = {}) {
+  findMonitorBySlug,
+  resolveSavedEvaluator,
+}: {
+  refusedReports?: number;
+  holdFirstReport?: boolean;
+  findMonitorBySlug?: EvaluationApi["findMonitorBySlug"];
+  resolveSavedEvaluator?: EvaluationApi["resolveSavedEvaluator"];
+} = {}) {
   let refusalsLeft = refusedReports;
   let releaseFirstReport: ((error: Error) => void) | undefined;
   const reportAttempts: ReportEvaluationCommandData[] = [];
@@ -74,7 +82,8 @@ function slowJudgeDoor({
   const app = runtime.mount(evaluationsLegacyRest.router(), {
     app: () =>
       createApiFixture<EvaluationApi>({
-        findMonitorBySlug: async () => null,
+        findMonitorBySlug: findMonitorBySlug ?? (async () => null),
+        ...(resolveSavedEvaluator ? { resolveSavedEvaluator } : {}),
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
         runEvaluator: (input) => {
@@ -104,7 +113,15 @@ function slowJudgeDoor({
         ? canonicalErrorResponse(error, context)
         : context.json({ error: String(error) }, 500),
   });
-  const call = ({ path = EVALUATE_PATH, accept }: { path?: string; accept?: string } = {}) =>
+  const call = ({
+    path = EVALUATE_PATH,
+    accept,
+    body,
+  }: {
+    path?: string;
+    accept?: string;
+    body?: Record<string, unknown>;
+  } = {}) =>
     app.fetch(
       new Request(`http://api.test${path}`, {
         method: "POST",
@@ -112,10 +129,12 @@ function slowJudgeDoor({
           "content-type": "application/json",
           ...(accept ? { accept } : {}),
         },
-        body: JSON.stringify({
-          data: { output: "hi", expected_output: "hi" },
-          trace_id: "trace-1",
-        }),
+        body: JSON.stringify(
+          body ?? {
+            data: { output: "hi", expected_output: "hi" },
+            trace_id: "trace-1",
+          },
+        ),
       }),
     );
   /** The judge call the door is waiting on answers. */
@@ -162,6 +181,161 @@ describe("given a plain JSON evaluate call whose judge is still working", () => 
     });
   });
 
+  describe("when 95 seconds pass on the evaluate path", () => {
+    it("answers 504 without passed", async () => {
+      const door = slowJudgeDoor();
+      const answered = door.call({ path: EVALUATE_PATH });
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as Record<string, unknown>;
+
+      expect(response.status).toBe(504);
+      expect(body).not.toHaveProperty("passed");
+    });
+  });
+});
+
+describe("given a plain JSON guardrail call whose judge is still working", () => {
+  describe("when 95 seconds pass on an exact match guardrail", () => {
+    /** @scenario "A guardrail whose judge outlasts the wait answers the timeout with passed" */
+    it("answers 504 with passed true", async () => {
+      const door = slowJudgeDoor();
+      const answered = door.call({ path: GUARDRAIL_PATH });
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: true,
+      });
+    });
+  });
+
+  describe("when 95 seconds pass on a PII detection guardrail", () => {
+    /** @scenario "A guardrail whose judge outlasts the wait answers the timeout with passed" */
+    it("answers 504 with passed false", async () => {
+      const door = slowJudgeDoor();
+      const answered = door.call({
+        path: PII_GUARDRAIL_PATH,
+        body: { data: { input: "My name is Jane Doe" }, trace_id: "trace-1" },
+      });
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: false,
+      });
+    });
+  });
+
+  describe("when 95 seconds pass on evaluate with as_guardrail", () => {
+    /** @scenario "An evaluate call with as_guardrail whose judge outlasts the wait answers the timeout with passed" */
+    it("answers 504 with passed true", async () => {
+      const door = slowJudgeDoor();
+      const answered = door.call({
+        path: EVALUATE_PATH,
+        body: {
+          data: { output: "hi", expected_output: "hi" },
+          as_guardrail: true,
+          trace_id: "trace-1",
+        },
+      });
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: true,
+      });
+    });
+  });
+});
+
+describe("given a plain JSON guardrail call whose monitor is still resolving", () => {
+  describe("when 95 seconds pass before the monitor slug is known", () => {
+    /** @scenario "A guardrail whose monitor is still resolving when the wait ends does not pass" */
+    it("answers 504 with passed false", async () => {
+      const door = slowJudgeDoor({
+        findMonitorBySlug: () => new Promise(() => undefined),
+      });
+      const answered = door.call({
+        path: "/api/guardrails/privacy-check/evaluate",
+        body: { data: { input: "My name is Jane Doe" }, trace_id: "trace-1" },
+      });
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: false,
+      });
+      expect(door.runs).toHaveLength(0);
+    });
+  });
+
+  describe("when 95 seconds pass while a built-in exact match lookup is still open", () => {
+    it("answers 504 with passed true", async () => {
+      const door = slowJudgeDoor({
+        findMonitorBySlug: () => new Promise(() => undefined),
+      });
+      const answered = door.call({ path: GUARDRAIL_PATH });
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: true,
+      });
+    });
+  });
+
+  describe("when 95 seconds pass before a saved evaluator is known", () => {
+    /** @scenario "A guardrail whose monitor is still resolving when the wait ends does not pass" */
+    it("answers 504 with passed false", async () => {
+      const door = slowJudgeDoor({
+        resolveSavedEvaluator: () => new Promise(() => undefined),
+      });
+      const answered = door.call({
+        path: "/api/guardrails/evaluators%2Fprivacy-check/evaluate",
+        body: { data: { input: "My name is Jane Doe" }, trace_id: "trace-1" },
+      });
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: false,
+      });
+      expect(door.runs).toHaveLength(0);
+    });
+  });
+});
+
+describe("given a plain JSON evaluate call whose judge is still working", () => {
   describe("when the judge answers just before 95 seconds", () => {
     it("answers the verdict as before", async () => {
       const door = slowJudgeDoor();
