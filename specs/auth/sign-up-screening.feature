@@ -1218,6 +1218,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And a later gated door records it no second time
 
   @unit
+  Scenario: An unlinked screening that still holds its account inside the reuse window records no accepted fact
+    Given SIGN_UP_SCREENING "enforce" and an unsure or refused sign-up that could not be linked to its account
+    And the account holds no seat in an organization on a paid plan
+    When its first gated door answers again from that screening, inside the reuse window
+    Then the account is under review
+    And no accepted fact is recorded and the screening stays open for staff
+
+  @unit
   Scenario: An unlinked allow that frees an older unlinked screening's hold records its accepted fact once the account is screened
     Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
     And a newer sign-up for the same address is allowed, and is not linked either

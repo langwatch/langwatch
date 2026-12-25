@@ -225,6 +225,26 @@ describe("SignUpReviewHoldService", () => {
       expect(w.accepted).toEqual([fact]);
     });
 
+    /** @scenario "An unlinked screening that still holds its account inside the reuse window records no accepted fact" */
+    it.each([
+      { verdict: "unsure", decision: "unsure" as const },
+      { verdict: "refused", decision: "refuse" as const },
+    ])(
+      "records nothing when the first gated door reuses an $verdict unlinked screening and no paid seat frees it",
+      async ({ decision }) => {
+        await unlinkedAttempt({ decision });
+        w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
+        w.clock = START.add({ minutes: 5 });
+
+        await expect(w.hold().isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+
+        expect(w.accepted).toEqual([]);
+        expect(w.screened).toEqual([]);
+        const attempt = await w.attempts.findState({ screeningId: "scr_unlinked" });
+        expect(attempt?.review).toBeNull();
+      },
+    );
+
     /** @scenario "A member who joins a paying organization after sign-up is not held" */
     it("holds no key of a free organization for that member", async () => {
       await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
