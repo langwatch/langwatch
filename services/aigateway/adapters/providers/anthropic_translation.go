@@ -85,11 +85,14 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
 	var toolDocuments heldDocuments
-	if provider == bfschemas.Bedrock {
+	switch {
+	case provider == bfschemas.Bedrock:
 		anthReq.Messages = openCompacted(anthReq.Messages)
 		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
-	} else {
+	case credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral:
+		toolDocuments = prepareMistralDocuments(anthReq.Messages)
+	default:
 		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}
 
@@ -246,9 +249,9 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
-	if berr != nil {
-		return nil, anthropicErrorFromBifrost(berr)
+	resp, err := r.answerTranslatedMessages(messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	if err != nil {
+		return nil, err
 	}
 	if resp == nil {
 		return nil, anthropicUpstreamError(http.StatusBadGateway, "provider returned no response")
@@ -335,8 +338,8 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	if usesMistralStreamLane(cred, bfReq.Provider) {
-		return r.dispatchMistralMessagesStream(ctx, mistralMessagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	if cred.ProviderID == domain.ProviderMistral {
+		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {

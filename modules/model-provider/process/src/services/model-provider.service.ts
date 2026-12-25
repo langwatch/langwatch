@@ -22,6 +22,7 @@ import {
   type ModelDefaultSnapshot,
   type ModelDefaultSnapshotInput,
   type ModelProvider,
+  type ModelProviderCreateRequest,
   type ModelProviderSave,
   type ModelProviderApiKeyValidation,
   type ModelProviderCredentialVerdict,
@@ -343,6 +344,10 @@ export class ModelProviderService {
 
   upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
     return this.commands.upsertByProviderKey(input);
+  }
+
+  createForKey(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    return this.commands.createForKey(input);
   }
 
   delete(input: ModelProviderDeleteInput): Promise<void> {

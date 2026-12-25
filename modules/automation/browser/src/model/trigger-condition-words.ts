@@ -6,7 +6,7 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
 
 import {
-  normaliseStatement,
+  parseFail,
   parseFollowUpMonitorId,
   parseFollowUpWhen,
   printDatasetStatement,
@@ -77,6 +77,11 @@ function batchWords(when: Extract<FollowUpWhen, { kind: "batch" }>): string {
   }
 }
 
+/** "every fail", or "every score under 3" where a line on the score says what a fail is. */
+function failWords({ failLine }: { failLine?: number }): string {
+  return failLine === undefined ? "every fail" : `every score under ${failLine}`;
+}
+
 /** What the block's When controls say: "every fail, grouped every 15 min" or the rate line. */
 export function followUpWhenWords(when: FollowUpWhen): string {
   if (when.kind === "batch") return batchWords(when);
@@ -84,7 +89,7 @@ export function followUpWhenWords(when: FollowUpWhen): string {
     return `average score under ${when.threshold} over ${windowWords(when.windowMinutes)}`;
   }
   return when.kind === "every_fail"
-    ? withCadence("every fail", when.cadence)
+    ? withCadence(failWords(when), when.cadence)
     : `pass rate under ${when.thresholdPercent}% over ${windowWords(when.windowMinutes)}`;
 }
 
@@ -99,22 +104,15 @@ function whereWords(plan: TriggerMatchPlan): string {
   return ` where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
-/** Whether the statement is the one the block's dataset action writes for this evaluation. */
-function isDatasetStatement({ query, monitorId }: { query: string; monitorId: string }): boolean {
-  return normaliseStatement(query) === printDatasetStatement(monitorId);
-}
-
 /** The condition of a trigger written as a statement. */
 function queryConditionWords(trigger: TriggerWordsInput & { query: string }): string {
   const monitorId = parseFollowUpMonitorId(trigger.query);
   const when = monitorId ? parseFollowUpWhen({ trigger, monitorId }) : undefined;
   if (when) return followUpWhenWords(when);
-  if (
+  const toDataset =
     trigger.monitorId &&
-    isDatasetStatement({ query: trigger.query, monitorId: trigger.monitorId })
-  ) {
-    return withCadence("every fail", trigger.notificationCadence);
-  }
+    parseFail({ ...trigger, monitorId: trigger.monitorId, print: printDatasetStatement });
+  if (toDataset) return withCadence(failWords(toDataset), trigger.notificationCadence);
   const plan = trigger.matchPlan;
   if (!plan) return "custom query";
   if (plan.shape === "value") {

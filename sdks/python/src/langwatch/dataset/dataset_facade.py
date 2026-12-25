@@ -40,6 +40,18 @@ _SUPPORTED_EXTENSIONS = {".csv", ".json", ".jsonl"}
 # Rows sent per batch create: the smallest batch any plan accepts.
 _CREATE_BATCH_SIZE = 1000
 
+# Old record ids a replace deletes per call: the smallest batch any plan accepts.
+_REPLACE_DELETE_BATCH_SIZE = 1000
+
+
+def _status_of(error: Exception) -> int:
+    """The HTTP status behind an SDK error, so a wrapped refusal keeps it."""
+    if isinstance(error, DatasetApiError):
+        return error.status_code
+    if isinstance(error, DatasetNotFoundError):
+        return 404
+    return 0
+
 
 def _key_of(value: Any) -> str:
     """A value as sorted-key JSON, so 1 and "1" (and False and 0) stay different."""
@@ -424,7 +436,8 @@ class DatasetsFacade:
 
         - ``"append"`` (default): append rows to the existing dataset,
           or create a new dataset if it does not exist.
-        - ``"replace"``: delete all existing records first, then upload.
+        - ``"replace"``: upload the file, then remove the records that
+          were there before; a refused file leaves them untouched.
           Creates the dataset if it does not exist.
         - ``"error"``: raise ``DatasetApiError`` (409) if the dataset
           already exists. Creates it otherwise.
@@ -467,12 +480,17 @@ class DatasetsFacade:
             return self._create_from_file(slug_or_id, file_path=file_path)
 
     def _upload_replace(self, slug_or_id: str, *, file_path: str) -> UploadResult:
-        """Delete all records then upload, or create if not found."""
+        """Upload the file, then remove the records that were there before.
+
+        A refused file leaves the old records untouched. Creates the dataset
+        if it is not found.
+        """
         if not self._api.dataset_exists(slug_or_id):
             return self._create_from_file(slug_or_id, file_path=file_path)
 
-        self._delete_all_records(slug_or_id)
+        old_record_ids = self._api.list_all_record_ids(slug_or_id)
         raw = self._api.upload_to_existing(slug_or_id, file_path=file_path)
+        self._delete_old_records(slug_or_id, old_record_ids)
         return UploadResult(**raw)
 
     def _upload_error(self, slug_or_id: str, *, file_path: str) -> UploadResult:
@@ -498,15 +516,29 @@ class DatasetsFacade:
             recordsCreated=records_created,
         )
 
-    def _delete_all_records(self, slug_or_id: str) -> None:
-        """Delete all records from a dataset in batches."""
-        while True:
-            page = self._api.list_records(slug_or_id, page=1, limit=1000)
-            records = page.get("data", [])
-            if not records:
-                break
-            record_ids = [r["id"] for r in records]
-            self._api.delete_records(slug_or_id, record_ids=record_ids)
+    def _delete_old_records(self, slug_or_id: str, record_ids: List[str]) -> None:
+        """Remove the records a replace found before its upload.
+
+        The new rows are already in, so a failure here leaves them with the
+        old rows not yet removed, and the error says how many may be left.
+        """
+        removed = 0
+        try:
+            while removed < len(record_ids):
+                batch = record_ids[removed : removed + _REPLACE_DELETE_BATCH_SIZE]
+                self._api.delete_records(slug_or_id, record_ids=batch)
+                removed += len(batch)
+        except Exception as error:
+            raise DatasetApiError(
+                f'The new rows were added to dataset "{slug_or_id}", but removing '
+                f"the rows that were there before failed ({error}): {removed} of "
+                f"{len(record_ids)} were removed and up to "
+                f"{len(record_ids) - removed} may still be there beside the new rows. "
+                "Run the replace again to remove them.",
+                status_code=_status_of(error),
+                operation="replace: remove old records",
+                original_error=error,
+            ) from error
 
     # ── private helpers ─────────────────────────────────────────────
 

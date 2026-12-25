@@ -12,6 +12,7 @@ import {
 import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { type MonitorApi, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -46,6 +47,7 @@ export function mountMonitorRest(
     analytics?: AnalyticsApi;
     /** The real evaluator module, in place of the evaluators double. */
     evaluatorApi?: EvaluatorApi;
+    modelProviders?: ModelProviderApi;
     /** Which route permissions the member holds; all of them when absent. */
     holds?: (permission: string) => boolean;
   } = {},
@@ -63,6 +65,7 @@ export function mountMonitorRest(
     }),
     analytics: options.analytics,
     evaluatorApi: options.evaluatorApi,
+    modelProviders: options.modelProviders,
   });
 
   const runtime = createRestRuntime({

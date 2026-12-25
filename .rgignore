@@ -11,8 +11,6 @@ docs/api-reference/openapiLangWatch.json
 sdks/typescript/src/internal/generated/openapi/api-client.ts
 sdks/go/client/internal/openapi/zz_generated.gen.go
 packages/handled-error/src/codes.generated.ts
-modules/evaluator/contract/src/evaluators.generated.ts
-services/langevals/ts-integration/evaluators.generated.ts
 modules/langy/browser/src/model/shared/langy/langySkills.generated.json
 sdks/typescript/src/internal/generated/redaction/*.ts
 docs/llms.txt

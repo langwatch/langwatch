@@ -14,6 +14,7 @@ import {
   type EvaluationDispatchData,
   type OnlineEvaluationTestResult,
   type OnlineEvaluationTestTrace,
+  type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
@@ -23,15 +24,19 @@ import {
   type MonitorQueryIssue,
   type MonitorSchedule,
 } from "@langwatch/monitor-contract";
+import { Temporal } from "@langwatch/time";
 
 import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
+import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 
 /** How far back a test looks for traces its query matches. */
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long one test may run, reads and evaluator calls together. */
 export const DRAFT_TEST_DEADLINE_MS = 60_000;
-/** How many evaluator calls one test runs at once. */
-export const DRAFT_TEST_CONCURRENCY = 5;
+/** How many evaluator calls one test runs at once: 50 fit the deadline at 12 seconds a call. */
+export const DRAFT_TEST_CONCURRENCY = 10;
+/** How many traces of its window a topic clustering draft's test groups. */
+export const DRAFT_TOPIC_TEST_TRACES = 100;
 /** How many key pages a test reads when rows repeat a trace, before it stops looking. */
 export const DRAFT_TEST_KEY_PAGES = 3;
 
@@ -119,8 +124,8 @@ export function draftConversationIdsOf(input: {
 }
 
 /**
- * The page pass's conversations: at conversation level, those the member's listed rows name,
- * else those the keys pass read for these traces.
+ * The page pass's conversations: those the keys pass read for these traces. Where the statement
+ * reads conversations, also those the member's listed rows name, which no keys pass read.
  */
 export function draftPageConversationIdsOf(input: {
   level: string;
@@ -130,7 +135,8 @@ export function draftPageConversationIdsOf(input: {
 }): { conversationIds?: string[] } {
   const isGrouped = input.level === "conversation" || input.level === "batch";
   if (isGrouped && input.wanted !== undefined && input.wanted.length > 0) {
-    return { conversationIds: [...new Set(input.wanted)] };
+    const read = draftConversationIdsOf(input).conversationIds ?? [];
+    return { conversationIds: [...new Set([...read, ...input.wanted])] };
   }
   return draftConversationIdsOf(input);
 }
@@ -142,6 +148,8 @@ export type DraftTestTraceInput = Readonly<{
   variables: Record<string, unknown>;
   /** The input the draft's own mappings built, or the answer of a trace they build none for. */
   mapped?: MappedDraftInput;
+  /** The files of the trace's input and output, for a draft that judges its query's variables. */
+  traceMedia?: JudgeTraceMedia;
 }>;
 
 /** What the mappings of a draft whose query selects no variable give for one trace (ADR-274). */
@@ -151,6 +159,8 @@ export type MappedDraftInput =
       data: EvaluationDispatchData;
       droppedCategories: string[];
       systemInstructions: string;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia: JudgeTraceMedia;
     }>
   | Readonly<{ kind: "settled"; result: SingleEvaluationResult }>;
 
@@ -231,6 +241,39 @@ export type DraftReadBounds = Readonly<{
   shown: Readonly<{ fromMs: number; toMs: number }>;
 }>;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The period a member asked a test to read, cut to what the project still keeps. */
+export type DraftAskedPeriod = Readonly<{
+  fromMs: number;
+  toMs: number;
+  /** The project's retention in days when it cut the period short, else null. */
+  cutToDays: number | null;
+}>;
+
+export function draftAskedPeriodOf({
+  window,
+  nowMs,
+  keptDays,
+}: {
+  window: OnlineEvaluationTestWindow;
+  nowMs: number;
+  /** How many days the project keeps traces; 0 keeps them for good. */
+  keptDays: number;
+}): DraftAskedPeriod {
+  const asked =
+    "days" in window
+      ? { fromMs: nowMs - window.days * DAY_MS, toMs: nowMs }
+      : { fromMs: msOf(window.from), toMs: Math.min(msOf(window.to), nowMs) };
+  const keptFromMs = keptDays > 0 ? nowMs - keptDays * DAY_MS : 0;
+  if (asked.fromMs >= keptFromMs) return { ...asked, cutToDays: null };
+  return { ...asked, fromMs: keptFromMs, cutToDays: keptDays };
+}
+
+function msOf(iso: string): number {
+  return Temporal.Instant.from(iso).epochMilliseconds;
+}
+
 /** A batch draft with no schedule yet reads its latest closed day (ADR-261). */
 const DRAFT_BATCH_SCHEDULE: MonitorSchedule = { cron: "0 0 * * *", timezone: "UTC" };
 
@@ -240,15 +283,29 @@ export function draftBatchScheduleOf(schedule: unknown): MonitorSchedule {
   return parsed.success ? parsed.data : DRAFT_BATCH_SCHEDULE;
 }
 
+const NEWEST_READ_FIRST_MS = 24 * 60 * 60 * 1000;
+
+/** Where a newest-first read starts: the window's last day, then the whole window. */
+export function newestReadStartsOf({ fromMs, toMs }: DraftReadBounds["shown"]): number[] {
+  const lastDay = toMs - NEWEST_READ_FIRST_MS;
+  return lastDay > fromMs ? [lastDay, fromMs] : [fromMs];
+}
+
 /** A batch draft reads the latest closed window of its schedule, bound as the period parameters. */
 export function draftBatchReadOf({
   schedule,
   nowMs,
+  asked,
 }: {
   schedule: MonitorSchedule;
   nowMs: number;
+  /** The period the member picked, read as one in place of the latest closed one. */
+  asked?: DraftAskedPeriod | undefined;
 }): DraftReadBounds {
-  const period = getLatestClosedBatchWindow({ schedule, nowMs });
+  const period =
+    asked === undefined
+      ? getLatestClosedBatchWindow({ schedule, nowMs })
+      : { startMs: asked.fromMs, endMs: asked.toMs };
   return {
     bound: { timeWindow: batchTimeWindowOf(period) },
     shown: { fromMs: period.startMs, toMs: period.endMs },
@@ -264,4 +321,19 @@ export function draftReadsByConversation({
   query: string;
 }): boolean {
   return level === "conversation" || (level === "batch" && readsConversationsView(query));
+}
+
+/** The first `limit` matched traces, the listed ones among them even when they come later. */
+export function draftSampleOf({
+  ids,
+  limit,
+  includes,
+}: {
+  ids: readonly string[];
+  limit: number;
+  includes: readonly string[];
+}): string[] {
+  const chosen = new Set([...new Set([...includes, ...ids])].slice(0, limit));
+  const matched = new Set(ids);
+  return [...[...chosen].filter((id) => !matched.has(id)), ...ids.filter((id) => chosen.has(id))];
 }

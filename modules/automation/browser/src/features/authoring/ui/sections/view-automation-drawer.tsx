@@ -1,7 +1,7 @@
 import {
+  explainAutomationPause,
   isAutomationPauseReason,
   parseAutomationFiltersWire,
-  RUNAWAY_PAUSE_EXPLANATION,
 } from "@langwatch/automation-contract";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { Badge, Code, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
@@ -350,14 +350,14 @@ function kindBadgeOf({
   return null;
 }
 
-/** Paused explains a silent automation first; `tabIndex` makes the runaway tooltip reachable. */
+/** Paused explains a silent automation first; `tabIndex` makes the reason's tooltip reachable. */
 function pausedBadgeOf({ trigger }: { trigger: ViewedTrigger | undefined }): React.ReactNode {
   if (!trigger || trigger.active) return null;
   if (!isAutomationPauseReason(trigger.pausedReason)) {
     return <Badge colorPalette="red">Paused</Badge>;
   }
   return (
-    <Tooltip content={RUNAWAY_PAUSE_EXPLANATION}>
+    <Tooltip content={explainAutomationPause(trigger.pausedReason)}>
       <Badge colorPalette="red" tabIndex={0}>
         Paused
       </Badge>

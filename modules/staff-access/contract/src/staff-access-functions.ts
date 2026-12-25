@@ -22,6 +22,7 @@ import {
   STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
 } from "./staff-access-functions-experiments.ts";
 import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts";
+import { STAFF_ACCESS_LOG_FUNCTIONS } from "./staff-access-functions-logs.ts";
 import { STAFF_ACCESS_OBSERVABILITY_FUNCTIONS } from "./staff-access-functions-observability.ts";
 import { STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS } from "./staff-access-functions-online-evaluations-move.ts";
 import { STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS } from "./staff-access-functions-online-evaluations.ts";
@@ -29,9 +30,13 @@ import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.t
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
-import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
+import {
+  STAFF_ACCESS_ERASURE_FUNCTIONS,
+  STAFF_ACCESS_TRACE_FUNCTIONS,
+} from "./staff-access-functions-traces.ts";
 
 export {
+  STAFF_ACCESS_LOG_FUNCTIONS,
   STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS,
   STAFF_ACCESS_TRACE_FUNCTIONS,
@@ -44,11 +49,27 @@ export {
   STAFF_ACCESS_DIGEST_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
+  STAFF_ACCESS_ERASURE_FUNCTIONS,
   STAFF_ACCESS_PROVIDER_FUNCTIONS,
   STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
+export {
+  STAFF_ACCESS_LOG_LIMITS,
+  STAFF_ACCESS_PROJECT_LOG_MESSAGE_IDS,
+  staffAccessLogFieldsOf,
+  type StaffAccessLogField,
+} from "./staff-access-functions-logs.ts";
+export {
+  STAFF_ACCESS_LOG_LEVELS,
+  STAFF_ACCESS_LOG_MESSAGES,
+  STAFF_ACCESS_LOG_SERVICES,
+  STAFF_ACCESS_LOG_UNSET,
+  staffAccessLogMessageOf,
+  type StaffAccessLogMessageId,
+  type StaffAccessLogService,
+} from "./staff-access-log-messages.ts";
 export { STAFF_ACCESS_ONLINE_EVALUATION_LIST_MAX } from "./staff-access-functions-online-evaluations.ts";
 export {
   STAFF_ACCESS_METRIC_LABEL,
@@ -281,8 +302,11 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
           lastErrorAt: isoTime.nullable(),
           createdByUserId: z.string().nullable(),
           disabledAt: isoTime.nullable(),
-          /** `error_rate` when it paused itself, `manual` when someone turned it off. */
-          disabledReasonCode: z.enum(["error_rate", "manual"]).nullable(),
+          /**
+           * `error_rate` when it paused itself over failed runs, `query_refused` when the privacy
+           * settings hide what its query reads, `manual` when someone turned it off.
+           */
+          disabledReasonCode: z.enum(["error_rate", "query_refused", "manual"]).nullable(),
         })
         .strict(),
     ),
@@ -354,9 +378,11 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   ...STAFF_ACCESS_PLATFORM_FUNCTIONS,
   ...STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
+  ...STAFF_ACCESS_LOG_FUNCTIONS,
   ...STAFF_ACCESS_BILLING_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
+  ...STAFF_ACCESS_ERASURE_FUNCTIONS,
   ...STAFF_ACCESS_PROVIDER_FUNCTIONS,
   ...STAFF_ACCESS_TOPIC_FUNCTIONS,
   ...STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS,

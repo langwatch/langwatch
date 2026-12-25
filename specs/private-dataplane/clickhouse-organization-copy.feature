@@ -12,6 +12,11 @@ Feature: Moving an organization's ClickHouse data to its own server
   remoteSecure() over the native protocol, filtered to the organization's id and its project ids.
   The shared URL's credentials go into those statements only, never into a log or an error.
 
+  A managed target (CLICKHOUSE_SERVER_KIND__<label>__<orgId>=managed) has no remote() and must not
+  reach shared. The copy then runs on shared, which writes the rows to the target with
+  remoteSecure(), dialling the native TLS address in CLICKHOUSE_COPY_TARGET_ADDRESS. The copy back
+  runs on shared for every server, so no managed server ever opens a connection to shared.
+
   Materialized views: a view's target table is not copied when the view's source table is copied.
   The target server's own view fires on every copied insert and refills it, so copying the view's
   target as well would count each row twice in a rollup. A view whose source table is not copied
@@ -37,6 +42,21 @@ Feature: Moving an organization's ClickHouse data to its own server
   the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
+  The copy runs one statement at a time, and every statement and count keeps to two limits on both
+  servers: --max-threads (2) and --max-read-mib-per-second (50 MiB/s from disk). 0 lifts a limit.
+  Raise them for the last deltas, where the time the organization is paused counts most.
+
+  A rolling deploy runs old and new processes side by side, and each writes to the server its own
+  route names. Stored events and spans are safe: the last delta copy brings them across. A trace
+  folded by both is not: each server keeps a summary of its own part, and the newer part wins. So the
+  organization's tenants are paused in the Ops console while the route changes. Ingestion goes on,
+  and the jobs wait in Redis. In order, the same in both directions:
+    1. Copy, then run deltas until one takes little time.
+    2. Pause the organization id and each project id, and wait until none of their jobs runs.
+    3. Run a delta with --since set to the time the previous one started.
+    4. Deploy the changed variable, and wait until the last old process has stopped.
+    5. Run the same delta once more, then unpause every tenant.
+
   Background:
     Given a shared ClickHouse configured via CLICKHOUSE_URL
     And the organization "org_1" with projects "project_a" and "project_b"
@@ -44,6 +64,13 @@ Feature: Moving an organization's ClickHouse data to its own server
   # ---------------------------------------------------------------------------
   # Staged routes
   # ---------------------------------------------------------------------------
+
+  @unit @integration
+  Scenario: The Ops console can pause every tenant the copy names
+    Given the copy names an organization id, and a project id that does not start with "project_"
+    When the operator searches the queue's groups for one of them
+    Then the console offers to pause that tenant, also while no group is waiting
+    And a search that is a group id or several words offers nothing
 
   @unit
   Scenario: A staged route is parsed apart from the live routes
@@ -89,7 +116,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     Then each table with a tenant column is copied
     And the materialized view itself is skipped
     And the view's target table is refilled by the view, not copied
-    And goose's history and the LangWatchQL key map are skipped
+    And goose's history, the LangWatchQL key map and a pushed server's project keys are skipped
 
   # The view fires on every copied row of its source whatever --exclude says, so an excluded target
   # would keep the organization's old rows beside the ones the view adds again.
@@ -129,6 +156,20 @@ Feature: Moving an organization's ClickHouse data to its own server
     And a staged target replaces the organization's rows in it, while a live target refuses it
 
   @unit
+  Scenario: The copy reads the shared server slowly unless told otherwise
+    When the copy's arguments name no limit
+    Then every statement reads with 2 threads and at most 50 MiB a second from disk
+    And --max-threads and --max-read-mib-per-second change them, and 0 lifts one
+    And anything but a whole number is refused
+
+  # The tables are partitioned by week, and a server refuses a block of more than 100 partitions.
+  @integration
+  Scenario: An organization with years of history is copied
+    Given an organization whose rows fall in 150 weeks
+    When the full copy runs
+    Then every row of every week is on the target
+
+  @unit
   Scenario: The target comes from the staged route, or the live one after cut-over
     Given CLICKHOUSE_STAGED_URL__acme__org_1 or CLICKHOUSE_URL__acme__org_1 names the target
     When the copy resolves its endpoints for "org_1" under the label "acme"
@@ -149,6 +190,7 @@ Feature: Moving an organization's ClickHouse data to its own server
     And another organization with a project of its own
     When the task plans the copy of "org_1"
     Then it counts the rows of "org_1" and of each of its three projects
+    And it names those four tenants as the ones to pause while the route changes
     And none of the other organization's
 
   @integration
@@ -232,6 +274,76 @@ Feature: Moving an organization's ClickHouse data to its own server
     Then the error names the table and carries no source password
 
   # ---------------------------------------------------------------------------
+  # Copying to a managed server
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A managed target is dialled by shared at the address the operator names
+    Given the server of "org_1" is declared managed
+    When the copy resolves its endpoints
+    Then shared dials CLICKHOUSE_COPY_TARGET_ADDRESS over TLS with the target URL's credentials
+    And it refuses when that address is missing or the target URL is not https
+    And the copy back asks for CLICKHOUSE_COPY_SOURCE_ADDRESS in the same way
+
+  @unit
+  Scenario: Every statement that reads shared's rows runs on shared
+    Given a managed target
+    When a table is copied, replaced or caught up
+    Then the statement that reads the organization's rows runs on shared and writes to the target
+    And every other statement runs on the target and names no remote server
+
+  # Without `push` a managed server would be asked to read shared, which it cannot reach.
+  @unit
+  Scenario: The task lets shared write to a managed server
+    Given the server of "org_1" is declared managed
+    When the copy task runs for "org_1"
+    Then the copy is made with shared as the writer, on the managed server's own cluster and replicas
+
+  # insert_quorum = 'auto' never returns on a managed server of one replica.
+  @unit
+  Scenario: The quorum of a managed target is counted from its replicas
+    Given a managed target whose cluster reports its replicas
+    When a helper table is written on it
+    Then the insert waits for a majority of them, and for none where there is one replica
+    And a server that reports no replica is refused
+
+  # A service may write one insert from several threads. Their blocks start two quorum writes at
+  # once, and ClickHouse refuses the second (Code 286).
+  @unit
+  Scenario: A helper table larger than one block reaches its quorum
+    When a helper table is written with a quorum of replicas
+    Then one thread writes it, whatever the server's own number of insert threads
+
+  # A majority leaves one replica of three behind. It refuses a consistent read until it has the
+  # rows (Code 289), and a plain count on it is short.
+  @integration
+  Scenario: Every replica of a managed server catches up before the copy reads it
+    Given a managed server of three replicas, where the one that answers lags
+    When the copy writes a helper table and then reads it
+    Then it waits for every replica first
+    And a table whose first count is short is counted again after every replica caught up
+
+  @integration
+  Scenario: Shared fills a managed server with only the organization's rows
+    Given a migrated source database holding rows for "org_1" and another organization
+    And a migrated, empty target database that the source writes to
+    When the full copy, a repeated delta and a repeated live delta run
+    Then the target holds every "org_1" row once and none of the other organization's
+    And the rows the target took itself after going live are kept
+
+  @unit @integration
+  Scenario: A copy that cannot reach the managed server writes nothing
+    Given shared cannot reach the address named for the managed server
+    When the copy runs
+    Then it fails naming the table it probed and no password, before any row is written or deleted
+
+  @integration
+  Scenario: A dry run plans against a server whose database does not exist yet
+    Given a staged server that holds no database for the organization
+    When the copy runs as a dry run
+    Then it reports the rows it would copy and creates no database
+
+  # ---------------------------------------------------------------------------
   # Copying back to shared
   # ---------------------------------------------------------------------------
 
@@ -292,6 +404,20 @@ Feature: Moving an organization's ClickHouse data to its own server
     And the deleted row does not come back and the other organization's row is never copied
     And the recorded label of "org_1" stays set
     And every base and catch-up mark of "org_1" on shared is dropped, so no catch-up starts from them
+
+  # ClickHouse drops an insert equal to a recent one, also when its rows were deleted in between.
+  @integration
+  Scenario: A copy that runs again writes the rows it has just deleted
+    Given shared drops an insert equal to a recent one, as a replicated table does
+    When the same copy back runs twice with --replace-existing
+    Then shared holds the organization's rows after each run
+
+  @unit @integration
+  Scenario: Shared too old to repeat a push is refused
+    Given a managed server that reads deduplicate_insert and a shared server without that setting
+    When the copy to the managed server is planned
+    Then it is refused before any write, naming the version shared needs
+    And where a server knows the setting its statements carry it, and elsewhere insert_deduplicate alone
 
   @integration
   Scenario: A delta copy back before the flip takes new rows and replaces the rollups on shared

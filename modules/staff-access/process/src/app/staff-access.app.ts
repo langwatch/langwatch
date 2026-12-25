@@ -78,8 +78,8 @@ import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
+import { StaffAccessLogFunctionReadsService } from "../features/logs/services/staff-access-log-function-reads.service.ts";
 import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
-import { StaffAccessTraceSlotsService } from "../features/traces/services/staff-access-trace-slots.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -88,6 +88,7 @@ import { StaffAccessBillingFunctionReadsService } from "../services/staff-access
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
+import { StaffAccessErasureFunctionService } from "../services/staff-access-erasure-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
 import { StaffAccessExperimentReplayFunctionService } from "../services/staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
@@ -107,6 +108,7 @@ import { StaffAccessPlatformFunctionReadsService } from "../services/staff-acces
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
+import { StaffAccessReadSlotsService } from "../services/staff-access-read-slots.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
@@ -365,10 +367,29 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           ops: dependencies.ops,
         }),
+        erasures: StaffAccessErasureFunctionService.create({
+          organizations: dependencies.organizations,
+          projects: dependencies.projects,
+          traces: dependencies.traces,
+        }),
         observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
           tempo: channels.tempo,
-          slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
+          slots: StaffAccessReadSlotsService.create({
+            store: "traces",
+            events: repositories.events,
+            now,
+          }),
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+        }),
+        logs: StaffAccessLogFunctionReadsService.create({
+          logs: channels.logs,
+          slots: StaffAccessReadSlotsService.create({
+            store: "logs",
+            events: repositories.events,
+            now,
+          }),
           projects: dependencies.projects,
           organizations: dependencies.organizations,
         }),

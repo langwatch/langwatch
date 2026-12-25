@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:136`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:148`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -243,7 +243,7 @@ endBrowserSessionsForIdentifier(input: { userId: string; identifierId: string; }
 #### `revokeAllBrowserSessions`
 
 ```typescript
-revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void>;
 ```
 
 #### `revokeBrowserSession`
@@ -616,7 +616,7 @@ Public: the device flow authenticates the caller inside its own handlers (the CL
 Answers at `/api/auth/cli/lookup`, `/api/v1/auth/cli/lookup`.
 
 ```typescript
-// Query: lookupQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:106
+// Query: lookupQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:109
 interface Query {
   user_code?: string;
 }
@@ -670,7 +670,7 @@ Public: the device flow authenticates the caller inside its own handlers (the CL
 Answers at `/api/auth/cli/device-approval`, `/api/v1/auth/cli/device-approval`.
 
 ```typescript
-// Query: deviceApprovalQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:114
+// Query: deviceApprovalQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:117
 interface Query {
   device_code: string;
 }
@@ -1027,7 +1027,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                      | Declared at                                           |
 | ------ | --------------------------- | ----------------------------------------- | ----------------------------------------------------- |
-| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:303`                             |
+| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:304`                             |
 | secret | `googleClientSecret`        | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:92`  |
 | secret | `githubClientSecret`        | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:93`  |
 | secret | `gitlabClientSecret`        | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:94`  |
@@ -1038,7 +1038,7 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:99`  |
 | secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:100` |
 | secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:101` |
-| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:306`                             |
+| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:307`                             |
 | config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:49`                   |
 | config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:51`                   |
 | config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:52`                   |

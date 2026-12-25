@@ -23,8 +23,9 @@ import type {
  */
 export interface InstantEvalJudgeApi {
   /**
-   * Whether this deployment holds LangWatch's classifier key. A peer Api cannot be called at
-   * startup, so Instant Evals asks this on its first call to choose the key or Connect.
+   * Whether LangWatch's hosted judge answers here: the classifier key, or on Cloud a route table
+   * whose search slots can be called. Instant Evals asks this on its first call to choose it or
+   * Connect, since a peer Api cannot be called at startup.
    */
   isClassifierConfigured(): Promise<boolean>;
   /**
@@ -157,6 +158,11 @@ export function instantEvalUnavailableDecisionModelSkipOf({
   return reason === "not_enabled" ? "classifier_not_configured" : "classifier_key_invalid";
 }
 
+/** An image or an audio clip a decision model reads beside the text, and the text naming it. */
+export type InstantEvalMediaPart =
+  | Readonly<{ type: "text"; text: string }>
+  | Readonly<{ type: "image" | "audio"; data: string; mediaType: string }>;
+
 /** One text and every question about it, judged for a project. */
 export interface InstantEvalClassification {
   /** Names the share of the rate the request draws on; the classifier never sees it. */
@@ -167,6 +173,8 @@ export interface InstantEvalClassification {
   readonly signal?: AbortSignal;
   /** Present when the project runs on its own decision model instead of LangWatch's. */
   readonly decisionModel?: InstantEvalOwnDecisionModel;
+  /** Read by an own model on the `gemini_decisions` wire alone; the caller sends none to others. */
+  readonly media?: readonly InstantEvalMediaPart[];
   /** Present when the call is routed; absent, the hosted classifier answers alone, as before. */
   readonly route?: InstantEvalJudgeRouteRequest;
   /** A routed call's spend cap, shared by every call of one judged query (ADR-190 decision 13). */

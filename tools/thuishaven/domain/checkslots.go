@@ -44,37 +44,6 @@ type CheckMachine struct {
 	Pressure      Pressure
 }
 
-// ResolveCheckPressure reads the CHECK_PRESSURE override, falling back to what
-// the machine measured. The override exists for two reasons that are really
-// one: tests need a deterministic level, and an operator who knows better than
-// the heuristic (a machine that is about to get busy, or one whose swap is
-// disabled for a good reason) needs the same lever. A value that is not one of
-// the three level names falls back to the measurement, exactly like a
-// CHECK_SLOTS typo: a misspelling must not change the policy.
-//
-// CI reads green whatever the machine says. The queue already stands down
-// there, and the same reasoning retires the pressure policy with it: a runner
-// runs one job and nobody is typing on it, so halving its cores buys back an
-// interactive machine that does not exist and only makes the job slower. A
-// swap figure read inside a container describes the host, not this job. The
-// level is measured on macOS only, so today CI is green by accident of the
-// runner's kernel on a Linux runner and by this rule everywhere; the rule is
-// what makes "CI is unaffected" true rather than lucky.
-func ResolveCheckPressure(override string, measured Pressure, ci string) Pressure {
-	switch strings.ToLower(strings.TrimSpace(override)) {
-	case "green":
-		return Green
-	case "amber":
-		return Amber
-	case "red":
-		return Red
-	}
-	if isTruthyEnv(ci) {
-		return Green
-	}
-	return measured
-}
-
 // isTruthyEnv reads the CI convention: the variable is set to something that
 // is not one of the values meaning "no". CI and CLAUDECODE both follow it, so
 // the slot limit and the pressure policy read them by one rule that cannot
@@ -306,18 +275,46 @@ func ResolveCheckUnits(machine CheckMachine, env CheckEnv) (int, string) {
 // be served first: one poll tick, inside which arrivals race as before.
 const QueueTieWindow = 100 * time.Millisecond
 
-// WaitBehind reports that self should let this tick pass: another waiter has a
-// higher priority, or the same priority and queued first. The second rule is
-// what stops a stream of two-unit runs starving a four-unit run at the head.
-func WaitBehind(self WaiterState, others []WaiterState) bool {
-	if ShouldYield(self, others) {
-		return true
-	}
-	mine := self.Priority()
+// UnitRoom is the part of the check budget a run may take units from.
+type UnitRoom struct {
+	// Budget is how many units exist for this run.
+	Budget int
+	// Reserved is how many of the lowest ones are kept for an earlier run.
+	Reserved int
+	// MachineWide counts every held unit against Budget, those above it too: the
+	// machine has less room than when their holders started.
+	MachineWide bool
+}
+
+// QueueRoom is what a queued run may try for on this tick.
+type QueueRoom struct {
+	// Yield means nothing: an earlier run has to go first.
+	Yield bool
+	// Reserved is how many of the lowest units are kept for an earlier run whose
+	// own budget is smaller, so it can start as soon as those come free.
+	Reserved int
+}
+
+// RoomBehind is the room self has given everyone else in the queue. A run waits
+// for each one ahead of it, except for one held to a smaller budget of its own:
+// units above that budget are no use to it, so self may take them.
+func RoomBehind(self WaiterState, others []WaiterState) QueueRoom {
+	var room QueueRoom
 	for _, other := range others {
-		if other.Priority() == mine && other.Waited-self.Waited >= QueueTieWindow {
-			return true
+		if !goesFirst(other, self) {
+			continue
 		}
+		if !other.leavesRoomFor(self) {
+			return QueueRoom{Yield: true}
+		}
+		room.Reserved = max(room.Reserved, other.Budget)
 	}
-	return false
+	return room
+}
+
+// goesFirst reports that other is ahead of self: a higher priority, or the same
+// one and queued first, which stops small runs starving a big one at the head.
+func goesFirst(other, self WaiterState) bool {
+	theirs, mine := other.Priority(), self.Priority()
+	return theirs > mine || (theirs == mine && other.Waited-self.Waited >= QueueTieWindow)
 }

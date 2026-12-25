@@ -23,12 +23,12 @@ A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`;
 | Drawer                         | Opens                                                                   | Opened from                                    |
 | ------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------- |
 | `evaluatorList`                | `src/ui/sections/evaluator-list-drawer.tsx`                             | experiment, scenario                           |
-| `evaluatorCategorySelector`    | `src/ui/sections/evaluators/evaluator-category-selector-drawer.tsx`     | navigation, workflow                           |
+| `evaluatorCategorySelector`    | `src/ui/sections/evaluators/evaluator-category-selector-drawer.tsx`     | monitor, navigation, workflow                  |
 | `evaluatorEditor`              | `src/ui/sections/evaluators/evaluator-editor-drawer.tsx`                | experiment, langy, navigation, scenario, trace |
 | `codeEvaluatorEditor`          | `src/ui/sections/evaluators/code-evaluator-editor-drawer.tsx`           | experiment, scenario                           |
 | `workflowSelectorForEvaluator` | `src/ui/sections/evaluators/workflow-selector-for-evaluator-drawer.tsx` | –                                              |
 | `evaluatorHistory`             | `src/ui/sections/evaluator-history-panel.tsx`                           | –                                              |
-| `onlineEvaluation`             | `src/ui/sections/evaluations/online-evaluation-drawer.tsx`              | langy, trace                                   |
+| `onlineEvaluation`             | `src/ui/sections/evaluations/online-evaluation-drawer-entry.tsx`        | langy, trace                                   |
 | `guardrails`                   | `src/ui/sections/evaluations/guardrails-drawer.tsx`                     | –                                              |
 
 Opened from lists the other modules (and `ui`, the app) whose browser source names the drawer in a

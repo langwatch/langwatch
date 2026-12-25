@@ -91,13 +91,5 @@ export const monitorTemplateSpanNamesSchema: MonitorTemplateSpanNamesSchema =
   monitorTemplateSpanNamesSchemaDefinition;
 export type MonitorTemplateSpanNames = z.infer<typeof monitorTemplateSpanNamesSchema>;
 
-/** What a ticked template that names a span turns on with: the one name seen, else the editor. */
-export function templateSpanPickOf(
-  names: readonly Readonly<{ name: string }>[],
-): Readonly<{ kind: "fill"; span: string }> | Readonly<{ kind: "open_editor" }> {
-  const [only, ...rest] = names;
-  return only && rest.length === 0 ? { kind: "fill", span: only.name } : { kind: "open_editor" };
-}
-
-/** The model an LLM judge runs on until a member picks one, in the editor and in templates. */
+/** The model a judge saved without one runs on; a new judge takes the project's own default. */
 export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";

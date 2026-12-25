@@ -84,6 +84,25 @@ const fireLagFigures = {
   traceNotFound: z.number().int(),
 };
 
+const upgradeStepId = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9:_./-]+$/);
+
+/** An upgrade failure explained without its row contents, statements or values. */
+const upgradeError = z
+  .object({
+    /** The error's own leading code, or "other". */
+    code: z.string(),
+    /** The codes the text names, as `clickhouse_241`, `prisma_P2028` or `postgres_40001`. */
+    databaseCodes: z.array(z.string()),
+    /** The error's wording; each word outside a closed list reads as an ellipsis. */
+    message: z.string(),
+    withheldWords: z.number().int(),
+  })
+  .strict();
+
 export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "releases.state": entry({
     title: "The release each service runs, the upgrade steps not finished and allowlisted settings",
@@ -139,12 +158,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     answers: "Which upgrade step keeps failing, with which error code, and on which tenants.",
     input: z
       .object({
-        stepId: z
-          .string()
-          .min(1)
-          .max(200)
-          .regex(/^[A-Za-z0-9:_./-]+$/)
-          .optional(),
+        stepId: upgradeStepId.optional(),
         ...pageInput,
       })
       .strict(),
@@ -162,6 +176,83 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           lastAttemptAt: isoTime.nullable(),
           /** False when the scan stopped at 10,000 parked tenants: counts are floors. */
           tenantScanComplete: z.boolean(),
+        })
+        .strict(),
+    ),
+  }),
+  "upgrade.steps": entry({
+    title: "Every upgrade step with its error explained, its checkpoint counts and its tenants",
+    scope: "platform",
+    answers:
+      "Why an upgrade step fails or waits: its cleaned error message and database code, what its checkpoint counted, and which tenants it held, parked or skipped. Name a step to read 200 of its tenants a call.",
+    cleanedErrors: true,
+    input: z
+      .object({
+        stepId: upgradeStepId.optional(),
+        /** The step's state, as this function answers it: "failed", "running", "done" and so on. */
+        state: z
+          .string()
+          .regex(/^[a-z][a-z0-9_-]{0,39}$/)
+          .optional(),
+        /** Reads on in one step's tenants, or its failed targets; needs that step's id. */
+        tenantCursor: pageInput.cursor,
+        targetCursor: pageInput.cursor,
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          stepId: z.string(),
+          kind: z.string(),
+          mode: z.string(),
+          release: z.string().nullable(),
+          state: z.string(),
+          attempt: z.number().int(),
+          startedAt: isoTime.nullable(),
+          finishedAt: isoTime.nullable(),
+          updatedAt: isoTime.nullable(),
+          progress: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
+          /** The checkpoint report's own numbers, and the length of each list it holds. */
+          checkpointCounts: countsByCode,
+          waitingOnProcesses: z.number().int(),
+          error: upgradeError.nullable(),
+          failedTargets: staffAccessPageSchema(
+            z.object({ target: z.string(), error: upgradeError.nullable() }).strict(),
+          ),
+          tenants: z
+            .object({
+              held: z.number().int(),
+              parked: z.number().int(),
+              items: z.array(
+                z
+                  .object({
+                    tenantId: z.string(),
+                    /** Null when the tenant is an organization, a user, or a gone project. */
+                    organizationId: z.string().nullable(),
+                    /**
+                     * "check-owed": rows written whose erasure check has not run yet. "kept": rows
+                     * a sweep left as they were, such as rows past their retention.
+                     */
+                    state: z.enum(["held", "parked", "skipped", "current", "check-owed", "kept"]),
+                    heldFor: z.enum(["proof", "pending", "person"]).nullable(),
+                    updatedAt: isoTime.nullable(),
+                    counts: countsByCode,
+                    error: upgradeError.nullable(),
+                  })
+                  .strict(),
+              ),
+              /** Entries on every page: a tenant has one for each state it is in. */
+              total: z.number().int(),
+              truncated: z.boolean(),
+              nextCursor: z.string().nullable(),
+              /**
+               * False when a scan stopped at 10,000 tenant rows: counts are floors. When true, a
+               * tenant that moved while an upgrade ran may still be missed.
+               */
+              scanComplete: z.boolean(),
+            })
+            .strict(),
         })
         .strict(),
     ),

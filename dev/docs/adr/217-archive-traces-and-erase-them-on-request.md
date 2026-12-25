@@ -126,6 +126,17 @@ verdicts first and the events naming the traces after them. A retry finds the ru
 log until those events are gone, and by that record afterwards, so a run is still rebuilt when an
 attempt stopped between the erase and the rebuild.
 
+Coding Agent and Scenario find their sessions and runs in both places, their rows and the event
+log. An event can be stored just before the deletion and its projection refused after it (§9.15):
+the event log then holds the content and no row names the trace. Each records what it found on its
+own erasure aggregate before it erases (`lw.coding_agent.trace_sessions_found`,
+`lw.scenario.trace_runs_found`), for the same reason as experiment, and starts at the same floor.
+That record expires with the project's retention, for traces and for scenarios; their erased and
+failed facts never do.
+Scenario reads for `traceId` and for the `traceIds` list of a snapshot or a finished run.
+Annotation finds by the event log alone (§9.11). Automation, Data Retention, Governance and Instant
+Eval keep rows by trace ID and store no event that holds a trace's content.
+
 13. **The rebuild runs in the aggregate's own queue slot.** After the erase the owner calls
     `OwnEventStore.rebuild`. Eventing queues one refold job per unkeyed fold under the aggregate's
     group key, so no live event folds at the same time. The job deletes the fold row and its Redis
@@ -150,6 +161,42 @@ attempt stopped between the erase and the rebuild.
     are not kept. A process may believe for 30 seconds that a project has no erasure, so owners start
     60 seconds after the mark and erase what was stored in between. A failed lookup admits the data,
     as it does for late spans.
+    Trace asks again before its worker writes a queued event, fold or span row, because a job
+    accepted before the mark can run, or be retried, hours after the erasure. The check drops the
+    erased traces' records. Here a failed lookup fails the write, and the queue retries it. A write
+    that took 30 seconds or more may land after the delete, so it is checked again once it is stored
+    and the erased traces' rows are deleted. That check and delete are tried three times before the
+    write itself is retried. A write whose trace is erased also counts the rows the trace still has
+    and deletes them before it succeeds, because an earlier attempt may have stored them and then
+    failed, or its worker may have stopped, before the check. A trace found not erased is believed for
+    30 seconds too, so its event, spans and folds share one lookup. Only trace's own writes and the
+    ingest door use that memory: another module's question goes to the store each time once the
+    project has an erasure. Trace's erase of the rows and of the media waits until every trace of the
+    chunk has been marked for 70 seconds, since another job writes the marks and may be late. A
+    `deleted` row's `UpdatedAt` is therefore the time it was written. After 70 seconds the 30 of
+    memory and the 30 of an unchecked write are over, with 10 to spare for the row's own insert. The
+    erase first runs 90 seconds after the request marks the traces, and is retried until then.
+    When a write of 30 seconds or more turns out to be of an erased trace, the fold state it cached in
+    Redis is dropped with its row. A later write of an erased trace drops the cached state too. Any
+    other cached state of an erased trace expires after 5 minutes by default. Counts and deletes take
+    at most 1,000 traces per pass, the most one event-log erase names.
+    ClickHouse answers a single trace summary's insert before it flushes the row, 200 ms later by
+    default. Waiting for the flush took one local insert from 3 to 70 ms, so ingest does not wait. The
+    erase after a slow write waits 2 seconds for the row instead.
+    Every other owner starts 60 seconds after the request marks the traces. They do not wait for the
+    mark's age as trace does, so a mark written more than 30 seconds late can leave a row of theirs;
+    `everyTrace` in §9.19 erases it. Annotation, Coding
+    Agent, Experiment and Scenario check their events when a queued job picks them up, before they
+    store or project them: eventing's `withEventAdmission` hands a pipeline's events to one check, and
+    `admitEventsOfKeptTraces` is that check for events that name their traces. Annotation checks only
+    its annotations' own facts, whose created and updated ones carry the comment and the expected
+    output. A failed lookup fails the job, and the queue retries it. A state projection rebuilt from
+    the log leaves out the refused events too, because no erasure refolds it. Governance checks before
+    it pushes. Instant Eval checks before it keeps a judgment or a result and asks a failed lookup
+    again after 0.2 and 1 second. If the lookup still fails, a result is not kept and the failure is
+    logged: the verdict was already delivered. Automation and Data Retention need only the delay,
+    because no queued job of theirs stores content of a trace. An experiment verdict and some
+    scenario events name no trace, so one that arrives later than the delay is not recognised.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
     The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
@@ -181,6 +228,17 @@ attempt stopped between the erase and the rebuild.
     back. A deletion is final. Usage, cost and pull-request totals ignore removals. A pull-request cost
     row keeps the session's numbers and loses its title. A session row stores at most 50 trace IDs;
     beyond that, `coding_agent_trace_sessions` decides whether any trace is left.
+19. **A finished erasure can be checked and repeated.** Rows stored after an erasure finished, before
+    these checks existed or in the cases above, stay in storage: they are hidden, not erased. Two
+    staff functions find them, and both are audited. `platform.erasure_leftovers` counts them for
+    every organization and changes nothing. `traces.repeat_erasures` counts them for one organization
+    and, only with `start`, files a new request for the traces that still have rows. The new request
+    runs every owner again, shows on the Data deletion page and sends the person who asked first one
+    email, which is not sent again if it fails. Its ID is made from the finished request and the
+    traces, so two people who start the same repeat file one request.
+    The count reads trace's own tables and events. `everyTrace` repeats all traces of the finished
+    requests, for rows only another owner holds. Running and failed requests are left out: a failed
+    one has Retry. A call checks at most 5,000 traces and returns a cursor for the next.
 
 ## Consequences
 
@@ -188,19 +246,23 @@ Every fenced read pays one small anti-join over `trace_removals` for its tenants
 project holding removed traces reads the slim tables instead of the rollups, which is slower but
 exact. For §9 each process probes a project that ingests once per 30 seconds while it holds no
 'deleted' row, and remembers it once it holds one; only such a project then pays one primary-key
-lookup over `(TenantId, TraceId)` per batch of up to 100 spans. A lookup
-that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
+lookup over `(TenantId, TraceId)` per batch of up to 100 spans, which leaves out the traces it found
+not erased in the last 30 seconds. The worker's own writes ask the same way, and the ingest door,
+the trace pipeline and the collector evaluations pipeline each keep an answer of their own. A trace
+found erased is not remembered, so each late write of one costs a lookup, a count of each of the six
+trace tables and of the event log and its id index for both kinds of event, and a delete only when a
+count finds rows. A lookup that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
 trace erased under 30 seconds ago can still take a span on a process that probed just before; owners
-start 60 seconds after the mark, so they erase it too. A trace's `trace_removals` row outlives an erasure so late-arriving spans of that trace stay
-hidden. LangWatch SQL may list removed traces for up to 5 minutes after a release first grants its
+start 60 seconds after the mark and trace itself after 90, so they erase it too. A trace's
+`trace_removals` row outlives an erasure so late-arriving spans of that trace stay hidden. LangWatch SQL may list removed traces for up to 5 minutes after a release first grants its
 reader `trace_removals`. Once a trace is deleted forever, a grouped or filtered cost chart no longer
 counts its cost, so it sums lower than the ungrouped total, which the rollup keeps.
 
 A rebuild folds the events the log still holds, so an aggregate whose older events passed retention
 keeps totals for the newer ones only. Its row is missing for the moment between delete and write.
 
-Each marked chunk reads the payloads of the project's experiment run events once, from the chunk's
-floor on. A chunk marked without a floor reads them from the project's first one.
+Each marked chunk reads the payloads of the project's experiment run and coding-agent session events
+once and of its simulation run events twice, from the chunk's floor on. A chunk marked without a floor reads them from the project's first one.
 
 A project's removals are never pruned. A TTL could bring an archived trace back when its retention is
 extended or a late span arrives, and a `deleted` row has to outlive the trace. A row holds ids and

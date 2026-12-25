@@ -10,23 +10,28 @@ import { PrismaClient } from "@langwatch/prisma-client/generated";
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { bootLiveWorker, liveStoresConfigured, type LiveWorker } from "./worker-live.fixture.ts";
-
-const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+import {
+  bootIsolatedLiveWorker,
+  ISOLATED_BOOT_TIMEOUT_MS,
+  liveStoresConfigured,
+  type IsolatedLiveWorker,
+} from "./worker-live.fixture.ts";
 
 /** Its own Redis database keeps this worker's jobs from every other test process. */
 const REDIS_DB_INDEX = "11";
 
-describe.skipIf(!DB_URL || !liveStoresConfigured)("given the worker with live eventing", () => {
-  const prisma = new PrismaClient({
-    adapter: PrismaDriverAdapterService.create().create(DB_URL ?? "").adapter,
-  });
+describe.skipIf(!liveStoresConfigured)("given the worker with live eventing", () => {
+  let prisma: PrismaClient;
   const ns = `langy-r53-${Date.now()}`;
   let projectId = "";
   const conversationId = `langyconv_r53_${Date.now()}`;
-  let worker: LiveWorker;
+  let worker: IsolatedLiveWorker;
 
   beforeAll(async () => {
+    worker = await bootIsolatedLiveWorker({ redisDbIndex: REDIS_DB_INDEX });
+    prisma = new PrismaClient({
+      adapter: PrismaDriverAdapterService.create().create(worker.databaseUrl).adapter,
+    });
     // ClickHouse routes a tenant by its organisation, so the project is a real row.
     const organization = await prisma.organization.create({
       data: { name: "Langy Fold Org", slug: `--test-org-${ns}` },
@@ -45,25 +50,11 @@ describe.skipIf(!DB_URL || !liveStoresConfigured)("given the worker with live ev
       },
     });
     projectId = project.id;
-    worker = await bootLiveWorker({ environment: { REDIS_DB_INDEX } });
-  });
+  }, ISOLATED_BOOT_TIMEOUT_MS);
 
   afterAll(async () => {
+    await prisma?.$disconnect();
     await worker?.close();
-    await prisma.langyConversationProjection.deleteMany({
-      where: { projectId, ConversationId: conversationId },
-    });
-    const organizations = await prisma.organization.findMany({
-      where: { slug: `--test-org-${ns}` },
-      select: { id: true },
-    });
-    const organizationIds = organizations.map((organization) => organization.id);
-    await prisma.project.deleteMany({
-      where: { team: { organizationId: { in: organizationIds } } },
-    });
-    await prisma.team.deleteMany({ where: { organizationId: { in: organizationIds } } });
-    await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
-    await prisma.$disconnect();
   });
 
   describe("when langy's conversation pipeline is sent a created conversation", () => {

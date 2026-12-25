@@ -106,6 +106,15 @@ export interface ModelProviderWriteRequest {
   readonly providerConfig?: Record<string, unknown> | null;
 }
 
+/** A new row a key adds in its organization; `scopes` left out means the whole organization. */
+export interface ModelProviderCreateRequest extends Omit<
+  ModelProviderWriteRequest,
+  "id" | "projectId" | "organizationId"
+> {
+  readonly organizationId: string;
+  readonly requestedBy: ModelProviderRequester;
+}
+
 export interface ModelProviderDeleteRequest {
   readonly id?: string;
   readonly projectId?: string;
@@ -298,6 +307,11 @@ export interface ModelProviderApi {
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
   ): Promise<ModelProviderEvaluatorModelEnv>;
+  /**
+   * Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose
+   * provider is unconfigured, disabled or does not serve it.
+   */
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**
@@ -333,6 +347,8 @@ export interface ModelProviderApi {
   upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
   ): Promise<ModelProviderSave>;
+  /** Adds a row a key asks for, never writing over one the organization already holds. */
+  createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave>;
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void>;
   /**
    * Probes a credential the caller supplied, after checking they may write

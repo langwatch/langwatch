@@ -79,6 +79,7 @@ function monitorWire(params: {
     updatedAt: monitor.updatedAt.toISOString(),
     autoPausedAt: monitor.autoPausedAt ? monitor.autoPausedAt.toISOString() : null,
     autoPausedReason: monitor.autoPausedReason ?? null,
+    autoPausedCause: monitor.autoPausedCause ?? null,
     evaluatorLabel: monitor.evaluatorLabel ?? null,
     createdById: monitor.createdById ?? null,
     updatedById: monitor.updatedById ?? null,
