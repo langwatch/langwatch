@@ -495,21 +495,19 @@ export class EvaluationJudgingService {
     }
   }
 
-  /** A flag or leaf read that throws leaves the call unrouted, as runs and the door do. */
+  /**
+   * A leaf read that throws leaves the call unrouted, as runs and the door do. A flag read that
+   * throws is off, and the leaf is still asked: it may have no classifier and route anyway.
+   */
   private async instantRouteOf({
     projectId,
     organizationOf,
     text,
     questions,
   }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
-    const { judgeRouting, judges } = this.deps;
     try {
-      // The lookup is inside the try: with the flag off a failing one must not fail the judge.
-      const organizationId = await organizationOf();
-      const target = { projectId, organizationId };
-      const isEveryCall = await judgeRouting.isInstantRouted({ ...target, isEveryCall: true });
-      const isFlagged = isEveryCall || (await judgeRouting.isInstantRouted(target));
-      const routed = await judges.routedSearchCall({
+      const { isEveryCall, isFlagged } = await this.instantFlagsOf({ projectId, organizationOf });
+      const routed = await this.deps.judges.routedSearchCall({
         text,
         questions,
         ...(isEveryCall ? { coverage: "every_call" } : {}),
@@ -520,6 +518,28 @@ export class EvaluationJudgingService {
     } catch (error) {
       logger.warn({ error, projectId }, "routed Instant read failed; unrouted");
       return undefined;
+    }
+  }
+
+  /** The two rollout flags; the organization lookup is inside, so a failing one reads as off. */
+  private async instantFlagsOf({
+    projectId,
+    organizationOf,
+  }: Pick<InstantRouteCall, "projectId" | "organizationOf">): Promise<{
+    isEveryCall: boolean;
+    isFlagged: boolean;
+  }> {
+    const { judgeRouting } = this.deps;
+    try {
+      const target = { projectId, organizationId: await organizationOf() };
+      const isEveryCall = await judgeRouting.isInstantRouted({ ...target, isEveryCall: true });
+      return {
+        isEveryCall,
+        isFlagged: isEveryCall || (await judgeRouting.isInstantRouted(target)),
+      };
+    } catch (error) {
+      logger.warn({ error, projectId }, "routed Instant flags could not be read; read as off");
+      return { isEveryCall: false, isFlagged: false };
     }
   }
 }

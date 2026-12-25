@@ -479,6 +479,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a route table with score and category slots
     When a score, a category, a mix of kinds or more than 20 questions asks whether it routes as every call
     Then the answer is routed, at the summed worst case of each kind's own plan
+    And a mix routes when any of its kinds reaches an LLM
     And no question, or a kind the table names no slot for, is still unrouted
 
   @unit
@@ -494,6 +495,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it asks the table's guardrail backend, or the slot's primary where the table names none
     And only that backend's own fallbacks follow it
     And its ceiling counts only those sends
+    And with no hosted classifier it stays a guardrail when that backend is off, and fails by its own mode
 
   @unit
   Scenario: A table's guardrail backend is checked at start
@@ -551,6 +553,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When any of them answer, at any price up to their worst case
     Then the whole plan's worst case was held before the first send
     And that hold is at least what the call is charged
+    And a call that names its own mode is held at that mode's backends
 
   @unit
   Scenario: A routed single call releases its hold when it fails or is skipped
@@ -743,6 +746,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When an LLM judge evaluation whose model is LangWatch Instant (preview) runs
     Then the judge call carries no route
     But where the table names no hosted classifier it carries the "search" route, since it is routed anyway
+    And a flag that cannot be read is off, which changes nothing there
 
   @unit
   Scenario: A judge with a reason or other non-yes/no question keeps the single call

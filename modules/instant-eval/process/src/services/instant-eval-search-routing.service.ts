@@ -46,7 +46,7 @@ export class InstantEvalSearchRoutingService {
   }): Promise<boolean> {
     const scope = await this.#scopeOf(projectId);
     if (!scope) return false;
-    if (await this.deps.flags.isEnabled(INSTANT_EVALS_SEARCH_ROUTER_FLAG, scope)) return true;
+    if (await this.#isFlagOn({ flag: INSTANT_EVALS_SEARCH_ROUTER_FLAG, scope })) return true;
     return this.#isRoutedFlagOnAndRouting({ scope, questions });
   }
 
@@ -88,10 +88,13 @@ export class InstantEvalSearchRoutingService {
     questions: readonly InstantEvalQuestion[];
   }): Promise<boolean> {
     try {
-      const { flags, judges } = this.deps;
-      const isEveryCall = await flags.isEnabled(INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG, scope);
-      const isFlagged = isEveryCall || (await flags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, scope));
-      const call = await judges.routedSearchCall({
+      const isEveryCall = await this.#isFlagOn({
+        flag: INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
+        scope,
+      });
+      const isFlagged =
+        isEveryCall || (await this.#isFlagOn({ flag: INSTANT_EVALS_ROUTED_FLAG, scope }));
+      const call = await this.deps.judges.routedSearchCall({
         text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
         questions,
         ...(isEveryCall ? { coverage: "every_call" } : {}),
@@ -102,7 +105,26 @@ export class InstantEvalSearchRoutingService {
     } catch (error) {
       logger.error(
         { projectId: scope.projectId, error },
-        "Instant Eval routed flag could not be read; unrouted",
+        "Instant Eval routing could not be read; unrouted",
+      );
+      return false;
+    }
+  }
+
+  /** A flag that cannot be read is off; the leaf is still asked, since it may route anyway. */
+  async #isFlagOn({
+    flag,
+    scope,
+  }: {
+    flag: Parameters<SearchRoutingDeps["flags"]["isEnabled"]>[0];
+    scope: { kind: "project"; projectId: string; organizationId: string };
+  }): Promise<boolean> {
+    try {
+      return await this.deps.flags.isEnabled(flag, scope);
+    } catch (error) {
+      logger.error(
+        { projectId: scope.projectId, flag, error },
+        "Instant Eval routed flag could not be read; read as off",
       );
       return false;
     }

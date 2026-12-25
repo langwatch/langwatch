@@ -6,6 +6,7 @@ import {
   instantEvalJudgeConfig,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -215,6 +216,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
           questions,
           coverage: "every_call",
           isGuardrail: route?.isGuardrail === true,
+          ...(route ? { route } : {}),
         });
         return call.outcome === "routed" ? call.ceilingNanoUsd : undefined;
       },
@@ -366,7 +368,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     return this.#searchCall(input);
   }
 
-  #searchCall(input: InstantEvalRoutedSearchCallInput): InstantEvalRoutedSearchCall {
+  #searchCall(
+    input: InstantEvalRoutedSearchCallInput & { route?: InstantEvalJudgeRouteRequest },
+  ): InstantEvalRoutedSearchCall {
     return instantEvalJudgeSearchCallOf({
       table: this.#routeTable,
       pricing: this.#routePricing,

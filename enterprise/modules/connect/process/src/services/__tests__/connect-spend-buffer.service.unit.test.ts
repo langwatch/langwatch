@@ -56,6 +56,20 @@ describe("ConnectSpendBufferService", () => {
     ]);
   });
 
+  /** @scenario "A hosted judgement that was routed is metered whatever way it ends" */
+  it("writes a priced entry with no input tokens, and drops one that cost nothing", async () => {
+    const recorder = new RecordingRecorder();
+    const spend = buffer(recorder);
+    const entry = { virtualKeyId: "vk-managed", projectId: "p1", inputTokens: 0 };
+
+    spend.add({ ...entry, costUsd: 0, priceUsd: 0 });
+    spend.add({ ...entry, costUsd: 0.1, priceUsd: 0.13 });
+    await spend.flush();
+
+    expect(recorder.written).toHaveLength(1);
+    expect(recorder.written[0]).toMatchObject({ requests: 1, priceUsd: 0.13 });
+  });
+
   it("keeps one key's spend apart from another's", async () => {
     const recorder = new RecordingRecorder();
     const spend = buffer(recorder);

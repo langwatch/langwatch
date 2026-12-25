@@ -1003,6 +1003,18 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
 
       expect(calls[0]?.route).toEqual({ job: "search" });
     });
+
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it("sends it there when the flags cannot be read, so no verdict is kept as unrouted", async () => {
+      const { service, calls } = buildService({
+        isInstantRouted: new Error("flags down"),
+        searchCall: { outcome: "routed", ceilingNanoUsd: 1_000, isOnlyAnswer: true },
+      });
+
+      await run(service);
+
+      expect(calls[0]?.route).toEqual({ job: "search" });
+    });
   });
 });
 

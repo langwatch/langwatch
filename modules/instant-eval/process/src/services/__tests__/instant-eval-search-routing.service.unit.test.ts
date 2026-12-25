@@ -128,6 +128,15 @@ describe("InstantEvalSearchRoutingService", () => {
     expect(await own.routing.isRunRouted(score)).toBe(false);
   });
 
+  /** @scenario "A judged query or run is routed where no hosted classifier can answer" */
+  it("routes it when no flag can be read either, so it is still priced and bounded", async () => {
+    const { routing, isEnabled } = routingWith({ isOnlyAnswer: true });
+    isEnabled.mockRejectedValue(new Error("flag store down"));
+
+    expect(await routing.isQueryRouted(ask)).toBe(true);
+    expect(await routing.isRunRouted(ask)).toBe(true);
+  });
+
   /** @scenario "A routed query or run needs a search table, or it keeps today's call" */
   it("leaves a query on the routed flag unrouted when the leaf says there is no search table", async () => {
     const { routing } = routingWith({ on: [ROUTED_FLAG], isLeafRouted: false });

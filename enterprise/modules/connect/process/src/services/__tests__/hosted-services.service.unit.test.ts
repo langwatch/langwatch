@@ -8,7 +8,10 @@ import {
   type LicensingApi,
 } from "@langwatch/enterprise-licensing-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import type { InstantEvalJudgement } from "@langwatch/instant-eval-judge-contract";
+import {
+  type InstantEvalJudgement,
+  InstantEvalJudgeStoppedError,
+} from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -44,7 +47,7 @@ class RecordingJudge implements HostedJudge {
   readonly seen: { projectId: string; text: string }[] = [];
   readonly signals: (AbortSignal | undefined)[] = [];
 
-  constructor(private readonly judgement: InstantEvalJudgement) {}
+  constructor(private readonly judgement: InstantEvalJudgement | Error) {}
 
   async classify(
     input: { projectId: string; text: string },
@@ -52,6 +55,7 @@ class RecordingJudge implements HostedJudge {
   ): Promise<InstantEvalJudgement> {
     this.seen.push({ projectId: input.projectId, text: input.text });
     this.signals.push(signal);
+    if (this.judgement instanceof Error) throw this.judgement;
     return this.judgement;
   }
 
@@ -79,7 +83,7 @@ function budget(overrides: Partial<HostedBudgetUsage> = {}): HostedBudgetUsage {
 function harness(options: {
   /** The keys licensing holds an active licence for; every key does when not named. */
   licences?: Record<string, ManagedKeyLicence>;
-  judgement?: InstantEvalJudgement;
+  judgement?: InstantEvalJudgement | Error;
   budgets?: HostedBudgetUsage[];
   spendAvailable?: boolean;
   terms?: ContractTerms;
@@ -151,6 +155,34 @@ describe("HostedServicesService.classify", () => {
 
     expect(answer.charged_usd).toBeCloseTo(0.1155 * 1.3, 10);
     expect(spend[0]?.costUsd).toBeCloseTo(0.1155, 10);
+  });
+
+  /** @scenario "A hosted judgement that was routed is metered whatever way it ends" */
+  it("meters the calls a stopped routed judgement had paid for, and still throws the stop", async () => {
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 2_000,
+      costNanoUsd: 1_000_000,
+      cause: new Error("the install hung up"),
+    });
+    const { service, spend } = harness({ judgement: stop });
+
+    await expect(
+      service.classify({ caller: CALLER, payload: { text: "hello", questions: [QUESTION] } }),
+    ).rejects.toBe(stop);
+    expect(spend).toHaveLength(1);
+    expect(spend[0]).toMatchObject({ virtualKeyId: "vk-managed", inputTokens: 2_000 });
+    expect(spend[0]?.costUsd).toBeCloseTo(0.001, 10);
+  });
+
+  /** @scenario "A hosted judgement that was routed is metered whatever way it ends" */
+  it("meters a routed cost that names no input tokens", async () => {
+    const { service, spend } = harness({
+      judgement: { verdicts: [], inputTokens: 0, costNanoUsd: 1_000_000, isTextTruncated: false },
+    });
+
+    await service.classify({ caller: CALLER, payload: { text: "hello", questions: [QUESTION] } });
+
+    expect(spend).toHaveLength(1);
   });
 
   /** @scenario "A connected customer is governed by its contract budget, not the free allowance" */

@@ -41,6 +41,13 @@ Feature: Hosted services on the gateway host
     Then the customer is charged that cost at the markup, not its input tokens at the list rate
 
   @unit
+  Scenario: A hosted judgement that was routed is metered whatever way it ends
+    Given a hosted call that was routed
+    When it is stopped after some of its calls were paid, or its cost names no input tokens
+    Then what it spent is still metered under the calling key
+    And a call that cost nothing is not metered
+
+  @unit
   Scenario: A license without the entitlement is refused
     Given the license is not entitled to "instant_evals"
     When the install calls the classify route

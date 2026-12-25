@@ -386,6 +386,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given every routed Instant flag is off and the route table names no hosted classifier
     When a statement with an eval function is executed or a run is created
     Then it is routed, so it is priced and bounded as the routed call it becomes
+    And it is when the flags cannot be read either
     And a run on the project's own decision model is not
 
   @unit

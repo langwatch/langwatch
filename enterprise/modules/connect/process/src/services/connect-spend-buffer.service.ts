@@ -50,7 +50,8 @@ export class ConnectSpendBufferService {
   }
 
   add(entry: ConnectSpendEntry): void {
-    if (entry.inputTokens <= 0) return;
+    // A routed judgement can cost money with no input tokens reported.
+    if (entry.inputTokens <= 0 && entry.priceUsd <= 0) return;
     const merged = this.#merge(entry, 1);
     if (merged.requests >= this.#maxRequestsPerKey) {
       void this.flush();
