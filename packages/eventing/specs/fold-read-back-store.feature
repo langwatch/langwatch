@@ -153,6 +153,13 @@ Feature: Fold projections read back their own state
     When its cached state is lost and a later event arrives
     Then that classification is still part of the aggregate's state
 
+  @unit
+  Scenario: a fold whose last copy wins folds the newest copy sent under one key
+    Given a fold that declares its last copy wins
+    When two events carrying one idempotency key arrive in one batch or one after the other
+    Then the state holds what the newest of them says
+    And a fold that declares nothing keeps the first
+
   Scenario: a redelivered batch after a committed write does not double-count
     Given a fold that persists its applied-event set durably next to its state
     And an aggregate whose committed state already contains a delivered batch
