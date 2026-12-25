@@ -1773,8 +1773,16 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_busy: {
+    tips: [
+      "Wait for a read of yours that still runs, or a few seconds, then call the function again",
+    ],
+  },
   staff_observability_not_configured: {
-    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+    tips: [
+      "For counters, set PROMETHEUS_QUERY_ENDPOINT on the api",
+      "For logs, deploy the log reader and set LOG_READER_ENDPOINT and LOG_READER_TOKEN_FILE",
+    ],
   },
   staff_observability_store_unavailable: {
     tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
@@ -1869,8 +1877,8 @@ const registry = {
   },
   account_under_review: {
     tips: [
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
     ],
   },
   banned_email_domain_invalid: {

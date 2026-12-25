@@ -59,6 +59,12 @@ Feature: span_analytics holds each span once
     When another tenant sends a span with the same trace and span ids
     Then the other tenant's span is stored and each tenant holds one row
 
+  @integration
+  Scenario: The lookup of a span not stored reads through the span id bloom filter
+    Given a span stored in span_analytics
+    When the store looks up a span id it does not hold
+    Then the lookup plan applies the span id bloom filter skip index
+
   @unit
   Scenario: A span redelivered after a failed insert is written once
     Given an insert that fails after the lookup

@@ -245,3 +245,26 @@ describe("a database with no connection to give, behind the process policy", () 
     expect(viaTrpc.status).toBe(viaRest.status);
   });
 });
+
+describe("a value the store cannot hold, behind the process policy", () => {
+  /** @scenario "A value the store cannot hold is a validation failure through both API doors" */
+  it("is answered as the handled 422 by either door and not reported as a fault", async () => {
+    const unstorable = Object.assign(
+      new Error("Invalid findUnique() invocation. Database error. Code: `22021`. Message: x"),
+      { code: "P2039" },
+    );
+
+    const [viaTrpc, viaRest] = await Promise.all([
+      callTrpcDoor(unstorable),
+      callRestDoor(unstorable),
+    ]);
+
+    expect(viaTrpc).toMatchObject({
+      status: 422,
+      transportCode: "UNPROCESSABLE_CONTENT",
+      handled: { code: "validation_error", httpStatus: 422, fault: "customer" },
+      captured: [],
+    });
+    expect(viaRest).toEqual({ status: 422, code: "validation_error" });
+  });
+});
