@@ -1436,6 +1436,10 @@ const presentations = {
     title: "That evaluator template doesn't exist",
     describe: () => "Pick a template from the gallery, then try again.",
   },
+  evaluator_templates_not_enabled: {
+    title: "Describing an evaluation isn't available here",
+    describe: () => "Proposing an online evaluation isn't turned on for this project yet.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {

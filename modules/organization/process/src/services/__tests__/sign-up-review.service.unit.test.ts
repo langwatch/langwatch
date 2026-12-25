@@ -6,6 +6,7 @@
  */
 import type { SignUpScreeningDecision } from "@langwatch/organization-contract";
 import { Temporal } from "@langwatch/time";
+import type { UserFullProfile } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type {
@@ -14,6 +15,7 @@ import type {
 } from "../../eventing/sign-up-screening.events.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
 import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
+import { SignUpAwaitingReviewService } from "../sign-up-awaiting-review.service.ts";
 import { SignUpReviewService } from "../sign-up-review.service.ts";
 
 const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
@@ -24,6 +26,8 @@ describe("SignUpReviewService", () => {
   let switchedOff: RecordSignUpScreeningSwitchedOffCommandData[];
   let failSends: boolean;
   let holds: MemorySignUpReviewRepository;
+  /** Each account's address, as the user module answers it. */
+  let emails: Map<string, string>;
   let service: SignUpReviewService;
 
   beforeEach(() => {
@@ -32,10 +36,18 @@ describe("SignUpReviewService", () => {
     switchedOff = [];
     failSends = false;
     holds = MemorySignUpReviewRepository.create();
+    emails = new Map();
+    const now = () => START.add({ minutes: 5 });
+    const getProfiles = async ({ userIds }: { userIds: string[] }) =>
+      userIds.flatMap((id) => {
+        const email = emails.get(id);
+        return email ? [{ id, email, name: null } as UserFullProfile] : [];
+      });
     service = SignUpReviewService.create({
       attempts,
       holds,
-      now: () => START.add({ minutes: 5 }),
+      awaiting: SignUpAwaitingReviewService.create({ attempts, users: { getProfiles }, now }),
+      now,
     });
     service.connect({
       acceptSignUpScreening: {
@@ -315,6 +327,64 @@ describe("SignUpReviewService", () => {
       expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
         expect.objectContaining({ underReview: false, review: "accepted" }),
       ]);
+    });
+
+    /** @scenario "An Accept whose settlement failed is pressed again and published again" */
+    it("publishes the accepted fact again on a second Accept after the first failed to settle", async () => {
+      await screened({ screeningId: "s_1", userId: "user_sam", decision: "unsure" });
+      await held({ userId: "user_sam", screeningId: "s_1", decision: "unsure" });
+      const settle = holds.settle.bind(holds);
+      holds.settle = async () => {
+        holds.settle = settle;
+        throw new Error("the review store is unreachable");
+      };
+
+      await expect(service.accept({ userId: "user_sam", operatorId: "user_ops" })).rejects.toThrow(
+        "the review store is unreachable",
+      );
+      expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
+        expect.objectContaining({ screeningId: "s_1", underReview: true }),
+      ]);
+      await service.accept({ userId: "user_sam", operatorId: "user_ops" });
+
+      expect(accepted.map((fact) => fact.screeningId)).toEqual(["s_1", "s_1"]);
+      expect(await holds.find({ userId: "user_sam" })).toMatchObject({ underReview: false });
+    });
+  });
+
+  describe("given an attempt the door never linked to the account", () => {
+    /** @scenario "Accept finds an account its unlinked screening holds by address" */
+    it("offers it for Accept and accepts it, found by the account's address", async () => {
+      await screened({ screeningId: "s_unlinked", userId: null, decision: "unsure" });
+      emails.set("user_sam", "s_unlinked@mail.example");
+
+      expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
+        {
+          userId: "user_sam",
+          screeningId: "s_unlinked",
+          decision: "unsure",
+          underReview: true,
+          review: null,
+        },
+      ]);
+      await expect(service.accept({ userId: "user_sam", operatorId: "user_ops" })).resolves.toEqual(
+        { accepted: 1 },
+      );
+
+      expect(accepted).toEqual([
+        expect.objectContaining({
+          screeningId: "s_unlinked",
+          userId: "user_sam",
+          operatorId: "user_ops",
+        }),
+      ]);
+      expect(await holds.find({ userId: "user_sam" })).toMatchObject({
+        screeningId: "s_unlinked",
+        settledAt: START.add({ minutes: 5 }),
+      });
+      expect(await attempts.findState({ screeningId: "s_unlinked" })).toMatchObject({
+        review: "accepted",
+      });
     });
   });
 
