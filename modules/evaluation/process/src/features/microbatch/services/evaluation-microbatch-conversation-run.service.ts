@@ -36,12 +36,12 @@ export type MicrobatchMonitor = Readonly<{
   evaluator: MicrobatchMatchedEvaluator | null;
   parameters: MonitorWithEvaluator["parameters"];
   /** At conversation level, how an arriving trace ends its conversation. */
-  conversation?: Readonly<{ end: ConversationEndCheck }>;
+  conversation?: Readonly<{ end: ConversationEndCheck; endsWhenQuiet: boolean }>;
 }>;
 
 /**
- * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit, or its
- * caller or privacy policy could not be read. The run stops; its traces stay due and count no tick.
+ * A pass no online evaluation of the project could ask: it is past its per-minute LangWatchQL
+ * limit, or its caller could not be read. The run stops; its traces stay due and count no tick.
  */
 export class MicrobatchRunHaltedError extends Error {
   constructor(readonly reason: unknown) {
@@ -54,7 +54,8 @@ export type PassInput = Readonly<{
   key: MicrobatchMonitorKey;
   monitor: MicrobatchMonitor;
   traces: readonly QueuedTrace[];
-  startedAt: number;
+  /** When a trace kept for the next tick is due again. */
+  retryAt: number;
   /** The tick the run is for, however late it started. */
   tickAt: number;
   callerOf: () => Promise<LangWatchQLRunCaller>;
@@ -82,7 +83,7 @@ type EvaluationMicrobatchConversationRunDeps = Readonly<{
     traces: readonly QueuedTrace[];
     projected: ReadonlySet<string>;
     monitor: MicrobatchMonitor;
-    startedAt: number;
+    retryAt: number;
   }) => Promise<unknown>;
   refusals: Readonly<{
     accepted: (input: ConversationStatement) => Promise<void>;
@@ -90,7 +91,7 @@ type EvaluationMicrobatchConversationRunDeps = Readonly<{
   }>;
   send: (input: {
     key: MicrobatchMonitorKey;
-    startedAt: number;
+    retryAt: number;
     matches: readonly Readonly<{ trace: QueuedTrace; data: ExecuteEvaluationCommandData }>[];
   }) => Promise<unknown>;
 }>;
@@ -124,7 +125,7 @@ export class EvaluationMicrobatchConversationRunService {
 
   /** The arrivals that ended their conversation, as ends; the rest leave or wait. */
   private async checkArrivals(input: PassInput): Promise<QueuedTrace[]> {
-    const { key, monitor, traces, startedAt, tickAt, callerOf } = input;
+    const { key, monitor, traces, retryAt, tickAt, callerOf } = input;
     if (traces.length === 0) return [];
     const end = monitor.conversation?.end;
     if (!end?.endsOnArrival) {
@@ -153,7 +154,7 @@ export class EvaluationMicrobatchConversationRunService {
       traces: [...unmatched, ...failed],
       projected,
       monitor,
-      startedAt,
+      retryAt,
     });
     return traces
       .filter((trace) => byTrace.has(trace.entry.data.traceId))
@@ -168,7 +169,7 @@ export class EvaluationMicrobatchConversationRunService {
    * latest. An end with no row is checked again, up to the last tick, then leaves.
    */
   private async checkEnds(input: PassInput): Promise<void> {
-    const { key, monitor, traces, startedAt, tickAt, callerOf } = input;
+    const { key, monitor, traces, retryAt, tickAt, callerOf } = input;
     if (traces.length === 0) return;
     const { rows } = await this.readRows({
       asked: { key, monitor, tickAt, callerOf, statement: "query" },
@@ -193,13 +194,13 @@ export class EvaluationMicrobatchConversationRunService {
       };
       return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });
-    await this.deps.send({ key, startedAt, matches });
+    await this.deps.send({ key, retryAt, matches });
     await this.deps.settleUnmatched({
       key,
       traces: traces.filter((trace) => !byTrace.has(trace.entry.data.traceId)),
       projected: new Set(),
       monitor,
-      startedAt,
+      retryAt,
     });
   }
 

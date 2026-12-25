@@ -167,6 +167,18 @@ Feature: A monitor whose evaluations mostly fail pauses itself
       And saving its settings turns it back on
 
     @unit
+    Scenario Outline: The reason names everything the privacy settings hide
+      Given a monitor whose query reads <hidden>
+      When it is paused because the privacy settings refuse its query
+      Then its reason names <hidden>
+
+      Examples:
+        | hidden                 |
+        | trace input            |
+        | trace output           |
+        | trace input and output |
+
+    @unit
     Scenario: A refusal of an older revision of the monitor is ignored
       Given a monitor saved after the refused revision
       When evaluation reports the refusal

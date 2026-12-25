@@ -281,7 +281,10 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
           lastErrorAt: isoTime.nullable(),
           createdByUserId: z.string().nullable(),
           disabledAt: isoTime.nullable(),
-          /** `error_rate` when it paused itself, `manual` when someone turned it off. */
+          /**
+           * `error_rate` when it paused itself over failed runs, `query_refused` when the privacy
+           * settings hide what its query reads, `manual` when someone turned it off.
+           */
           disabledReasonCode: z.enum(["error_rate", "query_refused", "manual"]).nullable(),
         })
         .strict(),

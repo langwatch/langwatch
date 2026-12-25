@@ -92,10 +92,13 @@ type Conversation = ExecuteEvaluationCommandData["conversation"];
 /** One monitor whose query reads output, run tick by tick under the protections a test sets. */
 async function refusedProject({
   monitor = monitorReading(),
+  others = [],
   traces = 1,
   conversation,
 }: {
   monitor?: ReturnType<typeof monitorReading>;
+  /** More online evaluations of the project, each with nothing queued. */
+  others?: ReturnType<typeof monitorReading>[];
   traces?: number;
   conversation?: Conversation;
 } = {}) {
@@ -110,18 +113,19 @@ async function refusedProject({
     isRecordable: true,
   };
 
-  const enqueue = async (traceId: string) => {
+  const enqueue = async (traceId: string, monitorId = KEY.monitorId, stage = conversation) => {
     const data: ExecuteEvaluationCommandData = {
       tenantId: KEY.projectId,
       traceId,
       evaluationId: `evaluation-${traceId}`,
-      evaluatorId: KEY.monitorId,
+      evaluatorId: monitorId,
       evaluatorType: "langevals/llm_boolean",
       occurredAt: 0,
-      ...(conversation ? { threadId: "conversation-1", conversation } : {}),
+      ...(stage ? { threadId: "conversation-1", conversation: stage } : {}),
     };
     await queue.enqueue({
-      ...KEY,
+      projectId: KEY.projectId,
+      monitorId,
       slot: microbatchSlotOf(data),
       entry: queuedTraceOf(data),
       now: state.now,
@@ -133,7 +137,9 @@ async function refusedProject({
   const runner = EvaluationMicrobatchRunService.create({
     queue,
     flag: { isOnStrictly: async () => true },
-    monitors: createApiFixture<MonitorApi>({ findById: async () => state.monitor }),
+    monitors: createApiFixture<MonitorApi>({
+      findById: async ({ id }) => [state.monitor, ...others].find((one) => one.id === id),
+    }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     authz: createApiFixture<AuthzApi>({
       getStanding: async () => ({ person: true, organization: true }),
@@ -219,7 +225,7 @@ describe("a micro-batch whose query the privacy settings refuse", () => {
       const { tick, reported } = await refusedProject();
 
       await tick({ lateMs: 50_000 });
-      await tick({ lateMs: 25_000 });
+      await tick();
 
       expect(reported).toEqual([
         expect.objectContaining({ stoppedAt: FIRST_TICK - MICROBATCH_TICK_MS }),
@@ -305,6 +311,19 @@ describe("a micro-batch whose privacy policy cannot be read", () => {
     await tick();
     expect(judged).toEqual(["trace-1"]);
   });
+
+  /** @scenario "An unreadable privacy policy stops only the online evaluations that read hidden content" */
+  it("judges another online evaluation that reads no hidden content on the same tick", async () => {
+    const other = monitorReading({ id: "monitor-visible", query: "SELECT TraceId FROM traces" });
+    const { state, tick, enqueue, judged, queued } = await refusedProject({ others: [other] });
+    await enqueue("trace-2", other.id);
+    state.protections = UNREADABLE;
+
+    await tick();
+
+    expect(judged).toEqual(["trace-2"]);
+    expect(await queued()).toEqual([{ slot: "trace-1", ticks: 0 }]);
+  });
 });
 
 describe("a micro-batch whose query is refused for its own shape", () => {
@@ -321,28 +340,46 @@ describe("a micro-batch whose query is refused for its own shape", () => {
 });
 
 describe("a conversation's end check that reads hidden output", () => {
+  const conversationMonitor = ({ quietMinutes }: { quietMinutes: number | null }) =>
+    monitorReading({
+      level: "thread",
+      query: "SELECT TraceId, ConversationId FROM conversations",
+      matchPlan: {
+        version: 2,
+        mode: "conversation_end",
+        conditions: [],
+        end: null,
+        reads: [],
+        dependsOn: [],
+        variables: [],
+      },
+      endRule: {
+        onEndedAttribute: false,
+        quietMinutes,
+        alsoEndsWhen: "positionCaseInsensitive(CapturedOutput, 'goodbye') > 0",
+      },
+    });
+
+  /** @scenario "A refused end check does not stop conversations that end by quiet minutes" */
+  it("reports nothing while conversations also end by quiet minutes, and judges those", async () => {
+    const { tick, enqueue, reported, judged } = await refusedProject({
+      conversation: { stage: "arrival" },
+      monitor: conversationMonitor({ quietMinutes: 30 }),
+    });
+
+    await tick();
+    await enqueue("trace-2", KEY.monitorId, { stage: "ended" });
+    await tick();
+
+    expect(reported).toEqual([]);
+    expect(judged).toEqual(["trace-2"]);
+  });
+
   /** @scenario "A conversation's end check that reads hidden content is reported too" */
   it("reports the online evaluation on the second tick", async () => {
     const { tick, reported } = await refusedProject({
       conversation: { stage: "arrival" },
-      monitor: monitorReading({
-        level: "thread",
-        query: "SELECT TraceId, ConversationId FROM conversations",
-        matchPlan: {
-          version: 2,
-          mode: "conversation_end",
-          conditions: [],
-          end: null,
-          reads: [],
-          dependsOn: [],
-          variables: [],
-        },
-        endRule: {
-          onEndedAttribute: false,
-          quietMinutes: null,
-          alsoEndsWhen: "positionCaseInsensitive(CapturedOutput, 'goodbye') > 0",
-        },
-      }),
+      monitor: conversationMonitor({ quietMinutes: null }),
     });
 
     await tick();

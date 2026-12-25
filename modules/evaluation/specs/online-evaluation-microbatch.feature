@@ -200,6 +200,26 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then the online evaluation is reported as refused
 
   @unit
+  Scenario: A trace kept for the next tick is due by that tick however late the run started
+    Given a run that started late for its tick
+    When it keeps a trace for the next tick
+    Then the trace is due when the next tick starts on time
+    And no later pass of the same run reads it again
+
+  @unit
+  Scenario: A run is told the tick it is for
+    Given a tick at 09:15 whose run starts late
+    When the project's run is asked for
+    Then it is told 09:15, not the time it started
+
+  @unit
+  Scenario: A refusal is recorded once for each saved revision
+    Given a refusal of an online evaluation's saved revision
+    When it is recorded again on a later tick
+    Then both are one event
+    And a refusal of a revision saved since, or of another online evaluation, is another event
+
+  @unit
   Scenario: A refusal that cannot be recorded is reported by a later tick
     Given an online evaluation whose query was refused on one tick
     When recording the second refusal fails for more ticks than a trace has
@@ -232,6 +252,13 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And it is judged once the policy can be read again
 
   @unit
+  Scenario: An unreadable privacy policy stops only the online evaluations that read hidden content
+    Given two online evaluations with a queued trace each, the first of which reads trace output
+    When the privacy policy cannot be read
+    Then the trace of the first stays due with no tick counted
+    And the trace of the second is judged on the same tick
+
+  @unit
   Scenario: A query refused for its own shape is not reported as hidden content
     Given an online evaluation whose query is refused for something other than what it may read
     When two ticks in a row refuse it
@@ -242,6 +269,14 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Given a conversation-level online evaluation whose end check reads trace output the privacy settings hide
     When two ticks in a row refuse its end check
     Then the online evaluation is reported as refused
+
+  @unit
+  Scenario: A refused end check does not stop conversations that end by quiet minutes
+    Given a conversation-level online evaluation whose end check reads trace output the privacy settings hide
+    And its conversations also end after quiet minutes
+    When two ticks in a row refuse its end check
+    Then nothing is reported
+    And a conversation that ends by quiet minutes is still judged
 
   @integration
   Scenario: The memory and Redis micro-batch queues answer alike

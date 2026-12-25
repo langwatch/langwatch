@@ -48,8 +48,9 @@ export class EvaluationMicrobatchRefusalService {
   }
 
   /**
-   * Halts the run when the privacy policy is unreadable, and throws when the refusal cannot be
-   * recorded: either way the traces stay due with no tick counted, so a later tick reports it.
+   * Throws when the privacy policy is unreadable or the refusal cannot be recorded: the monitor's
+   * traces stay due with no tick counted, and the run goes on to the next monitor. A refused end
+   * check stops no monitor whose conversations also end by quiet minutes.
    */
   async failed(
     input: MonitorStatement &
@@ -62,8 +63,9 @@ export class EvaluationMicrobatchRefusalService {
   ): Promise<void> {
     const { protections } = await input.callerOf();
     const refusal = classifyLangWatchQLRunRefusal({ error: input.failure, protections });
-    if (refusal.kind === "unverified") throw new MicrobatchRunHaltedError(input.failure);
+    if (refusal.kind === "unverified") throw input.failure;
     if (refusal.kind !== "withheld") return;
+    if (input.statement === "end" && input.monitor.conversation?.endsWhenQuiet) return;
     await this.record({ ...input, gates: refusal.gates });
   }
 
