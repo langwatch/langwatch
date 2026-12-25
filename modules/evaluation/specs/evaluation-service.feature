@@ -212,6 +212,27 @@ Feature: Evaluation service boundary
     Then that tenant is swept from its first week, and rows already redacted are not rewritten
     And the tenants finished before it are not swept again
 
+  @unit
+  Scenario: The stored-error cleanup reports the rows it kept per project
+    Given leaked runs of several projects that no newer version can replace
+    When the cleanup finishes, or fails at a later row
+    Then it logs each project's id and how many of its rows it kept, with no row key or text
+    And its checkpoint holds the same counts, for at most 100 projects
+
+  @integration
+  Scenario: The stored-error cleanup passes a run already past its retention
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet, so it stores no newer version of it
+    And a leaked evaluation run still within its retention
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the expired run is left for retention to delete and counted as kept
+    And the other run reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: A run the stored-error cleanup kept still opens and lists
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet
+    When the background step "evaluation:redact-stored-evaluator-errors" has finished and kept it
+    Then the run opens by its id and is listed on its trace, with the error text as it was stored
+
   @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked evaluation run with every column filled
