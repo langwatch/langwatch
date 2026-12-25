@@ -1,6 +1,6 @@
 import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { OrganizationApi } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

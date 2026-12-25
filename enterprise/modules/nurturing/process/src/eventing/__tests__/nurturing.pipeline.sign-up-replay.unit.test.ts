@@ -11,6 +11,7 @@ import {
   INVITE_ACCEPTED_EVENT_TYPE,
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
   type OrganizationApi,
+  type OrganizationUserRole,
   SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
   type SignUpMembership,
 } from "@langwatch/organization-contract";
@@ -794,7 +795,7 @@ describe("given a held sign-up whose organization subscribed while it waited", (
   const joined = { tenantId: "user-1", organizationId: "org-1", organizationName: "Acme" };
 
   /** @scenario An Accept keeps a plan bought while the person waited */
-  it.each([
+  it.each<{ how: string; role: OrganizationUserRole; arrive: (w: World) => Promise<unknown> }>([
     { how: "onboarded", role: "ADMIN", arrive: (w: World) => w.onboard() },
     {
       how: "accepted an invitation",
