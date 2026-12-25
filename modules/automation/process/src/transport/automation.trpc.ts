@@ -126,7 +126,7 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
 
     .procedure("toggleTrigger")
     .withPermission("triggers:update")
-    .handle(({ app, input }) => app.setAutomationActive(input))
+    .handle(({ app, input, actor }) => app.setAutomationActive(input, { id: actor.id }))
 
     .procedure("getTriggerById")
     .withPermission("triggers:view")
@@ -152,6 +152,10 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .withPermission("triggers:update")
     .handle(({ app, input }) => app.previewTriggerEmail(input))
 
+    .procedure("previewMatchedEmail")
+    .withPermission("triggers:update")
+    .handle(({ app, input }) => app.previewTriggerEmail(input))
+
     .procedure("upsert")
     .sendsToUrl({ when: setsWebhookDelivery })
     .withPermission("triggers:update")
@@ -159,13 +163,20 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
 
     .procedure("describeQuery")
     .withPermission("triggers:view")
-    .handle(({ app, input }) =>
-      app.describeTriggerQuery({
-        projectId: input.projectId,
-        query: input.query,
-        monitorId: input.monitorId ?? null,
-      }),
+    .handle(({ app, input, actor }) =>
+      app.describeTriggerQuery(
+        {
+          projectId: input.projectId,
+          query: input.query,
+          monitorId: input.monitorId ?? null,
+        },
+        { id: actor.id },
+      ),
     )
+
+    .procedure("previewQueryMatches")
+    .withPermission(["triggers:view", "traces:view"])
+    .handle(({ app, input, actor }) => app.previewTriggerQueryMatches(input, { id: actor.id }))
 
     .procedure("findFollowUpActions")
     .withPermission("triggers:view")

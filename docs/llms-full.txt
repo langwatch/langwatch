@@ -9725,7 +9725,8 @@ An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-bud
 
 - LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, topic clustering, workflows or code evaluators. Their calls to that provider still count toward it.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, workflows or code evaluators. Their calls to that provider still count toward it.
+- Topic clustering stops when a budget for the provider of the project's embeddings model or topic naming model is spent.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
 
@@ -23926,6 +23927,15 @@ openapi: "POST /api/v1/evaluations/{evaluator}/{subpath}/evaluate"
 
 ---
 
+# FILE: ./api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a.mdx
+
+---
+title: "Run a saved or namespaced evaluator as a guardrail"
+openapi: "POST /api/v1/guardrails/{evaluator}/{subpath}/evaluate"
+---
+
+---
+
 # FILE: ./api-reference/evaluations/run-an-evaluator-as-a-guardrail.mdx
 
 ---
@@ -27068,9 +27078,9 @@ For one trace rather than a whole thread, use `llm_readable_trace`.
 
 ## Permissions
 
-Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
+Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A function whose result can include tool calls or their results also needs the tool calls permission. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
 
-`thread_traces` and `tool_names` carry no captured content and need no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
+`thread_traces` and `tool_names` carry no captured content and need no content permission. `span_output` needs only the captured output permission. `first_user_message` needs only the captured input permission. `max_tool_repeats` needs the captured input and tool calls permissions: it returns a count, but it compares the tools' inputs to make it.
 
 ## How Many Rows One Run Reads
 
@@ -27248,7 +27258,11 @@ Every view is a read-only projection over one ClickHouse or PostgreSQL table. `G
 
 Every ClickHouse table is a view by default: the catalog is derived from a generated columns manifest, so a new table shows up here automatically once it's catalogued, rather than needing a hand-written entry.
 
-Two column families are gated rather than freely selectable: free-text carriers (captured input, captured output, tool output, log bodies) sit behind the `output` gate (`input` for a few views that separate the two), and billed/derived cost columns sit behind the `costs` gate. A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
+Two column families are gated rather than freely selectable: free-text carriers (captured input, captured output, tool output, log bodies) sit behind the `output` gate (`input` for a few views that separate the two), and billed/derived cost columns sit behind the `costs` gate. Columns holding tool calls or their results also sit behind the `tools` gate.
+
+`CapturedInput` and `CapturedOutput` use the `input` and `output` gates.
+
+A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
 
 {/* lwql-views-start */}
 
@@ -27259,9 +27273,9 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `traces` | One row per trace, with its timing, token, cost and error rollups. | `input`, `output`, `costs` | one row per (TenantId, TraceId), latest version only | `OccurredAt` |
 | `spans` | One row per span, with its timing, status and attributes. | `input`, `output`, `costs` | one row per (TenantId, TraceId, SpanId), latest version only | `StartTime` |
 | `span_metrics` | One row per span with its timing, status, cost and the LangWatch facts dashboards group by, and no attribute map. Holds spans from the span_analytics floor on. | `costs` | one row per (TenantId, TraceId, SpanId); a duplicate span is counted | `StartTime` |
-| `logs` | Canonical OpenTelemetry log records: requests, responses and provider events, correlated to their trace and span. | `input`, `output` | one row per (TenantId, TraceId, TimeUnixMs, RecordId) | `TimeUnixMs` |
+| `logs` | Canonical OpenTelemetry log records: requests, responses and provider events, correlated to their trace and span. | `input`, `output`, `tools` | one row per (TenantId, TraceId, TimeUnixMs, RecordId) | `TimeUnixMs` |
 | `log_ingestion_usage` | Per-tenant log ingestion usage estimates. | None | one row per (OrganizationId, RecordId), latest version only | `AcceptedAt` |
-| `metric_points` | Individual metric data points with gauges, sums, histograms, and summaries | `output` | one row per (SeriesId, TimeUnixMs, PointId) | `TimeUnixMs` |
+| `metric_points` | Individual metric data points with gauges, sums, histograms, and summaries | `output`, `tools` | one row per (SeriesId, TimeUnixMs, PointId) | `TimeUnixMs` |
 | `metric_series_definitions` | Metric series definitions from OpenTelemetry: name, unit, attributes, kind | `output` | one row per SeriesId | `LastSeenAt` |
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
@@ -27277,7 +27291,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `coding_sessions` | One row per coding-agent session, with its shape, economics, git context and outcome. Deduplicated by session. | `input`, `costs` | one row per (TenantId, SessionId), latest version only | `StartedAt` |
 | `coding_session_events` | One row per coding-agent session event: model calls, compactions, rate limits, tool runs and more, in event order. | `costs` | one row per (TenantId, SessionId, TimeUnixMs, RecordId) | `TimeUnixMs` |
 | `coding_trace_sessions` | Correlates a trace to the coding-agent session it belongs to. | None | one row per (TenantId, TraceId) | `OccurredAt` |
-| `coding_tool_results` | One row per coding-agent tool call, with the text it printed back to the agent. | `output` | one row per (TenantId, TraceId, SpanId), latest version only | `StartTime` |
+| `coding_tool_results` | One row per coding-agent tool call, with the text it printed back to the agent. | `output`, `tools` | one row per (TenantId, TraceId, SpanId), latest version only | `StartTime` |
 | `judgments` | One row per Instant Eval run, trace and question, with the verdict the judge gave. | None | one row per (TenantId, RunId, TraceId, SpanId, QuestionId), latest version only | `CreatedAt` |
 
 `coding_tool_results.OutputText` is what the tool printed back to the agent. Read it to answer "what did this failed tool call print":
@@ -27294,8 +27308,8 @@ LIMIT 20
 
 | View | Description | Gates | Grain | Time column |
 |------|-------------|-------|-------|-------------|
-| `evaluations` | One row per evaluation run, with its score and outcome. | `input`, `output` | one row per (TenantId, EvaluationId), latest version only | `ScheduledAt` |
-| `simulations` | One row per simulation run, with its verdict and criteria. | `input`, `output` | one row per (TenantId, ScenarioRunId), latest version only | `StartedAt` |
+| `evaluations` | One row per evaluation run, with its score and outcome. | `input`, `output`, `tools` | one row per (TenantId, EvaluationId), latest version only | `ScheduledAt` |
+| `simulations` | One row per simulation run, with its verdict and criteria. | `input`, `output`, `tools` | one row per (TenantId, ScenarioRunId), latest version only | `StartedAt` |
 | `simulation_trace_metrics` | Cost and latency metrics per simulated trace | `costs` | one row per (ScenarioRunId, TraceId) | `OccurredAt` |
 | `experiments` | One row per experiment, with its display name and kind. | None | one row per ExperimentId | `CreatedAt` |
 | `experiment_items` | Individual item results within an experiment run with evaluations | `input`, `output`, `costs` | one row per (RunId, ProjectionId) | `OccurredAt` |
@@ -27416,7 +27430,7 @@ Every tenant-scoped table of the application database, derived from the schema. 
 | `ingestion_templates` | Admin/platform-curated catalog row for upstream OTLP normalization. | `output` | one row per (IngestionTemplateId), counted once across the projects read, under the lowest project id | `CreatedAt` |
 | `langy_active_turns` | Postgres-authoritative one-turn admission for a conversation. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyActiveTurnId | `CreatedAt` |
 | `langy_conversation_projections` | Rebuildable operational state folded from Langy's canonical event stream. Shared Langy conversations only; a member's private conversations are not queryable. | `input`, `output` | one row per LangyConversationProjectionId | `CreatedAt` |
-| `langy_conversation_turn_projections` | Rebuildable per-turn operational render document. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyConversationTurnProjectionId | `CreatedAt` |
+| `langy_conversation_turn_projections` | Rebuildable per-turn operational render document. Shared Langy conversations only; a member's private conversations are not queryable. | `output`, `tools` | one row per LangyConversationTurnProjectionId | `CreatedAt` |
 | `langy_message_projections` | Rebuildable operational message fact. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyMessageProjectionId | `CreatedAt` |
 | `langy_turn_requests` | Durable idempotency receipt for one logical Langy send. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyTurnRequestId | `CreatedAt` |
 | `model_default_config_scopes` | Rows of the ModelDefaultConfigScope table, one row per (ModelDefaultConfigScopeId), counted once across the projects read, under the lowest project id. | None | one row per (ModelDefaultConfigScopeId), counted once across the projects read, under the lowest project id | `CreatedAt` |
@@ -27445,7 +27459,7 @@ Every tenant-scoped table of the application database, derived from the schema. 
 | `topic_clustering_run_projections` | Per-project topic clustering run status: the rebuildable operational read model behind the settings page. | `output` | one row per TopicClusteringRunProjectionId | `CreatedAt` |
 | `topic_model_projections` | Cursor row for the topic-model projection. | None | one row per TopicModelProjectionId | `CreatedAt` |
 | `topics` | One row per topic, with the name a trace's TopicId resolves to. | None | one row per TopicId | `CreatedAt` |
-| `trace_edit_overlays` | Rows of the TraceEditOverlay table, one row per TraceEditOverlayId. | `output` | one row per TraceEditOverlayId | `CreatedAt` |
+| `trace_edit_overlays` | Rows of the TraceEditOverlay table, one row per TraceEditOverlayId. | `input`, `output`, `tools` | one row per TraceEditOverlayId | `CreatedAt` |
 | `trigger_sents` | Rows of the TriggerSent table, one row per TriggerSentId. | None | one row per TriggerSentId | `CreatedAt` |
 | `triggers` | Rows of the Trigger table, one row per TriggerId. | `output` | one row per TriggerId | `CreatedAt` |
 | `virtual_key_scopes` | Rows of the VirtualKeyScope table, one row per (VirtualKeyScopeId), counted once across the projects read, under the lowest project id. | None | one row per (VirtualKeyScopeId), counted once across the projects read, under the lowest project id | `CreatedAt` |
@@ -43349,6 +43363,87 @@ print(f"Score: {guardrail.score}")
 print(f"Details: {guardrail.details}")
 ```
 
+## Guardrails on Your Own Evaluators
+
+Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: `evaluators/refund-policy:production`. The **New Guardrail** drawer shows the code for an evaluator you pick.
+
+<Note>
+  This section describes the new online evaluations editor. If your project does not have it yet, or
+  LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
+  answers `passed: true`, except `presidio/pii_detection`.
+</Note>
+
+### Variables
+
+Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
+
+```bash
+curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"output": "Your refund is on its way.", "order": {"id": "A-1", "days": 45}}'
+```
+
+Put them under `data` when a variable has the name of one of the call's own fields: `data`, `trace_id`, `span_id`, `thread_id`, `evaluation_id`, `evaluator_id`, `name`, `settings` or `as_guardrail`. A variable named `data` is sent as `{"data": {"data": "..."}}`.
+
+### Conversations
+
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
+
+`thread_id` needs a Python SDK released after 25 December 2026. With an older one, call the REST route.
+
+```python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/stays-on-topic",
+    as_guardrail=True,
+    data={"input": user_input},
+    thread_id="th_41c9",
+)
+```
+
+A turn is stored only after its trace is processed, so send the newest message in `data`. A very long thread is read from its latest turns.
+
+An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
+
+```json
+{"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
+```
+
+### When a Guardrail Cannot Judge
+
+A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when the evaluator failed, skipped the content or did not run:
+
+| Code                      | What happened                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent. `details` names it.                                                                    |
+| `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
+| `evaluator_skipped`       | The evaluator skipped the content. `details` says why.                                                                              |
+| `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
+| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
+
+A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`.
+
+An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
+
+A guardrail you switched off answers `skipped` with `passed: true`. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
+
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. To block those requests as well, check both fields:
+
+```python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/refund-policy",
+    as_guardrail=True,
+    data={"output": response},
+)
+
+if guardrail.status == "error" or not guardrail.passed:
+    raise RuntimeError("The guardrail did not pass")
+```
+
 ## Input vs Output Guardrails
 
 ### Input Guardrails
@@ -46731,9 +46826,11 @@ The query declares bound parameters the request did not supply values for.
 ## The query timed out or read too much data
 
 ```text
-Query timed out (X.Xs)
+An unknown error occurred
 Query would read more data than its scan limit allows and was aborted
 ```
+
+The first one, when it comes with status 504, means the query ran past the run time limit in [Limits](/features/langwatchql/limits-and-cost#limits), or one of the tables it reads took too long to answer. On a table such as `prompt_versions`, a time range or a filter does not make the read shorter: choose only the columns you need.
 
 If the query reads captured input or output, leave those columns out until the other filters have narrowed the rows. Narrow the time filter, filter on the view's time column if the query does not yet, or move a count or sum over time to `trace_metrics_by_minute` or `model_usage_by_minute`, which hold data already summed per minute.
 
@@ -46785,7 +46882,7 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see what they read. The conversation, message and `trace_json` functions need **Input**, **Output** and **Tool calls**. The exceptions: `llm_input_messages` and `max_tool_repeats` need **Input** and **Tool calls**, `first_user_message` needs only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 
@@ -47039,7 +47136,7 @@ description: How many rows a query returns, how large and long it can be, how ma
 | Result size | About 8,000,000 bytes | 413 `lwql_result_too_large`, with no partial result |
 | Response size with extraction functions | About 32,000,000 bytes after the content is read | Trailing rows are dropped, and the response includes the `APP_FUNCTION_RESULT_TRUNCATED` diagnostic |
 | Statement length | 50,000 characters | 422 `validation_error` |
-| Run time | 60 seconds | 504 `query_timeout` |
+| Run time | 60 seconds | 504 `internal_error` |
 | Memory | 1 GB | 422 `query_memory_exceeded` |
 | Data read | 1,000,000,000 rows or 30,000,000,000 bytes | 422 `query_scan_limit_exceeded` |
 | Threads | 4 per query | |
@@ -47107,7 +47204,7 @@ A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnost
 
 A read whose only bound applies after the whole-history read is refused the same way, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
 
-A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip says how to fix it.
+A `query_memory_exceeded` or `query_scan_limit_exceeded` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip says how to fix it.
 
 ## What does a query cost
 
@@ -47146,7 +47243,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 503 | `lwql_source_unavailable` | A table the query reads could not be reached right now. The query itself is fine: retry it in a few seconds |
 | 503 | `lwql_unavailable` | LangWatchQL is not set up on this deployment. Contact support, or your administrator if you self-host |
 | 503 | `clickhouse_unavailable` | The database is down for a moment. Retry in a few seconds |
-| 504 | `query_timeout` | The query ran past the run time limit in [Limits](#limits) |
+| 504 | `internal_error` | The query ran past the run time limit in [Limits](#limits), or one of the tables it reads took too long to answer. A dashboard widget says it took too long |
 {/* lwql-error-codes-end */}
 
 [Common questions](/features/langwatchql/common-questions) has the exact messages and how to fix each one.
@@ -72985,11 +73082,14 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 | Edit a file, write a new file | No |
 | Run a read-only command (`ls`, `cat`, `wc -l *.ts`, `git status`, `git diff`, `git log`, `node -v`, and similar) with its usual options | No |
 | Run git in the folder (`git add`, `git commit`, `git checkout`, `git branch`, `git fetch`, `git pull`, `git push`, `git merge`, `git rebase`, `git stash`, and similar) with its usual options | No |
-| Run a command with an option that is not on its list, a shortened long option, a variable, a here-string or other shell syntax outside the plain forms | Yes |
+| Run a command with an option that is not on its list, a shortened long option, a variable, a lone `&`, a here-string or other shell syntax outside the plain forms | Yes |
 | Change a git setting (`git config <key> <value>`), or write to a path under `.git` | Yes |
 | Run a git command that throws work away or rewrites history the remote already has (`git push --force`, `git push --delete`, `git reset --hard`, `git clean -fd`, `git checkout -- <path>`, `git restore <path>`, `git branch -D`, `git stash drop`, `git filter-branch`, `git rm -f`, `git config --global`) | Yes |
 | Run any other command (`pnpm test`, `pnpm install`, `rm`) | Yes |
-| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar) | Yes, even to read |
+| Read what can show other files: `diff` of anything but two files (`diff src docs`), a wildcard that leads outside the folder, a file read on the same line as a git step that can change files (`git pull && cat README.md`), `git diff` with a wildcard, on two existing paths of which one is a folder, or where git finds no repository, the version of `pnpm`, `yarn` or `cargo`, or a program the folder provides | Yes |
+| Run a line longer than the rules read: over 4,000 characters, 50 parts, 50 wildcards, or 5,000 files its wildcards match together | Yes |
+| Move files with `git mv`, add a worktree, or run a git command that changes files with a wildcard (`git add *.ts`) | Yes |
+| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar), also through a link that leads to one, a link that cannot be followed, a command that follows links while it walks a folder (`tree -l`, `du -L`), or a read that prints a file after a folder change other than one plain `cd` | Yes, even to read |
 | Reach a path outside the folder, or use `sudo` | Refused in every mode |
 
 A command that runs without a question runs git with the repository's hooks turned off. When the repository has a hook that command would have run, the terminal and Langy both get one sentence naming it, so you can run the command yourself or allow it on the card, which runs git the way your own git does.
@@ -74709,7 +74809,9 @@ Dropping **Tool calls** removes tool steps and tool messages in common formats. 
 
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 
-**Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
+A saved alert, automation or online evaluation that runs a LangWatchQL query in the background follows **Restricted** on **Input** and **Output**, but not on **Tool calls**.
+
+**Dropped** and both redactions change what is stored for new traces only. A trace stored before the rule keeps its stored content. While a category is set to **Dropped**, its content in older traces is hidden from everyone, admins included. **Restricted** applies to stored traces too, because it is checked at read time.
 
 ## Audience
 
@@ -82365,6 +82467,7 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
 | `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
+| `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>` | Who runs an organisation's own ClickHouse, the one `CLICKHOUSE_URL__<label>__<organizationId>` names. `managed`: a managed service on ClickHouse 26.3.11 or newer (26.4.3 or newer on the 26.4 line) that takes no server configuration, so the upgrade leaves Keeper paths, the cluster name and the storage policy to the service, ignores `CLICKHOUSE_CLUSTER` and `CLICKHOUSE_COLD_STORAGE_ENABLED` for that server, and writes the LangWatchQL reader and its row policies through SQL. The LangWatchQL capability setting there is `SQL_api_key_hash`. Each process also reads how many statements that server runs at once and sends at most 70% of it divided by `CLICKHOUSE_CLIENT_REPLICAS`, so set that to the number of app and worker processes: unset, each process counts only itself and the server can refuse statements. The app reader (`CLICKHOUSE_READER_URL`) is not supported there: leave it unset while an organisation is on a managed server, or its reads are refused. `self-run`: a server you configure. Any other value, or two variables naming one organisation, stops the upgrade, and the app refuses that organisation's reads and writes until it is corrected | `self-run` |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |
@@ -82387,6 +82490,7 @@ Exit codes, outcome codes and the log lines are in [Upgrade Guide](/self-hosting
 | `DISABLE_USAGE_STATS` | Stop the daily usage report. See [Data and telemetry](/self-hosting/data-and-telemetry) for what it carries and the two smaller switches | `false` |
 | `OTEL_METRICS_EXPORTER` | `otlp` pushes metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`; `prometheus` serves a scrape listener on `OTEL_EXPORTER_PROMETHEUS_PORT` (default `9464`) instead. The Helm chart sets `prometheus` when `app.telemetry.metrics.enabled` is true | `otlp` |
 | `METRICS_API_KEY` | Bearer token a Prometheus scrape must send. The metrics endpoint is only mounted when it is set | -       |
+| `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` | Share of fast ClickHouse statements that get a trace span, from `0` to `1`. One that takes 1 to 10 seconds gets a span 1 time in 10, or at this share when it is higher. One that takes longer, or fails, always gets one | `0.01` |
 | `OTEL_NODE_ENABLED_INSTRUMENTATIONS` | Comma-separated library patches the app and worker load at start, replacing the default list. Known names: `aws-sdk`, `openai`, `ioredis`. Add `ioredis` to trace Redis commands (high volume next to a job queue) | `aws-sdk,openai` |
 | `OTEL_NODE_DISABLED_INSTRUMENTATIONS` | Comma-separated library patches to turn off, applied after the enabled list. Set `aws-sdk,openai` to load none | - |
 
@@ -82618,7 +82722,29 @@ max by (queue_name) (gq_oldest_backlog_age_milliseconds) / 1000
 
 # ClickHouse query p95 latency
 histogram_quantile(0.95, sum by (le) (rate(clickhouse_query_duration_seconds_bucket[5m])))
+
+# The same per ClickHouse server, when an organization has one of its own
+histogram_quantile(0.95, sum by (le, target) (rate(clickhouse_query_duration_seconds_bucket[5m])))
 ```
+
+`target` is `shared`, or the ID of an organization whose ClickHouse is separate. It is `unresolved` when LangWatch could not look up the organization.
+
+## Traces
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the app's and workers' own traces to an OpenTelemetry collector.
+
+Traces show every ClickHouse read, insert and command that failed or took ten seconds or more. Of those that took one to ten seconds, 1 in 10 gets a span. Of the faster ones, 1 in 100 does. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans. With `OTEL_TRACES_SAMPLER_ARG` set, this holds only for the traces that are kept.
+
+| Span attribute                                | Value                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `langwatch.clickhouse.target`                 | The same as the metric's `target`                                                  |
+| `server.address`                              | Host name of the ClickHouse endpoint                                               |
+| `db.sql.table`, `db.operation`                | `read`, `insert` or `command`, and the table where the code names it              |
+| `langwatch.tenant_id`                         | The project                                                                        |
+| `error.type`                                  | ClickHouse's error code, when the statement failed                                 |
+| `langwatch.clickhouse.span_share`             | On a statement kept at a share, that share. Divide a count by it for an estimate   |
+
+A span never holds the SQL, its parameters or your data.
 
 ## Health & Readiness Checks
 

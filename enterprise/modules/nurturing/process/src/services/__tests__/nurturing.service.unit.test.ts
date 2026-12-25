@@ -1,10 +1,11 @@
 import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
-import { NurturingService } from "../nurturing.service.ts";
+import { NurturingHoldUnreadError, NurturingService } from "../nurturing.service.ts";
 import { peopleWithEmails } from "./nurturing-person-email.test-helpers.ts";
 
 // Suppress logger output and captureException in tests
@@ -36,12 +37,17 @@ function createService({
   emails = {} as Readonly<Record<string, string | null>>,
   reads = [] as string[][],
   users = peopleWithEmails({ emails, reads }),
+  holds = undefined as Pick<OrganizationApi, "findHeldSignUps"> | undefined,
 } = {}) {
   const errorReporter = FakeErrorReporter.create();
+  const holdErrors: string[] = [];
   return {
     reads,
+    holdErrors,
     service: NurturingService.create({
       users,
+      holds,
+      logger: { error: (_payload, message) => void holdErrors.push(message) },
       channel: HttpCustomerIoChannel.create({
         config: { customerIoApiKey: apiKey, customerIoRegion: region },
         fetchFn,
@@ -466,6 +472,65 @@ describe("NurturingService", () => {
 
         expect(fetchFn).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("given one person's hold cannot be read in a call about several", () => {
+    const holds = {
+      findHeldSignUps: async ({ userIds }: { userIds: readonly string[] }) => {
+        if (userIds.includes("user-2")) throw new Error("database unavailable");
+        return [];
+      },
+    };
+    const identifies = (): CioBatchCall[] =>
+      ["user-1", "user-2", "user-3"].map((userId) => ({ type: "identify", userId, traits: {} }));
+
+    /** @scenario "A failed hold read on a direct send sends nothing and is logged" */
+    it("sends the others a call that is not retried, leaving out only that person", async () => {
+      const { service, fetchFn, holdErrors } = createService({ holds });
+
+      await service.batch(identifies());
+
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(
+        JSON.parse(fetchFn.mock.calls[0]![1].body).batch.map((c: { userId: string }) => c.userId),
+      ).toEqual(["user-1", "user-3"]);
+      await expect(
+        service.openUserIds({ userIds: ["user-1", "user-2", "user-3"], path: "test" }),
+      ).resolves.toEqual(["user-1", "user-3"]);
+      expect(holdErrors).toHaveLength(2);
+    });
+
+    /** @scenario "A failed hold read on a direct send sends nothing and is logged" */
+    it("stops after a few single reads when every read fails, sending nobody", async () => {
+      let reads = 0;
+      const down = {
+        findHeldSignUps: async () => {
+          reads += 1;
+          throw new Error("database unavailable");
+        },
+      };
+      const { service, fetchFn, holdErrors } = createService({ holds: down });
+      const hundred = Array.from({ length: 100 }, (_, index) => `user-${index}`);
+
+      await service.batch(
+        hundred.map((userId) => ({ type: "identify" as const, userId, traits: {} })),
+      );
+
+      expect(reads).toBe(1 + 3);
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(holdErrors).toHaveLength(1);
+    });
+
+    /** @scenario "A failed hold read sends nothing and the delivery is retried" */
+    it("still rejects a call that retries, and sends nobody", async () => {
+      const { service, fetchFn } = createService({ holds });
+
+      await expect(service.batchOrThrow(identifies())).rejects.toBeInstanceOf(
+        NurturingHoldUnreadError,
+      );
+
+      expect(fetchFn).not.toHaveBeenCalled();
     });
   });
 

@@ -360,4 +360,32 @@ describe("a family answering an error another service sent us", () => {
     expect(line).toContain("Test API Error [502]: engine_refused");
     expect(line).not.toContain("zq7marka");
   });
+
+  /** @scenario "Logging an error never throws" */
+  it.each([
+    ["canonical", () => createCanonicalFamilyErrorHandler(names)],
+    ["its own", () => createFamilyErrorHandler({ ...names, boundary: canonicalErrorResponse })],
+  ])("answers and logs an error whose field cannot be read: %s handler", async (_name, handler) => {
+    configureLogger({ environment: "test", level: "info" });
+    const unreadable = Object.defineProperty(new Error("cannot run zq7marka"), "detail", {
+      enumerable: true,
+      get: () => {
+        throw new Error("zq7marka");
+      },
+    });
+    const hono = new Hono().get("/run", () => {
+      throw unreadable;
+    });
+    const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    hono.onError(handler());
+
+    const answer = await hono.request("/run");
+
+    const line = written.mock.calls.map(([chunk]) => String(chunk)).join("");
+    written.mockRestore();
+    configureLogger({ environment: "test", level: "silent" });
+    expect(answer.status).toBe(500);
+    expect(line).toContain("Test API Error [500]");
+    expect(line).not.toContain("zq7marka");
+  });
 });

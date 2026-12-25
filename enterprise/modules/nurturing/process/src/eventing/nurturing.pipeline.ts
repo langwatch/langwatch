@@ -115,6 +115,8 @@ import {
   organizationMemberRoleChangedEventDataSchema,
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
   organizationSignedUpEventDataSchema,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  signUpScreeningAcceptedEventDataSchema,
 } from "@langwatch/organization-contract";
 import {
   PROMPT_CREATED_EVENT_TYPE,
@@ -178,6 +180,7 @@ import {
   sessionRenewedSignal,
   sessionStartedSignal,
   signedUpSignal,
+  signUpAcceptedSignal,
   ssoAutoAddedSignal,
   subscriptionStartedSignal,
   traceReceivedSignal,
@@ -548,6 +551,15 @@ export function buildNurturingPipeline(deps: {
           await deliverSignal(signal);
         },
       })
+      // A held sign-up is not sent at creation; staff's Accept sends it here (ADR-223). Whether
+      // anything was held back is nurturing's own mark, so the fact says nothing of it. Each fact
+      // in its own group: a second Accept never waits behind a first whose retries blocked it.
+      .withPeerSubscriber("signUpAccepted", {
+        eventType: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+        data: signUpScreeningAcceptedEventDataSchema,
+        options: { groupKeyFn: (event) => event.id },
+        handle: (data) => deliverSignal(signUpAcceptedSignal({ data })),
+      })
       .withPeerSubscriber("authSignedUp", {
         eventType: SIGNED_UP_EVENT_TYPE,
         data: signedUpEventDataSchema,
@@ -696,6 +708,8 @@ export function buildNurturingPipeline(deps: {
         eventType: APP_PAGE_OPENED_EVENT_TYPE,
         data: appPageOpenedEventDataSchema,
         handle: (data) => deliverEach(appOpenedSignals({ data })),
+        // A spent send must not block the person's later facts; a later one sends again.
+        options: { onExhausted: "dead-letter" },
       })
       // Gateway's key facts: the recipient is chosen from nurturing's own key and member copies.
       .withPeerSubscriber("virtualKeyCreated", {
@@ -733,6 +747,8 @@ export function buildNurturingPipeline(deps: {
         eventType: LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE,
         data: langyFirstMessageSeenEventDataSchema,
         handle: (data) => deliverSignal(langyFirstMessageSeenSignal({ data })),
+        // A spent send must not block the person's later facts; a later one sends again.
+        options: { onExhausted: "dead-letter" },
       })
       // Insight's facts for PostHog: one signal per event, never its words or ids.
       .withPeerSubscriber("insightFiled", {

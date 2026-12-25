@@ -41,6 +41,13 @@ export {
 export const TEST_CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:26.8.36.3";
 
 /**
+ * The test container's server-wide query cap, the same as haven's (its domain/clickhouse.go).
+ * A live suite's app sends up to FALLBACK_POOL_SIZE statements at once, beside the upgrade's own
+ * connection.
+ */
+export const TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES = 100;
+
+/**
  * Test container tuning: memory cap, caches off, pools for container. Same
  * as haven applies (tools/thuishaven/domain/clickhouse.go).
  */
@@ -52,7 +59,7 @@ export const TEST_CLICKHOUSE_TUNING = {
     <uncompressed_cache_size>0</uncompressed_cache_size>
     <mmap_cache_size>0</mmap_cache_size>
     <compiled_expression_cache_size>0</compiled_expression_cache_size>
-    <max_concurrent_queries>16</max_concurrent_queries>
+    <max_concurrent_queries>${TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES}</max_concurrent_queries>
     <background_pool_size>4</background_pool_size>
     <background_common_pool_size>2</background_common_pool_size>
     <background_schedule_pool_size>16</background_schedule_pool_size>
@@ -128,7 +135,7 @@ export function testClickHouseProfilePins(): {
  * the hash — so bumping this value is what forces new containers when tuning changes.
  */
 export const TEST_CLICKHOUSE_TUNING_LABEL = {
-  "langwatch.test.clickhouse-tuning": "v2",
+  "langwatch.test.clickhouse-tuning": "v3",
 };
 
 export interface TestClickHouseEndpoint {

@@ -751,8 +751,11 @@ function judgeSettingsOf(
   const model = settings.model ?? DEFAULT_LLM_JUDGE_MODEL;
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
   const categories = categoriesOf(settings.categories);
-  const scoreMin = numberOr(settings.min, 0);
-  const scoreMax = numberOr(settings.max, 1);
+  // A score judge saved without a range runs on 0 to 1; any other judge has no range yet.
+  const [lowest, highest] =
+    resultType === "score" ? [0, 1] : [DEFAULT_JUDGE.scoreMin, DEFAULT_JUDGE.scoreMax];
+  const scoreMin = numberOr(settings.min, lowest);
+  const scoreMax = numberOr(settings.max, highest);
   if (typeof model !== "string" || typeof prompt !== "string" || !categories) return undefined;
   if (scoreMin === undefined || scoreMax === undefined) return undefined;
   return { model, prompt, categories, scoreMin, scoreMax };
@@ -1139,6 +1142,5 @@ export function judgeDraftOfTemplate({
     prompt: judge.prompt,
     categories: judge.categories ?? [],
     failOn: judge.resultType === "score" ? [] : (judge.failOn ?? ["false"]),
-    reasons: judge.engine === "decision" ? (judge.reasons ?? []) : [],
   };
 }

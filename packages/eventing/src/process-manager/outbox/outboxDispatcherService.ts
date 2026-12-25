@@ -856,8 +856,8 @@ export class OutboxDispatcherService {
     });
     span.setStatus({ code: SpanStatusCode.ERROR });
     // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
-    // memory, a receiver's rate limit) is a wait, not a failed delivery: it spends no attempt and
-    // comes back after a jittered wait (specs/outbox-capacity-waits.feature).
+    // memory, a rate limit, an unread check) is a wait, not a failed delivery: it spends no
+    // attempt and comes back after a jittered wait (specs/outbox-capacity-waits.feature).
     const refusal = capacityRefusalOf(error);
     const capacityWait = refusal !== undefined;
     const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));

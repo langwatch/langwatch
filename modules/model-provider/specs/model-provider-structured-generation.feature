@@ -77,3 +77,10 @@ Feature: A feature's own prompt gets a schema-shaped answer on any provider
     When a feature asks for a structured answer
     Then the feature gets the provider's failure
     And no JSON call is sent
+
+  @unit
+  Scenario: An answer outside the schema fails by the way it was asked for
+    Given a model whose answer is prose, or an object the schema refuses
+    When a feature asks for a structured answer
+    Then a provider asked for JSON fails with the AI library's NoObjectGeneratedError
+    And Anthropic and Bedrock, asked through the tool, fail with a Zod error

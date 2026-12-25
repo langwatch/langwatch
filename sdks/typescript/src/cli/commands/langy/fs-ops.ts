@@ -17,7 +17,7 @@ import {
   type LocalWriteParams,
 } from "../../../agent/local-control-protocol";
 import { LocalCallFailure } from "./errors";
-import { resolvePathInsideRoot } from "./policy";
+import { isSecretPath, resolvePathInsideRoot } from "./policy";
 
 /** Directories skipped when the folder has no `.gitignore` to read. */
 const ALWAYS_SKIPPED = new Set([".git", "node_modules"]);
@@ -415,6 +415,17 @@ export function grepMatcher(params: Pick<LocalGrepParams, "pattern" | "literal" 
   }
 }
 
+/** The line that names the files a search left out, up to ten, empty when none. */
+function leftOutNote(leftOut: string[]): string {
+  if (leftOut.length === 0) return "";
+  const files =
+    leftOut.length === 1
+      ? "1 file that may hold secrets was"
+      : `${leftOut.length} files that may hold secrets were`;
+  const more = leftOut.length > 10 ? ` and ${leftOut.length - 10} more` : "";
+  return `\n[${files} left out: ${leftOut.slice(0, 10).join(", ")}${more}; reading one asks first]`;
+}
+
 /** Text search over the folder, with the matching lines and their numbers. */
 export function grep({ params, root }: { params: LocalGrepParams; root: string }): string {
   const from = insideRoot({ target: params.path ?? ".", root });
@@ -424,18 +435,25 @@ export function grep({ params, root }: { params: LocalGrepParams; root: string }
   const context = params.context ?? 0;
   const rules = loadIgnoreRules(root);
   const found: string[] = [];
+  const leftOut: string[] = [];
 
   for (const relative of walkFiles({ from, root, rules })) {
     if (found.length >= limit) break;
     if (glob && !glob.test(relative)) continue;
+    // Links are not walked and the start is its real path, so the name is the file read.
+    if (isSecretPath(relative)) {
+      leftOut.push(relative);
+      continue;
+    }
     const lines = searchableLines(path.join(root, relative));
     appendMatchingLines({ relative, lines, matcher, context, limit, found });
   }
   const prefix = fallbackNote ? `${fallbackNote}\n` : "";
-  if (found.length === 0) return `${prefix}No line matches ${params.pattern}.`;
+  const suffix = leftOutNote(leftOut);
+  if (found.length === 0) return `${prefix}No line matches ${params.pattern}.${suffix}`;
   return found.length >= limit
-    ? `${prefix}${found.join("\n")}\n[stopped at ${limit} matches]`
-    : `${prefix}${found.join("\n")}`;
+    ? `${prefix}${found.join("\n")}\n[stopped at ${limit} matches]${suffix}`
+    : `${prefix}${found.join("\n")}${suffix}`;
 }
 
 /** File names under the folder that match a glob. */

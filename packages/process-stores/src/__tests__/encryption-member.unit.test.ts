@@ -63,6 +63,7 @@ const storesConfig: StoresConfig = {
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
   clickhouseShadowSampleRate: 0,
+  clickhouseFastStatementTraceShare: 0.01,
   clickhousePool: {
     override: undefined,
     replicas: undefined,
