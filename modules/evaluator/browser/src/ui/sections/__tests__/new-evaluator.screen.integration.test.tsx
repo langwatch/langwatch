@@ -1,0 +1,168 @@
+/**
+ * @vitest-environment jsdom
+ * @see modules/evaluator/specs/evaluator-pages.feature
+ */
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
+
+const calls = vi.hoisted(() => ({
+  create: vi.fn(),
+  createWorkflow: vi.fn(async () => ({ workflow: { id: "workflow_1" } })),
+  push: vi.fn(),
+}));
+
+vi.mock("@langwatch/browser-host/link", () => ({
+  Link: ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
+  useOrganizationTeamProject: () => ({ project: { id: "proj-1", slug: "web-app" } }),
+}));
+vi.mock("@langwatch/browser-host/drawer", () => ({
+  useDrawer: () => ({ closeDrawer: vi.fn(), canGoBack: false, goBack: vi.fn() }),
+  useDrawerParams: () => ({}),
+  getComplexProps: () => ({}),
+  getFlowCallbacks: () => undefined,
+}));
+vi.mock("@langwatch/browser-host/toaster", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  toaster: { create: vi.fn() },
+}));
+vi.mock("../evaluators/evaluator-code-editor.tsx", () => ({
+  EvaluatorCodeEditor: ({ code }: { code: string }) => <div data-testid="code-editor">{code}</div>,
+}));
+vi.mock("../../../behavior/use-new-judge-fallback-model.ts", () => ({
+  useNewJudgeFallbackModel: () => ({ fallbackModel: "openai/gpt-5", isLoading: false }),
+}));
+vi.mock("@langwatch/browser-host/use-router", () => ({
+  useRouter: () => ({ push: calls.push, replace: vi.fn(), query: {}, asPath: "/", isReady: true }),
+}));
+vi.mock("../../../behavior/evaluator-api.ts", () => ({
+  evaluatorApi: {
+    evaluations: {
+      availableEvaluators: { useQuery: () => ({ data: undefined, isLoading: false }) },
+    },
+    modelProvider: {
+      getResolvedDefault: { useQuery: () => ({ data: null, isLoading: false }) },
+    },
+    workflow: {
+      create: { useMutation: () => ({ mutateAsync: calls.createWorkflow, isPending: false }) },
+    },
+  },
+}));
+vi.mock("@langwatch/evaluator-client", () => {
+  type Options = { onSuccess?: (saved: unknown) => void };
+  const save = (options: Options | undefined, input: Record<string, unknown>) => {
+    calls.create(input);
+    const saved = { id: "evaluator_1", ...input };
+    options?.onSuccess?.(saved);
+    return saved;
+  };
+  return {
+    evaluatorClient: {
+      useUtils: () => ({
+        evaluators: { getAll: { invalidate: vi.fn() }, getById: { invalidate: vi.fn() } },
+      }),
+      evaluators: {
+        getById: { useQuery: () => ({ data: undefined, isLoading: false }) },
+        create: {
+          useMutation: (options?: Options) => ({
+            mutate: (input: Record<string, unknown>) => void save(options, input),
+            mutateAsync: async (input: Record<string, unknown>) => save(options, input),
+            isPending: false,
+          }),
+        },
+        update: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      },
+    },
+  };
+});
+
+import NewEvaluatorScreen from "../new-evaluator.screen.tsx";
+import { FakeEvaluatorHost, renderWithEvaluatorHost } from "./testing.tsx";
+
+function openAt(query: Record<string, string> = {}) {
+  const page = renderWithEvaluatorHost(
+    <NewEvaluatorScreen />,
+    new FakeEvaluatorHost({ query, hasEvaluatorPages: true }),
+  );
+  return page.host;
+}
+
+beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
+
+describe("the new evaluator page", () => {
+  /** @scenario "A new evaluator goes from its category to its settings" */
+  it("moves on in the address with each pick", async () => {
+    const user = userEvent.setup();
+    const category = openAt();
+    await user.click(screen.getByTestId("evaluator-category-safety"));
+    await user.click(screen.getByTestId("evaluator-category-code"));
+    expect(category.navigations).toEqual([
+      "/web-app/evaluators/new?category=safety",
+      "/web-app/evaluators/new?kind=code",
+    ]);
+
+    cleanup();
+    const type = openAt({ category: "quality" });
+    await user.click(screen.getAllByTestId(/^evaluator-type-/)[0]!);
+    expect(type.navigations[0]).toMatch(/evaluators\/new\?category=quality&type=.+/);
+    expect(screen.getByRole("link", { name: "New evaluator" })).toHaveAttribute(
+      "href",
+      "/web-app/evaluators/new",
+    );
+  });
+
+  /** @scenario "Creating a built-in evaluator opens its page" */
+  it("creates a built-in evaluator under its name and opens its page", async () => {
+    const user = userEvent.setup();
+    const host = openAt({ type: "langevals/exact_match" });
+    const name = await screen.findByTestId("evaluator-name-input");
+    await waitFor(() => expect(name).toHaveValue("Exact Match Evaluator"));
+    await user.clear(name);
+    await user.type(name, "Same answer");
+    await user.click(screen.getByTestId("save-evaluator-button"));
+
+    expect(calls.create).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "proj-1", name: "Same answer" }),
+    );
+    expect(host.navigations).toEqual(["/web-app/evaluators/evaluator_1"]);
+    expect(host.successes).toEqual([{ title: "Evaluator created" }]);
+  });
+
+  /** @scenario "Creating a code evaluator opens its page" */
+  it("creates a code evaluator with its code and opens its page", async () => {
+    const user = userEvent.setup();
+    const host = openAt({ kind: "code" });
+    await user.type(await screen.findByTestId("code-evaluator-name"), "Word count");
+    await user.click(screen.getByTestId("save-code-evaluator"));
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/evaluators/evaluator_1"]));
+    expect(calls.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Word count",
+        type: "code",
+        config: expect.objectContaining({ code: expect.stringContaining("def __call__") }),
+      }),
+    );
+  });
+
+  /** @scenario "Creating a workflow evaluator opens the studio" */
+  it("creates the workflow and its evaluator, then opens the studio", async () => {
+    const user = userEvent.setup();
+    openAt({ kind: "workflow" });
+    await user.type(screen.getByPlaceholderText("Enter evaluator name"), "Answer relevance");
+    await user.click(screen.getByTestId("save-evaluator-button"));
+
+    await waitFor(() => expect(calls.push).toHaveBeenCalledWith("/web-app/studio/workflow_1"));
+    expect(calls.createWorkflow).toHaveBeenCalled();
+    expect(calls.create).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "workflow", workflowId: "workflow_1" }),
+    );
+  });
+});

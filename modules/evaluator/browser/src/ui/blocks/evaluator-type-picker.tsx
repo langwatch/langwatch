@@ -6,7 +6,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { LuExternalLink } from "react-icons/lu";
 
-import type { EvaluatorCategoryId } from "./evaluator-category-picker.tsx";
+import type { EvaluatorCategoryId } from "../../model/evaluator-category.ts";
 
 type EvaluatorPickerCategory = EvaluatorCategoryId | "ignored";
 

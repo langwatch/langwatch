@@ -46,13 +46,13 @@ import { z } from "zod";
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { useNewJudgeFallbackModel } from "../../../behavior/use-new-judge-fallback-model.ts";
+import type { EvaluatorCategoryId } from "../../../model/evaluator-category.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
 import {
   type WorkflowVersionNotice as WorkflowVersionNoticeModel,
   workflowVersionNoticeOf,
 } from "../../../model/workflow-version-notice.ts";
 import { DEFAULT_EMBEDDINGS_MODEL } from "../../../model/workflow/platform-defaults.ts";
-import type { EvaluatorCategoryId } from "../../blocks/evaluator-category-picker.tsx";
 import {
   EvaluatorEditorActions,
   EvaluatorEditorHeading as EvaluatorEditorHeadingPresentation,
@@ -250,21 +250,41 @@ function useResetCreateForm({
   ]);
 }
 
+const NOTHING: Record<string, undefined> = {};
+
+/** What the drawer's opener handed over; a page has no opener, so it reads none of it. */
+function useDrawerHandover({ isPage }: { isPage: boolean }) {
+  const { closeDrawer, canGoBack, goBack } = useDrawer();
+  const drawerParams = useDrawerParams();
+  const complexProps: ReturnType<typeof getComplexProps> = isPage ? NOTHING : getComplexProps();
+  return {
+    closeDrawer,
+    canGoBack: canGoBack && !isPage,
+    goBack,
+    complexProps,
+    drawerParams: isPage ? NOTHING : drawerParams,
+    flowCallbacks: isPage ? undefined : getFlowCallbacks("evaluatorEditor"),
+  };
+}
+
 /**
  * Owns all state/behavior for the evaluator editor. Consumers render the
  * returned controller via <EvaluatorEditorBody/> and <EvaluatorEditorFooter/>.
  */
 export function useEvaluatorEditorController(
-  props: EvaluatorEditorDrawerProps & { isOpen: boolean },
+  props: EvaluatorEditorDrawerProps & {
+    isOpen: boolean;
+    /** The editor is a page of its own: `onSave` and `onClose` alone say where to go next. */
+    isPage?: boolean;
+  },
 ): EvaluatorEditorController {
   const { project } = useOrganizationTeamProject();
-  const { closeDrawer, canGoBack, goBack } = useDrawer();
-  const complexProps = getComplexProps();
-  const drawerParams = useDrawerParams();
+  const isPage = props.isPage === true;
+  const { closeDrawer, canGoBack, goBack, complexProps, drawerParams, flowCallbacks } =
+    useDrawerHandover({ isPage });
   const utils = evaluatorClient.useUtils();
 
   const onClose = props.onClose ?? closeDrawer;
-  const flowCallbacks = getFlowCallbacks("evaluatorEditor");
   const onSave =
     props.onSave ??
     flowCallbacks?.onSave ??
@@ -416,6 +436,7 @@ export function useEvaluatorEditorController(
       onLocalConfigChangeRef.current?.(undefined);
       navigateAfterSave({
         saved: { id: evaluator.id, name: evaluator.name, evaluatorType },
+        isPage,
         onSave,
         goBack,
         onClose,
@@ -444,6 +465,7 @@ export function useEvaluatorEditorController(
       setHasUnsavedChanges(false);
       navigateAfterSave({
         saved: { id: evaluator.id, name: evaluator.name },
+        isPage,
         onSave,
         goBack,
         onClose,
@@ -476,7 +498,7 @@ export function useEvaluatorEditorController(
       savedName: evaluatorQuery.data?.name,
       create: createMutation.mutate,
       update: updateMutation.mutate,
-      afterUnchanged: (saved) => navigateAfterSave({ saved, onSave, goBack, onClose }),
+      afterUnchanged: (saved) => navigateAfterSave({ saved, isPage, onSave, goBack, onClose }),
     });
   }, [
     project?.id,
@@ -489,6 +511,7 @@ export function useEvaluatorEditorController(
     form,
     createMutation,
     updateMutation,
+    isPage,
     onSave,
     onClose,
     goBack,
@@ -1095,15 +1118,21 @@ function useResolvedDefaultSettings({
 /** A flow callback that handled navigation wins; otherwise step back, or close the last drawer. */
 function navigateAfterSave({
   saved,
+  isPage,
   onSave,
   goBack,
   onClose,
 }: {
   saved: { id: string; name: string; evaluatorType?: string };
+  isPage: boolean;
   onSave: ((saved: { id: string; name: string; evaluatorType?: string }) => unknown) | undefined;
   goBack: () => void;
   onClose: () => void;
 }) {
+  if (isPage) {
+    onSave?.(saved);
+    return;
+  }
   const freshOnSave = getFlowCallbacks("evaluatorEditor")?.onSave ?? onSave;
   if (freshOnSave?.(saved)) return;
   if (getDrawerStack().length > 1) {

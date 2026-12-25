@@ -9,7 +9,7 @@ import { evaluatorClient } from "@langwatch/evaluator-client";
 import { createLogger } from "@langwatch/observability/browser";
 import type { StudioWorkflow } from "@langwatch/workflow-contract";
 import { useCallback, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useFormState, useWatch } from "react-hook-form";
 
 import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
 import { getRandomWorkflowIcon } from "../../../model/workflow/random-workflow-icon.ts";
@@ -34,44 +34,31 @@ type FormData = {
 };
 
 /**
- * Drawer for creating a new workflow-based evaluator. Features: - Creates a new workflow from
- * the custom_evaluator template - Creates an evaluator linked to the new workflow - Navigates
- * to the workflow studio for editing
+ * The form of a new workflow evaluator: it creates the workflow from the custom evaluator
+ * template and the evaluator linked to it, then opens the studio on the workflow.
  */
-export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEvaluatorDrawerProps) {
+export function useWorkflowEvaluatorForm({
+  evaluatorName,
+  onSave,
+  onClose,
+}: {
+  evaluatorName?: string | undefined;
+  onSave?: WorkflowSelectorForEvaluatorDrawerProps["onSave"];
+  onClose?: (() => void) | undefined;
+}) {
   const { project } = useOrganizationTeamProject();
-  const { closeDrawer, canGoBack, goBack } = useDrawer();
-  const complexProps = getComplexProps();
   const utils = evaluatorClient.useUtils();
   const router = useRouter();
-
-  const onClose = props.onClose ?? closeDrawer;
-  const flowCallbacks = getFlowCallbacks("workflowSelectorForEvaluator");
-  const onSave =
-    props.onSave ??
-    flowCallbacks?.onSave ??
-    (complexProps.onSave as WorkflowSelectorForEvaluatorDrawerProps["onSave"]);
-  const isOpen = props.open !== false && props.open !== undefined;
 
   const [defaultIcon] = useState(getRandomWorkflowIcon());
 
   const form = useForm<FormData>({
     defaultValues: {
-      name: props.evaluatorName ?? "",
+      name: evaluatorName ?? "",
       icon: defaultIcon,
       description: "",
     },
   });
-  const {
-    register,
-    handleSubmit,
-    watch,
-    setValue,
-    formState: { errors },
-  } = form;
-
-  const icon = watch("icon");
-
   const createWorkflowMutation = evaluatorApi.workflow.create.useMutation();
   const createEvaluatorMutation = evaluatorClient.evaluators.create.useMutation({
     onSuccess: (evaluator) => {
@@ -126,8 +113,7 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
           workflowId: createdWorkflow.workflow.id,
         });
 
-        // Close drawer and navigate to workflow studio
-        onClose();
+        onClose?.();
         void router.push(`/${project.slug}/studio/${createdWorkflow.workflow.id}`);
       } catch (error) {
         logger.error({ error }, "Error creating workflow evaluator");
@@ -141,6 +127,71 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
     [project, defaultIcon, createWorkflowMutation, createEvaluatorMutation, onClose, router, form],
   );
 
+  const submit = () => {
+    if (isSaving) return;
+    void form.handleSubmit(onSubmit)();
+  };
+  return { form, isSaving, submit };
+}
+
+type WorkflowEvaluatorForm = ReturnType<typeof useWorkflowEvaluatorForm>;
+
+export function WorkflowEvaluatorFields({ form }: { form: WorkflowEvaluatorForm["form"] }) {
+  const { register, setValue, control } = form;
+  const { errors } = useFormState({ control });
+  const icon = useWatch({ control, name: "icon" });
+
+  return (
+    <VStack gap={4} align="stretch">
+      <Text color="fg.muted" fontSize="sm">
+        Create a new workflow to use as a custom evaluator. You&apos;ll be taken to the workflow
+        editor to configure the evaluation logic.
+      </Text>
+
+      <FormServerError form={form} />
+
+      <Field.Root invalid={!!errors.name || !!errors.icon}>
+        <Field.Label>Name and icon</Field.Label>
+        <HStack>
+          <EmojiPicker value={icon} onChange={(emoji) => setValue("icon", emoji)} />
+          <Input
+            {...register("name", {
+              validate: (value) => value.trim().length > 0 || "Enter a name for the evaluator.",
+            })}
+            placeholder="Enter evaluator name"
+            data-testid="evaluator-name-input"
+          />
+        </HStack>
+        <Field.ErrorText>{errors.name?.message ?? errors.icon?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.description}>
+        <Field.Label>Description (optional)</Field.Label>
+        <Textarea {...register("description")} placeholder="What does this evaluator check?" />
+        <Field.ErrorText>{errors.description?.message}</Field.ErrorText>
+      </Field.Root>
+    </VStack>
+  );
+}
+
+/** Drawer for creating a new workflow-based evaluator. */
+export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEvaluatorDrawerProps) {
+  const { closeDrawer, canGoBack, goBack } = useDrawer();
+  const complexProps = getComplexProps();
+
+  const onClose = props.onClose ?? closeDrawer;
+  const flowCallbacks = getFlowCallbacks("workflowSelectorForEvaluator");
+  const onSave =
+    props.onSave ??
+    flowCallbacks?.onSave ??
+    (complexProps.onSave as WorkflowSelectorForEvaluatorDrawerProps["onSave"]);
+  const isOpen = props.open !== false && props.open !== undefined;
+  const { form, isSaving, submit } = useWorkflowEvaluatorForm({
+    evaluatorName: props.evaluatorName,
+    onSave,
+    onClose,
+  });
+
   return (
     <Drawer
       open={isOpen}
@@ -153,44 +204,13 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
         cancel: { onClick: onClose },
         primaryAction: {
           label: "Create & Open Editor",
-          onClick: () => {
-            if (isSaving) return;
-            void handleSubmit(onSubmit)();
-          },
+          onClick: submit,
           loading: isSaving,
           "data-testid": "save-evaluator-button",
         },
       }}
     >
-      <VStack gap={4} align="stretch">
-        <Text color="fg.muted" fontSize="sm">
-          Create a new workflow to use as a custom evaluator. You&apos;ll be taken to the workflow
-          editor to configure the evaluation logic.
-        </Text>
-
-        <FormServerError form={form} />
-
-        <Field.Root invalid={!!errors.name || !!errors.icon}>
-          <Field.Label>Name and icon</Field.Label>
-          <HStack>
-            <EmojiPicker value={icon} onChange={(emoji) => setValue("icon", emoji)} />
-            <Input
-              {...register("name", {
-                validate: (value) => value.trim().length > 0 || "Enter a name for the evaluator.",
-              })}
-              placeholder="Enter evaluator name"
-              data-testid="evaluator-name-input"
-            />
-          </HStack>
-          <Field.ErrorText>{errors.name?.message ?? errors.icon?.message}</Field.ErrorText>
-        </Field.Root>
-
-        <Field.Root invalid={!!errors.description}>
-          <Field.Label>Description (optional)</Field.Label>
-          <Textarea {...register("description")} placeholder="What does this evaluator check?" />
-          <Field.ErrorText>{errors.description?.message}</Field.ErrorText>
-        </Field.Root>
-      </VStack>
+      <WorkflowEvaluatorFields form={form} />
     </Drawer>
   );
 }

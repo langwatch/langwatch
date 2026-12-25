@@ -80,6 +80,12 @@ export abstract class EvaluatorHostApi {
    */
   abstract openOverlay(request: EvaluatorOverlayRequest): void;
 
+  /** Goes to another page of the application. */
+  abstract navigate(to: string): void;
+
+  /** Whether evaluators have pages of their own here; undefined until the flag has answered. */
+  abstract hasEvaluatorPages(): boolean | undefined;
+
   abstract succeeded(notice: EvaluatorSuccessNotice): void;
   abstract failed(failure: EvaluatorFailureNotice): void;
 }

@@ -84,13 +84,19 @@ function withMapping(
 /** Flow callbacks take precedence over the prop; with none, the drawer closes. */
 function handOffSaved({
   evaluator,
+  isPage,
   onSave: propOnSave,
   closeDrawer,
 }: {
   evaluator: { id: string; name: string };
+  isPage: boolean;
   onSave: CodeEvaluatorEditorDrawerProps["onSave"];
   closeDrawer: () => void;
 }) {
+  if (isPage) {
+    propOnSave?.({ id: evaluator.id, name: evaluator.name });
+    return;
+  }
   const onSave =
     getFlowCallbacks("codeEvaluatorEditor")?.onSave ??
     getFlowCallbacks("evaluatorEditor")?.onSave ??
@@ -125,12 +131,32 @@ function missingMessage({
   });
 }
 
-/** Form state and the create/update mutation behind the drawer; no JSX in here. */
-function useCodeEvaluatorForm(props: CodeEvaluatorEditorDrawerProps, onFocusName?: () => void) {
-  const { project } = useOrganizationTeamProject();
+const NOTHING: Record<string, undefined> = {};
+
+/** What the drawer's opener handed over; a page has no opener, so it reads none of it. */
+function useDrawerHandover({ isPage }: { isPage: boolean }) {
   const { closeDrawer } = useDrawer();
   const drawerParams = useDrawerParams();
-  const complexProps = getComplexProps();
+  const complexProps: ReturnType<typeof getComplexProps> = isPage ? NOTHING : getComplexProps();
+  return {
+    closeDrawer,
+    complexProps,
+    drawerParams: isPage ? NOTHING : drawerParams,
+    flowCallbacks: isPage ? undefined : getFlowCallbacks("codeEvaluatorEditor"),
+  };
+}
+
+/** Form state and the create/update mutation behind the editor; no JSX in here. */
+export function useCodeEvaluatorForm(
+  props: CodeEvaluatorEditorDrawerProps & {
+    /** The form is a page of its own: `onSave` alone says where to go next. */
+    isPage?: boolean;
+  },
+  onFocusName?: () => void,
+) {
+  const { project } = useOrganizationTeamProject();
+  const isPage = props.isPage === true;
+  const { closeDrawer, drawerParams, complexProps, flowCallbacks } = useDrawerHandover({ isPage });
   const utils = evaluatorClient.useUtils();
 
   const evaluatorId =
@@ -141,8 +167,7 @@ function useCodeEvaluatorForm(props: CodeEvaluatorEditorDrawerProps, onFocusName
 
   const mappingsConfig =
     props.mappingsConfig ?? (complexProps.mappingsConfig as EvaluatorMappingsConfig | undefined);
-  const onMappingChange =
-    props.onMappingChange ?? getFlowCallbacks("codeEvaluatorEditor")?.onMappingChange;
+  const onMappingChange = props.onMappingChange ?? flowCallbacks?.onMappingChange;
 
   const isOpen = props.open !== false && props.open !== undefined;
 
@@ -198,7 +223,7 @@ function useCodeEvaluatorForm(props: CodeEvaluatorEditorDrawerProps, onFocusName
       title: isEditing ? "Code evaluator saved" : "Code evaluator created",
       type: "success",
     });
-    handOffSaved({ evaluator, onSave: props.onSave, closeDrawer });
+    handOffSaved({ evaluator, isPage, onSave: props.onSave, closeDrawer });
   };
 
   const createMutation = evaluatorClient.evaluators.create.useMutation({
@@ -312,21 +337,7 @@ export function CodeEvaluatorEditorDrawer(props: CodeEvaluatorEditorDrawerProps)
       }}
     >
       <VStack gap={4} align="stretch">
-        {form.missing && (
-          <Alert.Root status="error" role="alert" data-testid="code-evaluator-disabled-reason">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Description>{form.missing}</Alert.Description>
-            </Alert.Content>
-          </Alert.Root>
-        )}
-        {form.isLoadingEvaluator ? (
-          <HStack justify="center" paddingY={8}>
-            <Spinner size="md" />
-          </HStack>
-        ) : (
-          <CodeEvaluatorFormFields form={form} />
-        )}
+        <CodeEvaluatorFormBody form={form} />
         {props.gate && (
           <EvaluatorGateSection
             gate={props.gate}
@@ -336,6 +347,29 @@ export function CodeEvaluatorEditorDrawer(props: CodeEvaluatorEditorDrawerProps)
         )}
       </VStack>
     </Drawer>
+  );
+}
+
+/** What is still missing, then the name, code and inputs, or a spinner while they load. */
+export function CodeEvaluatorFormBody({ form }: { form: CodeEvaluatorFormState }) {
+  return (
+    <>
+      {form.missing && (
+        <Alert.Root status="error" role="alert" data-testid="code-evaluator-disabled-reason">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{form.missing}</Alert.Description>
+          </Alert.Content>
+        </Alert.Root>
+      )}
+      {form.isLoadingEvaluator ? (
+        <HStack justify="center" paddingY={8}>
+          <Spinner size="md" />
+        </HStack>
+      ) : (
+        <CodeEvaluatorFormFields form={form} />
+      )}
+    </>
   );
 }
 

@@ -3,10 +3,8 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import { useRouter } from "@langwatch/browser-host/use-router";
 
 import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
-import { type EvaluatorCategoryId } from "../../blocks/evaluator-category-picker.tsx";
+import type { EvaluatorCategoryId } from "../../../model/evaluator-category.ts";
 import { EvaluatorTypePicker } from "../../blocks/evaluator-type-picker.tsx";
-
-export { evaluatorCategoryNames as categoryNames } from "../../blocks/evaluator-category-picker.tsx";
 
 export type EvaluatorTypeSelectorContentProps = {
   category?: EvaluatorCategoryId;

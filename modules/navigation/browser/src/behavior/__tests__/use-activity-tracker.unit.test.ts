@@ -50,6 +50,16 @@ describe("useActivityTracker URL parsing", () => {
     });
   });
 
+  describe("given an evaluator page URL", () => {
+    /** @scenario "A visited evaluator page is kept in Recent" */
+    it("detects an evaluator's page, not the new evaluator page", () => {
+      const result = parseEntityUrl("/my-project/evaluators/evaluator_1?x=1", "my-project");
+      expect(result).toMatchObject({ type: "entity", id: "evaluator_1", iconName: "evaluator" });
+      expect(parseEntityUrl("/my-project/evaluators/new?kind=code", "my-project")).toBeNull();
+      expect(parseEntityUrl("/my-project/evaluators", "my-project")).toBeNull();
+    });
+  });
+
   describe("given a dataset page URL", () => {
     it("detects dataset page URL", () => {
       const result = parseEntityUrl("/my-project/datasets/dataset_abc123", "my-project");

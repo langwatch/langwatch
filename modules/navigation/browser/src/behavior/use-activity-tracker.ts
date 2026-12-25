@@ -81,8 +81,16 @@ export function parseEntityUrl(path: string, projectSlug: string): EntityMatch |
     };
   }
 
-  // Evaluator page: /[project]/evaluators with drawer open
-  // We handle this separately when we have access to full URL
+  // Evaluator page: /[project]/evaluators/[evaluatorId]. Its drawer addresses are read below.
+  const evaluatorMatch = relativePath.match(/^\/evaluators\/(?!new$)([^/]+)$/);
+  if (evaluatorMatch) {
+    return {
+      type: "entity",
+      id: decodeURIComponent(evaluatorMatch[1]!),
+      iconName: "evaluator",
+      typeLabel: "Evaluator",
+    };
+  }
 
   // Simulation run: /[project]/simulations/[scenarioSetId]/[batchRunId]/[scenarioRunId]
   const simRunMatch = relativePath.match(/^\/simulations\/([^/]+)\/([^/]+)\/([^/]+)$/);

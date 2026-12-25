@@ -11,6 +11,7 @@ import {
   StudioEvaluatorEditorToken,
 } from "@langwatch/evaluator-client";
 import { evaluatorTrpc } from "@langwatch/evaluator-contract";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 import { evaluatorApi } from "./behavior/evaluator-api.ts";
 
@@ -29,6 +30,22 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
       requires: "evaluations:view",
       load: () => import("./ui/sections/evaluators.screen.tsx"),
     },
+    "pages/[project]/evaluators/new": {
+      path: "/:project/evaluators/new",
+      within: "project",
+      label: "New evaluator",
+      requires: "evaluations:view",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/new-evaluator.screen.tsx"),
+    },
+    "pages/[project]/evaluators/[evaluatorId]": {
+      path: "/:project/evaluators/:evaluatorId",
+      within: "project",
+      label: "Evaluator",
+      requires: "evaluations:view",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/evaluator-details.screen.tsx"),
+    },
     "pages/[project]/evaluations/[id]/edit": {
       load: () => import("./ui/sections/evaluation-edit.screen.tsx"),
     },
@@ -44,32 +61,30 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
     },
     evaluatorCategorySelector: {
       load: async () => ({
-        default: (await import("./ui/sections/evaluators/evaluator-category-selector-drawer.tsx"))
-          .EvaluatorCategorySelectorDrawer,
+        default: (await import("./ui/sections/evaluator-drawer-entries.tsx"))
+          .EvaluatorCategorySelectorEntry,
       }),
     },
     evaluatorEditor: {
       load: async () => ({
-        default: (await import("./ui/sections/evaluators/evaluator-editor-drawer.tsx"))
-          .EvaluatorEditorDrawer,
+        default: (await import("./ui/sections/evaluator-drawer-entries.tsx")).EvaluatorEditorEntry,
       }),
     },
     codeEvaluatorEditor: {
       load: async () => ({
-        default: (await import("./ui/sections/evaluators/code-evaluator-editor-drawer.tsx"))
-          .CodeEvaluatorEditorDrawer,
+        default: (await import("./ui/sections/evaluator-drawer-entries.tsx"))
+          .CodeEvaluatorEditorEntry,
       }),
     },
     workflowSelectorForEvaluator: {
       load: async () => ({
-        default: (
-          await import("./ui/sections/evaluators/workflow-selector-for-evaluator-drawer.tsx")
-        ).WorkflowSelectorForEvaluatorDrawer,
+        default: (await import("./ui/sections/evaluator-drawer-entries.tsx"))
+          .WorkflowSelectorForEvaluatorEntry,
       }),
     },
     evaluatorHistory: {
       load: async () => ({
-        default: (await import("./ui/sections/evaluator-history-panel.tsx")).EvaluatorHistoryPanel,
+        default: (await import("./ui/sections/evaluator-drawer-entries.tsx")).EvaluatorHistoryEntry,
       }),
     },
     onlineEvaluation: {

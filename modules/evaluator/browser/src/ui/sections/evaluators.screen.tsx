@@ -1,7 +1,7 @@
 /**
  * `/:project/evaluators`: list, delete (naming the cascade), replicate,
- * push, sync, history, snippets. Creating, editing and history are
- * drawers, opened through `host.openOverlay`.
+ * push, sync, history, snippets. Creating, editing and history open the evaluator pages, or
+ * drawers where the project has no evaluator pages.
  */
 
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -14,6 +14,7 @@ import { useCallback, useState } from "react";
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
+import { evaluatorPageHref, newEvaluatorHref } from "../../model/evaluator-page-address.ts";
 import { EvaluatorDeleteDialog } from "../blocks/evaluator-delete-dialog.tsx";
 import { EvaluatorGridCard } from "../blocks/evaluator-grid-card.tsx";
 import { EvaluatorPushToCopiesDialog } from "./evaluator-push-to-copies-dialog.tsx";
@@ -107,7 +108,14 @@ export default function EvaluatorsScreen() {
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't delete evaluator" }),
   });
 
+  const { projectSlug } = host.scope();
+  const pagesUnder = host.hasEvaluatorPages() === true ? projectSlug : undefined;
+
   const openEditor = (evaluator: { id: string; type?: string; config: unknown }) => {
+    if (pagesUnder) {
+      host.navigate(evaluatorPageHref({ projectSlug: pagesUnder, evaluatorId: evaluator.id }));
+      return;
+    }
     if (evaluator.type === "code") {
       host.openOverlay({
         drawer: "codeEvaluatorEditor",
@@ -122,13 +130,21 @@ export default function EvaluatorsScreen() {
     });
   };
 
-  const openCreate = () => host.openOverlay({ drawer: "evaluatorCategorySelector" });
+  const openCreate = () => {
+    if (pagesUnder) host.navigate(newEvaluatorHref({ projectSlug: pagesUnder }));
+    else host.openOverlay({ drawer: "evaluatorCategorySelector" });
+  };
 
-  const openHistory = (evaluator: EvaluatorRef) =>
+  const openHistory = (evaluator: EvaluatorRef) => {
+    if (pagesUnder) {
+      host.navigate(evaluatorPageHref({ projectSlug: pagesUnder, evaluatorId: evaluator.id }));
+      return;
+    }
     host.openOverlay({
       drawer: "evaluatorHistory",
       params: { evaluatorId: evaluator.id, evaluatorName: evaluator.name },
     });
+  };
 
   const confirmDelete = () => {
     if (!evaluatorToDelete || !projectId) return;

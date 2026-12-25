@@ -1,6 +1,7 @@
 import { CommandBarFooter, CommandBarInput } from "@langwatch/design-system/app-shell";
 import { Box } from "@langwatch/design-system/primitives";
 import { useReducedMotion } from "@langwatch/design-system/use-reduced-motion";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -104,6 +105,7 @@ function selectPaletteCommand({
   addRecentItem,
   openDrawer,
   openDrawerByToken,
+  hasEvaluatorPages,
   openSupportChat,
   setTheme,
   triggerEffect,
@@ -117,6 +119,7 @@ function selectPaletteCommand({
   addRecentItem: AddRecentItem;
   openDrawer: OpenDrawer;
   openDrawerByToken: OpenDrawerByToken;
+  hasEvaluatorPages: boolean;
   openSupportChat: () => void;
   setTheme: (theme: string) => void;
   triggerEffect: (egg: EasterEgg) => void;
@@ -154,7 +157,15 @@ function selectPaletteCommand({
     runEasterEgg({ query, triggerEffect, onDone: ctx.close });
     return;
   }
-  handleCommandSelect({ cmd, projectSlug, ctx, addRecentItem, openDrawer, openDrawerByToken });
+  handleCommandSelect({
+    cmd,
+    projectSlug,
+    ctx,
+    addRecentItem,
+    openDrawer,
+    openDrawerByToken,
+    hasEvaluatorPages,
+  });
 }
 
 function selectPaletteItem({
@@ -426,6 +437,9 @@ export function CommandPalette({
   });
 
   const { triggerEffect } = useEasterEggEffects();
+  const hasEvaluatorPages = host.featureFlag(
+    FrontendFlags.release_online_evaluations_editor,
+  ).enabled;
 
   // Reset selection when results change
   useEffect(() => {
@@ -461,6 +475,7 @@ export function CommandPalette({
             addRecentItem,
             openDrawer,
             openDrawerByToken,
+            hasEvaluatorPages,
             openSupportChat: () => host.supportChat()?.open(),
             setTheme,
             triggerEffect,
@@ -475,6 +490,7 @@ export function CommandPalette({
       onDone,
       openDrawer,
       openDrawerByToken,
+      hasEvaluatorPages,
       addRecentItem,
       setTheme,
       query,
