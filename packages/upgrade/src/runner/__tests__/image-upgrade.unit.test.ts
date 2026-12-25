@@ -7,10 +7,11 @@ import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  administeredTargetsOf,
   BUSY_READ_WAIT_MS,
   clickHouseRunOptions,
   clickhouseTargets,
-  heldAsFailure,
+  imageReconcilers,
   isHeldEarly,
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
@@ -312,32 +313,36 @@ describe("clickHouseRunOptions()", () => {
     expect(readTimeouts).toEqual({ shared: undefined, managed: undefined, own: 5_000 });
   });
 
-  /** @scenario "The upgrade fails when it cannot migrate a server only it can reach" */
-  it("fails a run that held back a server it is the administrator of, and no other run", () => {
-    const outcome = upgradeOutcome({
-      code: "done",
-      message: "upgraded",
-      runId: "run_1",
-      detail: { heldTargets: ["private:org_1"] },
-    });
+  /** @scenario "Tasks sign in to a managed server as its administrator" */
+  it("makes the app's user on the managed server it administers and on no other", () => {
     const routes = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
       CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
       CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
     };
     const administered = {
       ...routes,
       CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
     };
+    const targetsOf = (inputs: Parameters<typeof imageReconcilers>[0]["inputs"]) =>
+      imageReconcilers({ inputs }).map(({ name }) => name);
 
-    expect(heldAsFailure({ inputs: { environment: administered }, outcome })).toMatchObject({
-      exitCode: 1,
-      code: "schema_failed",
-      message: expect.stringContaining("private:org_1"),
-      runId: "run_1",
-    });
-    expect(heldAsFailure({ inputs: { environment: routes }, outcome })).toBe(outcome);
-    const clean = { ...outcome, detail: {} };
-    expect(heldAsFailure({ inputs: { environment: administered }, outcome: clean })).toBe(clean);
+    const ttls = ["clickhouse-ttl:shared", "clickhouse-ttl:private:org_1"];
+    const other = "clickhouse-ttl:private:org_2";
+    expect(targetsOf({ environment: administered })).toEqual([
+      ...ttls,
+      other,
+      "clickhouse-app-user:private:org_1",
+    ]);
+    expect(targetsOf({ environment: routes })).toEqual([...ttls, other]);
+    expect(targetsOf({ environment: routes, readOnlyTargets: new Set(["private:org_1"]) })).toEqual(
+      ["clickhouse-ttl:shared", other],
+    );
+    expect(administeredTargetsOf({ environment: administered })).toEqual(
+      new Set(["private:org_1"]),
+    );
+    expect(administeredTargetsOf({ environment: routes })).toEqual(new Set());
   });
 
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */

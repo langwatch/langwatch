@@ -9,6 +9,7 @@ import {
   parseStagedRoutingTable,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
+  privateRouteVariableOf,
   type RoutingTable,
   serverKindOf,
   serverKindsWithoutRoute,
@@ -401,11 +402,11 @@ function endpointsOf({
     const administered = administeredRouteOf({ organizationId, route, env: source });
     if (serverKind !== "managed") return { organizationId, ...administered };
     if (administered.appUrl !== undefined) return { organizationId, ...administered, serverKind };
-    const { label } = privateRouteNameOf({
-      prefix,
-      variable: table.variables?.get(organizationId) ?? `${prefix}<label>__${organizationId}`,
+    const variable = table.variables?.get(organizationId) ?? `${prefix}${organizationId}`;
+    const adminVariable = privateRouteVariableOf({
+      ...privateRouteNameOf({ prefix, variable }),
+      prefix: ADMIN_ROUTE_ENV_PREFIX,
     });
-    const adminVariable = `${ADMIN_ROUTE_ENV_PREFIX}${label}__${organizationId}`;
     return { organizationId, ...administered, serverKind, adminVariable };
   });
 }
