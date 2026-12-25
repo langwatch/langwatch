@@ -243,6 +243,72 @@ Feature: A dashboard widget frame shows what its queries report
       Then the skeleton is drawn over the chart frame
       And when the frame stops responding and is restarting, the restart notice shows and the skeleton does not
 
+  Rule: A card shows its last answer again when its reader comes back to the board
+
+    Leaving a board takes its frames away, and with them the rows they drew. The page keeps the
+    last answer to each question for 30 minutes, the newest 100 of them and none over 2,000 rows,
+    in memory only. It is drawn faded, with the words saved data already carries, until the new
+    answer lands.
+
+    @integration
+    Scenario: A card shows its last answer at once when its reader comes back
+      Given a widget on dashboard A whose query answered
+      When the reader opens dashboard B and then dashboard A again
+      Then the card shows the earlier rows at once, with no loading skeleton
+      And it says "Showing data from" that time and "updating"
+      And the new rows replace them, with nothing said, once the query answers again
+
+    @integration
+    Scenario: A card never shows the answer to another question
+      Given a widget whose query answered on dashboard A
+      When the reader comes back under another project, Data from, period, step, query, parameter or login
+      Then the card shows its loading skeleton and none of the earlier rows
+
+    @integration
+    Scenario: Another project under the same card starts it over
+      Given a widget whose query answered in one project
+      When the same card reads another project
+      Then none of the first project's rows stay on the card
+
+    @integration
+    Scenario: An earlier answer goes once the server refuses its reader
+      Given a card showing an earlier answer while its query runs again
+      When the server refuses the reader, such as with a 403
+      Then the card shows the failed or no access state in place of the rows
+      And the answer is not shown on a later visit either
+
+    @integration
+    Scenario: A failed refresh of an earlier answer keeps it and says so
+      Given a card showing an earlier answer while its query runs again
+      When the query fails for another reason
+      Then the card keeps the rows and says it "couldn't refresh"
+
+    @integration
+    Scenario: A widget that takes no earlier answer shows its skeleton
+      Given a widget whose code calls LW.query once and an answer kept for it
+      When the reader comes back and the code asks its query
+      Then the card shows its loading skeleton until the query answers
+
+    @integration
+    Scenario: Kept answers are few, small and short-lived
+      Given answers kept for a reader's widgets
+      Then only the newest 100 are held, and none over 2,000 rows
+      And one is gone 30 minutes after it landed
+      And all are gone once another session signs in
+
+    @integration
+    Scenario: An earlier answer reaches the frame before the query waits its turn
+      Given four queries are running and a fifth has an answer kept
+      When the frame asks the fifth
+      Then it is sent the earlier answer at once, and the new one when its turn comes
+
+    @unit
+    Scenario: useChartQuery draws an earlier answer while it is still fetching
+      Given a widget on useChartQuery with no rows yet
+      When the host sends the rows of an earlier visit
+      Then the hook returns them with isFetching true and isLoading false
+      And a refetch over loaded rows, and a plain LW.query, ask for none
+
   Rule: An empty widget says how to get its data
 
     An empty card says what is not there and what sends it: the SDK call, the setting or the

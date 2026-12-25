@@ -121,6 +121,23 @@ export function buildShimScript(): string {
     }
   }
 
+  // onEarlier, when given, takes the rows the host kept from this request's last answer.
+  function ask(name, params, onEarlier) {
+    return ready.then(function () {
+      return new Promise(function (resolve, reject) {
+        if (typeof name !== "string" || !name) {
+          reject({ code: "invalid_query_name", title: "Invalid query", message: "LW.query's first argument must be the query's name, a non-empty string." });
+          return;
+        }
+        var requestId = nextRequestId++;
+        pending[requestId] = { resolve: resolve, reject: reject, onEarlier: onEarlier };
+        var message = { type: "lw:query", requestId: requestId, queryName: name, params: params || {} };
+        if (onEarlier) message.acceptsEarlier = true;
+        post(message);
+      });
+    });
+  }
+
   // keep in sync with bridge/lwGlobalTypes.ts — every member below (plus
   // LW.useChartQuery, LW.useDashboardContext and LW.useParams, all added
   // after this object) needs a matching declared member with JSDoc there
@@ -132,17 +149,7 @@ export function buildShimScript(): string {
     parseTime: parseTime,
     formatTime: formatTime,
     query: function (name, params) {
-      return ready.then(function () {
-        return new Promise(function (resolve, reject) {
-          if (typeof name !== "string" || !name) {
-            reject({ code: "invalid_query_name", title: "Invalid query", message: "LW.query's first argument must be the query's name, a non-empty string." });
-            return;
-          }
-          var requestId = nextRequestId++;
-          pending[requestId] = { resolve: resolve, reject: reject };
-          post({ type: "lw:query", requestId: requestId, queryName: name, params: params || {} });
-        });
-      });
+      return ask(name, params, null);
     },
     setHeight: function (px) {
       var clamped = Math.max(${CHART_FRAME_MIN_HEIGHT_PX}, Math.min(${CHART_FRAME_MAX_HEIGHT_PX}, Number(px) || ${CHART_FRAME_MIN_HEIGHT_PX}));
@@ -237,6 +244,8 @@ export function buildShimScript(): string {
    *    to show, never that a refresh over a good chart failed;
    *  - a failure the host marks retryable (the query service was busy) is
    *    retried a few times with backoff and jitter before it counts;
+   *  - on a return to a dashboard, 'data' may first hold the rows seen
+   *    there before, with 'isFetching' true until the new answer lands;
    *  - 'completeness' is the server's report on what the rows are missing
    *    (empty buckets, absent fields, unpriced cost), null until known.
    * It also refetches on its own whenever the dashboard context (time
@@ -263,7 +272,7 @@ export function buildShimScript(): string {
 
     React.useEffect(function () {
       var runner = createChartQueryRunner({
-        query: function () { return LW.query(name, effectiveParams); },
+        query: function (onEarlier) { return ask(name, effectiveParams, onEarlier); },
         emit: function (event) {
           setState(function (previous) {
             return reduceChartQueryState({ previous: previous, event: event });
@@ -384,6 +393,9 @@ export function buildShimScript(): string {
     if (data.type === "lw:query-result") {
       var entry = pending[data.requestId];
       if (entry) { delete pending[data.requestId]; entry.resolve(data.result); }
+    } else if (data.type === "lw:query-earlier-result") {
+      var waiting = pending[data.requestId];
+      if (waiting && waiting.onEarlier) waiting.onEarlier(data.result);
     } else if (data.type === "lw:query-error") {
       var failed = pending[data.requestId];
       if (failed) { delete pending[data.requestId]; failed.reject(data.error); }

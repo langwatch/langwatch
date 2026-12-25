@@ -67,6 +67,9 @@ A board opens with every widget's queries in flight, and a blank card reads as b
   loading…".
 - **A refresh keeps the chart.** Once a query answered, a new run never brings the skeleton back.
   Retry starts the widget over, so it does.
+- **So does coming back.** On a return to the board the card draws its last answer at once, faded
+  under "Showing data from 10:42 · updating", until the new one lands. The page keeps the newest 100
+  answers for 30 minutes, none over 2,000 rows, in memory only; one the server refuses is dropped.
 
 ## Empty widgets: say how to get the data
 

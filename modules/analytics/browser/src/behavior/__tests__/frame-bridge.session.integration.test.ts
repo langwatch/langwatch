@@ -10,7 +10,11 @@ import {
   createWidgetQueryLane,
   type WidgetQueryLane,
 } from "../../features/dashboard-widget/behavior/widget-query-lane.ts";
-import { FrameBridgeSession, type ChartFrameExecuteQuery } from "../frame-bridge.ts";
+import {
+  type ChartFrameAnswerEarly,
+  type ChartFrameExecuteQuery,
+  FrameBridgeSession,
+} from "../frame-bridge.ts";
 
 const CONTEXT = {
   timeWindow: { start: 0, end: 1 },
@@ -38,6 +42,7 @@ function attach(
   queryLane: WidgetQueryLane = createWidgetQueryLane({ limit: 8 }),
   readDashboardContext: () => typeof CONTEXT | typeof DARK_CONTEXT = () => CONTEXT,
   readStacked?: () => boolean,
+  answerEarly?: ChartFrameAnswerEarly,
 ) {
   const iframe = document.createElement("iframe");
   document.body.appendChild(iframe);
@@ -52,6 +57,7 @@ function attach(
     queryLane,
     readDashboardContext,
     readStacked,
+    answerEarly,
     onLog: (entry) => events.push({ log: entry }),
     onHeightChange: (px) => events.push({ height: px }),
     onNavigate: (args) => events.push({ navigate: args }),
@@ -253,6 +259,50 @@ describe("the frame bridge session", () => {
     await flush();
     await flush();
     expect(asked).toEqual(["from-first", "from-second"]);
+  });
+
+  /** @scenario "An earlier answer reaches the frame before the query waits its turn" */
+  it("sends an earlier answer at once, and the new one when the lane gives the query a slot", async () => {
+    const lane = createWidgetQueryLane({ limit: 1 });
+    let freeTheSlot: () => void = () => undefined;
+    void lane.run({
+      task: () =>
+        new Promise<void>((resolve) => {
+          freeTheSlot = resolve;
+        }),
+      signal: new AbortController().signal,
+    });
+    const EARLIER = { ...RESULT, rows: [{ n: 1 }] };
+    const sentEarly = { type: "lw:query-earlier-result", requestId: 1, result: EARLIER };
+    const answerEarly = vi.fn<ChartFrameAnswerEarly>(({ acceptsEarlier }) =>
+      acceptsEarlier ? EARLIER : undefined,
+    );
+    const { fromParent, load, send } = attach(
+      () => Promise.resolve(RESULT),
+      lane,
+      undefined,
+      undefined,
+      answerEarly,
+    );
+    load();
+    await flush();
+
+    await send({ type: "lw:query", requestId: 1, queryName: "q1", acceptsEarlier: true });
+    await send({ type: "lw:query", requestId: 2, queryName: "q2" });
+    expect(fromParent).toEqual([sentEarly]);
+    expect(answerEarly).toHaveBeenLastCalledWith({
+      queryName: "q2",
+      params: {},
+      acceptsEarlier: false,
+    });
+
+    freeTheSlot();
+    await vi.waitFor(() =>
+      expect(fromParent.slice(1)).toEqual([
+        { type: "lw:query-result", requestId: 1, result: RESULT },
+        { type: "lw:query-result", requestId: 2, result: RESULT },
+      ]),
+    );
   });
 
   it("refuses a query past eight in flight, and aborts the in-flight ones on dispose", async () => {

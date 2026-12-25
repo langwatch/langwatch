@@ -26,6 +26,7 @@ import type {
   ChartQueryResult,
   FrameToParentMessage,
   LwLogMessage,
+  LwQueryMessage,
 } from "@langwatch/analytics-contract/chart-frame-protocol";
 import {
   CHART_FRAME_HEARTBEAT_TIMEOUT_MS,
@@ -54,6 +55,16 @@ export type ChartFrameExecuteQuery = (args: {
   signal: AbortSignal;
 }) => Promise<ChartQueryResult>;
 
+/**
+ * Told of each query the moment the frame asks it, before it waits its turn. Answers with the
+ * rows kept from an earlier visit when the frame `acceptsEarlier` ones and there are any.
+ */
+export type ChartFrameAnswerEarly = (args: {
+  queryName: string;
+  params: Readonly<Record<string, ChartQueryParamValue>>;
+  acceptsEarlier: boolean;
+}) => ChartQueryResult | undefined;
+
 export interface ChartFrameLogEntry {
   readonly level: LwLogMessage["level"];
   readonly source: ChartFrameLogSource | "bridge";
@@ -63,6 +74,8 @@ export interface ChartFrameLogEntry {
 export interface CreateFrameBridgeOptions {
   readonly iframe: HTMLIFrameElement;
   readonly executeQuery: ChartFrameExecuteQuery;
+  /** Absent, a frame draws nothing until `executeQuery` answers. */
+  readonly answerEarly?: ChartFrameAnswerEarly;
   /** Read when the frame loads, so a theme switched since the bridge began sends its colours. */
   readonly readDashboardContext: () => ChartFrameDashboardContext;
   /** Read when the frame loads, so a frame mounted in a stacked grid starts stacked; else false. */
@@ -237,7 +250,7 @@ export class FrameBridgeSession implements FrameBridge {
         return;
       case "lw:query":
         this.#options.onIdleChange?.(false);
-        this.#handleQuery(message.requestId, message.queryName, message.params ?? {});
+        this.#handleQuery(message);
         return;
       case "lw:set-height":
         onHeightChange(message.px);
@@ -270,11 +283,12 @@ export class FrameBridgeSession implements FrameBridge {
   }
 
   /** Past the in-flight cap a query is refused at once rather than piled onto the executor. */
-  #handleQuery(
-    requestId: number,
-    queryName: string,
-    params: Readonly<Record<string, ChartQueryParamValue>>,
-  ): void {
+  #handleQuery({
+    requestId,
+    queryName,
+    params = {},
+    acceptsEarlier = false,
+  }: LwQueryMessage): void {
     if (this.#activeAborts.size >= MAX_CONCURRENT_QUERIES && this.#port) {
       this.#port.postMessage({
         type: "lw:query-error",
@@ -290,7 +304,11 @@ export class FrameBridgeSession implements FrameBridge {
     }
     const abort = new AbortController();
     this.#activeAborts.set(requestId, abort);
-    const { executeQuery, queryLane = pageWidgetQueryLane } = this.#options;
+    const { executeQuery, answerEarly, queryLane = pageWidgetQueryLane } = this.#options;
+    const earlier = answerEarly?.({ queryName, params, acceptsEarlier });
+    if (earlier) {
+      this.#port?.postMessage({ type: "lw:query-earlier-result", requestId, result: earlier });
+    }
     queryLane
       .run({
         task: () => executeQuery({ queryName, params, signal: abort.signal }),
@@ -331,6 +349,7 @@ export function toChartQueryErrorPayload(error: unknown): ChartQueryError {
     retryable?: unknown;
     missingGates?: unknown;
     hint?: unknown;
+    refused?: unknown;
   };
   const missingGates = Array.isArray(shaped.missingGates)
     ? shaped.missingGates.filter((gate): gate is string => typeof gate === "string")
@@ -341,6 +360,7 @@ export function toChartQueryErrorPayload(error: unknown): ChartQueryError {
     message: String(shaped.message),
     ...(shaped.retryable === true ? { retryable: true } : {}),
     ...(missingGates.length > 0 ? { missingGates } : {}),
+    ...(shaped.refused === true ? { refused: true } : {}),
     ...(typeof shaped.hint === "string" ? { hint: shaped.hint } : {}),
   };
 }

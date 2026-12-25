@@ -19,13 +19,14 @@ export interface ChartQueryState {
 
 export type ChartQueryEvent =
   | { type: "fetching" }
+  | { type: "earlier"; rows: unknown; completeness: unknown }
   | { type: "rows"; rows: unknown; completeness: unknown }
   | { type: "failed"; error: unknown };
 
 /**
  * The next state. A failure over rows already loaded keeps them and their
  * `success` status, reporting itself as `refetchError`; only a query that
- * never had data becomes an `error`.
+ * never had data becomes an `error`. Earlier rows are drawn as loaded, still fetching.
  */
 export function reduceChartQueryState({
   previous,
@@ -35,14 +36,14 @@ export function reduceChartQueryState({
   event: ChartQueryEvent;
 }): ChartQueryState {
   if (event.type === "fetching") return Object.assign({}, previous, { isFetching: true });
-  if (event.type === "rows") {
+  if (event.type === "rows" || event.type === "earlier") {
     return {
       status: "success",
       data: event.rows,
       completeness: event.completeness,
       error: null,
       refetchError: null,
-      isFetching: false,
+      isFetching: event.type === "earlier",
     };
   }
   if (previous.status === "success") {
@@ -87,9 +88,15 @@ export function planChartQueryRetry({
   return { retry: true, delayMs: Math.round(ceiling * (0.5 + random() * 0.5)) };
 }
 
+/** What a query answers with, as far as the runner reads it. */
+export interface ChartQueryAnswer {
+  rows: unknown;
+  completeness?: unknown;
+}
+
 export interface ChartQueryRunnerOptions {
-  /** One attempt at the query. */
-  query: () => Promise<{ rows: unknown; completeness?: unknown }>;
+  /** One attempt at the query; `onEarlier` takes an earlier answer, null once rows are loaded. */
+  query: (onEarlier: ((earlier: ChartQueryAnswer) => void) | null) => Promise<ChartQueryAnswer>;
   emit: (event: ChartQueryEvent) => void;
   /** Shapes a rejection into what the widget reads as an error. */
   toError: (rejection: unknown) => unknown;
@@ -108,6 +115,7 @@ export interface ChartQueryRunner {
 export function createChartQueryRunner(options: ChartQueryRunnerOptions): ChartQueryRunner {
   let generation = 0;
   let timer: unknown = null;
+  let hasRows = false;
 
   const supersede = (): void => {
     generation += 1;
@@ -115,14 +123,27 @@ export function createChartQueryRunner(options: ChartQueryRunnerOptions): ChartQ
     timer = null;
   };
 
-  const attempt = (mine: number, retriesUsed: number): Promise<void> =>
-    options.query().then(
-      (result) => {
-        if (mine !== generation) return;
-        // Absent (a failed or unwindowed run) reads as null, the same as before any load.
-        const completeness = result.completeness === undefined ? null : result.completeness;
-        options.emit({ type: "rows", rows: result.rows, completeness: completeness });
-      },
+  const load = ({
+    mine,
+    type,
+    answer,
+  }: {
+    mine: number;
+    type: "earlier" | "rows";
+    answer: ChartQueryAnswer;
+  }): void => {
+    if (mine !== generation) return;
+    hasRows = true;
+    // Absent (a failed or unwindowed run) reads as null, the same as before any load.
+    const completeness = answer.completeness === undefined ? null : answer.completeness;
+    options.emit({ type: type, rows: answer.rows, completeness: completeness });
+  };
+
+  const attempt = (mine: number, retriesUsed: number): Promise<void> => {
+    const onEarlier = (earlier: ChartQueryAnswer): void =>
+      load({ mine: mine, type: "earlier", answer: earlier });
+    return options.query(hasRows ? null : onEarlier).then(
+      (result) => load({ mine: mine, type: "rows", answer: result }),
       (rejection: unknown) => {
         if (mine !== generation) return;
         const plan = options.planRetry({ rejection: rejection, retriesUsed: retriesUsed });
@@ -137,6 +158,7 @@ export function createChartQueryRunner(options: ChartQueryRunnerOptions): ChartQ
         }, plan.delayMs);
       },
     );
+  };
 
   return {
     run: () => {

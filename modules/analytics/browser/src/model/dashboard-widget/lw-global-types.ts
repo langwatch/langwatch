@@ -161,7 +161,10 @@ type LwNavigableTarget =
 
 /** Return shape of \`LW.useChartQuery\`, matching TanStack Query's \`useQuery\` naming. */
 interface LwChartQueryState<Row = Record<string, unknown>> {
-  /** \`result.rows\` once loaded, else \`null\`. */
+  /**
+   * \`result.rows\` once loaded, else \`null\`. On a return to a dashboard these may first be the
+   * rows seen there before, with \`isFetching\` true until the new answer lands.
+   */
   readonly data: readonly Row[] | null;
   /**
    * \`result.completeness\` with those rows, else \`null\`. A failed refetch keeps the last

@@ -107,6 +107,11 @@ export interface ChartQueryError {
    */
   readonly missingGates?: readonly string[];
   /**
+   * Set when the server refused the reader rather than the query (a 403, an ended session, a
+   * project they cannot read). The host then drops the rows on the card instead of keeping them.
+   */
+  readonly refused?: boolean;
+  /**
    * The server's own next step for this refusal, naming the view and the fix: a limit
    * refusal's lead tip, or a `TIME_RANGE_REQUIRED` rewrite. Shown to a reader who can edit.
    */
@@ -144,6 +149,16 @@ export interface LwQueryErrorMessage {
   readonly error: ChartQueryError;
 }
 
+/**
+ * The rows this same request was last answered with, for a frame that has none yet. Sent at most
+ * once, before the request's own `lw:query-result` or `lw:query-error`, which still follows.
+ */
+export interface LwQueryEarlierResultMessage {
+  readonly type: "lw:query-earlier-result";
+  readonly requestId: number;
+  readonly result: ChartQueryResult;
+}
+
 export interface LwDashboardContextChangeMessage {
   readonly type: "lw:dashboard-context-change";
   readonly dashboardContext: ChartFrameDashboardContext;
@@ -159,6 +174,7 @@ export type ParentToFrameMessage =
   | LwInitMessage
   | LwQueryResultMessage
   | LwQueryErrorMessage
+  | LwQueryEarlierResultMessage
   | LwDashboardContextChangeMessage
   | LwStackedChangeMessage;
 
@@ -172,7 +188,13 @@ export interface LwQueryMessage {
   /** Which of the widget's declared queries to run. SQL never travels from
    *  the frame — only the name and the bind values for its parameters. */
   readonly queryName: string;
-  readonly params: Readonly<Record<string, ChartQueryParamValue>>;
+  /** Read as none when absent: the host does not validate what arrives over the port. */
+  readonly params?: Readonly<Record<string, ChartQueryParamValue>>;
+  /**
+   * Set by `useChartQuery` while it has no rows: it draws an earlier result until the answer
+   * lands. A plain `LW.query` resolves once, so it never asks for one.
+   */
+  readonly acceptsEarlier?: boolean;
 }
 
 export interface LwSetHeightMessage {

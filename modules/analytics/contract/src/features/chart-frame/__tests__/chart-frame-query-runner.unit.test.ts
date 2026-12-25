@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  type ChartQueryRunnerOptions,
   type ChartQueryState,
   createChartQueryRunner,
   planChartQueryRetry,
@@ -25,10 +26,10 @@ const BUSY = { code: "lwql_busy", retryable: true };
 const BROKEN = { code: "lwql_unknown_identifier" };
 
 /** A runner over a scripted query, with the hook's own state reduction and real retry plan. */
-function runnerOver(answers: (() => Promise<{ rows: unknown; completeness?: unknown }>)[]) {
+function runnerOver(answers: ChartQueryRunnerOptions["query"][]) {
   let state = PENDING;
   const delays: number[] = [];
-  const query = vi.fn(() => answers.shift()!());
+  const query = vi.fn<ChartQueryRunnerOptions["query"]>((onEarlier) => answers.shift()!(onEarlier));
   const runner = createChartQueryRunner({
     query,
     emit: (event) => {
@@ -132,6 +133,68 @@ describe("the chart query runner", () => {
       }
 
       expect(read()).toMatchObject({ data: [2], completeness: null });
+    });
+  });
+
+  describe("when the host has an earlier answer to a query with no rows yet", () => {
+    type Query = ChartQueryRunnerOptions["query"];
+    const earlierThen =
+      (next: () => ReturnType<Query>): Query =>
+      (onEarlier) => {
+        onEarlier?.({ rows: ["earlier"], completeness: PARTIAL });
+        return next();
+      };
+
+    /** @scenario "useChartQuery draws an earlier answer while it is still fetching" */
+    it("shows its rows as loaded and still fetching, then the new ones", async () => {
+      let land: (answer: { rows: unknown }) => void = () => undefined;
+      const { runner, read } = runnerOver([
+        earlierThen(
+          () =>
+            new Promise((resolve) => {
+              land = resolve;
+            }),
+        ),
+      ]);
+
+      runner.run();
+      expect(read()).toEqual({
+        status: "success",
+        data: ["earlier"],
+        completeness: PARTIAL,
+        error: null,
+        refetchError: null,
+        isFetching: true,
+      });
+
+      land({ rows: ["new"] });
+      await vi.runAllTimersAsync();
+      expect(read()).toMatchObject({ data: ["new"], completeness: null, isFetching: false });
+    });
+
+    it("keeps its rows when the new run fails, and reports the failure apart", async () => {
+      const { runner, read } = runnerOver([earlierThen(refuse(BROKEN))]);
+
+      runner.run();
+      await vi.runAllTimersAsync();
+
+      expect(read()).toMatchObject({
+        status: "success",
+        data: ["earlier"],
+        refetchError: BROKEN,
+        isFetching: false,
+      });
+    });
+
+    /** @scenario "useChartQuery draws an earlier answer while it is still fetching" */
+    it("asks for one only until rows are loaded", async () => {
+      const { runner, query } = runnerOver([rows([1]), rows([2])]);
+      for (let fetches = 0; fetches < 2; fetches += 1) {
+        runner.run();
+        await vi.runAllTimersAsync();
+      }
+
+      expect(query.mock.calls).toEqual([[expect.any(Function)], [null]]);
     });
   });
 

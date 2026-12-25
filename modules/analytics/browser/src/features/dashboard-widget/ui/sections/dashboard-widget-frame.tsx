@@ -15,6 +15,7 @@ import type {
   NavigableTarget,
 } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { dashboardWidgetDefinitionSchema } from "@langwatch/analytics-contract/dashboard-widget-definition";
+import { CachedView } from "@langwatch/design-system/cached-view";
 import { useColorMode } from "@langwatch/design-system/color-mode";
 import { Box, Text } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
@@ -32,6 +33,7 @@ import { useSpanDataFloor } from "../../../../behavior/use-span-data-floor.ts";
 import { useWidgetQueryRecords } from "../../../../behavior/use-widget-query-records.ts";
 import { usePublishWidgetCompleteness } from "../../../../behavior/widget-completeness-sink.ts";
 import { projectAwaitsFirstTrace, useAnalyticsHost } from "../../../../model/analytics-host.ts";
+import { widgetFreshness } from "../../../../model/dashboard-widget/earlier-answers.ts";
 import {
   managedPromptVersionGate,
   readsManagedPromptVersionFromTraceMetrics,
@@ -166,15 +168,15 @@ type DashboardWidgetFrameOverWindowProps = DashboardWidgetFrameProps & {
 };
 
 /**
- * A widget over a window its caller owns. A new SQL statement, sources list, code, or chosen
- * period and step starts it over, so no earlier answer stays on the card. A refresh of the same
- * choice moves only the window's end and keeps the chart if the run fails (dashboards-v2 AC201d).
+ * A widget over a window its caller owns. A new project, SQL statement, sources list, code, or
+ * chosen period and step starts it over, so no answer to another question stays on the card. A
+ * refresh moves only the window's end and keeps the chart if the run fails (dashboards-v2 AC201d).
  */
 export function DashboardWidgetFrameOverWindow(props: DashboardWidgetFrameOverWindowProps) {
   const parsed = dashboardWidgetDefinitionSchema.safeParse(props.graph);
   const queries = parsed.success ? JSON.stringify(parsed.data.queries) : "";
   const code = parsed.success ? parsed.data.code : "";
-  const key = `${props.id}:${queries}:${code}:${props.periodKey}`;
+  const key = `${props.projectId}:${props.id}:${queries}:${code}:${props.periodKey}`;
   const body = <WidgetFrameOverWindow key={key} {...props} parsed={parsed} />;
   if (!parsed.success || !readsManagedPromptVersionFromTraceMetrics(parsed.data.queries)) {
     return body;
@@ -251,6 +253,7 @@ function WidgetFrameOverWindow({
   telemetry: given,
   timeWindow: givenWindow,
   granularitySeconds: givenStep,
+  periodKey,
   onAskLangyToSetUp,
   onAskLangyAbout,
   onSignal,
@@ -264,6 +267,7 @@ function WidgetFrameOverWindow({
   parsed,
 }: DashboardWidgetFrameOverWindowProps & { readonly parsed: ParsedDefinition }) {
   const { colorMode } = useColorMode();
+  const readerId = useAnalyticsHost().userId();
   const refreshing = useDashboardRefetchInterval() !== false;
   const onNavigate = useDashboardWidgetChartNavigate(projectSlug);
   const liveRefreshedAt = useDashboardRefreshedAt();
@@ -282,17 +286,21 @@ function WidgetFrameOverWindow({
   const telemetry = given ?? placedWidgetTelemetry({ dashboardId, widgetId: id, parsed });
   const {
     executeQuery: runQuery,
+    readEarlier,
     params: hostParams,
     limits,
   } = useDashboardWidgetExecutor(projectId, definition.queries, {
     timeWindow,
     ...(granularitySeconds === void 0 ? {} : { granularitySeconds }),
     ...(telemetry ? { telemetry } : {}),
+    keepFor: { readerId, periodKey },
   });
-  const { executeQuery, records, results, reset, forgetRefusals } = useWidgetQueryRecords({
-    executeQuery: runQuery,
-    timeWindow,
-  });
+  const { executeQuery, answerEarly, earlier, hasAsked, records, results, reset, forgetRefusals } =
+    useWidgetQueryRecords({ executeQuery: runQuery, readEarlier, timeWindow });
+  // Read once: whether this card had an answer to draw when its reader came to it.
+  const [hasEarlier] = useState(() =>
+    definition.queries.some(({ name }) => readEarlier({ queryName: name, params: {} })),
+  );
   const paused = widgetRefreshPaused({ streaks: memoryRefusalStreaks(records), refreshing });
   hold.sync({ paused });
   useOnRefreshNow({ onRefreshNow: forgetRefusals });
@@ -380,7 +388,8 @@ function WidgetFrameOverWindow({
     crashContext: { widgetId: id, ...(dashboardId === undefined ? {} : { dashboardId }) },
   });
   // Until a query answers the frame has nothing to draw; code that crashed never will.
-  const loading = hasQueries && !fatal && !frameIdle && awaitsFirstAnswer(records);
+  const awaitsFrame = hasQueries && !fatal && !frameIdle && awaitsFirstAnswer(records);
+  const { isRestoring, loading } = firstAnswerWait({ awaitsFrame, hasEarlier, hasAsked });
   const slow = useSlowLoading({ isLoading: loading });
 
   if (!parsed.success) {
@@ -403,48 +412,68 @@ function WidgetFrameOverWindow({
   // The frame stays mounted under a face, so a refresh of the same period can bring the chart
   // back. Retry remounts it through its key instead.
   return (
-    <Box position="relative" height="full" display="flex" flexDirection="column">
-      <Box
-        flex={1}
-        minHeight={0}
-        visibility={cover ? "hidden" : "visible"}
-        aria-hidden={cover ? true : undefined}
-      >
-        <SandboxedChartFrame
-          key={`${id}:${attempt}`}
-          code={definition.code}
-          executeQuery={executeQuery}
-          dashboardContext={dashboardContext}
-          params={paramsSnapshot}
-          onLog={onLog}
-          onNavigate={onNavigate}
-          onAskLangy={onAskLangyAbout}
-          onSignal={onSignal}
-          maxHeight={maxHeight}
-          cover={loading && !cover ? <WidgetLoadingFace slow={slow} /> : undefined}
-          onIdleChange={setFrameIdle}
-          stacked={stacked}
-        />
-      </Box>
-      {cover && (
-        <Box position="absolute" inset={0} containerType="size" data-testid="widget-state-face">
-          {cover}
+    <CachedView {...widgetFreshness({ earlier, face: face.kind, isRestoring })}>
+      <Box position="relative" height="full" display="flex" flexDirection="column">
+        <Box
+          flex={1}
+          minHeight={0}
+          visibility={cover ? "hidden" : "visible"}
+          aria-hidden={cover ? true : undefined}
+        >
+          <SandboxedChartFrame
+            key={`${id}:${attempt}`}
+            code={definition.code}
+            executeQuery={executeQuery}
+            answerEarly={answerEarly}
+            dashboardContext={dashboardContext}
+            params={paramsSnapshot}
+            onLog={onLog}
+            onNavigate={onNavigate}
+            onAskLangy={onAskLangyAbout}
+            onSignal={onSignal}
+            maxHeight={maxHeight}
+            cover={loading && !cover ? <WidgetLoadingFace slow={slow} /> : undefined}
+            onIdleChange={setFrameIdle}
+            stacked={stacked}
+          />
         </Box>
-      )}
-      {paused && face.kind !== "failed" && (
-        <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} onRetryNow={retry} />
-      )}
-      {floorShown && (
-        <SpanDataFloorNotice
-          projectId={projectId}
-          queries={definition.queries}
-          periodStart={timeWindow.start}
-          onChange={onSpanFloorNoticeChange}
-        />
-      )}
-      <FrameDiagnosticBadge diagnostic={diagnostic} />
-    </Box>
+        {cover && (
+          <Box position="absolute" inset={0} containerType="size" data-testid="widget-state-face">
+            {cover}
+          </Box>
+        )}
+        {paused && face.kind !== "failed" && (
+          <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} onRetryNow={retry} />
+        )}
+        {floorShown && (
+          <SpanDataFloorNotice
+            projectId={projectId}
+            queries={definition.queries}
+            periodStart={timeWindow.start}
+            onChange={onSpanFloorNoticeChange}
+          />
+        )}
+        <FrameDiagnosticBadge diagnostic={diagnostic} />
+      </Box>
+    </CachedView>
   );
+}
+
+/**
+ * The frame loads and builds the widget's code before it asks. A card with an answer kept waits
+ * that out with no skeleton; one whose code takes no earlier answer gets it once it has asked.
+ */
+function firstAnswerWait({
+  awaitsFrame,
+  hasEarlier,
+  hasAsked,
+}: {
+  awaitsFrame: boolean;
+  hasEarlier: boolean;
+  hasAsked: boolean;
+}): { isRestoring: boolean; loading: boolean } {
+  const isRestoring = awaitsFrame && hasEarlier && !hasAsked;
+  return { isRestoring, loading: awaitsFrame && !isRestoring };
 }
 
 /**

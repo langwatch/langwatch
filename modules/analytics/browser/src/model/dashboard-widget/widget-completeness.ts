@@ -13,7 +13,7 @@ import { PROJECT_GATE } from "./widget-access.ts";
 import { nextMemoryRefusals } from "./widget-refresh-pause.ts";
 
 /** The code of the one answer a missing, foreign or unreadable project gets. */
-const PROJECT_NOT_FOUND_CODE = "project_not_found";
+export const PROJECT_NOT_FOUND_CODE = "project_not_found";
 
 /** What one query has answered since the frame (re)started. */
 export interface WidgetQueryRecord {
@@ -44,7 +44,27 @@ export function recordQueryResult({
   return { ...records, [queryName]: { completeness: completeness ?? null, hasResult: true } };
 }
 
-/** A failure keeps the query's last report, so a failed refresh still draws the rows it had. */
+/** An answer from an earlier visit is drawn like a result; it says nothing of memory refusals. */
+export function recordEarlierResult({
+  records,
+  queryName,
+  completeness,
+}: {
+  records: WidgetQueryRecords;
+  queryName: string;
+  completeness: QueryCompleteness | undefined;
+}): WidgetQueryRecords {
+  const memoryRefusals = records[queryName]?.memoryRefusals ?? 0;
+  return {
+    ...records,
+    [queryName]: { completeness: completeness ?? null, hasResult: true, memoryRefusals },
+  };
+}
+
+/**
+ * A failure keeps the query's last report, so a failed refresh still draws the rows it had. One
+ * that refuses the reader keeps nothing: the rows are no longer theirs to see.
+ */
 export function recordQueryFailure({
   records,
   queryName,
@@ -54,7 +74,8 @@ export function recordQueryFailure({
   queryName: string;
   error: ChartQueryError;
 }): WidgetQueryRecords {
-  const record = records[queryName] ?? UNANSWERED;
+  const last = records[queryName] ?? UNANSWERED;
+  const record = error.refused ? { ...last, ...UNANSWERED } : last;
   const attempts = (record.failure?.attempts ?? 0) + 1;
   const memoryRefusals = nextMemoryRefusals({
     refusals: record.memoryRefusals ?? 0,
@@ -124,7 +145,7 @@ export type WidgetFace =
     };
 
 /** A failure counts once the frame has stopped retrying it. */
-function isFinal(failure: NonNullable<WidgetQueryRecord["failure"]>): boolean {
+export function isFinalFailure(failure: NonNullable<WidgetQueryRecord["failure"]>): boolean {
   return failure.error.retryable !== true || failure.attempts > CHART_QUERY_MAX_RETRIES;
 }
 
@@ -148,7 +169,7 @@ export function widgetFace(records: WidgetQueryRecords): WidgetFace {
   if (missingGates.length > 0) return { kind: "no_access", missingGates };
 
   const failed = all.find(
-    (record) => !record.hasResult && record.failure !== undefined && isFinal(record.failure),
+    (record) => !record.hasResult && record.failure !== undefined && isFinalFailure(record.failure),
   );
   if (failed?.failure) return { kind: "failed", error: failed.failure.error };
 

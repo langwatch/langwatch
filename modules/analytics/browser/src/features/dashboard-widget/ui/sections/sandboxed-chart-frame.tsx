@@ -20,6 +20,7 @@ import { Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  type ChartFrameAnswerEarly,
   type ChartFrameExecuteQuery,
   type ChartFrameLogEntry,
   type FrameBridge,
@@ -55,6 +56,8 @@ export interface SandboxedChartFrameProps {
   /** The widget's React/TSX source. The frame re-mounts whenever this changes. */
   code: string;
   executeQuery: ChartFrameExecuteQuery;
+  /** Hands the frame the rows kept from an earlier visit while `executeQuery` runs. */
+  answerEarly?: ChartFrameAnswerEarly;
   /**
    * Host-supplied dashboard context (time window, granularity, theme, ids);
    * changes are pushed as `lw:dashboard-context-change`, except a theme change,
@@ -93,6 +96,7 @@ export interface SandboxedChartFrameProps {
 export function SandboxedChartFrame({
   code,
   executeQuery,
+  answerEarly,
   dashboardContext,
   params,
   onLog,
@@ -134,6 +138,8 @@ export function SandboxedChartFrame({
   // Callbacks live in refs so the bridge effect does not restart per render.
   const executeQueryRef = useRef(executeQuery);
   executeQueryRef.current = executeQuery;
+  const answerEarlyRef = useRef(answerEarly);
+  answerEarlyRef.current = answerEarly;
   const codeRef = useRef(code);
   codeRef.current = code;
   const onLogRef = useRef(onLog);
@@ -164,6 +170,7 @@ export function SandboxedChartFrame({
     const bridge = FrameBridgeSession.create({
       iframe,
       executeQuery: (args) => executeQueryRef.current(args),
+      answerEarly: (args) => answerEarlyRef.current?.(args),
       readDashboardContext: () => withThemeColors(dashboardContextRef.current),
       readStacked: () => stackedRef.current,
       params: paramsRef.current,

@@ -116,6 +116,7 @@ beforeEach(() => {
   periodMock.mockReturnValue(period({ startMs: 1_000, endMs: 2_000 }));
   executorMock.mockReturnValue({
     executeQuery: vi.fn(),
+    readEarlier: () => undefined,
     params: { timeWindow: { start: 1_000, end: 2_000 }, granularitySeconds: 3600 },
     limits: [],
   });
@@ -134,6 +135,7 @@ describe("given a placed dashboard widget", () => {
 
       expect(executorMock).toHaveBeenCalledWith("project_1", GRAPH.queries, {
         timeWindow: { start: 1_000, end: 2_000 },
+        keepFor: { readerId: "user-1", periodKey: "1000:2000" },
       });
     });
   });
@@ -148,6 +150,7 @@ describe("given a placed dashboard widget", () => {
 
       expect(executorMock).toHaveBeenLastCalledWith("project_1", GRAPH.queries, {
         timeWindow: { start: 5_000, end: 9_000 },
+        keepFor: { readerId: "user-1", periodKey: "5000:9000" },
       });
     });
   });
@@ -468,6 +471,7 @@ function frameRuns(answer: () => Promise<unknown>) {
   const executeQuery = vi.fn(answer);
   executorMock.mockReturnValue({
     executeQuery,
+    readEarlier: () => undefined,
     params: { timeWindow: { start: 1_000, end: 2_000 }, granularitySeconds: 3600 },
     limits: [],
   });
@@ -857,6 +861,7 @@ describe("given a widget on a board", () => {
     it("does not count the aborted run as a failure", async () => {
       executorMock.mockReturnValue({
         executeQuery: vi.fn(() => Promise.reject(BROKEN)),
+        readEarlier: () => undefined,
         params: { timeWindow: { start: 1_000, end: 2_000 }, granularitySeconds: 3600 },
         limits: [],
       });

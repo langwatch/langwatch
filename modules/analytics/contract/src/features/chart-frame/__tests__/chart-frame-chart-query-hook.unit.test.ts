@@ -17,12 +17,13 @@ interface HookResult {
   isError: boolean;
   isRefetchError: boolean;
   isFetching: boolean;
+  isLoading: boolean;
   error: { code?: string; retryable?: boolean } | null;
   refetchError: { code?: string } | null;
   refetch: () => void;
 }
 
-type PortMessage = { type: string; requestId: number; idle?: boolean };
+type PortMessage = { type: string; requestId: number; idle?: boolean; acceptsEarlier?: boolean };
 
 /** The shim after `lw:init`, with no widget mounted yet, and the parent's side of its port. */
 function startFrame() {
@@ -57,7 +58,9 @@ function startFrame() {
     addEventListener: (type: string, handler: (event: unknown) => void) => {
       if (type === "message") listeners.push(handler);
     },
-    LW: undefined as { useChartQuery: (name: string) => HookResult } | undefined,
+    LW: undefined as
+      | { useChartQuery: (name: string) => HookResult; query: (name: string) => Promise<unknown> }
+      | undefined,
     __lwAuthorMounted: undefined as (() => void) | undefined,
   };
   const quiet = { log() {}, info() {}, warn() {}, error() {} };
@@ -194,6 +197,39 @@ describe("LW.useChartQuery, evaluated as the frame runs it", () => {
       win.__lwAuthorMounted?.();
 
       expect(heartbeatIdle()).toBe(true);
+    });
+  });
+
+  describe("when the host sends the rows of an earlier visit", () => {
+    /** @scenario "useChartQuery draws an earlier answer while it is still fetching" */
+    it("returns them while the query is still open, then the new rows", async () => {
+      const { render, answer, asked, heartbeatIdle } = mountHook();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked[0]?.acceptsEarlier).toBe(true);
+
+      await answer({ type: "lw:query-earlier-result", result: { rows: [{ n: 1 }] } });
+      expect(render()).toMatchObject({ data: [{ n: 1 }], isLoading: false, isFetching: true });
+      expect(heartbeatIdle()).toBe(false);
+
+      await answer({ type: "lw:query-result", result: { rows: [{ n: 2 }] } });
+      expect(render()).toMatchObject({ data: [{ n: 2 }], isFetching: false });
+    });
+
+    /** @scenario "useChartQuery draws an earlier answer while it is still fetching" */
+    it("asks for none on a refetch, nor for a plain LW.query", async () => {
+      const { win, render, answer, asked } = mountHook();
+      await vi.advanceTimersByTimeAsync(0);
+      await answer({ type: "lw:query-result", result: { rows: [{ n: 1 }] } });
+
+      render().refetch();
+      void win.LW!.query("q");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(asked).toHaveLength(3);
+      expect(asked.slice(1).map((request) => request.acceptsEarlier)).toEqual([
+        undefined,
+        undefined,
+      ]);
     });
   });
 
