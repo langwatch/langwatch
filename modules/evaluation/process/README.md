@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:102`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:101`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -372,14 +372,6 @@ One topic-clustering call to langevals, staging an oversized body; aborts with t
 
 ```typescript
 requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
-```
-
-#### `detectPii`
-
-One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call.
-
-```typescript
-detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 ```
 
 ## REST transport
@@ -806,8 +798,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:415`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:416`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:414`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:415`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |

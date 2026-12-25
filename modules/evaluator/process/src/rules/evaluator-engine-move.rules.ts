@@ -47,7 +47,7 @@ const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
   reason,
 });
 
-/** Whether langevals runs this type. */
+/** Whether langevals runs this type: a catalogue entry LangWatch does not run. */
 function isCandidateType(evaluatorType: string): boolean {
   return (
     !isNativeEvaluatorType(evaluatorType) && Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)

@@ -1,17 +1,16 @@
 import type { Named } from "@langwatch/module";
 /**
- * The evaluator catalogue a host renders and validates against: the langevals
- * definitions generated from the Python package, plus the ones this platform
- * runs itself.
+ * The evaluator catalogue a host renders and validates against: the types of
+ * evaluators.catalogue.ts, plus the native ones of evaluators.native.ts.
  */
 import { z } from "zod";
 
 import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
 import type { EvaluatorCategory, EvaluatorDefinition } from "./evaluator.ts";
 import {
-  AVAILABLE_EVALUATORS as GENERATED_AVAILABLE_EVALUATORS,
-  evaluatorsSchema as generatedEvaluatorsSchema,
-} from "./evaluators.generated.ts";
+  AVAILABLE_EVALUATORS as CATALOGUE_EVALUATORS,
+  evaluatorsSchema as catalogueEvaluatorsSchema,
+} from "./evaluators.catalogue.ts";
 import {
   API_KEYS_AND_SECRETS_DETECTION,
   NATIVE_EVALUATOR_DEFINITIONS,
@@ -19,7 +18,7 @@ import {
 } from "./evaluators.native.ts";
 
 const evaluatorsSchemaDefinition = z.object({
-  ...generatedEvaluatorsSchema.shape,
+  ...catalogueEvaluatorsSchema.shape,
   ...nativeEvaluatorsSchemaShape,
 });
 export interface EvaluatorsSchema extends Named<typeof evaluatorsSchemaDefinition> {}
@@ -43,7 +42,7 @@ const nativeEvaluatorDefinitions = {
 } satisfies Record<string, EvaluatorDefinition>;
 
 export const AVAILABLE_EVALUATORS: Readonly<Record<string, EvaluatorDefinition>> = {
-  ...GENERATED_AVAILABLE_EVALUATORS,
+  ...CATALOGUE_EVALUATORS,
   ...nativeEvaluatorDefinitions,
 };
 
