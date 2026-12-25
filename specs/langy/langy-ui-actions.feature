@@ -264,6 +264,13 @@ Feature: Langy drives the open page through typed UI actions
     Then the tab stays where it is and does not claim the action
 
   @integration
+  Scenario: A late instruction from another person's settled turn does not act on the page
+    Given a tab followed another member's turn, which settled while its stream stayed open
+    And the tab has adopted the conversation's next running turn
+    When the settled turn's stream still delivers a navigation or a page action
+    Then the tab stays where it is and does not claim the action
+
+  @integration
   Scenario: The turn's own user still acts on the page from any of their tabs
     Given the member who started the turn opens it after a reload or in a second tab
     When the turn asks the page to navigate or to run a page action

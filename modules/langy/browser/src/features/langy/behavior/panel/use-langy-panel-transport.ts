@@ -140,18 +140,20 @@ function dispatchUiActionToPage({
  */
 function followNavigateInstruction({
   entry,
+  turnId,
   seen,
   router,
   foreignTurnIdRef,
 }: {
   entry: Extract<LangyStreamWireEntry, { type: "navigate" }>;
+  /** The turn whose stream delivered the instruction. */
+  turnId: string;
   seen: Set<string>;
   router: Router;
   foreignTurnIdRef: RefObject<string | null> | undefined;
 }): void {
-  if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef })) return;
+  if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef, turnId })) return;
   if (!isInternalHref(entry.href)) return;
-  const turnId = useLangyStore.getState().activeTurnId;
   const key = navigateDedupKey({ turnId, href: entry.href });
   if (!reserveNavigate({ seen, key })) return;
   void router.push(entry.href);
@@ -348,16 +350,17 @@ export function useLangyPanelTransport({
           return true;
         },
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
-        onNavigate: (entry) =>
+        onNavigate: (entry, turnId) =>
           followNavigateInstruction({
             entry,
+            turnId,
             seen: navigatedInstructionsRef.current,
             router: routerRef.current,
             foreignTurnIdRef,
           }),
-        onUiAction: (entry) => {
+        onUiAction: (entry, turnId) => {
           if (isUiActionChannelClosedRef.current) return;
-          if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef })) return;
+          if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef, turnId })) return;
           dispatchUiActionToPage({
             client: utils.client,
             entry,

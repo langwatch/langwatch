@@ -410,6 +410,37 @@ describe("Rule: a turn's page actions and navigation stay with the person who st
     });
   });
 
+  describe("given the followed turn settles and the tab adopts the next running turn", () => {
+    /** @scenario A late instruction from another person's settled turn does not act on the page */
+    it("ignores the navigation and page action its stream still delivers", async () => {
+      readerRef.id = TEAMMATE_ID;
+      chatRef.messages = [openingMessageBy(STARTER_ID)];
+      await followAdoptedTurn();
+      const fromFollowedTurn = latestOnData();
+      // The followed turn's stream is still open, so the engine does not resume the next turn.
+      chatRef.status = "streaming";
+      act(() => {
+        useLangyStore.getState().settleTurn("turn-9");
+        useLangyStore.getState().seedTurnProjection({
+          cursor: { acceptedAt: 2, eventId: "event-2" },
+          currentTurnId: "turn-10",
+        });
+      });
+      expect(useLangyStore.getState().activeTurnId).toBe("turn-10");
+      expect(chatRef.resumeStream).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        fromFollowedTurn(NAVIGATE_ENTRY);
+        fromFollowedTurn(UI_ENTRY);
+      });
+      await settle();
+
+      expect(navigateMock).not.toHaveBeenCalled();
+      expect(claimUiAction).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given the starter's own tab adopts the turn after a reload or in a second tab", () => {
     /** @scenario The turn's own user still acts on the page from any of their tabs */
     it("navigates and claims the page action", async () => {
