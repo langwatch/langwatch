@@ -469,6 +469,7 @@ export class EvaluationJudgingService {
     questions,
   }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     const { judgeRouting, judges } = this.deps;
+    let isLeafRead = false;
     try {
       const routed = await judges.routedSearchCall({
         text,
@@ -476,6 +477,7 @@ export class EvaluationJudgingService {
         coverage: "every_call",
         isGuardrail: true,
       });
+      isLeafRead = true;
       if (routed.outcome !== "routed") return undefined;
       if (routed.isOnlyAnswer) return GUARDRAIL_ROUTE;
       const organizationId = await organizationOf();
@@ -486,8 +488,10 @@ export class EvaluationJudgingService {
       });
       return isFlagged ? GUARDRAIL_ROUTE : undefined;
     } catch (error) {
-      logger.warn({ error, projectId }, "routed guardrail read failed; unrouted");
-      return undefined;
+      logger.warn({ error, projectId, isLeafRead }, "routed guardrail read failed");
+      // Past the leaf's answer a hosted classifier is there to ask; before it none may be, and a
+      // call with no route would then take the search plan, which can ask a second model.
+      return isLeafRead ? undefined : GUARDRAIL_ROUTE;
     }
   }
 

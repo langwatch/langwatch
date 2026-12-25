@@ -729,6 +729,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the judge call carries the search route marked as a guardrail
     And its own 0.8 s or 5 s limit still ends it
     And with no hosted classifier no flag is read
+    And a table read that fails still sends the guardrail route, so no second model is asked
 
   @unit
   Scenario: With the every-call flag a score or category judge sends the search route

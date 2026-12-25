@@ -917,6 +917,19 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
     });
 
     /** @scenario "A guardrail sends the guardrail route with the every-call flag, or with no classifier" */
+    it("sends it when the table read fails, and no route when only the flag read does", async () => {
+      const tableDown = buildService();
+      tableDown.routedSearchCall.mockRejectedValue(new Error("leaf down"));
+      const flagsDown = buildService({ isInstantRouted: new Error("flags down") });
+
+      await guardrailOn(tableDown.service, INSTANT_PREVIEW);
+      await guardrailOn(flagsDown.service, INSTANT_PREVIEW);
+
+      expect(tableDown.calls[0]?.route).toEqual({ job: "search", isGuardrail: true });
+      expect(flagsDown.calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "A guardrail sends the guardrail route with the every-call flag, or with no classifier" */
     it("keeps the llm_judge route on LangWatch Evals with the flag off", async () => {
       const { service, calls } = buildService({ isRouted: true });
 
