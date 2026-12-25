@@ -334,10 +334,23 @@ function isChatRecordIdToken({ token }: { token: string }): boolean {
 const PUBLIC_KEY_PREFIXES = new Set(["phc"]);
 
 /**
- * The tail of a stored media reference (`<projectId>/storedobject_<id>`, ending the token) is an
- * address, not key material, even when the project id has a key's shape. Only that exact shape.
+ * The tail of a stored media reference (`<projectId>/storedobject_<id>`, then at most one
+ * `/<file name>`, ending the token) is an address, not key material, even when the project id has
+ * a key's shape. Each run of the file name is letters only or digits only.
  */
-const STORED_OBJECT_PATH_TAIL_REGEX = /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}$/;
+const STORED_OBJECT_PATH_TAIL_REGEX =
+  /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}(?:\/((?:[A-Za-z]+|[0-9]+)(?:[_-](?:[A-Za-z]+|[0-9]+))*))?$/;
+/** The body after a `shaped_api_key` prefix. */
+const FILE_NAME_AFTER_PREFIX_REGEX = /^[A-Za-z][A-Za-z0-9]{1,11}[_-](.+)$/;
+
+/** A stored media tail whose file name, if any, is not itself a prefixed key (`zyq_<body>`). */
+function isStoredObjectPathTail(body: string): boolean {
+  const tail = STORED_OBJECT_PATH_TAIL_REGEX.exec(body);
+  if (!tail) return false;
+  const fileName = tail[1];
+  if (fileName === undefined) return true;
+  return !isKeyShapedBody(FILE_NAME_AFTER_PREFIX_REGEX.exec(fileName)?.[1] ?? "");
+}
 
 /** Every prefix that announces something other than a credential. */
 function isNonCredentialPrefix(prefix: string): boolean {
@@ -635,7 +648,7 @@ const VALUE_RULES: ValueRule[] = [
     ),
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
-      !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
+      !isStoredObjectPathTail(groups[2] ?? "") &&
       isKeyShapedBody(groups[2] ?? "") &&
       !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),

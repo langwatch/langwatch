@@ -1,10 +1,17 @@
-/** What a published action's pending record pins: where the action belongs. */
-export interface PendingUiAction {
-  projectId: string;
-  conversationId: string;
-  turnId: string;
-  kind: string;
-}
+import { z } from "zod";
+
+/**
+ * What a published action's pending record pins: where the action belongs, and whose turn it is.
+ */
+export const pendingUiActionSchema = z.object({
+  projectId: z.string(),
+  conversationId: z.string(),
+  turnId: z.string(),
+  kind: z.string(),
+  /** The user whose turn published the action; only their sessions may claim or complete it. */
+  userId: z.string(),
+});
+export type PendingUiAction = z.infer<typeof pendingUiActionSchema>;
 
 /** The pending record of one action, or its absence (lapsed, completed, or never published). */
 export type LangyUiActionPendingRead = { kind: "hit"; pending: PendingUiAction } | { kind: "miss" };
