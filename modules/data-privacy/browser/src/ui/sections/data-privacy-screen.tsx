@@ -50,7 +50,7 @@ import {
   canWritePrivacyRules,
   ruleMatchesScopeFilter,
 } from "../../model/data-privacy-rule-filter.ts";
-import { piiFinancingNotice } from "../../model/pii-financing-consent.ts";
+import { piiFinancingNotice, strictStoppedNotice } from "../../model/pii-financing-consent.ts";
 import {
   awaitsAcceptance,
   type ModelAcceptance,
@@ -86,7 +86,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
   const projectId = anchorProjectId(anchor);
   const snapshotQuery = usePrivacySnapshot(anchor);
   const piiRedactionModelOffer = usePiiRedactionModelOffer({
-    financingEnded: snapshotQuery.data?.piiModelFinancing?.kind === "ended",
+    financing: snapshotQuery.data?.piiModelFinancing,
   });
   const paidPii = usePiiFinancingConsent({ snapshot: snapshotQuery.data, host });
 
@@ -194,7 +194,8 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
           </Banner>
         )}
 
-        <TracesOnlyNote
+        <FinancingNote
+          strictOffered={piiRedactionModelOffer?.kind === "model"}
           host={host}
           snapshot={snapshot}
           paidPii={paidPii}
@@ -301,25 +302,34 @@ function useRuleRemoval({
   return { rule, start: setRule, cancel, confirm };
 }
 
-/** Says LangWatch pays for traces only, and lets an admin accept the price of the rest. */
-function TracesOnlyNote({
+/**
+ * Says the monthly limit stopped Strict, where it is offered, or else that LangWatch pays for
+ * traces only; both let an admin accept the price.
+ */
+function FinancingNote({
+  strictOffered,
   host,
   snapshot,
   paidPii,
   onAccept,
   accepting,
 }: {
+  strictOffered: boolean;
   host: DataPrivacyHostApi;
   snapshot: DataPrivacySnapshot | undefined;
   paidPii: PiiFinancingConsent;
   onAccept: AcceptPiiRedactionModel;
   accepting: InFlight;
 }) {
-  const notice = piiFinancingNotice(snapshot?.piiModelFinancing);
+  const financing = snapshot?.piiModelFinancing;
+  const stopped = strictOffered
+    ? strictStoppedNotice({ financing, readsAroundPatterns: readsAroundPatterns(snapshot) })
+    : null;
+  const notice = stopped ?? piiFinancingNotice(financing);
   if (!notice) return null;
   const acceptPrice = async () => {
     const organization = snapshot?.available.organization;
-    if (!organization || (await paidPii.askToAccept()) !== "accepted") return;
+    if (!organization || (await paidPii.askToAccept(notice.purpose)) !== "accepted") return;
     await accepting.run(async () => {
       if (!(await onAccept({ organizationId: organization.id }))) return;
       host.succeeded({ title: "Your organization now pays for PII redaction" });
@@ -332,6 +342,13 @@ function TracesOnlyNote({
       onAccept={() => void acceptPrice()}
     />
   );
+}
+
+/** Whether a rule in the page's reach has the model read only around patterns. */
+function readsAroundPatterns(snapshot: DataPrivacySnapshot | undefined): boolean {
+  if (!snapshot) return false;
+  const policies = [snapshot.effective.pii, ...snapshot.rules.map((rule) => rule.config.pii)];
+  return policies.some((pii) => pii?.readAround?.mode === "redact");
 }
 
 /** The page while its snapshot loads: the header and the rules table, unfilled. */

@@ -24,7 +24,7 @@ export type PiiFinancingConsent = {
   /** Resolves at once when the changes leave PII alone or LangWatch pays for none. */
   ask: (changes: readonly PrivacyRuleChange[]) => Promise<PiiFinancingAnswer>;
   /** Asks for the price on its own, with no change to save. */
-  askToAccept: () => Promise<PiiFinancingAnswer>;
+  askToAccept: (purpose: "accept" | "restart") => Promise<PiiFinancingAnswer>;
   /** Tells the reader an acceptance could not be charged; false for any other failure. */
   tellRefused: (error: unknown) => boolean;
   confirm: () => void;
@@ -94,7 +94,7 @@ export function usePiiFinancingConsent({
       changesStoredPii({ rules: snapshot?.rules ?? [], changes })
         ? open("change")
         : Promise.resolve("not-needed"),
-    askToAccept: () => open("accept"),
+    askToAccept: open,
     tellRefused: (error) => {
       const refusal = refusedPiiAcceptance(error);
       if (refusal) setRefused(refusal);

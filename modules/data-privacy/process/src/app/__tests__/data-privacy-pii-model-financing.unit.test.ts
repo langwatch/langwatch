@@ -532,7 +532,11 @@ describe("given an organization LangWatch pays the PII model for", () => {
 
       await expect(acme.financing()).resolves.toMatchObject({ kind: "financed", checksNeedPayer });
       await acme.app.setPiiModelKeptFree({ organizationId, keptFree: true });
-      await expect(acme.financing()).resolves.toEqual({ kind: "kept_free", checksNeedPayer });
+      await expect(acme.financing()).resolves.toEqual({
+        kind: "kept_free",
+        checksNeedPayer,
+        stoppedUntil: null,
+      });
     });
   });
 });
@@ -568,6 +572,7 @@ describe("given an organization staff keep free", () => {
     await expect(acme.financing()).resolves.toEqual({
       kind: "kept_free",
       checksNeedPayer: false,
+      stoppedUntil: null,
     });
     expect(acme.acceptances).toEqual([]);
     expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);

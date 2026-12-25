@@ -16,6 +16,9 @@ export const PII_FINANCING_WARNING_NANO_USD = 20_000_000_000;
 /** The days a monthly estimate covers, and the most it is read from. */
 export const PII_FINANCING_ESTIMATE_DAYS = 30;
 
+/** When the Strict check stopped at the monthly cap runs again, epoch ms; null while it runs. */
+const stoppedUntil = z.number().int().nullable();
+
 /**
  * Whether a PII change asks an admin to pay: `financed` until one accepts, `ended` after that,
  * `kept_free` when staff keep its traces free, `none` when LangWatch never paid.
@@ -23,7 +26,7 @@ export const PII_FINANCING_ESTIMATE_DAYS = 30;
 const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
   z.object({ kind: z.literal("ended") }).strict(),
-  z.object({ kind: z.literal("kept_free"), checksNeedPayer: z.boolean() }).strict(),
+  z.object({ kind: z.literal("kept_free"), checksNeedPayer: z.boolean(), stoppedUntil }).strict(),
   z
     .object({
       kind: z.literal("financed"),
@@ -35,6 +38,7 @@ const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
       checksNeedPayer: z.boolean(),
       /** On the free plan: accepting starts /v1/pii only, evaluators and guardrails need a plan. */
       checksNeedPlan: z.boolean(),
+      stoppedUntil,
     })
     .strict(),
 ]);

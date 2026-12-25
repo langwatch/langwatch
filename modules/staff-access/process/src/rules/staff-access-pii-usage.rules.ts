@@ -135,11 +135,11 @@ function isKnownUse(use: string): use is KnownUse {
 function addUsage({
   sums,
   row,
-  answered,
+  notPresidio,
 }: {
   sums: PiiSums;
   row: PiiUsageRow;
-  answered: readonly string[];
+  notPresidio: readonly string[];
 }): void {
   if (!isKnownUse(row.use)) return;
   const tallied = sums[FIGURES_OF_USE[row.use]];
@@ -152,7 +152,7 @@ function addUsage({
   tallied.oversizedBatches += row.oversizedBatches;
   const outcome = plainWordOf(row.outcome);
   tallied.batchesByOutcome[outcome] = (tallied.batchesByOutcome[outcome] ?? 0) + row.batches;
-  if (row.use === "trace_masking" && !answered.includes(row.outcome)) {
+  if (row.use === "trace_masking" && !notPresidio.includes(row.outcome)) {
     tallied.presidioBatches += row.batches;
     tallied.presidioCharacters += row.characters;
   }
@@ -178,11 +178,12 @@ function figuresOf(sums: PiiSums): PiiFigures {
 export function foldPiiUsage({
   ledgerDays,
   usage,
-  answered,
+  notPresidio,
 }: {
   ledgerDays: readonly PiiLedgerDay[];
   usage: readonly PiiUsageRow[];
-  answered: readonly string[];
+  /** The outcomes of a Strict batch that never went to Presidio. */
+  notPresidio: readonly string[];
 }): PiiUsageFold {
   const total = emptySums();
   const days = new Map<number, { sums: PiiSums; organizations: Set<string> }>();
@@ -201,7 +202,7 @@ export function foldPiiUsage({
     for (const sums of touch(row)) addLedger({ sums, row });
   }
   for (const row of usage) {
-    for (const sums of touch(row)) addUsage({ sums, row, answered });
+    for (const sums of touch(row)) addUsage({ sums, row, notPresidio });
   }
   return {
     ...figuresOf(total),

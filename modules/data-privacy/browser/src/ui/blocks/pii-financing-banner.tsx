@@ -2,7 +2,7 @@ import { Banner, BannerAction } from "@langwatch/design-system/banner";
 
 import type { PiiFinancingNotice } from "../../model/pii-financing-consent.ts";
 
-/** Says LangWatch pays for the organization's traces only, and how to use the paid PII checks. */
+/** Says what LangWatch pays for, or that its monthly limit stopped Strict, and what to do. */
 export function PiiFinancingBanner({
   notice,
   accepting,
@@ -14,7 +14,7 @@ export function PiiFinancingBanner({
 }) {
   return (
     <Banner
-      status="info"
+      status={notice.status}
       data-testid="pii-financing-banner"
       action={<NoticeAction action={notice.action} accepting={accepting} onAccept={onAccept} />}
     >

@@ -51,7 +51,7 @@ const piiTalliedFigures = z
     oversizedBatches: z.number().int(),
     /** Batches per outcome: ok, held, or the fallback or failure reason. */
     batchesByOutcome: countsByCode,
-    /** Strict batches that went to Presidio instead; no other use ever does. */
+    /** Strict batches that went to Presidio instead, never one stopped at the monthly cap. */
     presidioBatches: z.number().int(),
     presidioCharacters: z.number().int(),
   })
@@ -472,11 +472,13 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     ),
   }),
   "pii.redaction_fallbacks": entry({
-    title: "Strict PII redaction fallbacks to Presidio per day and reason, beside model batches",
+    title: "Strict PII batches the model did not answer per day and reason, beside model batches",
     scope: "platform",
     answers:
-      "How often batches routed to the PII redaction model fell back to Presidio, why, on " +
-      "which days and for which organizations. Days are UTC; organizations page with the input.",
+      "How often the PII redaction model did not answer a batch routed to it, why, on which " +
+      "days and for which organizations. Presidio reads these batches instead, except under " +
+      "financing_capped, daily_limit and daily_spend_unread. Days are UTC; organizations page " +
+      "with the input.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({

@@ -224,6 +224,40 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Then a reader who cannot accept the price is told an organization admin can
       And an organization staff keep free is given a link to contact us
 
+    @unit
+    Scenario: The page is told until when the Strict check is stopped
+      Given a financed organization past the monthly cap, or one staff keep free
+      When an admin opens the Data privacy page
+      Then the page is told the check runs again on the first of the next month
+      And it is told of no stop once an operator lifted the cap or an admin accepted the price
+
+    @integration
+    Scenario: The page says Strict is stopped until the 1st and what is stored meanwhile
+      Given a financed organization past the monthly cap
+      When a reader opens the Data privacy page or a Strict rule
+      Then they are told Strict is stopped until the 1st, and that names and places are stored as sent
+      And that emails, phone numbers, cards, IPs and national IDs are still masked
+      And nothing says that Strict is included or that Presidio takes over
+
+    @integration
+    Scenario: The page says likely names stay masked where a rule reads around patterns
+      Given an organization past the monthly cap with a rule that reads around patterns
+      When an admin opens the Data privacy page
+      Then the note excepts likely names under that rule from what is stored as sent
+
+    @integration
+    Scenario: The page says who can start a stopped Strict check again
+      Given the Data privacy page of an organization past the monthly cap
+      Then an admin can accept the price there to start the check again, with no setting changed
+      And a reader who cannot accept it is told an organization admin can
+      And an organization staff keep free is given a link to contact us
+
+    @integration
+    Scenario: The page says nothing is stopped where the Strict check runs
+      Given a financed organization under the cap, or one whose Strict does not run the model
+      When an admin opens the Data privacy page
+      Then nothing says that Strict is stopped
+
     @integration
     Scenario: The page asks in the currency the organization pays in
       Given a financed organization on a euro Growth subscription

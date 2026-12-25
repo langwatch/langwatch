@@ -209,6 +209,43 @@ describe("given a financed organization near the cap", () => {
   });
 });
 
+describe("given the Data privacy page of an organization past the cap", () => {
+  const read = { organizationId: ACME, canAccept: true };
+
+  /** @scenario "The page is told until when the Strict check is stopped" */
+  it("is told the first of the next month, financed or kept free", async () => {
+    const repository = MemoryPiiModelFinancingRepository.create();
+    const { financing } = await financedOrganization({
+      days: [{ day: DECEMBER_30, costUsd: 31 }],
+      now: DECEMBER_30 + MINUTE_MS,
+      repository,
+    });
+
+    await expect(financing.describe(read)).resolves.toMatchObject({
+      kind: "financed",
+      stoppedUntil: JANUARY_1,
+    });
+    await financing.setKeptFree({ organizationId: ACME, keptFree: true });
+    await expect(financing.describe(read)).resolves.toMatchObject({
+      kind: "kept_free",
+      stoppedUntil: JANUARY_1,
+    });
+  });
+
+  /** @scenario "The page is told until when the Strict check is stopped" */
+  it("is told of no stop once an operator lifted the cap, or after an acceptance", async () => {
+    const lifted = await financedOrganization({
+      days: [{ day: DECEMBER_30, costUsd: 31 }],
+      now: DECEMBER_30 + MINUTE_MS,
+    });
+    lifted.operator.liftedCap = true;
+    await expect(lifted.financing.describe(read)).resolves.toMatchObject({ stoppedUntil: null });
+
+    await lifted.financing.acceptPrice({ organizationId: ACME, userId: "user-1" });
+    await expect(lifted.financing.describe(read)).resolves.toEqual({ kind: "ended" });
+  });
+});
+
 describe("given an accepted change that was stored while its record failed", () => {
   /** @scenario "An acceptance whose record failed is finished by saving again" */
   it("ends the financing once the same rule is saved again with the acceptance", async () => {
@@ -281,6 +318,7 @@ describe("given the monthly price an admin is shown", () => {
       canAccept: true,
       checksNeedPayer: false,
       checksNeedPlan: false,
+      stoppedUntil: null,
     });
     await expect(unused.financing.describe(read)).resolves.toEqual({
       kind: "financed",
@@ -288,6 +326,7 @@ describe("given the monthly price an admin is shown", () => {
       canAccept: true,
       checksNeedPayer: false,
       checksNeedPlan: false,
+      stoppedUntil: null,
     });
   });
 });

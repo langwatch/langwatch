@@ -67,6 +67,8 @@ organization.
   Once its unpriced calls cost LangWatch over 30 USD in a UTC month
   (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict check stops until the 1st: neither the model
   nor Presidio reads a trace, each span is marked, and the texts are counted as `financing_capped`.
+  The snapshot carries `stoppedUntil`, so the settings page says the check is stopped, until when and
+  what is stored meanwhile.
   `release_pii_financing_cap_lifted` starts one organization's check again. Billing posts at most
   one notice at 20 USD and one at the cap to the plan-limit Slack channel: each is claimed before it
   is sent, so a crash in between loses it. Past the cap a rule that reads around patterns masks

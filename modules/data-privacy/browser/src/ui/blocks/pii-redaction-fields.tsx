@@ -106,6 +106,7 @@ export function PiiRedactionFields({
     });
 
   const effectiveLevel = form.piiChoice === "inherit" ? inheritedLevel : form.piiChoice;
+  const readsAroundPatterns = form.piiChoice === "strict" && form.piiReadAround?.mode === "redact";
 
   return (
     <VStack gap={2} align="stretch">
@@ -154,7 +155,11 @@ export function PiiRedactionFields({
         </Text>
       )}
       {piiRedactionModelOffer?.kind === "model" && (
-        <PiiRedactionLevelDetail level={effectiveLevel} model={piiRedactionModelOffer} />
+        <PiiRedactionLevelDetail
+          level={effectiveLevel}
+          model={piiRedactionModelOffer}
+          readsAroundPatterns={form.piiChoice === "strict" ? readsAroundPatterns : undefined}
+        />
       )}
       {piiRedactionModelOffer?.kind === "rule-based" && effectiveLevel === "strict" && (
         <StrictRuleBasedNote offer={piiRedactionModelOffer} />
@@ -188,7 +193,7 @@ export function PiiRedactionFields({
         <PiiModelScopeFields
           form={form}
           level={form.piiChoice === "custom" ? "custom" : "strict"}
-          readsAroundPatterns={form.piiChoice === "strict" && form.piiReadAround?.mode === "redact"}
+          readsAroundPatterns={readsAroundPatterns}
           onChange={onChange}
         />
       )}

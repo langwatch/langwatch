@@ -78,6 +78,11 @@ export function utcMonthStartOf(now: number): number {
   return utcClock(now).with({ day: 1 }).startOfDay().epochMilliseconds;
 }
 
+/** The first UTC day of the month after `now`, epoch ms: when a stopped check runs again. */
+export function nextUtcMonthStartOf(now: number): number {
+  return utcClock(utcMonthStartOf(now)).add({ months: 1 }).epochMilliseconds;
+}
+
 /** The month a start names, as `2026-12`. */
 export function monthNameOf(monthStart: number): string {
   return utcClock(monthStart).toPlainDate().toPlainYearMonth().toString();

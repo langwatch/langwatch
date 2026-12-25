@@ -5,6 +5,7 @@
  */
 
 import {
+  type DataPrivacyConfig,
   type DataPrivacySnapshot,
   PiiFinancingNotChargeableError,
 } from "@langwatch/data-privacy-contract";
@@ -36,7 +37,9 @@ const FINANCED: Extract<Financing, { kind: "financed" }> = {
   canAccept: true,
   checksNeedPayer: true,
   checksNeedPlan: false,
+  stoppedUntil: null,
 };
+const JANUARY_1 = Date.UTC(2027, 0, 1);
 const QUESTION = "Start paying for PII redaction?";
 const EDIT_PROJECT_RULE = { rule: "PROJECT:proj-1:false" };
 
@@ -46,8 +49,13 @@ function pageOf({
   canWriteOrganization = true,
   query = {},
   billingCurrency,
+  pii = { level: "strict" },
+  flagOn = true,
 }: {
   financing: Financing;
+  /** The organization rule's PII settings. */
+  pii?: DataPrivacyConfig["pii"];
+  flagOn?: boolean;
   billingCurrency?: Parameters<typeof renderScreen>[0]["billingCurrency"];
   canWriteOrganization?: boolean;
   query?: Record<string, string>;
@@ -55,7 +63,7 @@ function pageOf({
   api.snapshot = snapshotWith({
     level: "strict",
     rules: [
-      organizationRuleWith({ pii: { level: "strict" } }),
+      organizationRuleWith({ pii }),
       projectRuleWith({
         pii: { level: "strict" },
         categories: { input: { disposition: "drop" } },
@@ -66,7 +74,7 @@ function pageOf({
   });
   return renderScreen({
     screenElement: <DataPrivacyScreen />,
-    flagOn: true,
+    flagOn,
     free: true,
     query,
     billingCurrency,
@@ -378,7 +386,7 @@ describe("given the note that LangWatch pays for traces only", () => {
 
   /** @scenario "The page says who can turn on the paid PII checks" */
   it("links an organization kept free to us, and shows nothing where LangWatch does not pay", () => {
-    pageOf({ financing: { kind: "kept_free", checksNeedPayer: true } });
+    pageOf({ financing: { kind: "kept_free", checksNeedPayer: true, stoppedUntil: null } });
     expect(within(note()).getByRole("link", { name: "Contact us" })).toHaveAttribute(
       "href",
       expect.stringContaining("mailto:support@langwatch.ai"),
@@ -398,11 +406,94 @@ describe("given an organization LangWatch pays for whose PII checks need no paye
   /** @scenario "The page has no note while the checks run without a payer" */
   it.each([
     { name: "financed", financing: { ...FINANCED, checksNeedPayer: false } },
-    { name: "kept free", financing: { kind: "kept_free", checksNeedPayer: false } as const },
+    {
+      name: "kept free",
+      financing: { kind: "kept_free", checksNeedPayer: false, stoppedUntil: null } as const,
+    },
   ])("does not call the checks paid where it is $name", ({ financing }) => {
     pageOf({ financing });
 
     expect(screen.queryByTestId("pii-financing-banner")).toBeNull();
+  });
+});
+
+describe("given an organization whose Strict check the monthly limit stopped", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  const STOPPED = { ...FINANCED, checksNeedPayer: false, stoppedUntil: JANUARY_1 };
+  const note = () => screen.getByTestId("pii-financing-banner");
+
+  /** @scenario "The page says Strict is stopped until the 1st and what is stored meanwhile" */
+  it("says until when and what is stored, and nowhere that Strict is included or on Presidio", async () => {
+    pageOf({ financing: STOPPED, query: EDIT_PROJECT_RULE });
+
+    expect(note()).toHaveTextContent("is stopped until 1 January");
+    expect(note()).toHaveTextContent(
+      "Names and places in new traces, logs and metrics are stored as sent. Emails",
+    );
+    const prices = await screen.findAllByTestId("pii-redaction-model-price");
+    expect(prices.map((price) => price.textContent)).toEqual([
+      "Stopped until 1 January",
+      "Stopped until 1 January",
+    ]);
+    expect(document.body).toHaveTextContent("Strict · stopped until 1 January");
+    expect(document.body).toHaveTextContent("What Strict stores from 1 January");
+    expect(document.body).toHaveTextContent("names and places are stored as sent. After that");
+    expect(document.body).not.toHaveTextContent("Included for your organization");
+    expect(document.body).not.toHaveTextContent("Presidio");
+  });
+
+  /** @scenario "The page says who can start a stopped Strict check again" */
+  it("lets an admin accept the price to start it again", async () => {
+    pageOf({ financing: STOPPED });
+
+    await user.click(within(note()).getByRole("button", { name: "Accept the price" }));
+    expect(await question()).toHaveTextContent("To start it again now, your organization pays");
+    await answer("Accept the price");
+
+    await waitFor(() =>
+      expect(api.acceptPiiRedactionModel).toHaveBeenCalledWith({ organizationId: "org-1" }),
+    );
+    expect(api.setForScope).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The page says who can start a stopped Strict check again" */
+  it("names an organization admin to other readers, and links one kept free to us", () => {
+    pageOf({ financing: { ...STOPPED, canAccept: false }, canWriteOrganization: false });
+    expect(note()).toHaveTextContent("An organization admin can accept the price to start it");
+    expect(within(note()).queryByRole("button")).toBeNull();
+    cleanup();
+
+    pageOf({
+      financing: { kind: "kept_free", checksNeedPayer: false, stoppedUntil: JANUARY_1 },
+    });
+    expect(note()).toHaveTextContent("is stopped until 1 January");
+    expect(within(note()).getByRole("link", { name: "Contact us" })).toBeInTheDocument();
+  });
+
+  /** @scenario "The page says likely names stay masked where a rule reads around patterns" */
+  it("excepts likely names where a rule reads around patterns", () => {
+    pageOf({
+      financing: STOPPED,
+      pii: { level: "strict", readAround: { mode: "redact", patterns: [{ named: "sign_off" }] } },
+    });
+
+    expect(note()).toHaveTextContent(
+      "stored as sent, except likely names under a rule that reads around patterns.",
+    );
+  });
+
+  /** @scenario "The page says nothing is stopped where the Strict check runs" */
+  it("says nothing is stopped under the limit, or where Strict does not run the model", () => {
+    pageOf({ financing: { ...STOPPED, stoppedUntil: null } });
+    expect(screen.queryByTestId("pii-financing-banner")).toBeNull();
+    expect(screen.getByTestId("pii-redaction-model-price")).toHaveTextContent("Included");
+    expect(document.body).not.toHaveTextContent("topped until");
+    cleanup();
+
+    pageOf({ financing: STOPPED, flagOn: false });
+    expect(document.body).not.toHaveTextContent("topped until");
   });
 });
 

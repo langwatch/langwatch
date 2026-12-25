@@ -48,8 +48,8 @@ export function changesStoredPii({
   });
 }
 
-/** What an acceptance is asked for: to save a PII change, or on its own. */
-export type PiiFinancingPurpose = "change" | "accept";
+/** What an acceptance is asked for: to save a PII change, on its own, or to start Strict again. */
+export type PiiFinancingPurpose = "change" | "accept" | "restart";
 
 /** The question, or for a reader who cannot accept, who can. */
 export type PiiFinancingQuestion =
@@ -100,6 +100,9 @@ export function refusedPiiAcceptance(error: unknown): PiiFinancingQuestion | nul
 
 /** What the page says while LangWatch pays for the organization's traces only, and what to do. */
 export type PiiFinancingNotice = Readonly<{
+  status: "info" | "warning";
+  /** What accepting from this notice is asked for. */
+  purpose: "accept" | "restart";
   text: string;
   /** `accept` opens the price; a link contacts us; null when the reader can do neither. */
   action: "accept" | PiiContactLink | null;
@@ -109,13 +112,60 @@ const LANGWATCH_PAYS =
   "LangWatch pays for PII redaction on your traces. PII evaluators, guardrails and the PII API are paid features.";
 const CHECKS_NEED_PLAN = "PII evaluators and guardrails also need a paid plan.";
 
+/** The day a check stopped at the monthly cap runs again, "1 January"; undefined while it runs. */
+export function stoppedUntilDay(financing: PiiModelFinancing | undefined): string | undefined {
+  if (financing?.kind !== "financed" && financing?.kind !== "kept_free") return undefined;
+  if (!financing.stoppedUntil) return undefined;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(financing.stoppedUntil);
+}
+
+/**
+ * What the page says once the monthly cap stopped the Strict check: until when, what is stored
+ * meanwhile, and who can start it again. Null while it runs.
+ */
+export function strictStoppedNotice({
+  financing,
+  readsAroundPatterns,
+}: {
+  financing: PiiModelFinancing | undefined;
+  /** Some rule reads around patterns: its likely names are masked without the model. */
+  readsAroundPatterns: boolean;
+}): PiiFinancingNotice | null {
+  const until = stoppedUntilDay(financing);
+  if (!until || (financing?.kind !== "financed" && financing?.kind !== "kept_free")) return null;
+  const except = readsAroundPatterns
+    ? ", except likely names under a rule that reads around patterns"
+    : "";
+  const text = `Strict reached LangWatch's monthly limit and is stopped until ${until}. Names and places in new traces, logs and metrics are stored as sent${except}. Emails, phone numbers, cards, IPs and national IDs are still masked.`;
+  const notice = { status: "warning", purpose: "restart" } as const;
+  if (financing.kind === "kept_free") {
+    return {
+      ...notice,
+      text: `${text} Contact us to start it again sooner.`,
+      action: contactLinkFor("Start Strict PII redaction again"),
+    };
+  }
+  const who = financing.canAccept ? "Accept" : "An organization admin can accept";
+  return {
+    ...notice,
+    text: `${text} ${who} the price to start it again now.`,
+    action: financing.canAccept ? "accept" : null,
+  };
+}
+
 export function piiFinancingNotice(
   financing: PiiModelFinancing | undefined,
 ): PiiFinancingNotice | null {
   if (financing?.kind !== "financed" && financing?.kind !== "kept_free") return null;
   if (!financing.checksNeedPayer) return null;
+  const notice = { status: "info", purpose: "accept" } as const;
   if (financing.kind === "kept_free") {
     return {
+      ...notice,
       text: `${LANGWATCH_PAYS} Contact us to use them.`,
       action: contactLinkFor("Use PII evaluators, guardrails and the PII API"),
     };
@@ -123,6 +173,7 @@ export function piiFinancingNotice(
   const who = financing.canAccept ? "Accept" : "An organization admin can accept";
   const use = financing.checksNeedPlan ? `use the PII API. ${CHECKS_NEED_PLAN}` : "use them.";
   return {
+    ...notice,
     text: `${LANGWATCH_PAYS} ${who} the price to ${use}`,
     action: financing.canAccept ? "accept" : null,
   };
@@ -157,6 +208,8 @@ const FINANCING_DESCRIPTIONS: Readonly<Record<PiiFinancingPurpose, string>> = {
     "LangWatch has been paying for your organization's PII redaction. To change its PII settings, your organization pays for it from now on.",
   accept:
     "LangWatch has been paying for PII redaction on your organization's traces. To use PII evaluators, guardrails and the PII API, your organization pays for all of it from now on.",
+  restart:
+    "LangWatch paid for Strict up to this month's limit. To start it again now, your organization pays for PII redaction from the next trace.",
 };
 const FREE_PLAN_ACCEPT_DESCRIPTION =
   "LangWatch has been paying for PII redaction on your organization's traces. To use the PII API, your organization pays for both from now on.";

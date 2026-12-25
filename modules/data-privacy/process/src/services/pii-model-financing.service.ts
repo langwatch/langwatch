@@ -28,6 +28,7 @@ import {
   financingAlertOf,
   type FinancingState,
   monthNameOf,
+  nextUtcMonthStartOf,
   utcMinuteOf,
   utcMonthStartOf,
 } from "../rules/pii-model-financing.rules.ts";
@@ -237,8 +238,11 @@ export class PiiModelFinancingService {
   }): Promise<PiiModelFinancing> {
     const kind = await this.#listedState({ organizationId });
     if (kind === "none" || kind === "ended") return { kind };
-    const checksNeedPayer = await this.#checksNeedPayer({ organizationId });
-    if (kind === "kept_free") return { kind, checksNeedPayer };
+    const [checksNeedPayer, stoppedUntil] = await Promise.all([
+      this.#checksNeedPayer({ organizationId }),
+      this.#stoppedUntil({ organizationId }),
+    ]);
+    if (kind === "kept_free") return { kind, checksNeedPayer, stoppedUntil };
     const now = this.deps.now();
     const [days, checksNeedPlan] = await Promise.all([
       this.deps.usage.findModelDays({
@@ -255,7 +259,14 @@ export class PiiModelFinancingService {
       canAccept,
       checksNeedPayer,
       checksNeedPlan,
+      stoppedUntil,
     };
+  }
+
+  /** When a check the cap stopped runs again, by the same state traces are routed by. */
+  async #stoppedUntil({ organizationId }: { organizationId: string }): Promise<number | null> {
+    const { state } = await this.stateOf({ organizationId });
+    return state === "capped" ? nextUtcMonthStartOf(this.deps.now()) : null;
   }
 
   /** Whether its evaluators, guardrails and API calls are refused while LangWatch pays. */
