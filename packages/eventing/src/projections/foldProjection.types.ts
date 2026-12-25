@@ -129,6 +129,10 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   // Re-fold aggregate history for out-of-order events; set false when apply
   // is order-insensitive (sum, counter) and commutes on event data not arrival order.
   refoldOnOutOfOrder?: boolean;
+  // Of the copies sent under one idempotency key, the newest is folded, not the first: the event
+  // log keeps that one too once it merges. Set it only where applying an event twice changes
+  // nothing, since a redelivered event is then folded again rather than skipped.
+  lastCopyWins?: boolean;
   // Keyed folds can't rebuild from one aggregate, so a missed hand-off retires dead.
   // True re-sends the single event onto the live lane instead: only safe when applying
   // an event twice changes nothing. Ignored for unkeyed folds, which always rebuild.
