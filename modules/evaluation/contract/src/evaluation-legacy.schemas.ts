@@ -115,13 +115,26 @@ export const evaluationInputSchema: EvaluationInputSchema = evaluationInputSchem
 
 export type EvaluationRESTParams = z.infer<typeof evaluationInputSchema>;
 
+/** The body a guardrail door documents: the variables may be top-level keys, or a thread alone. */
+const guardrailInputSchemaDefinition = z.object({
+  ...evaluationInputSchemaDefinition.shape,
+  data: z
+    .looseObject({})
+    .optional()
+    .describe(
+      "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
+    ),
+});
+export interface GuardrailInputSchema extends Named<typeof guardrailInputSchemaDefinition> {}
+export const guardrailInputSchema: GuardrailInputSchema = guardrailInputSchemaDefinition;
+
 /**
  * What an evaluate door answers with: the evaluator's own result minus the
  * traceback, plus the guardrail verdict when the call asked for one.
  */
 export type EvaluationRESTResult = (
   | EvaluationResult
-  | EvaluationResultSkipped
+  | (EvaluationResultSkipped & { code?: string })
   | (Omit<EvaluationResultError, "traceback"> & {
       kind?: EvaluatorFailureKind;
       code?: string;
@@ -147,6 +160,12 @@ const evaluateResponseSchemaDefinition = z.union([
   }),
   z.object({
     status: z.literal("skipped"),
+    code: z
+      .string()
+      .optional()
+      .describe(
+        "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+      ),
     details: z.string().optional().describe("Why the evaluator declined to score this input"),
     cost: z
       .object({ currency: z.string(), amount: z.number() })

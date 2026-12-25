@@ -16,6 +16,7 @@ import {
 import { ClaudeCodeLogEnrichmentService } from "../../claude-code/services/claude-code-log-enrichment.service.ts";
 import { redactPatchForViewer } from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-edit-overlay.service.ts";
+import { protectJoinedSpans } from "../rules/trace-read-redaction.rules.ts";
 
 /**
  * Coding-agent traces per log read. Raw bodies run to 60 KB a row, so the batch bounds what one
@@ -74,7 +75,7 @@ export class TraceReadEnrichmentService {
     protections: Protections;
     withEditOverlay?: boolean;
   }): Promise<Trace> {
-    const enriched = await this.enrichCodingAgentTrace(projectId, trace);
+    const enriched = await this.enrichCodingAgentTrace({ projectId, trace, protections });
     if (!withEditOverlay) {
       return enriched;
     }
@@ -136,7 +137,15 @@ export class TraceReadEnrichmentService {
    * coding-agent traces are enriched a batch at a time, one log read per store per batch, so a
    * page of thousands of traces costs a few statements in flight rather than one per trace.
    */
-  async enrichCodingAgentTraces(projectId: string, traces: Trace[]): Promise<Trace[]> {
+  async enrichCodingAgentTraces({
+    projectId,
+    traces,
+    protections,
+  }: {
+    projectId: string;
+    traces: Trace[];
+    protections: Protections;
+  }): Promise<Trace[]> {
     const codingAgent = traces.flatMap((trace, index) =>
       trace.metadata?.["langwatch.origin"] === CODING_AGENT_ORIGIN ? [{ trace, index }] : [],
     );
@@ -161,8 +170,7 @@ export class TraceReadEnrichmentService {
         })),
       });
       batch.forEach(({ trace, index }, offset) => {
-        const traceSpans = spans[offset]!;
-        enriched[index] = traceSpans === trace.spans ? trace : { ...trace, spans: traceSpans };
+        enriched[index] = protectJoinedSpans({ trace, spans: spans[offset]!, protections });
       });
     }
 
@@ -174,7 +182,15 @@ export class TraceReadEnrichmentService {
    * spans carry tokens but no message content and no cost — both live in the trace's log records —
    * so one lazy, time-capped read joins them onto the spans. Origin-gated and best-effort.
    */
-  async enrichCodingAgentTrace(projectId: string, trace: Trace): Promise<Trace> {
+  async enrichCodingAgentTrace({
+    projectId,
+    trace,
+    protections,
+  }: {
+    projectId: string;
+    trace: Trace;
+    protections: Protections;
+  }): Promise<Trace> {
     if (trace.metadata?.["langwatch.origin"] !== CODING_AGENT_ORIGIN) {
       return trace;
     }
@@ -190,6 +206,6 @@ export class TraceReadEnrichmentService {
       occurredAtMs: trace.timestamps.started_at,
     });
 
-    return spans === trace.spans ? trace : { ...trace, spans };
+    return protectJoinedSpans({ trace, spans, protections });
   }
 }

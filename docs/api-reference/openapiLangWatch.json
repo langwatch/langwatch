@@ -55857,6 +55857,10 @@
                           "type": "string",
                           "const": "skipped"
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
                           "type": "string"
@@ -56395,6 +56399,10 @@
                         "status": {
                           "type": "string",
                           "const": "skipped"
+                        },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
                         },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
@@ -56944,6 +56952,10 @@
                           "type": "string",
                           "const": "skipped"
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
                           "type": "string"
@@ -57357,10 +57369,10 @@
                     ]
                   },
                   "data": {
+                    "description": "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
                     "type": "object",
                     "properties": {},
-                    "additionalProperties": {},
-                    "description": "What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them."
+                    "additionalProperties": {}
                   },
                   "settings": {
                     "anyOf": [
@@ -57387,10 +57399,7 @@
                     "description": "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
                     "type": "string"
                   }
-                },
-                "required": [
-                  "data"
-                ]
+                }
               }
             }
           }
@@ -57482,6 +57491,10 @@
                         "status": {
                           "type": "string",
                           "const": "skipped"
+                        },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
                         },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
@@ -57896,10 +57909,10 @@
                     ]
                   },
                   "data": {
+                    "description": "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
                     "type": "object",
                     "properties": {},
-                    "additionalProperties": {},
-                    "description": "What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them."
+                    "additionalProperties": {}
                   },
                   "settings": {
                     "anyOf": [
@@ -57926,10 +57939,7 @@
                     "description": "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
                     "type": "string"
                   }
-                },
-                "required": [
-                  "data"
-                ]
+                }
               }
             }
           }
@@ -64834,6 +64844,10 @@
                         "status": {
                           "type": "string",
                           "const": "skipped"
+                        },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
                         },
                         "details": {
                           "description": "Why the evaluator declined to score this input",

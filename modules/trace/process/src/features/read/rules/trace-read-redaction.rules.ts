@@ -480,6 +480,31 @@ export function applyTraceProtections(trace: Trace, protections: Protections): T
 }
 
 /**
+ * The trace with the content its logs joined onto `spans`, held to the protections its own spans
+ * were read with: only the spans the join changed are protected again.
+ */
+export function protectJoinedSpans({
+  trace,
+  spans,
+  protections,
+}: {
+  trace: Trace;
+  spans: Span[];
+  protections: Protections;
+}): Trace {
+  if (spans === trace.spans) return trace;
+  const stored = new Set(trace.spans);
+  const redactions = collectTraceRedactions({ ...trace, spans }, protections);
+
+  return {
+    ...trace,
+    spans: spans.map((span) =>
+      stored.has(span) ? span : applySpanProtections(span, protections, redactions),
+    ),
+  };
+}
+
+/**
  * Every string a viewer may not read, gathered from the trace's own content and its spans', so
  * that a value hidden in one place cannot come back through a field that is visible.
  */

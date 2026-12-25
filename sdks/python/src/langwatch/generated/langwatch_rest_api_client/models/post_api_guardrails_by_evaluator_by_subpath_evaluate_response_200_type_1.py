@@ -22,6 +22,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
     """
     Attributes:
         status (Literal['skipped']):
+        code (str | Unset): On a guardrail that did not pass because its evaluator skipped: the reason, or
+            `evaluator_skipped`
         details (str | Unset): Why the evaluator declined to score this input
         cost (PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost | Unset): What the attempt cost, when
             the evaluator spent money before declining to score
@@ -30,6 +32,7 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
     """
 
     status: Literal["skipped"]
+    code: str | Unset = UNSET
     details: str | Unset = UNSET
     cost: PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost | Unset = UNSET
     passed: bool | Unset = UNSET
@@ -37,6 +40,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
 
     def to_dict(self) -> dict[str, Any]:
         status = self.status
+
+        code = self.code
 
         details = self.details
 
@@ -53,6 +58,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
                 "status": status,
             }
         )
+        if code is not UNSET:
+            field_dict["code"] = code
         if details is not UNSET:
             field_dict["details"] = details
         if cost is not UNSET:
@@ -73,6 +80,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
         if status != "skipped":
             raise ValueError(f"status must match const 'skipped', got '{status}'")
 
+        code = d.pop("code", UNSET)
+
         details = d.pop("details", UNSET)
 
         _cost = d.pop("cost", UNSET)
@@ -86,6 +95,7 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1:
 
         post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_1 = cls(
             status=status,
+            code=code,
             details=details,
             cost=cost,
             passed=passed,

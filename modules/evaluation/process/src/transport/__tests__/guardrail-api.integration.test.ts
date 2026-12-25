@@ -306,6 +306,20 @@ describe("given the evaluator a guardrail call names", () => {
     expect(body).toMatchObject({ code: "engine_not_realtime" });
   });
 
+  it("answers a batch evaluation with the same 422 on the evaluate door", async () => {
+    const batch = { findMonitorBySlug: async () => ({ ...MONITOR, level: "batch" }) };
+    const call = { data: { output: "No" } };
+
+    const on = await door(batch).post("/api/evaluations/weekly-review/evaluate", call);
+    const off = await door({ ...batch, isOn: false }).post(
+      "/api/evaluations/weekly-review/evaluate",
+      call,
+    );
+
+    expect(on).toMatchObject({ status: 422, body: { code: "engine_not_realtime" } });
+    expect(off).toMatchObject({ status: 200, body: { status: "processed" } });
+  });
+
   /** @scenario "A guardrail that names no evaluator does not pass" */
   it("does not pass for an evaluator that does not exist", async () => {
     const { post } = door({
@@ -321,8 +335,10 @@ describe("given the evaluator a guardrail call names", () => {
   });
 
   /** @scenario "A guardrail that is switched off lets requests through" */
-  it("skips and passes while its online evaluation is off", async () => {
-    const { post } = door({ findMonitorBySlug: async () => ({ ...MONITOR, enabled: false }) });
+  it.each(["trace", "batch"])("skips and passes while a %s evaluation is off", async (level) => {
+    const { post } = door({
+      findMonitorBySlug: async () => ({ ...MONITOR, level, enabled: false }),
+    });
 
     const { body } = await post("/api/guardrails/refund/evaluate", { output: "No" });
 
@@ -358,6 +374,7 @@ describe("given a guardrail whose evaluator did not judge", () => {
 
     expect(status).toBe(200);
     expect(body.passed).toBe(false);
+    expect(body.code).toBeTruthy();
     expect(body.details).toBeTruthy();
   });
 
@@ -450,6 +467,35 @@ describe("given a guardrail that must answer in time", () => {
 
     expect((await answered).body).toMatchObject({ code: "evaluator_timeout", passed: false });
     expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A flag read that stalls reads as off" */
+  it("runs as with the flag off once the flag took 2 seconds", async () => {
+    const { post } = door({
+      guardrailCallsFailClosed: () => new Promise<boolean>(() => undefined),
+      runEvaluator: async () => ({ status: "skipped", details: "none" }),
+    });
+    const answered = post(JUDGE_PATH, { data: { order: ORDER } });
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect((await answered).body).toMatchObject({ status: "skipped", passed: true });
+  });
+
+  it("counts the time the flag took in the deadline", async () => {
+    const { post } = door({
+      guardrailCallsFailClosed: () =>
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_500)),
+      resolveSavedEvaluator: () => new Promise<SavedEvaluatorResolution>(() => undefined),
+    });
+    let isAnswered = false;
+    const answered = post(JUDGE_PATH, { order: ORDER }).finally(() => (isAnswered = true));
+
+    await vi.advanceTimersByTimeAsync(29_900);
+    expect(isAnswered).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect((await answered).body).toMatchObject({ code: "evaluator_timeout", passed: false });
   });
 
   /** @scenario "A verdict that cannot be recorded is still answered" */

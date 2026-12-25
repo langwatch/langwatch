@@ -15,6 +15,8 @@ export type EvaluationDispatchData =
       data: Record<string, unknown>;
       /** Other fields the caller sent, which an LLM judge's prompt may name. */
       placeholders?: Record<string, unknown>;
+      /** The placeholders are content too: a judge is asked though input and output are empty. */
+      judgesPlaceholders?: true;
     }>
   | Readonly<{ type: "custom"; data: Record<string, unknown> }>;
 

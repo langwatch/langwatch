@@ -3,6 +3,7 @@ import type {
   GuardrailConversationInput,
 } from "@langwatch/evaluation-contract";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
+import { extractReadableText } from "@langwatch/trace-contract/transcript";
 
 import {
   EVALUATION_THREAD_READ_MAX_BYTES,
@@ -19,15 +20,9 @@ type EvaluationGuardrailCallDeps = Readonly<{
     | "resolveApiKeyProtections"
     | "renderReadableTrace"
     | "renderThreadTranscript"
+    | "renderTraceMessages"
   >;
 }>;
-
-function turnOf({ input, output }: Trace): GuardrailConversation["turns"][number] {
-  return {
-    ...(input?.value ? { input: input.value } : {}),
-    ...(output?.value ? { output: output.value } : {}),
-  };
-}
 
 /**
  * What a guardrail call over REST or an SDK asks before its evaluator runs (ADR-282).
@@ -71,10 +66,30 @@ export class EvaluationGuardrailCallService {
       traces,
       maxTokens: evaluationRenderBudget({ settings }),
     });
-    const turns = traces
-      .toSorted((a, b) => a.timestamps.started_at - b.timestamps.started_at)
-      .map(turnOf);
+    const ordered = traces.toSorted((a, b) => a.timestamps.started_at - b.timestamps.started_at);
 
-    return { transcript, turns };
+    return { transcript, turns: await Promise.all(ordered.map((trace) => this.turnOf(trace))) };
+  }
+
+  /** A side with no captured text reads its model span's messages, as the transcript does. */
+  private async turnOf(trace: Trace): Promise<GuardrailConversation["turns"][number]> {
+    const [input, output] = await Promise.all([
+      trace.input?.value || this.messagesText({ trace, side: "input" }),
+      trace.output?.value || this.messagesText({ trace, side: "output" }),
+    ]);
+
+    return { ...(input ? { input } : {}), ...(output ? { output } : {}) };
+  }
+
+  private async messagesText({
+    trace,
+    side,
+  }: {
+    trace: Trace;
+    side: "input" | "output";
+  }): Promise<string> {
+    const messages = await this.deps.traces.renderTraceMessages({ trace, side });
+
+    return extractReadableText(messages, side === "input" ? "user" : "assistant");
   }
 }

@@ -22,6 +22,10 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 
+import { sendsImage } from "./evaluation-llm-judge-call.rules.ts";
+import { instantEvalJudgeOf } from "./instant-eval-judge-dispatch.rules.ts";
+import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
+
 /** The longest a guardrail call waits before it answers, whatever its evaluator is doing. */
 export const GUARDRAIL_DEADLINE_MS = 30_000;
 
@@ -30,6 +34,9 @@ export const GUARDRAIL_JUDGE_DEADLINE_MS = 28_000;
 
 /** How long a verdict waits for its record; after that it is answered and recorded behind it. */
 export const GUARDRAIL_RECORD_WAIT_MS = 1_000;
+
+/** How long the call waits to learn its project's flag; one that cannot be read reads as off. */
+export const GUARDRAIL_FLAG_WAIT_MS = 2_000;
 
 const LLM_JUDGES: ReadonlySet<string> = new Set([
   "langevals/llm_boolean",
@@ -56,14 +63,35 @@ type Fields = Record<string, unknown>;
 
 /** The body with its variables under `data`, for a caller that sends them at the top level. */
 export function guardrailBodyOf(body: Fields): Fields {
-  if (Object.hasOwn(body, "data")) return body;
+  if (body.data !== undefined && body.data !== null) return body;
   const call: Fields = {};
   const data: Fields = {};
   for (const [name, value] of Object.entries(body)) {
+    if (name === "data") continue;
     (CALL_FIELDS.has(name) ? call : data)[name] = value;
   }
 
   return { ...call, data };
+}
+
+/** Nothing to read: no value, blank text, or a list or object that holds only such values. */
+function isBlank(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (typeof value !== "object") return false;
+
+  return Object.values(value).every(isBlank);
+}
+
+/** The text a judge is asked with: its messages when it is written as messages, else its prompt. */
+function judgeTextOf(settings: Fields | undefined): string {
+  const messages: unknown[] = Array.isArray(settings?.messages) ? settings.messages : [];
+  const texts = messages
+    .map((message) => (message as { content?: unknown } | null)?.content)
+    .filter((content): content is string => typeof content === "string" && !isBlank(content));
+  if (texts.length > 0) return texts.join("\n");
+
+  return typeof settings?.prompt === "string" ? settings.prompt : "";
 }
 
 /** Which engine keeps the evaluation off live requests, or null when it can judge one. */
@@ -124,8 +152,9 @@ export function withStoredConversation({
 }
 
 /**
- * The first variable the evaluator reads that the call did not send: a declared or required
- * field, a name in the judge's prompt, or any content at all for a judge and PII detection.
+ * The variables the evaluator reads that the call did not send: a declared or required field, a
+ * name in the judge's prompt, or any content at all for a judge and PII detection. An empty
+ * conversation counts as sent only beside other content: the thread's first message.
  */
 export function findMissingGuardrailVariables({
   checkType,
@@ -138,78 +167,109 @@ export function findMissingGuardrailVariables({
   requiredFields: readonly string[];
   settings: Fields | undefined;
 }): string[] {
-  const has = (name: string): boolean => sent[name] !== undefined && sent[name] !== null;
-  const isJudge = LLM_JUDGES.has(checkType);
-  const prompt = isJudge && typeof settings?.prompt === "string" ? settings.prompt : "";
-  const missing = [...new Set([...requiredFields, ...promptVariablesOf(prompt)])].filter(
-    (name) => !has(name),
+  const content = Object.keys(sent).filter(
+    (name) => !SDK_DATA_FIELDS.has(name) && !isBlank(sent[name]),
   );
+  const mayStartEmpty = content.length > 0 && !takesTurns(checkType);
+  const has = (name: string): boolean =>
+    sent[name] !== undefined &&
+    sent[name] !== null &&
+    (name !== GUARDRAIL_CONVERSATION_VARIABLE || mayStartEmpty || !isBlank(sent[name]));
+  const isJudge = LLM_JUDGES.has(checkType);
+  const named = isJudge ? promptVariablesOf(judgeTextOf(settings)) : [];
+  const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
   if (missing.length > 0) return missing;
-  if (checkType === PII_DETECTION_EVALUATOR && !has("input") && !has("output")) return ["input"];
-  if (!isJudge) return [];
-  const content = Object.keys(sent).filter((name) => !SDK_DATA_FIELDS.has(name) && has(name));
+  if (checkType === PII_DETECTION_EVALUATOR && isBlank(sent.input) && isBlank(sent.output)) {
+    return ["input"];
+  }
 
-  return content.length === 0 ? ["input"] : [];
+  return isJudge && content.length === 0 ? ["input"] : [];
 }
 
-/** The evaluator's data, with every other field sent kept for a judge whose prompt names it. */
+/** What a judge reads as the conversation of a thread that starts with this request. */
+const NO_EARLIER_MESSAGES = "(no earlier messages in this conversation)";
+
+const textOf = (value: unknown): string =>
+  typeof value === "string" ? value : JSON.stringify(value);
+
+/** The evaluator's data; a judge also gets every other field sent, for its prompt to name. */
 export function guardrailDataOf({
   checkType,
   sent,
+  settings,
 }: {
   checkType: string;
   sent: Fields;
+  settings?: Fields | undefined;
 }): EvaluationDispatchData {
   const { [GUARDRAIL_CONVERSATION_VARIABLE]: conversation, ...others } = sent;
-  const isText = typeof conversation === "string" && !passesEvaluatorDataThrough(checkType);
-  const data = getEvaluatorDataForParams(checkType, isText ? others : sent);
-  if (data.type !== "default") return data;
-  const placeholders = Object.fromEntries(
-    Object.entries(isText ? sent : others).filter(
-      ([name]) => name === GUARDRAIL_CONVERSATION_VARIABLE || !Object.hasOwn(data.data, name),
-    ),
+  if (LLM_JUDGES.has(checkType)) {
+    return judgeDataOf({ checkType, conversation, others, settings });
+  }
+  const isUnread = typeof conversation === "string" && !takesTurns(checkType);
+
+  return getEvaluatorDataForParams(
+    checkType,
+    isUnread && !passesEvaluatorDataThrough(checkType) ? others : sent,
   );
-
-  return Object.keys(placeholders).length === 0 ? data : { ...data, placeholders };
 }
 
-/** What a judge reads on a guardrail call: its own fields and the variables sent beside them. */
-export function guardrailJudgeDataOf({
-  data,
-  placeholders,
-}: {
-  data: Fields;
-  placeholders?: Fields | undefined;
-}): Fields {
-  return { ...data, ...placeholders };
-}
-
-/** A langevals judge reads input, output and contexts alone, so named variables join its input. */
-export function langevalsGuardrailDataOf({
-  evaluatorType,
+/**
+ * A judge's data. A decision reads its variables beside its own fields. For the others, what no
+ * placeholder can carry joins the contexts: a conversation the prompt does not name, and every
+ * named variable when the content is an image, which langevals judges.
+ */
+function judgeDataOf({
+  checkType,
+  conversation,
+  others,
   settings,
-  data,
-  placeholders,
 }: {
-  evaluatorType: string;
+  checkType: string;
+  conversation: unknown;
+  others: Fields;
   settings: Fields | undefined;
-  data: Fields;
-  placeholders?: Fields | undefined;
-}): Fields {
-  if (!placeholders || !LLM_JUDGES.has(evaluatorType)) return data;
-  const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
-  const sections = promptVariablesOf(prompt).flatMap((name) => {
-    const value = placeholders[name];
-    if (value === undefined || value === null) return [];
-    return [`## ${name}\n${typeof value === "string" ? value : JSON.stringify(value)}`];
-  });
-  if (sections.length === 0) return data;
-  const input = typeof data.input === "string" && data.input ? [data.input] : [];
+}): EvaluationDispatchData {
+  const read = getEvaluatorDataForParams(checkType, others);
+  if (read.type !== "default") return read;
+  const named = new Set(promptVariablesOf(judgeTextOf(settings)));
+  const values = Object.fromEntries(
+    Object.entries({
+      ...read.placeholders,
+      ...(conversation === undefined || conversation === null
+        ? {}
+        : {
+            [GUARDRAIL_CONVERSATION_VARIABLE]: isBlank(conversation)
+              ? NO_EARLIER_MESSAGES
+              : textOf(conversation),
+          }),
+    }).filter(([name]) => !SDK_DATA_FIELDS.has(name) || named.has(name)),
+  );
+  if (instantEvalJudgeOf({ evaluatorType: checkType, settings }).kind === "instant_eval") {
+    return { type: "default", data: { ...read.data, ...values } };
+  }
+  const isImage = sendsImage(read.data);
+  const joined = Object.entries(values).filter(([name]) =>
+    named.has(name) ? isImage : name === GUARDRAIL_CONVERSATION_VARIABLE,
+  );
+  const contexts = [
+    ...(toLangevalsContexts(read.data.contexts) ?? []),
+    ...joined.map(([name, value]) => `## ${name}\n${textOf(value)}`),
+  ];
 
-  return { ...data, input: [...input, ...sections].join("\n\n") };
+  return {
+    type: "default",
+    data: joined.length === 0 ? read.data : { ...read.data, contexts: JSON.stringify(contexts) },
+    placeholders: values,
+    judgesPlaceholders: true,
+  };
 }
 
 export const GUARDRAIL_TIMED_OUT = `The evaluator did not answer within ${GUARDRAIL_JUDGE_DEADLINE_MS / 1000} seconds, so the guardrail did not pass.`;
+
+/** Why a guardrail did not pass when its evaluator skipped and gave no reason. */
+export const GUARDRAIL_SKIPPED =
+  "The evaluator skipped this content, so the guardrail did not pass.";
 
 /** The result of an evaluator stopped at its deadline. */
 export function guardrailTimeoutResult(): SingleEvaluationResult & {

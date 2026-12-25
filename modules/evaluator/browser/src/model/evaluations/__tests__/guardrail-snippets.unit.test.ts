@@ -88,4 +88,19 @@ describe("guardrailSnippetOf", () => {
   it.each(LANGUAGES)("sends the thread's id in %s", (language) => {
     expect(snippet(language, [], true)).toMatch(/thread_id=|threadId,|"thread_id":/);
   });
+
+  /** @scenario "Variables get names each language accepts" */
+  it("gives every variable a name of its own that the language accepts", () => {
+    const variables = ["input", "message", "class", "order.id", "order_id", "2nd"];
+
+    const typescript = snippet("typescript", variables);
+    expect(typescript).toContain(
+      "llmStep(message: string, message_2: unknown, class_2: unknown, order_id: unknown, order_id_2: unknown, value_2nd: unknown)",
+    );
+    expect(typescript).toContain("class: class_2");
+    expect(snippet("python", variables)).toContain(
+      "def llm_step(user_input: str, message, class_2,",
+    );
+    expect(snippet("go", ["body", "type"])).toContain("llmStep(body_2 any, type_2 any)");
+  });
 });

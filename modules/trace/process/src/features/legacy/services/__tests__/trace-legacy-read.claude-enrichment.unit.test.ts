@@ -562,6 +562,24 @@ describe("TraceService — multi-trace read enrichment", () => {
       expect(getLogs).toHaveBeenCalledTimes(1);
     });
 
+    it("holds the joined content to the reader's protections", async () => {
+      mockGetTracesWithSpansByThreadIds.mockResolvedValue([
+        makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan()] }),
+      ]);
+      const service = makeService(vi.fn().mockResolvedValue(CLAUDE_LOG_ROWS));
+
+      const traces = await service.getTracesWithSpansByThreadIds({
+        authorization: OWN_READ,
+        projectId: PROJECT_ID,
+        threadIds: ["thread-1"],
+        protections: { ...protections, canSeeCapturedInput: false, canSeeCapturedOutput: false },
+      });
+
+      expect(JSON.stringify(traces)).not.toContain("summarise the repo");
+      expect(JSON.stringify(traces)).not.toContain("Here is the summary.");
+      expect(traces[0]?.spans?.[0]?.output).toEqual({ type: "text", value: "[REDACTED]" });
+    });
+
     it("does not read logs when no trace is coding-agent origin", async () => {
       mockGetTracesWithSpansByThreadIds.mockResolvedValue([
         makeTrace({ origin: "application", spans: [claudeLlmSpan()] }),

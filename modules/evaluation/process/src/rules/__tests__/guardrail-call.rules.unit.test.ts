@@ -6,8 +6,6 @@ import {
   findMissingGuardrailVariables,
   guardrailBodyOf,
   guardrailDataOf,
-  guardrailJudgeDataOf,
-  langevalsGuardrailDataOf,
 } from "../guardrail-call.rules.ts";
 
 const JUDGE = "langevals/llm_boolean";
@@ -24,6 +22,10 @@ describe("guardrailBodyOf", () => {
   it("leaves a body that sends data as it is", () => {
     const body = { data: { input: "hi" }, reply: "kept" };
     expect(guardrailBodyOf(body)).toBe(body);
+  });
+
+  it("reads a null data as none sent", () => {
+    expect(guardrailBodyOf({ data: null, thread_id: "th" })).toEqual({ thread_id: "th", data: {} });
   });
 });
 
@@ -65,23 +67,86 @@ describe("findMissingGuardrailVariables", () => {
   });
 });
 
-describe("what a judge is handed on a guardrail call", () => {
-  /** @scenario "A decision judges the variables sent beside its own fields" */
-  it("gives a decision judge the variable beside its own fields", () => {
-    const data = guardrailDataOf({ checkType: JUDGE, sent: { output: "Refunded", order: "A-1" } });
-    if (data.type !== "default") throw new Error("a judge reads default data");
-
-    expect(guardrailJudgeDataOf(data)).toMatchObject({ output: "Refunded", order: "A-1" });
-  });
-
-  it("adds a named variable to a langevals judge's input and leaves others out", () => {
-    const judged = langevalsGuardrailDataOf({
-      evaluatorType: JUDGE,
-      settings: { prompt: "Is {{output}} right for {{order}}?" },
-      data: { input: "refund me", output: "Refunded" },
-      placeholders: { order: { id: 1 }, note: "unused" },
+describe("a guardrail's conversation", () => {
+  const settings = { prompt: "Judge {{conversation}}" };
+  const missing = (sent: Record<string, unknown>, checkType = JUDGE, requiredFields = [""]) =>
+    findMissingGuardrailVariables({
+      checkType,
+      sent,
+      requiredFields: requiredFields.filter(Boolean),
+      settings,
     });
 
-    expect(judged).toEqual({ input: 'refund me\n\n## order\n{"id":1}', output: "Refunded" });
+  /** @scenario "An empty conversation on its own does not pass" */
+  it.each([[""], [[]], [[{}]]])(
+    "names %j as missing when it is all that was sent",
+    (conversation) => {
+      expect(missing({ conversation })).toEqual(["conversation"]);
+      expect(
+        missing({ input: "hi", conversation }, "langevals/query_resolution", ["conversation"]),
+      ).toEqual(["conversation"]);
+    },
+  );
+
+  /** @scenario "The first message of a thread is judged" */
+  it("tells the judge there are no earlier messages beside the newest one", () => {
+    const sent = { input: "hi", conversation: "" };
+
+    expect(missing(sent)).toEqual([]);
+    expect(guardrailDataOf({ checkType: JUDGE, sent, settings })).toMatchObject({
+      data: { input: "hi" },
+      placeholders: { conversation: "(no earlier messages in this conversation)" },
+    });
+  });
+
+  it("keeps messages in any shape for the judge to read", () => {
+    const conversation = [{ role: "user", content: "hi" }];
+
+    expect(guardrailDataOf({ checkType: JUDGE, sent: { conversation }, settings })).toMatchObject({
+      placeholders: { conversation: JSON.stringify(conversation) },
+    });
+  });
+});
+
+describe("what a judge is handed on a guardrail call", () => {
+  const settings = { model: "openai/gpt-6-luna", prompt: "Is {{output}} right for {{order}}?" };
+
+  /** @scenario "A decision judges the variables sent beside its own fields" */
+  it("gives a decision judge the variable beside its own fields", () => {
+    const data = guardrailDataOf({
+      checkType: JUDGE,
+      sent: { output: "Refunded", order: "A-1", trace_id: "t" },
+      settings: { ...settings, model: "langwatch/instant-evals" },
+    });
+
+    expect(data).toMatchObject({ data: { output: "Refunded", order: "A-1" } });
+    expect(data.data).not.toHaveProperty("trace_id");
+    expect(data).not.toHaveProperty("placeholders");
+  });
+
+  /** @scenario "A judge asked about an image still reads the named variables" */
+  it("adds a named variable to the contexts beside an image and leaves others out", () => {
+    const image = "https://files.example.com/receipt.png";
+    const { data } = guardrailDataOf({
+      checkType: JUDGE,
+      sent: { output: image, contexts: ["the policy"], order: { id: 1 }, note: "unused" },
+      settings,
+    });
+
+    expect(data).toMatchObject({
+      output: image,
+      contexts: JSON.stringify(["the policy", '## order\n{"id":1}']),
+    });
+  });
+
+  it("reads the names in a judge written as messages", () => {
+    expect(
+      findMissingGuardrailVariables({
+        checkType: JUDGE,
+        sent: { output: "Refunded" },
+        requiredFields: [],
+        settings: { prompt: "", messages: [{ role: "user", content: "Check {{order}}" }] },
+      }),
+    ).toEqual(["order"]);
   });
 });

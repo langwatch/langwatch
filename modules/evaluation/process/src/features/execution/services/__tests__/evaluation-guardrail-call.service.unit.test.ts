@@ -35,6 +35,14 @@ function serviceOver(traces: Trace[]) {
         return traces;
       },
       renderThreadTranscript: async () => "the transcript",
+      renderTraceMessages: async ({ trace, side }) =>
+        trace.trace_id === "from-spans"
+          ? JSON.stringify([
+              side === "input"
+                ? { role: "user", content: "can I return it?" }
+                : { role: "assistant", content: "yes" },
+            ])
+          : null,
     }),
   });
   const read = () =>
@@ -70,6 +78,17 @@ describe("EvaluationGuardrailCallService.readConversation", () => {
       expect(principals).toEqual([PRINCIPAL]);
       expect(reads).toHaveLength(1);
       expect(reads[0]).toMatchObject({ threadIds: ["th_41c9"], protections: PROTECTIONS });
+    });
+  });
+
+  describe("given a trace whose text is only in its model span", () => {
+    /** @scenario "A turn with no captured text reads its model span's messages" */
+    it("answers the messages as the turn", async () => {
+      const { output: _none, ...bare } = turn({ id: "from-spans", startedAt: 1_000 });
+
+      await expect(serviceOver([bare]).read()).resolves.toMatchObject({
+        turns: [{ input: "can I return it?", output: "yes" }],
+      });
     });
   });
 });

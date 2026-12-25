@@ -37,10 +37,6 @@ import {
   findUnavailability,
   unavailableEvaluatorMessage,
 } from "../../../rules/evaluator-availability-service.rules.ts";
-import {
-  guardrailJudgeDataOf,
-  langevalsGuardrailDataOf,
-} from "../../../rules/guardrail-call.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
@@ -404,12 +400,8 @@ export class EvaluationExecutionService {
     dispatch: Extract<ReturnType<typeof instantEvalJudgeOf>, { kind: "instant_eval" }>;
     droppedCategories: string[];
   }): Promise<SingleEvaluationResult> {
-    const { data } = params;
     return this.instantEvals.answer({
       ...params,
-      ...(params.isGuardrail && data.type === "default"
-        ? { data: { data: guardrailJudgeDataOf(data) } }
-        : {}),
       judge: dispatch.judge,
       ...(dispatch.decisionModel === undefined ? {} : { decisionModel: dispatch.decisionModel }),
       ...(dispatch.isRoutable ? { isRoutable: true } : {}),
@@ -466,10 +458,7 @@ export class EvaluationExecutionService {
     if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
       return this.languageDetection.run({ ...run, evaluator });
     }
-    const judged = params.isGuardrail
-      ? langevalsGuardrailDataOf({ evaluatorType, settings, ...data })
-      : data.data;
-    return this.langevalsRun.run({ ...run, data: judged, evaluatorType: builtInType, evaluator });
+    return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
 
   /**

@@ -32,11 +32,22 @@ Feature: Any evaluation answers as a guardrail
     Then the decision model reads the text of "order"
 
   @unit
-  Scenario: A judge that runs outside the app still reads the named variables
-    Given an LLM judge that takes input, output and contexts alone
-    When a guardrail run carries a variable its prompt names
-    Then the variable joins the judge's input under its own name
-    And a run that is not a guardrail is handed what it always was
+  Scenario: A judge asked about an image still reads the named variables
+    Given a guardrail call whose output is one image, which langevals judges
+    When the call sends a variable the judge's prompt names
+    Then the variable joins the judge's contexts under its own name
+
+  @unit
+  Scenario: With the flag off a judge outside the app is handed what it always was
+    Given a project with release_online_evaluations_editor off
+    When a guardrail call sends a variable the judge's prompt names
+    Then langevals is sent the judge's own fields alone
+
+  @unit
+  Scenario: A judge whose prompt does not name the conversation still reads it
+    Given an LLM judge whose prompt names no variable
+    When a guardrail call sends a conversation, or the thread of one
+    Then the conversation joins the judge's contexts
 
   @integration
   Scenario: A variable the evaluator reads and the call leaves out is refused by name
@@ -67,6 +78,23 @@ Feature: Any evaluation answers as a guardrail
     Given a thread no trace carries yet
     When its conversation is read
     Then the transcript is empty and there are no turns
+
+  @unit
+  Scenario: An empty conversation on its own does not pass
+    When a guardrail call sends an empty conversation, or a thread with none, and nothing else
+    Then the conversation is named as the missing variable
+
+  @unit
+  Scenario: The first message of a thread is judged
+    Given an LLM judge whose prompt names {{conversation}}
+    When a guardrail call sends the newest message and a thread with no stored traces
+    Then the judge reads that there are no earlier messages
+
+  @unit
+  Scenario: A turn with no captured text reads its model span's messages
+    Given a stored trace with no captured input or output and a model span with messages
+    When its conversation is read
+    Then the turn carries the user's message and the reply
 
   @unit
   Scenario: Turns are read oldest first with the key's own protections
@@ -100,14 +128,14 @@ Feature: Any evaluation answers as a guardrail
 
   @integration
   Scenario: A Deterministic evaluation is refused by name on the evaluate door too
-    When an evaluate call that is not a guardrail names a Deterministic evaluation
+    When an evaluate call that is not a guardrail names a Deterministic or a batch evaluation
     Then it answers 422 with code "engine_not_realtime"
 
   @integration
   Scenario: A guardrail whose evaluator failed does not pass
     Given an evaluator that answers an error, throws, or skips
     When a guardrail call runs it
-    Then it answers 200 with passed false and the reason
+    Then it answers 200 with passed false, a code and the reason
 
   @integration
   Scenario: A guardrail that names no evaluator does not pass
@@ -128,6 +156,12 @@ Feature: Any evaluation answers as a guardrail
     Then the guardrail answers passed false with code "evaluator_timeout"
 
   @integration
+  Scenario: A flag read that stalls reads as off
+    Given a flag store that does not answer
+    When 2 seconds pass
+    Then the guardrail runs as it does with the flag off
+
+  @integration
   Scenario: A verdict that cannot be recorded is still answered
     Given an evaluator that passes the content
     And a pipeline that refuses its record
@@ -143,7 +177,7 @@ Feature: Any evaluation answers as a guardrail
 
   @integration
   Scenario: A guardrail that is switched off lets requests through
-    Given an online evaluation that is switched off
+    Given an online evaluation that is switched off, a batch one included
     When a guardrail call names it
     Then it answers skipped with passed true
 
@@ -157,6 +191,13 @@ Feature: Any evaluation answers as a guardrail
   Scenario: The Python SDK keeps an answer that did not pass
     Given the evaluate API answers a server error with passed false
     When the Python SDK runs a guardrail
+    Then the result has the error status and passed is false
+    And it stays false when the retries after it cannot connect
+
+  @unit
+  Scenario: The Python SDK does not pass a thread the key may not read
+    Given an API key without traces:view
+    When the Python SDK runs a guardrail with a thread_id
     Then the result has the error status and passed is false
 
   @unit

@@ -60766,6 +60766,9 @@ type PostApiDatasetEvaluate200JSONResponseBody0Status string
 
 // PostApiDatasetEvaluate200JSONResponseBody1 defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody1 struct {
+	// Code On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`
+	Code *string `json:"code,omitempty"`
+
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
 		Amount   float32 `json:"amount"`
@@ -61189,6 +61192,9 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody0Status string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 struct {
+	// Code On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`
+	Code *string `json:"code,omitempty"`
+
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
 		Amount   float32 `json:"amount"`
@@ -61303,6 +61309,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status st
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
+	// Code On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`
+	Code *string `json:"code,omitempty"`
+
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
 		Amount   float32 `json:"amount"`
@@ -63814,8 +63823,8 @@ type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
 	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
-	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
-	Data map[string]interface{} `json:"data"`
+	// Data The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.
+	Data *map[string]interface{} `json:"data,omitempty"`
 
 	// EvaluationId Supply your own id to make the call idempotent
 	EvaluationId *string `json:"evaluation_id,omitempty"`
@@ -63864,6 +63873,9 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody0Status string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 struct {
+	// Code On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`
+	Code *string `json:"code,omitempty"`
+
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
 		Amount   float32 `json:"amount"`
@@ -63928,8 +63940,8 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
 	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
-	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
-	Data map[string]interface{} `json:"data"`
+	// Data The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.
+	Data *map[string]interface{} `json:"data,omitempty"`
 
 	// EvaluationId Supply your own id to make the call idempotent
 	EvaluationId *string `json:"evaluation_id,omitempty"`
@@ -63978,6 +63990,9 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status str
 
 // PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
+	// Code On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`
+	Code *string `json:"code,omitempty"`
+
 	// Cost What the attempt cost, when the evaluator spent money before declining to score
 	Cost *struct {
 		Amount   float32 `json:"amount"`

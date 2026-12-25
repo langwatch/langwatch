@@ -161,6 +161,13 @@ Feature: Guardrails Drawer
     Then the code should use the evaluator ID as fallback
     Or a warning should suggest generating a slug
 
+  @unit
+  Scenario: Variables get names each language accepts
+    Given an evaluator that reads "class", and two variables that would share a name
+    When the code is shown in Python, TypeScript or Go
+    Then each variable has its own parameter name that the language accepts
+    And the request still sends the variables under their own names
+
   Scenario: API key placeholder in code
     Given the guardrails code block is displayed
     Then the code should include a placeholder for the API key

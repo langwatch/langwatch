@@ -60,17 +60,36 @@ export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config
   };
 }
 
+/** Names a snippet cannot give a value: the language's own words and what the snippet declares. */
+const TAKEN_NAMES = {
+  python:
+    "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield str langwatch guardrail llm_step thread_id",
+  typescript:
+    "any arguments as async await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static string super switch this throw true try typeof undefined unknown var void while with yield Promise LangWatch langwatch guardrail llmStep threadId",
+  go: "any bool break byte bytes case chan const context continue default defer else err error fallthrough false fmt for func go goto http if import interface json main map nil os out package range req resp return select string struct switch true type var body ctx guardrail llmStep threadID _",
+} as const;
+
+/** Each variable with a name of its own that the language accepts; the key sent stays the same. */
 function valuesOf({
   variables,
   input,
+  language,
 }: {
   variables: readonly string[];
   input: string;
+  language: keyof typeof TAKEN_NAMES;
 }): SnippetValue[] {
-  return variables.map((variable) => ({
-    variable,
-    identifier: variable === "input" ? input : variable.replaceAll(/\W/g, "_"),
-  }));
+  const taken = new Set(TAKEN_NAMES[language].split(" "));
+
+  return variables.map((variable) => {
+    const word = variable === "input" ? input : variable.replaceAll(/\W/g, "_");
+    const base = /^\d/.test(word) ? `value_${word}` : word;
+    let identifier = base;
+    for (let copy = 2; taken.has(identifier); copy++) identifier = `${base}_${copy}`;
+    taken.add(identifier);
+
+    return { variable, identifier };
+  });
 }
 
 const indented = (lines: readonly string[], indent: string): string =>
@@ -83,7 +102,7 @@ function pythonCode({
   hasThread,
   isAsync,
 }: GuardrailSnippet & { isAsync: boolean }) {
-  const values = valuesOf({ variables, input: "user_input" });
+  const values = valuesOf({ variables, input: "user_input", language: "python" });
   const parameters = [
     ...values.map(({ variable, identifier }) =>
       variable === "input" ? `${identifier}: str` : identifier,
@@ -120,7 +139,7 @@ ${isAsync ? "async " : ""}def llm_step(${parameters}):
 }
 
 function typescriptCode({ slug, name, variables, hasThread }: GuardrailSnippet) {
-  const values = valuesOf({ variables, input: "message" });
+  const values = valuesOf({ variables, input: "message", language: "typescript" });
   const parameters = [
     ...values.map(
       ({ variable, identifier }) => `${identifier}: ${variable === "input" ? "string" : "unknown"}`,
@@ -164,7 +183,7 @@ async function llmStep(${parameters}): Promise<string> {
 
 /** The Go SDK has no call that runs an evaluator, so the example posts to the evaluate route. */
 function goCode({ slug, name, variables, hasThread, endpoint }: GuardrailSnippet) {
-  const values = valuesOf({ variables, input: "userInput" });
+  const values = valuesOf({ variables, input: "userInput", language: "go" });
   const parameters = [
     ...values.map(
       ({ variable, identifier }) => `${identifier} ${variable === "input" ? "string" : "any"}`,

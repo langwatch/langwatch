@@ -153,29 +153,3 @@ describe("EvaluationExecutionService settings reach the judge", () => {
     });
   });
 });
-
-describe("a run that carries a variable its judge's prompt names", () => {
-  const run = (isGuardrail: boolean) => ({
-    projectId: "proj-1",
-    evaluatorType: "langevals/llm_boolean",
-    settings: { model: "openai/gpt-5-mini", prompt: "Is {{output}} right for {{order}}?" },
-    data: {
-      type: "default" as const,
-      data: { output: "Refunded" },
-      placeholders: { order: "Order A-1" },
-    },
-    isGuardrail,
-  });
-
-  /** @scenario "A judge that runs outside the app still reads the named variables" */
-  it("joins the variable to the judge's input on a guardrail run alone", async () => {
-    const { service, evaluate } = buildService();
-
-    await service.executeForData(run(true));
-    await service.executeForData(run(false));
-
-    const handed = evaluate.mock.calls.map(([call]) => JSON.stringify(call.data));
-    expect(handed[0]).toContain("## order\\nOrder A-1");
-    expect(handed[1]).not.toContain("Order A-1");
-  });
-});
