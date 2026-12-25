@@ -9,6 +9,7 @@ import { valuesInText } from "./experiment-comparison-limit.rules.ts";
 import { type CountValues, isFields, isPresent } from "./experiment-incomplete-cells.rules.ts";
 
 const LONGEST_KEY = 1000;
+const NOTHING: ReadonlySet<string> = new Set();
 
 /** A text of a fixed length that stands for this one. */
 export const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -18,13 +19,14 @@ export const lookupKey = (text: string): string =>
   text.length > LONGEST_KEY ? digestOf(text) : text;
 
 /** One call a level, and no object for its arguments, so a deep value does not run out of stack. */
-function writeText(held: unknown, parts: string[]): void {
+function writeText(held: unknown, parts: string[], leftOut: ReadonlySet<string>): void {
   let separator = "";
   if (Array.isArray(held)) {
     parts.push("[");
-    for (const item of held) {
+    // Empty items at the end say the same as none.
+    for (const item of held.slice(0, held.findLastIndex(isPresent) + 1)) {
       parts.push(separator);
-      writeText(item, parts);
+      writeText(item, parts, leftOut);
       separator = ",";
     }
     parts.push("]");
@@ -37,9 +39,9 @@ function writeText(held: unknown, parts: string[]): void {
   parts.push("{");
   for (const name of Object.keys(held).toSorted()) {
     const field = held[name];
-    if (!isPresent(field)) continue;
+    if (!isPresent(field) || leftOut.has(name)) continue;
     parts.push(separator, JSON.stringify(name), ":");
-    writeText(field, parts);
+    writeText(field, parts, leftOut);
     separator = ",";
   }
   parts.push("}");
@@ -52,10 +54,16 @@ function writeText(held: unknown, parts: string[]): void {
  */
 export function asText({
   value,
+  leftOut = NOTHING,
   count,
-}: Readonly<{ value: unknown; count?: CountValues }>): string {
+}: Readonly<{
+  value: unknown;
+  /** The names of fields to leave out, at any depth. */
+  leftOut?: ReadonlySet<string>;
+  count?: CountValues;
+}>): string {
   const parts: string[] = [];
-  writeText(value, parts);
+  writeText(value, parts, leftOut);
   const text = parts.join("");
   count?.(parts.length + valuesInText(text));
   return text;

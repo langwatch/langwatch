@@ -118,14 +118,16 @@ describe("given a result with more fields than are looked up", () => {
   });
 });
 
-describe("given two wide new results over 40 wide stored ones", () => {
+describe("given two wide results without a text over 40 wide stored ones", () => {
   const FIELDS = 200;
   const STORED_ROWS = 40;
   const values = Object.fromEntries(Array.from({ length: FIELDS }, (_none, at) => [`f${at}`, 1]));
-  const rowsOf = ({ length, said }: { length: number; said: string }) => {
+  type Said = { length: number; said: string; reply: string };
+  const rowsOf = ({ length, said, reply }: Said) => {
     const outputs = Array.from({ length }, (_none, row) => ({
       ...values,
-      reply: `${said} ${row}`,
+      said: `${said} ${row}`,
+      reply,
     }));
     return rowsByColumn(asOutputs({ agent: outputs })).get("agent") ?? [];
   };
@@ -139,8 +141,8 @@ describe("given two wide new results over 40 wide stored ones", () => {
       counterFor: () => count,
       isPassed: () => counted > mostValues,
     };
-    const stored = rowsOf({ length: STORED_ROWS, said: "Answer" });
-    const sent = rowsOf({ length: 2, said: "New" });
+    const stored = rowsOf({ length: STORED_ROWS, said: "Answer", reply: "Hello" });
+    const sent = rowsOf({ length: 2, said: "New", reply: PLACEHOLDER });
     const columns = [{ sent, stored, isVerdict: false, isCopied: [false, false] }];
     const isAmbiguous = holdsAmbiguousRow({ columns, displaced: stored, limit });
     return { isAmbiguous, counted };

@@ -18,7 +18,7 @@ type CountedCell = ComparedCell & Readonly<{ count?: CountValues }>;
 type Metadata = TargetRowMetadata | null | undefined;
 
 /** What a copy of a verdict may lack: its costs, its raw answer and what explains it. */
-const LEFT_OUT_OF_VERDICTS: ReadonlySet<string> = new Set([
+export const LEFT_OUT_OF_VERDICTS: ReadonlySet<string> = new Set([
   "cost",
   "total_cost",
   "response_cost",

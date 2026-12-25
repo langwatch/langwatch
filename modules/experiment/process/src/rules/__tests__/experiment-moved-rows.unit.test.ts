@@ -674,8 +674,8 @@ describe("given a save that compares large stored rows again and again", () => {
     expect(savedOver({ stored, sent: naming(5000) })).toEqual(REFUSED);
   });
 
-  /** @scenario "A save that needs too many comparisons is refused" */
-  it("refuses complete rows that each look like many large ones", () => {
+  /** @scenario "A complete row is saved however many stored rows look like it" */
+  it("saves complete rows that each look like many large ones", () => {
     const inJudge = (outputs: unknown[]) =>
       boardWith({ ...EMPTY, runId: "run-1", targetOutputs: { judge: outputs } });
     const savedWith = (valuesPerRow: number) => {
@@ -689,7 +689,6 @@ describe("given a save that compares large stored rows again and again", () => {
       return acceptedBoard({ sent: inJudge(sent), stored: inJudge(stored) });
     };
 
-    expect(savedWith(1).kind).toBe("accepted");
-    expect(savedWith(1000)).toEqual(REFUSED);
+    expect(savedWith(1000).kind).toBe("accepted");
   });
 });

@@ -139,8 +139,24 @@ Feature: A board saved over a stored one keeps its complete results
   Scenario: A complete row is saved however many stored rows look like it
     Given a stored board without trace ids, with few different outputs and a verdict in each row
     When a save holds the whole results with one evaluator's verdicts cleared
-    Then the save is accepted, as long as the whole save stays within its limit of comparisons
-    And 400 rows told apart by nine pass or fail evaluators are within it
+    Then the save is accepted
+    And so it is with thousands of rows told apart only by nine pass or fail evaluators
+
+  @unit
+  Scenario: A complete save of an old board is accepted however large it is
+    Given a stored board of five columns and three evaluators without trace ids
+    When a save of the same run replaces every result, or empties or fills one column to run it again
+    Or it adds, clears, removes or runs again one evaluator on every row
+    Or it deletes the top row
+    Then the save is accepted and each cell holds what was sent
+    And each result is read only a few times
+
+  @unit
+  Scenario: An incomplete row among uneven ones refuses the save
+    Given stored rows without trace ids, of which only some hold a cost, an explanation or a code
+    When a save moves one of them without one of these, whatever else it still holds
+    Then the save is refused
+    And so is one that holds such a row in a board that is otherwise run again
 
   @unit
   Scenario: A small save cannot hold up the server

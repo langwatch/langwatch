@@ -28,6 +28,6 @@ describe("given values to name by a text", () => {
     const text = asText({ value: { b: [1, null, {}], "1023": "One", a: null } });
 
     expect(text).toBe('{"1023":"One","b":[1,null,{}]}');
-    expect(asText({ value: { "1023": "One", b: [1, null, { c: null }] } })).toBe(text);
+    expect(asText({ value: { "1023": "One", b: [1, null, { c: null }, null] } })).toBe(text);
   });
 });

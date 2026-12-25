@@ -4,6 +4,7 @@
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
 import { type ComparisonLimit, valuesInText } from "./experiment-comparison-limit.rules.ts";
+import { completeRowLookup } from "./experiment-complete-rows.rules.ts";
 import {
   type CountValues,
   isFields,
@@ -192,7 +193,7 @@ function rowKeys({ count }: Readonly<{ count: CountValues }>) {
   const evaluatorsText = (evaluators: ReadonlySet<string>): string =>
     shortened(JSON.stringify([...evaluators].map(shortened).toSorted()));
 
-  return { textOf, eachPart, evaluatorsText };
+  return { textOf, eachPart, evaluatorsText, outputKeyOf, shortened };
 }
 
 const isWholeCopy = (row: ComparedRow): boolean => isRowCopy(row) && !isRowCutShort(row);
@@ -201,57 +202,38 @@ const isWholeCopy = (row: ComparedRow): boolean => isRowCopy(row) && !isRowCutSh
 type Search = Readonly<{
   sent: ResultRow;
   isVerdict: boolean;
-  hasEveryText: boolean;
   /** The row stored at each place it was sent at. */
   owns: ResultRow[];
+  /** Finds the stored rows it could be. Undefined for a row that lacks a text. */
+  findLikely?: () => readonly ResultRow[];
 }>;
-
-/**
- * What a row sent is looked up by: its text, or the row itself when it lacks some.
- * Undefined when it needs no look-up.
- */
-function findSearchKey({
-  row,
-  own,
-  isVerdict,
-  column,
-  textOf,
-  isDisplaced,
-}: Readonly<{
-  row: ResultRow;
-  own: ResultRow;
-  isVerdict: boolean;
-  column: string;
-  textOf: (row: ResultRow) => string;
-  isDisplaced: (text: string) => boolean;
-}>): ResultRow | string | undefined {
-  if (row.metadata?.traceId || isEmptyRow(row)) return undefined;
-  if (rowLacksText({ sent: row, stored: EMPTY_ROW })) return row;
-  if (isWholeCopy({ sent: row, stored: own, isVerdict })) return undefined;
-  const text = textOf(row);
-  return isDisplaced(text) ? undefined : `${column} ${text}`;
-}
 
 /** The rows to look up. Complete rows that say the same are one, wherever they were sent. */
 function searchesIn({
   columns,
-  keys: { textOf, evaluatorsText },
-  isDisplaced,
+  evaluatorsText,
+  searchOf,
 }: Readonly<{
   columns: readonly ComparedColumn[];
-  keys: ReturnType<typeof rowKeys>;
-  isDisplaced: (text: string) => boolean;
+  evaluatorsText: (evaluators: ReadonlySet<string>) => string;
+  searchOf: ReturnType<typeof completeRowLookup>;
 }>): Search[] {
   const searches = new Map<ResultRow | string, Search>();
   for (const { sent, stored, isVerdict } of columns) {
     const column = `${isVerdict} ${evaluatorsText((sent[0] ?? EMPTY_ROW).evaluators)}`;
     for (const [index, row] of sent.entries()) {
       const own = stored[index] ?? EMPTY_ROW;
-      const key = findSearchKey({ row, own, isVerdict, column, textOf, isDisplaced });
-      if (key === undefined) continue;
+      if (row.metadata?.traceId || isEmptyRow(row)) continue;
+      if (rowLacksText({ sent: row, stored: EMPTY_ROW })) {
+        searches.set(row, { sent: row, isVerdict, owns: [own] });
+        continue;
+      }
+      if (isWholeCopy({ sent: row, stored: own, isVerdict })) continue;
+      const found = searchOf({ sent: row, isVerdict, column });
+      if (!found) continue;
 
-      const hasEveryText = key !== row;
-      const search: Search = searches.get(key) ?? { sent: row, isVerdict, hasEveryText, owns: [] };
+      const { key, findLikely } = found;
+      const search: Search = searches.get(key) ?? { sent: row, isVerdict, owns: [], findLikely };
       search.owns.push(own);
       searches.set(key, search);
     }
@@ -268,7 +250,7 @@ const fewestSharing = ({
 
 /** Whether a row sent is a copy of a likely row that says anything else than the one it is over. */
 function isCopyOfAnother({
-  search: { sent, isVerdict, hasEveryText, owns },
+  search: { sent, isVerdict, owns, findLikely },
   likely,
   limit,
 }: Readonly<{ search: Search; likely: readonly ResultRow[]; limit: ComparisonLimit }>): boolean {
@@ -280,11 +262,15 @@ function isCopyOfAnother({
   });
   const isCopied = (pair: Pair): boolean => isRowCopy(counted(pair));
 
-  const copied = likely.filter((stored) => !limit.isPassed() && isCopied({ sent, stored }));
-  const isWhole =
-    hasEveryText &&
-    copied.some((stored) => !limit.isPassed() && !isRowCutShort(counted({ sent, stored })));
-  if (isWhole) return false;
+  const copied: ResultRow[] = [];
+  for (const stored of likely) {
+    if (limit.isPassed()) return true;
+    const pair = counted({ sent, stored });
+    if (!isRowCopy(pair)) continue;
+    // Only a row with all of its texts can be a stored one that moved whole.
+    if (findLikely && !isRowCutShort(pair)) return false;
+    copied.push(stored);
+  }
   if (limit.isPassed()) return true;
   return owns.some((own) =>
     copied.some(
@@ -298,7 +284,8 @@ function isCopyOfAnother({
 
 /**
  * Whether a row sent without a trace id could be another stored row than the one at its place.
- * Each is compared with the stored rows that share the part of it that fewest of them have.
+ * One with all of its texts is compared with the stored rows that hold all it does. Any other is
+ * compared with those that share the part of it that fewest of them have.
  */
 export function holdsAmbiguousRow({
   columns,
@@ -312,15 +299,22 @@ export function holdsAmbiguousRow({
 }>): boolean {
   if (displaced.length === 0) return false;
   const keys = rowKeys({ count: limit.count });
-  const byText = new Map(displaced.map((row) => [keys.textOf(row), row] as const));
-  const distinct = [...byText.values()];
-  const searches = searchesIn({ columns, keys, isDisplaced: (text) => byText.has(text) });
-  if (searches.length === 0) return false;
+  const searchOf = completeRowLookup({ stored: displaced, count: limit.count, ...keys });
+  const searches = searchesIn({ columns, evaluatorsText: keys.evaluatorsText, searchOf });
+  const isAnyCutShort = searches.some(
+    (search) =>
+      search.findLikely &&
+      (limit.isPassed() || isCopyOfAnother({ search, likely: search.findLikely(), limit })),
+  );
+  if (isAnyCutShort) return true;
+  const lackingText = searches.filter(({ findLikely }) => !findLikely);
+  if (lackingText.length === 0) return false;
 
+  const distinct = [...new Map(displaced.map((row) => [keys.textOf(row), row])).values()];
   // Only what a row sent shows is kept, so a large stored board takes little memory.
   const index = new Map<string, ResultRow[]>();
   const lookups: (Search & Readonly<{ sharing: ResultRow[][] }>)[] = [];
-  for (const search of searches) {
+  for (const search of lackingText) {
     if (limit.isPassed()) return true;
     const sharing: ResultRow[][] = [];
     const visit = (part: string): void => {
@@ -343,7 +337,7 @@ export function holdsAmbiguousRow({
   let compared = 0;
   return lookups.some(({ sharing, ...search }) => {
     const likely = fewestSharing({ sharing, all: distinct });
-    if (!search.hasEveryText && likely.length > MOST_COMPARED) return true;
+    if (likely.length > MOST_COMPARED) return true;
     compared += likely.length;
     return compared > MOST_COMPARED_IN_SAVE || isCopyOfAnother({ search, likely, limit });
   });
