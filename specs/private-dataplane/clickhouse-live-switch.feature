@@ -221,6 +221,20 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When one of them does not answer, still has the database or did not end the drop in time
     Then the server does not count as closed, and that replica is named
 
+  @unit
+  Scenario: The driver waits until every replica has the rows written before it asked
+    Given a server of three replicas with rows that one of them has not fetched
+    When the driver waits for the rows of all tables
+    Then it asks for every table at once, and goes on when that replica has them
+    And it does not wait for rows written after it asked
+    And a replica that never gets them stops it, with the table named
+
+  @unit
+  Scenario: A replica of the old server that lacks a row stops the switch
+    Given a row that one replica of the old server does not have
+    When the driver compares both servers
+    Then the partition of that row differs, and that replica is named
+
   @integration
   Scenario: A move is refused while inserts are answered before their rows are stored
     Given an insert of the last hour that did not wait for its flush

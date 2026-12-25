@@ -395,7 +395,9 @@ export class OrganizationMove {
       const began = performance.now();
       const since = await ledger.now();
       await source.settle({ tables: await source.tables() });
+      const settledAt = performance.now();
       const { incomplete } = await this.repeatMutations({ since: copiedSince });
+      const repeatedAt = performance.now();
       const replacedNow = [...new Set([...replaced, ...incomplete])];
       const changed = await source.changedSince({ since: earlier(copiedSince) });
       await copyOf({
@@ -406,8 +408,14 @@ export class OrganizationMove {
       }).copy();
       replaced = [];
       await ledger.recordCopied({ direction, since });
-      const tookMs = performance.now() - began;
-      this.say(`Delta ${round} took ${seconds(tookMs)}`);
+      const ended = performance.now();
+      const tookMs = ended - began;
+      const parts = [
+        `waiting for the replicas ${seconds(settledAt - began)}`,
+        `deletes and updates ${seconds(repeatedAt - settledAt)}`,
+        `copying ${seconds(ended - repeatedAt)}`,
+      ];
+      this.say(`Delta ${round} took ${seconds(tookMs)} (${parts.join(", ")})`);
       if (tookMs > SHORT_DELTA_MS && round < MOST_DELTAS - ROUNDS_TO_REPLACE) continue;
 
       const { differences, source: held } = await contents.differences({ withLimits: true });
@@ -545,7 +553,7 @@ export class OrganizationMove {
     const { source, target, copyOf, contents } = this.options;
     const changed = await source.changedSince({ since: earlier(since) });
     const only = [...changed.keys()];
-    await source.settle({ tables: only });
+    await source.settle({ tables: only, withinMs });
     const { incomplete } = await this.repeatMutations({ since, withinMs });
     if (incomplete.length > 0) {
       throw new HoldAgainError(
@@ -554,7 +562,7 @@ export class OrganizationMove {
       );
     }
     await copyOf({ kind: "last", window: windowFrom(since), only }).copy();
-    await target.settle({ tables: only });
+    await target.settle({ tables: only, withinMs });
     const { differences, source: held } = await contents.differences({
       partitions: changed,
       withLimits: false,

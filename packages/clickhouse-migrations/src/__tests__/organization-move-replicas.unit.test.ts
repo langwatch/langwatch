@@ -1,8 +1,8 @@
 /** @vitest-environment node */
 
 /**
- * Closing a server of three replicas. A local HTTP server answers as ClickHouse does when one of
- * them is away or behind.
+ * Closing a server of three replicas and waiting for them. A local HTTP server answers as
+ * ClickHouse does when one of them is away or behind.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import { createServer, type Server } from "node:http";
@@ -11,6 +11,7 @@ import { text } from "node:stream/consumers";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { differencesOf } from "../organization-move.contents.ts";
 import { OrganizationMoveServer } from "../organization-move.server.ts";
 
 const NAME = "langwatch_move_acme_1";
@@ -34,9 +35,11 @@ describe("given a shared server of three replicas", () => {
   let client: ClickHouseClient;
   let server: OrganizationMoveServer;
   /** What the server answers to a statement that holds the text, the first match first. */
-  let answers: [string, Answer][];
+  let answers: [string, Answer | (() => Answer)][];
+  let sent: string[];
 
   beforeEach(async () => {
+    sent = [];
     answers = [
       ["AS knowsAlias", lines([{ replicas: 3, copies: 3, knowsAlias: 0 }])],
       ["DROP DATABASE", { body: "" }],
@@ -45,7 +48,9 @@ describe("given a shared server of three replicas", () => {
     ];
     http = createServer(async (request, response) => {
       const statement = await text(request);
-      const answer = answers.find(([part]) => statement.includes(part))?.[1] ?? { body: "" };
+      sent.push(statement);
+      const found = answers.find(([part]) => statement.includes(part))?.[1] ?? { body: "" };
+      const answer = typeof found === "function" ? found() : found;
       response.statusCode = answer.status ?? 200;
       if (answer.code !== undefined) {
         response.setHeader("X-ClickHouse-Exception-Code", answer.code);
@@ -115,5 +120,94 @@ describe("given a shared server of three replicas", () => {
       code: "move_server_not_closed",
       message: expect.stringContaining(names),
     });
+  });
+
+  describe("when the driver waits for the rows of two tables", () => {
+    /** Each answer in turn, the last one again and again. */
+    const inTurn = (...each: object[][]) => {
+      let next = 0;
+      return () => lines(each[Math.min(next++, each.length - 1)] ?? []);
+    };
+    const log = (read: number, answered = 3) => [
+      { table: "event_log", written: 7, read: 8, answered: 3 },
+      { table: "stored_spans", written: 41, read, answered },
+    ];
+    const fetch = (id: string) => ({ id, table: "stored_spans" });
+    const asked = (part: string) => sent.filter((statement) => statement.includes(part)).length;
+    const settle = (withinMs?: number) =>
+      server.settle({ tables: ["event_log", "stored_spans"], withinMs });
+
+    /** @scenario "The driver waits until every replica has the rows written before it asked" */
+    it("asks for both at once until the slowest replica read the log and fetched", async () => {
+      answers.push(
+        ["system.replicas", inTurn(log(40), log(41), log(42), log(43))],
+        [
+          "system.replication_queue",
+          inTurn([fetch("a"), fetch("b")], [fetch("b"), fetch("later")], [fetch("later")]),
+        ],
+      );
+
+      await settle();
+
+      expect(asked("log_pointer")).toBe(3);
+      expect(asked("system.replication_queue")).toBe(3);
+      expect(sent.filter((statement) => statement.includes("ON CLUSTER"))).toEqual([
+        expect.stringContaining("SYSTEM FLUSH ASYNC INSERT QUEUE"),
+      ]);
+    });
+
+    /** @scenario "The driver waits until every replica has the rows written before it asked" */
+    it.each([
+      ["does not read the log", log(41), []],
+      ["cannot reach the log", log(42, 2), []],
+      ["does not fetch a part", log(42), [fetch("a")]],
+    ])("stops by the table's name when a replica %s", async (_what, replicas, queue) => {
+      answers.push(
+        ["system.replicas", inTurn(replicas)],
+        ["system.replication_queue", inTurn(queue)],
+      );
+
+      await expect(settle(300)).rejects.toThrow(
+        "Not every replica of langwatch has the rows of stored_spans",
+      );
+    });
+
+    /** @scenario "The driver waits until every replica has the rows written before it asked" */
+    it("does not wait for a table that nothing was ever written to", async () => {
+      const empty = { table: "stored_spans", written: 0, read: 0, answered: 3 };
+      answers.push(["system.replicas", inTurn([...log(42).slice(0, 1), empty])]);
+
+      await expect(settle(300)).resolves.toBeUndefined();
+    });
+  });
+});
+
+describe("given the rows of one table on both servers", () => {
+  const on = (...hosts: string[]) =>
+    hosts.map((host) => ({ replica: `${host}:uuid`, partition: "202651", rows: 3, hash: "9" }));
+  const compare = (source: ReturnType<typeof on>, target = on("new-1", "new-2")) =>
+    differencesOf({ table: "spans", source, sourceReplicas: 3, target, targetReplicas: 2 });
+
+  it("finds no difference where every replica holds the same rows", () => {
+    expect(compare(on("old-1", "old-2", "old-3"))).toEqual([]);
+  });
+
+  it("names the replica of the new server that holds none", () => {
+    expect(compare(on("old-1", "old-2", "old-3"), on("new-1"))).toMatchObject([
+      { sourceRows: 3, targetRows: 0, replica: "a replica with no rows (2)" },
+    ]);
+  });
+
+  /** @scenario "A replica of the old server that lacks a row stops the switch" */
+  it.each([
+    ["one replica of the old server lacks a row", 2, "old-2"],
+    ["one replica of the old server holds none", 0, "a replica with no rows (3)"],
+  ])("names the replica where %s", (_what, rows, replica) => {
+    const behind = on("old-2").map((content) => ({ ...content, rows, hash: "5" }));
+    const source = [...on("old-1", "old-3"), ...behind.filter((content) => content.rows > 0)];
+
+    expect(compare(source)).toEqual([
+      { table: "spans", partition: "202651", sourceRows: 3, targetRows: rows, replica },
+    ]);
   });
 });

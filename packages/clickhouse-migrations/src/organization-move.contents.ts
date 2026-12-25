@@ -1,6 +1,6 @@
 /**
  * Whether two servers hold the same rows of one organization: a count and a sum of row hashes for
- * each partition, on every replica of the server it moves to.
+ * each partition, on every replica of both.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseSettings } from "@clickhouse/client";
@@ -198,8 +198,15 @@ export class OrganizationMoveContents {
           this.contentOf({ side: "source", table, only, settings }),
           this.contentOf({ side: "target", table, only, settings }),
         ]);
-        const targetReplicas = this.options.target.replicas;
-        const differences = differencesOf({ table: table.table, source, target, targetReplicas });
+        const { replicas: sourceReplicas } = this.options.source;
+        const { replicas: targetReplicas } = this.options.target;
+        const differences = differencesOf({
+          table: table.table,
+          source,
+          sourceReplicas,
+          target,
+          targetReplicas,
+        });
         return { differences, source: entriesOf({ table: table.table, contents: source }) };
       },
     });
@@ -221,7 +228,13 @@ export class OrganizationMoveContents {
       run: async (table) => {
         const only = partitions.get(table.table);
         const { settings } = this.options;
-        const contents = await this.contentOf({ side: "source", table, only, settings });
+        const contents = await this.contentOf({
+          side: "source",
+          table,
+          only,
+          settings,
+          isOne: true,
+        });
         return entriesOf({ table: table.table, contents });
       },
     });
@@ -242,16 +255,18 @@ export class OrganizationMoveContents {
     table,
     only,
     settings,
+    isOne = false,
   }: {
     side: "source" | "target";
     table: ComparedTable;
     only: readonly string[] | undefined;
     settings: ClickHouseSettings;
+    /** Asks the replica that answers alone, and not every one. */
+    isOne?: boolean;
   }): Promise<PartitionContent[]> {
     const server = this.options[side];
-    // The rows are copied from the replica that answers here, once it holds every row.
-    const from =
-      side === "source" ? server.named(table.table) : server.everywhere(server.named(table.table));
+    const named = server.named(table.table);
+    const from = isOne ? named : server.everywhere(named);
     const clauses = [`${quoted({ identifier: table.tenantColumn })} IN {tenants:Array(String)}`];
     if (only !== undefined) clauses.push("_partition_id IN {partitions:Array(String)}");
     if (table.expiresAt !== null) {
@@ -304,29 +319,29 @@ export function lateRowsOf({
   });
 }
 
-/** Every partition either side holds rows in, against each replica of the target. */
+/**
+ * Every partition either side holds rows in. One replica of the source is compared with each of the
+ * target and each other one of the source: a row that a replica still lacks is a difference too.
+ */
 export function differencesOf({
   table,
   source,
+  sourceReplicas,
   target,
   targetReplicas,
 }: {
   table: string;
   source: readonly PartitionContent[];
+  sourceReplicas: number;
   target: readonly PartitionContent[];
   targetReplicas: number;
 }): ContentDifference[] {
-  const expected = new Map(source.map((content) => [content.partition, content]));
-  const byReplica = new Map<string, Map<string, PartitionContent>>();
-  for (const content of target) {
-    const partitions = byReplica.get(content.replica) ?? new Map<string, PartitionContent>();
-    byReplica.set(content.replica, partitions.set(content.partition, content));
-  }
-  // A replica with no row of the organization sends no line, so it is counted, never left out.
-  for (let missing = byReplica.size; missing < targetReplicas; missing += 1) {
-    byReplica.set(`a replica with no rows (${missing + 1})`, new Map());
-  }
-  return [...byReplica].flatMap(([replica, held]) =>
+  const [[, expected] = ["", new Map<string, PartitionContent>()], ...others] = byReplicaOf({
+    contents: source,
+    replicas: sourceReplicas,
+  });
+  const compared = [...others, ...byReplicaOf({ contents: target, replicas: targetReplicas })];
+  return compared.flatMap(([replica, held]) =>
     [...new Set([...expected.keys(), ...held.keys()])].flatMap((partition) => {
       const [left, right] = [expected.get(partition), held.get(partition)];
       if (left?.rows === right?.rows && left?.hash === right?.hash) return [];
@@ -341,4 +356,23 @@ export function differencesOf({
       ];
     }),
   );
+}
+
+/** Each replica's partitions; one with no row sends no line, so it is counted, never left out. */
+function byReplicaOf({
+  contents,
+  replicas,
+}: {
+  contents: readonly PartitionContent[];
+  replicas: number;
+}): [string, Map<string, PartitionContent>][] {
+  const byReplica = new Map<string, Map<string, PartitionContent>>();
+  for (const content of contents) {
+    const partitions = byReplica.get(content.replica) ?? new Map<string, PartitionContent>();
+    byReplica.set(content.replica, partitions.set(content.partition, content));
+  }
+  for (let missing = byReplica.size; missing < replicas; missing += 1) {
+    byReplica.set(`a replica with no rows (${missing + 1})`, new Map());
+  }
+  return [...byReplica];
 }

@@ -16,6 +16,9 @@ const ALIAS_SETTING = "allow_experimental_alias_table_engine";
 const NOT_ALIASED = new Set(["goose_db_version"]);
 const ALIASES_AT_ONCE = 6;
 const POLL_MS = 200;
+const SETTLE_WITHIN_MS = 3 * 60_000;
+/** What `SYSTEM SYNC REPLICA ... LIGHTWEIGHT` waits for: rows on their way, never a merge. */
+const FETCHES = ["GET_PART", "ATTACH_PART", "DROP_RANGE", "REPLACE_RANGE", "DROP_PART"];
 /** Deletes and updates of one table repeated as one mutation, which rewrites its parts once. */
 const COMMANDS_AT_ONCE = 50;
 
@@ -216,19 +219,72 @@ export class OrganizationMoveServer {
     }
   }
 
-  /** Stores what the servers' insert buffers hold, and lets this replica read every row. */
-  async settle({ tables }: { tables: readonly string[] }): Promise<void> {
+  /**
+   * Stores what the servers' insert buffers hold, and waits until every replica fetched it. One
+   * question asks for all tables: a statement for each goes through the cluster's own queue, which
+   * took 20 s for 70 tables. The comparison of each replica's rows is what proves the result.
+   */
+  async settle({
+    tables,
+    withinMs = SETTLE_WITHIN_MS,
+  }: {
+    tables: readonly string[];
+    withinMs?: number;
+  }): Promise<void> {
     await this.flushInserts();
-    if (this.replicas < 2) return;
-    await eachAtOnce({
-      items: tables,
-      atOnce: ALIASES_AT_ONCE,
-      run: async (table) => {
-        await this.client.command({
-          query: `SYSTEM SYNC REPLICA${this.onCluster()} ${this.named(table)} LIGHTWEIGHT`,
-        });
-      },
+    if (this.replicas < 2 || tables.length === 0) return;
+    const deadline = performance.now() + withinMs;
+    const waitOr = async (left: readonly string[]) => {
+      if (performance.now() > deadline) {
+        const names = [...new Set(left)].slice(0, 5).join(", ");
+        throw new Error(`Not every replica of ${this.database} has the rows of ${names}`);
+      }
+      await pause(POLL_MS);
+    };
+    const written = new Map((await this.logOf({ tables })).map((row) => [row.table, row.written]));
+    for (;;) {
+      const log = new Map((await this.logOf({ tables })).map((row) => [row.table, row]));
+      const behind = tables.filter((table) => {
+        const { read = 0, answered = 0 } = log.get(table) ?? {};
+        const last = written.get(table) ?? 0;
+        return answered < this.replicas || (last > 0 && read <= last);
+      });
+      if (behind.length === 0) break;
+      await waitOr(behind);
+    }
+    let open = await this.fetchesOf({ tables });
+    while (open.size > 0) {
+      await waitOr([...open.values()]);
+      const now = await this.fetchesOf({ tables });
+      open = new Map([...open].filter(([id]) => now.has(id)));
+    }
+  }
+
+  /** Each table's last entry in the log its replicas share, and how far the slowest one read it. */
+  private logOf({ tables }: { tables: readonly string[] }) {
+    return rowsOf<{ table: string; written: number; read: number; answered: number }>({
+      client: this.client,
+      query: `SELECT table, toFloat64(max(log_max_index)) AS written,
+          toFloat64(min(log_pointer)) AS read,
+          toUInt32(countIf(zookeeper_exception = '')) AS answered
+        FROM ${this.everywhere("system.replicas")}
+        WHERE database = {database:String} AND has({tables:Array(String)}, table) GROUP BY table`,
+      params: { database: this.database, tables: [...tables] },
     });
+  }
+
+  /** The parts each replica knows of and has not fetched yet, with the table of each. */
+  private async fetchesOf({ tables }: { tables: readonly string[] }): Promise<Map<string, string>> {
+    const rows = await rowsOf<{ id: string; table: string }>({
+      client: this.client,
+      query: `SELECT concat(hostName(), ' ', toString(serverUUID()), ' ', table, ' ', node_name) AS id,
+          table
+        FROM ${this.everywhere("system.replication_queue")}
+        WHERE database = {database:String} AND has({tables:Array(String)}, table)
+          AND has({fetches:Array(String)}, toString(type))`,
+      params: { database: this.database, tables: [...tables], fetches: FETCHES },
+    });
+    return new Map(rows.map(({ id, table }) => [id, table]));
   }
 
   /** Stores what every replica's insert buffer holds. */
