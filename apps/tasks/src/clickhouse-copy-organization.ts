@@ -5,11 +5,13 @@ import {
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
   findManagedCopyTarget,
+  type MemoryGateServer,
   migrateClickHouseEndpoint,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
+  ServerMemoryGate,
   type OrganizationCopyReport,
 } from "@langwatch/clickhouse-migrations";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -212,6 +214,17 @@ async function releaseRecordedLabel({
   });
 }
 
+function memoryGateOf({
+  parsed: { maxServerMemoryPercent: maxPercent },
+  servers,
+}: {
+  parsed: CopyOrganizationArguments;
+  servers: readonly MemoryGateServer[];
+}): ServerMemoryGate {
+  const say = (line: string) => void process.stdout.write(`${line}\n`);
+  return ServerMemoryGate.create({ servers, maxPercent, say });
+}
+
 /** One copy between two servers, with what the task does around it. */
 interface CopyRun {
   source: ClickHouseClient;
@@ -279,6 +292,14 @@ async function copyOut({
       excluded: parsed.excluded,
       targetTakesWrites: !endpoints.targetStaged,
       ...(managedTarget ? { push: true, ...managedTarget } : {}),
+      minFreeDiskPercent: parsed.minFreeDiskPercent,
+      memory: memoryGateOf({
+        parsed,
+        servers: [
+          { client: source, cluster: input.environment.CLICKHOUSE_CLUSTER },
+          { client: target, cluster: managedTarget?.targetCluster },
+        ],
+      }),
     }),
     beforeWrite: undefined,
     notes: [
@@ -347,6 +368,14 @@ async function copyBack({
       targetMigrated: true,
       // Shared's own cluster: the catch-up reads the query log of each of its replicas.
       targetCluster: input.environment.CLICKHOUSE_CLUSTER,
+      minFreeDiskPercent: parsed.minFreeDiskPercent,
+      memory: memoryGateOf({
+        parsed,
+        servers: [
+          { client: source, cluster: undefined },
+          { client: target, cluster: input.environment.CLICKHOUSE_CLUSTER },
+        ],
+      }),
     }),
     beforeWrite:
       recorded === null

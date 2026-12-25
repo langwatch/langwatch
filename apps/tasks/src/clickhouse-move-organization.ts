@@ -23,6 +23,7 @@ import {
   OrganizationMoveServer,
   resolveOrganizationMoveEndpoints,
   RoleFence,
+  ServerMemoryGate,
 } from "@langwatch/clickhouse-migrations";
 import {
   OrganizationMoveLedger,
@@ -216,6 +217,11 @@ async function move({
     sourceDatabase: source.server.database,
     targetDatabase: target.server.database,
   });
+  const memory = ServerMemoryGate.create({
+    servers: [source.server, target.server],
+    maxPercent: parsed.maxServerMemoryPercent,
+    say,
+  });
   const driver = OrganizationMove.create({
     ledger,
     direction,
@@ -230,7 +236,8 @@ async function move({
       settings: readLimitSettingsOf(parsed),
       tablesAtOnce: TABLES_AT_ONCE.last,
     }),
-    copyOf: (request) => copyOf({ request, source, target, endpoints }),
+    copyOf: (request) => copyOf({ request, source, target, endpoints, memory, parsed }),
+    memory,
     say,
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
@@ -337,11 +344,15 @@ function copyOf({
   source,
   target,
   endpoints,
+  memory,
+  parsed: { minFreeDiskPercent },
 }: {
   request: MoveCopyRequest;
   source: Side;
   target: Side;
   endpoints: OrganizationMoveEndpoints;
+  memory: ServerMemoryGate;
+  parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
   const { kind, tenantIds, window, only, replaced, limit } = request;
   const isLast = kind === "last";
@@ -362,6 +373,7 @@ function copyOf({
     tablesAtOnce: TABLES_AT_ONCE[kind],
     // The move says what the full copy fell short of, and compares every other one itself.
     isComparedLater: kind !== "full",
+    ...(isLast ? {} : { memory, minFreeDiskPercent }),
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
     ...(replaced === undefined ? {} : { replaced }),

@@ -144,7 +144,7 @@ export function replaceStatements({
       creates: "base",
     },
     {
-      query: `ALTER TABLE ${base} ${markedAsOwn({ command: `DELETE WHERE ${where}` })}`,
+      query: markedAsOwn({ command: `DELETE FROM ${base} WHERE ${where}` }),
       sync: true,
     },
     {

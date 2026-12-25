@@ -43,6 +43,8 @@ export type { ClickHouseConfig, GooseOptions } from "./goose.migration-runner.ts
 export { shippedMigrationsDigest } from "./migrations-digest.ts";
 
 export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
+export { CopyDoesNotFitError } from "./organization-copy.fit.ts";
+export { type MemoryGateServer, ServerMemoryGate } from "./organization-copy.memory.ts";
 export {
   describeEstimate,
   MOVE_TIMING,

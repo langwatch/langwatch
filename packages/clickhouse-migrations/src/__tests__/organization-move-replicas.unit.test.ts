@@ -12,6 +12,8 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { isMoveNameOf, moveNameOf } from "@langwatch/clickhouse-client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { assertFits } from "../organization-copy.fit.ts";
+import { ServerMemoryGate } from "../organization-copy.memory.ts";
 import { untilEveryReplicaServes } from "../organization-copy.replicas.ts";
 import { differencesOf } from "../organization-move.contents.ts";
 import { fenceLabelOf } from "../organization-move.fence.ts";
@@ -261,6 +263,89 @@ describe("given a shared server of three replicas", () => {
 
       await expect(settle(300)).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("given the disks of a target of three replicas", () => {
+  const fits = (...free: number[]) => {
+    const rows = free.map((left, i) => ({ replica: `r${i}`, free: left, total: 100 * 1024 ** 3 }));
+    const query = async () => ({ json: async () => rows });
+    return assertFits({
+      target: { client: { query } as never, database: "shared", cluster: "main" },
+      tables: ["event_log"],
+      bytes: 5 * 1024 ** 3,
+      minFreePercent: 10,
+    });
+  };
+
+  /** @scenario "The fullest replica decides whether a copy fits" */
+  it("starts where the fullest one keeps its part free", async () => {
+    await expect(fits(40 * 1024 ** 3, 15 * 1024 ** 3)).resolves.toBeUndefined();
+  });
+
+  /** @scenario "The fullest replica decides whether a copy fits" */
+  it("names the one that would not", async () => {
+    await expect(fits(40 * 1024 ** 3, 14.9 * 1024 ** 3)).rejects.toThrow(
+      "it needs 5.0 GiB and must leave 10% free, and r1 has 14.9 of 100.0 GiB free",
+    );
+  });
+
+  /** @scenario "The fullest replica decides whether a copy fits" */
+  it("stops where none says how much it has", async () => {
+    await expect(fits()).rejects.toThrow("does not say how much disk space it has");
+  });
+});
+
+describe("given the memory of a server of three replicas", () => {
+  const using = (...each: number[][]) => {
+    const asked: string[] = [];
+    const query = async ({ query }: { query: string }) => {
+      asked.push(query);
+      const used = each[Math.min(asked.length, each.length) - 1] ?? [];
+      return { json: async () => used.map((n, i) => ({ replica: `r${i}`, used: n, limit: 100 })) };
+    };
+    const servers = [{ client: { query } as never, cluster: "main" }];
+    const gate = (maxPercent: number) =>
+      ServerMemoryGate.create({
+        servers,
+        maxPercent,
+        say: () => undefined,
+        waitAtMostMs: 100,
+        pollMs: 5,
+      });
+    return { asked, gate };
+  };
+
+  /** @scenario "Each replica's memory decides whether a copy goes on" */
+  it("waits until the fullest replica is below its part", async () => {
+    const { asked, gate } = using([10, 10, 80], [10, 10, 79]);
+
+    await gate(80).untilRoom();
+
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("clusterAllReplicas('main', system.asynchronous_metrics)");
+    expect(asked[0]).toContain("clusterAllReplicas('main', system.server_settings)");
+  });
+
+  /** @scenario "Each replica's memory decides whether a copy goes on" */
+  it.each([
+    ["does not say what it uses", [10, 0, 10]],
+    ["gives no answer", []],
+  ])("stops where a replica %s", async (_what, used) => {
+    const { gate } = using(used);
+
+    await expect(gate(80).assertReadable()).rejects.toThrow("does not say how much memory it uses");
+    await expect(gate(80).untilRoom()).rejects.toThrow("does not say how much memory it uses");
+  });
+
+  /** @scenario "The copy takes little of the shared server unless told otherwise" */
+  it("asks no server where the limit is lifted", async () => {
+    const { asked, gate } = using([99]);
+
+    await gate(0).assertReadable();
+    await gate(0).untilRoom();
+
+    expect(asked).toEqual([]);
   });
 });
 

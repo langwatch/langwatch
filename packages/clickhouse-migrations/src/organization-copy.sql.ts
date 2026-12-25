@@ -56,7 +56,7 @@ export function limitedToTenants({
   return `${head} (${condition}) AND ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
 }
 
-/** `command`, a `DELETE WHERE` or an `UPDATE ... WHERE`, as one a later move does not repeat. */
+/** `command`, a delete or an update that ends in its condition, as one no later move repeats. */
 export function markedAsOwn({ command }: { command: string }): string {
   if (command.includes(OWN_CONDITION)) return command;
   // A command always ends with its condition.

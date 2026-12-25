@@ -9,12 +9,17 @@ export type CopyDirection = "out" | "back";
 const DEFAULT_MAX_THREADS = 2;
 const DEFAULT_MAX_READ_MIB_PER_SECOND = 50;
 const DEFAULT_MAX_MEMORY_MIB = 1024;
+/** What is left has to hold what the copy takes and what customers' statements add beside it. */
+const DEFAULT_MAX_SERVER_MEMORY_PERCENT = 80;
+const DEFAULT_MIN_FREE_DISK_PERCENT = 10;
 
 const COMMON_USAGE =
   "[--since <ISO time>] [--until <ISO time>] [--exclude <table,table>] " +
   `[--max-threads <n, ${DEFAULT_MAX_THREADS} unless given>] ` +
   `[--max-read-mib-per-second <n, ${DEFAULT_MAX_READ_MIB_PER_SECOND} unless given>] ` +
-  `[--max-memory-mib <n, ${DEFAULT_MAX_MEMORY_MIB} unless given>] (0 lifts a limit)`;
+  `[--max-memory-mib <n, ${DEFAULT_MAX_MEMORY_MIB} unless given>] ` +
+  `[--max-server-memory-percent <n, ${DEFAULT_MAX_SERVER_MEMORY_PERCENT} unless given>] ` +
+  `[--min-free-disk-percent <n, ${DEFAULT_MIN_FREE_DISK_PERCENT} unless given>] (0 lifts a limit)`;
 
 const USAGE: Record<CopyDirection, string> = {
   out: `clickhouse-copy-organization --org <organizationId> --label <label> [--dry-run=false] ${COMMON_USAGE}`,
@@ -29,12 +34,18 @@ export interface ReadLimits {
   readonly maxReadMibPerSecond: number;
   /** Memory of each statement; 0 for the server's own limit. */
   readonly maxMemoryMib: number;
+  /** The copy waits while a server uses more of its memory than this; 0 never waits. */
+  readonly maxServerMemoryPercent: number;
+  /** What a full copy must leave free on each disk of the target; 0 does not ask. */
+  readonly minFreeDiskPercent: number;
 }
 
 export const READ_LIMIT_DEFAULTS: ReadLimits = {
   maxThreads: DEFAULT_MAX_THREADS,
   maxReadMibPerSecond: DEFAULT_MAX_READ_MIB_PER_SECOND,
   maxMemoryMib: DEFAULT_MAX_MEMORY_MIB,
+  maxServerMemoryPercent: DEFAULT_MAX_SERVER_MEMORY_PERCENT,
+  minFreeDiskPercent: DEFAULT_MIN_FREE_DISK_PERCENT,
 };
 
 export interface CopyOrganizationArguments extends ReadLimits {
@@ -107,6 +118,8 @@ export function parseCopyOrganizationArguments(
       "max-threads": { type: "string" },
       "max-read-mib-per-second": { type: "string" },
       "max-memory-mib": { type: "string" },
+      "max-server-memory-percent": { type: "string" },
+      "min-free-disk-percent": { type: "string" },
       ...(direction === "back" ? { "replace-existing": { type: "boolean" as const } } : {}),
     },
     strict: true,
@@ -147,6 +160,16 @@ export function parseCopyOrganizationArguments(
       value: values["max-memory-mib"],
       flag: "--max-memory-mib",
       fallback: DEFAULT_MAX_MEMORY_MIB,
+    }),
+    maxServerMemoryPercent: limitOf({
+      value: values["max-server-memory-percent"],
+      flag: "--max-server-memory-percent",
+      fallback: DEFAULT_MAX_SERVER_MEMORY_PERCENT,
+    }),
+    minFreeDiskPercent: limitOf({
+      value: values["min-free-disk-percent"],
+      flag: "--min-free-disk-percent",
+      fallback: DEFAULT_MIN_FREE_DISK_PERCENT,
     }),
   };
 }

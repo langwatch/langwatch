@@ -32,6 +32,8 @@ import {
   OrganizationCopyShortfallError,
   redactedCopyFailure,
 } from "./organization-copy.errors.ts";
+import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
+import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import {
   countsWithFinal,
   planOrganizationCopy,
@@ -118,6 +120,8 @@ export class ClickHouseOrganizationCopy {
       tablesAtOnce: number;
       isComparedLater: boolean;
       limit: CopyLimit | undefined;
+      memory: Pick<ServerMemoryGate, "untilRoom"> | undefined;
+      minFreeDiskPercent: number;
     },
   ) {}
 
@@ -179,6 +183,10 @@ export class ClickHouseOrganizationCopy {
     isComparedLater?: boolean;
     /** For a copy that writes wait for. */
     limit?: CopyLimit | undefined;
+    /** Asked before each table is deleted from or copied; a copy that writes wait for has none. */
+    memory?: Pick<ServerMemoryGate, "untilRoom"> | undefined;
+    /** What a full copy of a table must leave free on each replica's disk; 0 does not ask. */
+    minFreeDiskPercent?: number;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
     // An empty id would match rows no organization owns.
@@ -208,6 +216,8 @@ export class ClickHouseOrganizationCopy {
       tablesAtOnce: options.tablesAtOnce ?? 1,
       isComparedLater: options.isComparedLater ?? false,
       limit: options.limit,
+      memory: options.memory,
+      minFreeDiskPercent: options.minFreeDiskPercent ?? 0,
     });
   }
 
@@ -282,13 +292,17 @@ export class ClickHouseOrganizationCopy {
     const planned = await this.planWith({ migrated: true, isCounted });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
     await this.probeSource({ planned });
+    await this.options.memory?.untilRoom();
+    await this.assertTargetTakes({ planned });
     await beforeWrite?.();
     await this.settleApplying();
     if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
     await this.eachTable({
       items: planned.tables,
       run: async ({ plan }) => {
-        if (plan.action === "copy") await this.copyTable({ plan });
+        if (plan.action !== "copy") return;
+        await this.options.memory?.untilRoom();
+        await this.copyTable({ plan });
       },
     });
     const tables = await this.eachTable({
@@ -305,6 +319,39 @@ export class ClickHouseOrganizationCopy {
     const closed = this.options.window.until !== undefined;
     if (closed && shortfalls.length > 0) throw new OrganizationCopyShortfallError(report);
     return report;
+  }
+
+  /**
+   * The checks of the tables this copy brings over in full. Their old rows on the target keep
+   * their disk space until a merge, so the copied ones have to fit beside them.
+   */
+  private async assertTargetTakes({ planned }: { planned: OrganizationCopyReport }) {
+    const { target: client, targetDatabase: database, targetCluster: cluster } = this.options;
+    const { replaceExisting, minFreeDiskPercent: minFreePercent } = this.options;
+    const target = { client, database, cluster };
+    const full = planned.tables.flatMap(
+      ({ plan }): Extract<TableCopyPlan, { action: "copy" | "refill" }>[] => {
+        if (plan.action !== "copy" && plan.action !== "refill") return [];
+        const isReplaced = plan.action === "copy" ? plan.replace : plan.cleared;
+        return isReplaced || !this.windowed() ? [plan] : [];
+      },
+    );
+    const tables = full.map(({ table }) => table);
+    if (tables.length === 0) return;
+    if (replaceExisting || this.windowed()) await assertDeletable({ target, tables });
+    if (minFreePercent === 0) return;
+    const rowsByTable = new Map(
+      await this.eachTable({
+        items: full,
+        run: async (plan): Promise<[string, number]> => [
+          plan.table,
+          await this.count({ plan, side: "source", final: false }),
+        ],
+      }),
+    );
+    const { source, sourceDatabase } = this.options;
+    const bytes = await bytesOf({ client: source, database: sourceDatabase, rowsByTable });
+    await assertFits({ target, tables, bytes, minFreePercent });
   }
 
   /**
@@ -803,7 +850,7 @@ export class ClickHouseOrganizationCopy {
       ...(limit === undefined ? {} : { max_execution_time: limit.statementMs / 1_000 }),
       ...this.repeats[runsOn ?? "target"],
       ...(runsOn === "source" ? PUSH_SETTINGS : {}),
-      ...(sync ? { mutations_sync: "2" } : {}),
+      ...(sync ? { lightweight_deletes_sync: "2" } : {}),
       ...(replicated && quorum ? quorumSettingsOf({ targetReplicas }) : {}),
       ...(replicated && consistent ? CONSISTENT_SETTINGS : {}),
     };
@@ -817,7 +864,11 @@ export class ClickHouseOrganizationCopy {
     });
   }
 
-  /** Deletes the organization's rows from one target table, waiting for the mutation. */
+  /**
+   * Marks the organization's rows in one target table as deleted, on every replica. An ALTER would
+   * rewrite each part they share with other organizations, as many at once as the server allows
+   * and with some hundred MiB of memory each.
+   */
   private async deleteOrganizationRows({
     table,
     tenantColumn,
@@ -826,11 +877,12 @@ export class ClickHouseOrganizationCopy {
     tenantColumn: string;
   }): Promise<void> {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
-    const command = `DELETE WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
+    await this.options.memory?.untilRoom();
+    const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
     await this.options.target.command({
-      query: `ALTER TABLE ${into} ${markedAsOwn({ command })}`,
+      query: markedAsOwn({ command }),
       query_params: { tenants: [...this.options.tenantIds] },
-      clickhouse_settings: { ...COPY_SETTINGS, mutations_sync: "2" },
+      clickhouse_settings: { ...COPY_SETTINGS, lightweight_deletes_sync: "2" },
     });
   }
 

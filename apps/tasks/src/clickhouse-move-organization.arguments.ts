@@ -11,7 +11,8 @@ import {
 const USAGE =
   "clickhouse-move-organization --org <organizationId> --label <label> [--to staged|shared] " +
   "[--dry-run=false | --undo] [--gone-after-minutes <n>] [--max-threads <n>] " +
-  "[--max-read-mib-per-second <n>] [--max-memory-mib <n>]";
+  "[--max-read-mib-per-second <n>] [--max-memory-mib <n>] " +
+  "[--max-server-memory-percent <n>] [--min-free-disk-percent <n>]";
 
 /** Past a process's liveness kill and past the longest statement, which may run for 10 minutes. */
 const LEAST_GONE_AFTER_MINUTES = 11;
@@ -51,6 +52,8 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
       "max-threads": { type: "string" },
       "max-read-mib-per-second": { type: "string" },
       "max-memory-mib": { type: "string" },
+      "max-server-memory-percent": { type: "string" },
+      "min-free-disk-percent": { type: "string" },
     },
     strict: true,
   });
@@ -86,6 +89,16 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
       value: values["max-memory-mib"],
       flag: "--max-memory-mib",
       fallback: READ_LIMIT_DEFAULTS.maxMemoryMib,
+    }),
+    maxServerMemoryPercent: limitOf({
+      value: values["max-server-memory-percent"],
+      flag: "--max-server-memory-percent",
+      fallback: READ_LIMIT_DEFAULTS.maxServerMemoryPercent,
+    }),
+    minFreeDiskPercent: limitOf({
+      value: values["min-free-disk-percent"],
+      flag: "--min-free-disk-percent",
+      fallback: READ_LIMIT_DEFAULTS.minFreeDiskPercent,
     }),
   };
 }

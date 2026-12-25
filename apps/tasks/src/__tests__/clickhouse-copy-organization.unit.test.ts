@@ -23,6 +23,8 @@ describe("given clickhouse-copy-organization with an organization and a label", 
         maxThreads: 2,
         maxReadMibPerSecond: 50,
         maxMemoryMib: 1024,
+        maxServerMemoryPercent: 80,
+        minFreeDiskPercent: 10,
       });
     });
 

@@ -9,6 +9,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { OrganizationCopyRefusedError } from "../organization-copy.errors.ts";
+import { ServerMemoryGate } from "../organization-copy.memory.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
@@ -107,6 +108,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     target = shared,
     excluded = [],
     targetCluster,
+    memory,
+    minFreeDiskPercent,
   }: {
     window?: CopyWindow;
     flipped?: boolean;
@@ -115,6 +118,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     target?: ClickHouseClient;
     excluded?: readonly string[];
     targetCluster?: string;
+    memory?: ServerMemoryGate;
+    minFreeDiskPercent?: number;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
       source: own,
@@ -130,6 +135,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       refuseExistingRows: true,
       targetMigrated: true,
       targetCluster,
+      memory,
+      minFreeDiskPercent,
     });
 
   const insertSummary = ({
@@ -358,6 +365,86 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
         }),
       ).toBe(0);
       expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
+  describe("given shared holds the organization's old rows in large parts of 20 weeks", () => {
+    /** Wide parts, as every part of some size is: each column is read and written on its own. */
+    beforeAll(async () => {
+      await shared.command({
+        query: "ALTER TABLE trace_summaries MODIFY SETTING min_bytes_for_wide_part = 0",
+      });
+      for (const tenant of ["project_a", "project_globex"]) {
+        await shared.command({
+          query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', concat('old', toString(number)), at, at, at FROM (SELECT number, now64(3) - toIntervalWeek(number) AS at FROM numbers(20))`,
+        });
+      }
+      globexBefore = await globexOnShared();
+    });
+
+    /** @scenario "A copy waits while a server has little memory left" */
+    it("stops and deletes no row where the server stays above its part", async () => {
+      const said: string[] = [];
+      const memory = ServerMemoryGate.create({
+        servers: [{ client: shared }],
+        maxPercent: 1,
+        say: (line) => said.push(line),
+        waitAtMostMs: 50,
+        pollMs: 20,
+      });
+
+      await expect(copyBack({ replaceExisting: true, memory }).copy()).rejects.toThrow(
+        /uses \d+ of \d+ MiB\. --max-server-memory-percent/,
+      );
+      expect(said).toHaveLength(1);
+      expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "A copy that does not fit beside the old rows is refused" */
+    it("stops and deletes no row where the disk would be left with too little space", async () => {
+      await expect(
+        copyBack({ replaceExisting: true, minFreeDiskPercent: 100 }).copy(),
+      ).rejects.toThrow(/needs 0\.0 GiB and must leave 100% free, and .+ has [\d.]+ of [\d.]+ GiB/);
+      expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "A target table with a projection is refused before any row is deleted" */
+    it("stops and deletes no row where a table has a projection", async () => {
+      const alter = (query: string) =>
+        shared.command({
+          query: `ALTER TABLE stored_spans ${query}`,
+          clickhouse_settings: { mutations_sync: "2" },
+        });
+      await alter("MODIFY SETTING deduplicate_merge_projection_mode = 'drop'");
+      await alter("ADD PROJECTION by_name (SELECT SpanName, count() GROUP BY SpanName)");
+
+      await expect(copyBack({ replaceExisting: true }).copy()).rejects.toThrow(
+        "the target has a projection on stored_spans",
+      );
+      await alter("DROP PROJECTION by_name");
+      expect(await acmeTraces()).toContain("old19");
+    });
+
+    /** @scenario "Deleting the old rows takes little of the shared server's memory" */
+    it("takes little memory for each part it deletes from", async () => {
+      const memory = ServerMemoryGate.create({
+        servers: [{ client: own }, { client: shared }],
+        maxPercent: 100,
+        say: () => undefined,
+      });
+
+      await copyBack({ replaceExisting: true, memory, minFreeDiskPercent: 1 }).copy();
+
+      expect(await acmeTraces()).toEqual(["t1", "t2", "t3"]);
+      expect(await globexOnShared()).toEqual(globexBefore);
+      await admin.command({ query: "SYSTEM FLUSH LOGS" });
+      const ofParts = (what: string) =>
+        rows({
+          client: admin,
+          sql: `SELECT ${what} AS n FROM system.part_log WHERE database = '${sharedDatabase}' AND table = 'trace_summaries' AND event_type = 'MutatePart' AND part_type = 'Wide' AND event_date >= yesterday()`,
+        });
+      expect(await ofParts("count()")).toBeGreaterThanOrEqual(20);
+      expect(await ofParts("max(peak_memory_usage)")).toBeLessThan(16 * 1024 * 1024);
     });
   });
 

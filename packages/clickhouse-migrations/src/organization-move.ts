@@ -6,6 +6,7 @@
 import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
+import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import { messageOf, pause } from "./organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
@@ -176,6 +177,8 @@ export interface OrganizationMoveOptions {
   readonly fences: { readonly source: MoveFence; readonly target: MoveFence };
   readonly contents: OrganizationMoveContents;
   readonly copyOf: (request: MoveCopyRequest) => MoveCopy;
+  /** Holds the work before the hold back while a server has little memory left. */
+  readonly memory?: Pick<ServerMemoryGate, "assertReadable" | "untilRoom">;
   readonly say: (line: string) => void;
   readonly timing?: Partial<MoveTiming>;
   /** Aborted once the move no longer holds the upgrade lease: an upgrade may run from then on. */
@@ -312,6 +315,9 @@ export class OrganizationMove {
         throw new OrganizationMoveStoppedError(reason, { cause: error });
       });
     }
+    await this.options.memory?.assertReadable().catch((error: unknown) => {
+      throw new OrganizationMoveStoppedError(messageOf(error), { cause: error });
+    });
   }
 
   private isSwitched({ recordedLabel }: MoveRecord): boolean {
@@ -462,6 +468,7 @@ export class OrganizationMove {
       await this.readTenants();
       const { copiedSince } = await ledger.read();
       if (copiedSince === null) throw new OrganizationMoveStoppedError("no full copy is recorded");
+      await this.options.memory?.untilRoom();
       const began = performance.now();
       const since = await ledger.now();
       await source.settle({ tables: await source.tables() });
