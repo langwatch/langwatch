@@ -127,6 +127,58 @@ describe("SignUpReviewHoldService", () => {
     });
 
     /** @scenario "A member who joins a paying organization after sign-up is not held" */
+    it("keeps a reviewed member offered for Accept while the seat lets them through", async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      w.member({ userId: "user_unsure", organizationId: "org_paid" });
+      w.paidOrganizations.add("org_paid");
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+
+      // The seat only lets them through: staff's Accept is the release, and its fact the replay.
+      expect(w.accepted).toEqual([]);
+      await expect(w.review().reviews({ userIds: ["user_unsure"] })).resolves.toEqual([
+        expect.objectContaining({ userId: "user_unsure", underReview: true }),
+      ]);
+      await expect(w.accept({ userId: "user_unsure" })).resolves.toEqual({ accepted: 1 });
+      expect(w.accepted).toEqual([expect.objectContaining({ userId: "user_unsure" })]);
+    });
+
+    /** @scenario "A paid seat that frees an unlinked screening's hold records its accepted fact" */
+    it("records the unlinked screening accepted when the first gated door finds the paid seat", async () => {
+      await w.attempts.create({
+        row: {
+          screeningId: "scr_unlinked",
+          email: "sam.jones@acme.io",
+          name: null,
+          door: "email",
+          decision: "unsure",
+          decidedBy: "score",
+          signalIds: [],
+          underReview: true,
+          userId: null,
+          createdAt: START,
+        },
+      });
+      w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
+      w.member({ userId: "user_sam", organizationId: "org_paid" });
+      w.paidOrganizations.add("org_paid");
+      w.clock = START.add({ minutes: 31 });
+
+      // The paid seat exempts the new screening, whose review holds nobody.
+      await expect(w.hold().isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+
+      expect(w.accepted).toEqual([
+        {
+          tenantId: "platform",
+          screeningId: "scr_unlinked",
+          userId: "user_sam",
+          operatorId: "sign_up_screening",
+          occurredAt: w.clock.epochMilliseconds,
+        },
+      ]);
+      expect(w.modelAsked).toBe(0);
+    });
+
+    /** @scenario "A member who joins a paying organization after sign-up is not held" */
     it("holds no key of a free organization for that member", async () => {
       await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
       w.member({ userId: "user_unsure", organizationId: "org_free" });

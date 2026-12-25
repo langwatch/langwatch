@@ -212,7 +212,7 @@ export class SignUpScreeningService {
       const { verdict, reused, exempt: atWrite } = screened;
       try {
         const row = this.#reviewOf({ userId, screening: verdict, exempt: atWrite });
-        await this.#freeAddressHold({ row, exempt: atWrite });
+        await this.#freeAddressHold({ row });
         const review = await this.#recordReview(row);
         const holds = this.dependencies.mode === "enforce" && !reused && verdict.underReview;
         if (holds && !review.underReview) {
@@ -277,7 +277,7 @@ export class SignUpScreeningService {
       // A new attempt is written linked; one reused from the sign-up door is linked here.
       await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
       const row = this.#reviewOf({ userId, screening, exempt });
-      await this.#freeAddressHold({ row, exempt });
+      await this.#freeAddressHold({ row });
       return { kind: "reviewed", review: await this.#recordReview(row) };
     } finally {
       await this.#eraseIfErased({ userId, email: account.email });
@@ -343,10 +343,11 @@ export class SignUpScreeningService {
 
   /**
    * Before a review that holds nobody is written: an account its address held through an unlinked
-   * attempt is freed by it, so that attempt is accepted first, as every release is.
+   * attempt is freed by it, so that attempt is accepted first, as every release is. A paid seat's
+   * exempt review frees it too, so it is accepted the same way.
    */
-  async #freeAddressHold({ row, exempt }: { row: SignUpReviewRow; exempt: boolean }) {
-    if (this.dependencies.mode !== "enforce" || exempt || row.underReview) return;
+  async #freeAddressHold({ row }: { row: SignUpReviewRow }) {
+    if (this.dependencies.mode !== "enforce" || row.underReview) return;
     await this.dependencies.addressHolds.acceptFreedAddressHold({
       userId: row.userId,
       freedBy: row.screeningId,

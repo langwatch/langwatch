@@ -784,6 +784,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the account is not under review while that seat lasts
     And no key of a free organization it also belongs to is held for it
     And a paid seat that cannot be read keeps the hold, and the failure is reported
+    And the account is still offered for Accept, whose accepted fact replays what the hold kept back
 
   @unit
   Scenario: An account switched off and back on still waits on review until staff accept it
@@ -1199,6 +1200,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
     When its first gated door screens it again after the reuse window and the screening allows
     Then the unlinked screening's accepted fact is recorded, in the screening's name, before the account is freed
+
+  @unit
+  Scenario: A paid seat that frees an unlinked screening's hold records its accepted fact
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    And the account takes a seat in an organization on a paid plan
+    When its first gated door screens it again after the reuse window, exempt by the paid seat
+    Then the unlinked screening's accepted fact is recorded, in the screening's name, before the account is freed
+    And the decision model is not asked
 
   @unit
   Scenario: The card says Refused in enforce and Would be refused in watch
