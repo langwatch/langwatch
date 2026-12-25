@@ -83,6 +83,9 @@ func TestUnrunReadsEachWayALaneCanMissAFile(t *testing.T) {
 		"a brace include matches":                      {manifestTestOnly, `{ include: ["src/**/*.test.{ts,tsx}"] }`, true},
 		"a negated include leaves it out":              {manifestTestOnly, `{ include: ["src/**/*.test.ts", "!src/**/*.integration.test.ts"] }`, false},
 		"an include held in a variable proves nothing": {manifestTestOnly, "{ include: files }", false},
+		"the module builder keeps vitest's default":    {manifestTestOnly, "defineModuleVitestConfig({ kind: 'node' })", true},
+		"the browser builder collects its own files":   {manifestTestOnly, "defineBrowserVitestConfig()", false},
+		"an unknown builder proves nothing":            {manifestTestOnly, "defineOtherVitestConfig()", false},
 		"a dependency include is not a file glob":      {manifestTestOnly, `{ optimizeDeps: { include: ["react"] } }`, true},
 		"an exclude held in a variable proves nothing": {manifestTestOnly, "{ exclude: files }", false},
 		"an unknown list in an exclude proves nothing": {manifestTestOnly, "{ exclude: [...configDefaults.exclude, ...files] }", false},
@@ -119,20 +122,63 @@ func TestUnrunDoesNotCountTheBrowserLane(t *testing.T) {
 
 // @scenario "A registered script its workflow does not run fails the job"
 func TestUnrunElsewhereNamesTheScriptItsWorkflowDoesNotRun(t *testing.T) {
-	root, _ := workspace(t, map[string]string{
+	root, projects := workspace(t, map[string]string{
+		"packages/a/package.json":   manifestBoth,
+		"packages/b/package.json":   manifestTestOnly,
 		".github/workflows/own.yml": "jobs:\n  t:\n    steps:\n      - run: pnpm --filter @fix/a run test\n",
-		".github/workflows/app.yml": "jobs:\n  t:\n    steps:\n      - run: pnpm exec vitest run\n",
+		".github/workflows/app.yml": "jobs:\n  t:\n    steps:\n      - run: pnpm exec vitest run\n        working-directory: packages/b\n",
 	})
+	discovered, err := Discover(projects, root)
+	require.NoError(t, err)
 	lines := UnrunElsewhere([]RegisterEntry{
 		{Name: "@fix/a", Scripts: []string{"test", "test:integration"}, Reason: "own.yml runs them"},
 		{Name: "@fix/b", Scripts: []string{"test"}, Reason: "app.yml runs it"},
 		{Name: "@fix/c", Scripts: []string{"test"}, Reason: "some other job"},
 		{Name: "@fix/d", Scripts: []string{"test"}, Reason: "gone.yml runs it"},
-	}, root)
+	}, discovered, root)
 	require.Len(t, lines, 3)
 	assert.Contains(t, lines[0], "own.yml has no step that runs 'test:integration' of @fix/a")
 	assert.Contains(t, lines[1], "'@fix/c' names no workflow file")
 	assert.Contains(t, lines[2], "gone.yml, which cannot be read")
+}
+
+// @scenario "A registered script its workflow does not run fails the job"
+func TestUnrunElsewhereWantsAStepOfThePackageItself(t *testing.T) {
+	const (
+		matrixRun = "pnpm --filter @fix/${{ matrix.app }} exec vitest run"
+		fromJSON  = `${{ fromJSON(needs.x.outputs.apps || '["a"]') }}`
+	)
+	job := func(head, step string) string {
+		return "jobs:\n  t:\n" + head + "    steps:\n      - run: " + step + "\n"
+	}
+	matrix := func(apps string) string { return "    strategy:\n      matrix:\n        app: " + apps + "\n" }
+	for name, c := range map[string]struct {
+		workflow string
+		runs     bool
+	}{
+		"another package's filter": {job("", "pnpm --filter @fix/b test"), false},
+		"no filter and no folder":  {job("", "pnpm test"), false},
+		"another package's folder": {job("", "pnpm test\n        working-directory: packages/b"), false},
+		"its filter on a build":    {job("", "pnpm --filter @fix/a build && pnpm --filter @fix/b test"), false},
+		"its filter":               {job("", "pnpm --filter=@fix/a run test"), true},
+		"its folder":               {job("", "pnpm test\n        working-directory: ./packages/a"), true},
+		"the job's folder":         {job("    defaults:\n      run:\n        working-directory: packages/a\n", "pnpm test"), true},
+		"a matrix naming it":       {job(matrix("[b, a]"), matrixRun), true},
+		"a matrix expression":      {job(matrix(fromJSON), matrixRun), true},
+		"a matrix without it":      {job(matrix("[b, c]"), matrixRun), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, projects := workspace(t, map[string]string{
+				"packages/a/package.json":   manifestTestOnly,
+				"packages/b/package.json":   manifestTestOnly,
+				".github/workflows/own.yml": c.workflow,
+			})
+			discovered, err := Discover(projects, root)
+			require.NoError(t, err)
+			entry := RegisterEntry{Name: "@fix/a", Scripts: []string{"test"}, Reason: "own.yml runs it"}
+			assert.Equal(t, c.runs, len(UnrunElsewhere([]RegisterEntry{entry}, discovered, root)) == 0)
+		})
+	}
 }
 
 // @scenario "An integration script no single report covers fails the job"

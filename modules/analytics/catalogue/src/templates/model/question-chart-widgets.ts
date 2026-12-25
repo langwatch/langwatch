@@ -28,6 +28,15 @@ export const MIDDLE = `function middle(values) {
   return sorted.length % 2 === 1 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 }`;
 
+/** The change over a period, first whole bucket to last; reads `BUCKETS` and `HEADLINE`. */
+export const CHANGE_OVER = `// Null until there are two whole buckets to compare.
+function changeOver(points, key) {
+  if (!comparable(points, key)) return null;
+  const whole = wholeOf(points, key);
+  return drift(whole[0][key], whole[whole.length - 1][key]);
+}
+const comparedSpan = () => "last full " + bucketUnit() + " against the first";`;
+
 export const TRAFFIC_CODE = widgetCode({
   summary: "Traces per bucket, with the period total and the busiest and quietest buckets.",
   subtitle: "Your agent's requests over time, leaving out tests and playground runs.",
@@ -43,10 +52,10 @@ export const TRAFFIC_CODE = widgetCode({
   const busiest = points.toSorted((a, b) => b.traces - a.traces)[0];
   const label = "requests. Busiest " + bucketUnit() + ": " + busiest.x + ", " +
     count(busiest.traces) + " requests";
-  // One bucket over twice the usual (the median one), or under a third of it.
-  const usual = middle(points.map((point) => point.traces));
-  const quietest = points.toSorted((a, b) => a.traces - b.traces)[0];
-  signalProblem(usual > 0 && (usual * 2 < busiest.traces || quietest.traces * 3 < usual));
+  // One bucket over twice the usual (the median whole one), or a whole one under a third of it.
+  const whole = wholeOf(points, "traces").map((point) => point.traces);
+  const usual = middle(whole);
+  signalProblem(usual > 0 && (usual * 2 < busiest.traces || Math.min(...whole) * 3 < usual));
   return (
     <Panel>
       <Headline value={count(total)} label={label} />
@@ -106,25 +115,29 @@ export const SATISFACTION_CODE = widgetCode({
 });
 
 export const TOKEN_DRIFT_CODE = widgetCode({
-  summary: "Prompt and completion tokens per bucket, and how far the total moved first to last.",
+  summary: "Prompt and completion tokens per bucket, and the total's change, whole buckets only.",
   subtitle:
     "Tokens are the units models charge by. A slow rise per request raises your bill without " +
     "more traffic.",
   source: "tokens",
   recharts: SERIES_CHART_IMPORTS,
-  parts: SERIES_PARTS,
+  parts: [...SERIES_PARTS, CHANGE_OVER],
   queries: ["main"],
-  body: `  const series = [{ key: "prompt_tokens", kind: "count" }, { key: "completion_tokens", kind: "count" }];
-  const points = withBuckets(main, series).map((row) => ({
+  body: `  const points = withBuckets(main, [
+    { key: "prompt_tokens", kind: "count" }, { key: "completion_tokens", kind: "count" },
+  ]).map((row) => ({
     x: bucketLabel(row.bucket), at: bucketStart(row.bucket),
     prompt: num(row.prompt_tokens),
     completion: num(row.completion_tokens),
+    // An interval with no traffic is a gap here, not a drop to 0.
+    total: add(row.prompt_tokens, row.completion_tokens) || null,
   }));
-  // First and last interval that had traffic: an empty one is not a drop to 0.
-  const totals = main.data.map((row) => add(row.prompt_tokens, row.completion_tokens))
-    .filter((total) => total > 0);
-  if (totals.length === 0) return <Panel><CallToAction /></Panel>;
-  const change = drift(totals[0], totals[totals.length - 1]);
+  const used = add(...points.map((point) => point.total));
+  if (!used) return <Panel><CallToAction /></Panel>;
+  const change = changeOver(points, "total");
+  const headline = known(change)
+    ? { value: signed(change), label: "tokens, " + comparedSpan() }
+    : { value: count(used), label: "tokens used in this period" };
   signalProblem(change > 0.1);
   const lines = [
     { key: "prompt", label: "Tokens sent", colour: C.teal },
@@ -132,18 +145,17 @@ export const TOKEN_DRIFT_CODE = widgetCode({
   ];
   return (
     <Panel>
-      <Headline value={signed(change)}
-        label="tokens, from the start of this period to its end" />
+      <Headline {...headline} />
       <SeriesChart points={points} format={count} series={lines} />
     </Panel>
   );`,
 });
 
 export const CONVERSATION_LENGTH_CODE = widgetCode({
-  summary: "Average traces per conversation in each bucket, and its change first to last.",
+  summary: "Average traces per conversation in each bucket, and its change, whole buckets only.",
   subtitle: "Longer conversations can mean people need more tries to get an answer.",
   recharts: SERIES_CHART_IMPORTS,
-  parts: SERIES_PARTS,
+  parts: [...SERIES_PARTS, CHANGE_OVER],
   queries: ["main"],
   body: `  if (main.data.length === 0) {
     return (
@@ -155,18 +167,19 @@ export const CONVERSATION_LENGTH_CODE = widgetCode({
       </Panel>
     );
   }
-  const turns = (value) => (known(value) ? num(value).toFixed(1) : GAP);
   const points = withBuckets(main, ["turns"])
     .map((row) => ({ x: bucketLabel(row.bucket), at: bucketStart(row.bucket),
       turns: num(row.turns) }));
-  const first = earliest(points, "turns");
-  const last = latest(points, "turns");
-  const label = "messages per conversation, " + signed(drift(first, last)) +
-    " since the start of this period";
-  signalProblem(drift(first, last) > 0.1);
+  const turns = (value) => (known(value) ? num(value).toFixed(1) : GAP);
+  const change = changeOver(points, "turns");
+  const headline = known(change)
+    ? { value: turns(latest(wholeOf(points, "turns"), "turns")),
+      label: "messages per conversation, " + signed(change) + " " + comparedSpan() }
+    : { value: turns(latest(points, "turns")), label: "messages per conversation lately" };
+  signalProblem(change > 0.1);
   return (
     <Panel>
-      <Headline value={turns(last)} label={label} />
+      <Headline {...headline} />
       <SeriesChart points={points} format={turns}
         series={[{ key: "turns", label: "Messages per conversation", colour: C.teal }]} />
     </Panel>
@@ -215,12 +228,16 @@ export const ERROR_RATE_CODE = widgetCode({
     x: bucketLabel(row.bucket), at: bucketStart(row.bucket),
     rate: num(row.error_rate),
   }));
-  signalProblem(latest(points, "rate") > earliest(points, "rate"));
+  const compared = comparable(points, "rate");
+  const headline = {
+    value: pct(latest(points, "rate")),
+    label: "of requests ended in an error lately" + (compared
+      ? ", from " + pct(earliest(points, "rate")) + " at the start of this period" : ""),
+  };
+  signalProblem(compared && latest(points, "rate") > earliest(points, "rate"));
   return (
     <Panel>
-      <Headline value={pct(latest(points, "rate"))}
-        label={"of requests ended in an error lately, from " + pct(earliest(points, "rate")) +
-          " at the start of this period"} />
+      <Headline {...headline} />
       <SeriesChart points={points} format={(value) => pct(value, 0)}
         series={[{ key: "rate", label: "Requests with an error", colour: C.red }]} />
     </Panel>
@@ -286,7 +303,7 @@ export const SPEND_CODE = widgetCode({
   const priciest = priced.reduce((top, point) => (point.cost > top.cost ? point : top));
   const label = "spent. Most expensive " + bucketUnit() + ": " + priciest.x + ", " +
     usd(priciest.cost);
-  const usual = middle(priced.map((point) => point.cost));
+  const usual = middle(wholeOf(points, "cost").map((point) => point.cost));
   signalProblem(usual > 0 && priciest.cost > usual * 2);
   return (
     <Panel>
@@ -358,5 +375,5 @@ export const SCENARIO_PASS_RATE_CODE = passRateCode({
   source: "scenarios",
   noun: "test runs",
   legend: "Tests passed",
-  problem: 'latest(points, "rate") < earliest(points, "rate")',
+  problem: 'comparable(points, "rate") && latest(points, "rate") < earliest(points, "rate")',
 });

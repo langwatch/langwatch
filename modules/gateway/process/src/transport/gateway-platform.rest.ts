@@ -47,6 +47,7 @@ import {
   type GatewayVirtualKeyScope,
   type GatewayBudgetScope,
   type VirtualKeyBudgetInput,
+  langwatchModelListSchema,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
@@ -634,6 +635,24 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     });
     const updated = await app.revokeVirtualKey({ id: input.id, organizationId, actorUserId });
     return { virtual_key: await app.toVirtualKeySnakeDto(updated) };
+  })
+
+  // ── LangWatch models ─────────────────────────────────────────────────────
+
+  .get("/langwatch-models", "getApiGatewayV1LangwatchModels")
+  .withCredential("api_key")
+  .withPermission("models:call")
+  .withOutput(langwatchModelListSchema)
+  .withDocs({
+    summary: "List the LangWatch models and their prices",
+    description:
+      "The models LangWatch hosts (langwatch/...) with their prices, as the gateway lists them on /v1/models, for a caller the gateway does not take: a person signed in with an access token, such as a hosted MCP client. Requires models:call at the caller's project. Empty while LangWatch models are off for the organization.",
+    responses: canonicalBaseResponses,
+  })
+  .withMiddlewareContext(gatewayVirtualKeyCaller)
+  .handle(async ({ app }, caller) => {
+    const { organizationId } = await app.getVirtualKeyCaller({ caller });
+    return app.listLangwatchModels({ organizationId });
   })
 
   // ── Budgets ──────────────────────────────────────────────────────────────
