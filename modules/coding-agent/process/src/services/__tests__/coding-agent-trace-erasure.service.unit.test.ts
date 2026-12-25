@@ -8,9 +8,10 @@ import {
   CODING_AGENT_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   CODING_AGENT_TRACE_ROWS_ERASED_EVENT_TYPE,
 } from "@langwatch/coding-agent-contract";
-import { MemoryEventing } from "@langwatch/eventing/testing";
+import { MemoryEventing, peerSubscriberOf } from "@langwatch/eventing/testing";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
+  TRACE_ERASURE_OWNER_DELAY_MS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -100,9 +101,12 @@ class FailingTraceSessions extends MemoryCodingAgentTraceSessionRepository {
 async function received({
   memory = MemoryCodingAgentDatabase.create(),
   traceSessions = MemoryCodingAgentTraceSessionRepository.create(memory),
+  erased = [],
 }: {
   memory?: MemoryCodingAgentDatabase;
   traceSessions?: MemoryCodingAgentTraceSessionRepository;
+  /** The traces of project-1 deleted forever before their calls arrive. */
+  erased?: readonly string[];
 } = {}) {
   const eventing = MemoryEventing.create();
   const processing = EventingCodingAgentProcessingAdapter.create({
@@ -121,6 +125,10 @@ async function received({
     sessionContextMemo: MemorySessionContextMemoRepository.create(),
     sessionFoldCache: MemoryCodingAgentSessionFoldCacheRepository.create(),
     receivedFacts: inertReceivedFacts,
+    erasedTraces: {
+      findErasedTraceIds: async ({ projectId, traceIds }) =>
+        projectId === "project-1" ? traceIds.filter((traceId) => erased.includes(traceId)) : [],
+    },
   }).build();
   const { contributeSpanFacts } = eventing.runtime.register(processing).commands;
   if (!contributeSpanFacts) throw new Error("The pipeline has no contributeSpanFacts command");
@@ -315,6 +323,28 @@ describe("CodingAgentTraceErasureService", () => {
           },
         },
       ]);
+    });
+  });
+
+  describe("when a call of a deleted trace arrives after the erasure", () => {
+    /** @scenario Another owner's late event of a deleted trace is not written */
+    it("stores its event nowhere and folds the session without it", async () => {
+      const { left } = await received({ erased: marked.traceIds });
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+    });
+  });
+
+  describe("when trace's marked chunk is scheduled", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it("runs 60 seconds later, when every process knows of the mark", async () => {
+      const {
+        service: { pipeline },
+      } = await received();
+
+      expect(peerSubscriberOf({ pipeline, name: "eraseTraceRows" }).options?.delay).toBe(
+        TRACE_ERASURE_OWNER_DELAY_MS,
+      );
     });
   });
 });

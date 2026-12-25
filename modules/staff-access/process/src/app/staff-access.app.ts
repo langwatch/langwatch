@@ -88,6 +88,7 @@ import { StaffAccessBillingFunctionReadsService } from "../services/staff-access
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
+import { StaffAccessErasureFunctionService } from "../services/staff-access-erasure-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
 import { StaffAccessExperimentReplayFunctionService } from "../services/staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
@@ -364,6 +365,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
         experimentReplay: StaffAccessExperimentReplayFunctionService.create({
           projects: dependencies.projects,
           ops: dependencies.ops,
+        }),
+        erasures: StaffAccessErasureFunctionService.create({
+          organizations: dependencies.organizations,
+          projects: dependencies.projects,
+          traces: dependencies.traces,
         }),
         observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({

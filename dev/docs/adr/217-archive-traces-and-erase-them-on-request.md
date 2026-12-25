@@ -172,6 +172,15 @@ attempt stopped between the erase and the rebuild.
     ClickHouse answers a single trace summary's insert before it flushes the row, 200 ms later by
     default. Waiting for the flush took one local insert from 3 to 70 ms, so ingest does not wait. The
     erase after a slow write waits 2 seconds for the row instead.
+    Every other owner starts 60 seconds after the request marks the traces. They do not wait for the
+    mark's age as trace does, so a mark written more than 30 seconds late can leave a row of theirs;
+    `everyTrace` in §9.19 erases it. Coding Agent, Experiment and Scenario check their events when a queued job picks them up, before they store or project them:
+    eventing's `withEventAdmission` hands a pipeline's events to one check, and
+    `admitEventsOfKeptTraces` is that check for events that name their traces. Instant Eval checks
+    before it keeps a result, and Governance before it pushes. In all of these a failed lookup fails
+    the job, and the queue retries it. Annotation, Automation and Data Retention need only the
+    delay, because no queued job of theirs stores content of a trace. An experiment verdict and some
+    scenario events name no trace, so one that arrives later than the delay is not recognised.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
     The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
@@ -203,6 +212,15 @@ attempt stopped between the erase and the rebuild.
     back. A deletion is final. Usage, cost and pull-request totals ignore removals. A pull-request cost
     row keeps the session's numbers and loses its title. A session row stores at most 50 trace IDs;
     beyond that, `coding_agent_trace_sessions` decides whether any trace is left.
+19. **A finished erasure can be checked and repeated.** Rows stored after an erasure finished, before
+    these checks existed or in the cases above, stay in storage: they are hidden, not erased. Two
+    staff functions find them, and both are audited. `platform.erasure_leftovers` counts them for
+    every organization and changes nothing. `traces.repeat_erasures` counts them for one organization
+    and, only with `start`, files a new request for the traces that still have rows. The new request
+    runs every owner again, shows on the Data deletion page and emails the person who asked first.
+    The count reads trace's own tables and events. `everyTrace` repeats all traces of the finished
+    requests, for rows only another owner holds. Running and failed requests are left out: a failed
+    one has Retry. A call checks at most 5,000 traces and returns a cursor for the next.
 
 ## Consequences
 

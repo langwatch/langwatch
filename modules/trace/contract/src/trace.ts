@@ -694,6 +694,8 @@ const erasedTraceIdsInputSchemaDefinition = z.object({
   traceIds: z.array(z.string().min(1)),
   /** Asks the removal store itself, never a remembered answer, and fails when it cannot answer. */
   strict: z.boolean().optional(),
+  /** Answers as cheaply as by default, but a failed lookup throws, for a writer that can retry. */
+  throwOnFailure: z.boolean().optional(),
 });
 export interface ErasedTraceIdsInputSchema extends Named<
   typeof erasedTraceIdsInputSchemaDefinition
@@ -717,8 +719,8 @@ export type TraceRemovalReadsApi = Readonly<{
   findProjectsHoldingRemovedTraces(input: RemovedTraceHoldersInput): Promise<string[]>;
   /**
    * The asked traces deleted forever, for a writer about to store something of them. Cheap for a
-   * project that erased nothing, and a failed lookup answers none, so it never stops a write;
-   * `strict` asks the store every time and throws instead, for a check that must not miss one.
+   * project that erased nothing, and a failed lookup answers none, so it never stops a write.
+   * `throwOnFailure` throws instead; `strict` also asks the store every time.
    */
   findErasedTraceIds(input: ErasedTraceIdsInput): Promise<string[]>;
 }>;

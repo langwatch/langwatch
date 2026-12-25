@@ -4,7 +4,7 @@
  * @see modules/trace/specs/trace-removal.feature
  */
 import { createTenantId } from "@langwatch/eventing";
-import { MemoryEventing } from "@langwatch/eventing/testing";
+import { MemoryEventing, peerSubscriberOf } from "@langwatch/eventing/testing";
 import {
   SCENARIO_TRACE_ERASURE_AGGREGATE_TYPE,
   SCENARIO_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
@@ -13,6 +13,7 @@ import {
 } from "@langwatch/scenario-contract";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
+  TRACE_ERASURE_OWNER_DELAY_MS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -233,6 +234,19 @@ describe("ScenarioTraceErasureService", () => {
           },
         },
       ]);
+    });
+  });
+
+  describe("when trace's marked chunk is scheduled", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it("runs 60 seconds later, when every process knows of the mark", async () => {
+      const {
+        service: { pipeline },
+      } = await seeded();
+
+      expect(peerSubscriberOf({ pipeline, name: "eraseTraceRows" }).options?.delay).toBe(
+        TRACE_ERASURE_OWNER_DELAY_MS,
+      );
     });
   });
 });

@@ -23,6 +23,7 @@ import type { ProjectionRegistry } from "../projections/projectionRegistry.ts";
 import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
 import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import { EventUtils } from "../utils/event.utils.ts";
@@ -76,6 +77,7 @@ export class EventSourcingService<
   private readonly handoffStore?: ProcessStore;
   private readonly prepareEventForProjection: (event: EventType) => EventType;
   private readonly eventStoreGate: EventStoreGate<EventType> | undefined;
+  private readonly eventAdmission: EventAdmission<EventType> | undefined;
 
   constructor({
     pipelineName,
@@ -94,6 +96,7 @@ export class EventSourcingService<
     globalJobRegistry,
     prepareEventForProjection,
     eventStoreGate,
+    eventAdmission,
     commandRegistrations,
     globalRegistry,
     handoffStore,
@@ -113,6 +116,7 @@ export class EventSourcingService<
     this.handoffStore = handoffStore;
     this.prepareEventForProjection = prepareEventForProjection ?? ((event) => event);
     this.eventStoreGate = eventStoreGate;
+    this.eventAdmission = eventAdmission;
 
     // Process composition opts into this production-safety warning. Eventing
     // deliberately does not inspect the host environment itself.
@@ -144,6 +148,7 @@ export class EventSourcingService<
       executionTarget,
       replayMarkerChecker,
       retentionPolicyResolver,
+      eventAdmission,
       aggregateHistory: async ({ tenantId, aggregateId, occurredAtMs }) => {
         const events = await eventStore.getEvents({
           aggregateId,
@@ -357,14 +362,19 @@ export class EventSourcingService<
     );
   }
 
-  /** Stores what the pipeline's gate admits; a pipeline without a gate stores every event. */
+  /** Stores what the pipeline's admission and gate let through; with neither, every event. */
   private async storeAdmittedEvents(
-    events: readonly EventType[],
+    produced: readonly EventType[],
     context: EventStoreReadContext<EventType>,
     span: Span,
   ): Promise<void> {
-    if (!this.eventStoreGate) return this.storeEventsWithinSpan(events, context, span);
     EventUtils.validateTenantId(context, "storeEvents");
+    const events =
+      this.eventAdmission && produced.length > 0
+        ? await this.eventAdmission({ tenantId: String(context.tenantId), events: produced })
+        : produced;
+    if (events.length === 0 && produced.length > 0) return;
+    if (!this.eventStoreGate) return this.storeEventsWithinSpan(events, context, span);
     await this.eventStoreGate({
       tenantId: String(context.tenantId),
       events,

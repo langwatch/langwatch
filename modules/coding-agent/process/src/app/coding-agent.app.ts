@@ -233,6 +233,7 @@ export class CodingAgentModule implements CodingAgentApi {
     };
     const milestones = CodingAgentProjectMilestonesService.create();
     const processing = EventingCodingAgentProcessingAdapter.create({
+      erasedTraces: dependencies.traces,
       traceCanonicalisation: dependencies.traces,
       modelProviders,
       costMetrics: OtelCodingAgentCostMetricsService.create(),

@@ -481,6 +481,26 @@ Feature: Archive traces and delete them forever (GDPR)
     When the worker schedules the deletes of the traces' rows and media
     Then each one runs 90 seconds after the traces were marked
 
+  @unit
+  Scenario: Another owner's late event of a deleted trace is not written
+    Given a trace of a coding session, an experiment or a simulation was deleted forever
+    When an event naming the trace is recorded, or its queued write runs, after the deletion
+    Then no event or row of it is stored
+    And the events of other traces are stored as before
+
+  @unit
+  Scenario: Another owner's late write waits while the deleted traces cannot be read
+    Given the record of deleted traces cannot be read
+    When an owner is about to write a row or event that names a trace
+    Then nothing is written and the queue retries it
+
+  @unit
+  Scenario: An Instant Evals judgment that ends after its trace was deleted is not kept
+    Given a trace was deleted forever while Instant Evals judged it
+    When the judgment is about to be kept
+    Then no judgment or result of the trace is stored
+    And the judgments of other traces are kept
+
   @integration
   Scenario: Erasing a trace removes the evaluations OpenTelemetry reported on it
     Given a trace with one evaluation from a log record and one from a span event
@@ -809,6 +829,41 @@ Feature: Archive traces and delete them forever (GDPR)
   Scenario: Every remove dialog says removed traces stay on usage and the invoice
     When the archive dialog, the Delete forever (GDPR) dialog or the Data deletion page is shown
     Then it says "These traces stay on your usage and invoice. They were billed when they arrived."
+
+  # ── What a finished erasure left behind ─────────────────────────────────
+
+  @unit
+  Scenario: Rows left behind by a finished erasure are counted and nothing is filed unless asked
+    Given a finished erasure request of two traces, one of which has rows again
+    When staff check the organization's finished erasures
+    Then the answer names the project, the one trace, its rows and the request that deleted it
+    And no erasure request is filed
+
+  @unit
+  Scenario: Repeating a finished erasure files its leftover traces as a new request
+    Given a finished erasure request of two traces, one of which has rows again
+    When staff repeat the organization's finished erasures
+    Then a new request of the same requester names that trace only and the request it repeats
+    And asked for every trace, the new request names both
+
+  @unit
+  Scenario: An erasure that is running or failed is not repeated
+    Given traces of a running and of a failed erasure request, with rows left
+    When staff repeat the organization's finished erasures
+    Then none of them is counted and no erasure request is filed
+
+  @unit
+  Scenario: A check of finished erasures goes on where the previous answer stopped
+    Given a project with more erased traces than one request may name
+    When staff check them and then ask again with the cursor of the answer
+    Then each trace is checked once and the last answer carries no cursor
+
+  @integration
+  Scenario: Rows stored after an erasure finished are found and erased by repeating it
+    Given a finished erasure request whose trace was stored again
+    When staff check the organization's finished erasures and then repeat them
+    Then the check counts the trace's rows in trace's tables and its events
+    And after the repeat finishes, no row of the trace is left
 
   # ── What a member sees ──────────────────────────────────────────────────
 
