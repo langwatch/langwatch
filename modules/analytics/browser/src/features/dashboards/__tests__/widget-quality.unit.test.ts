@@ -162,14 +162,100 @@ describe("given a chart over the board's period", () => {
 
   /** @scenario "Widget quality: a headline never reads an empty bucket" */
   it("reads lately and at the start from the buckets that have a value", () => {
-    const points = [{ rate: null }, { rate: 0.1 }, { rate: 0.3 }, { rate: null }];
+    const at = (date: string) => `${date}T00:00:00.000Z`;
+    const points = [
+      { at: at("2026-10-01"), rate: null },
+      { at: at("2026-10-02"), rate: 0.1 },
+      { at: at("2026-10-03"), rate: 0.3 },
+      { at: at("2026-10-04"), rate: null },
+    ];
     expect(buckets.latest(points, "rate")).toBe(0.3);
     expect(buckets.earliest(points, "rate")).toBe(0.1);
-    expect(buckets.latest([{ rate: null }], "rate")).toBeNull();
+    expect(buckets.latest(points.slice(0, 1), "rate")).toBeNull();
   });
 });
 
+const bodyOf = (stored: string) => stored.slice(stored.indexOf("export default function"));
+
+/**
+ * Whether the start at `index` is read only when `check` holds: right of the check's own `&&`, or
+ * in the first branch of its `?`, with nothing between that leaves it. Unsure reads as unguarded.
+ */
+function isGuarded({
+  statement,
+  index,
+  check,
+}: {
+  statement: string;
+  index: number;
+  check: string;
+}): boolean {
+  const at = statement.lastIndexOf(check, index);
+  if (at === -1) return false;
+  const before = statement.slice(0, at).trimEnd();
+  const branch = /^\s*(&&|\?)([\s\S]*)$/.exec(statement.slice(at + check.length, index));
+  if (!branch || before.endsWith("!")) return false;
+  const [, operator, rest = ""] = branch;
+  if (operator === "?" && before.endsWith("||")) return false;
+  // Text and whole calls cannot leave the branch, so only what is left of them is read.
+  let between = rest.replace(/"[^"]*"/g, "");
+  while (/\([^()]*\)/.test(between)) between = between.replace(/\([^()]*\)/g, "");
+  return !/\|\||[?:,)]/.test(between);
+}
+
+/** The starts a statement reads without a `comparable` check on that key deciding it. */
+function unguardedStarts(body: string): string[] {
+  const named = new Map(
+    [...body.matchAll(/const (\w+) = (comparable\(points, [^)]+\));/g)].map(
+      ([, name = "", check = ""]) => [name, check] as const,
+    ),
+  );
+  return body.split(";\n").flatMap((raw) => {
+    const statement = raw.replace(/\w+/g, (word) => named.get(word) ?? word);
+    return [...statement.matchAll(/earliest\(points, ([^)]+)\)/g)]
+      .filter(
+        ({ index, 1: key }) =>
+          !isGuarded({ statement, index, check: `comparable(points, ${key})` }),
+      )
+      .map(([start]) => start);
+  });
+}
+
 describe("given every built widget's stored code", () => {
+  /** @scenario "Widget quality: a problem flag needs two whole days to compare" */
+  it("compares its latest value with its first only behind the two whole buckets check", () => {
+    const comparing = built.filter(({ definition }) =>
+      bodyOf(definition.code).includes("earliest(points"),
+    );
+    expect(comparing.length).toBeGreaterThan(0);
+    for (const { key, definition } of comparing) {
+      expect(unguardedStarts(bodyOf(definition.code)), key).toEqual([]);
+    }
+  });
+
+  /** @scenario "Widget quality: a problem flag needs two whole days to compare" */
+  it("catches a card that guards one comparison and not the other", () => {
+    const rose = (key: string) => `latest(points, "${key}") > earliest(points, "${key}")`;
+    const guarded = `comparable(points, "rate") && ${rose("rate")}`;
+    const named = `const compared = comparable(points, "rate");\n`;
+
+    expect(unguardedStarts(`signalProblem(${guarded});\n`)).toEqual([]);
+    expect(unguardedStarts(`${named}signalProblem(compared && ${rose("rate")});\n`)).toEqual([]);
+    const label = `compared ? ", from " + pct(earliest(points, "rate")) : ""`;
+    expect(unguardedStarts(`${named}const label = ${label};\n`)).toEqual([]);
+    for (const [body, key] of [
+      [`signalProblem(${guarded} || ${rose("p95")});\n`, "p95"],
+      [`signalProblem(${guarded} || ${rose("rate")});\n`, "rate"],
+      [`signalProblem(${guarded});\nconst up = ${rose("rate")};\n`, "rate"],
+      [`${named}signalProblem(${rose("rate")});\n`, "rate"],
+      [`signalProblem(comparable(points, "rate") || ${rose("rate")});\n`, "rate"],
+      [`signalProblem(!comparable(points, "rate") && ${rose("rate")});\n`, "rate"],
+      [`${named}const start = compared ? "" : earliest(points, "rate");\n`, "rate"],
+    ] as const) {
+      expect(unguardedStarts(body), body).toEqual([`earliest(points, "${key}")`]);
+    }
+  });
+
   /** @scenario "Widget quality: a chart draws every bucket, a count as 0 and a measure as a gap" */
   it("imports the chart kit helpers it calls and defines every helper it calls", () => {
     const helpers = [
@@ -177,6 +263,9 @@ describe("given every built widget's stored code", () => {
       "tipValue",
       "withBuckets",
       "latest",
+      "earliest",
+      "comparable",
+      "changeOver",
       "plus",
       "pricedShare",
       "costText",
