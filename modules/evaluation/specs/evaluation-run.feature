@@ -73,6 +73,15 @@ Feature: An evaluation run folds and executes deterministically
     When the failed report is retried, and folded or accepted after the passed one
     Then the evaluation run and its analytics row still hold the passed result
 
+  # Two requests or spans received in the same millisecond still tie: the report accepted last wins.
+  @unit
+  Scenario: Reports of one evaluation in one request or span keep the order they were sent in
+    Given a request or a span that reports one evaluation as failed and then as passed
+    When its reports are recorded and the failed one is accepted last
+    Then the passed report is timed a millisecond after the failed one
+    And the evaluation run holds the passed result
+    And the report of any other evaluation keeps the time of the request or span
+
   @unit
   Scenario: A run rebuilt from the event log holds the latest of its reports
     Given an evaluation reported as failed and reported again as passed, both in the event log

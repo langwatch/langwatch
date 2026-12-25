@@ -2,9 +2,11 @@ import {
   buildExampleGraphAlertTemplateContext,
   buildTemplateContext,
   defaultsForSourceKind,
+  deriveWebhookContext,
   renderTriggerSlack,
   renderWebhookBody,
   resolveSlackTemplateType,
+  TRACE_DEFAULTS_WITH_MESSAGE,
   type AutomationApiPreviewMatchedEmailInput,
   type TriggerTemplateDraft,
   type ValueAlertRule,
@@ -49,6 +51,8 @@ export type MessageDraft = Readonly<{
   name: string;
   delivery: DeliveryDraft;
   templates: TriggerTemplateDraft | undefined;
+  /** The stored automation's configured message; an email and an incoming webhook carry it. */
+  message: string | null;
   matches: readonly MessageMatch[];
   /** A value statement's rule: the message is then the alert. */
   rule: ValueAlertRule | undefined;
@@ -75,15 +79,17 @@ function useSettled(draft: MessageDraft): MessageDraft {
   return settled.draft;
 }
 
+function matchContextOf({ draft, place }: { draft: MessageDraft; place: RenderPlace }) {
+  return buildTemplateContext({
+    ...place,
+    trigger: { id: "preview", name: draft.name || UNNAMED_AUTOMATION, alertType: null },
+    matches: [...draft.matches],
+  });
+}
+
 function contextOf({ draft, place }: { draft: MessageDraft; place: RenderPlace }) {
+  if (!draft.rule) return matchContextOf({ draft, place });
   const name = draft.name || UNNAMED_AUTOMATION;
-  if (!draft.rule) {
-    return buildTemplateContext({
-      ...place,
-      trigger: { id: "preview", name, alertType: null },
-      matches: [...draft.matches],
-    });
-  }
   const alert = graphAlertOf({ name, rule: draft.rule });
   return buildExampleGraphAlertTemplateContext({
     ...place,
@@ -98,6 +104,30 @@ type RenderEmail = (
   input: AutomationApiPreviewMatchedEmailInput,
 ) => Promise<{ subject: string; html: string }>;
 
+/** A Slack message: an incoming webhook's carries the configured message, a bot's does not. */
+async function renderSlackText(input: { draft: MessageDraft; place: RenderPlace }) {
+  const { draft } = input;
+  const { delivery, templates, rule, message } = draft;
+  const isBot = delivery.action === "SEND_SLACK_MESSAGE" && delivery.slackChannelId !== "";
+  const slackTemplate = templates?.slackTemplate ?? null;
+  const isWithMessage = !isBot && !rule;
+  const { payload } = await renderTriggerSlack({
+    templateType: resolveSlackTemplateType({
+      configured: templates?.slackTemplateType,
+      deliveryMethod: isBot ? "bot" : "webhook",
+    }),
+    template: slackTemplate,
+    context: isWithMessage
+      ? deriveWebhookContext({ context: matchContextOf(input), slackTemplate, message })
+      : contextOf(input),
+    defaults: isWithMessage
+      ? TRACE_DEFAULTS_WITH_MESSAGE
+      : defaultsForSourceKind(rule ? "graphAlert" : "trace"),
+    allowGatedBlocks: isBot,
+  });
+  return slackPayloadText(payload);
+}
+
 /**
  * Slack and webhook messages render in the browser, with the code the worker sends them with; an
  * email is drawn by the server that sends it.
@@ -107,34 +137,21 @@ async function renderMessage(input: {
   place: RenderPlace;
   renderEmail: RenderEmail;
 }): Promise<RenderedMessage | undefined> {
-  const { delivery, templates, rule } = input.draft;
+  const { delivery, rule } = input.draft;
   if (delivery.action === "SEND_EMAIL") {
     const { subject, html } = await input.renderEmail(emailInputOf(input.draft));
     return { channel: "email", subject, html };
   }
-  const context = contextOf(input);
-  const defaults = defaultsForSourceKind(rule ? "graphAlert" : "trace");
   if (delivery.action === "SEND_SLACK_MESSAGE") {
-    const isBot = delivery.slackChannelId !== "";
-    const { payload } = await renderTriggerSlack({
-      templateType: resolveSlackTemplateType({
-        configured: templates?.slackTemplateType,
-        deliveryMethod: isBot ? "bot" : "webhook",
-      }),
-      template: templates?.slackTemplate ?? null,
-      context,
-      defaults,
-      allowGatedBlocks: isBot,
-    });
-    return { channel: "slack", text: slackPayloadText(payload) };
+    return { channel: "slack", text: await renderSlackText(input) };
   }
   if (delivery.action !== "SEND_WEBHOOK") return undefined;
   const { method, bodyTemplate, contentType } = webhookSettingsOf(delivery);
   const { body } = await renderWebhookBody({
     template: bodyTemplate,
-    context,
+    context: contextOf(input),
     contentType,
-    defaultBody: defaults.webhookBody,
+    defaultBody: defaultsForSourceKind(rule ? "graphAlert" : "trace").webhookBody,
   });
   return { channel: "webhook", method, url: delivery.url, body, contentType };
 }
@@ -184,13 +201,14 @@ function useRenderedMessage({
   return drawn?.source === source ? drawn.state : { kind: "loading" };
 }
 
-function emailInputOf({ projectId, name, templates, matches, rule }: MessageDraft) {
+function emailInputOf({ projectId, name, templates, message, matches, rule }: MessageDraft) {
   const input: AutomationApiPreviewMatchedEmailInput = {
     projectId,
     trigger: { name: name || UNNAMED_AUTOMATION, alertType: null },
     draft: templates ?? {},
     graphAlert: rule ? graphAlertOf({ name, rule }) : null,
     report: null,
+    message: rule ? null : message,
     ...(rule || matches.length === 0 ? {} : { matches: [...matches] }),
   };
   return input;

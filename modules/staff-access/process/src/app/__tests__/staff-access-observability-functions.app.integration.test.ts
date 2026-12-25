@@ -115,6 +115,35 @@ describe("platform.metric_rate", () => {
     });
   });
 
+  /** @scenario "platform.metric_rate answers projection rebuilds by projection and reason" */
+  it("answers one series per projection and reason", async () => {
+    prometheus.answerWith(
+      json(
+        matrixOf([
+          {
+            metric: { projection_name: "traceSummary", reason: "missed_handoff" },
+            values: [[NOW_SECONDS, "11.5"]],
+          },
+        ]),
+      ),
+    );
+    const call = await caller(liveChannels(), ["platform.metric_rate"]);
+
+    const answered = await call("platform.metric_rate", { metric: "es_projection_rebuild_total" });
+
+    expect(prometheus.requests[0]?.query.get("query")).toBe(
+      "sum by (projection_name, reason) (rate(es_projection_rebuild_total[5m]))",
+    );
+    expect(answered.output).toMatchObject({
+      label: "projection_name/reason",
+      withheldSeries: 0,
+      series: {
+        items: [{ labelValue: "traceSummary/missed_handoff", perSecond: [11.5] }],
+        total: 1,
+      },
+    });
+  });
+
   /** @scenario "platform.metric_rate answers a histogram's count, median, p99 and longest bucket" */
   it("asks the slot wait's four queries and answers each figure per context and outcome", async () => {
     const start = NOW_SECONDS - 3600;
