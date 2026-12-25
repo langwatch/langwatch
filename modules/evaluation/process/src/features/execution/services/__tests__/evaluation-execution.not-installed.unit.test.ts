@@ -24,6 +24,11 @@ function unused(member: string) {
 }
 
 function run({ installEnvironment }: { installEnvironment: Record<string, string> }) {
+  const nlpgoEvaluate = vi.fn(async () => ({
+    status: "processed" as const,
+    score: 1,
+    passed: true,
+  }));
   const langevalsEvaluate = vi.fn(async () => ({
     status: "processed" as const,
     score: 1,
@@ -42,6 +47,9 @@ function run({ installEnvironment }: { installEnvironment: Record<string, string
     },
     modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: { evaluate: langevalsEvaluate },
+    ...(installEnvironment.LANGWATCH_NLP_SERVICE
+      ? { languageDetectionClient: { evaluate: nlpgoEvaluate } }
+      : {}),
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),
@@ -68,7 +76,7 @@ function run({ installEnvironment }: { installEnvironment: Record<string, string
     data: { type: "default", data: { input: "hello", output: "hola" } },
     settings: {},
   });
-  return { result, langevalsEvaluate };
+  return { result, langevalsEvaluate, nlpgoEvaluate };
 }
 
 describe("EvaluationExecutionService", () => {
@@ -85,6 +93,24 @@ describe("EvaluationExecutionService", () => {
         expect(HandledError.isHandled(error)).toBe(true);
         expect(error).toMatchObject({ code: "evaluator_config_error" });
         expect((error as HandledError).message).toContain("LANGWATCH_ENABLE_LINGUA=true");
+        expect(langevalsEvaluate).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe("given an install with an NLP service and the Python package turned off", () => {
+    describe("when language detection runs", () => {
+      /** @scenario "A default install runs language detection without a download" */
+      it("runs in the NLP service, without langevals", async () => {
+        const { result, langevalsEvaluate, nlpgoEvaluate } = run({
+          installEnvironment: {
+            LANGWATCH_ENABLE_LINGUA: "false",
+            LANGWATCH_NLP_SERVICE: "http://localhost:5561",
+          },
+        });
+
+        expect(await result).toMatchObject({ status: "processed", passed: true });
+        expect(nlpgoEvaluate).toHaveBeenCalledTimes(1);
         expect(langevalsEvaluate).not.toHaveBeenCalled();
       });
     });

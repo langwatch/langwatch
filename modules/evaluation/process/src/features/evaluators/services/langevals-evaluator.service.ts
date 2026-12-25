@@ -152,6 +152,7 @@ export class LangevalsEvaluatorService {
       clearTimeout(timeout);
     }
 
+    params.onResponse?.(response);
     if (!response.ok) {
       const transient = response.status >= 500 && response.status !== TIMED_OUT_STATUS;
       if (transient && retriesLeft > 0 && !signal?.aborted) {
@@ -321,4 +322,6 @@ export type LangevalsEvaluateParams = Readonly<{
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The caller's cancellation, combined with this client's own timeout. */
   signal?: AbortSignal | undefined;
+  /** Sees each response before its body is read, for what its headers say. */
+  onResponse?: (response: Response) => void;
 }>;

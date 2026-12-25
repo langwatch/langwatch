@@ -90,7 +90,11 @@ function observeChild(input: {
       resolve({ success: false, error: "Scenario execution timed out" });
     }, CHILD_PROCESS.TIMEOUT_MS);
 
-    const stdoutLines = childLineLog({ level: "info", log });
+    const stdoutLines = childLineLog({
+      level: "info",
+      log,
+      isResult: (line) => parseResultLine(line) !== null,
+    });
     const stderrLines = childLineLog({ level: "warn", log });
 
     child.stdout?.on("data", (data: Buffer) => {

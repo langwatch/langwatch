@@ -94,6 +94,9 @@ const chip = ({ row, name }: { row: string; name: string }) =>
     name: new RegExp(`^${name}\\s*\\d+$`),
   });
 
+/** The first template's Add, which waits for the project's boards to be known. */
+const addButton = () => screen.findByRole("button", { name: `Add ${READY.name} to this project` });
+
 afterEach(cleanup);
 
 describe("the templates finder", () => {
@@ -280,7 +283,7 @@ describe("the templates finder", () => {
       const user = userEvent.setup();
       const { host, server } = openLibrary();
 
-      await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
+      await user.click(await addButton());
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
       const created = server.state.calls.find(({ path }) => path === "boards.createAtScope");
@@ -296,7 +299,7 @@ describe("the templates finder", () => {
       const user = userEvent.setup();
       const { host } = openLibrary({ flags: LANGY_ON, permissions: LANGY_MEMBER });
 
-      await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
+      await user.click(await addButton());
 
       await waitFor(() => expect(host.langyAsks).toHaveLength(1));
       const [ask] = host.langyAsks;
@@ -312,7 +315,7 @@ describe("the templates finder", () => {
       const user = userEvent.setup();
       const { host } = openLibrary();
 
-      await user.click(screen.getByRole("button", { name: `Add ${READY.name} to this project` }));
+      await user.click(await addButton());
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
       expect(host.langyAsks).toEqual([]);
@@ -345,16 +348,14 @@ describe("the templates finder", () => {
      * @scenario "AC107c Templates library: each card reads like the prototype's"
      * @scenario "AC144 Template card: the primary button reads Add to this project"
      */
-    it("shows the name, the job, the widget count, Add to this project and the category, in order", () => {
+    it("shows the name, the job, the widget count, Add to this project and the category, in order", async () => {
       openLibrary();
 
       const card = screen.getByRole("article", { name: READY.name });
       const name = within(card).getByRole("heading", { level: 3, name: READY.name });
       const job = within(card).getByText(READY.description);
       const count = within(card).getByText(`${POOL[0]!.widgetCount} widgets`);
-      const create = within(card).getByRole("button", {
-        name: `Add ${READY.name} to this project`,
-      });
+      const create = await addButton();
       expect(create).toHaveTextContent("Add to this project");
       const trunk = POOL[0]!.trunk;
       const category = card.querySelector(`[data-trunk-badge="${trunk}"]`)!;

@@ -221,6 +221,28 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And a caller whose permissions are unresolved has every gated column withheld
 
   @unit
+  Scenario: Tool-call content is gated by the tools category, not by input
+    Given a project whose data privacy policy restricts only the tools content category
+    When the LangWatchQL protections and gates are derived for a caller outside that audience
+    Then the caller holds the input and output gates but not the tools gate
+    And a column carrying tool-call content is withheld while captured input stays readable
+    And a function or column that mixes tool calls with other content is withheld until tool calls are visible
+    And a trace correction's patch is withheld until input, output and tool calls are all visible
+    And the trace reads behind app functions are told every content category, tool calls included
+    And a caller whose protections name no content categories holds the tools gate, as span reads do
+    And a protections read that fails names the tools category hidden
+    And system instructions stay on the input gate
+
+  @unit
+  Scenario: A saved query's background run is not held back by the tools category
+    Given a project whose data privacy policy restricts only the tools content category
+    When a saved alert, automation or online evaluation runs its query in the background
+    Then a column or function that carries tool calls executes, and its trace reads show them
+    And the same statement is refused when a member, an API key or an Instant Eval run sends it
+    And it is refused when it is described, as a save or a preview does
+    And a project that restricts input or output still refuses the background run
+
+  @unit
   Scenario: A pre-aggregated view declares that its rows merge rather than supersede
     Given the LangWatchQL analytics schema catalog
     When a view whose source aggregates is inspected
