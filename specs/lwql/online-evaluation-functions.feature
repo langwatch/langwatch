@@ -124,6 +124,15 @@ Feature: LangWatchQL app functions for online evaluation variables
     And a caller with only the captured-output permission is accepted
 
   @unit
+  Scenario: span_output of a tool span reads the placeholder for a caller who cannot see tool calls
+    Given a trace whose "get_order" tool span returned an order
+    And a caller with the captured-output permission who may not see tool calls
+    When span_output(TraceId, 'get_order', '$') AS order is hydrated
+    Then the column holds the redaction placeholder and none of the order
+    And a path below the root reads null
+    And a caller who may see tool calls reads the order
+
+  @unit
   Scenario: A key naming another tenant's trace hydrates to nothing
     Given a trace id that belongs to another project
     When span_output over that id is hydrated for this project
@@ -235,6 +244,13 @@ Feature: LangWatchQL app functions for online evaluation variables
     Given a caller without the captured-input permission
     When a statement projecting max_tool_repeats(TraceId) AS repeats is validated
     Then it is refused with APP_FUNCTION_GATED
+
+  @unit
+  Scenario: max_tool_repeats needs the tool calls permission
+    Given a caller with the captured-input permission who may not see tool calls
+    When a statement projecting max_tool_repeats(TraceId) AS repeats is validated
+    Then it is refused with APP_FUNCTION_GATED, since hidden arguments would all count as one call
+    And a caller with both permissions is accepted
 
   @unit
   Scenario: A number-valued function is refused as the text of an eval function

@@ -187,8 +187,8 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     When the span input is built from the request body
     Then the span input carries the tool names so MCP and built-in tools are visible
 
-  # Claude Code sends a tool's answer back as a user turn holding only
-  # tool_result blocks. The person typed none of it.
+  # Claude Code sends a tool's answer back as tool_result blocks in a user
+  # turn. The person typed none of that text.
 
   @unit
   Scenario: A user turn holding only tool results reads as the tools answering
@@ -197,6 +197,28 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     Then that turn is a tool message that keeps the results' text
     And a user turn mixing typed text with tool results stays a user message
     And a truncated request body reads its tool-result turns the same way
+
+  @unit
+  Scenario: A user turn mixing typed text with tool results reads as one message
+    Given a claude code api_request_body whose user turn holds typed text and tool_result blocks
+    When a viewer who may see tool calls, or a project with no rule on them, reads the span input
+    Then the turn is one user message with the full text of its blocks in order
+    And nothing in the answer says which part of the text is a tool result
+
+  @unit
+  Scenario: Tool results in a mixed user turn are hidden and the typed text is not
+    Given a claude code api_request_body whose user turn holds typed text and tool_result blocks
+    When a viewer who may not see tool calls reads the span input
+    Then the results read the placeholder in tool messages of their own
+    And the typed text is still visible in user messages, in order
+    And a truncated request body hides the results of its mixed turns the same way
+
+  @unit
+  Scenario: Only the read itself says which part of a mixed turn is a tool result
+    Given a viewer who may not see tool calls
+    When a request body or a stored span input claims a tool result's text is the user's
+    Then the claim is ignored and the result stays hidden
+    And a mixed turn read without that knowledge is hidden whole
 
   @unit
   Scenario: A tool-result turn is never shown as the user's prompt
@@ -211,6 +233,14 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     When the trace's spans are enriched from the logs
     Then the first call carries the full system text
     And later calls reference it instead of repeating it
+
+  @unit
+  Scenario: A repeated system message holding tool results keeps them hidden
+    Given two model calls whose request bodies carry the same system message with tool_result blocks
+    When a viewer who may see tool calls, or a project with no rule on them, reads the span inputs
+    Then the first call carries the full text and the later call references it
+    And a viewer who may not see tool calls reads the results as the placeholder in both calls
+    And truncated request bodies read the same way
 
   # --- Opencode tool calls --------------------------------------------------
 
