@@ -352,7 +352,7 @@ export function staffAccessWorld({
   });
 
   const copy = copyCatalog();
-  const platformMonitors = platformPeers.monitors();
+  const platformMonitors = platformPeers.monitors(state.platform);
   const summaries = [ACME, GLOBEX, INITECH, ...extraOrganizations].map((organization) => ({
     ...organization,
     createdAt: Temporal.Instant.from("2025-01-01T00:00:00Z"),

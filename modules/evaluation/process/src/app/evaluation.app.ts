@@ -805,6 +805,7 @@ export class EvaluationModule implements EvaluationApiContract {
         authz: dependencies.authz,
         analytics: dependencies.analytics,
         traces: dependencies.traces,
+        lifecycle,
         dispatch: (data) => commands.sendMicrobatchMatch(data),
       }),
     });
