@@ -101,13 +101,16 @@ function traceRequestKeyOf(request: TraceBacktestRequest): string {
 /** The read that lists the traces a run judges, the latest of the range first. */
 function listInputOf({ projectId, request }: { projectId: string; request: TraceBacktestRequest }) {
   const { window, limit } = request;
-  const { level, query, schedule, evaluatorType, mappings, settings } = testDraftOf(request.draft);
+  const { level, query, schedule, evaluatorType, mappings, settings, preconditions } = testDraftOf(
+    request.draft,
+  );
   return {
     projectId,
     level,
     query,
     ...(schedule ? { schedule } : {}),
     ...(mappings ? { mapped: { evaluatorType, mappings, settings } } : {}),
+    ...(preconditions ? { preconditions } : {}),
     window,
     limit,
   };

@@ -38,6 +38,13 @@ Feature: One statement edited in words or as a query
     Then the words show with nothing added
 
   @integration
+  Scenario: A tab that needs the whole statement closes while the words hold less
+    Given a statement that says more than the words can show and a tab that needs all of it
+    Then that tab is disabled and Query is open
+    When the statement changes to one the words can show
+    Then the tab can be opened again and Query stays open
+
+  @integration
   Scenario: An empty statement shows the hint under Query
     Given an empty statement and a hint
     When the Query tab is open

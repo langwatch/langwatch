@@ -20,7 +20,7 @@ import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
 
 const TABS = [
-  { value: "plain", label: "Simple" },
+  { value: "plain", label: "Simple", needsWholeStatement: true },
   { value: "variables", label: "Variables" },
   { value: "query", label: "Query" },
 ];
@@ -52,6 +52,7 @@ function VariablesPane({
     <QueryVariablesRows
       parts={what.parts}
       isEditable={what.isEditableInWords}
+      isBeyondWords={what.isBeyondWords}
       onChange={what.editParts}
       upstreamNames={upstreamNames}
       unreadNames={unreadNames}

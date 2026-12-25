@@ -3,7 +3,11 @@
  * printer that turns edits made in Simple or Variables back into that statement. Pure:
  * the parse itself comes from monitor.describeQuery. ADR-235.
  */
-import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
+import {
+  APPLICATION_TRAFFIC_WORDS,
+  applicationTrafficConditionOf,
+  isApplicationTrafficCondition,
+} from "@langwatch/evaluator-contract";
 import {
   MONITOR_DEFAULT_VARIABLES,
   printMonitorQuery,
@@ -373,13 +377,8 @@ export function conditionWords(condition: QueryCondition): ConditionWords | unde
 
 /** The condition keeping the live application's traffic, as each item prints it. */
 function readApplicationCondition(text: string): ConditionWords | undefined {
-  const spaced = text
-    .replace(/\s+/g, " ")
-    .replace(/\( | \)/g, (paren) => paren.trim())
-    .replace(/ ?, ?/g, ", ")
-    .replace(/ in ?\(/i, " IN (");
   for (const item of ["trace", "conversation"] as const) {
-    if (spaced === applicationTrafficConditionOf(item)) {
+    if (isApplicationTrafficCondition({ condition: text, item })) {
       return { field: APPLICATION_FIELD_KEYS[item], op: "yes", value: "" };
     }
   }
@@ -628,9 +627,6 @@ export function conditionWordsProblemInput(words: ConditionWords): "key" | "valu
   if (conditionField(words.field).needsKey && !/^[\w.-]+$/.test(key)) return "key";
   return conditionWordsProblem(words) === undefined ? undefined : "value";
 }
-
-/** How the condition keeping application traffic reads, after "Every trace". */
-export const APPLICATION_TRAFFIC_WORDS = "from your live application, not tests or simulations";
 
 /** Whether a condition keeps only the live application's traffic. */
 export function isApplicationCondition(condition: QueryCondition): boolean {

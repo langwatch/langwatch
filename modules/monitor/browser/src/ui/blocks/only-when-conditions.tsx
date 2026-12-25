@@ -107,7 +107,7 @@ function ConditionRow({
         value={condition.rule}
         options={conditionRuleOptions({ field: condition.field, current: condition.rule })}
         onChange={(rule) => onChange({ ...condition, rule })}
-        width="150px"
+        width="176px"
       />
       <Input
         size="sm"

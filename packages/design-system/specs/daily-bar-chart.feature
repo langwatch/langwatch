@@ -15,7 +15,7 @@ Feature: Daily bar chart
   Scenario: Hovering a bar names its day and the axis labels the month
     Given a chart of a month of days with axis labels
     When it is drawn
-    Then each bar carries its day's title for hover
+    Then hovering a bar shows its day and its count
     And the axis labels sit under the bars
     And a screen reader hears the summary in place of the bars
 

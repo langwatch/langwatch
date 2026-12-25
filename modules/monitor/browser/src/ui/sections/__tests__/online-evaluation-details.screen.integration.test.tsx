@@ -427,7 +427,7 @@ describe("given an online evaluation with results", () => {
       const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
       expect(marker).toHaveTextContent("v8");
       expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
-        "title",
+        "aria-label",
         expect.stringMatching(/^Fri 11 Dec: /),
       );
       const v7 = screen.getByTestId("results-version-v7");
@@ -529,8 +529,8 @@ describe("given an evaluation that scored from 0 to 1", () => {
 
     const bars = within(screen.getByTestId("results-score-spread")).getAllByTestId("daily-bar");
     expect(bars).toHaveLength(10);
-    expect(bars[0]).toHaveAttribute("title", "0 to 0.10: 1 scores");
-    expect(bars[9]).toHaveAttribute("title", "0.90 to 1: 10 scores");
+    expect(bars[0]).toHaveAttribute("aria-label", "0 to 0.10: 1 scores");
+    expect(bars[9]).toHaveAttribute("aria-label", "0.90 to 1: 10 scores");
   });
 });
 
@@ -642,6 +642,9 @@ describe("given an evaluation that did not run in the window", () => {
     expect(headline).toHaveTextContent("Matched");
     expect(headline).toHaveTextContent("17");
     expect(headline).toHaveTextContent("of 850 traces, 2%");
+    expect(screen.getByTestId("results-pass-rate")).toHaveTextContent(
+      "Pass rate98%17 of 850 failed",
+    );
     expect(screen.getByTestId("results-cost")).toHaveTextContent("$0.00");
   });
 
@@ -750,7 +753,7 @@ describe("given a version whose first day only errored", () => {
     const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
     expect(marker).toHaveTextContent("v8");
     expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
-      "title",
+      "aria-label",
       expect.stringMatching(/^Sat 12 Dec: /),
     );
   });

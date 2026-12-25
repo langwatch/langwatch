@@ -41,6 +41,13 @@ Feature: The Automations page lists every trigger as one statement
       Then it reads "every matching trace where TotalCost > 0.5 and has(Models, 'gpt-5'), grouped every 15 min"
 
     @unit
+    Scenario: The live application condition reads in the evaluation editor's words
+      Given a trigger whose statement keeps the origins '' and 'application' and one more condition
+      When its condition is put in plain words
+      Then it reads "every matching trace from your live application, not tests or simulations, where TotalCost > 0.5"
+      And with no other condition it ends after "simulations"
+
+    @unit
     Scenario: A statement the words cannot say reads as a custom condition
       Given a trigger whose statement groups by model
       When its condition is put in plain words

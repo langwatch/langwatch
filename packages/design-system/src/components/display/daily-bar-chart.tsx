@@ -5,6 +5,8 @@
  */
 import { Box, HStack, Text, VStack, VisuallyHidden } from "@chakra-ui/react";
 
+import { Tooltip } from "../overlays/tooltip.tsx";
+
 /** One day. `title` is what hover shows: "3 Nov: 4,800 events". */
 export interface DailyBar {
   value: number;
@@ -114,21 +116,22 @@ export function DailyBarChart({
               alignItems="flex-end"
             >
               {bar.marker && <BarMarker name={bar.marker} />}
-              <Box
-                as={clickable ? "button" : "div"}
-                width="full"
-                height={`${share * 100}%`}
-                background={share > 0 ? (bar.color ?? `${colorPalette}.solid`) : "transparent"}
-                borderTopRadius="2px"
-                title={bar.title}
-                aria-label={clickable ? bar.title : undefined}
-                cursor={clickable ? "pointer" : undefined}
-                _hover={clickable ? { opacity: 0.85 } : undefined}
-                onClick={clickable ? () => onBarClick({ index }) : undefined}
-                data-testid="daily-bar"
-                data-empty={share === 0 || undefined}
-                data-share={share}
-              />
+              <Tooltip content={bar.title} openDelay={0}>
+                <Box
+                  as={clickable ? "button" : "div"}
+                  width="full"
+                  height={`${share * 100}%`}
+                  background={share > 0 ? (bar.color ?? `${colorPalette}.solid`) : "transparent"}
+                  borderTopRadius="2px"
+                  aria-label={bar.title}
+                  cursor={clickable ? "pointer" : undefined}
+                  _hover={clickable ? { opacity: 0.85 } : undefined}
+                  onClick={clickable ? () => onBarClick({ index }) : undefined}
+                  data-testid="daily-bar"
+                  data-empty={share === 0 || undefined}
+                  data-share={share}
+                />
+              </Tooltip>
             </Box>
           );
         })}

@@ -2394,6 +2394,22 @@ describe("given a saved online evaluation", () => {
     expect(wrote("monitors.update")[0]).toMatchObject({ query: UNFILTERED });
   });
 
+  /** @scenario "A query the words cannot show in full opens in Query with Simple closed" */
+  /** @scenario "Saving a query the words cannot show in full keeps all of it" */
+  it("opens a query with an ORDER BY in Query, and saves it with the ORDER BY", async () => {
+    const query = `${UNFILTERED}
+ORDER BY StartTime DESC`;
+    store.saved = { kind: "found", monitor: savedMonitor({ query }) };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("query-statement")).toHaveValue(query));
+    expect(screen.queryByTestId("plain-level")).toBeNull();
+
+    await name("Newest polite answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ query });
+  });
+
   /** @scenario "The name is the page title, with an Edit button" */
   it("shows the name as the title, edits it behind Edit, and has no Cancel", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };

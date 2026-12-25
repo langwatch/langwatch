@@ -108,8 +108,7 @@ function VariableToken({
 }
 
 /**
- * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
- * stays open when the statement is beyond words: changing the level rewrites the statement. The
+ * The level token: "Every trace" or "Every ended conversation", opening the level settings. The
  * click that closes it reaches nothing behind it, and it hides once its word scrolls away.
  */
 function LevelToken({

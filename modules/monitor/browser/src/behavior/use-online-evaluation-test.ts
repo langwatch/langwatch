@@ -15,6 +15,7 @@ import { useRef, useState } from "react";
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
+import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { testRequestsOf } from "../model/online-evaluation-test-range.ts";
 import { monitorApi } from "./monitor-api.ts";
 
@@ -48,6 +49,8 @@ type Draft = Readonly<{
   schedule?: BatchSchedule | undefined;
   /** The saved mappings the judge reads when the query selects no variable (ADR-274). */
   mappings?: OwnInputs["mappings"] | undefined;
+  /** The conditions under Only when a match must also meet. */
+  preconditions?: readonly CheckedCondition[] | undefined;
 }>;
 
 export type StartInput = Draft &
@@ -81,6 +84,7 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
     ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
     ...(schedule ? { schedule } : {}),
     ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
+    ...(input.preconditions ? { preconditions: [...input.preconditions] } : {}),
   };
 }
 
@@ -141,8 +145,9 @@ function runKeyOf({ draft, reads }: Readonly<{ draft: Draft; reads: TestReads }>
   return JSON.stringify([draftKeyOf(draft), reads]);
 }
 
-function draftKeyOf({ statement, write, level = "trace", schedule }: Draft): string {
+function draftKeyOf({ statement, write, level = "trace", schedule, preconditions }: Draft): string {
   return JSON.stringify({
+    preconditions,
     statement: statement.trim(),
     write,
     level,

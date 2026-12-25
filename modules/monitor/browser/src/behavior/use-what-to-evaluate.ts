@@ -93,7 +93,7 @@ export type WhatToEvaluate = Readonly<{
   parts: QueryParts;
   /** Whether the parts print back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
-  /** Whether the parts are this statement's but hold less than it says (GROUP BY, comments). */
+  /** Whether the parts hold less than their statement says (GROUP BY, ORDER BY, comments). */
   isBeyondWords: boolean;
   check: StatementCheckLike;
   /** Whether describe has accepted this very statement; nothing is counted before that. */

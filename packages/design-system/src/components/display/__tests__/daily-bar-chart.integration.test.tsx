@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithDesignSystem } from "../../../testing/index.tsx";
@@ -31,7 +32,7 @@ describe("DailyBarChart", () => {
   });
 
   /** @scenario "Hovering a bar names its day and the axis labels the month" */
-  it("titles each bar, labels the axis and reads the summary aloud", () => {
+  it("titles each bar, labels the axis and reads the summary aloud", async () => {
     renderWithDesignSystem(
       <DailyBarChart
         bars={Array.from({ length: 30 }, (_, index) => ({
@@ -44,7 +45,10 @@ describe("DailyBarChart", () => {
       />,
     );
     expect(screen.getByTestId("month-chart")).toBeInTheDocument();
-    expect(screen.getAllByTestId("daily-bar")[2]).toHaveAttribute("title", "3 Nov: 3 events");
+    const bar = screen.getAllByTestId("daily-bar")[2]!;
+    expect(bar).toHaveAttribute("aria-label", "3 Nov: 3 events");
+    await userEvent.setup().hover(bar);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("3 Nov: 3 events");
     expect(screen.getByText("15 Nov")).toBeInTheDocument();
     expect(screen.getByText("Events per day this month, from 1 Nov.")).toBeInTheDocument();
   });

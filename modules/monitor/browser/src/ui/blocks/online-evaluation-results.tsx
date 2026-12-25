@@ -31,6 +31,7 @@ import {
   headlineOf,
   judgedNounOf,
   lateTracesWordsOf,
+  matchedPassRateOf,
   momentOf,
   notJudgedWordsOf,
   type MatchReading,
@@ -521,6 +522,67 @@ function resultTilesOf({
   return { headline: headlineOf({ metric, totals, matches, level }), judged: totals.runs };
 }
 
+/** The tiles over the chart; an evaluation led by its matches also names the rate it charts. */
+function ResultTiles({
+  results,
+  matches,
+  level,
+  counted,
+  noHeadline,
+  canViewCost,
+  onHintClick,
+}: {
+  results: OnlineEvaluationResults;
+  matches: MatchReading | undefined;
+  level: string | undefined;
+  counted: TopicTiles | "unavailable" | null;
+  noHeadline: string;
+  canViewCost: boolean;
+  /** Goes to the reasons some were not judged; absent when none was given. */
+  onHintClick: (() => void) | undefined;
+}) {
+  const { totals } = results;
+  const pending = counted === "unavailable" ? "Unavailable" : "Loading";
+  const tiles = counted === "unavailable" ? null : counted;
+  const passRate = matchedPassRateOf({ results, matches });
+  const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
+  return (
+    <StatTileGrid columns={passRate ? 4 : 3}>
+      <StatTile
+        label={tiles?.headline?.label ?? "Result"}
+        hint={tiles?.headline?.hint}
+        data-testid="results-headline"
+      >
+        <StatTileFigure muted={!tiles?.headline}>
+          {tiles ? (tiles.headline?.value ?? noHeadline) : pending}
+        </StatTileFigure>
+      </StatTile>
+      {passRate && (
+        <StatTile label={passRate.label} hint={passRate.hint} data-testid="results-pass-rate">
+          <StatTileFigure>{passRate.value}</StatTileFigure>
+        </StatTile>
+      )}
+      <StatTile
+        label="Judged"
+        hint={notJudgedWordsOf({ totals, level })}
+        onHintClick={onHintClick}
+        data-testid="results-runs"
+      >
+        <StatTileFigure muted={!tiles}>
+          {tiles ? formatCount(tiles.judged) : pending}
+        </StatTileFigure>
+      </StatTile>
+      <StatTile
+        label="Cost"
+        hint={cost.known ? undefined : costHintOf({ canViewCost })}
+        data-testid="results-cost"
+      >
+        <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
+      </StatTile>
+    </StatTileGrid>
+  );
+}
+
 export function OnlineEvaluationResultsBody({
   results,
   canViewCost,
@@ -600,9 +662,6 @@ export function OnlineEvaluationResultsBody({
 
   const counted =
     topicTiles === undefined ? resultTilesOf({ results, matches, level }) : topicTiles;
-  const pending = counted === "unavailable" ? "Unavailable" : "Loading";
-  const tiles = counted === "unavailable" ? null : counted;
-  const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
@@ -629,34 +688,15 @@ export function OnlineEvaluationResultsBody({
 
   return (
     <VStack align="stretch" gap={4}>
-      <StatTileGrid columns={3}>
-        <StatTile
-          label={tiles?.headline?.label ?? "Result"}
-          hint={tiles?.headline?.hint}
-          data-testid="results-headline"
-        >
-          <StatTileFigure muted={!tiles?.headline}>
-            {tiles ? (tiles.headline?.value ?? noHeadline) : pending}
-          </StatTileFigure>
-        </StatTile>
-        <StatTile
-          label="Judged"
-          hint={notJudgedWordsOf({ totals, level })}
-          onHintClick={scrollToReasons}
-          data-testid="results-runs"
-        >
-          <StatTileFigure muted={!tiles}>
-            {tiles ? formatCount(tiles.judged) : pending}
-          </StatTileFigure>
-        </StatTile>
-        <StatTile
-          label="Cost"
-          hint={cost.known ? undefined : costHintOf({ canViewCost })}
-          data-testid="results-cost"
-        >
-          <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
-        </StatTile>
-      </StatTileGrid>
+      <ResultTiles
+        results={results}
+        matches={topicTiles === undefined ? matches : undefined}
+        level={level}
+        counted={counted}
+        noHeadline={noHeadline}
+        canViewCost={canViewCost}
+        onHintClick={scrollToReasons}
+      />
       <LateTraces lateTraces={results.lateTraces} />
       {quietNotice}
 

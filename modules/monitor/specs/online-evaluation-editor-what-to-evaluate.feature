@@ -109,10 +109,18 @@ Feature: What to evaluate in the online evaluation editor
     And opening it shows the condition's SQL, not a form showing another operator
 
   @integration
-  Scenario: A typed statement with parts the words cannot show is read in words but edited in Query
-    When the member types a statement with an ORDER BY, GROUP BY, comment or unaliased selection
-    Then Simple draws its conditions and variables, with nothing added
-    And the words cannot be edited, so no edit drops the part they leave out
+  Scenario: A query the words cannot show in full opens in Query with Simple closed
+    When the statement holds an ORDER BY, GROUP BY, comment or unaliased selection
+    Then the Query tab is open and Simple cannot be opened
+    And Variables shows the level and leaves out its filters and variables
+    When the member removes that part
+    Then Simple can be opened again and Query stays open
+
+  @integration
+  Scenario: Saving a query the words cannot show in full keeps all of it
+    Given a saved evaluation whose query has an ORDER BY
+    When the member opens it, renames it and saves
+    Then the saved query still has the ORDER BY
 
   @integration
   Scenario: A statement that does not parse keeps the last good sentence and names the issue

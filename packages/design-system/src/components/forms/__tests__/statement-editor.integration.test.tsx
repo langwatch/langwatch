@@ -18,7 +18,7 @@ const TABS = [
   { value: "query", label: "Query" },
 ];
 
-function renderTabs({
+function tabsOf({
   check = { status: "valid" },
   statement = "SELECT TraceId FROM traces",
   onChange = () => undefined,
@@ -28,7 +28,7 @@ function renderTabs({
   statement?: string;
   onChange?: (statement: string) => void;
 } = {}) {
-  return renderWithDesignSystem(
+  return (
     <StatementEditorTabs
       tabs={TABS}
       panes={{ plain: <p>Every trace</p> }}
@@ -38,9 +38,12 @@ function renderTabs({
       isBeyondWords={false}
       onRetry={() => undefined}
       {...props}
-    />,
+    />
   );
 }
+
+const renderTabs = (props: Parameters<typeof tabsOf>[0] = {}) =>
+  renderWithDesignSystem(tabsOf(props));
 
 const openQuery = () => userEvent.setup().click(screen.getByText("Query", { selector: "span" }));
 
@@ -121,6 +124,21 @@ describe("Feature: One statement edited in words or as a query", () => {
     expect(screen.getByText("Every trace")).toBeInTheDocument();
     expect(screen.queryByTestId("what-checking")).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Query" })).toBeNull();
+  });
+
+  /** @scenario "A tab that needs the whole statement closes while the words hold less" */
+  it("opens Query in its place and stays there once the words hold it all", () => {
+    const tabs = [{ ...TABS[0]!, needsWholeStatement: true }, TABS[1]!];
+    const beyond = { tabs, isEditableInWords: false, isBeyondWords: true };
+    const { rerender } = renderTabs(beyond);
+
+    expect(screen.queryByText("Every trace")).toBeNull();
+    expect(screen.getByTestId("query-statement")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled();
+
+    rerender(tabsOf({ tabs }));
+    expect(screen.getByTestId("query-statement")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled();
   });
 
   /** @scenario "An empty statement shows the hint under Query" */

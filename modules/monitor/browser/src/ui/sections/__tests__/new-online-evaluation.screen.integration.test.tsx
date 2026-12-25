@@ -875,22 +875,25 @@ describe("given a project with the editor on", () => {
   });
 
   describe("when a typed statement holds a clause the words cannot show", () => {
-    /** @scenario "A typed statement with parts the words cannot show is read in words but edited in Query" */
-    it("draws the sentence, refuses edits in words and keeps the clause in the query", async () => {
+    /** @scenario "A query the words cannot show in full opens in Query with Simple closed" */
+    it("closes Simple and leaves the parts out of Variables until the clause is gone", async () => {
       renderEditor();
       await openTab("Query");
-      const typed =
-        "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1 ORDER BY TotalCost";
+      const whole = "SELECT TraceId, CapturedInput AS input FROM traces WHERE TotalCost > 1";
+      const typed = `${whole} ORDER BY TotalCost`;
       typeStatement(typed);
-      await waitFor(() => expect(state.described.at(-1)).toBe(typed));
-      await openTab("Simple");
+      const simple = () => screen.getByRole("radio", { name: "Simple" });
+      await waitFor(() => expect(simple()).toBeDisabled());
 
-      await waitFor(() =>
-        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent("Cost > $1"),
-      );
-      expect(screen.getByTestId("plain-add-condition")).toBeDisabled();
+      await openTab("Variables");
+      expect(screen.queryByText("Only when")).toBeNull();
+      expect(screen.queryByTestId("variables-add-variable")).toBeNull();
+
       await openTab("Query");
       expect(statementBox().value).toBe(typed);
+      typeStatement(whole);
+      await waitFor(() => expect(simple()).toBeEnabled());
+      expect(statementBox().value).toBe(whole);
     });
   });
 

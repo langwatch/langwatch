@@ -808,7 +808,7 @@ function ReportsSection({
           scroll="x"
           scrollLabel="Reports"
           tableLayout="fixed"
-          minWidth="880px"
+          minWidth="800px"
           headerLayout="content"
         >
           <ListTable.Header>
@@ -826,8 +826,8 @@ function ReportsSection({
                 <MetricHeader label="Last run" help="The last time this was sent." />
               </ListTable.ColumnHeader>
               <ListTable.ColumnHeader width="9%">Delivery</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%" label="Actions" />
+              <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
+              <ListTable.ColumnHeader width="5%" label="Actions" />
             </ListTable.Row>
           </ListTable.Header>
           <ListTable.Body>
@@ -918,7 +918,7 @@ function AutomationsSection({
           scroll="x"
           scrollLabel="Automations"
           tableLayout="fixed"
-          minWidth="880px"
+          minWidth="800px"
           headerLayout="content"
         >
           <ListTable.Header>
@@ -944,8 +944,8 @@ function AutomationsSection({
                   help="A graph-watching automation is firing while its metric is past the threshold, and back to OK when it recovers."
                 />
               </ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%" label="Actions" />
+              <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
+              <ListTable.ColumnHeader width="5%" label="Actions" />
             </ListTable.Row>
           </ListTable.Header>
           <ListTable.Body>

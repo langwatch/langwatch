@@ -58,10 +58,11 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     And the run sends the columns picked
 
   @integration
-  Scenario: Test it says when it does not apply the kept conditions
+  Scenario: Test it and the estimate apply the kept conditions
     Given a moved evaluation with a condition kept from its earlier setup
     When the member opens it
-    Then Test it says it leaves out the conditions under Only when
+    Then the listed traces, each test, a backtest on past traces and the estimate all send that condition
+    And a condition still being written, or a batch evaluation, sends none
 
   @integration
   Scenario: Saving a moved evaluation unchanged writes back what the judge reads

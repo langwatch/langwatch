@@ -42,7 +42,7 @@ export type LwqlStatementParse<Parsed> = {
   accepted: Parsed;
   /** Whether the parse prints back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
-  /** Whether the parse is this statement's but holds less than it says. */
+  /** Whether `parsed` holds less than its statement says; while checking, the last accepted one. */
   isBeyondWords: boolean;
   check: StatementCheckLike;
   /** Whether describe has accepted this very statement. */
@@ -154,7 +154,7 @@ export function useLwqlStatementParse<Parsed>({
     parsed: isDrawn ? drawn.parsed : accepted.parsed,
     accepted: accepted.parsed,
     isEditableInWords: isDrawn && drawn.printsBack,
-    isBeyondWords: isDrawn && !drawn.printsBack,
+    isBeyondWords: isDrawn ? !drawn.printsBack : accepted.statement !== "" && !accepted.printsBack,
     check: deriveCheck({
       statement,
       answer,
