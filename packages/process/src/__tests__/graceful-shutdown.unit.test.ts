@@ -231,6 +231,38 @@ describe("GracefulShutdown", () => {
       });
     });
 
+    describe("when a later phase runs after a stuck drain", () => {
+      /** @scenario "A process that gives up on its drain still says it is leaving" */
+      it("runs that phase alone and leaves the connections open", async () => {
+        vi.useFakeTimers();
+        try {
+          const ran: string[] = [];
+          const done = GracefulShutdown.create({ logger: silentLogger(), terminating: true })
+            .phase({
+              name: "drain",
+              drainPhase: true,
+              timeoutMs: 1_000,
+              run: () => new Promise<void>(() => {}),
+            })
+            .phase({ name: "connections", run: () => void ran.push("connections") })
+            .phase({
+              name: "upgrade gate",
+              runsAfterStuckDrain: true,
+              run: () => void ran.push("upgrade gate"),
+            })
+            .phase({ name: "resources", run: () => void ran.push("resources") })
+            .run();
+
+          await vi.advanceTimersByTimeAsync(1_000);
+          await done;
+
+          expect(ran).toEqual(["upgrade gate"]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     describe("when the process is staying up", () => {
       /** @scenario "A hung drain in a process that is not terminating still releases its handles" */
       it("releases the handles anyway", async () => {

@@ -21,6 +21,11 @@ export interface ShutdownPhase {
    * matters only in a `terminating` shutdown: see {@link GracefulShutdown}.
    */
   drainPhase?: boolean;
+  /**
+   * Runs even after a drain outran its budget in a `terminating` shutdown. Only for a phase that
+   * touches nothing the drain still uses, such as telling the others this process is leaving.
+   */
+  runsAfterStuckDrain?: boolean;
 }
 
 /**
@@ -70,8 +75,8 @@ export interface GracefulShutdownOptions {
   exit?: (code: number) => never;
   /**
    * Whether this process is dying. A timed-out `drainPhase` is STILL RUNNING,
-   * so a terminating process stops there and leaves its handles to teardown; a
-   * process that stays up releases them, since nothing else will reclaim them.
+   * so a terminating process leaves its handles to teardown and runs only the
+   * `runsAfterStuckDrain` phases; one that stays up releases them itself.
    */
   terminating?: boolean;
 }
@@ -176,7 +181,9 @@ export class GracefulShutdown {
 
   private async runPhases(): Promise<unknown> {
     let firstError: unknown;
+    let drainStuck = false;
     for (const phase of this.phases) {
+      if (drainStuck && phase.runsAfterStuckDrain !== true) continue;
       const error = await this.runPhase(phase);
       if (error === undefined) continue;
 
@@ -189,9 +196,10 @@ export class GracefulShutdown {
           { phase: phase.name },
           "drain outran its budget and is still running; leaving connections to process teardown",
         );
-        return firstError;
+        drainStuck = true;
+        continue;
       }
-      firstError ??= error;
+      if (!drainStuck) firstError ??= error;
     }
     return firstError;
   }

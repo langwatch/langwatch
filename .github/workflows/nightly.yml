@@ -496,6 +496,38 @@ jobs:
             !/docs/images/
           sparse-checkout-cone-mode: false
 
+      # As in migration-compat.yml: head's upgrade provisions the LangWatchQL access model. Give the server what our
+      # ClickHouse ships (haven's clickhouse.go, infra/clickhouse-serverless): the admin grants
+      # and the custom_ settings prefix, which only a restart applies.
+      - name: Configure ClickHouse as the shipped image does for LangWatchQL
+        run: |
+          set -euo pipefail
+          container="${{ job.services.clickhouse.id }}"
+          docker exec -i "$container" \
+            sh -c 'cat > /etc/clickhouse-server/users.d/zz-lwql-access-management.xml' <<'XML'
+          <clickhouse>
+            <users>
+              <default>
+                <access_management>1</access_management>
+                <named_collection_control>1</named_collection_control>
+                <show_named_collections>1</show_named_collections>
+              </default>
+            </users>
+          </clickhouse>
+          XML
+          docker exec -i "$container" \
+            sh -c 'cat > /etc/clickhouse-server/config.d/zz-lwql-custom-settings.xml' <<'XML'
+          <clickhouse>
+            <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
+          </clickhouse>
+          XML
+          docker restart "$container"
+          for _ in $(seq 1 60); do
+            curl -fsS "http://default:ci_password@localhost:8123/ping" > /dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS "http://default:ci_password@localhost:8123/" --data-binary "SELECT 1 SETTINGS custom_lwql_probe = 1"
+
       # The last release is the newest manifest in packages/upgrade/releases, as
       # migration-compat's previous-release job reads it; its tag is v<version>.
       - name: Find the last release

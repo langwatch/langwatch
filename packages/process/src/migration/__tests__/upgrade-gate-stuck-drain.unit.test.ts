@@ -1,0 +1,44 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+
+import { Server } from "../../server.ts";
+import { upgradeGateComponent } from "../upgrade-gate.ts";
+
+describe("the upgrade gate of a worker whose drain outruns its budget", () => {
+  describe("when the worker is terminating", () => {
+    /** @scenario "A process that gives up on its drain still says it is leaving" */
+    it("removes its roster entry and leaves the stores alone", async () => {
+      const events: string[] = [];
+      const logger = { info: vi.fn(), error: vi.fn() };
+      const server = Server.create({
+        name: "stuck-drain-test",
+        logger,
+        exit: vi.fn<(code: number) => never>(),
+      });
+      server
+        .with(
+          upgradeGateComponent({
+            server: "stuck-drain-test",
+            role: "worker",
+            gate: {
+              admit: async () => ({ admitted: true }),
+              release: async () => void events.push("roster entry removed"),
+            },
+            logger,
+          }),
+        )
+        .with({ name: "stores", stop: () => void events.push("stores closed") })
+        .with({
+          name: "worker runtime",
+          drain: true,
+          timeoutMs: 20,
+          stop: () => new Promise<void>(() => {}),
+        });
+      await server.listen();
+
+      await server.close();
+
+      expect(events).toEqual(["roster entry removed"]);
+    });
+  });
+});

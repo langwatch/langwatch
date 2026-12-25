@@ -202,6 +202,9 @@ export function upgradeGateComponent({
   };
   return {
     name: `${server} upgrade gate`,
+    // The process exits right after, so its roster entry must go: left behind, it holds every
+    // step that waits for old writers until the entry goes stale, 10 minutes later.
+    stopsAfterStuckDrain: true,
     start: async () => {
       const startedAt = performance.now();
       logger.info(
