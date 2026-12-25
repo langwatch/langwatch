@@ -535,6 +535,22 @@ describe("given a new sign-up whose approved code the CLI has already used up", 
   });
 });
 
+describe("given a code that is lost before this page approved it", () => {
+  /** @scenario a code lost before approval is still reported */
+  it("says the code was not recognised", async () => {
+    const { rerender } = renderWithApiKeyHost(<CliAuthScreen />, hostFor());
+    expect(await screen.findByRole("button", { name: "Confirm" })).toBeInTheDocument();
+
+    rerender(
+      <ApiKeyHostProvider value={hostFor({ lookup: { outcome: "unknown" } })}>
+        <CliAuthScreen />
+      </ApiKeyHostProvider>,
+    );
+
+    expect(await screen.findByText(/Code "WDJB-MJHT" was not recognised/)).toBeInTheDocument();
+  });
+});
+
 describe("given a second login is opened in the same tab", () => {
   /** @scenario a new device code starts the confirmation over */
   it("returns to the confirmation step with no trace of the old flow", async () => {
