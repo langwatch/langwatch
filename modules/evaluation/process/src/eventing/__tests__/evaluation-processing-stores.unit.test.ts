@@ -131,10 +131,15 @@ describe("given evaluation's run fold store", () => {
   });
 });
 
-/** A reported failure of the given origin, under the id every event here shares. */
+/** A reported result of the given origin, under the id every event here shares; audits fail. */
 function reportedAs({ origin, at }: { origin: "audit" | "backfill" | "online"; at: number }) {
-  const reported = createEvaluationReportedEvent({ tenantId: TENANT, occurredAt: at });
-  return { ...reported, data: { ...reported.data, origin, passed: origin !== "audit" } };
+  const reported = createEvaluationReportedEvent({
+    tenantId: TENANT,
+    occurredAt: at,
+    status: "processed",
+    passed: origin !== "audit",
+  });
+  return { ...reported, data: { ...reported.data, origin } };
 }
 
 describe("given evaluation's run fold and a reported result", () => {
