@@ -18,6 +18,7 @@ import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SimulationStoredErrorRedactionService } from "../../../services/simulation-stored-error-redaction.service.ts";
+import { ScenarioRedactStoredErrorsTask } from "../../../tasks/scenario-redact-stored-errors.task.ts";
 import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse.simulation-stored-error.repository.ts";
 import { SimulationClickHouseRepository } from "../simulation-clickhouse.repository.ts";
 import { scenarioClickHouseOver } from "./simulation-clickhouse-rows.fixture.ts";
@@ -523,6 +524,42 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     ]);
     expect(report.rowsRewritten).toBe(1);
     expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "The stored-error task rewrites a run kept before its retention was raised" */
+  it("rewrites the kept run with the operator's task once its retention is raised", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    await redact(queries);
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    await client.command({
+      query:
+        "ALTER TABLE simulation_runs UPDATE _retention_days = 400 WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+    const task = ScenarioRedactStoredErrorsTask.create({
+      redaction: SimulationStoredErrorRedactionService.create({
+        storedErrors: ClickHouseSimulationStoredErrorRepository.create({ client: queries }),
+        traces: { findErasedTraceIds: async () => [] },
+      }),
+      projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+    });
+    const errorAfter = async (...args: string[]) => {
+      await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+      const rows = await client.query({
+        query: `
+          SELECT Error AS error FROM simulation_runs FINAL
+          WHERE TenantId = {tenantId:String} AND ScenarioRunId = 'a_expired'
+        `,
+        query_params: { tenantId: RETENTION_TENANT },
+        format: "JSONEachRow",
+      });
+      return rows.json();
+    };
+
+    expect(await errorAfter()).toEqual([{ error: LEAKED }]);
+    expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
+    expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
   });
 
   /** @scenario "A run the stored-error cleanup kept still opens and lists" */
