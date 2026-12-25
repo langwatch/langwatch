@@ -106,7 +106,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
       queryFlag: fixedQueryFlag(true),
       analytics: createApiFixture<AnalyticsApi>({
         resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-        resolveProjectProtections: async () => protections(),
+        resolveSavedBackgroundQueryProtections: async () => protections(),
         assertLangWatchQLWithinBounds: async () => {},
         validateLangWatchQL: ({ protections: read }) => {
           if (brokenShape) {

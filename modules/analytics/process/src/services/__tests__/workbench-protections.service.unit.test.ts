@@ -97,6 +97,17 @@ function inputRestrictedToProjectOwner(): dataPrivacyContractModule.ResolvedData
   };
 }
 
+/** Only tool calls restricted, to admins; input and output as the platform default. */
+function toolsRestrictedToAdmins(): dataPrivacyContractModule.ResolvedDataPrivacy {
+  return {
+    ...PLATFORM_DEFAULT_DATA_PRIVACY,
+    categories: {
+      ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
+      tools: { disposition: "restrict", audience: { ...EMPTY_AUDIENCE, admins: true } },
+    },
+  };
+}
+
 /** Grants every check and records who and where each membership question named. */
 function tokenPermissionChecks() {
   const permissionChecks: { userId: string; permission: string; projectId: string | undefined }[] =
@@ -202,6 +213,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: true } },
       });
     });
   });
@@ -257,6 +269,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: NO_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
       });
     });
 
@@ -472,6 +485,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
       });
     });
   });
@@ -534,6 +548,75 @@ describe("given a content audience that names a group", () => {
   });
 });
 
+describe("given a policy that restricts only the tools content category", () => {
+  /** @scenario "Tool-call content is gated by the tools category, not by input" */
+  it("hides tool calls from a member outside the audience while showing input and output", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+    const { authz } = authzGranting({
+      grants: ({ permission }) => builtinRoleGrants({ role: "member", permission }),
+    });
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveMemberProtections({
+      userId: "user-1",
+      projectId: "project-1",
+    });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: false } },
+    });
+  });
+
+  /** @scenario "Tool-call content is gated by the tools category, not by input" */
+  it("hides tool calls from a job reading the project's own rows", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+    const { authz } = authzAnswering(false);
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveProjectProtections({
+      projectId: "project-1",
+    });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: false } },
+    });
+  });
+
+  /** @scenario "A saved query's background run is not held back by the tools category" */
+  it("shows tool calls to a saved query's background run, and changes nothing else", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+    const { authz } = authzAnswering(false);
+    const service = serviceOver({ authz, dataPrivacy });
+    const input = { projectId: "project-1" };
+
+    expect(await service.resolveSavedBackgroundQueryProtections(input)).toEqual({
+      ...(await service.resolveProjectProtections(input)),
+      contentCategories: { tools: { canSee: true } },
+    });
+  });
+
+  /** @scenario "A thrown data-privacy read hides captured content rather than defaulting it open" */
+  it("hides input and output from a saved query's background run when the policy cannot be read", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => {
+      throw new Error("the policy store is away");
+    });
+    const { authz } = authzAnswering(false);
+
+    const resolved = await serviceOver({
+      authz,
+      dataPrivacy,
+    }).resolveSavedBackgroundQueryProtections({ projectId: "project-1" });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: false,
+      canSeeCapturedOutput: false,
+      isContentPolicyUnreadable: true,
+    });
+  });
+});
+
 describe("resolveRunCaller", () => {
   describe("given a project that no longer exists", () => {
     /** @scenario "A run-caller resolution for a missing project refuses rather than running as no one" */
@@ -570,6 +653,7 @@ describe("resolveRunCaller", () => {
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           catalogue: EVERY_CATALOGUE_PERMISSION,
+          contentCategories: { tools: { canSee: true } },
         },
       });
     });
@@ -692,6 +776,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
         isContentPolicyUnreadable: true,
       });
     });
@@ -838,6 +923,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: true } },
       });
       expect(checks).toEqual([]);
     });
@@ -858,6 +944,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
+        contentCategories: { tools: { canSee: false } },
         isContentPolicyUnreadable: true,
       });
     });
@@ -884,6 +971,7 @@ describe("given a statement someone saves for the project's jobs to run", () => 
       canSeeCapturedInput: true,
       canSeeCapturedOutput: true,
       catalogue: catalogueWithout("cost:view"),
+      contentCategories: { tools: { canSee: true } },
     });
   });
 
@@ -922,6 +1010,23 @@ describe("given a statement someone saves for the project's jobs to run", () => 
       canSeeCapturedInput: false,
       canSeeCapturedOutput: false,
       catalogue: EVERY_CATALOGUE_PERMISSION,
+      contentCategories: { tools: { canSee: true } },
+    });
+  });
+
+  it.each(SAVERS)("hides the tool calls the project restricts from %s", async (_who, saver) => {
+    const { authz } = authzAnswering(true);
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver,
+    });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: false } },
     });
   });
 });
