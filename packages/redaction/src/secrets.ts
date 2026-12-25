@@ -1036,20 +1036,20 @@ const customWindows = (view: string): ScanWindow[] =>
 
 /**
  * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
- * or a value and its label. Each piece also reads `CUT_REACH` past both its ends, for a rule may
- * turn a value down for what stands beside it, such as the bracket of a function call.
+ * or a value and its label. A match at the edge of a piece is left to the piece that also shows
+ * what stands beside it, for a rule may turn a value down for that, such as the bracket of a call.
  */
 function scanWindows({ view, valueEnd }: { view: string; valueEnd: RegExp }): ScanWindow[] {
   const slices: ScanWindow[] = [];
   const cuts: number[] = [];
   const endAfter = nextIndexOf({ view, pattern: valueEnd });
   for (let from = 0; from < view.length;) {
-    const cut = sliceEndAfter(view, from);
-    const to = Math.min(cut + CUT_REACH, view.length);
+    const to = sliceEndAfter(view, from);
     const seenFrom = Math.max(0, from - CUT_REACH);
-    slices.push({ from, to, seenFrom, startsBefore: cut, valueEnd: endAfter(to) });
-    if (cut < view.length) cuts.push(cut);
-    from = cut;
+    const openFrom = to < view.length ? to - CUT_REACH : Infinity;
+    slices.push({ from, to, seenFrom, openFrom, valueEnd: endAfter(to) });
+    if (to < view.length) cuts.push(to);
+    from = to;
   }
   return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd })];
 }
@@ -1071,9 +1071,10 @@ function windowsAroundCuts({
   return cuts.map((cut) => {
     const from = Math.max(0, cut - CUT_REACH);
     const startsBefore = cut + CUT_REACH;
-    const to = Math.min(endAfter(startsBefore + CUT_REACH), cut + MAX_SCAN_LENGTH);
+    const to = Math.min(endAfter(startsBefore), cut + MAX_SCAN_LENGTH);
     const seenFrom = Math.max(0, from - CUT_REACH);
-    return { from, to, seenFrom, startsBefore, valueEnd: endAfter(to) };
+    const openFrom = to < view.length ? cut : Infinity;
+    return { from, to, seenFrom, startsBefore, openFrom, valueEnd: endAfter(to) };
   });
 }
 

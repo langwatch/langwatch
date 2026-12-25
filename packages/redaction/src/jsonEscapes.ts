@@ -462,6 +462,9 @@ export const MAX_SCAN_LENGTH = 250_000;
  */
 export const CUT_REACH = 16_384;
 
+/** More than any rule reads past a value, such as for the bracket that makes a name a call. */
+const LOOK_PAST_VALUE = 256;
+
 /** A piece of a view to scan. */
 export type ScanWindow = {
   from: number;
@@ -470,6 +473,8 @@ export type ScanWindow = {
   seenFrom?: number;
   /** Matches from here on are another piece's to find. */
   startsBefore?: number;
+  /** So are those from here on that end close to `to`, where a rule may not see what follows. */
+  openFrom?: number;
   /** Where the unbroken value that runs on past `to` ends. */
   valueEnd?: number;
 };
@@ -517,11 +522,13 @@ function* matchesInWindow({
   window: ScanWindow;
 }): Generator<ViewMatch> {
   const { from, to, seenFrom = from, startsBefore = Infinity, valueEnd = to } = window;
+  const { openFrom = Infinity } = window;
   regex.lastIndex = from - seenFrom;
   for (const match of view.slice(seenFrom, to).matchAll(regex)) {
     const at = seenFrom + match.index;
     if (at >= startsBefore) break;
     const end = at + match[0].length;
+    if (at >= openFrom && end > to - LOOK_PAST_VALUE) continue;
     yield { match, at, end: end === to ? valueEnd : end };
   }
 }

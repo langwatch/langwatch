@@ -363,6 +363,15 @@ describe("redactSecretsInText", () => {
       expect(slower).toBeLessThan(MOST_TIMES_SLOWER);
     });
 
+    /** @scenario "A pattern that fails late is not tried again over the whole text" */
+    it.each([-1, 0, 1])("scans a line that ends %i characters from a cut in one go", (more) => {
+      // The end of the line is all that this pattern fails at, so no piece before it may read it.
+      const length = 3 * SCAN_BUDGET + more;
+      const text = `${"user-abc ".repeat(length / 9 + 1).slice(0, length - 1)}\n`;
+      const customPatterns = compileSecretPatterns(["user-.*$"]);
+      expect(cpuTime(() => redact(text, customPatterns))).toBeLessThan(2_000);
+    });
+
     /** @scenario "A text built to stall a built-in rule is scanned in line with its length" */
     it.each([
       "-eyJabcdefghij",
