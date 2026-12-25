@@ -55,6 +55,7 @@ const patchOf = (overrides: Partial<TraceEditOverlayPatch>): TraceEditOverlayPat
   deletedSpanIds: [],
   ...overrides,
 });
+type GuessCase = [string, Protections, string, (guess: string) => TraceEditOverlayPatch];
 
 const contentAndStructurePatch = patchOf({
   trace: {
@@ -567,7 +568,7 @@ describe("saving over a correction that was read redacted", () => {
     });
 
     /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
-    it.each<[string, Protections, string, (guess: string) => TraceEditOverlayPatch]>([
+    it.each<GuessCase>([
       [
         "span output",
         restrictedProtections,

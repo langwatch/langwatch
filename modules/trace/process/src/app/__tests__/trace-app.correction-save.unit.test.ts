@@ -391,6 +391,22 @@ describe("given a member is shown a placeholder for app.tier", () => {
     });
   });
 
+  describe("when the member puts the placeholder on another span holding no hidden value", () => {
+    /** @scenario "A placeholder with no value to put back refuses the save" */
+    it("refuses the save, naming the params, and stores nothing", async () => {
+      const otherSpan = { "langwatch.span.type": "llm", "gen_ai.request.temperature": 0.2 };
+      const { app, editOverlay } = appWithSpan({}, {}, { otherSpan });
+
+      const refusal = await refusalOf(
+        saveAs({ app, spanId: OTHER_SPAN_ID, params: { "app.tier": SHOWN } }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422, meta: { field: "params" } });
+      expect(JSON.stringify(refusal)).not.toContain(REAL_TIER);
+      expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+    });
+  });
+
   describe("when the member saves the placeholder where an admin removed the value", () => {
     /** @scenario "A placeholder with no value to put back refuses the save" */
     it("refuses with neutral wording, names no value and leaves the correction", async () => {
@@ -1502,6 +1518,7 @@ describe("given a hidden attribute that holds a short word of the captured outpu
 });
 
 type Params = Record<string, unknown>;
+type ChangeCase = [string, (params: Params) => void];
 const RESULT_ONE = "private result one";
 const RESULT_TWO = "private result two";
 const WRAPPED = "private wrapped text";
@@ -1641,6 +1658,29 @@ describe("given a stored correction holding tool calls a tools-barred saver read
       "langwatch.input": { value: WRAPPED },
     });
   });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses a tool call's placeholder moved to another attribute, leaving the correction", async () => {
+    const { app, editOverlay } = await seeded();
+    const before = JSON.stringify(await editOverlay.findByTraceId(TARGET));
+
+    const refusal = await refusalOf(
+      saveShownAs({
+        app,
+        viewer: "toolsHidden",
+        change: (params) => {
+          const placeholder = messagesIn(params)[1]!.content;
+          const typed = [{ role: "user", content: "mine" }];
+          ((params.gen_ai as Params).input as Params).messages = typed;
+          params.app = { moved: placeholder };
+        },
+      }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422, meta: { field: "params" } });
+    expect(JSON.stringify(refusal)).not.toContain("private");
+    expect(JSON.stringify(await editOverlay.findByTraceId(TARGET))).toBe(before);
+  });
 });
 
 describe("given a first save by a tools-barred saver of a captured tool message", () => {
@@ -1707,7 +1747,7 @@ describe("given a stored correction partly hidden from each kind of saver", () =
     ["metadataHidden"],
   ])("when %s saves", (viewer) => {
     /** @scenario "A stored tool call is kept only with the whole attribute around it" */
-    it.each<[string, (params: Params) => void]>([EDIT_ELSEWHERE, ...AROUND_A_TOOL_CALL])(
+    it.each<ChangeCase>([EDIT_ELSEWHERE, ...AROUND_A_TOOL_CALL])(
       "after changing %s, their next read holds no text hidden from them",
       async (_name, change) => {
         const { app, editOverlay } = appWithSpan({}, { "metadata.customer_tier": "vip" });
