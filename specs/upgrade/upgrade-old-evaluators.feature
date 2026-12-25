@@ -1,0 +1,95 @@
+# An evaluator saved on an older release must judge the same after the upgrade, with the Python
+# evaluator service gone. Harness: tools/upgradelab (`upgradelab evaluators`).
+# The cases and the known gaps are tools/upgradelab/seed/evaluators.json.
+
+Feature: Every evaluator saved before the upgrade judges the same after it
+  As the maintainer removing the Python evaluator service
+  I want one saved evaluator of every type judged before and after an upgrade
+  So that a type nobody moved yet is known by name, and a moved type cannot change its results unseen
+
+  Background:
+    Given a case for each evaluator type with its settings, one sample it passes and one it fails
+    And a type that is not moved yet holds a known gap with its reason and the work that closes it
+
+  @unit
+  Scenario: Every evaluator type the product lists has a case
+    When the cases are compared with the product's evaluator list
+    Then each type has exactly one case, and each case names a type the product lists
+    And each sample fills every field the type requires
+    And only types that can be guardrails are run as one
+
+  @unit
+  Scenario: A known gap says why it exists and what closes it
+    When the cases are read
+    Then a gap without a reason or without the work that closes it is refused
+    And a place a case does not run in needs a reason too
+
+  @unit
+  Scenario: A type that judges the same before and after passes
+    Given a type without a known gap
+    When both samples get the same status, verdict, score and label on both releases, in every place it runs
+    Then the type passes
+
+  @unit
+  Scenario: A changed result without a known gap fails the run
+    Given a type without a known gap
+    When one sample's verdict, score, label or status differs after the upgrade in one place
+    Then the type fails, naming the place, the sample and both results
+
+  @unit
+  Scenario: A known gap that still differs is reported and does not fail the run
+    Given a type with a known gap
+    When its results differ after the upgrade
+    Then the type is reported as a known gap with its reason
+
+  @unit
+  Scenario: A known gap that is closed fails the run until its line is removed
+    Given a type with a known gap
+    When both samples judge the same on both releases in every place it runs
+    Then the type fails, asking for its gap line to be removed
+
+  @unit
+  Scenario: A type the old release did not judge proves nothing
+    Given a type whose case does not say the old release leaves it unjudged
+    When the old release answers an error or a skip for one sample
+    Then the type fails as not judged before the upgrade, whether or not it has a known gap
+
+  @unit
+  Scenario: Both samples must be told apart on the old release
+    Given a type whose passing and failing sample get the same result on the old release
+    When the results are compared
+    Then the type fails as a case that proves nothing
+
+  @unit
+  Scenario: The upgrade never changes what a person switched on or off
+    Given online evaluations and guardrails, some switched off before the upgrade
+    When one that was on is off after the upgrade, or one that was off is on
+    Then the run fails, naming it, even for a type with a known gap
+
+  @unit
+  Scenario: An evaluator the upgrade leaves alone keeps its settings
+    Given a saved evaluator whose type is the same after the upgrade
+    When a setting it held has another value or is gone
+    Then the run fails, naming the evaluator and the setting
+
+  @unit
+  Scenario: Only known gaps still call the Python evaluator service
+    Given a recorder answering in place of the service after the upgrade
+    When a type without a known gap calls it
+    Then the run fails, naming the type and the number of calls
+
+  @unit
+  Scenario: The recorder names the evaluator each call was for
+    When the new release calls the recorder for an evaluation, a redaction or topic clustering
+    Then the recorder answers 503 and counts the call under its evaluator type or its path
+
+  @e2e @unimplemented
+  Scenario: The previous release's evaluators are judged on both releases
+    Given the previous release runs with its Python evaluator service, its execution engine and a stand-in for every model
+    And its project holds one saved evaluator of every type
+    And each one is used by an online evaluation, a guardrail where its type allows it, and an experiment
+    And both samples are judged through the API and in each of those
+    When the previous release stops, the service is removed and the new release upgrades the same stores
+    Then both samples are judged again in the same places
+    And the report lists each type as the same, as a known gap or as changed
+    And the run fails when any type changed without a known gap

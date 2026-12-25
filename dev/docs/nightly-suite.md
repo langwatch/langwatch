@@ -121,3 +121,7 @@ because seed 1 has no open suite runs to count. The job's verdict
 (`nightly-upgrade-lab.ts --verdict --known-failing B1,N4,I5:inconclusive`) leaves
 those out. The section still lists them; any other result that is not `pass`,
 or no verdict, is red.
+
+The same job then runs `upgradelab evaluators`: one saved evaluator of every type, judged by the last release
+with its Python evaluator service and again by head without it. It is red when a type outside the known gaps of
+`tools/upgradelab/seed/evaluators.json` judges differently.

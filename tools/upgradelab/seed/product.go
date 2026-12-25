@@ -201,6 +201,37 @@ type organization struct {
 type project struct{ ID, Slug string }
 
 func (seeder *Seeder) prepare(ctx context.Context) error {
+	if err := seeder.makeProject(ctx); err != nil {
+		return err
+	}
+	return seeder.ingestTrace(ctx)
+}
+
+// Onboard signs in, makes an organization with one project, and mints a project key: what a release that no
+// longer shows a project's own key needs before anything is seeded through its API.
+func (seeder *Seeder) Onboard(ctx context.Context) error {
+	if err := seeder.signIn(ctx); err != nil {
+		return err
+	}
+	if err := seeder.makeProject(ctx); err != nil {
+		return err
+	}
+	var minted struct{ Token string }
+	binding := projectScope(seeder.Context)
+	binding["role"] = "ADMIN"
+	input := map[string]any{"organizationId": seeder.Context.OrganizationID, "name": seeder.Context.Label, "keyType": "service",
+		"permissionMode": "all", "bindings": []any{binding}}
+	if err := seeder.trpc(ctx, trpcCall{mutation: true, path: "apiKey.create", input: input, out: &minted}); err != nil {
+		return err
+	}
+	if minted.Token == "" {
+		return errors.New("apiKey.create answered no token")
+	}
+	seeder.Context.APIKey = minted.Token
+	return nil
+}
+
+func (seeder *Seeder) makeProject(ctx context.Context) error {
 	var created struct{ OrganizationID, ProjectSlug string }
 	input := map[string]string{"orgName": "Rehearsal " + seeder.input.Label, "projectName": "rehearsal " + seeder.input.Label}
 	if err := seeder.trpc(ctx, trpcCall{mutation: true, path: "onboarding.initializeOrganization", input: input, out: &created}); err != nil {
@@ -215,7 +246,7 @@ func (seeder *Seeder) prepare(ctx context.Context) error {
 		return errors.New("organization.getAll lists no project")
 	}
 	seeder.Context.TeamID, seeder.Context.ProjectSlug = teamOf(organizations, seeder.Context.ProjectID)
-	return seeder.ingestTrace(ctx)
+	return nil
 }
 
 // teamOf is the team holding the project, and the project's slug.

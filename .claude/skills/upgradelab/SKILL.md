@@ -36,6 +36,7 @@ go build -o .bin/upgradelab/upgradelab ./cmd/upgradelab        # from the repo r
 | `cell`                                              | one matrix cell: seed (or restore) main, traffic through a balancer, upgrade to head, judge                 |
 | `produce`                                           | build and seed main, run traffic, pause its worker so jobs queue, capture every store into a snapshot entry |
 | `drill`                                             | a single failure drill against a cell (`cell.DrillCommand`)                                                 |
+| `evaluators`                                        | one saved evaluator of every type judged on the last release and again on head (`seed/evaluators.json`)     |
 | `generate`                                          | print or run the data plan for a shape and capture it                                                       |
 | `snapshot capture / restore / fingerprint / verify` | the snapshot format on its own; restore refuses any database not named `upgradelab_<name>` or not empty     |
 

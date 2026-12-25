@@ -6,7 +6,7 @@ script retires once upgradelab covers it. It holds the snapshot format (plan §4
 generator (`generate`, plan §3) and the matrix cell runner (`cell`, plan §5).
 
 Specs: `specs/upgrade/upgrade-snapshots.feature`, `upgrade-snapshot-generation.feature`,
-`upgrade-matrix.feature`.
+`upgrade-matrix.feature`, `upgrade-old-evaluators.feature`.
 
 ## A matrix cell (`cell`)
 
@@ -65,6 +65,30 @@ key = deployment, tier, shape, seed, main commit and recipe version; a cached ke
 Both checkouts must hold no `.env` (worktree hooks copy one in: delete it); every process gets an
 environment built from `seed/env/<shape>.env` and the cell's stores only. `-deployment` picks a
 `Profile` (`cell/profile.go`); a new deployment, tier or shape is a new entry there.
+
+## Saved evaluators (`evaluators`)
+
+```bash
+.bin/upgradelab/upgradelab evaluators -from-dir <checkout of the last release> -head-dir . [-only TYPE,TYPE]
+```
+
+Proves that an evaluator saved on the last release judges the same after the upgrade, without langevals (the
+Python evaluator service). Spec: `specs/upgrade/upgrade-old-evaluators.feature`. The old release boots with its own
+nlpgo and langevals; llmsim answers as every model, so no call is paid. Through the product's own doors the run
+saves one evaluator of every type, an online evaluation, a guardrail (where the type allows one) and an experiment
+that use it, plus an online evaluation and a guardrail that are then switched off. Both samples of each case are
+judged in each place. Then the old release and its services stop, a recorder that answers 503 takes langevals'
+place, head upgrades the same stores, and the same samples are judged again.
+
+J1 compares the results per type, J2 the on/off switches, J3 the saved settings, and J4 lists who still called the
+recorder. The run directory keeps `evaluators-before.json`, `evaluators-after.json` and `ledger.json`.
+
+`seed/evaluators.json` holds the cases. A type that is not moved yet has a `gap` with its reason and the work that
+closes it: it is reported and does not fail the run. The pull request that moves a type removes that line; a gap
+whose results are the same again fails the run until the line is gone. A sample steers llmsim with
+`/fields {json}`, which sets the named fields of the model's structured answer.
+
+The run needs `uv`, Go, about 9 GB of free memory, and a from-dir in the `apps/` layout (3.37.0 or newer).
 
 ## Commands
 
