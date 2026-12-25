@@ -26,14 +26,14 @@ const unixSeconds = (ms: number) => Math.floor(ms / 1000);
 /** Customer.io over a recording fetch: each call is kept as its path and body, a batch's items unpacked. */
 function customerIo() {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
-  let down = false;
+  let down: number | null = null;
   let replyLost = false;
   const service = NurturingService.create({
     users: peopleWithEmails(),
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn: async (url: string | URL | Request, init?: RequestInit) => {
-        if (down) return new Response(null, { status: 503 });
+        if (down) return new Response(null, { status: down });
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         sent.push({ path: new URL(url instanceof Request ? url.url : url).pathname, body });
         if (replyLost) throw new DOMException("timed out", "AbortError");
@@ -51,9 +51,9 @@ function customerIo() {
     });
   return {
     service,
-    /** While down, Customer.io answers 503 and records nothing. */
-    setDown: (value: boolean) => {
-      down = value;
+    /** While down, Customer.io answers `status` and records nothing. */
+    setDown: (value: boolean, status = 503) => {
+      down = value ? status : null;
     },
     /** While lost, Customer.io records the call but its reply times out. */
     setReplyLost: (value: boolean) => {
@@ -798,6 +798,31 @@ describe("NurturingDeliveryService once-per-person sends", () => {
 
       const messageIds = cio.tracks().map((track) => (track as { messageId?: string }).messageId);
       expect(messageIds).toEqual([expect.any(String), messageIds[0]]);
+    });
+  });
+
+  describe.each([400, 401])("when Customer.io answers %i to usage_page_viewed", (status) => {
+    /** @scenario "A permanently refused once-per-person send is not retried" */
+    it("resolves the delivery, and a later page open sends it", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setDown(true, status);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).resolves.toBeUndefined();
+      cio.setDown(false);
+      await deliver(delivery, usagePageViewed(T0 + 1000));
+      await settle();
+
+      expect(cio.tracks()).toHaveLength(1);
+    });
+  });
+
+  describe("when Customer.io answers 429 to usage_page_viewed", () => {
+    /** @scenario "A failed once-per-person send is sent by the retry" */
+    it("fails the delivery so the queue retries it", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setDown(true, 429);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow();
     });
   });
 });

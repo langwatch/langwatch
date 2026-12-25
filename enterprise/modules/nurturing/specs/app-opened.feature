@@ -109,3 +109,15 @@ Feature: App opens reach Customer.io on the opening user
     Given Customer.io took usage_page_viewed but its reply timed out
     When the queue retries the delivery
     Then the track carries the same messageId, which Customer.io deduplicates
+
+  @unit
+  Scenario: A permanently refused once-per-person send is not retried
+    Given Customer.io answers 400 or 401 to usage_page_viewed
+    When the delivery runs
+    Then it does not fail, and a later page open sends it
+
+  @unit
+  Scenario: A person's later facts are not held behind a spent send
+    Given an app page open or first Langy message used up its retries
+    When the queue gives up on it
+    Then the job is dead-lettered and the person's lane drains on
