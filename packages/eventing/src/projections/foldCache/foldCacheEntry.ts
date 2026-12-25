@@ -83,8 +83,8 @@ export function encodeFoldCacheEntry<State>({
 }
 
 /**
- * Merges the ids applied by this fold step into the set already on the entry,
- * keeping the most recent `MAX_APPLIED_EVENT_IDS` and dropping duplicates.
+ * Merges the ids applied by this fold step into the set already on the entry, keeping the most
+ * recent `MAX_APPLIED_EVENT_IDS`. An id applied more than once counts where it was applied last.
  */
 export function mergeAppliedEventIds({
   previous,
@@ -95,9 +95,7 @@ export function mergeAppliedEventIds({
 }): string[] {
   if (applied.length === 0) return [...previous];
 
-  const seen = new Set(applied);
-  const kept = previous.filter((id) => !seen.has(id));
-  const merged = [...kept, ...seen];
+  const newestFirst = new Set([...previous, ...applied].toReversed());
 
-  return merged.length > MAX_APPLIED_EVENT_IDS ? merged.slice(-MAX_APPLIED_EVENT_IDS) : merged;
+  return [...newestFirst].slice(0, MAX_APPLIED_EVENT_IDS).toReversed();
 }
