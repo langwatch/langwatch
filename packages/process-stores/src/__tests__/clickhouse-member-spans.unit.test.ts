@@ -46,7 +46,7 @@ beforeAll(async () => {
 afterEach(() => exporter.reset());
 
 afterAll(async () => {
-  tracing.uninstall();
+  await tracing.uninstall();
   await new Promise((resolve) => server.close(resolve));
 });
 
