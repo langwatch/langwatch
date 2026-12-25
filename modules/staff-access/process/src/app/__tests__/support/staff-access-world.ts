@@ -59,7 +59,11 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import type {
+  TraceApi,
+  TraceErasureRepeatAnswer,
+  TraceErasureRepeatInput,
+} from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -230,6 +234,11 @@ export function staffAccessWorld({
       runsByTenant: new Map<string, number>(),
       discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
       starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
+    },
+    /** What trace answers about each organization's finished erasures, and every ask it got. */
+    erasures: {
+      left: new Map<string, TraceErasureRepeatAnswer>(),
+      asks: [] as (TraceErasureRepeatInput & { auditRowsBefore: number })[],
     },
   };
 
@@ -575,6 +584,17 @@ export function staffAccessWorld({
       }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
+        repeatErasures: async (input) => {
+          state.erasures.asks.push({ ...input, auditRowsBefore: state.audit.length });
+          return (
+            state.erasures.left.get(input.organizationId) ?? {
+              checkedTraces: 0,
+              projects: [],
+              requests: [],
+              nextCursor: null,
+            }
+          );
+        },
         countIngestionByProject: async ({ projectIds }) => {
           // The trace store refuses a read over projects of more than one organization.
           if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
