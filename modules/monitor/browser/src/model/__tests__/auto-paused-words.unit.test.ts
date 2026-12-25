@@ -147,3 +147,15 @@ describe("limitWordsOf", () => {
     );
   });
 });
+
+describe("autoPausedWordsOf for a query the privacy settings refuse", () => {
+  const reason =
+    "This online evaluation reads trace output, which your privacy settings hide from online evaluations.";
+
+  /** @scenario "The monitor list names the privacy settings as why a monitor is paused" */
+  it("names the privacy settings, whatever the plan is, with the stored reason", () => {
+    expect(
+      autoPausedWordsOf({ reason, cause: "monitor_query_refused", plan: "unread" }),
+    ).toMatchObject({ badge: "Paused: hidden by privacy settings", reason });
+  });
+});

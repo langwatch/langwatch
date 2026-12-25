@@ -33,9 +33,9 @@ Feature: Any evaluation answers as a guardrail
 
   @unit
   Scenario: A judge asked about an image still reads the named variables
-    Given a guardrail call whose output is one image, which langevals judges
+    Given a guardrail call whose output is one image
     When the call sends a variable the judge's prompt names
-    Then the variable joins the judge's contexts under its own name
+    Then the judge is handed the variable beside the image, and the contexts as they were sent
 
   @unit
   Scenario: With the flag off a judge outside the app is handed what it always was

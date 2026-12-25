@@ -395,12 +395,12 @@ describe("given whether a person is held cannot be read", () => {
     },
   });
 
-  /** @scenario A failed hold read on a direct send sends nothing and is logged */
-  it("drops a once-only send without claiming it or failing the delivery", async () => {
+  /** @scenario A one-time send dropped on a failed hold read is sent by a later fact */
+  it("fails a once-only send's delivery without claiming it", async () => {
     const claimed = new Set<string>();
     const { delivery, fetchFn } = nurturing({ findHeldSignUps: unreadable, claimed });
 
-    await expect(delivery.deliver(langySeen("e_1"))).resolves.toBeUndefined();
+    await expect(delivery.deliver(langySeen("e_1"))).rejects.toThrow("could not be read");
     await settle();
 
     expect(fetchFn).not.toHaveBeenCalled();
@@ -688,5 +688,42 @@ describe("given the hold is settled as a claimed call's flag is marked", () => {
       ]),
     );
     expect(taken.has(flagMark)).toBe(false);
+  });
+});
+
+describe("given a join whose first hold read works and whose second fails", () => {
+  const join = {
+    key: "invite_accepted:invite-1",
+    signal: {
+      kind: "invite_accepted" as const,
+      sourceEventId: "invite-1",
+      tenantId: "org-1",
+      occurredAt: Date.UTC(2026, 10, 10),
+      userId: "user-1",
+      organizationId: "org-1",
+      organizationName: "Acme",
+    },
+  };
+
+  /** @scenario A join whose second hold read fails is retried, not dropped */
+  it("fails the delivery, and the retry tracks joined_organization once", async () => {
+    let reads = 0;
+    const { delivery, sent } = nurturing({
+      findHeldSignUps: async () => {
+        reads += 1;
+        if (reads === 2) throw new Error("database unavailable");
+        return [];
+      },
+    });
+    const joinedOrganizations = () =>
+      sent()
+        .flatMap((body) => body.batch ?? [body])
+        .filter(({ event }: { event?: string }) => event === "joined_organization");
+
+    await expect(delivery.deliver(join)).rejects.toBeInstanceOf(NurturingHoldUnreadError);
+    await delivery.deliver(join);
+    await settle();
+
+    expect(joinedOrganizations()).toHaveLength(1);
   });
 });

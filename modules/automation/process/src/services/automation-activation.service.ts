@@ -6,6 +6,7 @@ import {
   type Trigger,
 } from "@langwatch/automation-contract";
 
+import type { CheckedTriggerQuery } from "../repositories/trigger.repository.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationService } from "./automation.service.ts";
 
@@ -29,7 +30,10 @@ export class AutomationActivationService {
    * - it lives on the scheduler - so flipping the flag alone left the calendar
    * entry claiming its slot every cadence for a report that delivers nothing.
    */
-  async setActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
+  async setActive(
+    input: AutomationApiToggleTriggerInput,
+    checked?: CheckedTriggerQuery,
+  ): Promise<Trigger> {
     const existing = await this.collaborators.rules.getById({
       triggerId: input.triggerId,
       projectId: input.projectId,
@@ -40,15 +44,18 @@ export class AutomationActivationService {
 
     if (isReport && input.active && !report) throw new ReportScheduleMissingError();
 
-    const trigger = await this.collaborators.automation.update({
-      id: input.triggerId,
-      projectId: input.projectId,
-      active: input.active,
-      // Resuming clears the platform's pause record. Leaving it behind would
-      // make a running automation keep claiming it was paused for runaway
-      // volume, and the next genuine pause would be indistinguishable from it.
-      ...(input.active ? { pausedReason: null, pausedAt: null } : {}),
-    });
+    const trigger = await this.collaborators.automation.update(
+      {
+        id: input.triggerId,
+        projectId: input.projectId,
+        active: input.active,
+        // Resuming clears the platform's pause record. Leaving it behind would
+        // make a running automation keep claiming it was paused for runaway
+        // volume, and the next genuine pause would be indistinguishable from it.
+        ...(input.active ? { pausedReason: null, pausedAt: null } : {}),
+      },
+      checked,
+    );
 
     if (isReport) {
       if (input.active && report) {
