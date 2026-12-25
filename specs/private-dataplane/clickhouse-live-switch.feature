@@ -102,6 +102,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And another organization still writes to the shared database directly
 
   @integration
+  Scenario: A write through the move leaves what a direct write leaves in every table
+    Given the move of "org_1" is prepared
+    When the same row is inserted into each table directly and through the database of the move
+    Then both leave the same values in every column of the table and of the tables its views fill
+
+  @integration
   Scenario: A prepared organization's insert waits until its rows are stored
     Given the move of "org_1" is prepared
     When a row of "org_1" is inserted with a setting that does not wait for the flush
@@ -272,6 +278,20 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given the move of "org_1" is held
     When its driver renews the hold again and again
     Then the hold ends at its longest time
+
+  @integration
+  Scenario: A hold that ends at its longest time fails no request
+    Given the move of "org_1" is held and its driver never switches
+    When an API process is asked to insert a row of "org_1" as the hold begins
+    Then the row is stored on the old server once the hold has ended
+    And a client that waits 20 seconds has its answer
+
+  @integration
+  Scenario: A hold that reaches its longest time is tried again later
+    Given the driver needs longer than a hold may take
+    When the hold reaches its longest time
+    Then "org_1" is served and written as before the move
+    And the driver tries again after a minute of writes on the old server
 
   @integration
   Scenario: A dry run says how long writes would wait

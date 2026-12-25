@@ -65,7 +65,8 @@ export interface HeldWriteLimits {
   readonly rows: number;
 }
 
-const DEFAULT_LIMITS: HeldWriteLimits = { waitMs: 30_000, writes: 500, rows: 20_000 };
+/** Longer than any hold (15 s), and shorter than our API's shortest client waits (20 s). */
+const DEFAULT_LIMITS: HeldWriteLimits = { waitMs: 18_000, writes: 500, rows: 20_000 };
 
 interface Followed {
   readonly server: StagedServer;

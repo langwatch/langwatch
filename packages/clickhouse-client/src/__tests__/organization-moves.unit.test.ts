@@ -189,7 +189,7 @@ describe("given an organization that moves between servers", () => {
 
     /** @scenario "A write that waits too long is refused as one to try again" */
     it("refuses the write after its time, whatever the time of day does", async () => {
-      const { moves } = movesOf({ limits: { waitMs: 30_000 } });
+      const { moves } = movesOf();
       moves.follow({ states: [held] });
       const { sent, run } = serverOf();
       const outcome = insertWith(moves, run).then(
@@ -197,9 +197,9 @@ describe("given an organization that moves between servers", () => {
         (error: unknown) => error,
       );
 
-      await vi.advanceTimersByTimeAsync(20_000);
+      await vi.advanceTimersByTimeAsync(10_000);
       vi.setSystemTime(Date.now() + 3_600_000);
-      await vi.advanceTimersByTimeAsync(9_000);
+      await vi.advanceTimersByTimeAsync(7_000);
       const early = await Promise.race([outcome, Promise.resolve("waiting")]);
       await vi.advanceTimersByTimeAsync(2_000);
 

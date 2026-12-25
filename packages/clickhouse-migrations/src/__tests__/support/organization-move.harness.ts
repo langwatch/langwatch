@@ -67,6 +67,28 @@ export class MemoryLedger implements MoveLedger {
   followers: MoveLedger["followers"] = async () => this.behind;
 }
 
+/** A table of the schema and its columns, each a name and a type. */
+interface WrittenTable {
+  readonly name: string;
+  readonly columns: readonly (readonly [string, string])[];
+}
+
+/** A random value, but for the tenant, a sign, and times: a row past its retention is dropped. */
+function madeUpValue({
+  name,
+  type,
+  at,
+  tenant,
+  random,
+}: Record<"name" | "type" | "tenant" | "random", string> & { at: number }): string {
+  if (name === "TenantId") return `'${tenant}'`;
+  if (name === "Sign") return "1";
+  if (/^(Nullable\()?Date/.test(type)) return `fromUnixTimestamp64Milli(${at}, 'UTC')`;
+  if (/(Timestamp|At|Ms)$/.test(name) && /^U?Int64$/.test(type)) return `${at}`;
+  // The arrays of one nested column have one length.
+  return name.includes(".") ? `arrayResize(${random}, 2)` : random;
+}
+
 interface DriverOptions {
   readonly direction: MoveDirection;
   readonly afterStep?: ((step: MoveStep) => Promise<void>) | undefined;
@@ -79,6 +101,7 @@ export class MoveHarness {
   readonly ledger = new MemoryLedger();
   /** Every line the drivers said. */
   readonly said: string[] = [];
+  private readonly listeners = new Set<(line: string) => void>();
 
   private constructor(
     readonly shared: ClickHouseClient,
@@ -122,6 +145,56 @@ export class MoveHarness {
       await this.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
     }
     await Promise.all([this.shared.close(), this.own.close(), this.admin.close()]);
+  }
+
+  /** Each table of an organization that no view fills, with the columns an insert may name. */
+  async tablesTheAppWrites(): Promise<WrittenTable[]> {
+    return rowsOf<WrittenTable>({
+      client: this.shared,
+      query: `SELECT table AS name, groupArray((c.name, c.type)) AS columns FROM system.columns AS c
+        WHERE database = currentDatabase() AND default_kind IN ('', 'DEFAULT')
+          AND table NOT IN (
+            SELECT arrayJoin([name, extract(create_table_query, ' TO [^ ]+[.]([a-z_0-9]+)')])
+            FROM system.tables WHERE database = currentDatabase() AND engine = 'MaterializedView')
+        GROUP BY table HAVING has(groupArray(c.name), 'TenantId') ORDER BY table`,
+      params: {},
+    });
+  }
+
+  /** An insert of one made-up row with a value in every column, the same for each tenant. */
+  madeUpInsertOf({ table: { columns } }: { table: WrittenTable }) {
+    const at = nowInstant().subtract({ hours: 1 }).epochMilliseconds;
+    const names = columns.map(([name]) => `\`${name}\``).join(", ");
+    const values = (tenant: string) =>
+      columns.map(([name, type], index) =>
+        madeUpValue({ name, type, at, tenant, random: `c${index}` }),
+      );
+    return ({ into, tenant }: { into: string; tenant: string }) => ({
+      query: `INSERT INTO ${into} (${names})
+        SELECT ${values(tenant).join(", ")} FROM (SELECT * FROM generateRandom({structure:String}, 1, 8, 2) LIMIT 1)`,
+      query_params: { structure: columns.map(([, type], index) => `c${index} ${type}`).join(", ") },
+    });
+  }
+
+  /** What each table holds for a tenant, in every column but the tenant's own. */
+  async everyRowOf({ tenant }: { tenant: string }): Promise<Record<string, unknown[]>> {
+    const tables = await rowsOf<{ name: string }>({
+      client: this.shared,
+      query: `SELECT DISTINCT table AS name FROM system.columns AS c
+        WHERE database = currentDatabase() AND c.name = 'TenantId' AND NOT endsWith(table, '_mv')`,
+      params: {},
+    });
+    const held: [string, unknown[]][] = [];
+    for (const { name } of tables) {
+      const rows = await rowsOf<unknown>({
+        client: this.shared,
+        query: `SELECT * EXCEPT (TenantId) FROM ${name} WHERE TenantId = {tenant:String}
+          SETTINGS asterisk_include_materialized_columns = 1`,
+        params: { tenant },
+      });
+      if (rows.length > 0) held.push([name, rows]);
+    }
+    return Object.fromEntries(held);
   }
 
   /** The databases of aliases of this run's moves that are still on the server. */
@@ -202,9 +275,19 @@ export class MoveHarness {
         tablesAtOnce: 8,
       }),
       copyOf: (request) => copyOf({ request, copy: this.copyBetween({ source, target, request }) }),
-      say: (line) => void this.said.push(line),
+      say: (line) => {
+        this.said.push(line);
+        for (const heard of this.listeners) heard(line);
+      },
       timing: { watchLateMs: 0, ...timing },
       ...(afterStep === undefined ? {} : { afterStep }),
+    });
+  }
+
+  /** Settles when a driver says a line like this. */
+  saidThat(pattern: RegExp): Promise<void> {
+    return new Promise((resolve) => {
+      this.listeners.add((line) => pattern.test(line) && resolve());
     });
   }
 

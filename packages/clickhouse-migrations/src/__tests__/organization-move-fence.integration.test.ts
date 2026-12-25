@@ -80,4 +80,21 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
     expect(ended).toEqual(["insert", "close"]);
     expect(await harness.tracesOn(harness.shared)).toHaveLength(6);
   }, 60_000);
+
+  /** @scenario "A write through the move leaves what a direct write leaves in every table" */
+  it("stores the same row and the same view rows both ways, in every column", async () => {
+    const tables = await harness.tablesTheAppWrites();
+    for (const table of tables) {
+      const insertFor = harness.madeUpInsertOf({ table });
+      const through = `${way.writeDatabase}.${table.name}`;
+      await harness.shared.command(insertFor({ into: table.name, tenant: "project_a" }));
+      await harness.shared.command(insertFor({ into: through, tenant: "project_b" }));
+    }
+    const direct = await harness.everyRowOf({ tenant: "project_a" });
+    const throughTheMove = await harness.everyRowOf({ tenant: "project_b" });
+
+    expect(tables.length).toBeGreaterThan(40);
+    expect(Object.keys(direct).length).toBeGreaterThan(tables.length);
+    expect(throughTheMove).toEqual(direct);
+  }, 120_000);
 });

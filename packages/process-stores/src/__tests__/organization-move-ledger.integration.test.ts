@@ -163,7 +163,7 @@ describe.skipIf(!DB_URL)("given an organization whose writes go through a move",
       });
 
       await expect(flip({ number })).rejects.toMatchObject({ code: "organization_move_lost" });
-      await expect(ledger.renew({ number, forMs: 10_000, maxMs: 25_000 })).rejects.toMatchObject({
+      await expect(ledger.renew({ number, forMs: 10_000, maxMs: 15_000 })).rejects.toMatchObject({
         code: "organization_move_lost",
       });
     });

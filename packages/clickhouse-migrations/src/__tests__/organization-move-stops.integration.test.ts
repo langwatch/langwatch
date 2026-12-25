@@ -4,7 +4,9 @@
  * What a move leaves when its driver stops or refuses at any step before the switch.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setTimeout as pause } from "node:timers/promises";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { describeEstimate, type MoveStep } from "../organization-move.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
@@ -85,6 +87,35 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     expect(await harness.moveDatabases()).toEqual([]);
   }, 180_000);
 
+  /** @scenario "A hold that reaches its longest time is tried again later" */
+  it("opens the old server at the limit, takes writes there, and switches with the next hold", async () => {
+    let holds = 0;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { maxHoldMs: 12_000, holdAgainAfterMs: 2_000 },
+      afterStep: async (step) => {
+        if (step !== "closed") return;
+        holds += 1;
+        if (holds === 1) await pause(12_500);
+      },
+    });
+    const opened = harness.saidThat(/hold reached its limit of 12\.0 s/);
+    const moving = driver.run();
+    await opened;
+    await vi.waitFor(
+      async () => expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE),
+      {
+        timeout: 10_000,
+      },
+    );
+    await harness.add({ into: harness.shared, trace: "between" });
+    await moving;
+
+    expect(holds).toBeGreaterThan(1);
+    expect(await harness.tracesOn(harness.own)).toEqual(["between", "t1"]);
+    expect(await harness.ledger.read()).toMatchObject({ phase: "open", recordedLabel: "acme" });
+  }, 180_000);
+
   /** @scenario "A move is not prepared while a live process does not follow it" */
   it("names a live process that does not follow, and prepares nothing", async () => {
     harness.ledger.behind = [
@@ -118,7 +149,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   it("estimates the hold and writes nothing", async () => {
     const estimate = await (await harness.driver({ direction: "out" })).estimate();
 
-    expect(describeEstimate(estimate)).toMatch(/^Writes are expected to wait .* of the 17\.5 s/);
+    expect(describeEstimate(estimate)).toMatch(/^Writes are expected to wait .* of the 10\.5 s/);
     expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
     expect(await harness.moveDatabases()).toEqual([]);
     expect(await harness.tracesOn(harness.own)).toEqual([]);

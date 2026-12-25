@@ -82,8 +82,13 @@ export interface MoveTiming {
   /** How far ahead of now each renewal of the hold reaches, and how often it is renewed. */
   readonly holdForMs: number;
   readonly renewEveryMs: number;
-  /** The longest hold; an API request waits a little longer than this. */
+  /**
+   * The longest hold. An API request waits a little longer than this, and the shortest client of
+   * the API that is ours gives up after 20 s.
+   */
   readonly maxHoldMs: number;
+  /** How long writes run on the old server between two holds. */
+  readonly holdAgainAfterMs: number;
   /** How long after the switch the old server is watched for rows that came late. */
   readonly watchLateMs: number;
 }
@@ -93,7 +98,8 @@ export const MOVE_TIMING: MoveTiming = {
   followWithinMs: 90_000,
   holdForMs: 10_000,
   renewEveryMs: 2_000,
-  maxHoldMs: 25_000,
+  maxHoldMs: 15_000,
+  holdAgainAfterMs: 60_000,
   watchLateMs: 11 * 60_000,
 };
 
@@ -369,6 +375,7 @@ export class OrganizationMove {
         if (!(error instanceof HoldAgainError) || attempt >= MOST_HOLDS) throw error;
         this.say(`Writes run again on the old server, and the move tries again: ${error.message}`);
         await this.undo({ note: error.message });
+        await pause(this.timing.holdAgainAfterMs);
         replaced = error.replaced;
         prepared = await this.prepare();
       }
@@ -563,6 +570,7 @@ export class OrganizationMove {
   private renewHold({ number }: { number: number }) {
     const { holdForMs, maxHoldMs, renewEveryMs } = this.timing;
     let failure: unknown;
+    const began = performance.now();
     const timer = setInterval(() => {
       this.options.ledger
         .renew({ number, forMs: holdForMs, maxMs: maxHoldMs })
@@ -573,6 +581,9 @@ export class OrganizationMove {
     return {
       stop: () => clearInterval(timer),
       assertHeld: () => {
+        if (performance.now() - began >= maxHoldMs) {
+          throw new HoldAgainError(`the hold reached its limit of ${seconds(maxHoldMs)}`);
+        }
         if (failure !== undefined) {
           throw new OrganizationMoveStoppedError(messageOf(failure), { cause: failure });
         }
