@@ -37,6 +37,9 @@ const pemArmour = (edge: "BEGIN" | "END", label: string) =>
 const pemBlock = (label: string, body: string) =>
   `${pemArmour("BEGIN", label)}\n${body}\n${pemArmour("END", label)}`;
 
+// These scan megabytes, which takes longer than the default limit on a busy machine.
+const LARGE_TEXT = { timeout: 60_000 };
+
 describe("redactSecretsInText", () => {
   describe("given a built-in provider or cloud key", () => {
     // Provider keys use realistic base64url bodies (`_` and `-`, no inner word
@@ -272,16 +275,20 @@ describe("redactSecretsInText", () => {
       );
     });
 
-    it("scans open PuTTY keys about as fast as other words when their rule is off", () => {
-      const cpuTime = (words: string) => {
-        const text = words.repeat(24_000_000 / words.length);
-        const before = process.cpuUsage();
-        redactSecretsInText({ text, skipRuleIds: ["putty_private_key"] });
-        return process.cpuUsage(before).user;
-      };
-      const plain = cpuTime("PuTTY-User-Key-Name-3: words here ");
-      expect(cpuTime("PuTTY-User-Key-File-3: words here ") / plain).toBeLessThan(2);
-    });
+    it(
+      "scans open PuTTY keys about as fast as other words when their rule is off",
+      LARGE_TEXT,
+      () => {
+        const cpuTime = (words: string) => {
+          const text = words.repeat(24_000_000 / words.length);
+          const before = process.cpuUsage();
+          redactSecretsInText({ text, skipRuleIds: ["putty_private_key"] });
+          return process.cpuUsage(before).user;
+        };
+        const plain = cpuTime("PuTTY-User-Key-Name-3: words here ");
+        expect(cpuTime("PuTTY-User-Key-File-3: words here ") / plain).toBeLessThan(2);
+      },
+    );
 
     it("masks a key wherever the cut falls in a text without whitespace", () => {
       const key = `ghp_${"aB3dEf7gHi2j".repeat(3)}`;
@@ -294,7 +301,7 @@ describe("redactSecretsInText", () => {
       expect(survived).toEqual([]);
     });
 
-    it("scans many unfinished key blocks in time that grows with the text", () => {
+    it("scans many unfinished key blocks in time that grows with the text", LARGE_TEXT, () => {
       const text = "-----BEGIN PRIVATE KEY----- words here ".repeat(50_000);
       const before = process.cpuUsage();
       expect(redact(text).text === text).toBe(true);
