@@ -7,6 +7,7 @@
 import { SSO_AUTO_ADDED_EVENT_TYPE } from "@langwatch/auth-contract";
 import type { Event, EventSubscriberDefinition } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
+import type * as observability from "@langwatch/observability";
 import {
   INVITE_ACCEPTED_EVENT_TYPE,
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
@@ -27,6 +28,18 @@ import { peopleWithEmails } from "../../services/__tests__/nurturing-person-emai
 import { NurturingHoldUnreadError } from "../../services/nurturing.service.ts";
 
 type Call = Record<string, any>;
+
+const { usageWarn } = vi.hoisted(() => ({ usageWarn: vi.fn() }));
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observability>();
+  return {
+    ...actual,
+    createLogger: (name: string) =>
+      name === "langwatch:nurturing:sign-up-current-traits"
+        ? { warn: usageWarn }
+        : actual.createLogger(name),
+  };
+});
 
 const membership: SignUpMembership = {
   organizationId: "org-1",
@@ -114,7 +127,15 @@ async function world({
   const settle = async () => {
     for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  const deliver = async ({ type, data }: { type: string; data: Record<string, unknown> }) => {
+  const deliver = async ({
+    type,
+    data,
+    deliveryAttempt,
+  }: {
+    type: string;
+    data: Record<string, unknown>;
+    deliveryAttempt?: number;
+  }) => {
     const event = {
       id: `evt-${type}`,
       aggregateId: "user-1",
@@ -128,7 +149,11 @@ async function world({
       idempotencyKey: `${type}:user-1`,
     } as Event;
     for (const subscriber of subscribers.filter(({ eventTypes }) => eventTypes.includes(type))) {
-      await subscriber.handle(event, { tenantId: event.tenantId, aggregateId: event.aggregateId });
+      await subscriber.handle(event, {
+        tenantId: event.tenantId,
+        aggregateId: event.aggregateId,
+        deliveryAttempt,
+      });
     }
     await settle();
   };
@@ -137,8 +162,13 @@ async function world({
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
       return body.batch ?? [body];
     });
-  const acceptedFact = ({ screeningId = "s_1", occurredAt = 91_000 } = {}) =>
+  const acceptedFact = ({
+    screeningId = "s_1",
+    occurredAt = 91_000,
+    deliveryAttempt,
+  }: { screeningId?: string; occurredAt?: number; deliveryAttempt?: number } = {}) =>
     deliver({
+      deliveryAttempt,
       type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
       data: { screeningId, operatorId: "user_ops", occurredAt },
     });
@@ -764,6 +794,34 @@ describe.each([
       expect.objectContaining({ traits: expect.objectContaining({ project_count: 1 }) }),
     );
     expect(names(sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
+  });
+});
+
+describe("given the usage inputs of a signed-up organization are never recorded", () => {
+  /** @scenario "An Accept gives up on usage inputs that are never recorded" */
+  it("sends signup_accepted without the usage on the last attempt, and warns", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await onboard();
+
+    await expect(accept({ deliveryAttempt: 12 })).rejects.toThrow("could not read usage inputs");
+    expect(sent()).toEqual([]);
+    await accept({ deliveryAttempt: 13 });
+
+    expect(names(sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
+    expect(sent().some((call) => call.traits && "project_count" in call.traits)).toBe(false);
+    expect(usageWarn).toHaveBeenCalledExactlyOnceWith(
+      {
+        organizationId: "org-1",
+        userId: "user-1",
+        reason: "usage_inputs_not_recorded",
+        deliveryAttempt: 13,
+      },
+      expect.stringContaining("usage is skipped"),
+    );
   });
 });
 

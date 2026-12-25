@@ -510,6 +510,14 @@ Feature: Nurturing sends the signals its owners record
     Then Customer.io is sent nothing and the acceptance fails so it retries
     And once both are recorded, the retry sends the usage and signup_accepted once
 
+  # Bounded so usage inputs that are never recorded cannot keep signup_accepted back.
+  @unit
+  Scenario: An Accept gives up on usage inputs that are never recorded
+    Given a held sign-up whose own organization has a project but never gets its usage inputs
+    When staff accept it and the acceptance reaches its last attempt
+    Then signup_accepted is sent without that organization's usage
+    And a warning says the usage was skipped
+
   # An organization made before nurturing kept its creation copy never gets one.
   @unit
   Scenario: An Accept does not wait for usage inputs of an organization the person only joined
