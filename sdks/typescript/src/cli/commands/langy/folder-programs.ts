@@ -148,9 +148,19 @@ function followWildcard({ pattern, root }: { pattern: string; root: string }): F
     if (next === null) return { leaves: true, found };
     found = next;
   }
-  found = found.filter((entry) => fs.existsSync(entry));
+  // A link that leads nowhere is still a name the shell expands.
+  found = found.filter((entry) => isPresent(entry));
   return { leaves: found.some((entry) => !isInFolder({ entry, root, folder })), found };
 }
+
+const isPresent = (entry: string): boolean => {
+  try {
+    fs.lstatSync(entry);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const isProgram = (file: string): boolean => {
   try {
