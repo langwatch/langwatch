@@ -16,6 +16,8 @@ import {
   isServerBusyError,
   parseConnectionUrl,
   reconcileTTL,
+  AdministratorMissingError,
+  assertManagedServersAdministered,
   clickHouseSettingsFor,
   provisionManagedAppUser,
   resolveClickHouseMigrationTaskConfig,
@@ -65,7 +67,7 @@ import {
   type UpgradeRunnerLog,
   type UpgradeSchemaApplier,
 } from "./schema-applier.ts";
-import type { UpgradeOutcome } from "./upgrade-outcome.ts";
+import { type UpgradeOutcome, upgradeOutcome } from "./upgrade-outcome.ts";
 import { createUpgradeRunner, type UpgradeRunner } from "./upgrade-runner.ts";
 
 /** What the image's upgrade is composed from; every connection string arrives resolved. */
@@ -577,6 +579,7 @@ function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconci
           clusterName: target.settings?.clusterName,
           coldStorageEnabled: target.settings?.coldStorageEnabled ?? false,
           hotDayOverrides: target.settings?.hotDayOverrides ?? {},
+          managed: target.settings?.managed ?? false,
           verbose: true,
         }),
     })),
@@ -762,6 +765,27 @@ export async function withImageUpgradeRunner<Result>({
   }
 }
 
+/**
+ * The outcome of an upgrade that would reach a managed server as the app's own user: it stops
+ * before anything runs, since a held server would have its app served over an old schema.
+ */
+async function administratorMissing({
+  inputs,
+}: {
+  inputs: ImageUpgradeInputs;
+}): Promise<UpgradeOutcome | undefined> {
+  const { config } = clickhouseTargets(inputs);
+  try {
+    if (!config.buildTime) {
+      await assertManagedServersAdministered({ endpoints: config.privateEndpoints });
+    }
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof AdministratorMissingError)) throw error;
+    return upgradeOutcome({ code: "schema_failed", message: error.message });
+  }
+}
+
 /** One upgrade run, narrated from first line to closing lines; a failed run is an outcome. */
 export async function runImageUpgrade({
   inputs,
@@ -774,7 +798,8 @@ export async function runImageUpgrade({
     inputs,
     use: async ({ runner, withClickHouse }) => {
       if (!withClickHouse) writeUpgradeLine(noClickHouseLine());
-      const outcome = await runner.run({ signal });
+      const refusal = await administratorMissing({ inputs });
+      const outcome = refusal ?? (await runner.run({ signal }));
       const baseHost = inputs.environment.BASE_HOST;
       for (const line of closingLines({ outcome, baseHost })) writeUpgradeLine(line);
       return outcome;

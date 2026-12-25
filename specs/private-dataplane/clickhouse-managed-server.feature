@@ -66,6 +66,22 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When the migrate task resolves its endpoints
     Then it fails naming the variable, before any server is migrated
 
+  # Dropping expired rows rewrites whole parts, and the next backup stores them again. Self-run
+  # servers take the interval from their configuration, which a managed service does not let us write.
+  @integration
+  Scenario: A managed server rewrites parts for expired rows once a day at most
+    Given a managed server with a table that has a TTL and one that has none
+    When its TTLs are reconciled twice
+    Then the table with a TTL waits 86400 seconds between two merges that only drop expired rows
+    And the table without one keeps the server's own setting
+    And the second run changes nothing
+
+  @integration
+  Scenario: A self-run server keeps its own interval for expired rows
+    Given a self-run server with a table that has a TTL
+    When its TTLs are reconciled
+    Then no table names an interval of its own
+
   # ---------------------------------------------------------------------------
   # Who signs in: tasks as the server's administrator, the app as a user of its own.
   # CLICKHOUSE_ADMIN_URL__<label>__<orgId> is set for the tasks alone. Without it, tasks sign in
@@ -91,6 +107,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When the tasks resolve that server
     Then they stop with the name of the variable and without its value
     And no server is touched
+
+  # Holding that server alone would leave its organization served over an old schema.
+  @integration
+  Scenario: The upgrade stops when a managed server's administrator is not set
+    Given the route of a managed server names the app's own user and no administrator is set
+    When the migrate task or the upgrade runs
+    Then it stops with the name of the administrator's variable, whether or not that user exists yet
+    And no server is migrated
+    And a route that names the administrator itself is migrated as before
 
   @integration
   Scenario: The app's user of a managed server reads and writes rows and nothing more

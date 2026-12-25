@@ -10,6 +10,10 @@ import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  ClickHouseMigrateTask,
+  GooseClickHouseMigrationExecutor,
+} from "../clickhouse-migrate.task.ts";
+import {
   MANAGED_APP_WRITE_RIGHTS,
   managedAppWriteRoleOf,
   provisionManagedAppUser,
@@ -188,6 +192,48 @@ describe("given the app's user the upgrade made on a managed server", () => {
         { name: user },
       ]);
       await client.close();
+    });
+  });
+
+  describe("when no administrator is set beside the route", () => {
+    /** The migrate task over one managed route, with what it migrated. */
+    function taskOver({ route }: { route: string }) {
+      const migrated: string[] = [];
+      class RecordingExecutor extends GooseClickHouseMigrationExecutor {
+        override async migrate({ url }: { url: string }): Promise<void> {
+          migrated.push(url);
+        }
+      }
+      const task = ClickHouseMigrateTask.create({
+        source: {
+          CLICKHOUSE_URL__acme__org_1: route,
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+        },
+        executor: new RecordingExecutor(),
+      });
+      return { task, migrated };
+    }
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it("stops by the variable's name for the app's user, made already or not yet", async () => {
+      const unknown = new URL(appUrl);
+      unknown.username = `${user}_later`;
+
+      for (const route of [appUrl, unknown.toString()]) {
+        const { task, migrated } = taskOver({ route });
+        await expect(task.execute()).rejects.toMatchObject({
+          code: "clickhouse_administrator_missing",
+          message: expect.stringContaining("CLICKHOUSE_ADMIN_URL__acme__org_1"),
+        });
+        expect(migrated).toEqual([]);
+      }
+    });
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it("migrates a route that names the administrator itself", async () => {
+      const { task, migrated } = taskOver({ route: adminUrl });
+      await task.execute();
+      expect(migrated).toEqual([adminUrl]);
     });
   });
 
