@@ -9,6 +9,7 @@ import {
   getStaticModelCostRates,
   judgeMessageSchema,
   type JudgeMessage,
+  type JudgeUsage,
   ModelInputUnsupportedError,
   modelCostRatesOf,
   type ModelCost,
@@ -235,6 +236,35 @@ function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire })
   return wire === "asked_tool" ? `${system}\n\n${askedToolInstruction(VERDICT_TOOL)}` : system;
 }
 
+/** What the answered call used and cost, whether or not its verdict is valid. */
+function pricedCallOf({
+  model,
+  answered,
+  projectRates,
+}: {
+  model: string;
+  answered: Pick<JudgeAnswer, "usage" | "responseBody"> & {
+    hourWrites: ReturnType<typeof hourCacheWritesOf>;
+  };
+  /** Absent when the project's rules could not be read, which leaves the call unpriced. */
+  projectRates: readonly ModelCostRate[] | undefined;
+}): { usage: JudgeUsage; costUsd: number | null } {
+  const usage = judgeUsageOf(answered.usage);
+  if (!projectRates) return { usage, costUsd: null };
+  const cost = judgeCostOf({
+    model,
+    usage,
+    inputAudioTokens: inputAudioTokensOf({
+      responseBody: answered.responseBody,
+      uncached: usage.inputTokens,
+    }),
+    cacheWrite1hTokens: answered.hourWrites,
+    projectRates,
+    catalogueRates: getStaticModelCostRates(),
+  });
+  return { usage, costUsd: cost.priced ? cost.usd : null };
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -318,6 +348,12 @@ export class ModelProviderJudgeStructuredService {
       });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
+    const { usage, costUsd } = pricedCallOf({
+      model,
+      answered,
+      // The handle hands back only the rules that may price this call: none on a managed provider.
+      projectRates: rules.readable ? resolved.projectRates : undefined,
+    });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
     if (verdict.kind !== "given") {
@@ -331,27 +367,11 @@ export class ModelProviderJudgeStructuredService {
         originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
         retryable: false,
         model,
+        ...(costUsd === null ? {} : { costUsd }),
       });
     }
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
     const object = verdict.object as z.infer<Schema>;
-
-    const usage = judgeUsageOf(answered.usage);
-    // The handle hands back only the rules that may price this call: none on a managed provider.
-    const cost = rules.readable
-      ? judgeCostOf({
-          model,
-          usage,
-          inputAudioTokens: inputAudioTokensOf({
-            responseBody: answered.responseBody,
-            uncached: usage.inputTokens,
-          }),
-          cacheWrite1hTokens: answered.hourWrites,
-          projectRates: resolved.projectRates,
-          catalogueRates: getStaticModelCostRates(),
-        })
-      : undefined;
-    const costUsd = cost?.priced ? cost.usd : null;
     return { object, model, usage, costUsd };
   }
 

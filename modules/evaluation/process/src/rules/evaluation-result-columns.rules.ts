@@ -52,6 +52,7 @@ export function onlineEvaluationResultColumns({
   engine,
   threadId,
   judged,
+  isBackfill = false,
   cost,
   reason,
   judgeTokens,
@@ -61,6 +62,8 @@ export function onlineEvaluationResultColumns({
   engine?: EvaluatorEngine | null | undefined;
   threadId: string | undefined;
   judged: boolean;
+  /** Sent by a backfill over stored traces (ADR-277). */
+  isBackfill?: boolean;
   cost?: EvaluationCost | undefined;
   /** Present only on a failed run whose judge picked a reason code (ADR-240). */
   reason?: string | undefined;
@@ -70,7 +73,7 @@ export function onlineEvaluationResultColumns({
   judgedOn?: EvaluationJudgedOn | undefined;
 }): EvaluationResultColumns {
   return {
-    origin: "online",
+    origin: isBackfill ? "backfill" : "online",
     ...(engine ? engineColumnOf(engine) : engineColumn(evaluatorType)),
     judgedOn: judged && engine?.kind !== "query" ? judgedOn : null,
     reason: reason || null,

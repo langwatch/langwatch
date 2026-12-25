@@ -40,10 +40,15 @@ type BatchesClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationBatches: Query;
     listOnlineEvaluationTopics: Query;
   };
 };
+
+vi.mock("../../../behavior/use-online-evaluation-backfill.ts", () => ({
+  useOnlineEvaluationBackfill: () => ({ state: { data: undefined }, start: {}, stop: {} }),
+}));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const written: Written = { setData: () => {} };
@@ -71,6 +76,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture<BatchesClient["evaluations"]>(
           {
+            listOnlineEvaluationSummaries: { useQuery: () => ({ data: undefined }) },
             listOnlineEvaluationTopics: {
               useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
             },

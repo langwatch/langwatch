@@ -43,6 +43,8 @@ export class EvaluationResultColumnsService {
     engine?: EvaluatorEngine | null | undefined;
     threadId: string | undefined;
     judged: boolean;
+    /** A backfill's run always records its columns: its origin keeps every reaction off it. */
+    isBackfill?: boolean;
     cost?: EvaluationCost | undefined;
     /** The reason code a failed run's judge picked (ADR-240). */
     reason?: string | undefined;
@@ -51,7 +53,7 @@ export class EvaluationResultColumnsService {
     /** What the judge read beside text (ADR-238 decision 9). */
     judgedOn?: EvaluationJudgedOn | undefined;
   }): Promise<EvaluationResultColumns> {
-    if (!(await this.isRecording(input.projectId))) return {};
+    if (!input.isBackfill && !(await this.isRecording(input.projectId))) return {};
     return onlineEvaluationResultColumns(input);
   }
 

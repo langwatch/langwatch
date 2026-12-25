@@ -23,6 +23,38 @@ Feature: Follow-up actions in the online evaluation editor
       Then its statement is "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0"
 
     @unit
+    Scenario: On fail reads the score of an evaluation that answers with one
+      Given the evaluation "monitor_1" answers with a score, which holds no pass or fail
+      When a score under 3 counts as a fail
+      Then every action on a fail writes "Score < 3" in place of "Passed = 0"
+      And the block reads each one back with its line, and the Automations page says "every score under 3"
+      And an action under another line stays undrawn, so it is never rewritten
+
+    @integration
+    Scenario: A score judge says below which score a result counts as a fail
+      Given a judge scoring from 1 to 5
+      When the member ticks "Add a label"
+      Then the row shows "Counts as a fail below" at 3, once for every ticked action on a fail
+      And the line follows the judge's range until it is typed
+      And a judge answering with pass or fail shows no line
+      And a saved action on Passed = 0 is rewritten to the score line on the next save
+
+    @integration
+    Scenario: A score line goes with the score judge it was set for
+      Given an action on a score under 3
+      When the member switches from the score judge to PII detection or code
+      Then the line goes and the action writes "Passed = 0", since a clean trace can score 0 there
+      But a line that was saved with a code judge stays with it
+
+    @integration
+    Scenario: The follow-up actions follow what the judge answers with
+      Given a peer lends the follow-up actions row
+      When the member picks a score judge
+      Then the row is told that results carry a score
+      And a pass or fail judge and a query judge tell it they carry a pass or fail
+      And PII detection and code tell it neither
+
+    @unit
     Scenario: The rate control writes a value statement and its rule
       Given the evaluation "monitor_1"
       When the alert is set to pass rate under 90% over 1 hour
@@ -49,6 +81,15 @@ Feature: Follow-up actions in the online evaluation editor
       When the alert's When picker is opened
       Then it offers every fail, the pass rate and the average score
       And picking the average score shows its line and window
+
+    @integration
+    Scenario: A windowed alert offers 7 days and says how many results it needs
+      Given a trace-level evaluation with follow-up actions open
+      When the alert is set to the pass rate or the average score
+      Then the window picker goes up to 7 days
+      And the line reads "with at least 20 results"
+      And an alert saved over 7 days reads back into its controls
+      And the message it sends says "last 7 days"
 
     @unit
     Scenario: The average score line starts inside the judge's range
@@ -107,6 +148,20 @@ Feature: Follow-up actions in the online evaluation editor
       Then saveFollowUpActions is called with an ADD_LABEL action on every fail of "monitor_1"
       And the label comes off when a later result passes, unless the member unticks that
 
+    @integration
+    Scenario: Add to annotation queue sends every failing result to a person or a queue
+      Given the project has an annotation queue and the organisation has members
+      When the member ticks "Add to annotation queue" and picks the queue
+      And the evaluation saves as "monitor_1"
+      Then saveFollowUpActions is called with an ADD_TO_ANNOTATION_QUEUE action on every fail of "monitor_1"
+      And with nobody picked, "Pick a person or a queue." blocks the save
+
+    @unit
+    Scenario: A saved annotation queue action reads back into its controls
+      Given the evaluation has a saved "Add to annotation queue" action on every fail
+      When the block reads it back
+      Then it is drawn with the people and queues it sends to, and saved back under the same trigger
+
   Rule: A ticked action without a destination blocks the save
 
     @integration
@@ -144,6 +199,13 @@ Feature: Follow-up actions in the online evaluation editor
       Then its summary reads "a deleted dataset" instead of a dataset name
       And "The dataset this action added to was deleted. Pick another dataset." shows next to it
       And while the datasets are still loading the summary reads "a dataset" and no issue shows
+
+    @unit @integration
+    Scenario: A review action naming someone who left asks for another
+      Given a saved "Add to annotation queue" action to "Refund review" and Sam, who left the organisation
+      When the project's queues and the organisation's members have loaded
+      Then "No longer here: Sam. Pick another person or queue." shows next to it and blocks the save
+      And while either is still loading no issue shows
 
     @unit
     Scenario: A project at the dataset list limit never reads an older dataset as deleted
@@ -226,6 +288,7 @@ Feature: Follow-up actions in the online evaluation editor
       When the editor opens
       Then the ticks are disabled, no settings open and the evaluation save writes no actions
       And each saved action still shows its summary as plain text
+      And a stored score line reads "Counts as a fail below 2" as text
 
     @integration
     Scenario: Saving the evaluation keeps an action's stored name
@@ -322,7 +385,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given a batch-level evaluation with no follow-up actions
       When the member ticks Send alert
       Then Send alert opens with When set to the pass rate under 90%
-      And Add to dataset and Add a label show switched off, with a line saying which levels they work at
+      And the actions on one result show switched off, with a line saying which levels they work at
       And the conditions are the pass rate, the average score, fewer judged than a line, and an early stop
       And saving the evaluation saves one alert named "<evaluation>: batch alert" with its batch rule
 
