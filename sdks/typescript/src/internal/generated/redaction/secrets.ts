@@ -1028,18 +1028,28 @@ export function secretRules({
 /** What no value of a built-in rule holds, but for the rules that read the whole text. */
 const BUILT_IN_VALUE_END = /[\s"'`,;<>(){}[\]\\]/g;
 const builtInWindows = (view: string): ScanWindow[] =>
-  scanWindows({ view, valueEnd: BUILT_IN_VALUE_END });
+  scanWindows({ view, valueEnd: BUILT_IN_VALUE_END, longest: MAX_SCAN_LENGTH });
 
 const CUSTOM_VALUE_END = new RegExp(CUSTOM_VALUE_BOUNDARY, "g");
+/** A custom pattern may read a text again from every start, so the piece around a cut is short. */
+const CUSTOM_WINDOW_LENGTH = 4 * CUT_REACH;
 const customWindows = (view: string): ScanWindow[] =>
-  scanWindows({ view, valueEnd: CUSTOM_VALUE_END });
+  scanWindows({ view, valueEnd: CUSTOM_VALUE_END, longest: CUSTOM_WINDOW_LENGTH });
 
 /**
  * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
  * or a value and its label. A match at the edge of a piece is left to the piece that also shows
  * what stands beside it, for a rule may turn a value down for that, such as the bracket of a call.
  */
-function scanWindows({ view, valueEnd }: { view: string; valueEnd: RegExp }): ScanWindow[] {
+function scanWindows({
+  view,
+  valueEnd,
+  longest,
+}: {
+  view: string;
+  valueEnd: RegExp;
+  longest: number;
+}): ScanWindow[] {
   const slices: ScanWindow[] = [];
   const cuts: number[] = [];
   const endAfter = nextIndexOf({ view, pattern: valueEnd });
@@ -1051,27 +1061,29 @@ function scanWindows({ view, valueEnd }: { view: string; valueEnd: RegExp }): Sc
     if (to < view.length) cuts.push(to);
     from = to;
   }
-  return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd })];
+  return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd, longest })];
 }
 
 /**
  * One window around each cut. It ends where a value there does, so a rule judges a long one whole.
- * Of a value longer than a slice it judges that much, which keeps the cost of a window bounded.
+ * Of a value that goes on for more than `longest` it judges that much, to bound the cost.
  */
 function windowsAroundCuts({
   view,
   cuts,
   valueEnd,
+  longest,
 }: {
   view: string;
   cuts: readonly number[];
   valueEnd: RegExp;
+  longest: number;
 }): ScanWindow[] {
   const endAfter = nextIndexOf({ view, pattern: valueEnd });
   return cuts.map((cut) => {
     const from = Math.max(0, cut - CUT_REACH);
     const startsBefore = cut + CUT_REACH;
-    const to = Math.min(endAfter(startsBefore), cut + MAX_SCAN_LENGTH);
+    const to = Math.min(endAfter(startsBefore), cut + longest);
     const seenFrom = Math.max(0, from - CUT_REACH);
     const openFrom = to < view.length ? cut : Infinity;
     return { from, to, seenFrom, startsBefore, openFrom, valueEnd: endAfter(to) };
