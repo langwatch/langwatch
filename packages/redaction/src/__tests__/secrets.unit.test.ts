@@ -48,7 +48,7 @@ function cpuTime(work: () => void): number {
   return (user + system) / 1_000;
 }
 
-/** Between 1, in line with the length, and 16 or 32, its square, with room for noise on both sides. */
+/** Between 1, in line with the length, and 16 or 32, its square, with room for noise. */
 const MOST_TIMES_SLOWER = 8;
 
 /**
@@ -434,6 +434,46 @@ describe("redactSecretsInText", () => {
       const start = `${pemArmour("BEGIN", "PRIVATE KEY")} ${"word ".repeat(60_000)}`;
       const { text } = redact(`${start}${pemBlock("PRIVATE KEY", BODY)} tail`);
       expect(text === `${start}[SECRET] tail`).toBe(true);
+    });
+
+    /** @scenario "Code in a long text stays wherever a cut falls" */
+    it.each([
+      "const token = generateAccessTokenForUser(user);\n",
+      "headers.authorization=buildAuthorizationHeaderFor(request);",
+      "password: <your-new-password-goes-here>, ",
+      `my_api_token_name mypassword=${BODY.slice(0, 17)} `,
+    ])("reads %j the same around a cut as in a short text", (line) => {
+      const [expected, repeats] = [redact(line).text, Math.ceil(320_000 / line.length)];
+      const wrong = Array.from(line, (_, shift) => "x".repeat(shift)).filter((shift) => {
+        const { text } = redact(`${shift} ${line.repeat(repeats)}`);
+        return text !== `${shift} ${expected.repeat(repeats)}`;
+      });
+      expect(wrong).toEqual([]);
+    });
+
+    /** @scenario "A key block that is cut short does not hide the next one" */
+    it("masks the text of a key block that is cut short right before a whole one", () => {
+      const cut = `${pemArmour("BEGIN", "PRIVATE KEY")}\n${BODY}\n`;
+      const filler = "word ".repeat(60_000);
+      const { text } = redact(`${filler}${cut}${pemBlock("PRIVATE KEY", BODY)} tail`);
+      expect(text === `${filler}[SECRET] tail`).toBe(true);
+    });
+
+    /** @scenario "Every quoted PuTTY key is masked" */
+    it.each([0, 60_000])("masks two quoted PuTTY keys with %i words before them", (words) => {
+      const [filler, key] = ["word ".repeat(words), `PuTTY-User-Key-File-3: ssh-rsa\n${BODY}`];
+      const { text } = redact(JSON.stringify({ filler, first: key, note: "kept", second: key }));
+      expect(text).toBe(
+        JSON.stringify({ filler, first: "[SECRET]", note: "kept", second: "[SECRET]" }),
+      );
+    });
+
+    /** @scenario "A value of many megabytes is masked to its last character" */
+    it("keeps what follows a very long value in a text without whitespace", () => {
+      const value = HEX.repeat(Math.ceil(300_000 / HEX.length));
+      for (const end of [",city:Paris", ";city:Paris", "}city:Paris"]) {
+        expect(redact(`password=${value}${end}`).text).toBe(`password=[SECRET]${end}`);
+      }
     });
 
     /** @scenario "A pattern without the global flag masks every match in a long text" */

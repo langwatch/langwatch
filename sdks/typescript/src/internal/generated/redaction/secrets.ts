@@ -1023,23 +1023,26 @@ const customWindows = (view: string): ScanWindow[] =>
 
 /**
  * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
- * or a value and its label. Returning long text untouched was a hard bypass, not a budget: an
- * 885 KB input carrying a live key once went through unscanned.
+ * or a value and its label. Each piece also reads `CUT_REACH` past both its ends, for a rule may
+ * turn a value down for what stands beside it, such as the bracket of a function call.
  */
 function scanWindows({ view, valueEnd }: { view: string; valueEnd: RegExp }): ScanWindow[] {
   const slices: ScanWindow[] = [];
+  const cuts: number[] = [];
   const endAfter = nextIndexOf({ view, pattern: valueEnd });
   for (let from = 0; from < view.length;) {
-    const to = sliceEndAfter(view, from);
-    slices.push({ from, to, valueEnd: endAfter(to) });
-    from = to;
+    const cut = sliceEndAfter(view, from);
+    const to = Math.min(cut + CUT_REACH, view.length);
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    slices.push({ from, to, seenFrom, startsBefore: cut, valueEnd: endAfter(to) });
+    if (cut < view.length) cuts.push(cut);
+    from = cut;
   }
-  const cuts = slices.slice(0, -1).map(({ to }) => to);
   return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd })];
 }
 
 /**
- * One window around each cut. It ends where the value there does, so a rule judges a value whole.
+ * One window around each cut. It ends where a value there does, so a rule judges a long one whole.
  * Of a value longer than a slice it judges that much, which keeps the cost of a window bounded.
  */
 function windowsAroundCuts({
@@ -1055,7 +1058,7 @@ function windowsAroundCuts({
   return cuts.map((cut) => {
     const from = Math.max(0, cut - CUT_REACH);
     const startsBefore = cut + CUT_REACH;
-    const to = Math.min(endAfter(startsBefore), cut + MAX_SCAN_LENGTH);
+    const to = Math.min(endAfter(startsBefore + CUT_REACH), cut + MAX_SCAN_LENGTH);
     const seenFrom = Math.max(0, from - CUT_REACH);
     return { from, to, seenFrom, startsBefore, valueEnd: endAfter(to) };
   });

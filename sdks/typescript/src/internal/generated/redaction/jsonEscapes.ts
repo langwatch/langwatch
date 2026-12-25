@@ -505,7 +505,7 @@ function* matchesIn({
 
 /**
  * One piece's matches. The pattern reads this piece only, so its cost is bounded however long the
- * view is. A value that started long before `to` and is cut there is taken to its end unread.
+ * view is. A value that is cut at `to` is taken to its end unread.
  */
 function* matchesInWindow({
   view,
@@ -522,8 +522,7 @@ function* matchesInWindow({
     const at = seenFrom + match.index;
     if (at >= startsBefore) break;
     const end = at + match[0].length;
-    const isCut = end === to && at < to - CUT_REACH;
-    yield { match, at, end: isCut ? valueEnd : end };
+    yield { match, at, end: end === to ? valueEnd : end };
   }
 }
 

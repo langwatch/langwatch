@@ -193,6 +193,20 @@ Feature: Redacting secrets from traces
     And a value that is no secret as a whole is left alone
 
   @unit
+  Scenario: Code in a long text stays wherever a cut falls
+    Given a payload larger than the scan budget that repeats one line of code
+    And a rule that keeps a name after "token =" when the bracket of a call follows it
+    When the text is redacted with the cut at any character of that line
+    Then every line reads as it does in a short text
+
+  @unit
+  Scenario: Every quoted PuTTY key is masked
+    Given a payload with a PuTTY private key in one string and another in a later string
+    When the text is redacted
+    Then both keys are replaced
+    And the string between them stays
+
+  @unit
   Scenario: A value of many megabytes is masked to its last character
     Given a payload with an unbroken secret of 8 MB, anywhere against the cuts
     When the text is redacted
