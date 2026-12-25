@@ -250,6 +250,7 @@
     "ConnectedBillingUnavailableError",
     "ConnectorBlockError",
     "ContractArchiveError",
+    "CopyCutShortError",
     "CostRollupCheckUnsettledError",
     "CreditAmountAboveMaximumError",
     "CreditAmountBelowMinimumError",
