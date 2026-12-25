@@ -5,6 +5,7 @@ import type {
   FoldStateRead,
 } from "@langwatch/eventing";
 
+import { holdsEvaluation } from "../rules/evaluation-fold-state.rules.ts";
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EVALUATION_ANALYTICS_PROJECTION_VERSION_LATEST } from "./evaluation-analytics-fold.projection.ts";
 import {
@@ -18,11 +19,6 @@ export type EvaluationAnalyticsFoldWrites = Pick<
   AnalyticsApi,
   "upsertEvaluationAnalytics" | "upsertEvaluationAnalyticsBatch" | "findEvaluationAnalytics"
 >;
-
-/** Every event the fold applies names its evaluation; a state without one folded only audits. */
-function holdsEvaluation(state: EvaluationAnalyticsData): boolean {
-  return state.evaluationId !== "";
-}
 
 /**
  * FoldProjectionStore adapter for slim evaluation_analytics fold (ADR-066);

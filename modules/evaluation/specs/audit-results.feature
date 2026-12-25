@@ -1,6 +1,6 @@
 Feature: Nothing reacts to an audit result
   An audit judges again a trace that an online evaluation already judged, to check the judge. Its
-  result is stored in evaluation_runs with the origin audit, and that is all: the trace was billed,
+  result never changes what anyone sees as the result of the evaluation: the trace was billed,
   alerted on and counted when it was first judged. ADR-245.
 
   # --- Reactions ---
@@ -34,13 +34,6 @@ Feature: Nothing reacts to an audit result
     Then no graph alert is checked for it
 
   @unit
-  Scenario: An automation another event started is not confirmed by an audit result
-    Given an automation that filters on failed evaluations
-    And a trace whose only failed result is an audit
-    When a match of that trace settles
-    Then the audit result is not among the results the filter reads
-
-  @unit
   Scenario: An audit result is not counted in the digest
     When a batch with an audit result and an ordinary one is recorded
     Then the digest counts the ordinary one only
@@ -55,6 +48,29 @@ Feature: Nothing reacts to an audit result
     Given the project's topics come from its topic evaluation
     When an audit result of that evaluation names a topic
     Then the trace keeps the topic it has
+
+  # --- Stored results ---
+  # Every reader takes its results from evaluation_runs: the trace page, its API and a shared trace,
+  # filters, custom charts and the graph alerts on them, automations that confirm a match, "this
+  # conversation was judged", and the earlier results a judge reads. So an audit has no row there.
+  # Its event stays in the event log. The daily checks will keep its verdict in a table of their own,
+  # beside the check that asked for it. That table does not exist yet, and nothing sends an audit.
+
+  @unit
+  Scenario: An audit result writes no row in evaluation_runs
+    When an audit result is recorded, or the runs are replayed over it
+    Then evaluation_runs gets no row for it
+
+  @unit
+  Scenario: An audit result sent under a stored result's id leaves that result alone
+    Given a stored result of an online evaluation
+    When an audit result with the same evaluation id is replayed
+    Then the stored result and its analytics row keep their verdict and time
+
+  @unit
+  Scenario: A backfill result is stored like an online one
+    When a backfill result is recorded
+    Then evaluation_runs gets a row for it, with the origin backfill
 
   # --- Charts ---
 

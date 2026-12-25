@@ -223,8 +223,8 @@ Feature: Fold projections read back their own state
     And a reader asking for aggregates with real signal does not see it
     And a missing row therefore proves the aggregate was never committed
 
-  Scenario: a state no event reached writes no row
-    Given a fold whose events each name the aggregate
+  Scenario: an evaluation fold writes no row for a state no event reached
+    Given an evaluation fold, whose events each name the evaluation
     And an aggregate whose only events are ones the fold does not apply
     When a replay commits its state
     Then no row is written, since the state is still the initial one

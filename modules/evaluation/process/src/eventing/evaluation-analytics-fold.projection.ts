@@ -128,6 +128,11 @@ export class EvaluationAnalyticsFoldProjection
     };
   }
 
+  /** A replay hands over what the enqueue filter declines: an audit leaves the state alone. */
+  override apply(state: EvaluationAnalyticsData, event: { type: string }): EvaluationAnalyticsData {
+    return isAuditEvaluationReport(event) ? state : super.apply(state, event);
+  }
+
   handleEvaluationScheduled(
     event: EvaluationScheduledEvent,
     state: EvaluationAnalyticsData,
@@ -186,8 +191,6 @@ export class EvaluationAnalyticsFoldProjection
     event: EvaluationReportedEvent,
     state: EvaluationAnalyticsData,
   ): EvaluationAnalyticsData {
-    // A replay hands over what the enqueue filter declines; the store writes no row for it.
-    if (isAuditEvaluationReport(event)) return state;
     if (holdsLaterReport({ run: state, reportedAt: event.occurredAt })) return state;
     return {
       ...state,

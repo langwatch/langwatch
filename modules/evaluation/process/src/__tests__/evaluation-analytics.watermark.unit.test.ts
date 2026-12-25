@@ -115,7 +115,7 @@ describe("EvaluationAnalyticsStore — write path", () => {
   });
 
   describe("when the fold applied none of the events", () => {
-    /** @scenario a state no event reached writes no row */
+    /** @scenario an evaluation fold writes no row for a state no event reached */
     it("writes nothing, one at a time or in a batch", async () => {
       const { analytics, store } = makeStore();
 

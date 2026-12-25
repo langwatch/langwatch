@@ -72,20 +72,20 @@ export function isUnreactedEvaluationOrigin(origin: string | null | undefined): 
   return typeof origin === "string" && UNREACTED_ORIGINS.has(origin);
 }
 
-/** A reported result nothing reacts to: it is stored, and that is all. */
+/** A reported result nothing reacts to. */
 export function isUnreactedEvaluationReport(event: { type: string; data?: unknown }): boolean {
   return [...UNREACTED_ORIGINS].some((value) => reportedDataHas({ event, key: "origin", value }));
 }
 
 /**
- * Whether the result judges again what an online evaluation judged. A backfill counts in the
- * charts as the trace's first result; an audit would count the trace twice.
+ * Whether the result judges again what an online evaluation judged. A backfill is stored as the
+ * trace's first result; an audit is stored nowhere results are read (ADR-245).
  */
 export function isAuditEvaluationOrigin(origin: string | null | undefined): boolean {
   return origin === ("audit" satisfies EvaluationOrigin);
 }
 
-/** A reported audit result, which the charts and the trace's outcomes leave out. */
+/** A reported audit result, which every projection of results leaves out. */
 export function isAuditEvaluationReport(event: { type: string; data?: unknown }): boolean {
   return reportedDataHas({ event, key: "origin", value: "audit" satisfies EvaluationOrigin });
 }
