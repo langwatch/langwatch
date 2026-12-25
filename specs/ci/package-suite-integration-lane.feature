@@ -391,6 +391,13 @@ Feature: A package's integration suite runs in CI when it declares one
       When the suite asks for its migrated database again
       Then it gets the same database with the rows it wrote, without a new copy
 
+    @integration
+    Scenario: A test row with a fixed date outlives its table's retention
+      Given a migrated test database with a row far past its retention and a gateway spend row of 2020
+      When both tables merge
+      Then both rows are still there
+      And a test that starts retention merges on its table sees the row deleted
+
   Rule: Every integration test file runs in some CI job, and proves something there
 
     # The three applications were excluded from this job as a whole because test-unit runs

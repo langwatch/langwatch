@@ -54,4 +54,40 @@ describe.skipIf(!enabled)("startMigratedTestClickHouse", () => {
       await client.close();
     });
   });
+
+  describe("given rows written with a fixed date years ago", () => {
+    /** @scenario "A test row with a fixed date outlives its table's retention" */
+    it("keeps them through a merge until a test starts retention merges on its table", async () => {
+      const { url } = await startMigratedTestClickHouse(suite);
+      const client = createClient({ url });
+      const occurredAt = "2020-01-01 00:00:00.000";
+      await client.insert({
+        table: "trace_summaries",
+        format: "JSONEachRow",
+        values: [{ TenantId: RUN, TraceId: "old", OccurredAt: occurredAt, _retention_days: 308 }],
+      });
+      await client.insert({
+        table: "gateway_spend",
+        format: "JSONEachRow",
+        values: [{ TenantId: RUN, OccurredAt: occurredAt }],
+      });
+      const rowsAfterMerge = async (table: string) => {
+        await client.command({ query: `OPTIMIZE TABLE ${table} FINAL` });
+        const result = await client.query({
+          query: `SELECT count() AS n FROM ${table} WHERE TenantId = {tenant:String}`,
+          query_params: { tenant: RUN },
+          format: "JSONEachRow",
+        });
+        const [row] = await result.json<{ n: string | number }>();
+        return Number(row?.n);
+      };
+
+      expect(await rowsAfterMerge("trace_summaries")).toBe(1);
+      expect(await rowsAfterMerge("gateway_spend")).toBe(1);
+
+      await client.command({ query: "SYSTEM START TTL MERGES trace_summaries" });
+      expect(await rowsAfterMerge("trace_summaries")).toBe(0);
+      await client.close();
+    });
+  });
 });

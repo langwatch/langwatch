@@ -352,6 +352,7 @@ describe.skipIf(!clickHouseConfigured)("trace id indexes", () => {
         spanRow({ traceId: expired, startMs: thirtyDaysAgo, retentionDays: 1 }),
         spanRow({ traceId: forever, startMs: thirtyDaysAgo, retentionDays: 0 }),
       ]);
+      await ch.command({ query: "SYSTEM START TTL MERGES stored_spans_id_index" });
       // Whether the write already drops the expired row varies; the merge always does.
       await ch.command({ query: "OPTIMIZE TABLE stored_spans_id_index FINAL" });
 

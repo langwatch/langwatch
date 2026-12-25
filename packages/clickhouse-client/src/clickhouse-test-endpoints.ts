@@ -10,6 +10,8 @@ import { ClickHouseContainer, type StartedClickHouseContainer } from "@testconta
 import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
 
+import { keepExpiredTestRows } from "./clickhouse-test-retention.ts";
+
 export {
   type ExplainQuery,
   partsAfterPartitionPruning,
@@ -27,6 +29,7 @@ export {
 } from "./vendorQueryClient.ts";
 export { filledTestRow } from "./filledTestRow.ts";
 export { routedTestQueryClient } from "./routedTestQueryClient.ts";
+export { keepExpiredTestRows } from "./clickhouse-test-retention.ts";
 export {
   cloneClickHouseDatabase,
   cloneClickHouseTemplate,
@@ -293,20 +296,34 @@ async function dropOwned({
 const migratedUrls = new Set<string>();
 
 /**
- * Runs `migrate` at most once per ClickHouse URL in this process. A second
- * call for the same URL returns without migrating; a different URL migrates
- * on its own.
+ * Runs `migrate` at most once per ClickHouse URL in this process, then `keepRows`, so the
+ * suite's rows never age out. A second call for the same URL returns without migrating; a
+ * different URL migrates on its own.
  */
 export async function migrateTestClickHouseOnce({
   url,
   migrate,
+  keepRows = keepExpiredRowsAt,
 }: {
   url: string;
   migrate: () => Promise<void>;
+  keepRows?: (input: { url: string }) => Promise<void>;
 }): Promise<void> {
   if (migratedUrls.has(url)) return;
   await migrate();
+  await keepRows({ url });
   migratedUrls.add(url);
+}
+
+/** {@link keepExpiredTestRows} for the database a migrated URL names. */
+async function keepExpiredRowsAt({ url }: { url: string }): Promise<void> {
+  const database = decodeURIComponent(new URL(url).pathname.slice(1)) || "default";
+  const client = createClient({ url });
+  try {
+    await keepExpiredTestRows({ client, database });
+  } finally {
+    await client.close();
+  }
 }
 
 /**

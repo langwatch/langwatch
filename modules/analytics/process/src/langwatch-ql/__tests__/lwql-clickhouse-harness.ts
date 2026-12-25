@@ -15,6 +15,7 @@ import type { LangWatchQLResourceLimits } from "@langwatch/analytics-contract/la
 import type { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import {
   cloneClickHouseTemplate,
+  keepExpiredTestRows,
   nativeClickHouseBaseUrl,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
@@ -571,6 +572,7 @@ export async function startLangWatchQLClickHouse({
       target: factDatabase,
       build: ({ database, lock }) => runShippedMigrations({ connectionUrl, database, lock }),
     });
+    await keepExpiredTestRows({ client: admin, database: factDatabase });
   } else {
     await applyAsAdmin(
       Object.entries(FACT_TABLE_DDL).map(
