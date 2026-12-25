@@ -180,6 +180,19 @@ export class PrismaEvaluationBackfillRepository
     return rows.map(recordOf);
   }
 
+  async addSpend({
+    costUsd,
+    nowMs,
+    projectId,
+    id,
+  }: Parameters<EvaluationBackfillRepository["addSpend"]>[0]): Promise<void> {
+    await this.database.$executeRaw`
+      UPDATE "OnlineEvaluationBackfill"
+      SET "spentUsd" = "spentUsd" + ${costUsd}, "progressedAt" = ${new Date(nowMs)}
+      WHERE "projectId" = ${projectId} AND "id" = ${id}
+    `;
+  }
+
   async end({
     status,
     reason,

@@ -63,6 +63,7 @@ function contractCases({ repository, projectId }: Backend): void {
     await repository().settle({ ...key, outcome: "judged", costUsd: 0.25, nowMs: START + 2_000 });
     await repository().settle({ ...key, outcome: "failed", costUsd: 0, nowMs: START + 3_000 });
     await repository().settle({ ...key, outcome: "failed", costUsd: 0.5, nowMs: START + 4_000 });
+    await repository().addSpend({ ...key, costUsd: 0.25, nowMs: START + 4_500 });
     const [running] = await repository().find(key);
 
     expect(running).toMatchObject({
@@ -77,8 +78,8 @@ function contractCases({ repository, projectId }: Backend): void {
       failed: 2,
       skipped: 0,
       errorStreak: 2,
-      spentUsd: 0.75,
-      progressedAtMs: START + 4_000,
+      spentUsd: 1,
+      progressedAtMs: START + 4_500,
       finishedAtMs: null,
     });
 
