@@ -134,7 +134,11 @@ export class EvaluationDraftTestService {
       window: asked,
     } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
-    const { window, cutToDays, traces, hasMore } = await this.reads.read({
+    const {
+      traces,
+      tooLarge: _tooLarge,
+      ...listing
+    } = await this.reads.read({
       projectId,
       level,
       query,
@@ -147,7 +151,7 @@ export class EvaluationDraftTestService {
       signal,
     });
     const listed = traces.map(({ mapped: _input, ...trace }) => trace);
-    return { window, cutToDays, traces: listed, hasMore };
+    return { ...listing, traces: listed };
   }
 
   private async run({

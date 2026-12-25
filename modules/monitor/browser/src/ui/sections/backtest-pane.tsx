@@ -56,6 +56,7 @@ import {
   LAST_SEVEN_DAYS,
   testCostWordsOf,
   type TestCount,
+  testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
   type TestRange,
@@ -607,10 +608,16 @@ function TraceRunResult({
     );
   }
   const cutNote = testCutNoteOf(result.cutToDays) ?? "";
+  const checkedWords = testCheckedWordsOf({
+    listed: result.traces.length,
+    checkedMatches: result.checkedMatches,
+  });
   if (result.traces.length === 0) {
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
-        {["No trace in this range matches the query.", cutNote].filter(Boolean).join(" ")}
+        {[`${checkedWords ?? "No trace in this range matches the query"}.`, cutNote]
+          .filter(Boolean)
+          .join(" ")}
       </Text>
     );
   }
@@ -618,7 +625,10 @@ function TraceRunResult({
   const notRun = listed - result.rows.length;
   const notes = [
     isRunning ? `${result.rows.length} of ${listed} ${noun} judged so far.` : "",
-    !isRunning && result.hasMore ? `Ran on the latest ${listed} ${noun} the query matched.` : "",
+    checkedWords ? `${checkedWords}.` : "",
+    !isRunning && result.hasMore && !checkedWords
+      ? `Ran on the latest ${listed} ${noun} the query matched.`
+      : "",
     !isRunning && notRun > 0 ? `${notRun} of them did not run. Run the backtest again.` : "",
     cutNote,
     result.hasLateCosts ? "Some calls ran out of time." : "",

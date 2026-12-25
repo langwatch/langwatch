@@ -1524,6 +1524,27 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     expect(preview.hasMore).toBe(true);
   });
 
+  /** @scenario "A preview says how many matches the kept conditions were checked on" */
+  it("counts the checked matches only when others went unchecked and too few met", async () => {
+    const manyOf = (count: number, isMet: (index: number) => boolean) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `trace-${String(index).padStart(3, "0")}`,
+          { input: isMet(index) ? "my order" : "hello", output: "" },
+        ]),
+      );
+    const previewWith = (rows: ReturnType<typeof manyOf>) =>
+      harness({ traces: rows }).service.preview({
+        input: { ...previewOf(3), preconditions },
+        by: USER,
+      });
+
+    const unseen = await previewWith(manyOf(300, (index) => index >= 250));
+    expect(unseen).toMatchObject({ traces: [], hasMore: true, checkedMatches: 200 });
+    expect(await previewWith(manyOf(60, () => false))).not.toHaveProperty("checkedMatches");
+    expect(await previewWith(manyOf(300, () => true))).not.toHaveProperty("checkedMatches");
+  });
+
   /** @scenario "A batch is tested without the kept conditions, as it runs" */
   it("judges every match at batch level", async () => {
     const { service } = harness({ traces });

@@ -653,6 +653,9 @@ export class EvaluationModule implements EvaluationApiContract {
       results: repositories.onlineResults,
     });
     const models = EvaluationModelCascadeService.create(dependencies.modelProviders);
+    const preconditions = EvaluationDraftPreconditionService.create({
+      traces: dependencies.traces,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       backfills: EvaluationBackfillService.create({
@@ -668,11 +671,12 @@ export class EvaluationModule implements EvaluationApiContract {
           modelProviders: dependencies.modelProviders,
           projects: dependencies.projects,
           editorFlag,
-          preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
+          preconditions,
           cache: repositories.estimateCache,
         }),
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
         pages: backfillPages,
+        preconditions,
       }),
       clock: EvaluationBatchClockService.create({
         backfills: repositories.backfills,

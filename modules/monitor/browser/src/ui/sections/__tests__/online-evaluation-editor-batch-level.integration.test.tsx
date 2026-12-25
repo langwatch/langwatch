@@ -665,21 +665,41 @@ describe("given a saved batch-level evaluation", () => {
 });
 
 describe("given a saved query the words cannot say", () => {
-  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
-  it("adds no application condition when a saved query with a comment moves to Batch", async () => {
+  /** @scenario "A query the words cannot show in full stays as written when its level changes" */
+  it("keeps every part of the query through each level, and saves it", async () => {
+    const select = "SELECT TraceId, CapturedOutput AS output\nFROM traces -- all traffic";
+    const prompt = "Is {{output}} polite?";
+    const order = "ORDER BY StartTime DESC";
+    const query = `${select}\n${order}`;
+    const { evaluator, ...saved } = savedMonitor();
+    const settings = { model: "openai/gpt-5", prompt };
+    const config = { ...evaluator.config, settings };
     store.saved = {
-      ...savedMonitor(),
+      ...saved,
+      evaluator: { ...evaluator, config },
       level: "trace",
       schedule: null,
-      query: "SELECT TraceId, CapturedOutput AS output FROM traces -- all traffic",
+      query,
     };
     renderEdit();
     await pause();
-    await openTab("Variables");
-    await pick("level-picker", "Batch");
-    await openTab("Query");
-    expect(statement()).toContain("dashboard_context_period_start");
-    expect(statement()).not.toContain("langwatch.origin");
+    for (const level of ["Conversation", "Batch"]) {
+      await openTab("Variables");
+      await pick("level-picker", level);
+      await openTab("Query");
+      expect(statement()).toBe(query);
+      await pause();
+      expect(wrote("describe").at(-1)).toMatchObject({ level: level.toLowerCase() });
+    }
+
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")).toEqual([]);
+    const update = wrote("monitors.update")[0];
+    expect(update).toMatchObject({ level: "batch" });
+    expect(String(update?.query)).toContain(select);
+    expect(String(update?.query)).toContain("dashboard_context_period_start");
+    expect(String(update?.query).endsWith(order)).toBe(true);
   });
 
   /** @scenario "Kept conditions on a batch-level evaluation say they do not apply" */

@@ -104,6 +104,8 @@ export type WhatToEvaluate = Readonly<{
   runsAfter: readonly string[];
   /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
+  /** The level whose variables the query selects: a level change that keeps the query leaves it. */
+  variablesLevel: EditorLevel;
   /** Whether the evaluation judges batches on a schedule rather than each item as it arrives. */
   isBatch: boolean;
   /** The level a save writes and the server reads. */
@@ -275,7 +277,7 @@ function useLevelState({
   };
 }
 
-/** The statement a level change prints: the parts the new level keeps, or its default ones. */
+/** The statement a level change prints: the parts the new level keeps, or with none its default. */
 function reprintedFor({
   statement,
   from,
@@ -341,6 +343,8 @@ export function useWhatToEvaluate({
     printsBack: ({ statement: text, parsed }) =>
       printsBack({ statement: sentOf(text), parts: parsed.parts, level, isBatch }),
   });
+  const [variablesLevel, setVariablesLevel] = useState(level);
+  if (statement.isEditableInWords && variablesLevel !== level) setVariablesLevel(level);
   const endConditionIssue = useEndConditionIssue({
     projectId,
     level: savedLevel,
@@ -352,8 +356,14 @@ export function useWhatToEvaluate({
     const fromKey = levelKeyOf({ level, isBatch });
     const toKey = levelKeyOf(next);
     if (fromKey === toKey) return;
+    // Words hold this statement in full or it stays as the member wrote it, never half of it.
+    if (!statement.isEditableInWords && statement.statement.trim().length > 0) {
+      held.set(next);
+      return;
+    }
     remembered.current[fromKey] = statement.statement;
     held.set(next);
+    setVariablesLevel(next.level);
     const kept = remembered.current[toKey];
     if (kept !== undefined) statement.writeStatement(kept);
     else statement.editParsed(reprintedFor({ statement, from: level, next, isSaved }));
@@ -370,6 +380,7 @@ export function useWhatToEvaluate({
     deterministicIssues: statement.accepted.deterministicIssues,
     runsAfter: statement.accepted.runsAfter,
     level,
+    variablesLevel,
     isBatch,
     savedLevel,
     setLevel: (choice) => switchTo(heldLevelOf({ choice, level })),

@@ -69,6 +69,7 @@ import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import {
+  testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
   testPlanLineOf,
@@ -292,8 +293,13 @@ function useEditorTest({
       planLine: testPlanLineOf({
         listed: preview.data?.traces.length ?? 0,
         hasMore: preview.data?.hasMore ?? false,
+        checkedMatches: preview.data?.checkedMatches,
         range,
         estimate,
+      }),
+      checkedWords: testCheckedWordsOf({
+        listed: preview.data?.traces.length ?? 0,
+        checkedMatches: preview.data?.checkedMatches,
       }),
       cutNote: testCutNoteOf(preview.data?.cutToDays),
     },

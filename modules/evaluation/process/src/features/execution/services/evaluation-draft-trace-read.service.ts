@@ -87,7 +87,12 @@ type MatchedTraces = Omit<OnlineEvaluationTestPreview, "traces"> &
   Readonly<{ traces: DraftTestTraceInput[]; tooLarge: ReadonlySet<string> }>;
 
 /** Matched trace ids, whether rows were left unread, and each trace's conversation. */
-type MatchedIds = Readonly<{ ids: string[]; more: boolean; conversations: Map<string, string> }>;
+type MatchedIds = Readonly<{
+  ids: string[];
+  more: boolean;
+  conversations: Map<string, string>;
+  checkedMatches?: number;
+}>;
 
 /**
  * Reads the traces an unsaved online evaluation's query matches, with the variables it selects, as
@@ -172,11 +177,14 @@ export class EvaluationDraftTraceReadService {
         ? draftSampleOf({ ids: matched.ids, limit, includes: sampleIncludes })
         : matched.ids;
     const window = { from: isoOf(read.shown.fromMs), to: isoOf(read.shown.toMs) };
-    const { cutToDays } = read;
-    const hasMore = matched.ids.length > traceIds.length || matched.more;
-    if (traceIds.length === 0) {
-      return { window, cutToDays, traces: [], hasMore, tooLarge: new Set() };
-    }
+    const { checkedMatches } = matched;
+    const listing = {
+      window,
+      cutToDays: read.cutToDays,
+      hasMore: matched.ids.length > traceIds.length || matched.more,
+      ...(checkedMatches === undefined ? {} : { checkedMatches }),
+    };
+    if (traceIds.length === 0) return { ...listing, traces: [], tooLarge: new Set() };
 
     const { byTrace, tooLarge } = await this.pageRowsOf({
       read,
@@ -208,7 +216,7 @@ export class EvaluationDraftTraceReadService {
         traces,
       }),
     );
-    return { window, cutToDays, traces: built, hasMore, tooLarge };
+    return { ...listing, traces: built, tooLarge };
   }
 
   /**
@@ -282,7 +290,7 @@ export class EvaluationDraftTraceReadService {
     signal: AbortSignal;
   }): Promise<MatchedIds> {
     if (conditions.length === 0) return found;
-    const { ids } = await this.deps.preconditions.pick({
+    const { ids, checked } = await this.deps.preconditions.pick({
       projectId: read.caller.project.id,
       preconditions: conditions,
       protections: read.caller.protections,
@@ -290,7 +298,9 @@ export class EvaluationDraftTraceReadService {
       ...(keep === undefined ? {} : { want: keep }),
       signal,
     });
-    return { ...found, ids, more: found.more || found.ids.length >= want };
+    const more = found.more || found.ids.length >= want;
+    const isShort = more && keep !== undefined && ids.length < keep;
+    return { ...found, ids, more, ...(isShort ? { checkedMatches: checked } : {}) };
   }
 
   /** The traces a run reads: the newest of a picked window, else any the query matched. */

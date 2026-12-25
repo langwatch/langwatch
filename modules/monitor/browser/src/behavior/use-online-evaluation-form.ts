@@ -408,7 +408,7 @@ export function useOnlineEvaluationForm({
     heldJudge,
     setJudge,
     given,
-    level: what.level,
+    level: what.variablesLevel,
     followsDefaults: writesNewEvaluator({ origin, start }),
   });
   const { judge, defaultModel, filledModel } = useJudgeWithModel({

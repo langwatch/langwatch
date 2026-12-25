@@ -101,9 +101,18 @@ Feature: Batch level in the online evaluation editor
     Then the closing parenthesis sits on its own line after the comment
     And the closing ; is left out
 
-  @unit @integration
-  Scenario: A saved statement the words cannot say gains no condition when its level changes
-    Given a saved evaluation over all traffic whose query holds a comment
+  @integration
+  Scenario: A query the words cannot show in full stays as written when its level changes
+    Given a saved evaluation whose query holds an ORDER BY and a comment
+    When the member picks Conversation, then Batch
+    Then the Query tab still shows the query as it was written, and it is checked at the level picked
+    When they save
+    Then the query is saved as written, with only the bounds of the batch's window added
+    And the judge still reads the variables the query selects
+
+  @unit
+  Scenario: A saved evaluation left without a query gains no condition when its level changes
+    Given a saved evaluation whose query was emptied
     When the member picks Batch or Conversation
     Then the new statement reads the level's default variables with no application condition
     And a new evaluation still starts from its live application

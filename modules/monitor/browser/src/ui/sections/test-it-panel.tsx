@@ -745,7 +745,7 @@ function YourTraces({
               spans.
             </>
           ) : (
-            "No trace in this window matches the query."
+            `${reads.checkedWords ?? "No trace in this window matches the query"}.`
           )}
         </Text>
       )}
@@ -807,6 +807,8 @@ export type TestReadsView = Readonly<{
   /** The latest batch's own dates, while that is the range. */
   batchLine?: string | undefined;
   planLine: string;
+  /** Said of an empty list when the conditions were checked on only the first matches. */
+  checkedWords?: string | undefined;
   /** Said when the project no longer keeps the start of the range. */
   cutNote?: string | undefined;
 }>;

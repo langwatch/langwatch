@@ -110,6 +110,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then 3 traces that meet the condition are listed and the preview says more matched
 
   @unit
+  Scenario: A preview says how many matches the kept conditions were checked on
+    Given the query matches 300 traces and none of the first 200 meets the kept condition
+    When the member previews the draft
+    Then no trace is listed and the preview says 200 matches were checked
+    And a preview that checked every match, or found enough of them, says no such count
+
+  @unit
   Scenario: A batch is tested without the kept conditions, as it runs
     When the member tests a batch-level draft with kept conditions
     Then every trace of its window the query matches is judged

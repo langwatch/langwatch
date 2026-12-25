@@ -64,6 +64,13 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     Then the listed traces, each test, a backtest on past traces and the estimate all send that condition
     And a condition still being written, or a batch evaluation, sends none
 
+  @unit @integration
+  Scenario: Test it says how many matches its conditions were checked on when it lists too few
+    Given the conditions were checked on the first 200 matches and more matched
+    When none of them meets the conditions
+    Then Test it and the backtest say "0 of the first 200 match" in place of an empty result
+    And with 3 that do, the line above the list says "3 of the first 200 match"
+
   @integration
   Scenario: Saving a moved evaluation unchanged writes back what the judge reads
     Given a moved evaluation of each kind, with mappings stored and with none

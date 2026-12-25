@@ -24,6 +24,7 @@ import type {
   OnlineEvaluationResultBucket,
 } from "../../../../repositories/online-evaluation-results.repository.ts";
 import { backfillRevisionOf } from "../../../../rules/evaluation-backfill.rules.ts";
+import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import { EvaluationBackfillPageService } from "../evaluation-backfill-page.service.ts";
 import { EvaluationBackfillRunService } from "../evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../evaluation-backfill.service.ts";
@@ -126,6 +127,8 @@ type HarnessInput = Readonly<{
   traces?: TraceCandidate[];
   /** Whether the query's conditions hold on the trace; every trace unless a test says. */
   matches?: (traceId: string) => boolean;
+  /** The input of a stored trace, which a kept condition reads. */
+  inputOf?: (traceId: string) => string;
   judged?: readonly JudgedTrace[];
   retentionDays?: number;
   buckets?: OnlineEvaluationResultBucket[];
@@ -152,6 +155,7 @@ export function backfillHarness(input: HarnessInput = {}) {
   const listed: { from: number; to: number; limit: number }[] = [];
   const sent: ExecuteEvaluationCommandData[] = [];
   const waits: number[] = [];
+  const conditionReads: string[] = [];
 
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
@@ -199,6 +203,17 @@ export function backfillHarness(input: HarnessInput = {}) {
     }),
   });
   const traces = createApiFixture<TraceApi>({
+    findSummary: async ({ traceId }) => {
+      conditionReads.push(traceId);
+      return {
+        attributes: {},
+        models: [],
+        occurredAt: NOW,
+        totalDurationMs: 0,
+        containsErrorStatus: false,
+        computedInput: input.inputOf?.(traceId),
+      } as never;
+    },
     listTraceCandidates: async ({ from, to, limit, before }) => {
       listed.push({ from, to, limit });
       return stored
@@ -252,6 +267,7 @@ export function backfillHarness(input: HarnessInput = {}) {
     },
     settingsRecovery: { isDisabled: async () => false },
     pages,
+    preconditions: EvaluationDraftPreconditionService.create({ traces }),
     now: () => state.now,
   });
   const worker = () =>
@@ -284,6 +300,8 @@ export function backfillHarness(input: HarnessInput = {}) {
     listed,
     sent,
     waits,
+    /** The traces whose own content a kept condition was checked on, in order. */
+    conditionReads,
     read,
     preview: (from: number) => service.preview({ ...key, from }, MEMBER),
     start: (from: number, limitUsd: number | null = 5) =>

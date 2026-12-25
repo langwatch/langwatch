@@ -115,6 +115,21 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member previews a backfill
     Then the traces the sample rate leaves out are not counted
 
+  @unit
+  Scenario: The preview counts and prices only traces that meet the evaluation's own conditions
+    Given an evaluation that keeps a condition its runs check after the query
+    And 100 stored traces match the query and one in four meets the condition
+    When a member previews a backfill
+    Then it says 25 traces will be judged, and the cost is for those 25
+    And an evaluation whose query decides alone counts all 100
+
+  @unit
+  Scenario: The conditions are checked on a share of many matches and scaled
+    Given 1,000 matching traces since the date, of which half meet the kept condition
+    When a member previews a backfill
+    Then 200 of them are checked, spread evenly over the date range
+    And it says about 500 traces will be judged
+
   # --- Starting and stopping ---
 
   @unit

@@ -244,6 +244,51 @@ describe("a backfill's preview", () => {
   });
 });
 
+describe("the preview of an evaluation that keeps its own conditions", () => {
+  const KEPT = {
+    preconditions: [{ field: "input", rule: "contains", value: "order" }],
+    preconditionsAfterQuery: true,
+  };
+  const everyNth = (nth: number) => (traceId: string) =>
+    indexOf(traceId) % nth === 0 ? "my order" : "hello";
+
+  /** @scenario "The preview counts and prices only traces that meet the evaluation's own conditions" */
+  it("counts and prices only the matches that meet them", async () => {
+    const stored = {
+      traces: storedTraces({ count: 100 }),
+      inputOf: everyNth(4),
+      buckets: [bucketOf({ priced: 100, costUsd: 0.2 })],
+    };
+    const kept = await backfillHarness({ ...stored, monitor: traceMonitor(KEPT) }).preview(
+      WEEK_AGO,
+    );
+    const queryAlone = await backfillHarness({
+      ...stored,
+      monitor: traceMonitor({ ...KEPT, preconditionsAfterQuery: false }),
+    }).preview(WEEK_AGO);
+
+    expect(kept.toJudge).toEqual({ count: 25, precision: "exact" });
+    expect(kept.estimatedCostUsd).toBeCloseTo(0.05);
+    expect(queryAlone.toJudge).toEqual({ count: 100, precision: "exact" });
+  });
+
+  /** @scenario "The conditions are checked on a share of many matches and scaled" */
+  it("checks an even share of many matches and scales it", async () => {
+    const harness = backfillHarness({
+      monitor: traceMonitor(KEPT),
+      traces: storedTraces({ count: 1_000 }),
+      inputOf: (traceId) => (indexOf(traceId) % 10 === 0 ? "my order" : "hello"),
+    });
+
+    const { toJudge } = await harness.preview(WEEK_AGO);
+
+    expect(harness.conditionReads).toHaveLength(200);
+    expect(harness.conditionReads.map(indexOf).slice(0, 3)).toEqual([0, 5, 10]);
+    expect(indexOf(harness.conditionReads.at(-1) ?? "")).toBe(995);
+    expect(toJudge).toEqual({ count: 500, precision: "about" });
+  });
+});
+
 describe("starting and stopping a backfill", () => {
   /** @scenario "One backfill runs per evaluation at a time" */
   it("refuses a second one while the first runs", async () => {

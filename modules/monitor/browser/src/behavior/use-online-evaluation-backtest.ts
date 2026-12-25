@@ -175,8 +175,8 @@ export function useOnlineEvaluationTraceBacktest({ projectId }: { projectId: str
     setRanFor(traceRequestKeyOf(request));
     setRun({ status: "running" });
     try {
-      const { traces, hasMore, cutToDays } = await list(request);
-      const listing = { traces, hasMore, cutToDays };
+      const { traces, hasMore, cutToDays, checkedMatches } = await list(request);
+      const listing = { traces, hasMore, cutToDays, checkedMatches };
       const show = (status: "running" | "done", answers: OnlineEvaluationTraceBacktestResult[]) => {
         if (isCurrent()) setRun({ status, result: traceBacktestProgressOf({ listing, answers }) });
       };

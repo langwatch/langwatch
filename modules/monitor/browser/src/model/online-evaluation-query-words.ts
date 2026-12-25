@@ -898,8 +898,8 @@ export function defaultPartsFor(level: EditorLevel): QueryParts {
 }
 
 /**
- * The parts a level change starts from when the statement does not print back in words. Only a new
- * evaluation gets the default conditions: a saved one never had them, so it would judge less.
+ * The parts a level change starts from when no statement is written. Only a new evaluation gets the
+ * default conditions: a saved one never had them, so it would judge less.
  */
 export function unreadPartsFor({
   level,

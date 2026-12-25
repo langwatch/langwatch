@@ -16,7 +16,7 @@ type Check = Readonly<{
   projectId: string;
   preconditions: CheckPreconditions;
   /** Text the viewer may not read is checked as absent, so a condition never reveals it. */
-  protections: LangWatchQLProtections;
+  protections: Pick<LangWatchQLProtections, "canSeeCapturedInput" | "canSeeCapturedOutput">;
 }>;
 
 /**
