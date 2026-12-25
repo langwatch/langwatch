@@ -349,9 +349,12 @@ export function fileOutcome({ call, text }: { call: LocalCall; text: string }): 
       return editOutcome(editCounts(call.params.edits));
     case "local_grep": {
       const found = contentLines(text);
-      return found.length === 0 || text.startsWith("No line matches")
-        ? "No match"
-        : `Found ${plural(found.length, "line")}`;
+      const outcome =
+        found.length === 0 || text.startsWith("No line matches")
+          ? "No match"
+          : `Found ${plural(found.length, "line")}`;
+      const leftOut = /\[(\d+) files? that may hold secrets (?:was|were) left out/.exec(text);
+      return leftOut === null ? outcome : `${outcome}, ${leftOut[1]} left out`;
     }
     case "local_find": {
       const found = contentLines(text);
