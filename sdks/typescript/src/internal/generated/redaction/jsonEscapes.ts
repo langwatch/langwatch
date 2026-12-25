@@ -4,7 +4,7 @@
  * Spec: specs/data-privacy/redaction-json-escapes.feature
  */
 
-import { REDACTION_MARKER_ENTITIES } from "./markers.ts";
+import { REDACTION_MARKER_ENTITIES, SECRET_MARKER } from "./markers.ts";
 
 /** One way to read a text: a copy, and where each of its characters starts in the text as sent. */
 export interface JsonReading {
@@ -453,87 +453,78 @@ function changedPart(match: string, replacement: string): TextEdit {
   };
 }
 
-/** A piece of a view to scan; with `seesBefore`, a lookbehind reads the text before it too. */
-export type ScanWindow = { from: number; to: number; seesBefore?: boolean };
+/** Text longer than this is scanned in pieces. */
+export const MAX_SCAN_LENGTH = 250_000;
+
+/**
+ * How far a piece around a cut reaches to each side: longer than any credential and its label. A
+ * value that a piece still cuts is that long already, so no rule turns it down for its length.
+ */
+export const CUT_REACH = 16_384;
+
+/** A piece of a view to scan. */
+export type ScanWindow = {
+  from: number;
+  to: number;
+  /** Where the text that a lookbehind reads starts, when that is before `from`. */
+  seenFrom?: number;
+  /** Matches from here on are another piece's to find. */
+  startsBefore?: number;
+  /** Where the unbroken value that runs on past `to` ends. */
+  valueEnd?: number;
+};
 type Windows = readonly ScanWindow[];
 const wholeView = (view: string): Windows => [{ from: 0, to: view.length }];
 
-type ViewMatch = { match: RegExpExecArray; at: number };
+/** A match, and where it ends in the view: past its own text for a value that a piece cuts. */
+type ViewMatch = { match: RegExpExecArray; at: number; end: number };
 
-/**
- * Every match, or the first alone for a pattern without `g`, as `String.replace` visits them.
- * A view in several pieces gives every match to either kind.
- */
-function matchesIn({
-  view,
+/** A pattern without `g` masks its first match alone, except in text scanned in pieces. */
+const masksOne = (reading: JsonReading, regex: RegExp): boolean =>
+  !regex.global && reading.text.length <= MAX_SCAN_LENGTH;
+
+/** Every match, or the first alone, as `String.replace` visits them. */
+function* matchesIn({
+  reading,
   regex,
   windows,
 }: {
-  view: string;
+  reading: JsonReading;
   regex: RegExp;
   windows: Windows;
-}): ViewMatch[] {
-  if (!regex.global && windows.length === 1) {
+}): Generator<ViewMatch> {
+  const { view } = reading;
+  if (masksOne(reading, regex)) {
     const match = regex.exec(view);
-    return match === null ? [] : [{ match, at: match.index }];
+    if (match !== null) yield { match, at: match.index, end: match.index + match[0].length };
+    return;
   }
-  const flags = regex.global ? regex.flags : `${regex.flags}g`;
-  const found: ViewMatch[] = [];
-  let reached = 0;
-  for (const window of windows) {
-    if (window.seesBefore) {
-      reached = addWholeMatches({ found, view, regex: new RegExp(regex, flags), window, reached });
-      continue;
-    }
-    const { from, to } = window;
-    for (const match of view.slice(from, to).matchAll(new RegExp(regex, flags))) {
-      found.push({ match, at: from + match.index });
-    }
-  }
-  return found;
+  const everyMatch = new RegExp(regex, regex.global ? regex.flags : `${regex.flags}g`);
+  for (const window of windows) yield* matchesInWindow({ view, regex: everyMatch, window });
 }
 
 /**
- * Adds a window's matches. One that stops only because the window does is matched again in the
- * whole view, so no rule judges half a value. `reached` is how far such matches have read: one
- * inside that text stays as it is, which keeps the cost in line with the length of the view.
+ * One piece's matches. The pattern reads this piece only, so its cost is bounded however long the
+ * view is. A value that started long before `to` and is cut there is taken to its end unread.
  */
-function addWholeMatches({
-  found,
+function* matchesInWindow({
   view,
   regex,
-  window: { from, to },
-  reached,
+  window,
 }: {
-  found: ViewMatch[];
   view: string;
   regex: RegExp;
   window: ScanWindow;
-  reached: number;
-}): number {
-  const text = view.slice(0, to);
-  const inView = new RegExp(regex, `${regex.flags.replace("y", "")}y`);
-  let next = from;
-  while (next < to) {
-    regex.lastIndex = next;
-    next = to;
-    for (const match of text.matchAll(regex)) {
-      const at = match.index;
-      if (at + match[0].length < to || to === view.length || at < reached) {
-        found.push({ match, at });
-        continue;
-      }
-      inView.lastIndex = at;
-      const whole = inView.exec(view);
-      if (whole !== null) {
-        found.push({ match: whole, at });
-        return at + whole[0].length;
-      }
-      next = at + ((view.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
-      break;
-    }
+}): Generator<ViewMatch> {
+  const { from, to, seenFrom = from, startsBefore = Infinity, valueEnd = to } = window;
+  regex.lastIndex = from - seenFrom;
+  for (const match of view.slice(seenFrom, to).matchAll(regex)) {
+    const at = seenFrom + match.index;
+    if (at >= startsBefore) break;
+    const end = at + match[0].length;
+    const isCut = end === to && at < to - CUT_REACH;
+    yield { match, at, end: isCut ? valueEnd : end };
   }
-  return reached;
 }
 
 /** One match: the range it covers in the text as sent, and the edit it makes, if any. */
@@ -567,14 +558,20 @@ function sourceMatchesIn(reading: JsonReading, rule: ReplaceRule): SourceMatch[]
   const { regex, replacementOf, mayMatch, windowsOf } = rule;
   if (mayMatch && !mayMatch(view)) return [];
   const found: SourceMatch[] = [];
-  for (const { match, at } of matchesIn({ view, regex, windows: windowsIn(reading, windowsOf) })) {
+  const windows = windowsIn(reading, windowsOf);
+  for (const { match, at, end } of matchesIn({ reading, regex, windows })) {
     const replacement = replacementOf(match);
     if (replacement === null) continue;
-    const range = { start: at, end: at + match[0].length };
-    const { start, end, marker } = changedPart(match[0], replacement);
-    const edited = sourceRange(reading, { start: at + start, end: at + end });
-    const edit = start === end && marker === "" ? null : { ...edited, marker };
-    found.push({ ...sourceRange(reading, range), edit });
+    const part = changedPart(match[0], replacement);
+    const edit = { start: at + part.start, end: at + part.end, marker: part.marker };
+    // Only a value that is masked to the end of the match goes on past it.
+    const isLonger = end > at + match[0].length && replacement.endsWith(SECRET_MARKER);
+    if (isLonger) Object.assign(edit, { end, marker: replacement.slice(part.start) });
+    const isEmpty = edit.start === edit.end && edit.marker === "";
+    found.push({
+      ...sourceRange(reading, { start: at, end: isLonger ? end : at + match[0].length }),
+      edit: isEmpty ? null : { ...edit, ...sourceRange(reading, edit) },
+    });
   }
   return found;
 }
@@ -583,8 +580,7 @@ function sourceMatchesIn(reading: JsonReading, rule: ReplaceRule): SourceMatch[]
 function matchesInReadings(readings: readonly JsonReading[], rule: ReplaceRule): SourceMatch[] {
   let found: SourceMatch[] = [];
   for (const reading of readings) {
-    const wantsOne = !rule.regex.global && windowsIn(reading, rule.windowsOf).length === 1;
-    if (found.length > 0 && wantsOne) break;
+    if (found.length > 0 && masksOne(reading, rule.regex)) break;
     found = found.concat(sourceMatchesIn(reading, rule));
   }
   return found;

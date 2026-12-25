@@ -40,6 +40,26 @@ const pemBlock = (label: string, body: string) =>
 // These scan megabytes, which takes longer than the default limit on a busy machine.
 const LARGE_TEXT = { timeout: 60_000 };
 
+/** Processor time for 6 MB against 1.5 MB: 4 when it grows with the length, 16 with its square. */
+function timesSlower({
+  textOf,
+  customPatterns,
+}: {
+  textOf: (length: number) => string;
+  customPatterns?: readonly RegExp[];
+}): number {
+  const cpuTime = (text: string) => {
+    const runs = [1, 2].map(() => {
+      const before = process.cpuUsage();
+      redact(text, customPatterns);
+      return process.cpuUsage(before).user;
+    });
+    return Math.min(...runs);
+  };
+  return cpuTime(textOf(6_000_000)) / cpuTime(textOf(1_500_000));
+}
+const MOST_TIMES_SLOWER = 8;
+
 describe("redactSecretsInText", () => {
   describe("given a built-in provider or cloud key", () => {
     // Provider keys use realistic base64url bodies (`_` and `-`, no inner word
@@ -267,6 +287,61 @@ describe("redactSecretsInText", () => {
       expect(redact(`${filler}Bearer ${token} tail`).text).toBe(`${filler}Bearer [SECRET] tail`);
     });
 
+    /** @scenario "A value of many megabytes is masked to its last character" */
+    it.each([0, 100_000, SCAN_BUDGET - 40])(
+      "masks all of a token of 8 MB that starts at %i",
+      LARGE_TEXT,
+      (at) => {
+        const start = "word ".repeat(at / 5);
+        const token = BODY.repeat(8_000_000 / BODY.length);
+        for (const wrap of surroundings.map((surrounding) => surrounding.wrap)) {
+          const { text } = redact(wrap(`${start}Bearer ${token} tail`));
+          expect(text === wrap(`${start}Bearer [SECRET] tail`)).toBe(true);
+        }
+      },
+    );
+
+    /** @scenario "A value of many megabytes is masked to its last character" */
+    it("masks a long value of a custom pattern up to the next delimiter", LARGE_TEXT, () => {
+      const text = JSON.stringify({ key: `acme-${"a1,".repeat(300_000)}`, next: "word" });
+      const masked = redact(text, compileSecretPatterns(["acme-.*"])).text;
+      expect(masked).toBe(JSON.stringify({ key: "[SECRET]", next: "word" }));
+    });
+
+    /** @scenario "A pattern that fails late is not tried again over the whole text" */
+    it.each([
+      { name: "ends in $", pattern: "user-.*$", textOf: (n: number) => "user-abc ".repeat(n / 9) },
+      {
+        name: "starts with ^",
+        pattern: String.raw`^user-\S+$`,
+        textOf: (n: number) => "a".repeat(n),
+      },
+      {
+        name: "looks behind",
+        pattern: String.raw`(?<=customer-key: )\S+`,
+        textOf: (n: number) => "customer-key: ".repeat(n / 14),
+      },
+    ])("scans a long log line for a pattern that $name", LARGE_TEXT, ({ pattern, textOf }) => {
+      const customPatterns = compileSecretPatterns([pattern]);
+      const line = (length: number) => `${textOf(length)}\n`;
+      expect(timesSlower({ textOf: line, customPatterns })).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
+    /** @scenario "A text built to stall a built-in rule is scanned in line with its length" */
+    it.each([
+      "-eyJabcdefghij",
+      ".eyJabcdefghij.a",
+      `${pemArmour("BEGIN", "PRIVATE KEY")} `,
+      `'${pemArmour("BEGIN", "PRIVATE KEY")}`,
+      "PuTTY-User-Key-File-3:",
+      "password=",
+      "/mb_aaaa",
+      "Basic ",
+    ])("scans %j over and over in time that grows with the text", LARGE_TEXT, (part) => {
+      const textOf = (length: number) => part.repeat(length / part.length);
+      expect(timesSlower({ textOf })).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
     /** @scenario "A value longer than the text read around a cut is judged whole" */
     it("keeps a long word that a rule would mask only half of", () => {
       const custom = [/\bacme-[a-z]{8,40}\b/g];
@@ -296,6 +371,31 @@ describe("redactSecretsInText", () => {
       expect(text).toBe("a [SECRET] b");
     });
 
+    /** @scenario "A key block of many megabytes is masked" */
+    it("masks a key block of 10 MB whose lines are strings of their own", LARGE_TEXT, () => {
+      const lines = pemBlock("PRIVATE KEY", `${BODY}\n`.repeat(200_000).trimEnd()).split("\n");
+      const { text } = redact(`[${lines.map((line) => `"${line}"`).join(",")}]`);
+      expect(text === JSON.stringify(lines.map(() => "[SECRET]"))).toBe(true);
+    });
+
+    /** @scenario "A key block that is cut short does not hide the next one" */
+    it("masks a whole key block after one that is cut short in another string", () => {
+      const filler = "word ".repeat(60_000);
+      const whole = pemBlock("PRIVATE KEY", BODY);
+      for (const between of ["", filler]) {
+        const cut = `${pemArmour("BEGIN", "PRIVATE KEY")} ${BODY}`;
+        const { text } = redact(JSON.stringify({ cut, between, whole }));
+        expect(JSON.parse(text)).toMatchObject({ between, whole: "[SECRET]" });
+      }
+    });
+
+    /** @scenario "A key block that is cut short does not hide the next one" */
+    it("keeps a long text between the opening line of a key and a key far below it", () => {
+      const start = `${pemArmour("BEGIN", "PRIVATE KEY")} ${"word ".repeat(60_000)}`;
+      const { text } = redact(`${start}${pemBlock("PRIVATE KEY", BODY)} tail`);
+      expect(text === `${start}[SECRET] tail`).toBe(true);
+    });
+
     /** @scenario "A pattern without the global flag masks every match in a long text" */
     it("masks every match of a pattern without the global flag", () => {
       const [filler, custom] = ["word ".repeat(60_000), [/ACME-\d+/]];
@@ -304,6 +404,22 @@ describe("redactSecretsInText", () => {
       expect(redactedCount).toBe(3);
       const json = JSON.stringify({ a: "x\nACME-1", filler, b: "ACME-2" });
       expect(redact(json, custom).text).toBe(json.replace(/ACME-\d/g, "[SECRET]"));
+      // One slice holds this text although it is longer than the budget.
+      const unbroken = ".".repeat(SCAN_BUDGET);
+      expect(redact(`ACME-1,ACME-2,${unbroken}`, custom).text).toBe(
+        `[SECRET],[SECRET],${unbroken}`,
+      );
+    });
+
+    /** @scenario "A pattern without the global flag masks every match in a long text" */
+    it("masks matches that only one way to read a backslash shows", () => {
+      const custom = [/\bACME-\d+/];
+      const [short, long] = [100, 60_000].map((words) => {
+        const text = String.raw`"hi" ACME-1 ${"word ".repeat(words)}C:\nACME-2`;
+        return redact(text, custom).text.replace(/(?:word )+/, "");
+      });
+      expect(short).toContain("ACME-2");
+      expect(long).not.toContain("ACME-");
     });
 
     it.each([1_000, 5_000, 20_000])("masks a token at a second cut %i characters on", (gap) => {
