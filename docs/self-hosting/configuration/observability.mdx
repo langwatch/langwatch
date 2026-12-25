@@ -118,7 +118,7 @@ histogram_quantile(0.95, sum by (le, target) (rate(clickhouse_query_duration_sec
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the app's and workers' own traces to an OpenTelemetry collector.
 
-Each trace shows the ClickHouse reads, inserts and commands that took a second or more, or failed. Of the faster ones, 1 in 100 gets a span. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans.
+Traces show every ClickHouse read, insert and command that failed or took ten seconds or more. Of those that took one to ten seconds, 1 in 10 gets a span. Of the faster ones, 1 in 100 does. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans.
 
 | Span attribute                                | Value                                                                              |
 | --------------------------------------------- | ---------------------------------------------------------------------------------- |

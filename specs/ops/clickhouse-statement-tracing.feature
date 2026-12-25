@@ -1,6 +1,6 @@
 Feature: A ClickHouse statement is a span that names its server
   As an operator with more than one ClickHouse server
-  I want each slow or failed statement in the trace of the request that sent it, with its server
+  I want slow and failed statements in the trace of the request that sent it, with its server
   So that I can tell which server made a request slow
 
   Spans leave the process, so a span never carries the statement, its parameters or its rows.
@@ -31,9 +31,15 @@ Feature: A ClickHouse statement is a span that names its server
     Then about one gets a span, which states that share
 
   @unit
-  Scenario: A slow or failed statement always gets a span
+  Scenario: Slow statements get a span at a higher share
+    When 100 statements take between one and ten seconds
+    Then about ten get a span, which states that share
+    And a share of 0.2 for fast statements gives twenty of them a span
+
+  @unit
+  Scenario: A very slow or failed statement always gets a span
     Given a share of 0 for fast statements
-    When a statement takes a second, or fails
+    When a statement takes ten seconds, or fails
     Then it gets a span, in the trace of the request that sent it
     And a failure is recorded by its class and code, never by its message
 

@@ -15,7 +15,11 @@ import {
 } from "@opentelemetry/sdk-trace";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { clickHouseStatementTracer, SLOW_STATEMENT_MS } from "../clickhouse-statement-spans.ts";
+import {
+  clickHouseStatementTracer,
+  SLOW_STATEMENT_MS,
+  VERY_SLOW_STATEMENT_MS,
+} from "../clickhouse-statement-spans.ts";
 import { storesOwner } from "../config-owner.ts";
 
 const exporter = new InMemorySpanExporter();
@@ -63,26 +67,51 @@ describe("given fast statements", () => {
   });
 });
 
+describe("given statements that take a second", () => {
+  const keptOfHundred = ({ fastShare }: { fastShare?: number }) => {
+    let turn = 0;
+    const tracer = clickHouseStatementTracer({ fastShare, random: () => (turn++ % 100) / 100 });
+    const clock = vi.spyOn(performance, "now");
+    for (let sent = 0; sent < 100; sent += 1) {
+      clock.mockReturnValue(5_000);
+      const span = tracer.startSpan("clickhouse.insert");
+      clock.mockReturnValue(5_000 + SLOW_STATEMENT_MS);
+      span.end();
+    }
+    return spans().map(({ attributes }) => attributes["langwatch.clickhouse.span_share"]);
+  };
+
+  /** @scenario "Slow statements get a span at a higher share" */
+  it("checks one in ten gets a span, which states that share", () => {
+    expect(keptOfHundred({})).toEqual(Array.from({ length: 10 }, () => 0.1));
+  });
+
+  /** @scenario "Slow statements get a span at a higher share" */
+  it("checks they are never kept at less than the fast ones", () => {
+    expect(keptOfHundred({ fastShare: 0.2 })).toEqual(Array.from({ length: 20 }, () => 0.2));
+  });
+});
+
 describe("given a share of 0 for fast statements", () => {
   const tracer = clickHouseStatementTracer({ fastShare: 0 });
 
-  /** @scenario "A slow or failed statement always gets a span" */
-  it("checks a slow one gets a span in its request's trace, as long as it took", () => {
+  /** @scenario "A very slow or failed statement always gets a span" */
+  it("checks a very slow one gets a span in its request's trace, as long as it took", () => {
     const clock = vi.spyOn(performance, "now").mockReturnValue(5_000);
 
     const request = trace.getTracer("test").startActiveSpan("request", (parent) => {
       const span = tracer.startSpan("clickhouse.query");
       span.setAttribute("db.sql.table", "trace_summaries");
-      clock.mockReturnValue(5_000 + SLOW_STATEMENT_MS);
+      clock.mockReturnValue(5_000 + VERY_SLOW_STATEMENT_MS);
       span.end();
       parent.end();
       return parent.spanContext();
     });
 
-    const [slow] = spans();
-    expect(slow?.parentSpanContext?.spanId).toBe(request.spanId);
-    expect(slow?.attributes).toEqual({ "db.sql.table": "trace_summaries" });
-    expect(slow?.duration).toEqual([1, 0]);
+    const [verySlow] = spans();
+    expect(verySlow?.parentSpanContext?.spanId).toBe(request.spanId);
+    expect(verySlow?.attributes).toEqual({ "db.sql.table": "trace_summaries" });
+    expect(verySlow?.duration).toEqual([10, 0]);
   });
 
   it("checks a failed one gets a span with its class and code", () => {
