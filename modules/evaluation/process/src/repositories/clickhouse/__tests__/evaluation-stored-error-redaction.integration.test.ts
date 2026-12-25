@@ -9,6 +9,7 @@ import {
   routedTestQueryClient,
   vendorQueryClient,
 } from "@langwatch/clickhouse-client/testing";
+import { reconcileTTL } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -394,6 +395,106 @@ describe("given a leaked run stored in two weeks", () => {
     expect(await errors("eval_two_weeks")).toEqual([redacted, redacted]);
     expect(await errors("eval_tied")).toEqual([LEAKED, redacted]);
     expect(report.keptRows).toEqual([{ tenantId: WEEKS_TENANT, key: "eval_tied" }]);
+  });
+});
+
+const RETENTION_TENANT = `${randomUUID()}-stored-error-retention`;
+
+describe("given a leaked run past its retention that ClickHouse has not deleted yet", () => {
+  let client: ClickHouseClient;
+
+  const stored = (key: string, retentionDays: number) => ({
+    ...run(key, {
+      Error: LEAKED,
+      ScheduledAt: time(-100 * 24 * 60 * 60 * 1000),
+      UpdatedAt: time(-100 * 24 * 60 * 60 * 1000),
+      _retention_days: retentionDays,
+    }),
+    TenantId: RETENTION_TENANT,
+  });
+
+  const expiredVersions = async () => {
+    const result = await client.query({
+      query: `
+        SELECT count() AS n FROM evaluation_runs
+        WHERE TenantId = {tenantId:String} AND EvaluationId = 'a_expired'
+      `,
+      query_params: { tenantId: RETENTION_TENANT },
+      format: "JSONEachRow",
+    });
+    return Number(((await result.json()) as { n: string }[])[0]!.n);
+  };
+
+  beforeAll(async () => {
+    const [endpoint] = await startMigratedTestClickHouses({
+      suite: "evaluation-stored-error-retention",
+      names: ["schema"],
+      environment: process.env,
+    });
+    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
+    await reconcileTTL({ connectionUrl: endpoint.url, managedTables: ["evaluation_runs"] });
+    client = createClient({ url: endpoint.url });
+    // As between two merges: only a part whose every row has expired is dropped.
+    await client.command({
+      query:
+        "ALTER TABLE evaluation_runs MODIFY SETTING ttl_only_drop_parts = 1, " +
+        "max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1",
+    });
+    await client.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [stored("a_expired", 49), stored("b_retained", 400)],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    if (!client) return;
+    await client.command({
+      query: "ALTER TABLE evaluation_runs DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+    });
+    await client.close();
+  });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept, and redacts the one after it", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    // ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain.
+    const dropping: Parameters<
+      typeof ClickHouseEvaluationStoredErrorRepository.create
+    >[0]["client"] = {
+      query: (request) => queries.query(request),
+      command: (request) => queries.command(request),
+      insert: async (request) => {
+        await queries.insert(request);
+        await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+      },
+    };
+    const report = await EvaluationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseEvaluationStoredErrorRepository.create({ client: dropping }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    const rows = await client.query({
+      query: `
+        SELECT EvaluationId AS id, Error AS error FROM evaluation_runs FINAL
+        WHERE TenantId = {tenantId:String} ORDER BY id
+      `,
+      query_params: { tenantId: RETENTION_TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([
+      { id: "a_expired", error: LEAKED },
+      { id: "b_retained", error: "Error code: 401 - Incorrect API key provided: [redacted]" },
+    ]);
+    expect(report.rowsRewritten).toBe(1);
+    expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
   });
 });
 

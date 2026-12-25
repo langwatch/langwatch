@@ -57,6 +57,14 @@ Feature: Scenario runs keep no key text in their errors
     And a version whose copy would tie with another week's version is left as it is and counted as kept
 
   @integration
+  Scenario: The stored-error cleanup passes a run already past its retention
+    Given a leaked scenario run past its retention that ClickHouse has not deleted yet, so it stores no newer version of it
+    And a leaked scenario run still within its retention
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the expired run is left for retention to delete and counted as kept
+    And the other run reads "[redacted]" in place of the key
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked scenario run with every column filled
     When the background step "scenario:redact-stored-evaluator-errors" runs

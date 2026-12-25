@@ -213,6 +213,14 @@ Feature: Evaluation service boundary
     And the tenants finished before it are not swept again
 
   @integration
+  Scenario: The stored-error cleanup passes a run already past its retention
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet, so it stores no newer version of it
+    And a leaked evaluation run still within its retention
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the expired run is left for retention to delete and counted as kept
+    And the other run reads "[redacted]" in place of the key
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked evaluation run with every column filled
     When the background step "evaluation:redact-stored-evaluator-errors" runs
