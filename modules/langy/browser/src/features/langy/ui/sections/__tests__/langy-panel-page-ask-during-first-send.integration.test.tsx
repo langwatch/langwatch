@@ -1455,12 +1455,15 @@ describe("given a team member's first message in a new team chat is still sendin
     it("shows the private chat's words once as not sent, never in the team chat's queue", async () => {
       // review thread IcL02
       const user = userEvent.setup();
-      const { answerTeamSend, releasePrivateSend: failPrivateSend, privateChat } =
-        await sendInNewPrivateChatThenPageAsks({
-          user,
-          holdPrivateCreate: failNextCreate,
-          queueBehindPrivate: true,
-        });
+      const {
+        answerTeamSend,
+        releasePrivateSend: failPrivateSend,
+        privateChat,
+      } = await sendInNewPrivateChatThenPageAsks({
+        user,
+        holdPrivateCreate: failNextCreate,
+        queueBehindPrivate: true,
+      });
       expect(setAside()).toEqual([QUEUED]);
 
       await act(async () => failPrivateSend());
