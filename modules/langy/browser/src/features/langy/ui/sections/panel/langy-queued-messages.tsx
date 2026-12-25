@@ -1,6 +1,7 @@
 import { Box, Button, HStack, IconButton, Text, VStack } from "@langwatch/design-system/primitives";
 import { withImageChipsAsNames } from "@langwatch/langy-contract";
 import { Pencil, X } from "lucide-react";
+import { useEffect } from "react";
 
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
 import { LangyCopyButton } from "../../../../../ui/elements/langy-copy-button.tsx";
@@ -121,6 +122,10 @@ function QueuedBubble({
  */
 function LangyUnsentFromLeftChat() {
   const unsent = useLangyMessageQueue((s) => s.unsent);
+  // Only words whose notice was on screen may go when the chat is left; a Stop shows none.
+  useEffect(() => {
+    if (unsent.length > 0) useLangyMessageQueue.getState().markUnsentShown();
+  }, [unsent]);
   if (unsent.length === 0) return null;
   const one = unsent.length === 1;
   return (
@@ -172,6 +177,11 @@ export function LangyQueuedMessages({
   const conversationId = useLangyStore((s) => s.activeConversationId);
   const all = useLangyMessageQueue((s) => s.messages);
   const queued = all.filter((message) => message.conversationId === conversationId);
+  const noticeShown = live && paused && queued.length > 0;
+  // The held queue's notice counts as shown once on screen, so leaving its chat may drop it.
+  useEffect(() => {
+    if (noticeShown) useLangyMessageQueue.getState().markQueuedShown(conversationId);
+  }, [noticeShown, conversationId, all]);
   if (!live) return null;
   if (queued.length === 0) return <LangyUnsentFromLeftChat />;
   return (

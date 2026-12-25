@@ -5,7 +5,12 @@
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
 
-import { hasLeftChat, shownFirstSendId, useLangyStore } from "../../../behavior/langy.store.ts";
+import {
+  hasLeftChat,
+  type LangyScope,
+  shownFirstSendId,
+  useLangyStore,
+} from "../../../behavior/langy.store.ts";
 import type { LangyDraftImage } from "./langy-composer-images.store.ts";
 
 export type LangyQueuedMessage = Readonly<{
@@ -14,6 +19,8 @@ export type LangyQueuedMessage = Readonly<{
   conversationId: string | null;
   text: string;
   images: readonly LangyDraftImage[];
+  /** Its not-sent notice was on screen: only then may a leave drop it. */
+  shownAsUnsent?: boolean;
 }>;
 
 /** The key a conversation's hold is kept under: a conversation with no id yet is "". */
@@ -43,17 +50,24 @@ interface LangyMessageQueueState {
   adopt: (conversationId: string) => void;
   /** The panel left the new chat on screen: its queue, and its hold, wait with its first send. */
   setAsideNewChat: (firstSendId: number) => void;
-  /**
-   * The panel left a new chat no send will ever name: its words show once as not sent. Words it
-   * already offered as not sent, held for Send now, go.
-   */
+  /** The panel left a new chat no send will ever name: its words show once as not sent. */
   showNewChatUnsent: () => void;
+  /** A conversation was deleted: its queued words show once as not sent, never sent. */
+  showChatUnsent: (conversationId: string) => void;
+  /** The panel moved to another project of the same person: every kept word shows as not sent. */
+  showAllUnsent: () => void;
+  /** The not-sent notice is on screen: its words may go once their chat is left. */
+  markUnsentShown: () => void;
+  /** A held queue's not-sent notice is on screen: its words may go once their chat is left. */
+  markQueuedShown: (conversationId: string | null) => void;
   /** A left first send got its ids: its own words go with it, held for Send now. */
   adoptLeftFirstSend: (args: { firstSendId: number; conversationId: string }) => void;
   /** A first send failed after its chat was left: it and its set-aside words show as not sent. */
   showUnsent: (args: { firstSendId: number; text: string | null }) => void;
-  /** The not-sent words were seen, or their chat was left: they go. */
+  /** The person dismissed the not-sent words: they go. */
   dismissUnsent: () => void;
+  /** Their chat was left: the not-sent words already shown go, the rest wait to be shown. */
+  dismissShownUnsent: () => void;
   /** Everything queued belonged to the scope being left: drop it and its holds. */
   clear: () => void;
 }
@@ -104,24 +118,73 @@ function withSetAside({
   };
 }
 
-/** The new chat's words, and its hold, dropped on purpose with their image previews. */
-function withNewChatDropped(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
-  const newChat = state.messages.filter((queued) => queued.conversationId === null);
-  if (newChat.length === 0) return {};
-  for (const message of newChat) discardQueuedMessage(message);
-  const { [holdKey(null)]: _dropped, ...held } = state.held;
-  return { messages: state.messages.filter((queued) => queued.conversationId !== null), held };
+/**
+ * Words never shown as not sent, to show once; those already shown go with their image
+ * previews.
+ */
+function notYetShown(messages: readonly LangyQueuedMessage[]): LangyQueuedMessage[] {
+  for (const message of messages) if (message.shownAsUnsent) discardQueuedMessage(message);
+  return messages.filter((queued) => !queued.shownAsUnsent);
 }
 
-/** A left new chat's words, out of its queue and shown as not sent, unless already offered so. */
-function withNewChatUnsent(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
-  if (isQueueHeld({ held: state.held, conversationId: null })) return withNewChatDropped(state);
-  const newChat = state.messages.filter((queued) => queued.conversationId === null);
-  if (newChat.length === 0) return {};
+/**
+ * A chat's words, and its hold, out of its queue and shown once as not sent: a Stop is no
+ * notice.
+ */
+function withChatUnsent({
+  state,
+  conversationId,
+}: {
+  state: LangyMessageQueueState;
+  conversationId: string | null;
+}): Partial<LangyMessageQueueState> {
+  const own = state.messages.filter((queued) => queued.conversationId === conversationId);
+  const { [holdKey(conversationId)]: _held, ...held } = state.held;
+  if (own.length === 0) return isQueueHeld({ held: state.held, conversationId }) ? { held } : {};
   return {
-    messages: state.messages.filter((queued) => queued.conversationId !== null),
-    unsent: [...state.unsent, ...newChat],
+    messages: state.messages.filter((queued) => queued.conversationId !== conversationId),
+    held,
+    unsent: [...state.unsent, ...notYetShown(own)],
   };
+}
+
+/** Every word still kept, queued or set aside, shown once as not sent; nothing waits any more. */
+function withAllUnsent(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  const kept = [...state.messages, ...state.behindLeftFirstSend];
+  if (kept.length === 0 && Object.keys(state.held).length === 0) return {};
+  return {
+    messages: [],
+    held: {},
+    behindLeftFirstSend: [],
+    unsent: [...state.unsent, ...notYetShown(kept)],
+  };
+}
+
+function withUnsentMarkedShown(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  if (state.unsent.every((queued) => queued.shownAsUnsent)) return {};
+  return { unsent: state.unsent.map((queued) => ({ ...queued, shownAsUnsent: true })) };
+}
+
+function withQueuedMarkedShown({
+  state,
+  conversationId,
+}: {
+  state: LangyMessageQueueState;
+  conversationId: string | null;
+}): Partial<LangyMessageQueueState> {
+  const own = (queued: LangyQueuedMessage) => queued.conversationId === conversationId;
+  if (state.messages.every((queued) => !own(queued) || queued.shownAsUnsent)) return {};
+  return {
+    messages: state.messages.map((queued) =>
+      own(queued) ? { ...queued, shownAsUnsent: true } : queued,
+    ),
+  };
+}
+
+function withShownUnsentDropped(state: LangyMessageQueueState): { unsent: LangyQueuedMessage[] } {
+  const shown = state.unsent.filter((queued) => queued.shownAsUnsent);
+  for (const message of shown) discardQueuedMessage(message);
+  return { unsent: state.unsent.filter((queued) => !queued.shownAsUnsent) };
 }
 
 /** One first send's set-aside words join `conversationId`'s queue, held: never sent alone. */
@@ -218,29 +281,47 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
       }),
     adopt: (conversationId) => set((s) => withAdopted({ state: s, conversationId })),
     setAsideNewChat: (firstSendId) => set((s) => withSetAside({ state: s, firstSendId })),
-    showNewChatUnsent: () => set(withNewChatUnsent),
+    showNewChatUnsent: () => set((s) => withChatUnsent({ state: s, conversationId: null })),
+    showChatUnsent: (conversationId) => set((s) => withChatUnsent({ state: s, conversationId })),
+    showAllUnsent: () => set(withAllUnsent),
+    markUnsentShown: () => set(withUnsentMarkedShown),
+    markQueuedShown: (conversationId) =>
+      set((s) => withQueuedMarkedShown({ state: s, conversationId })),
     adoptLeftFirstSend: ({ firstSendId, conversationId }) =>
       set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId })),
     showUnsent: ({ firstSendId, text }) =>
       set((s) => withUnsentShown({ state: s, firstSendId, text })),
     dismissUnsent: () => set(withUnsentDismissed),
+    dismissShownUnsent: () =>
+      set((s) =>
+        s.unsent.some((queued) => queued.shownAsUnsent) ? withShownUnsentDropped(s) : {},
+      ),
     clear: () => clearQueue({ state: get(), set }),
   }),
 });
 
+/** Whether the panel moved between projects of the same person and organisation. */
+function isProjectMove({ from, to }: { from: LangyScope | null; to: LangyScope | null }) {
+  if (!from || !to) return false;
+  return from.userId === to.userId && from.organizationId === to.organizationId;
+}
+
 /**
- * The queue belongs to the panel's scope and each chat. A left new chat's words wait with its first
- * send while that may name it, else show once as not sent; words shown as not sent go once their
- * chat is left. Spec: specs/langy/team-conversation.feature
+ * Queued words belong to the chat and send they were typed for. A left new chat's words wait with
+ * its first send while that may name it, else show once as not sent. Another person or
+ * organisation drops everything (privacy). Spec: specs/langy/team-conversation.feature
  */
 useLangyStore.subscribe((state, previous) => {
   if (state.activeConversationScope !== previous.activeConversationScope) {
-    useLangyMessageQueue.getState().clear();
+    const to = state.activeConversationScope;
+    if (isProjectMove({ from: previous.activeConversationScope, to })) {
+      useLangyMessageQueue.getState().showAllUnsent();
+    } else useLangyMessageQueue.getState().clear();
     return;
   }
   if (!hasLeftChat({ state, previous })) return;
   const queue = useLangyMessageQueue.getState();
-  queue.dismissUnsent();
+  queue.dismissShownUnsent();
   if (previous.activeConversationId !== null) return;
   const shown = shownFirstSendId(previous);
   if (shown !== null) queue.setAsideNewChat(shown);

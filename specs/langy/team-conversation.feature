@@ -558,6 +558,69 @@ Feature: Team and private Langy conversations
       And they are not sent there, and wait in no conversation's queue
 
     @integration
+    Scenario: Words sent in a page's chat and then stopped show as not sent in the chat opened next
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it, so it waits behind that message
+      And they pressed Stop, which shows no notice while that message still waits
+      When they leave the page's chat from Recent chats, by New chat or by a link
+      Then the page's words show once in the chat they are in, marked as not sent, with a way to copy them
+      And they are never sent, even once the first message's id arrives
+
+    @integration
+    Scenario: A Stop pressed before a page's draft never drops the words sent in the page's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they pressed Stop, and a page then wrote a draft that they sent, so it waits behind that message
+      When they open another conversation
+      Then the page's words show there once, marked as not sent, with a way to copy them
+      And they are never sent
+
+    @integration
+    Scenario: Words sent in a page's chat never go to the chat a question or a guided kickoff opens next
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it, so it waits behind that message
+      When the command bar asks a question, or a guided kickoff starts a new chat
+      And that new chat's answer ends
+      Then the page's words were never sent, in that chat or any other
+      And they show once in that chat, marked as not sent, with a way to copy them
+
+    @integration
+    Scenario: Words left after a failed first message never move into the chat a question or a kickoff opens
+      Given a new chat's first message failed, and the words queued behind it show there as not sent
+      When the command bar asks a question, or a guided kickoff starts a new chat
+      Then those words wait in no queue there, and no Send now offers them there
+      And they are never sent
+
+    @integration
+    Scenario: A Stop pressed for a second new chat's first message survives a page draft while an older one waits
+      Given a team member's first message is still waiting for its id, and a page has written a draft
+      And they started a new team conversation, sent its first message, and pressed Stop before its id arrived
+      When a page writes another draft
+      Then once that second message's id arrives, its turn is stopped, and only once
+      And the older first message's turn is not stopped
+
+    @integration
+    Scenario: A later send's words in a conversation are not lost when an earlier send's ids land late
+      Given they sent a message in a conversation, left it and came back before its ids arrived
+      And they sent a second message there, still waiting for its ids
+      When the first message's late ids arrive, a page question takes the panel away, and the second send fails
+      Then the second message's words wait in that conversation for Send now
+      And they are never sent anywhere by themselves
+
+    @integration
+    Scenario: Words queued in a conversation that is deleted show once as not sent
+      Given a message is queued while Langy works in a conversation
+      When they delete that conversation from Recent chats
+      Then the message shows once in the new chat, marked as not sent, with a way to copy it
+      And it is never sent
+
+    @integration
+    Scenario: Words queued in one project show once as not sent after the panel moves to another project
+      Given a message is queued while Langy works in a conversation of one project
+      When the panel moves to another project of the same organisation
+      Then the message shows once there, marked as not sent, with a way to copy it
+      And it is never sent, in either project
+
+    @integration
     Scenario: Words waiting in a new chat stay there when another chat is opened
       Given a team member's words wait in a new chat's queue behind its first message
       When they open a team conversation whose answer is still running

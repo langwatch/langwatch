@@ -3,6 +3,7 @@ import type { LangyConversationVisibility } from "@langwatch/langy-contract";
 import { useEffect, useEffectEvent } from "react";
 
 import { hasLeftChat, isFirstSendLeft, useLangyStore } from "../../../../behavior/langy.store.ts";
+import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyConversationCommands } from "../data/use-langy-conversation-commands.ts";
 import type { LangyPanelSend } from "./use-langy-panel-send.ts";
 
@@ -162,6 +163,8 @@ export function useLangyConversationNavigation({
     const wasActive = id === activeConversationId;
     try {
       await removeConversation(id);
+      // Its queued words can never be sent: they show once as not sent, not dropped unseen.
+      useLangyMessageQueue.getState().showChatUnsent(id);
       if (!wasActive) return;
       resetChatEngine({ clearMessages: true });
       startNewConversation();

@@ -75,6 +75,8 @@ export type LangyTurnSettleReason = "end" | "error" | "closed";
 export interface LangySendStarted {
   /** A new chat's first send's id (null for any other), handed back to `onIds`/`onSendFailed`. */
   firstSendId: number | null;
+  /** This send's own id, handed back to `onIds`/`onSendFailed`: words kept for it are its alone. */
+  sendId?: number;
   /** Told which conversation this send made: its own ids only (stopped too), never a failure. */
   onConversationNamed?: ((conversationId: string) => void) | null;
 }
@@ -98,6 +100,7 @@ export interface LangyChatTransportDeps {
     sentTo: string | null;
     sentAs?: LangyConversationVisibility;
     firstSendId: number | null;
+    sendId?: number;
     stopped?: boolean;
   }) => boolean;
   /**
@@ -107,6 +110,7 @@ export interface LangyChatTransportDeps {
   onSendFailed?: (sent: {
     conversationId: string | null;
     firstSendId: number | null;
+    sendId?: number;
     aborted: boolean;
   }) => boolean;
   /** A panel callback threw handing over a stopped first send: its words must still come back. */
@@ -162,7 +166,7 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
   const regenerations = new Map<string, number>();
   return {
     async sendMessages(options) {
-      const { firstSendId, onConversationNamed } = deps.onSendStart();
+      const { firstSendId, sendId, onConversationNamed } = deps.onSendStart();
       const ctx = deps.getContext();
       const idempotencyKey = turnIdempotencyKey({ options, regenerations });
       const started = startTurn({ client: deps.client, ctx, options, idempotencyKey });
@@ -171,15 +175,15 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
         ids = await untilAborted(started, options.abortSignal);
       } catch (error) {
         if (options.abortSignal?.aborted === true) {
-          handOverStoppedSend({ deps, started, ctx, firstSendId, onConversationNamed });
+          handOverStoppedSend({ deps, started, ctx, firstSendId, sendId, onConversationNamed });
           throw error;
         }
-        const sent = { conversationId: ctx.conversationId, firstSendId, aborted: false };
+        const sent = { conversationId: ctx.conversationId, firstSendId, sendId, aborted: false };
         if (deps.onSendFailed?.(sent)) return emptyTurnStream();
         throw error;
       }
       onConversationNamed?.(ids.conversationId);
-      const adopted = deps.onIds(landedIds({ ids, ctx, firstSendId }));
+      const adopted = deps.onIds(landedIds({ ids, ctx, firstSendId, sendId }));
       if (!adopted) return emptyTurnStream();
       const { conversationId, turnId } = ids;
 
@@ -256,10 +260,12 @@ function landedIds({
   ids,
   ctx,
   firstSendId,
+  sendId,
 }: {
   ids: StartTurnResponse;
   ctx: LangyTurnRequestContext;
   firstSendId: number | null;
+  sendId?: number;
 }): Parameters<LangyChatTransportDeps["onIds"]>[0] {
   return {
     conversationId: ids.conversationId,
@@ -268,6 +274,7 @@ function landedIds({
     sentTo: ctx.conversationId,
     ...(ctx.visibility ? { sentAs: ctx.visibility } : {}),
     firstSendId,
+    ...(sendId === undefined ? {} : { sendId }),
   };
 }
 
@@ -280,12 +287,14 @@ function handOverStoppedSend({
   started,
   ctx,
   firstSendId,
+  sendId,
   onConversationNamed,
 }: {
   deps: LangyChatTransportDeps;
   started: Promise<StartTurnResponse>;
   ctx: LangyTurnRequestContext;
   firstSendId: number | null;
+  sendId?: number;
   onConversationNamed: LangySendStarted["onConversationNamed"];
 }): void {
   const { conversationId } = ctx;
@@ -293,9 +302,9 @@ function handOverStoppedSend({
     .then(
       (ids) => {
         onConversationNamed?.(ids.conversationId);
-        void deps.onIds({ ...landedIds({ ids, ctx, firstSendId }), stopped: true });
+        void deps.onIds({ ...landedIds({ ids, ctx, firstSendId, sendId }), stopped: true });
       },
-      () => void deps.onSendFailed?.({ conversationId, firstSendId, aborted: true }),
+      () => void deps.onSendFailed?.({ conversationId, firstSendId, sendId, aborted: true }),
     )
     // Only a panel callback throwing lands here; the send's own failure went to onSendFailed.
     .catch((error: unknown) => {

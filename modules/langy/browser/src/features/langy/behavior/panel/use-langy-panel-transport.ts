@@ -358,14 +358,22 @@ function noteUnshownFirstSend({
   ids,
   firstSendId,
   sentAs,
+  stopped,
 }: {
   ids: TurnIds;
   firstSendId: number;
   sentAs: LangyConversationVisibility | undefined;
+  /** Stop was pressed for this send before its ids: its turn is stopped now, wherever we are. */
+  stopped: boolean;
 }): void {
-  const { conversationId } = ids;
+  const { conversationId, turnId } = ids;
   useLangyMessageQueue.getState().adoptLeftFirstSend({ firstSendId, conversationId });
-  useLangyStore.getState().noteUnopenedChat({ conversationId, visibility: sentAs, firstSendId });
+  useLangyStore.getState().noteUnopenedChat({
+    conversationId,
+    visibility: sentAs,
+    firstSendId,
+    ...(stopped ? { stopTurnId: turnId } : {}),
+  });
 }
 
 /**
@@ -433,6 +441,8 @@ function takeSendFailure({
   const { conversationId, firstSendId, aborted } = sent;
   const destination = failureDestination({ store, firstSendId, sentTo: conversationId });
   const ownFirstSend = firstSendId !== null && store.awaitingFirstSend?.id === firstSendId;
+  // No ids will come for a Stop kept for it to name.
+  if (firstSendId !== null) store.takeStoppedFirstSend(firstSendId);
   if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
   // Its chat is off screen and will never be named: it and its set-aside words show as not sent.
   if (destination === "nowhere" && firstSendId !== null) {
@@ -467,12 +477,12 @@ function takeContinueWords({
   words,
   sent,
 }: {
-  words: Map<string, ContinueWords>;
-  sent: { conversationId: string | null };
+  words: Map<number, ContinueWords>;
+  sent: { sendId?: number };
 }): ContinueWords | null {
-  if (sent.conversationId === null) return null;
-  const kept = words.get(sent.conversationId) ?? null;
-  words.delete(sent.conversationId);
+  if (sent.sendId === undefined) return null;
+  const kept = words.get(sent.sendId) ?? null;
+  words.delete(sent.sendId);
   return kept;
 }
 
@@ -481,15 +491,15 @@ function forgetSettledSend({
   firstSendTexts,
   continueWords,
   firstSendId,
-  sentTo,
+  sendId,
 }: {
   firstSendTexts: Map<number, string | null>;
-  continueWords: Map<string, ContinueWords>;
+  continueWords: Map<number, ContinueWords>;
   firstSendId: number | null;
-  sentTo: string | null;
+  sendId?: number;
 }): void {
   if (firstSendId !== null) firstSendTexts.delete(firstSendId);
-  if (sentTo !== null) continueWords.delete(sentTo);
+  if (sendId !== undefined) continueWords.delete(sendId);
 }
 
 /**
@@ -528,13 +538,20 @@ function opensInOpenChat({
     sentTo: sent.to,
     firstSendId: sent.firstSendId,
   });
+  // Taken whatever the destination: only a send whose chat is gone needs it sent from here.
+  const stopKept = sent.firstSendId !== null && store.takeStoppedFirstSend(sent.firstSendId);
   if (destination === "left first send") {
     landLeftFirstSend({ ids, lastSentTextRef });
     return false;
   }
   // Nothing of it is on screen: stranding, or dropping the held words, would hit the open chat.
   if (destination === "unshown first send" && sent.firstSendId !== null) {
-    noteUnshownFirstSend({ ids, firstSendId: sent.firstSendId, sentAs: sent.as });
+    noteUnshownFirstSend({
+      ids,
+      firstSendId: sent.firstSendId,
+      sentAs: sent.as,
+      stopped: stopKept,
+    });
     return false;
   }
   if (destination === "other chat" || sent.stopped) return false;
@@ -571,6 +588,9 @@ function forgetSentWordsOnLeave(lastSentTextRef: RefObject<string | null>): () =
   });
 }
 
+// Module-wide, like a first send's id, so two panels' sends never share one.
+let lastSendId = 0;
+
 /** Records a send as it starts: its scope, the kickoff it takes, and the words it carries. */
 function sendStarted({
   sentScopeRef,
@@ -585,7 +605,7 @@ function sendStarted({
   turnContextRef: RefObject<LangyTurnRequestContext | null>;
   lastSentTextRef: RefObject<string | null>;
   firstSendTexts: Map<number, string | null>;
-  continueWords: Map<string, ContinueWords>;
+  continueWords: Map<number, ContinueWords>;
 }) {
   const store = useLangyStore.getState();
   sentScopeRef.current = store.activeConversationScope;
@@ -598,12 +618,14 @@ function sendStarted({
     text: lastSentTextRef.current,
   });
   if (firstSendId !== null) firstSendTexts.set(firstSendId, lastSentTextRef.current);
+  lastSendId += 1;
+  const sendId = lastSendId;
   const sentTo = turnContextRef.current?.conversationId ?? null;
   if (firstSendId === null && sentTo !== null) {
     const images = useLangyComposerImages.getState().lastSent;
-    continueWords.set(sentTo, { text: lastSentTextRef.current, images });
+    continueWords.set(sendId, { text: lastSentTextRef.current, images });
   }
-  return { firstSendId, onConversationNamed };
+  return { firstSendId, sendId, onConversationNamed };
 }
 
 /** The per-turn bookkeeping the transport and the panel share. */
@@ -643,8 +665,8 @@ export function useLangyPanelTransport({
   const sendStrandedRef = useRef<(() => void) | null>(null);
   // Each first send's words until it settles: its failure may come after a later send's.
   const firstSendTextsRef = useRef(new Map<number, string | null>());
-  // Each open conversation's send's words until it settles: the panel may have left it by then.
-  const continueWordsRef = useRef(new Map<string, ContinueWords>());
+  // Each send to an open conversation's words until it settles, per send: two may share a chat.
+  const continueWordsRef = useRef(new Map<number, ContinueWords>());
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
   // replay after a reconnect could hand the same instruction twice.
   const navigatedInstructionsRef = useRef<Set<string>>(new Set());
@@ -693,13 +715,14 @@ export function useLangyPanelTransport({
           sentTo,
           sentAs,
           firstSendId,
+          sendId,
           stopped,
         }) => {
           forgetSettledSend({
             firstSendTexts: firstSendTextsRef.current,
             continueWords: continueWordsRef.current,
             firstSendId,
-            sentTo,
+            sendId,
           });
           const opens = opensInOpenChat({
             ids: { conversationId, turnId },

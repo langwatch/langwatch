@@ -486,7 +486,13 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
     conversationId: string;
     visibility?: LangyConversationVisibility;
     firstSendId: number;
+    /** Its turn, to stop now: Stop was pressed for this send before its ids arrived. */
+    stopTurnId?: string;
   }) => void;
+  /** First sends of a page's chat whose Stop was pressed before their ids arrived. */
+  stoppedFirstSends: Readonly<Record<number, true>>;
+  /** Whether Stop was pressed for `firstSendId` before its ids; forgets it either way. */
+  takeStoppedFirstSend: (firstSendId: number) => boolean;
   /** A left first send's turn whose Stop was pressed before its ids arrived, still to stop. */
   leftTurnToStop: LangyLeftTurnStop | null;
   /** Nothing is kept for that Stop any more: it went out, or its turn has ended. */
@@ -700,7 +706,8 @@ export function hasLeftChat({
 }): boolean {
   if (state.conversationEpoch !== previous.conversationEpoch) return true;
   if (isFirstSendLeft(state) && !isFirstSendLeft(previous)) return true;
-  if (isPageChatSendLeft({ state, previous })) return true;
+  // Any page chat or kickoff replaces the chat on screen, even one that has sent nothing yet.
+  if (state.pageChatsStarted !== previous.pageChatsStarted) return true;
   const { activeConversationId: id } = state;
   if (id === previous.activeConversationId) return false;
   return previous.activeConversationId !== null || state.historyLoadConversationId === id;
@@ -806,13 +813,16 @@ function withUnopenedChat({
   conversationId,
   visibility,
   firstSendId,
+  stopTurnId,
 }: {
   state: LangyState;
   conversationId: string;
   visibility?: LangyConversationVisibility;
   firstSendId: number;
+  stopTurnId?: string;
 }): Partial<LangyState> {
   return {
+    leftTurnToStop: stopTurnId ? { conversationId, turnId: stopTurnId } : state.leftTurnToStop,
     unconfirmedConversations: { ...state.unconfirmedConversations, [conversationId]: true },
     startedVisibility: visibility
       ? { ...state.startedVisibility, [conversationId]: visibility }
@@ -1105,6 +1115,16 @@ function leftSendStopped(s: LangyState): Pick<LangyState, "awaitingFirstSend"> {
   return { awaitingFirstSend: { ...waiting, stopPending: true } };
 }
 
+/** A Stop for the page chat's own first send, before its ids: kept with that send alone. */
+function pageChatSendStopped(s: LangyState): Pick<LangyState, "stoppedFirstSends"> {
+  const id = s.pageChatFirstSendId;
+  const waits = s.activeConversationId === null && s.activeTurnId === null;
+  if (id === null || !waits || s.turnPhase !== "active") {
+    return { stoppedFirstSends: s.stoppedFirstSends };
+  }
+  return { stoppedFirstSends: { ...s.stoppedFirstSends, [id]: true } };
+}
+
 function stopRequested(
   s: LangyState,
   args: { dispatched?: boolean } | undefined,
@@ -1112,6 +1132,7 @@ function stopRequested(
   return {
     ...reduceRequestStop(s, args ?? {}),
     ...leftSendStopped(s),
+    ...pageChatSendStopped(s),
     // Only a stop that actually moved the machine counts as an
     // interruption — requestStop is a no-op outside `active`.
     interruptedConversationId:
@@ -1386,8 +1407,16 @@ export const useLangyStore = defineSlice<LangyState>({
     },
     noteLeftFirstSend: ({ conversationId, turnId }) =>
       set((s) => withFirstSendLeft({ state: s, conversationId, turnId })),
-    noteUnopenedChat: ({ conversationId, visibility, firstSendId }) =>
-      set((s) => withUnopenedChat({ state: s, conversationId, visibility, firstSendId })),
+    noteUnopenedChat: ({ conversationId, visibility, firstSendId, stopTurnId }) =>
+      set((s) =>
+        withUnopenedChat({ state: s, conversationId, visibility, firstSendId, stopTurnId }),
+      ),
+    stoppedFirstSends: {},
+    takeStoppedFirstSend: (firstSendId) => {
+      const { [firstSendId]: stopped, ...rest } = get().stoppedFirstSends;
+      if (stopped) set({ stoppedFirstSends: rest });
+      return stopped === true;
+    },
     leftTurnToStop: null,
     leftTurnStopSent: () => set({ leftTurnToStop: null }),
     leftTurnStopFailed: ({ projectId, conversationId, turnId }) =>
