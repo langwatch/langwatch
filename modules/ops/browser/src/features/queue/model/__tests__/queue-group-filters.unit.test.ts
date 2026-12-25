@@ -74,12 +74,15 @@ describe("countGroupsByStatus", () => {
 });
 
 describe("tenantScopeOf", () => {
+  /** @scenario "The Ops console can pause every tenant the copy names" */
   it.each([
     ["project_abc", "project_abc"],
+    ["organization_abc", "organization_abc"],
+    ["V1StGXR8_Z5jdHi6B-myT", "V1StGXR8_Z5jdHi6B-myT"],
     ["  project_abc  ", "project_abc"],
     ["project_abc/group", null],
     ["project_a b", null],
-    ["tenant_x", null],
+    ["error: timeout", null],
     ["", null],
   ])("scopes %j to %j", (search, expected) => {
     expect(tenantScopeOf(search)).toBe(expected);
