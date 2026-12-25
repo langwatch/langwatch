@@ -7,9 +7,12 @@ import {
   parseRetiredRoutingTable,
   parseRoutingTable,
   parseStagedRoutingTable,
+  type ClickHouseServerKind,
+  parseServerKinds,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
   RETIRED_ROUTE_ENV_PREFIX,
+  serverKindOf,
   STAGED_ROUTE_ENV_PREFIX,
   type RoutingTable,
 } from "@langwatch/clickhouse-client";
@@ -18,6 +21,9 @@ import type { CopySourceAccess } from "./organization-copy.report.ts";
 
 /** `host:port` the target server dials for the source server's native protocol. */
 export const COPY_SOURCE_ADDRESS_VARIABLE = "CLICKHOUSE_COPY_SOURCE_ADDRESS";
+
+/** `host:port` the shared server dials for a managed target's native protocol. */
+export const COPY_TARGET_ADDRESS_VARIABLE = "CLICKHOUSE_COPY_TARGET_ADDRESS";
 
 export interface OrganizationCopyEndpoints {
   /** The shared server's HTTP URL, with its database, for counts and the catalogue. */
@@ -28,6 +34,9 @@ export interface OrganizationCopyEndpoints {
   /** The variable the target came from, by name. */
   readonly targetVariable: string;
   readonly targetStaged: boolean;
+  /** A managed target is filled by shared: it has no remote() and must not reach shared. */
+  readonly targetKind: ClickHouseServerKind;
+  /** How the target dials shared, or how shared dials a managed target. */
   readonly access: CopySourceAccess;
 }
 
@@ -156,23 +165,40 @@ function sharedOf({ source }: { source: Record<string, string | undefined> }): U
 }
 
 /**
- * How the target dials the source server: its URL's credentials, its host on the native port
- * (9440 over TLS, 9000 in the clear) unless `CLICKHOUSE_COPY_SOURCE_ADDRESS` names another.
+ * How one server dials the other: its URL's credentials, its host on the native port (9440 over
+ * TLS, 9000 in the clear) unless `addressVariable` names another. A managed service picks its own
+ * native port, so its address is asked for, never assumed.
  */
 function accessOf({
   source,
   server,
   password,
+  addressVariable = COPY_SOURCE_ADDRESS_VARIABLE,
+  kind = "self-run",
 }: {
   source: Record<string, string | undefined>;
   server: URL;
   /** Used when the URL carries no password. */
   password: string | undefined;
+  /** The variable naming the dialled server's native address. */
+  addressVariable?: string;
+  /** The dialled server's kind. */
+  kind?: ClickHouseServerKind;
 }): CopySourceAccess {
   const secure = server.protocol === "https:";
+  const address = source[addressVariable]?.trim() ?? "";
+  if (kind === "managed" && address === "") {
+    throw new OrganizationCopyConfigurationError(
+      `${addressVariable} is not set: name the managed server's native TLS address as host:port`,
+    );
+  }
+  if (kind === "managed" && !secure) {
+    throw new OrganizationCopyConfigurationError(
+      "The managed server's URL is not https: its login would cross the network in the clear",
+    );
+  }
   return {
-    address:
-      source[COPY_SOURCE_ADDRESS_VARIABLE]?.trim() || `${server.hostname}:${secure ? 9440 : 9000}`,
+    address: address || `${server.hostname}:${secure ? 9440 : 9000}`,
     secure,
     user: decodeURIComponent(server.username) || "default",
     password: decodeURIComponent(server.password) || (password ?? ""),
@@ -206,6 +232,7 @@ export function resolveOrganizationCopyEndpoints({
   if (sameServer({ left: shared, right: targetUrl })) {
     throw new OrganizationCopyConfigurationError(`${target.variable} names the shared server`);
   }
+  const targetKind = serverKindOf({ organizationId, parsed: parseServerKinds(source) });
   return {
     sourceUrl: shared.toString(),
     sourceDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
@@ -213,7 +240,17 @@ export function resolveOrganizationCopyEndpoints({
     targetDatabase: databaseOf({ url: targetUrl, variable: target.variable }),
     targetVariable: target.variable,
     targetStaged: target.first,
-    access: accessOf({ source, server: shared, password: sharedPassword }),
+    targetKind,
+    access:
+      targetKind === "managed"
+        ? accessOf({
+            source,
+            server: targetUrl,
+            password: undefined,
+            addressVariable: COPY_TARGET_ADDRESS_VARIABLE,
+            kind: targetKind,
+          })
+        : accessOf({ source, server: shared, password: sharedPassword }),
   };
 }
 
@@ -251,6 +288,11 @@ export function resolveOrganizationCopyBackEndpoints({
     sourceRetired: !route.first,
     targetUrl: shared.toString(),
     targetDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
-    access: accessOf({ source, server: sourceUrl, password: undefined }),
+    access: accessOf({
+      source,
+      server: sourceUrl,
+      password: undefined,
+      kind: serverKindOf({ organizationId, parsed: parseServerKinds(source) }),
+    }),
   };
 }
