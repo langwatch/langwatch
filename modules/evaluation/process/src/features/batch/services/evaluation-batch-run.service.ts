@@ -23,13 +23,13 @@ import type {
   BatchWindowKey,
   EvaluationBatchWindowRepository,
 } from "../../../repositories/evaluation-batch-window.repository.ts";
+import { batchItemOf, type BatchItemRow } from "../../../rules/evaluation-batch-item.rules.ts";
 import {
   BATCH_STALE_REASON,
   BATCH_ADMISSION_WAIT_MS,
   batchAdmissionStepOf,
   batchFailureReasonOf,
   batchFirstWindowOf,
-  batchItemIsSystemCreated,
   batchCallsAModel,
   batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
@@ -47,7 +47,6 @@ import {
   draftTraceIdsOf,
   draftVariablesOf,
 } from "../../../rules/evaluation-draft-test.rules.ts";
-import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
@@ -455,40 +454,11 @@ export class EvaluationBatchRunService {
   }
 
   private itemOf({
-    batch,
-    window,
-    row,
-    conversations,
-  }: {
-    batch: BatchMonitor;
-    window: BatchWindow;
-    row: Readonly<Record<string, unknown>>;
-    conversations: ReadonlyMap<string, string>;
-  }): ExecuteEvaluationCommandData {
-    const { monitor } = batch;
-    const traceId = String(row.TraceId);
-    const conversationId =
-      typeof row.ConversationId === "string" ? row.ConversationId : conversations.get(traceId);
-    return {
-      tenantId: monitor.projectId,
-      traceId,
-      evaluationId: generate(EVALUATION_KSUID_RESOURCE).toString(),
-      evaluatorId: monitor.id,
-      evaluatorType: monitor.checkType,
-      evaluatorName: monitor.evaluator?.name ?? monitor.name,
-      isGuardrail: false,
-      occurredAt: this.now(),
-      ...(conversationId ? { threadId: conversationId } : {}),
-      microbatch: {
-        ...matchedVariablesOf({ row, plan: batch.plan }),
-        evaluator: monitor.evaluator
-          ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
-          : null,
-        parameters: monitor.parameters,
-      },
-      batch: { periodStartMs: window.startMs, periodEndMs: window.endMs },
-      ...(batchItemIsSystemCreated(monitor) ? { systemCreated: true } : {}),
-    };
+    batch: { monitor, plan },
+    ...item
+  }: BatchItemRow & { batch: BatchMonitor }): ExecuteEvaluationCommandData {
+    const evaluationId = generate(EVALUATION_KSUID_RESOURCE).toString();
+    return batchItemOf({ ...item, monitor, plan, evaluationId, nowMs: this.now() });
   }
 
   private now(): number {
