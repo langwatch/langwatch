@@ -3,13 +3,16 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -91,13 +94,14 @@ func TestGuardrailOutcome(t *testing.T) {
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 			t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 			spanCtx, span := provider.Tracer("test").Start(ctx, "gateway.request")
+			core, logged := observer.New(zap.WarnLevel)
 
 			err := guardrailOutcome(spanCtx, guardrailOutcomeInput{
 				direction: "request",
 				verdict: domain.GuardrailVerdict{
 					Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "gr-1: no verdict in time",
 				},
-				logger: logger,
+				logger: zap.New(core),
 			})
 			span.End()
 
@@ -111,6 +115,10 @@ func TestGuardrailOutcome(t *testing.T) {
 			cause := attribute.String("langwatch.guardrail.cause", "gr-1: no verdict in time")
 			if len(recorded.Events) != 1 || !slices.Contains(recorded.Events[0].Attributes, cause) {
 				t.Errorf("expected one event with the cause, got %+v", recorded.Events)
+			}
+			line := fmt.Sprint(logged.FilterMessage("guardrail_fail_open").All()[0].ContextMap())
+			if !strings.Contains(line, "cause:") || strings.Contains(line, "no verdict in time") {
+				t.Errorf("expected the log line to state the cause without its text, got %s", line)
 			}
 		})
 

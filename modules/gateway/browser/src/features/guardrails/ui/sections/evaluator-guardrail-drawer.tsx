@@ -79,6 +79,7 @@ export function EvaluatorGuardrailDrawer({
       onClose={onClose}
       size="md"
       title={guardrail ? "Edit guardrail" : "New guardrail"}
+      busy={isSaving}
       loading={form.isLoading}
       error={form.loadError}
       footer={{
@@ -209,6 +210,7 @@ function GuardrailNotOnYet({
       onClose={onClose}
       size="md"
       title="New guardrail"
+      busy={isSaving}
       footer={{
         cancel: { onClick: onClose },
         busy: isSaving,

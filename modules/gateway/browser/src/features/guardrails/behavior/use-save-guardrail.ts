@@ -1,3 +1,4 @@
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useState } from "react";
 
 import { api } from "../../../behavior/gateway-api.ts";
@@ -10,6 +11,19 @@ import {
 } from "../model/guardrail-choices.ts";
 import { useAttachGuardrail } from "./use-attach-guardrail.ts";
 
+/** Says why a save failed. One refused over someone else's edit also reads the list again. */
+export function useGuardrailSaveFailure({ projectId }: { projectId: string }) {
+  const utils = api.useUtils();
+  const showErrorToast = useShowErrorToast();
+
+  return async ({ error, fallbackTitle }: { error: unknown; fallbackTitle: string }) => {
+    showErrorToast({ error, fallbackTitle });
+    if (readHandledError(error)?.code === "gateway_guardrail_changed") {
+      await utils.gatewayGuardrails.list.invalidate({ projectId });
+    }
+  };
+}
+
 /** Creates or updates the guardrail; null when it could not, with the reason already shown. */
 function useWriteGuardrail({
   projectId,
@@ -19,7 +33,7 @@ function useWriteGuardrail({
   guardrail: EditableGuardrail | null;
 }): (input: GuardrailWrite) => Promise<EditableGuardrail | null> {
   const utils = api.useUtils();
-  const showErrorToast = useShowErrorToast();
+  const showFailure = useGuardrailSaveFailure({ projectId });
   const create = api.gatewayGuardrails.create.useMutation();
   const update = api.gatewayGuardrails.update.useMutation();
 
@@ -36,7 +50,7 @@ function useWriteGuardrail({
       await utils.gatewayGuardrails.list.invalidate({ projectId });
       return saved;
     } catch (error) {
-      showErrorToast({
+      await showFailure({
         error,
         fallbackTitle: guardrail ? "Couldn't save the guardrail" : "Couldn't create the guardrail",
       });

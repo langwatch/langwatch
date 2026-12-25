@@ -331,6 +331,23 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the edit carries the failure mode alone, so its evaluator is not checked again
 
     @integration
+    Scenario: A refused edit opens again on the guardrail as it is now
+      Given a drawer whose save was refused with "gateway_guardrail_changed"
+      When the drawer is closed, opened again and saved
+      Then the edit names the other person's version and is not refused for it
+
+    @integration
+    Scenario: An edit of a guardrail made on a monitor names the version it was filled from
+      Given a drawer opened on a guardrail made on a monitor that someone else has edited since
+      When the drawer is saved
+      Then the edit names the version the drawer was opened on
+
+    @integration
+    Scenario: The drawer stays open while it saves
+      Given a guardrail that is being saved
+      Then the drawer cannot be closed until the save ends
+
+    @integration
     Scenario: A changed label is saved with the variables it was checked with
       Given a guardrail at "production"
       When the drawer moves it to the latest version

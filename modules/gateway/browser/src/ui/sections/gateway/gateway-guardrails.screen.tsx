@@ -28,6 +28,7 @@ import { api } from "../../../behavior/gateway-api.ts";
 import { useShowErrorToast } from "../../../behavior/gateway-feedback.ts";
 import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts";
 import { useCloseGatewayDrawer } from "../../../behavior/use-close-gateway-drawer.ts";
+import { useGuardrailSaveFailure } from "../../../features/guardrails/behavior/use-save-guardrail.ts";
 import { EvaluatorGuardrailDrawer } from "../../../features/guardrails/ui/sections/evaluator-guardrail-drawer.tsx";
 import { useGatewayHost } from "../../../model/gateway-host.ts";
 import { Link } from "../../../ui/elements/gateway-link.tsx";
@@ -408,7 +409,7 @@ function MonitorGuardrailDrawer({
   projectId: string;
   onClose: () => void;
 }) {
-  const showErrorToast = useShowErrorToast();
+  const showFailure = useGuardrailSaveFailure({ projectId });
   const utils = api.useUtils();
   const listQuery = api.gatewayGuardrails.list.useQuery(
     { projectId },
@@ -423,6 +424,8 @@ function MonitorGuardrailDrawer({
   const [evaluatorId, setEvaluatorId] = useState("");
   const [direction, setDirection] = useState<GatewayGuardrailDirection>("PRE");
   const [failureMode, setFailureMode] = useState<GatewayGuardrailFailureMode>("FAIL_CLOSED");
+  // The version the form was filled from, so an edit made since is not overwritten.
+  const [seenUpdatedAt, setSeenUpdatedAt] = useState<string>();
   const [attempted, setAttempted] = useState(false);
   const formId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -436,6 +439,7 @@ function MonitorGuardrailDrawer({
       setEvaluatorId(existing.evaluatorId);
       setDirection(existing.direction);
       setFailureMode(existing.failureMode);
+      setSeenUpdatedAt(existing.updatedAt);
     } else if (mode === "create") {
       setName("");
       setDescription("");
@@ -452,7 +456,7 @@ function MonitorGuardrailDrawer({
       onClose();
     },
     onError: (err) =>
-      showErrorToast({
+      showFailure({
         error: err,
         fallbackTitle: "Couldn't create the guardrail",
       }),
@@ -463,7 +467,7 @@ function MonitorGuardrailDrawer({
       onClose();
     },
     onError: (err) =>
-      showErrorToast({
+      showFailure({
         error: err,
         fallbackTitle: "Couldn't save the guardrail",
       }),
@@ -501,6 +505,7 @@ function MonitorGuardrailDrawer({
       updateMutation.mutate({
         projectId,
         id: existing.id,
+        seenUpdatedAt,
         name,
         description: description || null,
         evaluatorId,

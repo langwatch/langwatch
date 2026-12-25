@@ -173,7 +173,7 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 	if in.verdict.FailedOpen {
 		cause := errors.New(in.verdict.FailOpenReason)
 		in.logger.Warn("guardrail_fail_open",
-			zap.String("direction", in.direction), zap.Error(cause))
+			zap.String("direction", in.direction), zap.String("cause", logsafe.Cause(cause)))
 		recordGuardrailDegradation(ctx, in.direction, cause)
 	}
 	return nil

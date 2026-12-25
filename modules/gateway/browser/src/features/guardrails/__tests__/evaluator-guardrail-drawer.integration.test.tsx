@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   keyError: null as unknown,
   isLabelLoading: false,
   retryLabel: vi.fn(),
+  readListAgain: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   updateKey: vi.fn(),
@@ -75,10 +76,16 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
             };
           }
           if (property === "useMutation") {
-            const mutateAsync = writes[path.join(".")] ?? vi.fn();
-            return () => ({ mutate: mutateAsync, mutateAsync, isPending: false });
+            const mutateAsync = (writes[path.join(".")] ?? vi.fn()) as (
+              input: unknown,
+            ) => Promise<unknown>;
+            return (on?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => ({
+              mutate: (input: unknown) => mutateAsync(input).then(on?.onSuccess, on?.onError),
+              mutateAsync,
+              isPending: false,
+            });
           }
-          if (property === "invalidate") return vi.fn();
+          if (property === "invalidate") return state.readListAgain;
           if (property === "useUtils") return () => node([]);
           return node([...path, property]);
         },
@@ -106,6 +113,22 @@ const evaluator = (
 });
 
 const SEEN_AT = "2026-12-24T10:00:00.000Z";
+
+const THEIRS_AT = "2026-12-24T11:00:00.000Z";
+
+const savedGuardrail = (row: object) => ({
+  id: "gr-1",
+  name: "Tone check",
+  description: null,
+  evaluatorId: "ev-tone",
+  evaluatorLabel: null,
+  variables: { input: "input" },
+  usesMonitor: false,
+  direction: "PRE",
+  failureMode: "FAIL_CLOSED",
+  updatedAt: SEEN_AT,
+  ...row,
+});
 
 const hostWith = (guardrailsNameEvaluators: boolean) =>
   fakeGatewayHost({
@@ -137,6 +160,14 @@ const failure = (code: AppErrorCode) =>
     data: { error: { code, httpStatus: 404, meta: {}, reasons: [] } },
   });
 
+/** Someone else's edit: the next save is refused, and only a list read again shows it. */
+function editedByAnother(row: object) {
+  state.update.mockRejectedValueOnce(failure("gateway_guardrail_changed"));
+  state.readListAgain.mockImplementation(async () => {
+    state.guardrails = [savedGuardrail({ ...row, name: "Theirs", updatedAt: THEIRS_AT })];
+  });
+}
+
 const field = (name: string) => screen.findByTestId(`gateway-guardrail-${name}`);
 
 describe("the guardrail drawer on evaluators", () => {
@@ -148,6 +179,7 @@ describe("the guardrail drawer on evaluators", () => {
     state.create.mockImplementation(async (input: object) => ({ id: "gr-new", ...input }));
     state.updateKey.mockResolvedValue({});
     state.retryLabel.mockReset();
+    state.readListAgain.mockReset();
     state.attachments = [];
     state.guardrails = [];
     state.labelError = null;
@@ -349,6 +381,48 @@ describe("the guardrail drawer on evaluators", () => {
       });
     });
 
+    /** @scenario "A refused edit opens again on the guardrail as it is now" */
+    it("saves over the other person's version once it was opened again", async () => {
+      state.guardrails = [savedGuardrail({})];
+      editedByAnother({});
+      const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
+      await user.selectOptions(await field("failure-mode"), "FAIL_OPEN");
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(state.readListAgain).toHaveBeenCalledTimes(1));
+      expect(onClose).not.toHaveBeenCalled();
+      cleanup();
+      openDrawer({ guardrailId: "gr-1" });
+      expect(await field("name")).toHaveValue("Theirs");
+      await user.selectOptions(await field("failure-mode"), "FAIL_OPEN");
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+      expect(state.update).toHaveBeenLastCalledWith({
+        id: "gr-1",
+        projectId: "proj-1",
+        seenUpdatedAt: THEIRS_AT,
+        failureMode: "FAIL_OPEN",
+      });
+    });
+
+    /** @scenario "The drawer stays open while it saves" */
+    it("cannot be closed until the key has the guardrail", async () => {
+      let answer: (key: object) => void = () => {};
+      state.updateKey.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const { user, onClose } = openDrawer({ virtualKeyId: "vk-1" });
+      await user.type(await field("name"), "Tone check");
+      await user.selectOptions(await field("evaluator"), "ev-tone");
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeDisabled());
+      await user.keyboard("{Escape}");
+      expect(onClose).not.toHaveBeenCalled();
+
+      answer({});
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
     /** @scenario "A changed label is saved with the variables it was checked with" */
     it("sends the evaluator, the label, the variables and the direction together", async () => {
       state.guardrails = [
@@ -469,6 +543,31 @@ describe("the guardrail drawer on evaluators", () => {
       expect(await screen.findByRole("option", { name: /Monitored check/ })).toBeInTheDocument();
       expect(screen.queryByRole("option", { name: "Tone" })).not.toBeInTheDocument();
       expect(screen.queryByTestId("gateway-guardrail-label")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "An edit of a guardrail made on a monitor names the version it was filled from" */
+    it("keeps naming the version it was opened on, and the new one once opened again", async () => {
+      const onMonitor = { usesMonitor: true, evaluatorId: "ev-monitored" };
+      state.guardrails = [savedGuardrail(onMonitor)];
+      editedByAnother(onMonitor);
+      state.update.mockRejectedValueOnce(failure("gateway_guardrail_changed"));
+      const { user, onClose } = openDrawer({ guardrailId: "gr-1", isEditorOn: false });
+      await user.type(await field("name"), " on requests");
+      await user.click(await field("submit"));
+      await waitFor(() => expect(state.readListAgain).toHaveBeenCalledTimes(1));
+      await user.click(await field("submit"));
+      await waitFor(() => expect(state.readListAgain).toHaveBeenCalledTimes(2));
+      expect(onClose).not.toHaveBeenCalled();
+      cleanup();
+      openDrawer({ guardrailId: "gr-1", isEditorOn: false });
+      await user.click(await field("submit"));
+
+      await waitFor(() => expect(state.update).toHaveBeenCalledTimes(3));
+      expect(state.update.mock.calls.map(([sent]) => sent.seenUpdatedAt)).toEqual([
+        SEEN_AT,
+        SEEN_AT,
+        THEIRS_AT,
+      ]);
     });
   });
 });
