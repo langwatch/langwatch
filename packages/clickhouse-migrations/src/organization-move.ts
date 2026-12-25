@@ -178,6 +178,8 @@ export class OrganizationMove {
   private readonly say: (line: string) => void;
   /** What the source held at the last comparison of each partition; its writes stop there. */
   private readonly held = new Map<string, { rows: number; hash: string }>();
+  /** Deletes and updates the target has: they ended on the source before its rows were copied. */
+  private readonly repeated = new Set<string>();
 
   private constructor(private readonly options: OrganizationMoveOptions) {
     this.timing = { ...MOVE_TIMING, ...options.timing };
@@ -364,10 +366,13 @@ export class OrganizationMove {
       const since = await ledger.now();
       await source.settle({ tables: await source.tables() });
       const { incomplete } = await this.repeatMutations({ since: copiedSince });
+      const replacedNow = [...new Set([...replaced, ...incomplete])];
+      const changed = await source.changedSince({ since: earlier(copiedSince) });
       await copyOf({
         kind: "delta",
         window: windowFrom(copiedSince),
-        replaced: [...new Set([...replaced, ...incomplete])],
+        only: [...new Set([...changed.keys(), ...replacedNow])],
+        replaced: replacedNow,
       }).copy();
       replaced = [];
       await ledger.recordCopied({ direction, since });
@@ -403,12 +408,15 @@ export class OrganizationMove {
     withinMs?: number;
   }) {
     const { source, target, tenantIds } = this.options;
-    const { mutations, incomplete } = await source.mutationsSince({
+    const { mutations: all, incomplete } = await source.mutationsSince({
       since: earlier(since),
       tenantIds,
     });
+    const keyOf = ({ table, id }: MoveMutation) => `${table} ${id}`;
+    const mutations = all.filter((mutation) => !this.repeated.has(keyOf(mutation)));
     await this.waitForMutations({ mutations, withinMs });
-    for (const mutation of mutations) await target.repeat({ mutation });
+    await target.repeat({ mutations });
+    for (const mutation of mutations) this.repeated.add(keyOf(mutation));
     if (mutations.length > 0) {
       this.say(`Repeated ${mutations.length} deletes and updates on the target`);
     }

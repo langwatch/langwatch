@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { MOVE_NAME_PREFIX } from "@langwatch/clickhouse-client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -243,6 +244,21 @@ describe("given the app's user the upgrade made on a managed server", () => {
 
       expect(await accessOf()).toEqual(ownAccess());
       await admin.command({ query: `DROP ROLE ${user}_other` });
+    });
+
+    /** @scenario "The roles of a move stay with the app's user" */
+    it("leaves the role of a move that runs", async () => {
+      const moving = `${MOVE_NAME_PREFIX}${user}`;
+      await admin.command({ query: `CREATE ROLE ${moving}` });
+      await admin.command({ query: `GRANT INSERT ON ${database}.* TO ${moving}` });
+      await admin.command({ query: `GRANT ${moving} TO ${user}` });
+      await admin.command({ query: `ALTER USER ${user} DEFAULT ROLE ${role}` });
+
+      expect(await provision()).toEqual({ statements: 0 });
+
+      const query = `SELECT user_name FROM system.role_grants WHERE granted_role_name = '${moving}'`;
+      expect(await rowsOf({ client: admin, query })).toEqual([{ user_name: user }]);
+      await admin.command({ query: `DROP ROLE ${moving}` });
     });
 
     /** @scenario "The app writes while its user is corrected" */

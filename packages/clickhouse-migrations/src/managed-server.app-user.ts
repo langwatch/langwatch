@@ -13,6 +13,7 @@ import {
   ClickHouseLogLevel,
   createClient,
 } from "@clickhouse/client";
+import { MOVE_NAME_PREFIX } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import { assertAccessIdentifier } from "./access-model/access-identity.ts";
@@ -167,7 +168,10 @@ interface Correction {
   readonly taken: readonly string[];
 }
 
-/** The statements that bring the user to its rights and nothing more; none when all is right. */
+/**
+ * The statements that bring the user to its rights and nothing more; none when all is right. The
+ * roles of a move that has not ended stay with the user, since its writes go through them.
+ */
 function managedAppUserStatements({
   user,
   passwordSha256Hex,
@@ -209,7 +213,7 @@ function managedAppUserStatements({
     }),
     ...inside.map(({ name }) => `REVOKE ${quoted(name)} FROM ${role}`),
     ...own
-      .filter(({ name }) => name !== role)
+      .filter(({ name }) => name !== role && !name.startsWith(MOVE_NAME_PREFIX))
       .map(({ name }) => `REVOKE ${quoted(name)} FROM ${user}`),
   ];
   // Nothing runs yet as a user that is new.

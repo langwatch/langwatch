@@ -15,6 +15,8 @@ const ALIAS_SETTING = "allow_experimental_alias_table_engine";
 const NOT_ALIASED = new Set(["goose_db_version"]);
 const ALIASES_AT_ONCE = 6;
 const POLL_MS = 200;
+/** Deletes and updates of one table repeated as one mutation, which rewrites its parts once. */
+const COMMANDS_AT_ONCE = 50;
 
 /** A replica did not say that it closed, so the organization must open again where it was. */
 export class MoveServerNotClosedError extends Error {
@@ -314,12 +316,18 @@ export class OrganizationMoveServer {
     return rows.map(({ table }) => table);
   }
 
-  /** Runs a statement the other server ran on its own copy of the same rows, and waits for it. */
-  async repeat({ mutation }: { mutation: MoveMutation }): Promise<void> {
-    await this.client.command({
-      query: `ALTER TABLE ${this.named(mutation.table)} ${mutation.command}`,
-      clickhouse_settings: { mutations_sync: "2" },
-    });
+  /** Runs statements the other server ran, in their order, on this copy of the rows, and waits. */
+  async repeat({ mutations }: { mutations: readonly MoveMutation[] }): Promise<void> {
+    const byTable = Map.groupBy(mutations, ({ table }) => table);
+    for (const [table, statements] of byTable) {
+      for (let first = 0; first < statements.length; first += COMMANDS_AT_ONCE) {
+        const commands = statements.slice(first, first + COMMANDS_AT_ONCE);
+        await this.client.command({
+          query: `ALTER TABLE ${this.named(table)} ${commands.map(({ command }) => command).join(", ")}`,
+          clickhouse_settings: { mutations_sync: "2" },
+        });
+      }
+    }
   }
 
   /** `database.table` for the server itself, or for every replica of it. */

@@ -178,6 +178,12 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it has exactly its own rights and signs in with the route's password
 
   @integration
+  Scenario: The roles of a move stay with the app's user
+    Given a move of the organization runs, and its writes go through a role of that move
+    When the upgrade runs again
+    Then the app's user still has that role and nothing was changed
+
+  @integration
   Scenario: The app writes while its user is corrected
     Given the app's user holds its write rights itself and has no role
     When the upgrade runs while the app inserts
