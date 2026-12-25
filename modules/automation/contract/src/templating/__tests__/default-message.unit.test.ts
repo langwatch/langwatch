@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { capDefaultMessage, MAX_DEFAULT_MESSAGE_CHARS } from "../trigger-default-message.rules.ts";
+import { capDefaultMessage, MAX_DEFAULT_MESSAGE_CHARS } from "../default-message.ts";
 
 describe("capDefaultMessage", () => {
   describe("given a 100,000-character configured message", () => {

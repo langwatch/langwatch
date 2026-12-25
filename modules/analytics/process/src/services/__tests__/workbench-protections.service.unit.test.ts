@@ -1029,4 +1029,24 @@ describe("given a statement someone saves for the project's jobs to run", () => 
       contentCategories: { tools: { canSee: false } },
     });
   });
+
+  /** @scenario "A statement described as a saved query's background run reads tool calls" */
+  it("shows tool calls but no cost when judged as the run of a saver without cost", async () => {
+    const { authz } = authzGranting({ grants: ({ permission }) => permission !== "cost:view" });
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver: { userId: "user-1" },
+      isBackgroundRun: true,
+    });
+
+    expect(resolved).toEqual({
+      canSeeCosts: false,
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      catalogue: catalogueWithout("cost:view"),
+      contentCategories: { tools: { canSee: true } },
+    });
+  });
 });

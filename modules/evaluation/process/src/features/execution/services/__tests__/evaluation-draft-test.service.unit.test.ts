@@ -33,6 +33,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -102,7 +103,10 @@ function harness({
   mapped = {},
   droppedCategories = [],
   keptDays = 0,
+  files = {},
 }: {
+  /** The files of each trace's input and output, or a store that cannot give a trace. */
+  files?: Record<string, JudgeTraceMedia> | "unreadable";
   /** How many days the project keeps traces; 0 keeps them for good. */
   keptDays?: number;
   /** What every trace lost at ingestion. */
@@ -131,6 +135,7 @@ function harness({
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
   const inputReads: Parameters<EvaluationExecutionService["readInputs"]>[0][] = [];
+  const fileReads: Parameters<EvaluationExecutionService["readTraceMedia"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async () => ({
       project: { id: PROJECT_ID, lwqlKey: "key" },
@@ -213,8 +218,13 @@ function harness({
         inputReads.push(input);
         const data = mapped[input.traceId];
         if (data === undefined) return { kind: "skipped", details: "Nothing to read" };
-        const lost = { droppedCategories, systemInstructions: "" };
+        const lost = { droppedCategories, systemInstructions: "", traceMedia: {} };
         return { kind: "built", data: { type: "default", data }, ...lost };
+      },
+      readTraceMedia: async (input) => {
+        fileReads.push(input);
+        if (files === "unreadable") throw new Error("the trace cannot be read");
+        return files[input.traceId] ?? {};
       },
     },
     costs: {
@@ -236,6 +246,7 @@ function harness({
     pages,
     runs,
     inputReads,
+    fileReads,
     costs,
     counted,
     described,
@@ -967,6 +978,62 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect((error as MonitorQueryInvalidError).issues).toEqual([
         expect.objectContaining({ code: "no_variables" }),
       ]);
+    });
+  });
+
+  describe("given a trace whose captured input leaves an image out", () => {
+    const image = {
+      kind: "image",
+      source: { type: "stored", projectId: PROJECT_ID, id: "cat" },
+    } as const;
+    const media = {
+      input: { text: "what is it?", files: [image] },
+      output: { text: "a cat", files: [] },
+    };
+    const traces = { "trace-a": { input: "what is it?", output: "a cat" } };
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it("hands the judge the trace's files, read as the member, and keeps the variables", async () => {
+      const { service, runs, fileReads } = harness({ traces, files: { "trace-a": media } });
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(runs[0]?.traceMedia).toEqual(media);
+      expect(runs[0]?.data.data).toMatchObject(traces["trace-a"]);
+      expect(fileReads).toEqual([
+        { projectId: PROJECT_ID, traceId: "trace-a", protections: { canSeeCosts: true } },
+      ]);
+    });
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it("answers with an error where the trace cannot be read", async () => {
+      const { service, runs } = harness({ traces, files: "unreadable" });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(runs).toEqual([]);
+      expect(result.traces[0]).toMatchObject({ status: "error", variables: traces["trace-a"] });
+    });
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it.each([
+      ["an evaluator that reads no files", inputOf({ evaluatorType: "langevals/exact_match" })],
+      ["a conversation", inputOf({ level: "conversation" })],
+    ])("reads no trace for %s", async (_name, input) => {
+      const { service, fileReads } = harness({ traces, files: { "trace-a": media } });
+
+      await service.test({ input, by: USER });
+
+      expect(fileReads).toEqual([]);
+    });
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it("reads no trace for a preview", async () => {
+      const { service, fileReads } = harness({ traces, files: { "trace-a": media } });
+
+      await service.preview({ input: previewOf(), by: USER });
+
+      expect(fileReads).toEqual([]);
     });
   });
 

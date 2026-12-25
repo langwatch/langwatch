@@ -852,7 +852,7 @@ interface Input {
 // Output: webhookDeliveryRowSchema.array() (inline, ../contract/src/automation.trpc.ts:90)
 
 // automation.getFireHistory
-// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:466
+// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:468
 interface Input {
   projectId: string;
   triggerId: string;
@@ -862,7 +862,7 @@ interface Input {
     id: string;
   } | null;
 }
-type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:438
+type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:440
 
 // automation.getLatestEvaluation
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
@@ -881,7 +881,7 @@ type Output = {
 
 // automation.getNextFiring
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
-type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:515
+type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:517
 
 // automation.getRecentActivity
 // Input: automationApiRecentActivityInputSchema, ../contract/src/automation.trpc-schemas.ts:196
@@ -964,7 +964,7 @@ interface Output {
 
 // automation.previewTriggerEmail
 type Input = z.infer<typeof automationApiPreviewEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:344
-// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:385
+// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:387
 interface Output {
   subject: string;
   html: string;
@@ -974,11 +974,11 @@ interface Output {
 }
 
 // automation.previewMatchedEmail
-type Input = z.infer<typeof automationApiPreviewMatchedEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:369
-type Output = z.infer<typeof automationEmailPreviewSchema>; // ../contract/src/automation.trpc-schemas.ts:385
+type Input = z.infer<typeof automationApiPreviewMatchedEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:371
+type Output = z.infer<typeof automationEmailPreviewSchema>; // ../contract/src/automation.trpc-schemas.ts:387
 
 // automation.upsert
-type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:423
+type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:425
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.describeQuery
@@ -991,7 +991,7 @@ interface Input {
 type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:78
 
 // automation.previewQueryMatches
-// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:526
+// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:528
 interface Input {
   projectId: string;
   query: string;
@@ -1158,7 +1158,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:509`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:513`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |

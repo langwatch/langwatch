@@ -16,6 +16,7 @@ import type {
 } from "@langwatch/evaluation-contract";
 import {
   customRateAttributesOf,
+  inputAudioUsageAttributesOf,
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -40,6 +41,7 @@ import {
 } from "../rules/online-evaluation-estimate-refusal.rules.ts";
 import {
   averageRowBytes,
+  averageRowMedia,
   BATCH_DESCRIBE_SCHEDULE,
   conversationTurnsStatement,
   countedConditions,
@@ -113,10 +115,18 @@ const turnsSchema = z.object({ perConversation: z.number().min(1).nullable() });
 
 const sizedSchema = z.object({
   bytes: z.number().min(0),
+  /** The images and audio clips a sampled trace holds, on average. */
+  images: z.number().min(0),
+  clips: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
 });
 type Sized = z.infer<typeof sizedSchema>;
-const DEFAULT_SIZE: Sized = { bytes: ESTIMATE_DEFAULT_TEXT_BYTES, sizedFrom: "default" };
+const DEFAULT_SIZE: Sized = {
+  bytes: ESTIMATE_DEFAULT_TEXT_BYTES,
+  images: 0,
+  clips: 0,
+  sizedFrom: "default",
+};
 
 export class OnlineEvaluationEstimateService {
   static create(deps: OnlineEvaluationEstimateDeps): OnlineEvaluationEstimateService {
@@ -221,6 +231,7 @@ export class OnlineEvaluationEstimateService {
         : priceEstimateCall({
             engine: input.engine,
             textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
+            media: { images: (sized?.images ?? 0) * turns, clips: (sized?.clips ?? 0) * turns },
             priceModelCall: (call) =>
               rates.readable ? this.#priceModelCall({ ...call, rates: rates.rates }) : null,
           });
@@ -247,20 +258,23 @@ export class OnlineEvaluationEstimateService {
   #priceModelCall({
     model,
     promptTokens,
+    audioTokens,
     completionTokens,
     rates,
   }: {
     model: string;
     promptTokens: number;
+    audioTokens: number;
     completionTokens: number;
     rates: readonly ModelCostRate[];
   }): number | null {
-    const attrs = customRateAttributesOf({ model, rates });
-    const providers = this.deps.modelProviders;
-    const cost = providers.estimateCost({ attrs, model, promptTokens, completionTokens });
+    const rule = customRateAttributesOf({ model, rates });
+    const attrs = { ...rule, ...inputAudioUsageAttributesOf(audioTokens) };
+    const call = { model, promptTokens, completionTokens };
+    const cost = this.deps.modelProviders.estimateCost({ attrs, ...call });
     // A rule pricing the call below 0 is ignored, as the call ignores it: spend never drops.
-    if (cost < 0) return this.#priceModelCall({ model, promptTokens, completionTokens, rates: [] });
-    return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
+    if (cost < 0) return this.#priceModelCall({ ...call, audioTokens, rates: [] });
+    return Object.keys(rule).length > 0 || cost > 0 ? cost : null;
   }
 
   /**
@@ -419,7 +433,9 @@ export class OnlineEvaluationEstimateService {
       pass: { kind: "page", traceIds },
     });
     const bytes = averageRowBytes(result.rows);
-    return bytes > 0 ? { bytes, sizedFrom: "sample" } : DEFAULT_SIZE;
+    const media = averageRowMedia(result.rows);
+    const isEmpty = bytes === 0 && media.images === 0 && media.clips === 0;
+    return isEmpty ? DEFAULT_SIZE : { bytes, ...media, sizedFrom: "sample" };
   }
 
   /** The first trace ids of the draft's matches; ids are random, so the first are a fair sample. */

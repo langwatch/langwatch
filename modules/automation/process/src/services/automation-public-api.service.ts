@@ -47,7 +47,7 @@ import type { TriggerFilterValidationService } from "./trigger-filter-validation
 import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
-import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
+import type { TriggerQueryPlanner, TriggerSwitchOnCheck } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -227,7 +227,12 @@ export class AutomationPublicApiService {
     assertWhatIsFixedIsUnchanged({ stored, input });
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
-    const queryColumns = await this.columns.queryUpdate({ projectId, stored, input, saver });
+    const { columns: queryColumns, checked } = await this.columns.queryUpdate({
+      projectId,
+      stored,
+      input,
+      saver,
+    });
     const command: UpdateTriggerCommand = {
       id: triggerId,
       projectId,
@@ -278,7 +283,7 @@ export class AutomationPublicApiService {
       monitorId: command.monitorId !== undefined ? command.monitorId : stored.monitorId,
       actionParams: command.actionParams ?? stored.actionParams,
     });
-    const updated = await this.deps.automation.update(command);
+    const updated = await this.deps.automation.update(command, checked);
     if (stored.triggerKind === "REPORT")
       await this.syncReportSchedule({ projectId, trigger: updated });
     await this.deps.automation.invalidate(projectId);
@@ -303,18 +308,23 @@ export class AutomationPublicApiService {
     saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
-    if (active) await this.deps.queries.assertMaySwitchOn({ projectId, triggerId, saver });
+    const check: TriggerSwitchOnCheck = active
+      ? await this.deps.queries.assertMaySwitchOn({ projectId, triggerId, saver })
+      : {};
     const paused = await this.isPausedWithEvaluation({
       projectId,
       monitorId: stored.monitorId,
       actionParams: stored.actionParams,
     });
-    const updated = await this.deps.automation.update({
-      id: triggerId,
-      projectId,
-      active,
-      ...(active ? { pausedReason: null, pausedAt: null } : {}),
-    });
+    const updated = await this.deps.automation.update(
+      {
+        id: triggerId,
+        projectId,
+        active,
+        ...(active ? { pausedReason: null, pausedAt: null } : {}),
+      },
+      check.checked,
+    );
     if (stored.triggerKind === "REPORT") {
       if (active) await this.syncReportSchedule({ projectId, trigger: updated });
       else await this.deps.automation.removeReportSchedule({ projectId, triggerId });
