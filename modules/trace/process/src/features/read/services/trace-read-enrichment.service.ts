@@ -8,15 +8,40 @@ import { createLogger } from "@langwatch/observability";
 import type { Protections, Trace, TraceCanonicalisationService } from "@langwatch/trace-contract";
 import { applyOverlayToTrace } from "@langwatch/trace-contract";
 
+import { traceReadMapperPorts } from "../../../rules/trace-read-mapper-ports.rules.ts";
+import { protectEnrichedSpans } from "../../../rules/trace-read-mappers.rules.ts";
 import {
   CODING_AGENT_ORIGIN,
   type TraceLogRecordBatchReader,
   type TraceLogRecordReader,
 } from "../../claude-code/rules/claude-code-log-enrichment.rules.ts";
 import { ClaudeCodeLogEnrichmentService } from "../../claude-code/services/claude-code-log-enrichment.service.ts";
-import { redactPatchForViewer } from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
+import {
+  foldCustomMetadataNames,
+  redactPatchForViewer,
+} from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-edit-overlay.service.ts";
-import { protectJoinedSpans } from "../rules/trace-read-redaction.rules.ts";
+import { traceToolCallFacts, traceWithJoinedSpans } from "../rules/trace-read-redaction.rules.ts";
+
+/** Spans after the log join, protected again where the join changed them. */
+function protectJoinedSpans({
+  spans,
+  original,
+  protections,
+}: {
+  spans: Trace["spans"];
+  original: Trace["spans"];
+  protections: Protections;
+}): Trace["spans"] {
+  if (!spans) return spans;
+
+  return protectEnrichedSpans({
+    spans,
+    original,
+    protections,
+    spanProtection: traceReadMapperPorts.spanProtection,
+  });
+}
 
 /**
  * Coding-agent traces per log read. Raw bodies run to 60 KB a row, so the batch bounds what one
@@ -114,13 +139,15 @@ export class TraceReadEnrichmentService {
         return trace;
       }
 
+      const readable = redactPatchForViewer({
+        patch,
+        protections,
+        isWindowRedacted: trace.redacted_by_visibility_window === true,
+        toolCalls: traceToolCallFacts(trace),
+      });
       const next = applyOverlayToTrace({
         trace,
-        patch: redactPatchForViewer({
-          patch,
-          protections,
-          isWindowRedacted: trace.redacted_by_visibility_window === true,
-        }),
+        patch: foldCustomMetadataNames({ patch: readable, protections }),
       });
       if (next !== trace) {
         changed = true;
@@ -170,7 +197,13 @@ export class TraceReadEnrichmentService {
         })),
       });
       batch.forEach(({ trace, index }, offset) => {
-        enriched[index] = protectJoinedSpans({ trace, spans: spans[offset]!, protections });
+        const traceSpans = protectJoinedSpans({
+          spans: spans[offset]!,
+          original: trace.spans,
+          protections,
+        });
+        enriched[index] =
+          traceSpans === trace.spans ? trace : traceWithJoinedSpans({ trace, spans: traceSpans });
       });
     }
 
@@ -205,7 +238,10 @@ export class TraceReadEnrichmentService {
       spans: trace.spans,
       occurredAtMs: trace.timestamps.started_at,
     });
+    const protectedSpans = protectJoinedSpans({ spans, original: trace.spans, protections });
 
-    return protectJoinedSpans({ trace, spans, protections });
+    return protectedSpans === trace.spans
+      ? trace
+      : traceWithJoinedSpans({ trace, spans: protectedSpans });
   }
 }
