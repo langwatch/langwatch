@@ -122,7 +122,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given the app's user of a managed server", () 
       async () => {
         const running = await server.countPerReplica({
           from: "system.processes",
-          counted: "user = {user:String} AND query_kind = 'Insert'",
+          // A listed statement may still be refused; one that read a row runs to its end.
+          counted: "user = {user:String} AND query_kind = 'Insert' AND read_rows > 0",
           params: { user },
         });
         expect(running[0]?.found).toBe(1);
