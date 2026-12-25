@@ -19,13 +19,13 @@ export type BatchWindowRecord = BatchWindowKey &
     finishedAtMs: number | null;
     /** Up to when its late traces were judged; null when an older release recorded it. */
     lateReadAtMs: number | null;
-    /** Where a full read of its late traces stopped; null when none is open. */
+    /** Where a read of its late traces stopped part way; null when none is open. */
     lateCursor: BatchLateCursor | null;
     /** Whether its items are conversations; null, so traces, when an older release recorded it. */
     byConversation: boolean | null;
   }>;
 
-/** The last trace a full read of a window's late traces reached, and when the read began. */
+/** The last trace an unfinished read of late traces reached, and when the read began. */
 export type BatchLateCursor = Readonly<{ afterTraceId: string; sinceMs: number }>;
 
 /** A window to record as running; its items are traces unless it says conversations. */
@@ -98,7 +98,7 @@ export interface EvaluationBatchWindowRepository {
     periodEndsMs: readonly number[];
     readAtMs: number;
   }): Promise<void>;
-  /** Records where a full read of the window's late traces stopped, for the next run. */
+  /** Records where a read of the window's late traces stopped part way, for the next run. */
   saveLateCursor(input: BatchWindowKey & { cursor: BatchLateCursor }): Promise<void>;
   /**
    * Adds late items, traces or conversations, to what the window matched and sent; one already

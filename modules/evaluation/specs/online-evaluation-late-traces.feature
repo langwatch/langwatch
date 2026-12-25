@@ -260,6 +260,21 @@ Feature: Online evaluations judge traces that arrive late
       And the window's late traces count as judged up to when the first of the two runs began
 
     @unit
+    Scenario: A late read the query limit stops inside a window goes on from there
+      Given a window with more than one page of late traces
+      And the project's query limit is reached after the first page
+      When the evaluation's next run can read again
+      Then it judges only the traces after that page
+      And the window's late traces count as judged up to when the first of the two runs began
+
+    @unit
+    Scenario: A cap spent inside a window leaves its other late traces for the next run
+      Given a window with more than one page of late traces
+      And the daily cap is spent after the first page
+      When the evaluation's next run can judge again
+      Then it judges every late trace of the window that has no result
+
+    @unit
     Scenario: Every window that waits for its late traces is looked at
       Given an evaluation with more than 1,000 windows in the last 70 days
       And the oldest one's late traces were not judged yet

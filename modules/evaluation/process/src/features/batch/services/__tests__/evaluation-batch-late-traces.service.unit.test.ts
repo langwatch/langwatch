@@ -20,6 +20,7 @@ import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memor
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import type { BatchWindowStatus } from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationBatchLateTracesService } from "../evaluation-batch-late-traces.service.ts";
+import { BatchWindowHaltedError } from "../evaluation-batch-page.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
 const PROJECT = "project-late";
@@ -57,6 +58,9 @@ describe("a batch evaluation's late traces", () => {
   /** A trace whose row alone passes the page's byte limit. */
   let oversized: string | undefined;
   let isSpent: boolean;
+  /** How many sent traces spend the daily cap, or use up the project's query limit. */
+  let capAfter: number;
+  let queriesEndAfter: number;
   let failure: Error | undefined;
   let sentRows: Record<string, unknown>[];
   let sent: { traceId: string; periodEndMs: number }[];
@@ -117,11 +121,13 @@ describe("a batch evaluation's late traces", () => {
       byConversation,
       latestEndMs: WINDOW_END,
       nowMs,
-      admit: async () => ({
-        project: { id: PROJECT, lwqlKey: "batch-key" },
-        protections: PROTECTIONS,
-      }),
-      isSpent: async () => isSpent,
+      admit: async () => {
+        if (sent.length >= queriesEndAfter) {
+          throw new BatchWindowHaltedError(new Error("query limit reached"));
+        }
+        return { project: { id: PROJECT, lwqlKey: "batch-key" }, protections: PROTECTIONS };
+      },
+      isSpent: async () => isSpent || sent.length >= capAfter,
       send: async ({ window, row }) => {
         sent.push({ traceId: String(row.TraceId), periodEndMs: window.endMs });
         sentRows.push(row);
@@ -173,6 +179,8 @@ describe("a batch evaluation's late traces", () => {
     pages = [];
     oversized = undefined;
     isSpent = false;
+    capAfter = Infinity;
+    queriesEndAfter = Infinity;
     failure = undefined;
     sent = [];
   });
@@ -354,6 +362,60 @@ describe("a batch evaluation's late traces", () => {
       ]);
       expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-late"]);
       expect(await recorded()).toMatchObject({ lateReadAtMs: NOW, lateCursor: null });
+    });
+  });
+
+  describe("when a run stops after the first page of a window", () => {
+    const PAGE = 1_000;
+    const sentIds = () => sent.map(({ traceId }) => traceId);
+
+    beforeEach(async () => {
+      await record();
+      late = Array.from({ length: PAGE + 2 }, (_, index) => `trace-${10_000 + index}`);
+    });
+
+    /** @scenario "A late read the query limit stops inside a window goes on from there" */
+    it("goes on after that page when the query limit stopped it", async () => {
+      const before = await recorded();
+      queriesEndAfter = PAGE;
+
+      await expect(judge()).rejects.toBeInstanceOf(BatchWindowHaltedError);
+
+      expect(sentIds()).toEqual(late.slice(0, PAGE));
+      expect(await recorded()).toMatchObject({
+        lateReadAtMs: before?.lateReadAtMs,
+        lateCursor: { afterTraceId: late[PAGE - 1], sinceMs: NOW },
+      });
+
+      sent = [];
+      queriesEndAfter = Infinity;
+      await judge({ nowMs: NOW + DAY_MS });
+
+      expect(sentIds()).toEqual(late.slice(PAGE));
+      expect(await recorded()).toMatchObject({ lateReadAtMs: NOW, lateCursor: null });
+    });
+
+    /** @scenario "A cap spent inside a window leaves its other late traces for the next run" */
+    it("keeps the window's mark when the cap was spent, and judges the rest next", async () => {
+      const before = await recorded();
+      capAfter = PAGE;
+
+      await judge();
+
+      expect(sentIds()).toEqual(late.slice(0, PAGE));
+      expect(await recorded()).toMatchObject({
+        lateReadAtMs: before?.lateReadAtMs,
+        lateCursor: null,
+      });
+
+      // The cap refused the page's last trace after it was sent, so it has no result.
+      alreadyJudged = new Set(late.slice(0, PAGE - 1));
+      sent = [];
+      capAfter = Infinity;
+      await judge({ nowMs: NOW + DAY_MS });
+
+      expect(sentIds()).toEqual(late.slice(PAGE - 1));
+      expect((await recorded())?.lateReadAtMs).toBe(NOW + DAY_MS);
     });
   });
 

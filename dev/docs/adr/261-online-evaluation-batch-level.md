@@ -107,7 +107,8 @@ level, customer copy says traces or conversations, never "runs".
     traces stored since each one's mark (`TraceApi.findLateArrivals`, one read of
     `trace_summaries`, at most 100,000 traces). Only a window it finished gets a new mark, so traces
     a spent cap or a failed read kept out are judged by the next run that can, for up to 70 days.
-    A full read that stops inside a window stores its last trace id and when that read began
+    A full read that stops inside a window stores its last trace id and when that read began, and
+    so does one the query limit stops, with the last id of the last page it read
     (`lateAfterTraceId`, `lateSinceAt`); the next run goes on after that id, and the window's mark
     then becomes when the first of those reads began, so what arrived meanwhile is still found.
     Each is judged in the window that holds its stored date (`trace_summaries.OccurredAt`, the date

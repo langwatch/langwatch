@@ -176,14 +176,25 @@ export class EvaluationBatchLateTracesService {
           finished.push(window);
           continue;
         }
-        const sinceMs = window.lateCursor?.sinceMs ?? input.nowMs;
-        const cursor = { afterTraceId: stoppedAfter, sinceMs };
-        const { periodEndMs } = window;
-        await this.deps.windows.saveLateCursor({ projectId, monitorId, periodEndMs, cursor });
+        await this.saveCursor({ input, window, afterTraceId: stoppedAfter });
       }
     } finally {
       await this.markRead({ input, finished });
     }
+  }
+
+  /** Where the next run goes on in the window; its mark waits for the read to end. */
+  private async saveCursor({
+    input: { nowMs },
+    window: { projectId, monitorId, periodEndMs, lateCursor },
+    afterTraceId,
+  }: {
+    input: LateTracesInput;
+    window: BatchWindowRecord;
+    afterTraceId: string;
+  }): Promise<void> {
+    const cursor = { afterTraceId, sinceMs: lateCursor?.sinceMs ?? nowMs };
+    await this.deps.windows.saveLateCursor({ projectId, monitorId, periodEndMs, cursor });
   }
 
   /** Marks each window up to when its read began, so what arrived during a long one is read. */
@@ -232,6 +243,10 @@ export class EvaluationBatchLateTracesService {
     return open;
   }
 
+  /**
+   * Judges the window page by page. When the query limit refuses a page, the next run goes on after
+   * the last one read. A spent cap may have refused traces already sent, so then it reads them all.
+   */
   private async judgeWindow({
     input,
     window,
@@ -257,7 +272,15 @@ export class EvaluationBatchLateTracesService {
       const pending = traceIds.filter((id) => !judged.has(id));
       if (pending.length === 0) continue;
       if (await input.isSpent()) return "spent";
-      room -= await this.judgePage({ input, window, traceIds: pending, room });
+      try {
+        room -= await this.judgePage({ input, window, traceIds: pending, room });
+      } catch (error) {
+        const afterTraceId = late[from - 1];
+        if (error instanceof BatchWindowHaltedError && afterTraceId !== undefined) {
+          await this.saveCursor({ input, window, afterTraceId });
+        }
+        throw error;
+      }
     }
     return "done";
   }
