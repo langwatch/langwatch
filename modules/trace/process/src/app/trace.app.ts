@@ -2761,6 +2761,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           stored: stored?.patch,
           original,
           hiddenAttributes: view.protections.hiddenAttributes,
+          toolsHidden: view.toolCalls !== undefined,
         }),
       },
       { id: input.viewerUserId },

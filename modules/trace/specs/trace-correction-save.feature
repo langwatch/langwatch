@@ -77,3 +77,11 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     Given a reader who may read everything, or one shown placeholders for content
     When they save a correction holding no placeholder
     Then the stored correction is the one they sent, with anything withheld from them kept
+
+  @unit
+  Scenario: A save beside a tool call's placeholder keeps the tool call or is refused
+    Given a reader who may read input and output but not tool calls
+    When they save a correction of the trace or a span holding a tool call's placeholder, whole or inside a text
+    Then the save is refused with the same wording, and the stored correction is unchanged
+    And the refusal holds no tool call text
+    And a correction typed over every placeholder is stored as sent, its answer holding no tool call text

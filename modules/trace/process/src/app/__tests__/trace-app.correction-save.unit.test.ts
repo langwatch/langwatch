@@ -10,7 +10,7 @@ import type {
   TraceEditOverlayPatch,
   TraceEditSpanPatch,
 } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { TraceCanonicalisationService as TraceCanonicalisation } from "#features/derivation/services/trace-canonicalisation.service";
 
@@ -33,6 +33,7 @@ import { createTraceTestRequestBounds } from "./trace-bounds.fixture.ts";
 
 const TARGET = { projectId: "project-1", traceId: "trace-1" };
 const SPAN_ID = "span-1";
+const OTHER_SPAN_ID = "span-2";
 const REAL_TIER = "gold";
 const SHOWN = "[REDACTED] (visible to admins)";
 const UNCLEAR = "trace_edit_hidden_value_unclear";
@@ -54,6 +55,15 @@ const PROTECTIONS: Record<string, Protections> = {
   costsHidden: { ...ADMIN, canSeeCosts: false },
   echoOutHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.echo_out", visibleTo: "admins" }] },
   echoInHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.echo_in", visibleTo: "admins" }] },
+  toolsHidden: {
+    ...ADMIN,
+    contentCategories: {
+      input: { canSee: true, restrictVisibleTo: null },
+      output: { canSee: true, restrictVisibleTo: null },
+      system: { canSee: true, restrictVisibleTo: null },
+      tools: { canSee: false, restrictVisibleTo: "admins" },
+    },
+  },
   metadataHidden: {
     ...ADMIN,
     hiddenAttributes: [{ pattern: "metadata.customer_tier", visibleTo: "admins" }],
@@ -72,6 +82,10 @@ const CONTENT = {
 function appWithSpan(
   extra: Record<string, unknown> = {},
   traceAttributes: Record<string, string> = {},
+  {
+    computedInput = null,
+    otherSpan,
+  }: { computedInput?: string | null; otherSpan?: Record<string, unknown> } = {},
 ) {
   const capturedAttributes = {
     "langwatch.span.type": "llm",
@@ -82,11 +96,17 @@ function appWithSpan(
     ...extra,
   };
   const spans = [createTestSpan({ spanId: SPAN_ID, spanAttributes: { ...capturedAttributes } })];
+  if (otherSpan) {
+    spans.push(
+      createTestSpan({ spanId: OTHER_SPAN_ID, startTimeUnixMs: 1_050, spanAttributes: otherSpan }),
+    );
+  }
   const summary = {
     ...createInitState(),
     traceId: TARGET.traceId,
     occurredAt: 1_000,
     attributes: traceAttributes,
+    computedInput,
   };
   const traceCanonicalisation = TraceCanonicalisation.create();
   const repository = createApiFixture<TraceLegacyReadRepository>(
@@ -104,6 +124,8 @@ function appWithSpan(
   const read: Partial<TraceLegacyRead> = {
     findById: (input) =>
       legacy.findById({ ...input, protections: input.protections as Protections }),
+    getTracesWithSpans: (input) =>
+      legacy.getTracesWithSpans({ ...input, protections: input.protections as Protections }),
   };
   const app = createTraceAppHarness({
     authorizeRead: async ({ projectId }) => ownProof({ projectId }),
@@ -168,10 +190,12 @@ async function saveAs({
   app,
   viewer = "member",
   params,
+  spanId = SPAN_ID,
 }: {
   app: TraceModule;
   viewer?: Viewer;
   params: Record<string, unknown>;
+  spanId?: string;
 }) {
   const { overlay } = await app.readTraceEditOverlayForViewer({
     ...TARGET,
@@ -179,12 +203,12 @@ async function saveAs({
     authorization: ownProof({ projectId: TARGET.projectId }),
   });
   const shownTrace = await app.getTraceForViewer({ ...TARGET, viewerUserId: viewer });
-  const shownParams = (shownTrace.spans.find((span) => span.span_id === SPAN_ID)?.params ??
+  const shownParams = (shownTrace.spans.find((span) => span.span_id === spanId)?.params ??
     {}) as Record<string, unknown>;
-  const base = overlay?.patch.spans.find((spanPatch) => spanPatch.spanId === SPAN_ID);
+  const base = overlay?.patch.spans.find((spanPatch) => spanPatch.spanId === spanId);
   const spanPatch: TraceEditSpanPatch = {
     ...base,
-    spanId: SPAN_ID,
+    spanId,
     params: mergedParams({ baseline: base?.params ?? shownParams, edits: params }),
   };
   const patch: TraceEditOverlayPatch = {
@@ -477,6 +501,18 @@ describe("given a reader who may read everything", () => {
       app: { tier: "silver", items: ["one", "two"] },
       gen_ai: { usage: { cost: 0.5 } },
     });
+  });
+
+  /** @scenario "A placeholder anywhere else is kept as typed" */
+  it("stores a span input whose real text contains [REDACTED] as typed", async () => {
+    const { app, editOverlay } = appWithSpan();
+    const input = { type: "text" as const, value: "The form showed [REDACTED] in the name field" };
+    const patch = { version: 1 as const, spans: [{ spanId: SPAN_ID, input }], deletedSpanIds: [] };
+
+    await app.saveTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: "admin", patch });
+
+    const stored = await editOverlay.findByTraceId(TARGET);
+    expect(stored?.patch.spans).toEqual([{ spanId: SPAN_ID, input }]);
   });
 });
 
@@ -862,5 +898,149 @@ describe("given an attribute hidden from the saver that holds captured content",
     await saveAs({ app, params: { "app.x": "1" } });
 
     expect(await storedParams(app)).toMatchObject({ app: { tier: REAL_TIER, x: "1" } });
+  });
+});
+
+describe("given a reader who may read input and output but not tool calls", () => {
+  const TOOL_RESULT = "private tool result";
+  const MESSAGES = JSON.stringify([
+    { role: "user", content: "What is the weather?" },
+    { role: "tool", tool_call_id: "call_1", content: TOOL_RESULT },
+  ]);
+  const toolSpan = {
+    "langwatch.span.type": "tool",
+    "gen_ai.tool.call.arguments": '{"query":"private tool question"}',
+    "gen_ai.tool.call.result": TOOL_RESULT,
+  };
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses an edit beside a tool call's placeholder and stores nothing", async () => {
+    const { app } = appWithSpan(toolSpan);
+
+    const error = await refusalOf(
+      saveAs({ app, viewer: "toolsHidden", params: { "gen_ai.usage.cost": 0.7 } }),
+    );
+
+    expect(error).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(error)).not.toContain("private tool");
+    expect(await storedParams(app)).toBeUndefined();
+  });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses a save holding a tool call's placeholder inside a message text", async () => {
+    const { app } = appWithSpan({ "gen_ai.input.messages": MESSAGES });
+
+    const error = await refusalOf(
+      saveAs({
+        app,
+        viewer: "toolsHidden",
+        params: { app: null, "gen_ai.request.temperature": 0.7 },
+      }),
+    );
+
+    expect(error).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(error)).not.toContain(TOOL_RESULT);
+    expect(await storedParams(app)).toBeUndefined();
+  });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("stores an edit typed over every placeholder, and answers without tool text", async () => {
+    const { app } = appWithSpan(toolSpan);
+    const toolTyped = { "gen_ai.tool.call.arguments": "{}", "gen_ai.tool.call.result": "none" };
+
+    const answer = await saveAs({
+      app,
+      viewer: "toolsHidden",
+      params: { app: null, "gen_ai.request.temperature": 0.7, ...toolTyped },
+    });
+
+    expect(JSON.stringify(answer)).not.toContain("private tool");
+    expect(await storedParams(app)).toMatchObject({
+      gen_ai: { request: { temperature: 0.7 }, tool: { call: { arguments: "{}" } } },
+    });
+  });
+
+  const TOOL_TOLD = `The weather tool said ${SHOWN}, reworded`;
+  const saveWith = ({ app, patch }: { app: TraceModule; patch: Partial<TraceEditOverlayPatch> }) =>
+    app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "toolsHidden",
+      patch: { version: 1, spans: [], deletedSpanIds: [], ...patch },
+    });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses a trace input saved as its shown placeholder, storing nothing", async () => {
+    const { app, editOverlay } = appWithSpan(toolSpan, {}, { computedInput: TOOL_RESULT });
+
+    const error = await refusalOf(saveWith({ app, patch: { trace: { input: { value: SHOWN } } } }));
+
+    expect(error).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(error)).not.toContain(TOOL_RESULT);
+    expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+  });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses a span input quoting a placeholder in longer text, storing nothing", async () => {
+    const { app, editOverlay } = appWithSpan(toolSpan);
+    const input = { type: "text" as const, value: TOOL_TOLD };
+    const patch = { spans: [{ spanId: SPAN_ID, input }] };
+
+    const error = await refusalOf(saveWith({ app, patch }));
+
+    expect(error).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(error)).not.toContain("private tool");
+    expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+  });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses a content placeholder when the original trace can't be read", async () => {
+    const { app, editOverlay } = appWithSpan(toolSpan, {}, { computedInput: TOOL_RESULT });
+    vi.spyOn(app, "findTrace").mockResolvedValue(undefined);
+
+    const error = await refusalOf(saveWith({ app, patch: { trace: { input: { value: SHOWN } } } }));
+
+    expect(error).toMatchObject({ code: UNCLEAR });
+    expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+  });
+
+  /** @scenario "A save beside a tool call's placeholder keeps the tool call or is refused" */
+  it("refuses a span output quoting a placeholder, leaving the stored one as it was", async () => {
+    const { app, editOverlay } = appWithSpan(toolSpan);
+    await seedCorrection({ editOverlay, params: { app: { x: "1" } } });
+    const before = JSON.stringify((await editOverlay.findByTraceId(TARGET))?.patch);
+    const output = { type: "text" as const, value: TOOL_TOLD };
+    const patch = { spans: [{ spanId: SPAN_ID, output }] };
+
+    const error = await refusalOf(saveWith({ app, patch }));
+
+    expect(error).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify((await editOverlay.findByTraceId(TARGET))?.patch)).toBe(before);
+  });
+
+  /** @scenario "A save without placeholders is stored as sent" */
+  it("stores a rename and retype of the tool span itself", async () => {
+    const { app, editOverlay } = appWithSpan(toolSpan);
+    const rename = { spanId: SPAN_ID, name: "weather lookup", type: "tool" as const };
+
+    await saveWith({ app, patch: { spans: [rename] } });
+
+    expect((await editOverlay.findByTraceId(TARGET))?.patch.spans).toEqual([rename]);
+  });
+
+  /** @scenario "A save without placeholders is stored as sent" */
+  it("stores an attribute edit on another span that holds no tool text", async () => {
+    const otherSpan = { "langwatch.span.type": "llm", "gen_ai.request.temperature": 0.2 };
+    const { app, editOverlay } = appWithSpan(toolSpan, {}, { otherSpan });
+
+    await saveAs({
+      app,
+      viewer: "toolsHidden",
+      spanId: OTHER_SPAN_ID,
+      params: { "gen_ai.request.temperature": 0.7 },
+    });
+
+    const stored = (await editOverlay.findByTraceId(TARGET))?.patch.spans;
+    expect(stored?.map((span) => span.spanId)).toEqual([OTHER_SPAN_ID]);
+    expect(stored?.[0]?.params).toMatchObject({ gen_ai: { request: { temperature: 0.7 } } });
   });
 });

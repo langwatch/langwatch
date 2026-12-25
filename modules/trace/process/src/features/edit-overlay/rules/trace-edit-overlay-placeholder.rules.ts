@@ -30,12 +30,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function placeholderPaths(node: unknown, path: Path = []): Path[] {
-  if (isPlaceholder(node)) return [path];
+/** A text holding a placeholder inside longer text, as a hidden tool call reads in a message. */
+function quotesPlaceholder(value: unknown): boolean {
+  return holdsPlaceholderText(value) && !isPlaceholder(value);
+}
+
+function holdsPlaceholderText(value: unknown): boolean {
+  return typeof value === "string" && value.includes("[REDACTED]");
+}
+
+function placeholderPaths(node: unknown, path: Path = [], matches = isPlaceholder): Path[] {
+  if (matches(node)) return [path];
   if (Array.isArray(node))
-    return node.flatMap((child, index) => placeholderPaths(child, [...path, index]));
+    return node.flatMap((child, index) => placeholderPaths(child, [...path, index], matches));
   if (isRecord(node)) {
-    return Object.entries(node).flatMap(([key, child]) => placeholderPaths(child, [...path, key]));
+    return Object.entries(node).flatMap(([key, child]) =>
+      placeholderPaths(child, [...path, key], matches),
+    );
   }
   return [];
 }
@@ -90,6 +101,37 @@ function mayPutBack({ typed, value, shown, path }: Record<string, unknown> & { p
   return isPlaceholder(shown) || (typed === "[REDACTED]" && COST_PATHS.has(path.join(".")));
 }
 
+/** What a placeholder becomes: kept as sent, or its value put back; an unclear one refuses. */
+function placeholderOutcome({
+  saved,
+  stored,
+  original,
+  hide,
+  captured,
+  path,
+}: {
+  saved: Record<string, unknown>;
+  stored: Source;
+  original: Source;
+  hide: Hide;
+  captured: Set<string>;
+  path: Path;
+}): { kind: "kept" } | { kind: "putBack"; value: unknown } {
+  const typed = sourceAt({ saved, source: saved, path });
+  const corrected = stored ? sourceAt({ saved, source: stored, path }) : void 0;
+  const source = stored && !isPlaceholder(corrected) ? stored : original;
+  const value = source ? sourceAt({ saved, source, path }) : void 0;
+  if (value === typed) return { kind: "kept" };
+  const shown = sourceAt({ saved, source: hide(source ?? {}), path });
+  // A hidden original value holding captured input or output is never put back.
+  const barred =
+    source === original && isPlaceholder(shown) && carriesRedactionAnywhere(value, captured);
+  if (mayPutBack({ typed, value, shown, path }) && !barred) return { kind: "putBack", value };
+  // A placeholder the stored correction already holds here is kept as it is.
+  if (corrected === typed) return { kind: "kept" };
+  throw new TraceEditHiddenValueUnclearError();
+}
+
 /**
  * `saved` with each placeholder the saver was shown replaced by the value at its own place: the
  * stored correction's, else the original's. One over a visible, removed or unknown value, or an
@@ -101,30 +143,81 @@ function resolved<T extends Record<string, unknown>>({
   original,
   hide,
   captured,
+  toolsHidden,
 }: {
   saved: T;
   stored: Source;
   original: Source;
   hide: Hide;
   captured: Set<string>;
+  toolsHidden: boolean;
 }): T {
   let next: unknown = saved;
   for (const path of placeholderPaths(saved)) {
-    const typed = sourceAt({ saved, source: saved, path });
-    const corrected = stored ? sourceAt({ saved, source: stored, path }) : void 0;
-    const source = stored && !isPlaceholder(corrected) ? stored : original;
-    const value = source ? sourceAt({ saved, source, path }) : void 0;
-    if (value === typed) continue;
-    const shown = sourceAt({ saved, source: hide(source ?? {}), path });
-    // A hidden original value holding captured input or output is never put back.
-    const barred =
-      source === original && isPlaceholder(shown) && carriesRedactionAnywhere(value, captured);
-    const putBack = mayPutBack({ typed, value, shown, path }) && !barred;
-    if (putBack) next = withValueAt({ node: next, path, value });
-    // A placeholder the stored correction already holds here is kept as it is.
-    else if (corrected !== typed) throw new TraceEditHiddenValueUnclearError();
+    const outcome = placeholderOutcome({ saved, stored, original, hide, captured, path });
+    if (outcome.kind === "putBack") {
+      next = withValueAt({ node: next, path, value: outcome.value });
+    }
   }
+  if (toolsHidden) refuseChangedQuotes({ saved, source: stored ?? original });
   return next as T;
+}
+
+/** A reader barred from tool calls reads them as placeholders inside text: kept only unchanged. */
+function refuseChangedQuotes({ saved, source }: { saved: unknown; source: Source }): void {
+  for (const path of placeholderPaths(saved, [], quotesPlaceholder)) {
+    const typed = sourceAt({ saved, source: saved, path });
+    if (!source || sourceAt({ saved, source, path }) !== typed) {
+      throw new TraceEditHiddenValueUnclearError();
+    }
+  }
+}
+
+const CONTENT_SIDES = ["input", "output"] as const;
+
+type Original = Pick<Trace, "spans" | "metadata" | "input" | "output"> | null | undefined;
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
+  }
+  if (!isRecord(a) || !isRecord(b)) return a === b;
+  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
+  const otherKeys = Object.keys(b).filter((key) => b[key] !== undefined);
+  return keys.length === otherKeys.length && keys.every((key) => sameValue(a[key], b[key]));
+}
+
+/** Each input and output sent, beside the value at its own place: the stored, else the original. */
+function contentSides({
+  patch,
+  stored,
+  original,
+}: {
+  patch: TraceEditOverlayPatch;
+  stored: TraceEditOverlayPatch | null | undefined;
+  original: Original;
+}): { sent: unknown; kept: unknown }[] {
+  const trace = CONTENT_SIDES.map((side) => ({
+    sent: patch.trace?.[side]?.value,
+    kept: (stored?.trace?.[side] ?? original?.[side])?.value,
+  }));
+  const spans = patch.spans.flatMap((spanPatch) => {
+    const storedSpan = stored?.spans.find((span) => span.spanId === spanPatch.spanId);
+    const originalSpan = original?.spans.find((span) => span.span_id === spanPatch.spanId);
+    return CONTENT_SIDES.map((side) => ({
+      sent: spanPatch[side],
+      kept: storedSpan && storedSpan[side] !== undefined ? storedSpan[side] : originalSpan?.[side],
+    }));
+  });
+  return [...trace, ...spans];
+}
+
+/** Tool calls the saver may not read are placeholders in input and output: kept only unchanged. */
+function refuseChangedContent(sides: { sent: unknown; kept: unknown }[]): void {
+  for (const { sent, kept } of sides) {
+    if (placeholderPaths(sent, [], holdsPlaceholderText).length === 0) continue;
+    if (!sameValue(sent, kept)) throw new TraceEditHiddenValueUnclearError();
+  }
 }
 
 /** Metadata as the saver reads it: hidden by its attribute key, as the read does. */
@@ -152,11 +245,12 @@ export function withCostsHidden(patch: TraceEditOverlayPatch): TraceEditOverlayP
   return { ...patch, spans };
 }
 
-/** Whether a correction holds a placeholder anywhere a value could be put back. */
+/** Whether a correction holds a placeholder anywhere a value could be put back or refused. */
 export function holdsPlaceholder(patch: TraceEditOverlayPatch): boolean {
-  return [patch.trace?.metadata, ...patch.spans.map((span) => span.params)].some(
-    (node) => isRecord(node) && placeholderPaths(node).length > 0,
-  );
+  const holds = (node: unknown) => placeholderPaths(node, [], holdsPlaceholderText).length > 0;
+  const params = [patch.trace?.metadata, ...patch.spans.map((span) => span.params)];
+  const content = contentSides({ patch, stored: null, original: null });
+  return params.some((node) => isRecord(node) && holds(node)) || content.some((s) => holds(s.sent));
 }
 
 /**
@@ -168,12 +262,15 @@ export function withPlaceholdersResolved({
   stored,
   original,
   hiddenAttributes,
+  toolsHidden = false,
 }: {
   patch: TraceEditOverlayPatch;
   stored: TraceEditOverlayPatch | null | undefined;
-  original: Pick<Trace, "spans" | "metadata" | "input" | "output"> | null | undefined;
+  original: Original;
   hiddenAttributes: Protections["hiddenAttributes"];
+  toolsHidden?: boolean;
 }): TraceEditOverlayPatch {
+  if (toolsHidden) refuseChangedContent(contentSides({ patch, stored, original }));
   const hide = createAttributeRedactor({ hidden: hiddenAttributes }) as Hide;
   const captured = original ? capturedContentOf(original) : new Set<string>();
   const spans = patch.spans.map((spanPatch) => {
@@ -186,6 +283,7 @@ export function withPlaceholdersResolved({
       original: original?.spans.find((span) => span.span_id === spanPatch.spanId)?.params as Source,
       hide,
       captured,
+      toolsHidden,
     });
     return params === spanPatch.params ? spanPatch : { ...spanPatch, params };
   });
@@ -199,6 +297,7 @@ export function withPlaceholdersResolved({
       original: original?.metadata as Source,
       hide: metadataHider(hide),
       captured,
+      toolsHidden,
     }),
   };
   return { ...patch, spans, trace };
