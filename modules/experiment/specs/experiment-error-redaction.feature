@@ -50,6 +50,12 @@ Feature: Experiment runs keep no key text in their errors
     And the other result reads "[redacted]" in place of the key
 
   @integration
+  Scenario: The stored-error cleanup finishes from a checkpoint stopped at an expired result
+    Given a cleanup that an earlier release stopped at an expired result, with its checkpoint saved just before that result
+    When the background step "experiment:redact-stored-evaluator-errors" runs again from that checkpoint
+    Then the expired result is counted as kept, and the step finishes
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked experiment result with every column filled
     When the background step "experiment:redact-stored-evaluator-errors" runs

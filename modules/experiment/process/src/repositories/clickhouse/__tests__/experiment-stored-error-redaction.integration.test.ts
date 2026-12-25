@@ -519,13 +519,14 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     await client.close();
   });
 
-  /** @scenario "The stored-error cleanup passes a result already past its retention" */
-  it("counts the expired result as kept, and redacts the one after it", async () => {
+  type StoredErrorClient = Parameters<
+    typeof ClickHouseExperimentStoredErrorRepository.create
+  >[0]["client"];
+
+  /** ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain. */
+  const dropping = (): StoredErrorClient => {
     const queries = vendorQueryClient({ vendor: client, indexes: [] });
-    // ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain.
-    const dropping: Parameters<
-      typeof ClickHouseExperimentStoredErrorRepository.create
-    >[0]["client"] = {
+    return {
       query: (request) => queries.query(request),
       command: (request) => queries.command(request),
       insert: async (request) => {
@@ -533,16 +534,28 @@ describe("given a leaked result past its retention that ClickHouse has not delet
         await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
       },
     };
-    const report = await ExperimentStoredErrorRedactionService.create({
-      storedErrors: ClickHouseExperimentStoredErrorRepository.create({ client: dropping }),
+  };
+
+  const redact = ({
+    from,
+    resumeFrom = null,
+    saved = [],
+  }: {
+    from: StoredErrorClient;
+    resumeFrom?: unknown;
+    saved?: StoredErrorRedactionReport[];
+  }) =>
+    ExperimentStoredErrorRedactionService.create({
+      storedErrors: ClickHouseExperimentStoredErrorRepository.create({ client: from }),
       traces: { findErasedTraceIds: async () => [] },
     }).redact({
       dryRun: false,
       signal: new AbortController().signal,
-      resumeFrom: null,
-      save: async () => undefined,
+      resumeFrom,
+      save: async (report) => void saved.push(report),
     });
 
+  const storedErrors = async () => {
     const rows = await client.query({
       query: `
         SELECT ProjectionId AS id, TargetError AS error FROM experiment_run_items FINAL
@@ -551,12 +564,58 @@ describe("given a leaked result past its retention that ClickHouse has not delet
       query_params: { tenantId: RETENTION_TENANT },
       format: "JSONEachRow",
     });
-    expect(await rows.json()).toEqual([
+    return rows.json();
+  };
+
+  /** @scenario "The stored-error cleanup passes a result already past its retention" */
+  it("counts the expired result as kept, and redacts the one after it", async () => {
+    const report = await redact({ from: dropping() });
+
+    expect(await storedErrors()).toEqual([
       { id: "a_expired", error: LEAKED },
       { id: "b_retained", error: REDACTED },
     ]);
     expect(report.rowsRewritten).toBe(1);
     expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "run_1\na_expired" }]);
+  });
+
+  /** @scenario "The stored-error cleanup finishes from a checkpoint stopped at an expired result" */
+  it("finishes from the checkpoint a run saved when the expired result stopped it", async () => {
+    await client.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [stored("a_before", 400)],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+    // The earlier release never learned that a row had expired, so it stopped at this one.
+    const current = dropping();
+    const unaware: StoredErrorClient = {
+      ...current,
+      query: async <Row>(request: Parameters<StoredErrorClient["query"]>[0]) => {
+        const result = await current.query<Row>(request);
+        const rows = result.rows.map((row) => ({ ...row, pastRetention: 0 }));
+        return { ...result, rows };
+      },
+    };
+    const saved: StoredErrorRedactionReport[] = [];
+    await expect(redact({ from: unaware, saved })).rejects.toMatchObject({
+      code: "stored_error_row_kept_changing",
+      at: { tenantId: RETENTION_TENANT, key: "run_1\na_expired" },
+    });
+    const checkpoint = await throughLedgerJsonb(saved.at(-1)!);
+    expect(checkpoint.position).toMatchObject({ afterKey: "run_1\na_before" });
+
+    const report = await redact({ from: current, resumeFrom: checkpoint });
+
+    expect(report.position).toBeNull();
+    expect(report.afterTenantId).toBe(RETENTION_TENANT);
+    expect(report.rowsRewritten).toBe(1);
+    expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "run_1\na_expired" }]);
+    expect(await storedErrors()).toEqual([
+      { id: "a_before", error: REDACTED },
+      { id: "a_expired", error: LEAKED },
+      { id: "b_retained", error: REDACTED },
+    ]);
   });
 });
 
