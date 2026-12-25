@@ -80,6 +80,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the call is refused as ai_call_failed, not retryable
 
   @unit
+  Scenario: A judge call refused for its verdict still says what it cost
+    Given the model answers without a verdict, with one the schema rejects, or cut short
+    When the evaluation module asks for a verdict, by tool or by JSON
+    Then the refusal carries the cost of the call, the same as a valid verdict's
+    And the refusal's response body does not
+
+  @unit
   Scenario: The verdict schema reaches the model as a forced tool call
     When the evaluation module asks for a verdict with its schema
     Then the model is offered one verdict tool whose arguments are that schema

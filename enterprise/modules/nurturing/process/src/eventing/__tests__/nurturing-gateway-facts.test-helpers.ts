@@ -315,8 +315,10 @@ export function inviteAcceptedEvent(userId: string, at: number): Event {
 const isEmailOnlyIdentify = (call: CioBatchCall) =>
   call.type === "identify" && Object.keys(call.traits).join() === "email";
 
+type Holds = Pick<OrganizationApi, "findHeldSignUps">;
+
 /** Customer.io over a recording fetch: every request body, and each fact call it took. */
-function recordingCustomerIo() {
+function recordingCustomerIo(holds?: Holds) {
   const requests: string[] = [];
   const sent: CioBatchCall[] = [];
   /** Call types Customer.io refuses until the test lets them through. */
@@ -331,6 +333,7 @@ function recordingCustomerIo() {
   });
   const service = NurturingService.create({
     users: peopleWithEmails(),
+    holds,
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn,
@@ -351,13 +354,16 @@ export async function gatewayFactsOver({
   claims = MemoryNurturingClaimRepository.create(),
   organizationId = ORGANIZATION_ID,
   postHogOnly = false,
+  holds,
 }: Readonly<{
   claims?: NurturingClaimRepository;
   organizationId?: string;
   /** A deploy with PostHog and no Customer.io key. */
   postHogOnly?: boolean;
+  /** The sign-up hold; nobody is gated without one. */
+  holds?: Holds;
 }> = {}) {
-  const customerIo = recordingCustomerIo();
+  const customerIo = recordingCustomerIo(holds);
   // One mark set for every copy and send, as the app composes them.
   const erasedUsers = MemoryNurturingErasedUserRepository.create();
   const virtualKeys = MemoryNurturingVirtualKeyRepository.create({ erasedUsers });
