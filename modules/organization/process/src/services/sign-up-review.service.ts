@@ -50,6 +50,8 @@ export class SignUpReviewService {
   }
 
   #senders: SignUpReviewSenders | undefined;
+  /** Paid-seat releases running in this process, so calls arriving together record one fact. */
+  readonly #releasing = new Map<string, Promise<void>>();
 
   private constructor(private readonly dependencies: SignUpReviewDependencies) {}
 
@@ -141,6 +143,20 @@ export class SignUpReviewService {
     }
     await this.dependencies.holds.settle({ userId, at: now });
     return { accepted: screenings.length };
+  }
+
+  /**
+   * A paid seat freed an account its review held: accepted in the screening's name, as every
+   * release is, so nurturing replays what the hold kept back. Once settled, a repeat sends nothing.
+   */
+  acceptPaidSeatRelease({ userId }: { userId: string }): Promise<void> {
+    const running = this.#releasing.get(userId);
+    if (running) return running;
+    const started = this.accept({ userId, operatorId: SIGN_UP_SCREENING_OPERATOR_ID })
+      .then(() => undefined)
+      .finally(() => this.#releasing.delete(userId));
+    this.#releasing.set(userId, started);
+    return started;
   }
 
   /**

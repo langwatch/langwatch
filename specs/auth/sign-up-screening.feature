@@ -781,10 +781,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING is "enforce"
     And "xkqzvbtw@gmail.com" signed up and the screening put the account under review
     When the account takes a seat in an organization on a paid plan, through SSO or an invitation
-    Then the account is not under review while that seat lasts
+    Then the account is not under review, and the seat's release is accepted, so it stays free once the seat goes
     And no key of a free organization it also belongs to is held for it
     And a paid seat that cannot be read keeps the hold, and the failure is reported
-    And the account is still offered for Accept, whose accepted fact replays what the hold kept back
 
   @unit
   Scenario: An account switched off and back on still waits on review until staff accept it
@@ -792,7 +791,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And "user_sam" signed up and the screening put the account under review
     When an operator switches "user_sam" off and later back on
     Then the account is still under review and Accept is still on offer
-    And only an operator's Accept records the accepted fact and frees the account
+    And a paid seat taken while the account is off does not release it, at a gated door or in the read of the waiting accounts
+    And without a paid seat, only an operator's Accept records the accepted fact and frees the account
+    And once switched back on, a paid seat frees it like any other and records the accepted fact once
 
   @unit
   Scenario: An account accepted before its review is written stays accepted
@@ -1173,6 +1174,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING "enforce"
     When the accounts waiting on review cannot be read, or a waiting account's paid seat cannot
     Then the read fails rather than naming nobody, and the failure is reported once
+    And the report names the failure's kind alone, never the database's own message, stack or cause
 
   @unit
   Scenario: An unlinked screening holds its account past the reuse window
@@ -1210,6 +1212,16 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the decision model is not asked
 
   @unit
+  Scenario: A paid seat that frees a linked review's hold records its accepted fact
+    Given SIGN_UP_SCREENING "enforce" and "user_sam" signed up and the screening put the account under review
+    And the account takes a seat in an organization on a paid plan
+    When a gated door asks for the account, or the accounts waiting on review are read for a mail
+    Then the review's screening accepted fact is recorded, in the screening's name, and the hold is settled
+    And a later gated door or read records it no second time, nor do two arriving together
+    And an accept that cannot be recorded is reported, lets the paying account through and is tried again at the next read
+    And in watch, where the hold kept nothing back, no accepted fact is recorded
+
+  @unit
   Scenario: A paid seat that frees an unlinked screening's hold inside the reuse window records its accepted fact
     Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
     And the account takes a seat in an organization on a paid plan
@@ -1231,6 +1243,19 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And a newer sign-up for the same address is allowed, and is not linked either
     When the account's first gated door screens it after the reuse window
     Then the older screening's accepted fact is recorded, in the screening's name, before the account is freed
+
+  @unit
+  Scenario: A company check that frees an unlinked screening's hold records its accepted fact
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    When the account creates a company and the company check allows it
+    Then the unlinked screening's accepted fact is recorded, in the screening's name, before the account is freed
+
+  @integration
+  Scenario: Accept's replay reads the person's organizations with their stored sign-up answers
+    Given a person enabled in two organizations, each storing its sign-up answers, and switched off in a third
+    When the person's memberships are read for the replay on Postgres
+    Then the two organizations are returned oldest first, each with its sign-up answers and the person's role
+    And the organization the person is switched off in is left out
 
   @unit
   Scenario: The card says Refused in enforce and Would be refused in watch

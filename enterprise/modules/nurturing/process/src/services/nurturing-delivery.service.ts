@@ -160,7 +160,7 @@ export class NurturingDeliveryService {
     const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
     const ttlSeconds = window.kind === "never" ? null : window.seconds;
     const lease = deliveredLeaseOf(signal);
-    const heldSeconds = lease.kind === "until_sent" ? lease.seconds : ttlSeconds;
+    const heldSeconds = lease.kind === "window" ? ttlSeconds : lease.seconds;
     if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
@@ -170,6 +170,7 @@ export class NurturingDeliveryService {
     if (lease.kind === "until_sent" && sent) {
       await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
     }
+    if (lease.kind === "while_sending") await this.deps.claims.release(deliveredClaim);
     this.toPostHogSafely(signal);
     await this.parts.memberIdentify?.codingAgentMembers(signal);
     await this.parts.ownCodingDelivery?.deliver(signal);

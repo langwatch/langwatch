@@ -6,7 +6,7 @@ import type { UserApi } from "@langwatch/user-contract";
 
 import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
-import { readFor, failedStepOf } from "../rules/nurturing-accept-read.rules.ts";
+import { errorTypeOf, failedStepOf, readFor } from "../rules/nurturing-accept-read.rules.ts";
 import { unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import { createdPersonTraits } from "../rules/nurturing-signup-identification-service.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
@@ -15,7 +15,9 @@ import type { NurturingSignupReplayService } from "./nurturing-signup-replay.ser
 import { NurturingStagedSendService } from "./nurturing-staged-send.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
-const logger = createLogger("langwatch:nurturing:sign-up-accepted");
+type AcceptLogger = Readonly<{
+  error(payload: Readonly<Record<string, unknown>>, message: string): void;
+}>;
 
 type SignupAcceptedDependencies = Readonly<{
   claims: NurturingClaimRepository;
@@ -30,6 +32,7 @@ type SignupAcceptedDependencies = Readonly<{
     channel: CustomerIoChannel;
     users: Pick<UserApi, "getProfiles">;
   }) => NurturingService;
+  logger?: AcceptLogger;
 }>;
 
 /**
@@ -41,7 +44,11 @@ export class NurturingSignupAcceptedService {
     return new NurturingSignupAcceptedService(dependencies);
   }
 
-  private constructor(private readonly dependencies: SignupAcceptedDependencies) {}
+  private readonly logger: AcceptLogger;
+
+  private constructor(private readonly dependencies: SignupAcceptedDependencies) {
+    this.logger = dependencies.logger ?? createLogger("langwatch:nurturing:sign-up-accepted");
+  }
 
   /**
    * Everything is read before anything is sent. A failed read, a refused send or a hold not yet
@@ -58,9 +65,9 @@ export class NurturingSignupAcceptedService {
     try {
       await this.greet(signal);
     } catch (error) {
-      const step = failedStepOf(error);
-      logger.error(
-        { error, step, userId },
+      // The step and the error's class only: a store's message can carry a person's data.
+      this.logger.error(
+        { step: failedStepOf(error), errorType: errorTypeOf(error), userId },
         "an accepted sign-up was not sent to Customer.io; it is retried, and after its final " +
           "attempt its group is blocked: resend it from /ops/queues with Unblock",
       );

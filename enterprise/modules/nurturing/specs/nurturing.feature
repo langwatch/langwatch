@@ -460,6 +460,14 @@ Feature: Nurturing sends the signals its owners record
     When the same or a second acceptance is delivered
     Then Customer.io is sent nothing more
 
+  # The Accept's claim is given back once its replay went: the held mark is what stops a repeat.
+  @unit
+  Scenario: A person held again after an Accept is sent what the second hold held back
+    Given an accepted sign-up that a later screening holds again within a week
+    And a join is held back while they wait the second time
+    When staff accept them again
+    Then Customer.io receives the join and "joined_organization" once, then "signup_accepted"
+
   @unit
   Scenario: A join held back is sent once on Accept
     Given a held sign-up that accepted an invitation
@@ -479,6 +487,12 @@ Feature: Nurturing sends the signals its owners record
     Then the person's email is told as verified, the organization's plan as free and its usage as it stands
 
   @unit
+  Scenario: An Accept keeps a plan bought while the person waited
+    Given a held sign-up whose organization subscribed to a paid plan while it waited
+    When staff accept it after it onboarded, accepted an invitation or was added by the SSO domain match
+    Then the last plan the organization is told is the paid one, never free
+
+  @unit
   Scenario: An accepted sign-up's current traits are told before its sign-up is
     Given a held sign-up that sent traces while it waited
     When staff accept it
@@ -489,6 +503,7 @@ Feature: Nurturing sends the signals its owners record
     Given a held sign-up, one of whose current values cannot be read
     When staff accept it
     Then Customer.io is sent nothing, nothing is marked as sent and the failed step is logged with the user's id
+    And the log line and the job's error name the step and the error's class only, never its message
     And the retry, once the read works, sends everything once
 
   @unit

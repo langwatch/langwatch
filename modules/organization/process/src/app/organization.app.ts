@@ -735,6 +735,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       plans: setup.dependencies.entitlement,
       screening: signUpScreening,
       awaiting: signUpAwaiting,
+      releases: signUpReviews,
+      users: setup.dependencies.users,
       signals: infrastructure.signals,
     });
 

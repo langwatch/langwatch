@@ -21,16 +21,23 @@ export function isConfirmedAfterSend(signal: NurturingSignal): boolean {
   return signal.kind === "key_budget_threshold";
 }
 
-/** A claim held short until its send confirms it, or for its whole window from the start. */
-export type NurturingDeliveredLease = { kind: "until_sent"; seconds: number } | { kind: "window" };
+/**
+ * A claim held short until its send confirms it, held short and given back once its send went, or
+ * held for its whole window from the start.
+ */
+export type NurturingDeliveredLease =
+  | { kind: "until_sent"; seconds: number }
+  | { kind: "while_sending"; seconds: number }
+  | { kind: "window" };
 
 /** How a signal's delivered claim is held before its send went. */
 export function deliveredLeaseOf(signal: NurturingSignal): NurturingDeliveredLease {
   if (isConfirmedAfterSend(signal)) {
     return { kind: "until_sent", seconds: UNCONFIRMED_WINDOW_SECONDS };
   }
+  // The held mark stops a repeat; a kept claim would drop the Accept of a person held again.
   if (signal.kind === "signup_accepted") {
-    return { kind: "until_sent", seconds: ACCEPT_LEASE_SECONDS };
+    return { kind: "while_sending", seconds: ACCEPT_LEASE_SECONDS };
   }
   return { kind: "window" };
 }

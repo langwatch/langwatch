@@ -392,15 +392,16 @@ export interface OrganizationApi {
   ): Promise<{ accepted: number }>;
   /**
    * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
-   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
-   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+   * the runner gate on; never with a paid seat, whose release enforce accepts; an unscreened one is
+   * screened now. Never throws: a failed read is reported, `failClosed` holding in enforce only.
    */
   isUnderReview(
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean>;
   /**
-   * Which of these accounts wait on sign-up review now (enforce only). Reads only, so nobody is
-   * screened; a failed read, a paid seat's too, is reported and rejects, so the caller retries.
+   * Which of these accounts wait on sign-up review now (enforce only). Nobody is screened; a paid
+   * seat that frees a waiting review records its accept. A failed read, a paid seat's too, is
+   * reported and rejects, so the caller retries.
    */
   findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
   /**

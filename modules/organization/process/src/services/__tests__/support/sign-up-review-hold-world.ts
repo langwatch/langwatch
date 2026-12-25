@@ -37,6 +37,8 @@ export type HoldOptions = {
   modelMode?: SignUpScreeningMode;
   /** `SIGN_UP_RUNNER_GATE`; on unless a test turns it off. */
   runnerGate?: boolean;
+  /** Staff review recording a paid seat's release; the world's own unless a test swaps it. */
+  releases?: Pick<SignUpReviewService, "acceptPaidSeatRelease">;
 };
 
 /** The decision model gives no answer unless a test scripts one. */
@@ -56,6 +58,8 @@ export function holdWorld() {
     accounts: new Map<string, Account>(),
     accountReads: 0,
     paidOrganizations: new Set<string>(),
+    /** Accounts staff switched off (ADR-209), each read back with a `deactivatedAt`. */
+    deactivated: new Set<string>(),
     organizations: MemoryOrganizationDatabase.create(),
     clock: START as Instant,
     ids: 0,
@@ -104,7 +108,10 @@ export function holdWorld() {
   const users = {
     findById: async ({ id }: { id: string }) => {
       world.accountReads++;
-      return world.accounts.get(id) ?? null;
+      const account = world.accounts.get(id);
+      if (!account) return null;
+      const deactivatedAt = world.deactivated.has(id) ? new Date(START.epochMilliseconds) : null;
+      return { ...account, deactivatedAt };
     },
     getProfiles: async ({ userIds }: { userIds: readonly string[] }) => {
       world.accountReads++;
@@ -165,7 +172,7 @@ export function holdWorld() {
 
   /** The hold the gated doors ask, over its own screening. */
   function hold(options: HoldOptions = {}) {
-    const { mode = "enforce", store = world.reviews, runnerGate = true } = options;
+    const { mode = "enforce", store = world.reviews, runnerGate = true, releases } = options;
     return SignUpReviewHoldService.create({
       mode,
       runnerGate,
@@ -175,6 +182,8 @@ export function holdWorld() {
       plans,
       screening: screening(options),
       awaiting: awaiting(),
+      releases: releases ?? review(),
+      users,
       signals: { reportError: (failure) => world.reported.push(failure) },
     });
   }

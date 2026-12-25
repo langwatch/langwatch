@@ -27,7 +27,7 @@ export type SignupReplayDependencies = Readonly<{
   organizationsCreated: Pick<NurturingOrganizationCreatedRepository, "findOrganizationCreatedAt">;
   currentTraits: Pick<
     NurturingSignupCurrentTraitsService,
-    "send" | "sendFlags" | "readTraces" | "readVariant"
+    "send" | "sendFlags" | "readTraces" | "readVariant" | "getPlan"
   >;
 }>;
 
@@ -102,7 +102,7 @@ export class NurturingSignupReplayService {
         ? { ...call, messageId: `${call.event}:${userId}:${organizationId}` }
         : call,
     );
-    await customerIo.batchOrThrow(await this.withCreatedAt({ calls, organizationId }));
+    await customerIo.batchOrThrow(await this.withCompanyTraits({ calls, organizationId }));
     for (const send of marked) {
       if (send.kind !== "signed_up") await this.trackJoined({ accepted, membership, send });
       await heldBack.clear(send);
@@ -158,8 +158,11 @@ export class NurturingSignupReplayService {
     return withSignUpDate({ calls, accepted });
   }
 
-  /** Nurturing's copy of the creation time and the onboarding variant, as at creation. */
-  private async withCreatedAt({
+  /**
+   * Nurturing's copy of the creation time and the onboarding variant, as at creation, and the plan
+   * as it is now: a sign-up's group says free, and a plan bought while held must not be undone.
+   */
+  private async withCompanyTraits({
     calls,
     organizationId,
   }: Readonly<{ calls: CioBatchCall[]; organizationId: string }>): Promise<CioBatchCall[]> {
@@ -168,10 +171,13 @@ export class NurturingSignupReplayService {
       read: () =>
         this.dependencies.organizationsCreated.findOrganizationCreatedAt({ organizationId }),
     });
-    const variant = await this.dependencies.currentTraits.readVariant({ organizationId });
+    const { currentTraits } = this.dependencies;
+    const variant = await currentTraits.readVariant({ organizationId });
+    const plan = await currentTraits.getPlan({ organizationId });
     const created = {
       ...companyTraits({ projectCount: null, organizationCreatedAt }),
       ...(variant ? { onboarding_variant: variant } : {}),
+      ...(plan.kind === "told" ? { plan: plan.plan } : {}),
     };
     return calls.map((call) =>
       call.type === "group" ? { ...call, traits: { ...call.traits, ...created } } : call,

@@ -516,6 +516,39 @@ describe("given signed_up went out before the hold", () => {
   });
 });
 
+describe("given an accepted sign-up that a later screening holds again", () => {
+  /** @scenario A person held again after an Accept is sent what the second hold held back */
+  it("sends the join held back the second time on the second Accept", async () => {
+    const invited = { ...membership, organizationId: "org-2", organizationName: "Beta" };
+    const { accept, deliver, hold, onboard, sent } = await world({
+      memberships: [membership, { ...invited, role: "MEMBER" }],
+    });
+    await onboard();
+    await accept();
+    const firstAccept = sent().length;
+
+    hold.active = true;
+    await deliver({
+      type: INVITE_ACCEPTED_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-2",
+        organizationName: "Beta",
+        inviteId: "invite-1",
+        role: "MEMBER",
+        occurredAt: Date.UTC(2026, 11, 1),
+      },
+    });
+    expect(sent()).toHaveLength(firstAccept);
+    await accept({ screeningId: "s_2", occurredAt: Date.UTC(2026, 11, 2) });
+
+    const second = names(sent().slice(firstAccept));
+    expect(second.filter((name) => name === "joined_via_invite")).toHaveLength(1);
+    expect(second.filter((name) => name === "joined_organization")).toHaveLength(1);
+    expect(second.at(-1)).toBe("signup_accepted");
+  });
+});
+
 describe("given a held sign-up that accepted an invitation", () => {
   /** @scenario A join held back is sent once on Accept */
   it("sends the join and joined_organization once", async () => {
@@ -696,7 +729,7 @@ describe("given a read for an accepted sign-up fails", () => {
     await w.onboard();
     const broken = fail(w);
 
-    await expect(w.accept()).rejects.toThrow("unavailable");
+    await expect(w.accept()).rejects.toThrow("could not read");
     expect(w.sent()).toEqual([]);
 
     broken.mockRestore();
@@ -755,6 +788,57 @@ async function runEvaluationAndSimulation(repositories: Repositories) {
   await repositories.milestones.countEvaluation({ organizationId, by: 1 });
   await repositories.milestones.countSimulationRun({ organizationId, by: 1 });
 }
+
+describe("given a held sign-up whose organization subscribed while it waited", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const joined = { tenantId: "user-1", organizationId: "org-1", organizationName: "Acme" };
+
+  /** @scenario An Accept keeps a plan bought while the person waited */
+  it.each([
+    { how: "onboarded", role: "ADMIN", arrive: (w: World) => w.onboard() },
+    {
+      how: "accepted an invitation",
+      role: "MEMBER",
+      arrive: (w: World) =>
+        w.deliver({
+          type: INVITE_ACCEPTED_EVENT_TYPE,
+          data: {
+            ...joined,
+            inviteId: "invite-1",
+            role: "MEMBER",
+            occurredAt: Date.UTC(2026, 11, 1),
+          },
+        }),
+    },
+    {
+      how: "was added by the SSO domain match",
+      role: "MEMBER",
+      arrive: (w: World) =>
+        w.deliver({
+          type: SSO_AUTO_ADDED_EVENT_TYPE,
+          data: {
+            ...joined,
+            tenantId: "org-1",
+            role: "MEMBER",
+            occurredAt: Date.UTC(2026, 11, 1),
+          },
+        }),
+    },
+  ])("tells the paid plan last, never free, for a person who $how", async ({ role, arrive }) => {
+    const w = await world({ memberships: [{ ...membership, role }] });
+    await arrive(w);
+    await subscribe(w.repositories);
+
+    await w.accept({ occurredAt: Date.UTC(2026, 11, 2) });
+
+    const told = w
+      .sent()
+      .filter((call) => call.type === "group" && call.groupId === "org-1")
+      .flatMap((call) => (call.traits?.plan === undefined ? [] : [call.traits.plan]));
+    expect(told).not.toContain("free");
+    expect(told.at(-1)).toBe("growth");
+  });
+});
 
 describe("given a held sign-up that used the product while it waited", () => {
   /** @scenario An Accept tells what the person did while waiting */

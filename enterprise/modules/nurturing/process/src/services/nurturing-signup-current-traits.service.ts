@@ -48,6 +48,9 @@ export type SignupCurrentTraitsDependencies = Readonly<{
   }) => Promise<void>;
 }>;
 
+/** What billing has told of an organization's plan, as Customer.io's `plan`. */
+export type KnownPlan = Readonly<{ kind: "told"; plan: string } | { kind: "untold" }>;
+
 /**
  * What an accepted person's traits read now, sent before anything a campaign starts on. A read
  * that fails fails the acceptance, naming what could not be read.
@@ -154,6 +157,17 @@ export class NurturingSignupCurrentTraitsService {
     });
   }
 
+  /** The organization's plan as Customer.io's `plan`, or `untold` when billing has told none. */
+  getPlan({ organizationId }: Readonly<{ organizationId: string }>): Promise<KnownPlan> {
+    return readFor({
+      step: "the organization's plan",
+      read: async () => {
+        const plan = await this.planOf(organizationId);
+        return plan === undefined ? { kind: "untold" } : { kind: "told", plan };
+      },
+    });
+  }
+
   readTraces(input: Readonly<{ userId: string; organizationId: string }>): Promise<KnownTraces> {
     return readFor({
       step: "traces",
@@ -175,20 +189,19 @@ export class NurturingSignupCurrentTraitsService {
 
   /** Undefined when billing has told no plan for any of the organizations. */
   private async hasSubscription(organizationIds: readonly string[]): Promise<boolean | undefined> {
-    const reads = await Promise.all(
-      organizationIds.map((organizationId) =>
-        this.dependencies.plans.get(organizationId, {
-          aggregateId: organizationId,
-          tenantId: createTenantId(organizationId),
-        }),
-      ),
-    );
-    const plans = reads.flatMap((read) => {
-      if (read.kind !== "folded") return [];
-      const { held } = read.state;
-      return held.outcome === "held" && held.fact.plan ? [customerIoPlanOf(held.fact.plan)] : [];
-    });
+    const reads = await Promise.all(organizationIds.map((id) => this.planOf(id)));
+    const plans = reads.filter((plan) => plan !== undefined);
     return plans.length === 0 ? undefined : plans.some((plan) => plan !== "free");
+  }
+
+  private async planOf(organizationId: string): Promise<string | undefined> {
+    const read = await this.dependencies.plans.get(organizationId, {
+      aggregateId: organizationId,
+      tenantId: createTenantId(organizationId),
+    });
+    if (read.kind !== "folded") return undefined;
+    const { held } = read.state;
+    return held.outcome === "held" && held.fact.plan ? customerIoPlanOf(held.fact.plan) : undefined;
   }
 
   private async organizationRows(

@@ -187,6 +187,8 @@ export function screeningWorld() {
       plans: { getActivePlan: async () => ({ free: true }) },
       screening: service,
       awaiting: awaiting(),
+      releases: review(),
+      users: { findById: async () => null },
       signals: { reportError: report },
     });
 

@@ -6,7 +6,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
+import { SIGN_UP_REVIEW_HOLD_FAILURE } from "../../rules/sign-up-review-hold.rules.ts";
 import { holdWorld, type HoldWorld } from "./support/sign-up-review-hold-world.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 const HELD = "xkqzvbtw@gmail.com";
 
@@ -68,6 +71,40 @@ describe("SignUpReviewHoldService.findHeld()", () => {
       );
       expect(w.reported).toHaveLength(1);
     });
+
+    /** @scenario "A failed read of who waits on review fails for its caller to retry" */
+    it("reports a failed read by its kind alone, at the read and at a gated door", async () => {
+      const hold = w.hold({ store: w.failingReviews() });
+
+      await expect(hold.findHeld({ userIds: ["user_held"] })).rejects.toThrow("unreachable");
+      await expect(hold.isUnderReview({ userId: "user_held" })).resolves.toBe(false);
+
+      expect(w.reported).toHaveLength(2);
+      for (const reported of w.reported as Error[]) {
+        expect(reported).toMatchObject({ name: "Error", message: SIGN_UP_REVIEW_HOLD_FAILURE });
+        expect(reported.cause).toBeUndefined();
+        expect(reported.stack).not.toContain("the review store is unreachable");
+      }
+    });
+
+    /** @scenario "A failed read of who waits on review fails for its caller to retry" */
+    it("reports an unreachable Postgres by its error class, never the database's message", async () => {
+      const hold = w.hold({ store: PrismaSignUpReviewRepository.create(unreachableDatabase()) });
+
+      const raw: unknown = await hold.findHeld({ userIds: ["user_held"] }).catch((e: unknown) => e);
+
+      expect(raw).toBeInstanceOf(Error);
+      const failure = raw as Error;
+      expect(w.reported).toHaveLength(1);
+      const [reported] = w.reported as Error[];
+      expect(reported).toMatchObject({
+        name: failure.constructor.name,
+        message: SIGN_UP_REVIEW_HOLD_FAILURE,
+      });
+      expect(reported?.cause).toBeUndefined();
+      expect(`${reported?.message} ${reported?.stack}`).not.toContain(failure.message);
+      expect(`${reported?.message} ${reported?.stack}`).not.toContain("127.0.0.1");
+    }, 15_000);
   });
 
   describe("given watch or off", () => {

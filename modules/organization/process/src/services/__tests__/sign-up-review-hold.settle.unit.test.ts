@@ -149,32 +149,106 @@ describe("SignUpReviewHoldService", () => {
   });
 
   describe("when an account under review takes a seat in a paying organization", () => {
-    /** @scenario "A member who joins a paying organization after sign-up is not held" */
-    it("lets the member through while the paid seat lasts, and holds them again once it goes", async () => {
-      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+    /** A held sign-up that then took a seat in a paying organization, five minutes on. */
+    const paidAfterSignUp = async () => {
+      const screening = await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
       w.member({ userId: "user_unsure", organizationId: "org_paid" });
       w.paidOrganizations.add("org_paid");
+      w.clock = START.add({ minutes: 5 });
+      return {
+        tenantId: "platform",
+        screeningId: screening.screeningId,
+        userId: "user_unsure",
+        operatorId: "sign_up_screening",
+        occurredAt: w.clock.epochMilliseconds,
+      };
+    };
+
+    /** @scenario "A member who joins a paying organization after sign-up is not held" */
+    it("lets the member through, and keeps them free once the seat goes, as its release was accepted", async () => {
+      await paidAfterSignUp();
 
       await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
 
       w.paidOrganizations.delete("org_paid");
-      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
     });
 
-    /** @scenario "A member who joins a paying organization after sign-up is not held" */
-    it("keeps a reviewed member offered for Accept while the seat lets them through", async () => {
-      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
-      w.member({ userId: "user_unsure", organizationId: "org_paid" });
-      w.paidOrganizations.add("org_paid");
+    /** @scenario "A paid seat that frees a linked review's hold records its accepted fact" */
+    it("records the review's screening accepted, once, when a gated door finds the paid seat", async () => {
+      const fact = await paidAfterSignUp();
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
       await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
 
-      // The seat only lets them through: staff's Accept is the release, and its fact the replay.
-      expect(w.accepted).toEqual([]);
+      expect(w.accepted).toEqual([fact]);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).toEqual(w.clock);
       await expect(w.review().reviews({ userIds: ["user_unsure"] })).resolves.toEqual([
-        expect.objectContaining({ userId: "user_unsure", underReview: true }),
+        expect.objectContaining({ userId: "user_unsure", underReview: false }),
       ]);
-      await expect(w.accept({ userId: "user_unsure" })).resolves.toEqual({ accepted: 1 });
-      expect(w.accepted).toEqual([expect.objectContaining({ userId: "user_unsure" })]);
+    });
+
+    /** @scenario "A paid seat that frees a linked review's hold records its accepted fact" */
+    it("records it when the waiting accounts are read for a mail, and no second time", async () => {
+      const fact = await paidAfterSignUp();
+
+      await expect(w.hold().findHeld({ userIds: ["user_unsure"] })).resolves.toEqual([]);
+      await expect(w.hold().findHeld({ userIds: ["user_unsure"] })).resolves.toEqual([]);
+
+      expect(w.accepted).toEqual([fact]);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).toEqual(w.clock);
+    });
+
+    /** @scenario "A paid seat that frees a linked review's hold records its accepted fact" */
+    it("records one accepted fact for a door and a read arriving together", async () => {
+      const fact = await paidAfterSignUp();
+      const hold = w.hold();
+
+      await expect(
+        Promise.all([
+          hold.isUnderReview({ userId: "user_unsure" }),
+          hold.findHeld({ userIds: ["user_unsure"] }),
+        ]),
+      ).resolves.toEqual([false, []]);
+
+      expect(w.accepted).toEqual([fact]);
+    });
+
+    /** @scenario "A paid seat that frees a linked review's hold records its accepted fact" */
+    it("lets the paying account through, reports and tries again when the accept cannot be sent", async () => {
+      const fact = await paidAfterSignUp();
+      const failing = w.review();
+      failing.connect({
+        acceptSignUpScreening: {
+          send: async () => {
+            throw new Error("the event store is unreachable");
+          },
+        },
+        recordSignUpScreeningSwitchedOff: { send: async () => {} },
+      });
+
+      await expect(
+        w.hold({ releases: failing }).isUnderReview({ userId: "user_unsure" }),
+      ).resolves.toBe(false);
+      await expect(
+        w.hold({ releases: failing }).findHeld({ userIds: ["user_unsure"] }),
+      ).resolves.toEqual([]);
+      expect(w.reported).toHaveLength(2);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).toBeNull();
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+      expect(w.accepted).toEqual([fact]);
+    });
+
+    /** @scenario "A paid seat that frees a linked review's hold records its accepted fact" */
+    it("records nothing for a paid seat in watch, where the hold kept nothing back", async () => {
+      await paidAfterSignUp();
+
+      await expect(
+        w.hold({ mode: "watch" }).isUnderReview({ userId: "user_unsure", runsCode: true }),
+      ).resolves.toBe(false);
+
+      expect(w.accepted).toEqual([]);
     });
 
     /** @scenario "A paid seat that frees an unlinked screening's hold records its accepted fact" */
@@ -270,6 +344,53 @@ describe("SignUpReviewHoldService", () => {
 
       await expect(service.isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
       expect(w.reported).toHaveLength(1);
+    });
+  });
+
+  describe("when a switched-off account under review gets a paid seat", () => {
+    /** A held founder staff switched off, then a colleague paid for the organization. */
+    const paidWhileSwitchedOff = async () => {
+      await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      await w.review().switchedOff({ userId: "user_unsure", occurredAt: START.epochMilliseconds });
+      w.deactivated.add("user_unsure");
+      w.member({ userId: "user_unsure", organizationId: "org_paid" });
+      w.paidOrganizations.add("org_paid");
+      w.clock = START.add({ minutes: 5 });
+    };
+
+    /** @scenario "An account switched off and back on still waits on review until staff accept it" */
+    it("still names the account held when the waiting accounts are read, and accepts nothing", async () => {
+      await paidWhileSwitchedOff();
+
+      await expect(w.hold().findHeld({ userIds: ["user_unsure"] })).resolves.toEqual([
+        "user_unsure",
+      ]);
+
+      expect(w.accepted).toEqual([]);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).toBeNull();
+    });
+
+    /** @scenario "An account switched off and back on still waits on review until staff accept it" */
+    it("keeps the account under review at a gated door, and accepts nothing", async () => {
+      await paidWhileSwitchedOff();
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
+
+      expect(w.accepted).toEqual([]);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).toBeNull();
+    });
+
+    /** @scenario "An account switched off and back on still waits on review until staff accept it" */
+    it("frees the account once it is switched back on, recording the accept once", async () => {
+      await paidWhileSwitchedOff();
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(true);
+
+      w.deactivated.delete("user_unsure");
+
+      await expect(w.hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
+      await expect(w.hold().findHeld({ userIds: ["user_unsure"] })).resolves.toEqual([]);
+      expect(w.accepted).toHaveLength(1);
+      expect(w.reviews.rows.get("user_unsure")?.settledAt).not.toBeNull();
     });
   });
 
