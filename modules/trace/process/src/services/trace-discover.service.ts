@@ -154,7 +154,7 @@ function collectDiscoverOutcomes(settled: PromiseSettledResult<Outcome>[]): {
   for (const result of settled) {
     if (result.status === "rejected") {
       discoverLogger.warn(
-        { error: String(result.reason) },
+        { error: result.reason as unknown },
         "Facet discovery query failed, omitting affected facets",
       );
       continue;

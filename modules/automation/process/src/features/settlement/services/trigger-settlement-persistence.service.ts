@@ -370,9 +370,7 @@ export class TriggerSettlementPersistenceService {
         triggerId: page.triggerId,
         failed: page.retryableFailures.length,
         pageSize,
-        errorType: representative instanceof Error ? representative.name : typeof representative,
-        errorMessage:
-          representative instanceof Error ? representative.message : String(representative),
+        error: representative,
       },
       "Persist page had retryable failures. Retrying the page; claimed traces no-op on the retry",
     );

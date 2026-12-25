@@ -10,9 +10,10 @@ import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contrac
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type * as observabilityModule from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { stoppedByDailyCap } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
@@ -28,6 +29,12 @@ import {
 } from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
+
+/** The application's logger with its filter, at the level production writes. */
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observabilityModule>();
+  return { ...actual, ...actual.createLoggerFactory({ environment: "test", level: "info" }) };
+});
 
 const PROJECT = "project-batch";
 const MONITOR = "monitor-batch";
@@ -455,6 +462,24 @@ describe("a batch window's run", () => {
   });
 
   /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
+  /** @scenario "The log of a failed window does not hold the member's statement" */
+  it("logs ClickHouse's refusal by its type, never by the statement it quotes", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    failCount = Object.assign(new Error("Unknown identifier in scope SELECT 'zq7marka'"), {
+      name: "ClickHouseError",
+      code: "47",
+      type: "UNKNOWN_IDENTIFIER",
+    });
+
+    await run();
+    const line = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+    stdout.mockRestore();
+
+    expect(line).toContain("A batch window failed");
+    expect(line).toContain("UNKNOWN_IDENTIFIER");
+    expect(line).not.toContain("zq7marka");
+  });
+
   it("records a window left running for over an hour as crashed, with that reason", async () => {
     const stale = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
     await windows.claim({

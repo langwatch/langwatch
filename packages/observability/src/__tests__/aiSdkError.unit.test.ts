@@ -4,7 +4,6 @@ import {
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
-import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createLoggerFactory, type Logger } from "../logger.ts";
@@ -107,6 +106,11 @@ const PARSER_ERRORS: [string, unknown][] = [
   ["a value ClickHouse cannot read", clickHouseError("CANNOT_PARSE_TEXT", "6")],
   ["a name ClickHouse does not know", clickHouseError("UNKNOWN_IDENTIFIER", "47")],
   ["a type ClickHouse refuses", clickHouseError("ILLEGAL_TYPE_OF_ARGUMENT", "43")],
+  ["a value out of range", clickHouseError("VALUE_IS_OUT_OF_RANGE_OF_DATA_TYPE", "321")],
+  ["a decimal too long", clickHouseError("DECIMAL_OVERFLOW", "407")],
+  ["a column that is missing", clickHouseError("THERE_IS_NO_COLUMN", "8")],
+  ["a string too long", clickHouseError("TOO_LARGE_STRING_SIZE", "131")],
+  ["a type ClickHouse adds later", clickHouseError("SOMETHING_NEW", "9999")],
   ["a refused input", handled({ code: "lwql_unparseable", httpStatus: 400, fault: "customer" })],
   ["a refused field", handled({ code: "validation_error", httpStatus: 422, fault: "customer" })],
   ["a name that is not there", handled({ code: "suite_not_found", httpStatus: 404 })],
@@ -217,7 +221,7 @@ describe("logging an AI SDK error", () => {
   });
 
   /** @scenario "Errors around an AI error are logged without their text" */
-  it("leaves an error with no AI error in it as it was", () => {
+  it("keeps the text of an error with no AI error in it", () => {
     const error = Object.assign(new RangeError("too far"), {
       at: new Date(0),
       link: new URL("https://acme.test/"),
@@ -227,9 +231,9 @@ describe("logging an AI SDK error", () => {
     expect(parsed).toMatchObject({
       msg: "too far",
       err: { type: "RangeError", message: "too far", at: "1970-01-01T00:00:00.000Z" },
-      other: { at: "1970-01-01T00:00:00.000Z", link: "https://acme.test/" },
+      other: { type: "RangeError", message: "too far", at: "1970-01-01T00:00:00.000Z" },
     });
-    expect(parsed.err).toEqual(JSON.parse(JSON.stringify(pino.stdSerializers.err(error))));
+    expect(parsed.err.stack).toBe(error.stack);
   });
 
   /** @scenario "An error that quotes the input it could not read is logged without it" */

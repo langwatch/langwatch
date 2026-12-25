@@ -501,15 +501,6 @@ function buildPageSharedParams({
   };
 }
 
-/** What a failed list read logs: the project, and the error's message and stack. */
-function listFailureLogFields({ projectId, error }: { projectId: string; error: unknown }) {
-  return {
-    projectId,
-    error: error instanceof Error ? error.message : error,
-    stack: error instanceof Error ? error.stack : undefined,
-  };
-}
-
 /** The list page's last trace as the cursor seeks it: its time on the paged axis, and its id. */
 function sortKeyOf({ last, dateField }: { last: TraceSummaryData; dateField: TraceDateField }): {
   timestamp: number;
@@ -1677,7 +1668,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           };
         } catch (error) {
           this.logger.warn(
-            listFailureLogFields({ projectId: input.projectId, error }),
+            { projectId: input.projectId, error },
             "Failed to fetch all traces from ClickHouse",
           );
           throw error;

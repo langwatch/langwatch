@@ -116,13 +116,19 @@ describe("Redis credentials in logged errors", () => {
   });
 
   describe("when another command fails", () => {
-    it("keeps its arguments", () => {
-      const error = Object.assign(new Error("WRONGTYPE"), {
-        command: { name: "get", args: ["some-key"] },
-      });
+    /** @scenario "A failed Redis command is logged without what it wrote" */
+    it("keeps its key and drops what it wrote", () => {
+      const error = Object.assign(
+        new Error("ERR unknown command 'publish', with args beginning with: 'updates' 'zq7marka' "),
+        { command: { name: "publish", args: ["updates", "zq7marka"] } },
+      );
       const [line] = captureLines((logger) => logger.error({ error }, "redis error"));
 
-      expect(JSON.parse(line ?? "{}").error.command.args).toEqual(["some-key"]);
+      expect(JSON.parse(line ?? "{}").error.command).toEqual({
+        name: "publish",
+        args: ["updates", "[redacted]"],
+      });
+      expect(line).not.toContain("zq7marka");
     });
   });
 });

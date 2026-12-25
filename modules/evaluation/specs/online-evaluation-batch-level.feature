@@ -205,6 +205,13 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the next tick does not run it again
 
   @unit
+  Scenario: The log of a failed window does not hold the member's statement
+    Given ClickHouse refuses the statement and quotes it in its answer
+    When the window runs
+    Then the log line names ClickHouse's error type
+    And the statement is nowhere in the line
+
+  @unit
   Scenario: A window that fails after it began sending keeps what it matched and sent
     Given the window counted 3,000 matching traces and sent its first page of 1,000
     When the next keys pass fails
