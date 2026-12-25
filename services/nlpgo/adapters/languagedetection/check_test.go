@@ -184,6 +184,52 @@ func TestCheck_CallerLeaves(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// manyLetterGroups is a text of three-letter words, all different. It scores low enough in every
+// language to need more terms of the exponent than the other texts here, so no test before this
+// one has worked them out.
+func manyLetterGroups() string {
+	var text strings.Builder
+	for first := 'a'; first <= 'c'; first++ {
+		for second := 'a'; second <= 'z'; second++ {
+			for third := 'a'; third <= 'z'; third++ {
+				text.WriteString(string([]rune{first, second, third, ' '}))
+			}
+		}
+	}
+	return text.String()
+}
+
+// @scenario "Long texts checked at the same time get the answer each gets alone"
+func TestCheck_LongTextsAtTheSameTime(t *testing.T) {
+	entry := Entry{Output: manyLetterGroups()}
+	settings := settingsOf(t, `{"check_for":"output_matches_language"}`)
+
+	got := make([]Result, 4)
+	var running sync.WaitGroup
+	for i := range got {
+		running.Go(func() {
+			result, err := Check(t.Context(), entry, settings)
+			if assert.NoError(t, err) {
+				got[i] = result
+			}
+		})
+	}
+	running.Wait()
+
+	alone := check(t, entry, settings)
+	require.Equal(t, statusProcessed, alone.Status)
+	for _, result := range got {
+		assert.Equal(t, verdictOf(alone), verdictOf(result))
+		assert.Equal(t, alone.Details, result.Details)
+		require.NotNil(t, result.RawResponse)
+		require.Len(t, result.RawResponse.Output, len(alone.RawResponse.Output))
+		for i, want := range alone.RawResponse.Output {
+			assert.Equal(t, want.code, result.RawResponse.Output[i].code)
+			assert.InDelta(t, want.confidence, result.RawResponse.Output[i].confidence, 1e-9, want.code)
+		}
+	}
+}
+
 type comparedText struct {
 	ID        string `json:"id"`
 	Check     string `json:"check"`

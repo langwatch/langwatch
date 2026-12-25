@@ -27,7 +27,7 @@ export function traceEvaluationOf({ evaluation }: { evaluation: TraceEvaluationD
 }
 
 /** The evaluation without the trace's content: score, verdict, label and status stay. */
-export function withoutEvaluationContent(evaluation: Evaluation): Evaluation {
+export function withoutEvaluationContent({ evaluation }: { evaluation: Evaluation }): Evaluation {
   return {
     ...evaluation,
     details: null,
