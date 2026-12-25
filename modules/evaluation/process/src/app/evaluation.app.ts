@@ -631,6 +631,7 @@ export class EvaluationModule implements EvaluationApiContract {
       organizations: dependencies.organizations,
       mail: dependencies.notifications,
     });
+    const models = EvaluationModelCascadeService.create(dependencies.modelProviders);
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       clock: EvaluationBatchClockService.create({
@@ -645,6 +646,7 @@ export class EvaluationModule implements EvaluationApiContract {
           costs,
           confirmedOrganization,
           topics: channels.topics,
+          models,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,
@@ -772,7 +774,7 @@ export class EvaluationModule implements EvaluationApiContract {
           findDatasetBySlug: (input) => datasets.findDatasetBySlug(input),
         },
         savedEvaluators: EvaluationSavedEvaluatorService.create(dependencies.evaluators),
-        models: EvaluationModelCascadeService.create(dependencies.modelProviders),
+        models,
         ledger: {
           recordCost: (input) => costs.recordEntry(input),
           recordDatasetRow: (input) => datasets.recordDatasetRow(input),

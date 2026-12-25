@@ -5675,6 +5675,8 @@
     "automation.getTriggers",
     "automation.getWebhookDeliveries",
     "automation.listSlackChannels",
+    "automation.previewMatchedEmail",
+    "automation.previewQueryMatches",
     "automation.previewTriggerEmail",
     "automation.saveFollowUpActions",
     "automation.testFireTemplate",
