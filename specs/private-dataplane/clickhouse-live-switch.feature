@@ -1,0 +1,299 @@
+Feature: Moving an organization between ClickHouse servers while the platform runs
+
+  An organization moves to a ClickHouse server of its own, or back to the shared server, with no
+  restart and no failed page. Every process already holds the staged route
+  CLICKHOUSE_STAGED_URL__<label>__<orgId>. The label recorded on the organization in Postgres
+  decides which server serves it.
+
+  At any time at most one server accepts the organization's writes. While a move is prepared, those
+  writes go through a database made for the move, whose tables are aliases of the real ones.
+  Dropping that database closes the server for this organization and for no other. Writes then wait
+  until the organization is served by the other server.
+
+  How rows are copied is in clickhouse-organization-copy.feature.
+
+  Background:
+    Given a shared ClickHouse configured via CLICKHOUSE_URL
+    And the organization "org_1" has a staged route under the label "acme"
+    And no live route names "org_1"
+
+  # ---------------------------------------------------------------------------
+  # Which server serves the organization
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A staged organization with no recorded label is served by the shared server
+    Given no label is recorded for "org_1"
+    When a project of "org_1" is routed
+    Then it is routed to the shared server
+
+  @unit
+  Scenario: A staged organization recorded under the same label is served by its staged server
+    Given the label "acme" is recorded for "org_1"
+    When a project of "org_1" is routed
+    Then it is routed to the server of the staged route
+    And its server kind and its limits are those of that server
+
+  @unit
+  Scenario: A staged organization recorded under another label is refused
+    Given the label "other" is recorded for "org_1"
+    When a project of "org_1" is routed
+    Then it is refused by the name of the missing variable, never served from the shared server
+
+  @unit
+  Scenario: Every list of private servers follows the record
+    Given the label "acme" is recorded for "org_1"
+    When a background job or an operator page lists the private servers
+    Then the staged server of "org_1" is listed once
+    And it is no longer listed after the label is removed
+
+  # ---------------------------------------------------------------------------
+  # Following a move
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A process follows a recorded move without a restart
+    Given a process that serves "org_1" from the shared server
+    When the move of "org_1" is recorded as switched to "acme"
+    Then at its next look the process serves "org_1" from its staged server
+    And no read of "org_1" is refused meanwhile
+
+  @unit
+  Scenario: A process with no staged route never reads the moves
+    Given a process whose environment has no staged route
+    When it runs for a minute
+    Then it has read no move
+
+  @unit
+  Scenario: A Postgres outage stops no organization that is already served
+    Given a process that has read the move of "org_1" once
+    When Postgres stops answering
+    Then "org_1" is served as it was last recorded
+    And every other organization is read and written as before
+
+  @unit
+  Scenario: A process that has never read the moves refuses only the staged organizations
+    Given a process that starts while Postgres does not answer
+    When a project of "org_1" and a project of another organization are routed
+    Then the first is refused as one to try again
+    And the second is routed to the shared server
+
+  @unit
+  Scenario: A process reports a phase only when no write of an earlier phase still runs
+    Given a write of "org_1" that started before the move was prepared and still runs
+    When the process reads that the move is prepared
+    Then it reports that one earlier write still runs
+    And it reports none once that write has ended
+
+  # ---------------------------------------------------------------------------
+  # Writes of a prepared organization
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: A prepared organization writes through the database of the move
+    Given the move of "org_1" is prepared
+    When a row of "org_1" is inserted, updated and deleted
+    Then each statement runs in the database of the move
+    And the shared tables and the tables their views fill hold what a direct write leaves
+    And another organization still writes to the shared database directly
+
+  @integration
+  Scenario: A prepared organization's insert waits until its rows are stored
+    Given the move of "org_1" is prepared
+    When a row of "org_1" is inserted with a setting that does not wait for the flush
+    Then the insert is sent as one that waits for the flush
+
+  @unit
+  Scenario: A prepared organization's statement that names the shared database is refused
+    Given the move of "org_1" is prepared
+    When a statement that changes rows of "org_1" names the shared database itself
+    Then it is refused before it is sent
+
+  # ---------------------------------------------------------------------------
+  # Writes while the move is held
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A write of an API request waits for the switch and then runs once
+    Given an API process that has read that "org_1" is held
+    When it is asked to insert a row of "org_1"
+    Then the insert waits without a statement slot
+    And it runs once on the server that serves "org_1" after the switch
+
+  @unit
+  Scenario: A write that waits too long is refused as one to try again
+    Given an API process that has read that "org_1" is held
+    When the hold lasts longer than a write may wait
+    Then the write is refused with a 503 that says to try again
+    And a clock that is set back or forward changes nothing about how long it waited
+
+  @unit
+  Scenario: Waiting writes take a limited amount of memory
+    Given an API process that has read that "org_1" is held
+    And as many of its writes wait as may wait
+    When one more write of "org_1" arrives
+    Then it is refused at once with a 503 that says to try again
+    And a write of another organization runs at once
+
+  @unit
+  Scenario: A job that writes for a held organization goes back to the queue
+    Given a worker that has read that "org_1" is held
+    When a job of "org_1" writes
+    Then the write is refused at once as held
+    And the job goes back to the queue with no attempt used
+
+  @unit
+  Scenario: An outbox message for a held organization is released with no attempt used
+    Given a worker that has read that "org_1" is held
+    When the outbox delivers a message that writes for "org_1"
+    Then the message is released with no attempt used
+    And it is not reported as a failure
+
+  @integration
+  Scenario: A process that missed the hold cannot write to the old server
+    Given a process that still reads the move of "org_1" as prepared
+    When the database of the move is dropped
+    And the process inserts a row of "org_1"
+    Then the server refuses the row
+    And the write waits like one that saw the hold
+    And it runs once after the switch
+
+  @unit
+  Scenario: A missing table that is not of the move stays an error
+    Given the move of "org_1" is prepared
+    When a write fails because a table of another database does not exist
+    Then the failure is reported as it is today
+    And the write does not wait
+
+  # ---------------------------------------------------------------------------
+  # The fence on the server
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: The fence closes the server for one organization
+    Given the move of "org_1" is prepared
+    And an insert of "org_1" waits in the server's own buffer
+    When the driver closes the old server
+    Then the buffered insert is refused and stores nothing
+    And a new insert and a delete of "org_1" are refused
+    And every insert of another organization is stored
+
+  @integration
+  Scenario: Closing the server waits for an insert that already runs
+    Given an insert of "org_1" that is storing its rows
+    When the driver closes the old server
+    Then the driver waits until that insert has ended
+    And all of its rows are stored
+
+  @unit
+  Scenario: The server counts as closed only when every replica refuses
+    Given a replica that does not answer
+    When the driver closes the old server
+    Then the driver reports that the server is not closed and names that replica
+    And the move is opened again on the old server under a new database name
+
+  # ---------------------------------------------------------------------------
+  # The driver
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: The driver moves an organization to its staged server
+    Given two processes that serve "org_1" and report each phase
+    When the driver runs the move
+    Then the label "acme" is recorded for "org_1"
+    And the staged server holds every row of "org_1" once
+    And the driver says how long writes waited
+
+  @integration
+  Scenario: The driver moves an organization back
+    Given "org_1" is recorded under "acme"
+    And rows were written on the staged server since
+    When the driver runs the move back
+    Then no label is recorded for "org_1"
+    And the shared server holds every row of "org_1" once
+
+  @integration
+  Scenario: A move is not prepared while a live process does not follow it
+    Given a process of an earlier release that serves and does not report
+    When the driver prepares the move
+    Then the driver stops and names that process
+    And "org_1" is written to the shared database directly again
+
+  @integration
+  Scenario: A process of an earlier release that starts during the hold stops the flip
+    Given the move of "org_1" is held
+    When a process of an earlier release starts to serve
+    Then the flip is refused and names that process
+    And no label is recorded for "org_1"
+
+  @integration
+  Scenario Outline: A move that stopped can be continued
+    Given the driver stopped after <step>
+    When the driver runs the move again
+    Then the staged server holds every row of "org_1" once
+    And the label "acme" is recorded for "org_1"
+
+    Examples:
+      | step                         |
+      | the move was prepared        |
+      | the move was recorded held   |
+      | the old server was closed    |
+      | the last copy                |
+      | the flip                     |
+
+  @integration
+  Scenario Outline: A move that stopped before the flip can be undone
+    Given the driver stopped after <step>
+    When the driver undoes the move
+    Then "org_1" is written to the shared database directly
+    And no label is recorded for "org_1"
+    And no database of the move is left
+
+    Examples:
+      | step                       |
+      | the move was prepared      |
+      | the move was recorded held |
+      | the old server was closed  |
+      | the last copy              |
+
+  @unit
+  Scenario: A driver that fails during the hold undoes it
+    Given the move of "org_1" is held
+    When the last copy fails
+    Then the move is opened again on the old server under a new database name
+    And the driver says why
+
+  @integration
+  Scenario: A table with deleted rows is copied again in full
+    Given rows of "org_1" were deleted on the shared server after the first copy
+    When the driver runs the move
+    Then the staged server does not hold the deleted rows
+
+  @integration
+  Scenario: A row written to the old server after the flip is reported
+    Given "org_1" was switched to "acme"
+    When a row of "org_1" is found on the shared server that was written after the hold
+    Then the driver names its table and how many rows there are
+
+  @unit
+  Scenario: Migrations and a move exclude each other
+    Given the move of "org_1" is prepared
+    When the migrate task starts
+    Then it stops before it changes a table and names the move
+
+  @unit
+  Scenario: A failed migration on a staged server in use stops the deploy
+    Given the label "acme" is recorded for "org_1"
+    When a migration fails on the staged server
+    Then the migrate task fails as it does for a live server
+
+  # ---------------------------------------------------------------------------
+  # Billing
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: A gateway debit counts once across the switch and the way back
+    Given gateway debits of "org_1" are sent before, during and after a switch and a move back
+    And some of them are sent twice
+    When the moves have ended
+    Then each debit counts once in the ledger and in the totals of its budget
