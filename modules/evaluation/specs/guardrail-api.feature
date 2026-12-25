@@ -103,6 +103,14 @@ Feature: Any evaluation answers as a guardrail
     Then the traces are read with what that key may see
     And the turns are in the order they happened
 
+  @unit
+  Scenario: Tool calls the key may not see stay out of the conversation
+    Given a project that hides tool calls from the API key
+    And a thread whose stored turn holds the user's question and a tool result
+    When its conversation is read for that key
+    Then the question is in the turn
+    And the tool result is in no part of what the evaluator reads
+
   @integration
   Scenario: Reading a stored conversation asks for traces:view
     Given an API key without traces:view

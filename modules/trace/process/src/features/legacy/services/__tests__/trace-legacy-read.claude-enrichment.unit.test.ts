@@ -580,6 +580,42 @@ describe("TraceService — multi-trace read enrichment", () => {
       expect(traces[0]?.spans?.[0]?.output).toEqual({ type: "text", value: "[REDACTED]" });
     });
 
+    /** @scenario "Tool calls the key may not see stay out of the conversation" */
+    it("hides a joined tool result and keeps the prompt when tool calls are hidden", async () => {
+      mockGetTracesWithSpansByThreadIds.mockResolvedValue([
+        makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan()] }),
+      ]);
+      const toolResult = JSON.stringify([
+        { role: "tool", tool_call_id: "call_1", content: "balance 4200" },
+      ]);
+      const rows = CLAUDE_LOG_ROWS.map((row) =>
+        row.attributes["event.name"] === "assistant_response"
+          ? { ...row, attributes: { ...row.attributes, response: toolResult } }
+          : row,
+      );
+      const service = makeService(vi.fn().mockResolvedValue(rows));
+      const read = (canSee: boolean) =>
+        service.getTracesWithSpansByThreadIds({
+          authorization: OWN_READ,
+          projectId: PROJECT_ID,
+          threadIds: ["thread-1"],
+          protections: {
+            ...protections,
+            contentCategories: {
+              input: { canSee: true, restrictVisibleTo: null },
+              output: { canSee: true, restrictVisibleTo: null },
+              system: { canSee: true, restrictVisibleTo: null },
+              tools: { canSee, restrictVisibleTo: null },
+            },
+          },
+        });
+
+      const hidden = JSON.stringify(await read(false));
+      expect(hidden).toContain("summarise the repo");
+      expect(hidden).not.toContain("balance 4200");
+      expect(JSON.stringify(await read(true))).toContain("balance 4200");
+    });
+
     it("does not read logs when no trace is coding-agent origin", async () => {
       mockGetTracesWithSpansByThreadIds.mockResolvedValue([
         makeTrace({ origin: "application", spans: [claudeLlmSpan()] }),

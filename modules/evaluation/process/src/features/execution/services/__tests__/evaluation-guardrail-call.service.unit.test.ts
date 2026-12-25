@@ -3,13 +3,28 @@
  * @see modules/evaluation/specs/guardrail-api.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Trace, TraceApi } from "@langwatch/trace-contract";
+import type { Protections, Trace, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationGuardrailCallService } from "../evaluation-guardrail-call.service.ts";
 
 const PRINCIPAL = { type: "apiKey", id: "key-1" } as const;
-const PROTECTIONS = { canSeeCapturedInput: false, canSeeCapturedOutput: true, canSeeCosts: false };
+const PROTECTIONS: Protections = {
+  canSeeCapturedInput: false,
+  canSeeCapturedOutput: true,
+  canSeeCosts: false,
+};
+const TOOLS_HIDDEN: Protections = {
+  ...PROTECTIONS,
+  canSeeCapturedInput: true,
+  contentCategories: {
+    input: { canSee: true, restrictVisibleTo: null },
+    output: { canSee: true, restrictVisibleTo: null },
+    system: { canSee: true, restrictVisibleTo: null },
+    tools: { canSee: false, restrictVisibleTo: null },
+  },
+};
+const TOOL_RESULT = "balance 4200";
 
 const turn = ({ id, startedAt }: { id: string; startedAt: number }): Trace => ({
   trace_id: id,
@@ -20,7 +35,17 @@ const turn = ({ id, startedAt }: { id: string; startedAt: number }): Trace => ({
   spans: [],
 });
 
-function serviceOver(traces: Trace[]) {
+/** A stored turn as a trace read answers it: the tool result only to a reader who may see it. */
+const toolTurnFor = ({ contentCategories }: Protections): Trace => ({
+  ...turn({ id: "tool-turn", startedAt: 1_000 }),
+  input: { value: "what is my balance?" },
+  output: { value: contentCategories?.tools?.canSee === false ? "[REDACTED]" : TOOL_RESULT },
+});
+
+function serviceOver(
+  traces: Trace[] | ((protections: Protections) => Trace[]),
+  protections: Protections = PROTECTIONS,
+) {
   const reads: Parameters<TraceApi["readThreadsTraces"]>[0][] = [];
   const principals: unknown[] = [];
   const service = EvaluationGuardrailCallService.create({
@@ -28,13 +53,14 @@ function serviceOver(traces: Trace[]) {
     traces: createApiFixture<TraceApi>({
       resolveApiKeyProtections: async ({ principal }) => {
         principals.push(principal);
-        return PROTECTIONS;
+        return protections;
       },
       readThreadsTraces: async (input) => {
         reads.push(input);
-        return traces;
+        return typeof traces === "function" ? traces(input.protections as Protections) : traces;
       },
-      renderThreadTranscript: async () => "the transcript",
+      renderThreadTranscript: async ({ traces: shown }) =>
+        typeof traces === "function" ? JSON.stringify(shown) : "the transcript",
       renderTraceMessages: async ({ trace, side }) =>
         trace.trace_id === "from-spans"
           ? JSON.stringify([
@@ -78,6 +104,20 @@ describe("EvaluationGuardrailCallService.readConversation", () => {
       expect(principals).toEqual([PRINCIPAL]);
       expect(reads).toHaveLength(1);
       expect(reads[0]).toMatchObject({ threadIds: ["th_41c9"], protections: PROTECTIONS });
+    });
+  });
+
+  describe("given a key that may not see tool calls", () => {
+    /** @scenario "Tool calls the key may not see stay out of the conversation" */
+    it("reads the thread with the tools restriction, so no tool result reaches the evaluator", async () => {
+      const read = (protections: Protections) =>
+        serviceOver((reader) => [toolTurnFor(reader)], protections).read();
+
+      const hidden = await read(TOOLS_HIDDEN);
+      expect(hidden.turns).toMatchObject([{ input: "what is my balance?" }]);
+      expect(hidden.transcript).toContain("what is my balance?");
+      expect(JSON.stringify(hidden)).not.toContain(TOOL_RESULT);
+      expect(JSON.stringify(await read(PROTECTIONS))).toContain(TOOL_RESULT);
     });
   });
 
