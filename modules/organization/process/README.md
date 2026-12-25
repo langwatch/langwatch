@@ -2977,7 +2977,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:236`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2986,11 +2986,11 @@ Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:223
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:226
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:236
+// Output: inline, ../contract/src/sign-up-screening.ts:239
 type Output = {
   userId: string;
   screeningId: string;
@@ -3000,11 +3000,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:230
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:233
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:239
+// Output: inline, ../contract/src/sign-up-screening.ts:242
 interface Output {
   accepted: number;
 }

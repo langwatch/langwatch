@@ -29,6 +29,7 @@ import { addressOf, attemptOf } from "../rules/sign-up-attempt.rules.ts";
 import {
   companySeriesKeyOf,
   foldedCompanyNameOf,
+  reviewRowOf,
   refusalIsEnforced,
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
@@ -307,32 +308,12 @@ export class SignUpScreeningService {
     return false;
   }
 
-  /**
-   * The account's review: in enforce, unsure waits on review, and so does a refusal that still got
-   * in. Watch writes no hold, so a verdict it recorded never holds once enforce is on: the attempt
-   * and the fact keep "would be held".
-   */
-  #reviewOf({
-    userId,
-    screening,
-    exempt = false,
-  }: {
-    userId: string;
-    screening: Pick<SignUpScreening, "screeningId" | "decision" | "underReview">;
-    /** A paying organization's member: the verdict is kept, the account is never held. */
-    exempt?: boolean;
-  }): SignUpReviewRow {
-    return {
-      userId,
-      screeningId: screening.screeningId,
-      decision: screening.decision,
-      underReview:
-        this.dependencies.mode === "enforce" &&
-        !exempt &&
-        (screening.underReview || screening.decision === "refuse"),
-      settledAt: null,
+  #reviewOf(input: Omit<Parameters<typeof reviewRowOf>[0], "mode" | "createdAt">) {
+    return reviewRowOf({
+      ...input,
+      mode: this.dependencies.mode,
       createdAt: this.dependencies.now(),
-    };
+    });
   }
 
   /** Writes the review unless one exists: the first screening linked to the account wins. */
