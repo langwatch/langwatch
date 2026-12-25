@@ -300,29 +300,7 @@ export class ModelProviderJudgeStructuredService {
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
-    if (verdict.kind !== "given") {
-      const reason =
-        verdict.kind === "refused" ? judgeInvalidVerdictReasonOf(verdict.error) : verdict.reason;
-      // The reason can quote the model's answer: the run shows it, the log keeps its facts.
-      this.logger.warn(
-        {
-          featureKey: feature.key,
-          model,
-          verdict: verdict.kind,
-          reasonLength: reason.length,
-          ...(verdict.kind === "refused" ? { err: verdict.error } : {}),
-        },
-        "The judge gave no valid verdict",
-      );
-      throw new AiCallFailedError({
-        featureKey: feature.key,
-        role: feature.role,
-        featureDisplayName: feature.displayName,
-        originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
-        retryable: false,
-        model,
-      });
-    }
+    if (verdict.kind !== "given") throw this.noVerdictErrorOf({ feature, model, verdict });
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
     const object = verdict.object as z.infer<Schema>;
 
@@ -339,6 +317,39 @@ export class ModelProviderJudgeStructuredService {
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
     return { object, model, usage, costUsd };
+  }
+
+  /** The error of an answer with no usable verdict, once its facts are in the log. */
+  private noVerdictErrorOf({
+    feature,
+    model,
+    verdict,
+  }: {
+    feature: ReturnType<typeof findFeatureByKey>[number];
+    model: string;
+    verdict: Exclude<JudgeAnswer["verdict"], { kind: "given" }>;
+  }): AiCallFailedError {
+    const reason =
+      verdict.kind === "refused" ? judgeInvalidVerdictReasonOf(verdict.error) : verdict.reason;
+    // The reason can quote the model's answer: the run shows it, the log keeps its facts.
+    this.logger.warn(
+      {
+        featureKey: feature.key,
+        model,
+        verdict: verdict.kind,
+        reasonLength: reason.length,
+        ...(verdict.kind === "refused" ? { err: verdict.error } : {}),
+      },
+      "The judge gave no valid verdict",
+    );
+    return new AiCallFailedError({
+      featureKey: feature.key,
+      role: feature.role,
+      featureDisplayName: feature.displayName,
+      originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
+      retryable: false,
+      model,
+    });
   }
 
   /** The verdict, asked once more at temperature 1 when the model takes no other. */
