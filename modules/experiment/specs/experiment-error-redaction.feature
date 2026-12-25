@@ -63,6 +63,14 @@ Feature: Experiment runs keep no key text in their errors
     Then the expired result is counted as kept, and the step finishes
 
   @integration
+  Scenario: The stored-error task rewrites a result kept before its retention was raised
+    Given a leaked experiment result the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "experiment-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
+  @integration
   Scenario: A run with an expired result the stored-error cleanup kept still opens and lists
     Given a leaked experiment result past its retention that ClickHouse has not deleted yet
     When the background step "experiment:redact-stored-evaluator-errors" has finished and kept it

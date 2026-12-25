@@ -227,6 +227,33 @@ Feature: Evaluation service boundary
     Then the expired run is left for retention to delete and counted as kept
     And the other run reads "[redacted]" in place of the key
 
+  @unit
+  Scenario: The stored-error task runs the cleanup again for the named projects only
+    Given the background step has finished, and two projects still hold a leaked run
+    When an operator runs a module's "redact-stored-errors" task for one of them, without --apply and then with it
+    Then the first run writes nothing, and the second rewrites that project's run and no other
+    And each run logs the project's rewritten and kept counts, and a further run rewrites nothing
+
+  @unit
+  Scenario: The stored-error task refuses to start without a project it knows
+    When an operator runs the task without a project id, with an unknown option, or with an unknown project among others
+    Then the task refuses before it reads or writes a row
+
+  @unit
+  Scenario: The stored-error task ends a failed project's erasure check and names no row
+    Given a project whose rewrite fails after some rows of a trace erased meanwhile were written
+    When an operator runs the task with --apply for it and another project
+    Then the erased trace's rows are deleted, and the other project is still cleaned
+    And the task fails naming the project, with no row key or error text in its message or log
+
+  @integration
+  Scenario: The stored-error task rewrites a run kept before its retention was raised
+    Given a leaked evaluation run the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "evaluation-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
   @integration
   Scenario: A run the stored-error cleanup kept still opens and lists
     Given a leaked evaluation run past its retention that ClickHouse has not deleted yet

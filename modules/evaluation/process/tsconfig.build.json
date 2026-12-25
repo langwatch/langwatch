@@ -44,6 +44,9 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/task/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/secrets/tsconfig.build.json"
     },
     {

@@ -26,4 +26,5 @@ export * from "./langevals-clustering.ts";
 export * from "./langevals-pii-detection.ts";
 export * from "./evaluation-lifecycle-events.ts";
 export * from "./evaluator-failure.ts";
+export * from "./stored-error-project-redaction.ts";
 export * from "./stored-error-redaction.ts";
