@@ -226,30 +226,47 @@ export class WorkbenchProtectionsService {
   }
 
   /**
-   * The project's own view, less the cost a saver may not see. The rest stays the project's, tools
-   * gate included, so whoever may save an automation needs no permission of its own for each view.
+   * The project's own view, less the cost a saver may not see. The rest stays the project's, so
+   * whoever may save an automation needs no permission of its own for each view. The tools gate is
+   * included, unless the statement is judged as its background run reads it.
    */
   async resolveSavedStatementProtections({
+    projectId,
+    saver,
+    isBackgroundRun = false,
+  }: {
+    projectId: string;
+    saver?: LangWatchQLStatementSaver | undefined;
+    isBackgroundRun?: boolean;
+  }): Promise<LangWatchQLProtections> {
+    const [project, own] = await Promise.all([
+      isBackgroundRun
+        ? this.resolveSavedBackgroundQueryProtections({ projectId })
+        : this.resolveProjectProtections({ projectId }),
+      saver && this.saverProtections({ projectId, saver }),
+    ]);
+    if (!own || own.canSeeCosts) return project;
+    const permissions = project.catalogue.permissions.filter((held) => held !== "cost:view");
+    return { ...project, canSeeCosts: false, catalogue: { permissions } };
+  }
+
+  /** What whoever saves a statement may read themselves. Asking is no look inside the project. */
+  private saverProtections({
     projectId,
     saver,
   }: {
     projectId: string;
     saver: LangWatchQLStatementSaver;
   }): Promise<LangWatchQLProtections> {
-    const [project, own] = await Promise.all([
-      this.resolveProjectProtections({ projectId }),
-      "userId" in saver
-        ? this.memberProtections({
-            userId: saver.userId,
-            projectId,
-            loaded: undefined,
-            recordsLook: false,
-          })
-        : this.resolveApiKeyProtections({ projectId, credential: saver.credential }),
-    ]);
-    if (own.canSeeCosts) return project;
-    const permissions = project.catalogue.permissions.filter((held) => held !== "cost:view");
-    return { ...project, canSeeCosts: false, catalogue: { permissions } };
+    if ("credential" in saver) {
+      return this.resolveApiKeyProtections({ projectId, credential: saver.credential });
+    }
+    return this.memberProtections({
+      userId: saver.userId,
+      projectId,
+      loaded: undefined,
+      recordsLook: false,
+    });
   }
 
   /**

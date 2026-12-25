@@ -34,6 +34,14 @@ Feature: Describe a stored LangWatchQL statement
     Then the refusal names input as what is missing
 
   @unit
+  Scenario: A statement described as a saved query's background run reads tool calls
+    Given a project whose data privacy rules restrict tool calls and nothing else
+    When a statement that reads tool calls is described for whoever saves it
+    Then it is refused
+    When it is described as the saved query's own background run
+    Then it is valid, and a saver who may not see cost is still refused the cost
+
+  @unit
   Scenario: A column the view does not have is refused by name
     Given the statement "SELECT TraceId FROM traces WHERE NoSuchColumn = 'x'"
     When it is described
