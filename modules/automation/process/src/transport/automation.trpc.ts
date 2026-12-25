@@ -152,6 +152,10 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .withPermission("triggers:update")
     .handle(({ app, input }) => app.previewTriggerEmail(input))
 
+    .procedure("previewMatchedEmail")
+    .withPermission("triggers:update")
+    .handle(({ app, input }) => app.previewTriggerEmail(input))
+
     .procedure("upsert")
     .sendsToUrl({ when: setsWebhookDelivery })
     .withPermission("triggers:update")
@@ -169,6 +173,10 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
         { id: actor.id },
       ),
     )
+
+    .procedure("previewQueryMatches")
+    .withPermission(["triggers:view", "traces:view"])
+    .handle(({ app, input, actor }) => app.previewTriggerQueryMatches(input, { id: actor.id }))
 
     .procedure("findFollowUpActions")
     .withPermission("triggers:view")

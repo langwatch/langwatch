@@ -30,6 +30,8 @@ const PROJECT = "project-1";
 const OCCURRED_AT = Date.UTC(2026, 11, 24, 9, 0, 0);
 const FIRST_TICK = OCCURRED_AT + TRIGGER_MICROBATCH_TICK_MS;
 
+const VISIBLE_QUERY = "SELECT TraceId FROM traces";
+
 type Policy = "shows output" | "hides output" | "unreadable";
 
 const SUMMARY: Omit<TriggerSummary, "id" | "projectId"> = {
@@ -83,14 +85,15 @@ describe("given a micro-batch automation whose query reads trace output", () => 
   /** The run and the refusals, over one automation in each project. */
   function rigFor(
     projectIds: readonly string[],
-    options: { failsMail?: boolean; failsClear?: boolean } = {},
+    options: { failsMail?: boolean; failsClear?: boolean; alsoVisible?: boolean } = {},
   ) {
     const rig = refusalRig({
-      triggers: projectIds.map((projectId) => ({
-        id: `trigger-${projectId}`,
-        projectId,
-        name: SUMMARY.name,
-      })),
+      triggers: projectIds.flatMap((projectId) => [
+        { id: `trigger-${projectId}`, projectId, name: SUMMARY.name },
+        ...(options.alsoVisible
+          ? [{ id: `visible-${projectId}`, projectId, name: "Every trace", query: VISIBLE_QUERY }]
+          : []),
+      ]),
       now: () => clock,
       ...options,
     });
@@ -98,17 +101,17 @@ describe("given a micro-batch automation whose query reads trace output", () => 
       monitorGate: monitorGateOver([]),
       queue,
       triggers: {
-        findActiveTraceTriggersForProject: async (projectId) => {
-          const row = rig.rows.get(`trigger-${projectId}`);
-          return row?.active ? [{ ...SUMMARY, id: row.id, projectId, query: row.query }] : [];
-        },
+        findActiveTraceTriggersForProject: async (projectId) =>
+          [...rig.rows.values()]
+            .filter((row) => row.projectId === projectId && row.active)
+            .map((row) => ({ ...SUMMARY, id: row.id, projectId, query: row.query })),
       },
       queryFlag: fixedQueryFlag(true),
       analytics: createApiFixture<AnalyticsApi>({
         resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
         resolveSavedBackgroundQueryProtections: async () => protections(),
         assertLangWatchQLWithinBounds: async () => {},
-        validateLangWatchQL: ({ protections: read }) => {
+        validateLangWatchQL: ({ protections: read, sql }) => {
           if (brokenShape) {
             throw new LangWatchQLNotPermittedError([
               {
@@ -119,7 +122,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
               },
             ]);
           }
-          if (!read.canSeeCapturedOutput) throw outputHidden();
+          if (sql !== VISIBLE_QUERY && !read.canSeeCapturedOutput) throw outputHidden();
           return { parameters: [], appFunctions: [] };
         },
         hydrateLangWatchQLTextPage: async ({ traceIds }) => ({
@@ -131,8 +134,8 @@ describe("given a micro-batch automation whose query reads trace output", () => 
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
       }),
       triggerMatches: {
-        send: async ({ traceId }) => {
-          sent.push(traceId);
+        send: async ({ traceId, triggerId }) => {
+          sent.push(options.alsoVisible ? triggerId : traceId);
         },
       },
       refusals: options.failsClear
@@ -172,12 +175,12 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     const { runner, rows, mails, pauses } = rigFor([PROJECT]);
     await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
 
-    await runner.runProject({ projectId: PROJECT });
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
     expect(rows.get(`trigger-${PROJECT}`)).toMatchObject({ active: true, pausedReason: null });
     expect(mails).toEqual([]);
 
     clock += TRIGGER_MICROBATCH_TICK_MS;
-    await runner.runProject({ projectId: PROJECT });
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
 
     expect(rows.get(`trigger-${PROJECT}`)).toMatchObject({
       active: false,
@@ -198,6 +201,31 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     expect(sent).toEqual([]);
   });
 
+  /** @scenario "A refused tick of an automation counts even when its run starts late" */
+  it("pauses it on the next tick when the first one started late", async () => {
+    const { runner, rows } = rigFor([PROJECT]);
+    await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
+
+    clock = FIRST_TICK + 50_000;
+    await runner.runProject({ projectId: PROJECT, tickAt: FIRST_TICK });
+    clock = FIRST_TICK + TRIGGER_MICROBATCH_TICK_MS;
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
+
+    expect(rows.get(`trigger-${PROJECT}`)?.active).toBe(false);
+  });
+
+  /** @scenario "An unreadable privacy policy stops only the automations that read hidden content" */
+  it("matches an automation that reads no hidden content while the policy is unreadable", async () => {
+    const { runner } = rigFor([PROJECT], { alsoVisible: true });
+    policy = "unreadable";
+    await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
+
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
+
+    expect(sent).toEqual([`visible-${PROJECT}`]);
+    expect(await ticksOf(PROJECT)).toEqual([0]);
+  });
+
   /** @scenario "One refused tick between two accepted ones pauses nothing" */
   it("stays active when an accepted tick comes between two refused ones", async () => {
     const { runner, rows, mails } = rigFor([PROJECT]);
@@ -206,7 +234,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     ).entries()) {
       policy = next;
       await queueTrace({ projectId: PROJECT, traceId: `trace-${index}` });
-      await runner.runProject({ projectId: PROJECT });
+      await runner.runProject({ projectId: PROJECT, tickAt: clock });
       clock += TRIGGER_MICROBATCH_TICK_MS;
     }
 
@@ -220,7 +248,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     policy = "shows output";
     await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
 
-    await rig.runner.runProject({ projectId: PROJECT });
+    await rig.runner.runProject({ projectId: PROJECT, tickAt: clock });
 
     expect(sent).toEqual([]);
     expect(await ticksOf(PROJECT)).toEqual([0]);
@@ -234,7 +262,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
 
     policy = "unreadable";
     for (let tick = 0; tick < 3; tick++) {
-      for (const projectId of projects) await runner.runProject({ projectId });
+      for (const projectId of projects) await runner.runProject({ projectId, tickAt: clock });
       clock += TRIGGER_MICROBATCH_TICK_MS;
     }
 
@@ -243,7 +271,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     for (const projectId of projects) expect(await ticksOf(projectId)).toEqual([0]);
 
     policy = "shows output";
-    for (const projectId of projects) await runner.runProject({ projectId });
+    for (const projectId of projects) await runner.runProject({ projectId, tickAt: clock });
     expect(sent.toSorted()).toEqual(projects.map((id) => `of-${id}`).toSorted());
   });
 
@@ -253,9 +281,9 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     const { runner, rows, mails } = rigFor([PROJECT]);
     await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
 
-    await runner.runProject({ projectId: PROJECT });
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
     clock += TRIGGER_MICROBATCH_TICK_MS;
-    await runner.runProject({ projectId: PROJECT });
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
 
     expect(rows.get(`trigger-${PROJECT}`)?.active).toBe(true);
     expect(mails).toEqual([]);
@@ -266,9 +294,9 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     const { runner, rows } = rigFor([PROJECT], { failsMail: true });
     await queueTrace({ projectId: PROJECT, traceId: "trace-a" });
 
-    await runner.runProject({ projectId: PROJECT });
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
     clock += TRIGGER_MICROBATCH_TICK_MS;
-    await runner.runProject({ projectId: PROJECT });
+    await runner.runProject({ projectId: PROJECT, tickAt: clock });
 
     expect(rows.get(`trigger-${PROJECT}`)?.active).toBe(false);
   });

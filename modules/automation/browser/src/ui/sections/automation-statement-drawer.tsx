@@ -53,6 +53,7 @@ import { describeTriggerCondition } from "../../model/trigger-condition-words.ts
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
 import { InlinePicker } from "../blocks/follow-up-controls.tsx";
 import { ValueRuleFields } from "../blocks/value-rule-fields.tsx";
+import { StatementMatchPreview } from "./statement-match-preview.tsx";
 
 type Parsed = { plan: TriggerMatchPlan } | undefined;
 
@@ -257,6 +258,7 @@ function StatementEditorBody({
       projectId,
       name,
       automationId: trigger?.id,
+      rule: isValue ? rule : undefined,
     });
     if (!input) return;
     testFire.mutate(input, {
@@ -269,7 +271,7 @@ function StatementEditorBody({
     <Drawer
       title={trigger ? "Edit automation" : "New automation"}
       onClose={onClose}
-      size="lg"
+      size="xl"
       busy={upsert.isPending}
       footer={{
         primaryAction: { type: "submit", label: "Save", loading: upsert.isPending },
@@ -370,6 +372,17 @@ function StatementEditorBody({
             </Text>
           )}
         </VStack>
+        <StatementMatchPreview
+          projectId={projectId}
+          statement={parse.statement}
+          plan={plan}
+          isConfirmed={parse.isConfirmed}
+          name={name}
+          delivery={delivery}
+          templates={trigger?.templates}
+          cadence={cadence}
+          rule={rule}
+        />
       </VStack>
     </Drawer>
   );

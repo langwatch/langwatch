@@ -51,7 +51,7 @@ export class AutomationQueryRefusalService {
 
   private constructor(private readonly deps: AutomationQueryRefusalDeps) {}
 
-  /** `at`: when the refused run started, so the passes of one run count as one tick. */
+  /** `at`: the tick the refused run was for, so its passes count as one, however late it was. */
   async record(input: {
     projectId: string;
     trigger: RefusedTrigger;

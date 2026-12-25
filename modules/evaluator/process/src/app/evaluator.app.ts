@@ -45,6 +45,7 @@ import {
   type SingleEvaluationResult,
   type AssignEvaluatorLabelInput,
   type EvaluatorCaller,
+  type EvaluatorCreationAllowance,
   type EvaluatorLabel,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
@@ -531,6 +532,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     }
     return this.#createGuarded(input);
+  }
+
+  getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance> {
+    return this.#dependencies.creationCaps.getAllowance(input);
   }
 
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]> {

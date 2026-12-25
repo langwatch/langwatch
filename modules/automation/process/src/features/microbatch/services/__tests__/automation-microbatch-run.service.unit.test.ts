@@ -193,7 +193,7 @@ describe("AutomationMicrobatchRunService", () => {
       matching = new Set(["trace-b"]);
       projected = new Set(["trace-a", "trace-b", "trace-c"]);
 
-      await runner().runProject({ projectId: PROJECT });
+      await runner().runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(pageSizes).toEqual([3]);
       expect(sent).toEqual([
@@ -219,7 +219,10 @@ describe("AutomationMicrobatchRunService", () => {
       projected = new Set(["trace-a"]);
       const query = QUERY.replace("TraceId", "TraceId, llm_messages(TraceId) AS messages");
 
-      await runner({ triggers: [trigger({ query })] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [trigger({ query })] }).runProject({
+        projectId: PROJECT,
+        tickAt: clock,
+      });
 
       expect(sent.map((match) => match.traceId)).toEqual(["trace-a"]);
     });
@@ -237,7 +240,7 @@ describe("AutomationMicrobatchRunService", () => {
         actionParams: { datasetId: "dataset-1", sampleRate: 0.5 },
       });
 
-      await runner({ triggers: [dataset] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [dataset] }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
       expect(await queuedIds()).toEqual([]);
@@ -257,6 +260,7 @@ describe("AutomationMicrobatchRunService", () => {
 
       await runner({ triggers, monitors: [followUpMonitor({ id: "monitor-live" })] }).runProject({
         projectId: PROJECT,
+        tickAt: clock,
       });
 
       expect(sent.map((match) => match.triggerId)).toEqual(["trigger-live"]);
@@ -271,7 +275,7 @@ describe("AutomationMicrobatchRunService", () => {
       projected = new Set(["trace-a", "trace-b", "trace-c", "trace-d"]);
       resultCap = 2;
 
-      await runner().runProject({ projectId: PROJECT });
+      await runner().runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(pageSizes).toEqual([4, 2, 2]);
       expect(sent.map((match) => match.traceId).toSorted()).toEqual(["trace-a", "trace-d"]);
@@ -285,15 +289,15 @@ describe("AutomationMicrobatchRunService", () => {
       await queueTraces(["trace-late"]);
       const run = runner();
 
-      await run.runProject({ projectId: PROJECT });
+      await run.runProject({ projectId: PROJECT, tickAt: clock });
       expect(await queuedIds()).toEqual(["trace-late"]);
 
       clock += TRIGGER_MICROBATCH_TICK_MS;
-      await run.runProject({ projectId: PROJECT });
+      await run.runProject({ projectId: PROJECT, tickAt: clock });
       expect(await queuedIds()).toEqual(["trace-late"]);
 
       clock += TRIGGER_MICROBATCH_TICK_MS;
-      await run.runProject({ projectId: PROJECT });
+      await run.runProject({ projectId: PROJECT, tickAt: clock });
       expect(await queuedIds()).toEqual([]);
       expect(pageSizes).toEqual([1, 1, 1]);
       expect(sent).toEqual([]);
@@ -308,7 +312,7 @@ describe("AutomationMicrobatchRunService", () => {
       isRateLimited = true;
       const run = runner({ triggers: [trigger(), trigger({ id: "trigger-2" })] });
 
-      await run.runProject({ projectId: PROJECT });
+      await run.runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(pageSizes).toEqual([]);
       expect(sent).toEqual([]);
@@ -331,7 +335,7 @@ describe("AutomationMicrobatchRunService", () => {
       await queueTraces(["trace-a"]);
       matching = new Set(["trace-a"]);
 
-      await runner({ flagOn: false }).runProject({ projectId: PROJECT });
+      await runner({ flagOn: false }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(pageSizes).toEqual([]);
       expect(sent).toEqual([]);
@@ -347,7 +351,7 @@ describe("AutomationMicrobatchRunService", () => {
         projected.add("trace-late");
       };
 
-      await runner().runProject({ projectId: PROJECT });
+      await runner().runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent).toEqual([]);
       expect(await queuedIds()).toEqual(["trace-late"]);
@@ -364,7 +368,7 @@ describe("AutomationMicrobatchRunService", () => {
         await queueTraces(["trace-a"]);
       };
 
-      await runner().runProject({ projectId: PROJECT });
+      await runner().runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent).toEqual([]);
       expect(await queuedIds()).toEqual(["trace-a"]);
@@ -385,7 +389,7 @@ describe("AutomationMicrobatchRunService", () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
       rowsOf = () => [];
 
-      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(ranSql).toEqual([
         `SELECT TraceId, EvaluationId FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD} AND (${CONDITION})`,
@@ -397,7 +401,7 @@ describe("AutomationMicrobatchRunService", () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
       rowsOf = () => [{ TraceId: "trace-1", EvaluationId: "e-old" }];
 
-      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent).toEqual([]);
       expect(await queuedIds("evaluations")).toEqual(["e-new"]);
@@ -408,7 +412,7 @@ describe("AutomationMicrobatchRunService", () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
       rowsOf = () => [{ TraceId: "trace-1", EvaluationId: null }];
 
-      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent).toEqual([]);
       expect(await queuedIds("evaluations")).toEqual(["e-new"]);
@@ -419,7 +423,7 @@ describe("AutomationMicrobatchRunService", () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
       rowsOf = () => [{ TraceId: "trace-1" }];
 
-      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
       expect(await queuedIds("evaluations")).toEqual([]);
@@ -429,7 +433,7 @@ describe("AutomationMicrobatchRunService", () => {
       await queueResult({ traceId: "trace-1", evaluationId: "e-new" });
       rowsOf = () => [{ TraceId: "trace-1", EvaluationId: "e-new" }];
 
-      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT });
+      await runner({ triggers: [onResults()] }).runProject({ projectId: PROJECT, tickAt: clock });
 
       expect(sent.map((match) => match.traceId)).toEqual(["trace-1"]);
       expect(await queuedIds("evaluations")).toEqual([]);
@@ -442,12 +446,12 @@ describe("AutomationMicrobatchRunService", () => {
       rowsOf = () => (pass++ % 2 === 1 ? [{ TraceId: "trace-1", EvaluationId: "e-new" }] : []);
       const run = runner({ triggers: [onResults("trigger-a"), onResults("trigger-b")] });
 
-      await run.runProject({ projectId: PROJECT });
+      await run.runProject({ projectId: PROJECT, tickAt: clock });
       expect(sent.map((match) => match.triggerId)).toEqual(["trigger-b"]);
       expect(await queuedIds("evaluations")).toEqual(["e-new"]);
 
       clock += TRIGGER_MICROBATCH_TICK_MS;
-      await run.runProject({ projectId: PROJECT });
+      await run.runProject({ projectId: PROJECT, tickAt: clock });
       expect(await queuedIds("evaluations")).toEqual([]);
     });
   });

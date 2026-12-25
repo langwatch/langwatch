@@ -148,6 +148,25 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       And the project's admins get one email that says why and how to switch it back on
 
     @unit
+    Scenario: A refused tick of an automation counts even when its run starts late
+      Given an automation whose query is refused on a tick that started 50 seconds late
+      When the next tick starts on time and refuses it too
+      Then the automation is paused after that tick
+
+    @unit
+    Scenario: An id kept for the next trigger tick is due by it, however late the run started
+      Given a run that started late for its tick
+      When it keeps a trace for the next tick
+      Then the trace is due when the next tick starts on time
+      And no later batch of the same run reads it again
+
+    @unit
+    Scenario: A trigger run is told the tick it is for
+      Given a tick at 09:15 whose run starts late
+      When the project's run is asked for
+      Then it is told 09:15, not the time it started
+
+    @unit
     Scenario: One refused tick between two accepted ones pauses nothing
       Given an automation whose query was refused on one tick
       When the next tick accepts it and a later tick refuses it once more
@@ -160,6 +179,13 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then no automation is paused and no email is sent
       And every trace stays queued with no tick counted
       And every trace is matched once the policy can be read again
+
+    @unit
+    Scenario: An unreadable privacy policy stops only the automations that read hidden content
+      Given two automations and a queued trace, one of which reads trace output
+      When the privacy policy cannot be read
+      Then the match of the other automation is recorded
+      And the trace stays queued for the first with no tick counted
 
     @unit
     Scenario: A query refused for its own shape is not paused as a privacy refusal
