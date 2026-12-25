@@ -621,6 +621,44 @@ Feature: Team and private Langy conversations
       And it is never sent, in either project
 
     @integration
+    Scenario: Not-sent words survive a project move to a project with a team chat
+      Given a message is queued while Langy works in a conversation of one project
+      And another project of the same organisation has a latest team conversation
+      When the panel moves to that project
+      Then Langy stays on a new chat instead of opening that team conversation
+      And the message shows there once, marked as not sent, with a way to copy it
+
+    @integration
+    Scenario: Words that turn not sent while the panel is closed show once it opens
+      Given a message is queued while Langy works in a conversation
+      And they closed the panel
+      When the panel moves to another project, and the command bar then asks a question
+      Then the message shows once in the chat the question opens, marked as not sent
+      And it has a way to copy it, and is never sent
+
+    @integration
+    Scenario: A held queue never seen with the panel closed shows after a project move
+      Given a message is queued while Langy works in a conversation
+      And they closed the panel, and the turn ended holding the queue for Send now
+      When the panel moves to another project and they open it again
+      Then the message shows once, marked as not sent, with a way to copy it
+      And it is never sent
+
+    @integration
+    Scenario: A guided kickoff for the open conversation waits for its answer to end
+      Given Langy is answering in the conversation that is open
+      When a guided kickoff is queued for that same conversation
+      Then the answer keeps running and the kickoff is not sent yet
+      And once the answer ends, the kickoff is sent in that conversation
+
+    @integration
+    Scenario: A first message refused after a person or organisation switch shows nowhere
+      Given a new chat's first message is still waiting for its id
+      When the panel switches to another person or organisation, and then the server refuses it
+      Then its words never show as not sent there
+      But after a move to another project of the same organisation, they do show as not sent
+
+    @integration
     Scenario: Words waiting in a new chat stay there when another chat is opened
       Given a team member's words wait in a new chat's queue behind its first message
       When they open a team conversation whose answer is still running

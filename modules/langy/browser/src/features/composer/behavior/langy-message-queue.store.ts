@@ -7,6 +7,7 @@ import { defineSlice } from "@langwatch/browser-host/global-store";
 
 import {
   hasLeftChat,
+  isSamePersonAndOrganization,
   type LangyScope,
   shownFirstSendId,
   useLangyStore,
@@ -303,7 +304,7 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
 /** Whether the panel moved between projects of the same person and organisation. */
 function isProjectMove({ from, to }: { from: LangyScope | null; to: LangyScope | null }) {
   if (!from || !to) return false;
-  return from.userId === to.userId && from.organizationId === to.organizationId;
+  return isSamePersonAndOrganization({ from, to });
 }
 
 /**

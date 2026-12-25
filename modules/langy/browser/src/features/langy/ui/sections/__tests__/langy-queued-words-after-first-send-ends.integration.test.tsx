@@ -134,6 +134,8 @@ const NOT_LOST = ["sent", "in the composer", "queued with a not-sent notice"];
 
 beforeEach(() => {
   useLangyStore.setState({
+    // Queued words count as shown only while the panel is open, as when the person types.
+    isOpen: true,
     draft: "",
     turnPhase: "idle",
     activeTurnId: null,
@@ -142,12 +144,12 @@ beforeEach(() => {
     historyLoadConversationId: null,
   });
   useLangyComposerImages.setState({ images: [], lastSent: [] });
-  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });
+  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [], unsent: [] });
 });
 
 afterEach(() => {
   cleanup();
-  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [] });
+  useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [], unsent: [] });
   useLangyStore.setState({
     turnPhase: "idle",
     draft: "",

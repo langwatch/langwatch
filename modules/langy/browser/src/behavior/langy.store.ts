@@ -77,6 +77,18 @@ function mergeScope(current: LangyScope | null, update: Partial<LangyScope>): La
   return { ...(current ?? UNKNOWN_SCOPE), ...update };
 }
 
+/** Whether two scopes are the same person in the same organisation; the project may differ. */
+export function isSamePersonAndOrganization({
+  from,
+  to,
+}: {
+  from: LangyScope | null;
+  to: LangyScope | null;
+}): boolean {
+  if (!from || !to) return from === to;
+  return from.userId === to.userId && from.organizationId === to.organizationId;
+}
+
 function isSameScope(a: LangyScope | null, b: LangyScope | null): boolean {
   if (!a || !b) return a === b;
   return (
@@ -1286,6 +1298,38 @@ function toggledPanel(state: LangyState): Partial<LangyState> {
   return state.isOpen ? { isOpen: false, savedOpenBeforeLink: null } : openedPanel(state);
 }
 
+/**
+ * A guided kickoff lands in the caller's conversation, or a fresh one. Only one naming another
+ * chat replaces the chat on screen: in the open one it waits for the answer running there.
+ */
+function guidedKickoffQueued({
+  state,
+  kickoff,
+}: {
+  state: LangyState;
+  kickoff: LangyKickoffBrief;
+}): Partial<LangyState> {
+  const conversationId = kickoff.conversationId ?? null;
+  const replaces = conversationId === null || conversationId !== state.activeConversationId;
+  return {
+    isOpen: true,
+    savedOpenBeforeLink: null,
+    activeConversationId: conversationId,
+    historyLoadConversationId: conversationId,
+    draft: "",
+    modelOverride: "",
+    isModelPickedByUser: false,
+    modelSeededForConversationId: null,
+    ...emptyConversationState(),
+    // AFTER the spread, like `pendingPrompt`: the spread nulls it.
+    pendingKickoff: kickoff,
+    // Its chat replaces the one on screen, as a page's does (ADR-232, decision 10).
+    ...(replaces
+      ? { awaitingFirstSend: firstSendLeft(state), pageChatsStarted: state.pageChatsStarted + 1 }
+      : {}),
+  };
+}
+
 function resolveOpening({
   state,
   set,
@@ -1323,25 +1367,7 @@ export const useLangyStore = defineSlice<LangyState>({
     consumePendingPrompt: () => set({ pendingPrompt: null, pendingPromptContinues: false }),
 
     pendingKickoff: null,
-    queueGuidedKickoff: (kickoff) =>
-      set((state) => ({
-        isOpen: true,
-        savedOpenBeforeLink: null,
-        // The kickoff lands where the caller's conversation is: the attached
-        // one when there is one, a fresh one otherwise.
-        activeConversationId: kickoff.conversationId ?? null,
-        historyLoadConversationId: kickoff.conversationId ?? null,
-        draft: "",
-        modelOverride: "",
-        isModelPickedByUser: false,
-        modelSeededForConversationId: null,
-        ...emptyConversationState(),
-        // AFTER the spread, like `pendingPrompt`: the spread nulls it.
-        pendingKickoff: kickoff,
-        // Its chat replaces the one on screen, as a page's does (ADR-232, decision 10).
-        awaitingFirstSend: firstSendLeft(state),
-        pageChatsStarted: state.pageChatsStarted + 1,
-      })),
+    queueGuidedKickoff: (kickoff) => set((state) => guidedKickoffQueued({ state, kickoff })),
     consumePendingKickoff: () => set({ pendingKickoff: null }),
 
     composerFocusRequested: false,

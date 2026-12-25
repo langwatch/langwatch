@@ -122,10 +122,12 @@ function QueuedBubble({
  */
 function LangyUnsentFromLeftChat() {
   const unsent = useLangyMessageQueue((s) => s.unsent);
+  // The panel stays mounted when closed, so only an open panel puts the notice on screen.
+  const isOpen = useLangyStore((s) => s.isOpen);
   // Only words whose notice was on screen may go when the chat is left; a Stop shows none.
   useEffect(() => {
-    if (unsent.length > 0) useLangyMessageQueue.getState().markUnsentShown();
-  }, [unsent]);
+    if (isOpen && unsent.length > 0) useLangyMessageQueue.getState().markUnsentShown();
+  }, [isOpen, unsent]);
   if (unsent.length === 0) return null;
   const one = unsent.length === 1;
   return (
@@ -177,7 +179,8 @@ export function LangyQueuedMessages({
   const conversationId = useLangyStore((s) => s.activeConversationId);
   const all = useLangyMessageQueue((s) => s.messages);
   const queued = all.filter((message) => message.conversationId === conversationId);
-  const noticeShown = live && paused && queued.length > 0;
+  const isOpen = useLangyStore((s) => s.isOpen);
+  const noticeShown = isOpen && live && paused && queued.length > 0;
   // The held queue's notice counts as shown once on screen, so leaving its chat may drop it.
   useEffect(() => {
     if (noticeShown) useLangyMessageQueue.getState().markQueuedShown(conversationId);

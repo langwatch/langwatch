@@ -16,6 +16,7 @@ import {
   hasLeftChat,
   isFirstSendLeft,
   isPageChatSendLeft,
+  isSamePersonAndOrganization,
   isShownFirstSend,
   isTurnInPanelScope,
   type LangyContextChip,
@@ -397,6 +398,9 @@ function handBackLeftFirstSend({
 /** What a send to an open conversation carried, kept for that send's own failure. */
 type ContinueWords = { text: string | null; images: readonly LangyDraftImage[] };
 
+/** What a first send carried, and the scope it was sent from, kept for its own failure. */
+type FirstSendWords = { text: string | null; scope: LangyScope | null };
+
 /**
  * A failed send to an open conversation gives its words back there: held for Send now in a chat
  * the panel left, or, on screen, to the draft restore, which a leave and a return emptied.
@@ -422,31 +426,35 @@ function giveContinueWordsBack({
 }
 
 /**
- * Takes a send's failure: true when no failure shows on the chat on screen. `sentText` is what a
+ * Takes a send's failure: true when no failure shows on the chat on screen. `firstSend` is what a
  * first send carried, which a later send may since have replaced everywhere else; `continueWords`
  * what a send to an open conversation carried.
  */
 function takeSendFailure({
   sent,
-  sentText,
+  firstSend,
   continueWords,
   lastSentTextRef,
 }: {
   sent: { conversationId: string | null; firstSendId: number | null; aborted: boolean };
-  sentText: string | null;
+  firstSend: FirstSendWords | null;
   continueWords: ContinueWords | null;
   lastSentTextRef: RefObject<string | null>;
 }): boolean {
   const store = useLangyStore.getState();
   const { conversationId, firstSendId, aborted } = sent;
   const destination = failureDestination({ store, firstSendId, sentTo: conversationId });
+  // Another person or organisation since the send: its words never show here (privacy).
+  const scopeLeft =
+    firstSend !== null &&
+    !isSamePersonAndOrganization({ from: firstSend.scope, to: store.activeConversationScope });
   const ownFirstSend = firstSendId !== null && store.awaitingFirstSend?.id === firstSendId;
   // No ids will come for a Stop kept for it to name.
   if (firstSendId !== null) store.takeStoppedFirstSend(firstSendId);
   if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
   // Its chat is off screen and will never be named: it and its set-aside words show as not sent.
-  if (destination === "nowhere" && firstSendId !== null) {
-    useLangyMessageQueue.getState().showUnsent({ firstSendId, text: sentText });
+  if (destination === "nowhere" && firstSendId !== null && !scopeLeft) {
+    useLangyMessageQueue.getState().showUnsent({ firstSendId, text: firstSend?.text ?? null });
   }
   // A first send that failed, stopped here first or not, is no longer waiting for its ids.
   if (destination !== "left first send" && ownFirstSend) store.abandonLeftFirstSend();
@@ -458,18 +466,18 @@ function takeSendFailure({
   return (destination === "nowhere" || destination === "own chat") && !aborted;
 }
 
-/** A failed first send's words, taken out of the kept ones. */
-function takeFirstSendText({
+/** A failed first send's words and scope, taken out of the kept ones. */
+function takeFirstSendWords({
   texts,
   sent,
 }: {
-  texts: Map<number, string | null>;
+  texts: Map<number, FirstSendWords>;
   sent: { firstSendId: number | null };
-}): string | null {
+}): FirstSendWords | null {
   if (sent.firstSendId === null) return null;
-  const text = texts.get(sent.firstSendId) ?? null;
+  const words = texts.get(sent.firstSendId) ?? null;
   texts.delete(sent.firstSendId);
-  return text;
+  return words;
 }
 
 /** A failed send to an open conversation's words, taken out of the kept ones. */
@@ -493,7 +501,7 @@ function forgetSettledSend({
   firstSendId,
   sendId,
 }: {
-  firstSendTexts: Map<number, string | null>;
+  firstSendTexts: Map<number, FirstSendWords>;
   continueWords: Map<number, ContinueWords>;
   firstSendId: number | null;
   sendId?: number;
@@ -604,7 +612,7 @@ function sendStarted({
   kickoffNamedRef: RefObject<((conversationId: string) => void) | null>;
   turnContextRef: RefObject<LangyTurnRequestContext | null>;
   lastSentTextRef: RefObject<string | null>;
-  firstSendTexts: Map<number, string | null>;
+  firstSendTexts: Map<number, FirstSendWords>;
   continueWords: Map<number, ContinueWords>;
 }) {
   const store = useLangyStore.getState();
@@ -617,7 +625,9 @@ function sendStarted({
     visibility: turnContextRef.current?.visibility,
     text: lastSentTextRef.current,
   });
-  if (firstSendId !== null) firstSendTexts.set(firstSendId, lastSentTextRef.current);
+  if (firstSendId !== null) {
+    firstSendTexts.set(firstSendId, { text: lastSentTextRef.current, scope: sentScopeRef.current });
+  }
   lastSendId += 1;
   const sendId = lastSendId;
   const sentTo = turnContextRef.current?.conversationId ?? null;
@@ -663,8 +673,8 @@ export function useLangyPanelTransport({
   const lastSentTextRef = useRef<string | null>(null);
   const sentScopeRef = useRef<LangyScope | null>(null);
   const sendStrandedRef = useRef<(() => void) | null>(null);
-  // Each first send's words until it settles: its failure may come after a later send's.
-  const firstSendTextsRef = useRef(new Map<number, string | null>());
+  // Each first send's words and scope until it settles: its failure may come after a later send's.
+  const firstSendTextsRef = useRef(new Map<number, FirstSendWords>());
   // Each send to an open conversation's words until it settles, per send: two may share a chat.
   const continueWordsRef = useRef(new Map<number, ContinueWords>());
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
@@ -751,7 +761,7 @@ export function useLangyPanelTransport({
         onSendFailed: (sent) =>
           takeSendFailure({
             sent,
-            sentText: takeFirstSendText({ texts: firstSendTextsRef.current, sent }),
+            firstSend: takeFirstSendWords({ texts: firstSendTextsRef.current, sent }),
             continueWords: takeContinueWords({ words: continueWordsRef.current, sent }),
             lastSentTextRef,
           }),
