@@ -83,6 +83,14 @@ describe("a guardrail's conversation", () => {
     (conversation) => {
       expect(missing({ conversation })).toEqual(["conversation"]);
       expect(
+        findMissingGuardrailVariables({
+          checkType: JUDGE,
+          sent: { conversation },
+          requiredFields: [],
+          settings: { prompt: "Is the user happy?" },
+        }),
+      ).toEqual(["conversation"]);
+      expect(
         missing({ input: "hi", conversation }, "langevals/query_resolution", ["conversation"]),
       ).toEqual(["conversation"]);
     },

@@ -183,7 +183,11 @@ export function findMissingGuardrailVariables({
     return ["input"];
   }
 
-  return isJudge && content.length === 0 ? ["input"] : [];
+  if (!isJudge || content.length > 0) return [];
+
+  return [
+    sent[GUARDRAIL_CONVERSATION_VARIABLE] == null ? "input" : GUARDRAIL_CONVERSATION_VARIABLE,
+  ];
 }
 
 /** What a judge reads as the conversation of a thread that starts with this request. */
