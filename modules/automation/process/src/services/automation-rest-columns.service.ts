@@ -55,7 +55,7 @@ import {
 import {
   AutomationRestConditionService,
   type AutomationRestConditionCollaborators,
-  type QueryUpdate,
+  type CheckedQueryUpdate,
 } from "./automation-rest-condition.service.ts";
 import type { AutomationService } from "./automation.service.ts";
 
@@ -86,7 +86,9 @@ export class AutomationRestColumnsService {
   }
 
   /** The query columns an update writes; see AutomationRestConditionService.queryUpdate. */
-  queryUpdate(input: UpdateArgs & { saver: LangWatchQLStatementSaver }): Promise<QueryUpdate> {
+  queryUpdate(
+    input: UpdateArgs & { saver: LangWatchQLStatementSaver },
+  ): Promise<CheckedQueryUpdate> {
     return this.condition.queryUpdate(input);
   }
 

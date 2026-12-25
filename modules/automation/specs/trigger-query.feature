@@ -144,6 +144,12 @@ Feature: A trigger written as one LangWatchQL statement
       And switch on one whose query the platform wrote for its filter
 
     @integration
+    Scenario: A query that changes while its automation is switched on is not switched on unchecked
+      Given an automation that is off and whose stored query was checked for whoever switches it on
+      When another query is saved before the switch is written
+      Then the switch is refused with "trigger_query_changed" and the automation stays off
+
+    @integration
     Scenario: A query with a condition only ClickHouse can check is saved to run on the micro-batch
       Given release_online_evaluations_editor is on for the project
       When an automation is created with a condition only ClickHouse can check

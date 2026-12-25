@@ -42,6 +42,7 @@ import type {
 } from "../app/automation.app.ts";
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import type { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
+import type { CheckedTriggerQuery } from "../repositories/trigger.repository.ts";
 import {
   extractCheckKeys,
   namesEmailRecipients,
@@ -292,8 +293,11 @@ export class AutomationAuthoringService {
   }
 
   /** Pauses or resumes one automation; see AutomationActivationService. */
-  async setActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
-    return this.redactForRead(await this.activation.setActive(input));
+  async setActive(
+    input: AutomationApiToggleTriggerInput,
+    checked?: CheckedTriggerQuery,
+  ): Promise<Trigger> {
+    return this.redactForRead(await this.activation.setActive(input, checked));
   }
 
   /** Suspension (ADR-209): every active trigger of the projects, paused. */

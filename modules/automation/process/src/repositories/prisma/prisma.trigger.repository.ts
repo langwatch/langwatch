@@ -1,5 +1,6 @@
 import {
   TriggerNotFoundError,
+  TriggerQueryChangedError,
   type CreateTriggerCommand,
   type Trigger,
   type TriggerMatchPlan,
@@ -14,10 +15,14 @@ import { toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
-import { startsRefusalsOver } from "../../rules/trigger-query-save.rules.ts";
+import {
+  refusalClearedByNewQuery,
+  startsRefusalsOver,
+} from "../../rules/trigger-query-save.rules.ts";
 import type { AutomationClock } from "../automation.repositories.ts";
 import {
   TriggerRepository,
+  type CheckedTriggerQuery,
   type ReportScheduleTarget,
   type TriggerJsonColumn,
   type TriggerJsonText,
@@ -86,7 +91,16 @@ function isDataException(error: unknown): boolean {
  * Only what this repository touches, so composition names the slice it needs
  * rather than the whole generated client.
  */
-type TriggerDatabase = Pick<PrismaClient, "trigger" | "triggerSent" | "$queryRaw" | "$executeRaw">;
+type TriggerDatabase = Pick<
+  PrismaClient,
+  "trigger" | "triggerSent" | "$queryRaw" | "$executeRaw" | "$transaction"
+>;
+
+/** What a write that depends on the stored query reads under the row's lock. */
+const lockedRowSchema = z.object({
+  query: z.string().nullable(),
+  pausedReason: z.string().nullable(),
+});
 
 export class PrismaTriggerRepository extends TriggerRepository {
   private constructor(
@@ -501,10 +515,32 @@ export class PrismaTriggerRepository extends TriggerRepository {
     });
     return mapTriggerRow(row);
   }
-  async update(input: UpdateTriggerCommand): Promise<Trigger> {
+  async update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger> {
+    if (input.query === undefined && !checked) return this.write(this.database, input);
+    const { id, projectId } = input;
+    return this.database.$transaction(async (transaction) => {
+      const [locked] = await transaction.$queryRaw<unknown[]>`
+        SELECT "query", "pausedReason" FROM "Trigger"
+        WHERE "id" = ${id} AND "projectId" = ${projectId}
+        FOR UPDATE
+      `;
+      if (locked === undefined) throw new TriggerNotFoundError();
+      const before = lockedRowSchema.parse(locked);
+      if (checked && before.query !== checked.query) throw new TriggerQueryChangedError();
+      return this.write(transaction, {
+        ...input,
+        ...refusalClearedByNewQuery({ before, command: input }),
+      });
+    });
+  }
+
+  private async write(
+    database: Pick<TriggerDatabase, "trigger">,
+    input: UpdateTriggerCommand,
+  ): Promise<Trigger> {
     const { id, projectId, lastRunAt, actionParams, filters, matchPlan, queryMigration, ...data } =
       input;
-    const row = await this.database.trigger.update({
+    const row = await database.trigger.update({
       where: { id, projectId },
       data: {
         ...data,

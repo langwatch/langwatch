@@ -19,7 +19,7 @@ import {
 } from "@langwatch/automation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 
-import type { TriggerRepository } from "../repositories/trigger.repository.ts";
+import type { CheckedTriggerQuery, TriggerRepository } from "../repositories/trigger.repository.ts";
 import {
   selectsEvaluationId,
   selectsTraceId,
@@ -39,8 +39,11 @@ export type TriggerQueryColumns = Readonly<{
 /** What a save asks of the query: read it, plan it, refuse what no runtime matches by yet. */
 export interface TriggerQueryPlanner {
   planFor(input: TriggerQueryPlanInput): Promise<TriggerQueryColumns>;
-  assertMaySwitchOn(input: TriggerSwitchOnInput): Promise<void>;
+  assertMaySwitchOn(input: TriggerSwitchOnInput): Promise<TriggerSwitchOnCheck>;
 }
+
+/** The query a switch on was checked with, for its write to hold to; none for one already on. */
+export type TriggerSwitchOnCheck = Readonly<{ checked?: CheckedTriggerQuery }>;
 
 /** The stored trigger someone switches on, and who does. */
 type TriggerSwitchOnInput = {
@@ -161,15 +164,22 @@ export class TriggerQueryService implements TriggerQueryPlanner {
    * Refuses to switch on a stored query that whoever switches it on could not save. One already on
    * is left alone, and so is one the platform wrote for a filter, which no saver is checked for.
    */
-  async assertMaySwitchOn({ projectId, triggerId, saver }: TriggerSwitchOnInput): Promise<void> {
+  async assertMaySwitchOn({
+    projectId,
+    triggerId,
+    saver,
+  }: TriggerSwitchOnInput): Promise<TriggerSwitchOnCheck> {
     const stored = await this.deps.triggers.findById({ projectId, triggerId });
-    if (!stored?.query || stored.active || stored.queryMigration) return;
+    if (!stored || stored.active) return {};
+    const checked = { query: stored.query ?? null };
+    if (!stored.query || stored.queryMigration) return { checked };
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
       sql: stored.query,
       saver,
     });
     if (!description.valid) throw invalidFor(description.issues);
+    return { checked };
   }
 
   /** At most TRIGGER_MICROBATCH_LIMIT micro-batch triggers per project, the one saved aside. */

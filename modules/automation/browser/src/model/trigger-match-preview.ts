@@ -3,7 +3,11 @@
  * matches the message preview is built from, holding only text the reader may see.
  * Spec: modules/automation/specs/trigger-match-preview.feature
  */
-import type { NotificationCadence, TriggerAction } from "@langwatch/automation-contract";
+import type {
+  NotificationCadence,
+  TriggerAction,
+  TriggerTemplateDraft,
+} from "@langwatch/automation-contract";
 import {
   PRIVACY_SETTING_MARKER,
   REDACTED_MARKER,
@@ -69,7 +73,43 @@ export function hiddenTextMarkerOf(action: TriggerAction): TraceOutgoingMarker {
   return action === "SEND_WEBHOOK" ? REDACTED_MARKER : PRIVACY_SETTING_MARKER;
 }
 
-/** What the message is built from: one match for a message per match, every listed one grouped. */
+/** The traces a message is built from: one for a message per match, every listed one grouped. */
+function sentTracesOf(input: { traces: readonly MatchedTrace[]; cadence: NotificationCadence }): {
+  sent: readonly MatchedTrace[];
+  max: number;
+} {
+  const sent = input.cadence === "immediate" ? input.traces.slice(0, 1) : input.traces;
+  return { sent, max: Math.floor(MESSAGE_TEXT_BUDGET / Math.max(sent.length, 1)) };
+}
+
+/**
+ * Whether the preview cuts text the sent message holds in full: a webhook's body or a template of
+ * the automation's own. The default email and Slack message shorten long text themselves.
+ */
+export function shortensMessageText({
+  traces,
+  cadence,
+  action,
+  templates,
+}: {
+  traces: readonly MatchedTrace[];
+  cadence: NotificationCadence;
+  action: TriggerAction;
+  templates: TriggerTemplateDraft | undefined;
+}): boolean {
+  const template =
+    action === "SEND_EMAIL" ? templates?.emailBodyTemplate : templates?.slackTemplate;
+  if (action !== "SEND_WEBHOOK" && !template) return false;
+  const { sent, max } = sentTracesOf({ traces, cadence });
+  const isCut = (text: string | null | undefined) => (text ?? "").trim().length > max;
+  return sent.some(
+    (trace) =>
+      (trace.inputRedacted !== true && isCut(trace.input)) ||
+      (trace.outputRedacted !== true && isCut(trace.output)),
+  );
+}
+
+/** What the message is built from, each side of it cut to the preview's budget. */
 export function messageMatchesOf({
   traces,
   cadence,
@@ -80,8 +120,7 @@ export function messageMatchesOf({
   /** Stands for every text, when the content setting hides it from messages. */
   marker?: TraceOutgoingMarker | undefined;
 }): MessageMatch[] {
-  const sent = cadence === "immediate" ? traces.slice(0, 1) : traces;
-  const max = Math.floor(MESSAGE_TEXT_BUDGET / Math.max(sent.length, 1));
+  const { sent, max } = sentTracesOf({ traces, cadence });
   return sent.map((trace) => ({
     traceId: trace.traceId,
     input: messageTextOf({

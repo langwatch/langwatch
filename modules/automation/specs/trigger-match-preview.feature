@@ -161,6 +161,26 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then the matches travel in the request's body, never in its URL
 
     @unit
+    Scenario: A message preview leaves no trace text in the audit log
+      Given an email preview built from real matches
+      When the server answers it
+      Then the audit log holds no row for it, while a change to an automation still leaves one
+
+    # A Slack bot's message and a webhook's body carry no configured message, so neither shows one.
+    @unit @integration
+    Scenario: The preview shows the message configured on the automation
+      Given an automation with a configured message and a query that matches traces
+      When its message is previewed for email or an incoming Slack webhook
+      Then the configured message stands after the matches, as in the delivery
+
+    @integration
+    Scenario: The preview says when it shortens long text
+      Given a matched trace whose output is longer than the preview draws
+      When the message is a webhook's body or a template of the automation's own
+      Then a line under the message says long text is shortened here and the sent message can hold it all
+      And no line shows for the default email or Slack message, which shorten it themselves
+
+    @unit
     Scenario: A value alert's test message is the alert, not an example trace
       Given a value statement with a threshold
       When the member sends a test

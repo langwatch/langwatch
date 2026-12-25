@@ -205,6 +205,27 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When a member saves another query, or switches it off, just before the pause is written
       Then the pause is not written and no email is sent
 
+    # Switched off and on, or saved, since: what the run read is no longer how the automation is set.
+    @unit
+    Scenario: A refused run that began before the automation was last saved is not counted
+      Given an automation whose query was refused on one tick
+      When a member switches it off and on while the next run is still reading
+      And that run refuses the query
+      Then the refusal is not counted and the automation stays active
+
+    @unit
+    Scenario: The pause releases the Slack connection before it is written
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When the pause is written
+      Then its Slack connection was released before, so the pause undoes no later switch on
+
+    @unit
+    Scenario: A Slack connection that cannot be released is tried again on the next tick
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When its Slack connection cannot be released
+      Then the automation stays active and no email is sent
+      And the next refused tick releases it and pauses the automation
+
     # The first refusal lives on the automation's own row, so every write to it can be conditional.
     @unit
     Scenario: An accepted tick whose reset fails is read again
@@ -218,6 +239,7 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When the pause is written for another query, another first refusal or an automation switched off
       Then the automation is left as it is
       And a new query, or switching it on again, starts the count over
+      And a run that began before the automation was last saved counts for nothing
 
     @unit
     Scenario: A new query clears the reason its old one was paused for
@@ -225,6 +247,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When a member saves another query
       Then the pause reason and time are cleared and the automation stays off
       And saving anything else keeps them
+
+    @integration
+    Scenario: A pause written while a new query is being saved is cleared with it
+      Given a member is saving another query over a refused one
+      When the pause for the old query is written just before the save
+      Then the saved automation carries no pause reason or time
 
     @unit
     Scenario: The email that cannot be sent does not undo the pause

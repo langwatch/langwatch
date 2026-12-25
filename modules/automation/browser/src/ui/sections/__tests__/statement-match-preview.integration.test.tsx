@@ -24,6 +24,7 @@ const SLACK_WEBHOOK = {
   slackIntegrationId: "slack-1",
   slackChannelId: "",
 } as const;
+const WEBHOOK = { action: "SEND_WEBHOOK", url: "https://hooks.acme.com/in" } as const;
 
 function planOf(shape: "rows" | "value"): TriggerMatchPlan {
   return {
@@ -109,6 +110,7 @@ function renderPreview(
         name="Refunds"
         delivery={EMAIL}
         templates={undefined}
+        message={null}
         cadence="immediate"
         rule={DEFAULT_VALUE_RULE}
         {...props}
@@ -321,6 +323,48 @@ describe("StatementMatchPreview", () => {
       expect(message()).toHaveTextContent("Question t1");
     });
 
+    /** @scenario "The preview shows the message configured on the automation" */
+    it("shows the configured message where the delivery carries it", async () => {
+      const configured = { message: "Call the customer back" };
+      const email = renderPreview(twoTraces, configured);
+      await screen.findByText("Email subject");
+      expect(email.inputOf("automation.previewMatchedEmail")).toMatchObject(configured);
+      cleanup();
+
+      renderPreview(twoTraces, { ...configured, delivery: SLACK_WEBHOOK });
+      await waitFor(() => expect(message()).toHaveTextContent("Msg: Call the customer back"));
+      cleanup();
+
+      const bot = { ...SLACK_WEBHOOK, slackChannelId: "C1" };
+      renderPreview(twoTraces, { ...configured, delivery: bot });
+      await waitFor(() => expect(message()).toHaveTextContent("Question t1"));
+      expect(message()).not.toHaveTextContent("Call the customer back");
+    });
+
+    /** @scenario "The preview says when it shortens long text" */
+    it.each([
+      { what: "a webhook's body", output: 5_000, says: true, delivery: WEBHOOK },
+      { what: "a webhook's body with short text", output: 50, says: false, delivery: WEBHOOK },
+      { what: "the default Slack message", output: 5_000, says: false, delivery: SLACK_WEBHOOK },
+      {
+        what: "an own Slack template",
+        output: 5_000,
+        says: true,
+        delivery: SLACK_WEBHOOK,
+        templates: { slackTemplateType: "string", slackTemplate: "{{ matches[0].trace.output }}" },
+      },
+    ])("says long text is shortened only where it is: $what", async (preview) => {
+      const { output, says, delivery, templates } = preview;
+      renderPreview(
+        { matches: matched(["t1"]), traces: [traceOf("t1", { output: "y".repeat(output) })] },
+        { delivery, templates },
+      );
+
+      await waitFor(() => expect(message()).toHaveTextContent("yyy"));
+      const lines = screen.queryAllByText(/^Long text is shortened here\./);
+      expect(lines).toHaveLength(says ? 1 : 0);
+    });
+
     /** @scenario "Adding to a dataset shows no message" */
     it("lists the traces and shows no message for a dataset", async () => {
       renderPreview(twoTraces, { delivery: { action: "ADD_TO_DATASET", datasetId: "ds-1" } });
@@ -351,6 +395,7 @@ describe("StatementMatchPreview", () => {
           name=""
           delivery={{ action: "ADD_TO_DATASET", datasetId: "ds-1" }}
           templates={undefined}
+          message={null}
           cadence="immediate"
           rule={DEFAULT_VALUE_RULE}
         />

@@ -86,9 +86,11 @@ describe("given a query that reads trace cost", () => {
     await expect(switchOn("user-without-cost")).rejects.toMatchObject({
       code: "trigger_query_invalid",
     });
-    await expect(switchOn("user-with-cost")).resolves.toBeUndefined();
+    await expect(switchOn("user-with-cost")).resolves.toEqual({
+      checked: { query: COST_QUERY },
+    });
     const running = queriesWithCostFor("user-with-cost", { active: true });
-    await expect(switchOn("user-without-cost", running)).resolves.toBeUndefined();
+    await expect(switchOn("user-without-cost", running)).resolves.toEqual({});
   });
 
   it("plans a copy the platform makes without asking about a person", async () => {

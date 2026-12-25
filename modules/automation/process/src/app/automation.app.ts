@@ -187,6 +187,7 @@ import {
   type AutomationProjectIdentity,
 } from "../services/automation-rules.service.ts";
 import { AutomationScheduledIntentsService } from "../services/automation-scheduled-intents.service.ts";
+import { AutomationSlackClaimService } from "../services/automation-slack-claim.service.ts";
 import { AutomationTemplateService } from "../services/automation-template.service.ts";
 import { AutomationTestFireService } from "../services/automation-test-fire.service.ts";
 import { AutomationTraceErasureService } from "../services/automation-trace-erasure.service.ts";
@@ -215,7 +216,10 @@ import {
   type TriggerQueryMigrationCheckpoint,
   type TriggerQueryMigrationCounts,
 } from "../services/trigger-query-migration.service.ts";
-import { TriggerQueryService } from "../services/trigger-query.service.ts";
+import {
+  TriggerQueryService,
+  type TriggerSwitchOnCheck,
+} from "../services/trigger-query.service.ts";
 import {
   HmacUnsubscribeTokenAdapter,
   type UnsubscribeTokenVerifier,
@@ -736,7 +740,11 @@ export class AutomationModule implements AutomationApi {
     const refusals = AutomationQueryRefusalService.create({
       queryRefusals: repositories.queryRefusals,
       notices: runaway,
-      slackConnections: infrastructure.slackConnections,
+      triggers: repositories.triggers,
+      slackClaims: AutomationSlackClaimService.create({
+        slackConnections: infrastructure.slackConnections,
+        triggers: repositories.triggers,
+      }),
       clock,
     });
     automation.#queryRefusals.bind(refusals);
@@ -1474,8 +1482,10 @@ export class AutomationModule implements AutomationApi {
   ): Promise<Trigger> {
     const { projectId, triggerId, active } = input;
     const saver = { userId: author.id };
-    if (active) await this.#triggerQueries.assertMaySwitchOn({ projectId, triggerId, saver });
-    return this.#authoring.setActive(input);
+    const check: TriggerSwitchOnCheck = active
+      ? await this.#triggerQueries.assertMaySwitchOn({ projectId, triggerId, saver })
+      : {};
+    return this.#authoring.setActive(input, check.checked);
   }
   deactivateProjectTriggers(
     input: AutomationApiDeactivateProjectTriggersInput,

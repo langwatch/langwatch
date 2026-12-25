@@ -75,6 +75,30 @@ describe("AutomationTemplateService.previewEmail", () => {
     });
   });
 
+  describe("when the automation has a configured message", () => {
+    /** @scenario "The preview shows the message configured on the automation" */
+    it("draws it after the matches, and in a template of its own", async () => {
+      const preview = async (draft: { emailBodyTemplate?: string }) => {
+        const { html } = await makeService().previewEmail({
+          trigger: { name: "Refund requests", alertType: null },
+          project: PROJECT,
+          draft,
+          graphAlert: null,
+          report: null,
+          matches: [{ traceId: "trace-1", input: "I want my money back", output: "Done" }],
+          message: "Call the customer back",
+        });
+        return html;
+      };
+
+      const html = await preview({});
+      expect(html.indexOf("Call the customer back")).toBeGreaterThan(html.indexOf("Done"));
+      expect(await preview({ emailBodyTemplate: "Note: {{ message }}" })).toContain(
+        "Note: Call the customer back",
+      );
+    });
+  });
+
   describe("when the draft is a batch alert", () => {
     it("names the batch and no rolling window", async () => {
       const { html } = await makeService().previewEmail({

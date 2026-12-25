@@ -4,6 +4,7 @@
  * Spec: modules/automation/specs/trigger-query-microbatch.feature.
  */
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { CreateTriggerCommand } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
@@ -68,7 +69,8 @@ describe.skipIf(!databaseUrl)("given an automation whose query the privacy setti
       ...columns,
     });
     const refused = { projectId, triggerId: id, query: QUERY };
-    expect(await refusals().keepFirst({ ...refused, at: FIRST_AT })).toEqual({
+    const readAt = nowInstant().epochMilliseconds;
+    expect(await refusals().keepFirst({ ...refused, at: FIRST_AT, readAt })).toEqual({
       kind: "kept",
       firstAt: FIRST_AT,
     });
@@ -80,8 +82,8 @@ describe.skipIf(!databaseUrl)("given an automation whose query the privacy setti
         stoppedAt: FIRST_AT - MINUTE,
         ...overrides,
       });
-    const next = (query = QUERY) =>
-      refusals().keepFirst({ ...refused, query, at: FIRST_AT + MINUTE });
+    const next = (query = QUERY, readAt = nowInstant().epochMilliseconds) =>
+      refusals().keepFirst({ ...refused, query, at: FIRST_AT + MINUTE, readAt });
     const read = () => triggers().findById({ projectId, triggerId: id });
     return { id, refused, pause, next, read };
   }
@@ -158,6 +160,52 @@ describe.skipIf(!databaseUrl)("given an automation whose query the privacy setti
 
     expect(await refused.pause()).toEqual({ kind: "overtaken" });
     expect(await refused.next()).toEqual({ kind: "kept", firstAt: FIRST_AT + MINUTE });
+  });
+
+  /** @scenario "The stored refusal pauses only the query and the refusal it was counted for" */
+  it("does not count a run that began before the last save", async () => {
+    const { id, next } = await refusedOnce();
+    const began = nowInstant().epochMilliseconds;
+    await sleep(5);
+    await save({ id, active: true });
+
+    expect(await next(QUERY, began)).toEqual({ kind: "edited" });
+    expect(await next()).toEqual({ kind: "kept", firstAt: FIRST_AT + MINUTE });
+  });
+
+  /** @scenario "A pause written while a new query is being saved is cleared with it" */
+  it("clears the pause that is committed while a new query waits to be saved", async () => {
+    const { id, read } = await refusedOnce();
+    let saved: Promise<void> | undefined;
+
+    await database().$transaction(async (transaction) => {
+      await transaction.trigger.update({
+        where: { id, projectId },
+        data: { active: false, pausedReason: "query_refused:output", pausedAt: new Date(FIRST_AT) },
+      });
+      saved = save({ id, query: OTHER_QUERY });
+      await sleep(200);
+    });
+    await saved;
+
+    expect(await read()).toMatchObject({
+      query: OTHER_QUERY,
+      active: false,
+      pausedReason: null,
+      pausedAt: null,
+    });
+  });
+
+  /** @scenario "A query that changes while its automation is switched on is not switched on unchecked" */
+  it("refuses to switch on over another query than the one checked", async () => {
+    const { id, read } = await refusedOnce();
+    await save({ id, active: false });
+    const switchOn = (query: string) =>
+      triggers().update({ id, projectId, active: true }, { query });
+
+    await expect(switchOn(OTHER_QUERY)).rejects.toMatchObject({ code: "trigger_query_changed" });
+    expect(await read()).toMatchObject({ active: false });
+    await expect(switchOn(QUERY)).resolves.toMatchObject({ active: true });
   });
 
   it("keeps the count over a save of anything else, and over a read of another query", async () => {

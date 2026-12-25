@@ -5,7 +5,9 @@ import { Temporal } from "@langwatch/time";
 import type { AutomationQueryRefusalNotice } from "../../../../channels/automation-query-refusal-notice.channel.ts";
 import { MemoryAutomationStore } from "../../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerQueryRefusalRepository } from "../../../../repositories/memory/memory.trigger-query-refusal.repository.ts";
+import { AutomationSlackClaimService } from "../../../../services/automation-slack-claim.service.ts";
 import { triggerRow } from "../../../../transport/__tests__/automation-rest-redaction.fixture.ts";
+import type { AutomationSlackConnectionService } from "../../../slack/services/automation-slack-connection.service.ts";
 import { AutomationQueryRefusalService } from "../automation-query-refusal.service.ts";
 
 export const OUTPUT_QUERY =
@@ -24,6 +26,9 @@ export function outputHidden(): LangWatchQLNotPermittedError {
   ]);
 }
 
+export type SlackClaimMove = Parameters<
+  AutomationSlackConnectionService["updateConnectionClaim"]
+>[0];
 type SentMail = Parameters<AutomationQueryRefusalNotice["sendQueryRefusedEmail"]>[0];
 
 /** The refusal service over a table of triggers, with the mail it sent. */
@@ -31,11 +36,14 @@ export function refusalRig({
   triggers,
   now,
   failsMail = false,
+  slackClaim = async () => {},
   onChecked = () => {},
 }: {
   triggers: readonly (Pick<Trigger, "id"> & Partial<Trigger>)[];
   now: () => number;
   failsMail?: boolean;
+  /** Moves the Slack claim of an automation, as the connections do. */
+  slackClaim?: (claim: SlackClaimMove) => Promise<void>;
   /** Runs between the check of a refused automation and its pause, as another writer's save may. */
   onChecked?: (rows: Map<string, Trigger>) => void;
 }) {
@@ -45,6 +53,9 @@ export function refusalRig({
     rows.set(trigger.id, triggerRow({ action: "SEND_EMAIL", query: OUTPUT_QUERY, ...trigger }));
   }
   const stored = MemoryTriggerQueryRefusalRepository.create(store);
+  const storedTriggers = {
+    findById: async ({ triggerId }: { triggerId: string }) => rows.get(triggerId) ?? null,
+  };
   const mails: SentMail[] = [];
   const pauses: string[] = [];
   const refusals = AutomationQueryRefusalService.create({
@@ -58,7 +69,11 @@ export function refusalRig({
       clear: (refusal) => stored.clear(refusal),
     },
     clock: { now: () => Temporal.Instant.fromEpochMilliseconds(now()) },
-    slackConnections: { updateConnectionClaim: async () => {} },
+    triggers: storedTriggers,
+    slackClaims: AutomationSlackClaimService.create({
+      slackConnections: { updateConnectionClaim: slackClaim },
+      triggers: storedTriggers,
+    }),
     notices: {
       notificationRecipients: async () => ["admin@example.com"],
       projectName: async () => "Support agent",

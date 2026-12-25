@@ -33,6 +33,7 @@ import {
   hiddenTextMarkerOf,
   hidesText,
   messageMatchesOf,
+  shortensMessageText,
   type MatchedTrace,
   type MessageMatch,
 } from "../../model/trigger-match-preview.ts";
@@ -102,11 +103,13 @@ function MessagePreview({
   state,
   isExample,
   isHiding,
+  isShortened,
 }: {
   state: MessagePreviewState;
   /** Built from example data, so it is never read as a real match. */
   isExample: boolean;
   isHiding: boolean;
+  isShortened: boolean;
 }) {
   return (
     <VStack align="stretch" gap={2} data-testid="message-preview">
@@ -119,6 +122,11 @@ function MessagePreview({
       {isHiding && (
         <Text textStyle="xs" color="fg.warning">
           The message that is sent can include the input and output hidden from you here.
+        </Text>
+      )}
+      {isShortened && (
+        <Text textStyle="xs" color="fg.muted">
+          Long text is shortened here. The message that is sent can include all of it.
         </Text>
       )}
     </VStack>
@@ -138,6 +146,7 @@ export function StatementMatchPreview({
   name,
   delivery,
   templates,
+  message: configuredMessage,
   cadence,
   rule,
 }: {
@@ -148,6 +157,8 @@ export function StatementMatchPreview({
   name: string;
   delivery: DeliveryDraft;
   templates: TriggerTemplateDraft | undefined;
+  /** The message configured on the stored automation, which its delivery carries. */
+  message: string | null;
   cadence: NotificationCadence;
   rule: ValueAlertRule;
 }) {
@@ -168,6 +179,7 @@ export function StatementMatchPreview({
       name: name.trim(),
       delivery,
       templates,
+      message: configuredMessage,
       matches: matches.length > 0 ? matches : EXAMPLE,
       rule: isValue ? rule : undefined,
     },
@@ -194,6 +206,10 @@ export function StatementMatchPreview({
             state={isSettled(state) ? message : { kind: "loading" }}
             isExample={isSettled(state) && matches.length === 0}
             isHiding={!isTextHiddenInMessages && hidesText(traces.slice(0, matches.length))}
+            isShortened={
+              !isTextHiddenInMessages &&
+              shortensMessageText({ traces, cadence, action: delivery.action, templates })
+            }
           />
         </Titled>
       )}
