@@ -8,6 +8,7 @@ import type {
   LangWatchQLExpression,
   LangWatchQLSelection,
   LangWatchQLStatementDescription,
+  LangWatchQLStatementIssue,
 } from "@langwatch/analytics-contract";
 import {
   deriveMonitorMatchPlan,
@@ -110,6 +111,26 @@ export function monitorExecutionModeIssues(input: {
   ];
 }
 
+/**
+ * Why a statement is refused. When only the project's data privacy rules are in the way it says
+ * so: an online evaluation reads as the project, so no member's own access helps.
+ */
+function refusalMessageOf(input: {
+  field: "query" | "endRule";
+  issue: LangWatchQLStatementIssue;
+}): string {
+  const { field, issue } = input;
+  const missingGates = issue.missingGates ?? [];
+  const isContentOnly = missingGates.every((gate) => gate === "input" || gate === "output");
+  if (missingGates.length === 0 || !isContentOnly) return issue.message;
+  const reader = field === "query" ? "query" : "condition";
+  return (
+    `This ${reader} reads captured ${missingGates.join(" and ")}, which this project's data ` +
+    "privacy rules hide from online evaluations. Ask a project admin to change the rule in " +
+    "Settings > Data privacy."
+  );
+}
+
 /** What a described statement may say for the level it runs at. */
 export function monitorStatementIssues(input: {
   field: "query" | "endRule";
@@ -121,7 +142,7 @@ export function monitorStatementIssues(input: {
     return description.issues.map((issue) => ({
       field,
       code: issue.code,
-      message: issue.message,
+      message: refusalMessageOf({ field, issue }),
       ...(issue.at ? { at: issue.at } : {}),
     }));
   }

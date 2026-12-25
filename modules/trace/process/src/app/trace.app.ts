@@ -175,6 +175,10 @@ import {
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
   type LateTraceCountInput,
+  type TraceCandidate,
+  type TraceCandidatePageInput,
+  type TraceCandidateRange,
+  type TraceCandidateSampleInput,
   type TraceCost,
   type TraceHeadline,
   type TraceHeadlinesInput,
@@ -474,6 +478,7 @@ import type {
 import type { TraceAgentTrafficRepository } from "../repositories/trace-agent-traffic.repository.ts";
 import type { TraceAttributeSpendRepository } from "../repositories/trace-attribute-spend.repository.ts";
 import type { TraceAttributedRollupRepository } from "../repositories/trace-attributed-rollup.repository.ts";
+import type { TraceCandidateRepository } from "../repositories/trace-candidate.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "../repositories/trace-evaluation-runs.repository.ts";
 import type { TraceExistenceRepository } from "../repositories/trace-existence.repository.ts";
 import type { TraceModelSpendRepository } from "../repositories/trace-model-spend.repository.ts";
@@ -1190,6 +1195,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     app.#attributeSpend = setup.repositories.attributeSpend;
     app.#attributedRollup = setup.repositories.attributedRollup;
     app.#usageCount = setup.repositories.usageCount;
+    app.#candidates = setup.repositories.candidates;
     app.#ingestionCounts = TraceIngestionCountService.create({
       existence: setup.repositories.existence,
       refusals: setup.repositories.planLimitRefusals,
@@ -1620,6 +1626,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #attributeSpend: TraceAttributeSpendRepository | null = null;
   #attributedRollup: TraceAttributedRollupRepository | null = null;
   #usageCount: TraceUsageCountRepository | null = null;
+  #candidates: TraceCandidateRepository | undefined;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
   #labels: TraceLabelService | null = null;
@@ -3064,6 +3071,25 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceIds: readonly string[];
   }): Promise<string[]> {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
+  }
+
+  async listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]> {
+    return this.#candidateRead().findPage(input);
+  }
+
+  async countTraceCandidates(input: TraceCandidateRange): Promise<number> {
+    return this.#candidateRead().count(input);
+  }
+
+  async findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]> {
+    return this.#candidateRead().findSample(input);
+  }
+
+  #candidateRead(): TraceCandidateRepository {
+    if (!this.#candidates) {
+      throw new TraceCapabilityUnavailableError("this process", "the stored trace listing");
+    }
+    return this.#candidates;
   }
 
   countLateTraces(input: LateTraceCountInput): Promise<number[]> {

@@ -79,6 +79,15 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+import type {
+  OnlineEvaluationBackfill,
+  OnlineEvaluationBackfillPreview,
+  OnlineEvaluationBackfillPreviewInput,
+  OnlineEvaluationBackfillStartInput,
+  OnlineEvaluationBackfillState,
+  OnlineEvaluationBackfillStateInput,
+  OnlineEvaluationBackfillStopInput,
+} from "./online-evaluation-backfill.ts";
 
 /** Who asks for an estimate: a member, or the credential of a REST request. */
 export type OnlineEvaluationEstimateReader =
@@ -176,6 +185,24 @@ export interface EvaluationApi {
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
   ): Promise<OnlineEvaluationBatches>;
+  /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
+  getOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStateInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfillState>;
+  /** What a backfill from a date would judge and cost; it judges nothing. */
+  previewOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillPreviewInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfillPreview>;
+  startOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStartInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfill>;
+  stopOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStopInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfill>;
   /** A topic clustering evaluation's topics over a window, with the share resolved (ADR-262). */
   listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
