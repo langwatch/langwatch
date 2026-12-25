@@ -42,14 +42,31 @@ function isRead({ right }: { right: string }): boolean {
   return /^SELECT\b/.test(right);
 }
 
+/**
+ * Whether a right on names that start alike lets its holder read the whole database. The server
+ * lists such a right under the start of the name alone, and lists no narrower one beside it.
+ */
+export function readsDatabaseByWildcard({
+  grants,
+  database,
+}: {
+  grants: readonly string[];
+  database: string;
+}): boolean {
+  return shownRightsOf(grants).some(
+    ({ right, scope }) => right === "SELECT" && coversDatabase({ scope, database }),
+  );
+}
+
 interface Taking {
   readonly query: string;
   readonly each: ShownRight;
 }
 
 /**
- * The statements that take one holder's excess, and the reads that stay: one that is wider than
- * the user's own holds the read of the database inside it.
+ * The statements that take one holder's excess, the rights to write first, and the reads that
+ * stay: a wider one holds the user's own reads inside it. A read of one table of the user's
+ * database keeps all but the right to give it on, since to take it would leave a hole.
  */
 function takingsOf({
   excess,
@@ -62,16 +79,21 @@ function takingsOf({
   holder: { name: string; isRole: boolean };
   database: string;
 }): { takings: Taking[]; left: string[] } {
-  const stays = (each: ShownRight) =>
-    !isRole && isRead(each) && coversDatabase({ scope: each.scope, database });
+  const isUsersRead = (each: ShownRight) => !isRole && isRead(each);
+  const isOwn = (each: ShownRight) =>
+    isWanted(each) || (isUsersRead(each) && each.scope.startsWith(`${database}.`));
+  const isWide = ({ scope }: ShownRight) =>
+    [database, "system"].some((name) => coversDatabase({ scope, database: name }));
+  const stays = (each: ShownRight) => isUsersRead(each) && isWide(each);
   const takings = excess.flatMap((each) => {
-    const isKept = isWanted(each) || stays(each);
+    const isKept = isOwn(each) || stays(each);
     if (isKept && !each.isGrantable) return [];
     const what = `${isKept ? "GRANT OPTION FOR " : ""}${each.right} ON ${each.scope}`;
     return [{ query: `REVOKE ${what} FROM ${name}`, each }];
   });
-  const left = excess.filter((each) => !isWanted(each)).filter(stays);
-  return { takings, left: left.map(({ right, scope }) => `${right} ON ${scope}`) };
+  const left = excess.filter((each) => !isOwn(each)).filter(stays);
+  const inOrder = takings.toSorted((a, b) => Number(isRead(a.each)) - Number(isRead(b.each)));
+  return { takings: inOrder, left: left.map(({ right, scope }) => `${right} ON ${scope}`) };
 }
 
 /** Whether a right is gone; a read the administrator may not take stays, any other one throws. */
