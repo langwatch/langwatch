@@ -154,6 +154,33 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     return new Set(result.rows.map((row) => row.traceId));
   }
 
+  async findErasedPage({
+    tenantId,
+    afterTraceId,
+    limit,
+  }: {
+    tenantId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<{ traceId: string; requestId: string }[]> {
+    const result = await this.#clickhouse.query<{ traceId: string; requestId: string }>({
+      tenantId,
+      table: TABLE,
+      sql: `
+        SELECT TraceId AS traceId, argMax(RequestId, UpdatedAt) AS requestId
+        FROM ${TABLE}
+        WHERE TenantId = {tenantId:String}
+          AND TraceId > {afterTraceId:String}
+          AND State = 'deleted'
+        GROUP BY TraceId
+        ORDER BY TraceId
+        LIMIT {limit:UInt32}
+      `,
+      params: { tenantId, afterTraceId, limit },
+    });
+    return result.rows.map(({ traceId, requestId }) => ({ traceId, requestId }));
+  }
+
   async findOccurredAt({
     tenantId,
     traceIds,

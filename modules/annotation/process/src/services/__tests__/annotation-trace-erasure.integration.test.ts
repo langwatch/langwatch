@@ -147,7 +147,9 @@ describe.skipIf(!databaseUrl || !clickHouseUrl)(
       pipeline: "annotation_lifecycle",
       log: () => log,
     });
-    eventStore.bindTo(buildAnnotationLifecyclePipeline());
+    eventStore.bindTo(
+      buildAnnotationLifecyclePipeline({ erasedTraces: { findErasedTraceIds: async () => [] } }),
+    );
 
     const rowIds = async () =>
       (await prisma.annotation.findMany({ where: { projectId }, orderBy: { id: "asc" } })).map(

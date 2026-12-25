@@ -456,13 +456,13 @@ Declared at `src/eventing/instant-eval-processing.pipeline.ts:62`. Events: `inst
 
 ### Pipeline `instant_eval_trace_erasure` (aggregate `instant_eval_trace_erasure`)
 
-Declared at `src/eventing/instant-eval-trace-erasure.pipeline.ts:168`. Events: `instantEvalTraceRowsErasedEventSchema`, `instantEvalTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/instant-eval-trace-erasure.pipeline.ts:169`. Events: `instantEvalTraceRowsErasedEventSchema`, `instantEvalTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                               |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:173` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:174` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/instant-eval-trace-erasure.pipeline.ts:175` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:174` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:175` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/instant-eval-trace-erasure.pipeline.ts:176` |
 
 ## Configuration
 

@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see specs/scenarios/pre-compiled-child-process.feature
  * @see specs/scenarios/remote-trace-judging.feature
+ * @see specs/scenarios/child-execution-contract.feature
  */
 import { execSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -119,6 +120,34 @@ describe("Pre-compiled Scenario Child Process", () => {
         success: false,
         error: expect.stringContaining("header_3999") as string,
       });
+    }, 70_000);
+
+    /** @scenario "No log line lands inside the child's answer" */
+    it("writes its log lines on the thread that writes its answer", () => {
+      // Any logger, also one a module makes at import, starts its worker when it is made.
+      const reportWorkers = `import threads from "node:worker_threads";
+        threads.Worker = class extends threads.Worker {
+          constructor(...given) { super(...given); process.stderr.write("worker started\\n"); }
+        };`;
+      const boot = spawnSync(
+        "node",
+        [`--import=data:text/javascript,${encodeURIComponent(reportWorkers)}`, BUNDLE_PATH],
+        {
+          cwd: path.dirname(BUNDLE_PATH),
+          input: "{}",
+          stdio: "pipe",
+          env: {
+            PATH: process.env.PATH,
+            NODE_ENV: "production",
+            LANGWATCH_API_KEY: "test-key",
+            LANGWATCH_ENDPOINT: "http://localhost:9999",
+          },
+          timeout: 60_000,
+        },
+      );
+
+      expect(boot.stdout.toString()).toContain("scenario execution failed");
+      expect(boot.stderr.toString()).not.toContain("worker started");
     }, 70_000);
 
     /** @scenario 'A simulation still reports its spans' */
