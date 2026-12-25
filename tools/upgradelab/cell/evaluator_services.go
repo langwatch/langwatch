@@ -2,7 +2,6 @@ package cell
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -29,7 +28,7 @@ func (services *evaluatorServices) simURL() string {
 }
 
 // appsBuildScript prepares a checkout in the apps/ layout to serve its API and its worker; the UI is left out.
-const appsBuildScript = `export NX_DAEMON=false && pnpm install --frozen-lockfile --prefer-offline --filter "@langwatch/platform-api..." --filter "@langwatch/worker..." --filter "@langwatch/tasks..." && pnpm start:prepare:files && pnpm ensure:built`
+const appsBuildScript = `export NX_DAEMON=false && pnpm install --frozen-lockfile --prefer-offline && pnpm start:prepare:files && pnpm ensure:built`
 
 // AppsBuild prepares either release of an evaluators run.
 func AppsBuild(root string) Build {
@@ -139,52 +138,5 @@ func (run *evaluatorRun) startService(ctx context.Context, spec serviceSpec) err
 		return err
 	}
 	run.addProc(proc)
-	return run.awaitHealthy(ctx, proc, spec.health)
-}
-
-func (run *evaluatorRun) awaitHealthy(ctx context.Context, proc *Proc, url string) error {
-	err := waitFor(ctx, run.options.ReadyWithin, func() bool {
-		status, _, err := get(ctx, httpClient, url)
-		exited, _ := proc.Exited()
-		return exited || (err == nil && status/100 == 2)
-	})
-	if exited, cause := proc.Exited(); exited {
-		return errors.Join(fmt.Errorf("%s exited before it answered %s; see %s", proc.Name, url, run.logPath(proc.Name)), cause)
-	}
-	if err != nil {
-		return fmt.Errorf("%s on %s: %w", proc.Name, url, err)
-	}
-	return nil
-}
-
-// appsFromSchema migrates empty stores as an old release in the apps/ layout does before it serves.
-func (run *evaluatorRun) appsFromSchema(ctx context.Context) error {
-	command := exec.CommandContext(ctx, "node", "--experimental-transform-types", "--disable-warning=ExperimentalWarning", "src/main.ts", "upgrade") // #nosec G204 -- fixed argv.
-	command.Dir, command.Env = filepath.Join(run.options.FromDir, "apps", "tasks"), run.envWith(nil)
-	out, err := command.CombinedOutput()
-	_ = os.WriteFile(run.logPath("from-schema"), out, 0o600)
-	if err != nil {
-		return fmt.Errorf("old release upgrade: %w: %s", err, tail(out))
-	}
-	return nil
-}
-
-// appsFromUp serves the old release's api and worker behind the balancer.
-func (run *evaluatorRun) appsFromUp(ctx context.Context) error {
-	for _, spec := range []ProcSpec{
-		{Name: "from-app", Dir: "api", Env: run.envWith(map[string]string{"API_PORT": itoa(run.fromPort), "OTEL_EXPORTER_PROMETHEUS_PORT": itoa(mustPort())})},
-		{Name: "from-worker", Dir: "worker", Env: run.envWith(map[string]string{"WORKER_METRICS_PORT": itoa(mustPort()),
-			"OTEL_EXPORTER_PROMETHEUS_PORT": itoa(mustPort()), "VOICE_WS_PORT": itoa(mustPort())})},
-	} {
-		spec.Dir, spec.Log, spec.Args = filepath.Join(run.options.FromDir, "apps", spec.Dir), run.logPath(spec.Name), HeadStartArgs
-		proc, err := Start(spec)
-		if err != nil {
-			return err
-		}
-		run.addProc(proc)
-	}
-	if err := run.awaitHealthy(ctx, run.proc("from-app"), run.fromURL()+"/readyz"); err != nil {
-		return err
-	}
-	return run.balancer.Switch(run.fromURL())
+	return awaitHealthy(ctx, health{proc: proc, url: spec.health, log: run.logPath(spec.name), within: run.options.ReadyWithin})
 }

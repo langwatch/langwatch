@@ -142,7 +142,8 @@ Feature: llmsim, a local LLM provider stand-in run by haven
   Scenario: A fields script fills the properties it names and leaves the rest to the model
     Given the request asks for a JSON schema or forces a tool
     When a user message holds a "/fields <object>" script anywhere in its text, quoted as JSON or not
-    Then each property the object names takes its value where the property's schema allows it
+    Then each property the object names takes its value where the property's schema allows it, limits included
+    And quotes, line breaks and backslashes in its text arrive unchanged
     And the other properties keep the model's usual values
 
   @unit

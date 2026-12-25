@@ -2,6 +2,8 @@ package cell
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -67,5 +69,53 @@ func TestEvaluatorsReport(t *testing.T) {
 	var out strings.Builder
 	if code := printEvaluators(&out, report); code != 1 || !strings.Contains(out.String(), "J1 fail: why") {
 		t.Errorf("code %d:\n%s", code, out.String())
+	}
+}
+
+// answering is a product whose evaluate door answers these bodies in turn, the last one from then on.
+func answering(t *testing.T, bodies ...string) (product *evaluatorProduct, asked *int) {
+	t.Helper()
+	asked = new(int)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte(bodies[min(*asked, len(bodies)-1)]))
+		*asked++
+	}))
+	t.Cleanup(server.Close)
+	return &evaluatorProduct{url: server.URL, seeder: seed.NewSeeder(seed.ProductInput{})}, asked
+}
+
+// @scenario "A dropped connection is asked again, any other error is not"
+func TestDroppedConnectionIsAskedAgain(t *testing.T) {
+	const dropped, processed = `{"status":"error","details":"Evaluator cannot be reached"}`, `{"status":"processed","passed":true}`
+	for name, test := range map[string]struct {
+		bodies []string
+		asked  int
+		want   string
+	}{
+		"dropped twice":  {[]string{dropped, dropped, processed}, 3, "processed passed=true"},
+		"always dropped": {[]string{dropped}, 3, "error (Evaluator cannot be reached)"},
+		"another error":  {[]string{`{"status":"error","details":"no key"}`, processed}, 1, "error (no key)"},
+		"judged":         {[]string{processed}, 1, "processed passed=true"},
+	} {
+		product, asked := answering(t, test.bodies...)
+		if got := product.evaluate(t.Context(), "/evaluate", nil).String(); got != test.want || *asked != test.asked {
+			t.Errorf("%s: %q after %d calls, want %q after %d", name, got, *asked, test.want, test.asked)
+		}
+	}
+}
+
+// @scenario "Head is not judged before the upgrade moved its evaluators"
+func TestUnfinishedStepStopsTheRun(t *testing.T) {
+	done := []LedgerRow{{ID: "evaluator:move-to-engines", Status: "done"}, {ID: "monitor:move-to-queries", Status: "done"}}
+	if err := unfinishedStep(done); err != nil {
+		t.Errorf("both steps done: %v", err)
+	}
+	for name, rows := range map[string][]LedgerRow{
+		"still running": {done[0], {ID: "monitor:move-to-queries", Status: "running"}},
+		"never started": {done[0]},
+	} {
+		if err := unfinishedStep(rows); err == nil || !strings.Contains(err.Error(), "monitor:move-to-queries") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

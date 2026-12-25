@@ -87,14 +87,13 @@ func compareEvaluator(each *seed.EvaluatorCase, releases evaluatorReleases) (sta
 	if len(places) == 0 {
 		return EvaluatorUnproven, "the old release was never asked"
 	}
-	unproven := unprovenPlaces(each, places, releases.before)
 	if each.Unjudged != "" {
-		if len(unproven) == 0 {
-			return EvaluatorUnproven, "the old release judged it after all: remove its unjudged line from evaluators.json"
+		if judged := placesJudgedBefore(each.Type, places, releases.before); len(judged) > 0 {
+			return EvaluatorUnproven, "the old release judged it after all in " + strings.Join(judged, ", ") + ": remove its unjudged line from evaluators.json"
 		}
 		return EvaluatorUnjudged, strings.Join(append([]string{each.Unjudged}, evaluatorDifferences(each, places, releases)...), "; ")
 	}
-	if len(unproven) > 0 {
+	if unproven := unprovenPlaces(each, places, releases.before); len(unproven) > 0 {
 		return EvaluatorUnproven, strings.Join(unproven, "; ")
 	}
 	differences := evaluatorDifferences(each, places, releases)
@@ -121,6 +120,15 @@ func judgedPlaces(evaluatorType string, facts EvaluatorFacts) []string {
 		_, pass := facts.Outcomes[EvaluatorKey{evaluatorType, place, seed.SamplePass}]
 		_, fail := facts.Outcomes[EvaluatorKey{evaluatorType, place, seed.SampleFail}]
 		return !pass && !fail
+	})
+}
+
+// placesJudgedBefore are the places where the old release judged at least one sample.
+func placesJudgedBefore(evaluatorType string, places []string, before EvaluatorFacts) []string {
+	return slices.DeleteFunc(slices.Clone(places), func(place string) bool {
+		return !slices.ContainsFunc(seed.EvaluatorSamples, func(sample string) bool {
+			return before.outcome(evaluatorType, place, sample).Status == statusProcessed
+		})
 	})
 }
 
@@ -267,18 +275,20 @@ func settingChanges(name string, was, is map[string]any) []string {
 	return changes
 }
 
+// serviceVerdict refuses a call for an evaluator type, unless its case holds a known gap; a type without a case
+// is refused too. Other paths of the service, such as topic clustering, are only listed.
 func serviceVerdict(cases []seed.EvaluatorCase, calls map[string]int) Verdict {
-	gapless := map[string]bool{}
+	gaps := map[string]bool{}
 	for index := range cases {
-		gapless[cases[index].Type] = cases[index].Gap == nil
+		gaps[cases[index].Type] = cases[index].Gap != nil
 	}
 	var refused, allowed []string
 	for _, name := range slices.SortedFunc(maps.Keys(calls), cmp.Compare) {
 		line := fmt.Sprintf("%s %d calls", name, calls[name])
-		if gapless[name] {
-			refused = append(refused, line)
-		} else {
+		if gaps[name] || strings.HasPrefix(name, "/") {
 			allowed = append(allowed, line)
+		} else {
+			refused = append(refused, line)
 		}
 	}
 	return verdict("J4", len(refused) == 0, fmt.Sprintf("without a known gap: %v; known gaps and other paths: %v", refused, allowed))

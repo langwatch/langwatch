@@ -1,6 +1,9 @@
 # An evaluator saved on an older release must judge the same after the upgrade, with the Python
 # evaluator service gone. Harness: tools/upgradelab (`upgradelab evaluators`).
 # The cases and the known gaps are tools/upgradelab/seed/evaluators.json.
+# The new release is judged with the flag release_online_evaluations_editor on, which is off by default until
+# langwatch/langwatch#10936 turns it on for the next version. With it off, llm_boolean, llm_score and llm_category still
+# call the Python service, and a guardrail that cannot run still answers that the message passed.
 
 Feature: Every evaluator saved before the upgrade judges the same after it
   As the maintainer removing the Python evaluator service
@@ -55,6 +58,12 @@ Feature: Every evaluator saved before the upgrade judges the same after it
     Then the type fails as not judged before the upgrade, whether or not it has a known gap
 
   @unit
+  Scenario: A type that says it is unjudged fails once the old release judges it in any place
+    Given a type whose case says the old release leaves it unjudged
+    When the old release judges one sample in one place
+    Then the type fails, naming that place and asking for its unjudged line to be removed
+
+  @unit
   Scenario: Both samples must be told apart on the old release
     Given a type whose passing and failing sample get the same result on the old release
     When the results are compared
@@ -77,11 +86,31 @@ Feature: Every evaluator saved before the upgrade judges the same after it
     Given a recorder answering in place of the service after the upgrade
     When a type without a known gap calls it
     Then the run fails, naming the type and the number of calls
+    And an evaluator type that has no case at all is refused in the same way
 
   @unit
   Scenario: The recorder names the evaluator each call was for
     When the new release calls the recorder for an evaluation, a redaction or topic clustering
     Then the recorder answers 503 and counts the call under its evaluator type or its path
+
+  @unit
+  Scenario: Head is not judged before the upgrade moved its evaluators
+    Given the upgrade step that moves evaluators or the one that moves online evaluations is missing or not done
+    When the upgraded release is about to be judged
+    Then the run stops, naming the step
+
+  @unit
+  Scenario: A dropped connection is asked again, any other error is not
+    When the product answers that the evaluator cannot be reached
+    Then the sample is asked at most three times
+    And a sample with any other error is asked once and keeps that error
+
+  @unit
+  Scenario: Two builds of one checkout never count as each other's
+    Given an upgrade cell and an evaluators run that build different parts of one checkout
+    When both run at one commit, in either order
+    Then each build runs once
+    And at another commit both run again
 
   @e2e @unimplemented
   Scenario: The previous release's evaluators are judged on both releases

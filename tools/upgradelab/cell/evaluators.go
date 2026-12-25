@@ -129,7 +129,10 @@ func (run *evaluatorRun) save(ctx context.Context) error {
 			refused = errors.Join(refused, fmt.Errorf("%s: %w", run.cases[index].Type, err))
 		}
 	}
-	return errors.Join(refused, run.product.saveSwitchedOff(ctx, &run.cases[0]))
+	if refused != nil {
+		return refused // the switched-off ones use the first saved evaluator
+	}
+	return run.product.saveSwitchedOff(ctx, &run.cases[0])
 }
 
 func (run *evaluatorRun) judgeBefore(ctx context.Context) (err error) {
@@ -152,6 +155,11 @@ func (run *evaluatorRun) checkMoved(ctx context.Context) error {
 	}
 	data, _ := json.MarshalIndent(rows, "", "  ")
 	_ = os.WriteFile(filepath.Join(run.options.RunDir, "ledger.json"), data, 0o600)
+	return unfinishedStep(rows)
+}
+
+// unfinishedStep refuses a ledger in which one of evaluatorSteps is missing or not done.
+func unfinishedStep(rows []LedgerRow) error {
 	for _, id := range evaluatorSteps {
 		index := slices.IndexFunc(rows, func(row LedgerRow) bool { return row.ID == id })
 		if index < 0 || rows[index].Status != "done" {

@@ -110,11 +110,21 @@ func TestCompareClosedGap(t *testing.T) {
 // @scenario "A type the old release did not judge proves nothing"
 func TestCompareUnjudgedBefore(t *testing.T) {
 	once := twoPlaces(good, bad).with(seed.SampleFail, skippedOutcome())
+	never := twoPlaces(skippedOutcome(), skippedOutcome())
 	checkComparisons(t, []comparison{
 		{"without a gap", seed.EvaluatorCase{}, once, once, EvaluatorUnproven, "online fail sample skipped (no key)"},
 		{"with a gap", seed.EvaluatorCase{Gap: openGap}, once, twoPlaces(good, bad), EvaluatorUnproven, "not judged before"},
 		{"never asked", seed.EvaluatorCase{}, EvaluatorFacts{}, twoPlaces(good, bad), EvaluatorUnproven, "never asked"},
-		{"as its case says", seed.EvaluatorCase{Unjudged: "no licence"}, once, once, EvaluatorUnjudged, "no licence"},
+		{"as its case says", seed.EvaluatorCase{Unjudged: "no licence"}, never, never, EvaluatorUnjudged, "no licence"},
+	})
+}
+
+// @scenario "A type that says it is unjudged fails once the old release judges it in any place"
+func TestCompareUnjudgedButJudged(t *testing.T) {
+	never := twoPlaces(skippedOutcome(), skippedOutcome())
+	checkComparisons(t, []comparison{
+		{"judged in one place", seed.EvaluatorCase{Unjudged: "no licence"}, never.with(seed.SamplePass, good), never, EvaluatorUnproven, "judged it after all in online"},
+		{"judged alike", seed.EvaluatorCase{Unjudged: "no licence"}, twoPlaces(good, good), twoPlaces(good, good), EvaluatorUnproven, "in api, online"},
 		{"judged against its case", seed.EvaluatorCase{Unjudged: "no licence"}, twoPlaces(good, bad), twoPlaces(good, bad), EvaluatorUnproven, "remove its unjudged line"},
 	})
 }
@@ -171,6 +181,9 @@ func TestServiceVerdict(t *testing.T) {
 	}
 	if refused := serviceVerdict(cases, map[string]int{"a/moved": 3}); refused.Result != "fail" || !strings.Contains(refused.Detail, "a/moved 3 calls") {
 		t.Errorf("a moved type: %+v", refused)
+	}
+	if unknown := serviceVerdict(cases, map[string]int{"a/unlisted": 1}); unknown.Result != "fail" || !strings.Contains(unknown.Detail, "a/unlisted 1 calls") {
+		t.Errorf("a type without a case: %+v", unknown)
 	}
 }
 

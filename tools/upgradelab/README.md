@@ -88,6 +88,12 @@ closes it: it is reported and does not fail the run. The pull request that moves
 whose results are the same again fails the run until the line is gone. A sample steers llmsim with
 `/fields {json}`, which sets the named fields of the model's structured answer.
 
+Head is judged with the flag `release_online_evaluations_editor` on. It is off by default until
+langwatch/langwatch#10936 turns it on for the next version. With it off, `llm_boolean`, `llm_score` and
+`llm_category` still call langevals, and a guardrail that cannot run still answers `passed: true`.
+
+Two runs with the same `-seed` use the same databases, as two cells do: give a run beside another one its own seed.
+
 The run needs `uv`, Go, about 9 GB of free memory, and a from-dir in the `apps/` layout (3.37.0 or newer).
 
 ## Commands

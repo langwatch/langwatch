@@ -3,6 +3,7 @@ package llmsim
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"testing"
 )
 
@@ -59,6 +60,61 @@ func TestFieldsScriptNeverBreaksTheSchema(t *testing.T) {
 	}
 }
 
+// schemaAnswer is the "field" a json_schema request with this property schema gets for a scripted value.
+func schemaAnswer(t *testing.T, property, scripted string) any {
+	t.Helper()
+	quoted, _ := json.Marshal("judge /fields {\"field\": " + scripted + "}")
+	out := chat(t, newTestServer(t), `{"model":"markov-small","response_format":{"type":"json_schema","json_schema":{"name":"verdict","schema":{"type":"object","required":["field"],"properties":{"field":`+property+`}}}},"messages":[{"role":"user","content":`+string(quoted)+`}]}`, nil)
+	var answer map[string]any
+	if err := json.Unmarshal([]byte(text(out)), &answer); err != nil {
+		t.Fatalf("not JSON: %q", text(out))
+	}
+	return answer["field"]
+}
+
+// @scenario "A fields script fills the properties it names and leaves the rest to the model"
+func TestFieldsScriptKeepsToAJSONSchema(t *testing.T) {
+	const verdict = `{"type":"object","required":["passed"],"properties":{"passed":{"type":"boolean"}}}`
+	for name, test := range map[string]struct {
+		property, scripted string
+		taken              bool
+	}{
+		"a number in its bounds":        {`{"type":"number","minimum":0,"maximum":1}`, "0.25", true},
+		"a number above its maximum":    {`{"type":"number","minimum":0,"maximum":1}`, "2", false},
+		"a number at an exclusive edge": {`{"type":"number","exclusiveMinimum":0,"maximum":9}`, "0", false},
+		"a null the type list allows":   {`{"type":["boolean","null"]}`, "null", true},
+		"a null no type allows":         {`{"type":"boolean"}`, "null", false},
+		"an object of an enum":          {`{"enum":[{"passed":true},{"passed":false}]}`, `{"passed":false}`, true},
+		"an object that is the const":   {`{"const":{"passed":true}}`, `{"passed":true}`, true},
+		"another object than the const": {`{"const":{"passed":true}}`, `{"passed":false}`, false},
+		"a list that is too short":      {`{"type":"array","minItems":1,"items":{"type":"string"}}`, "[]", false},
+		"a list that is long enough":    {`{"type":"array","minItems":1,"items":{"type":"string"}}`, `["one"]`, true},
+		"an object with its properties": {verdict, `{"passed":true}`, true},
+		"an object without a required":  {verdict, "{}", false},
+		"an object with a wrong child":  {verdict, `{"passed":"yes"}`, false},
+	} {
+		var scripted any
+		_ = json.Unmarshal([]byte(test.scripted), &scripted)
+		if got := schemaAnswer(t, test.property, test.scripted); reflect.DeepEqual(got, scripted) != test.taken {
+			t.Errorf("%s: answered %v, want the scripted value taken: %v", name, got, test.taken)
+		}
+	}
+}
+
+// @scenario "A fields script fills the properties it names and leaves the rest to the model"
+func TestFieldsScriptKeepsQuotedCharacters(t *testing.T) {
+	const reasoning = "line one\nC:\\dir says \"no\""
+	script, _ := json.Marshal(map[string]string{"reasoning": reasoning})
+	content := "hello /fields " + string(script)
+	for layer := range 3 {
+		if got := verdictArgs(t, content)["reasoning"]; got != reasoning {
+			t.Errorf("quoted %d times: %q", layer, got)
+		}
+		quoted, _ := json.Marshal(map[string]string{"input": content})
+		content = string(quoted)
+	}
+}
+
 // @scenario "A fields script gives a prompt's own JSON shape an answer"
 func TestFieldsScriptAnswersThePromptsShape(t *testing.T) {
 	srv := newTestServer(t)
@@ -103,7 +159,8 @@ func TestSystemOneAnswersAFieldsScript(t *testing.T) {
 	body := `{"model":"jev-latest","state":"text /fields {\"yes\":true,\"label\":\"billing\",\"score\":2}","questions":{
 		"q1":{"type":"noul","instructions":"Is it rude?"},
 		"q2":{"type":"score","instructions":"How rude?","criteria":["0","1","2","3"]},
-		"q3":{"type":"choice","instructions":"Which topic?","criteria":{"billing":"","other":""}}}}`
+		"q3":{"type":"choice","instructions":"Which topic?","criteria":{"billing":"","other":""}},
+		"q4":{"type":"choice","instructions":"Is it allowed?","criteria":{"allow":"","refuse":""}}}}`
 	code, out := postSystemOne(t, srv.URL, body)
 	if code != http.StatusOK {
 		t.Fatalf("status %d: %v", code, out)
@@ -112,6 +169,10 @@ func TestSystemOneAnswersAFieldsScript(t *testing.T) {
 	yes, _ := answers["q1"].(map[string]any)
 	score, _ := answers["q2"].(map[string]any)
 	choice, _ := answers["q3"].(map[string]any)
+	unknown, _ := answers["q4"].(map[string]any)
+	if probabilities, _ := unknown["probabilities"].(map[string]any); unknown["choice"] != "allow" || probabilities["refuse"] != 0.1 {
+		t.Errorf("a choice without the scripted category: %v", unknown)
+	}
 	if yes["noul"] != 0.98 || score["score"] != 2.0 || choice["choice"] != "billing" {
 		t.Errorf("answers %v", answers)
 	}
