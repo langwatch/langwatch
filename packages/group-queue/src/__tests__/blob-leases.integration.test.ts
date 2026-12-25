@@ -53,7 +53,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   await clearSuiteKeys();
-  leases = new BlobLeases({ redis, queueName: QUEUE_NAME, leaseTtlSeconds: 1 });
+  leases = new BlobLeases({ redis, queueName: QUEUE_NAME, leaseTtlSeconds: 60 });
 });
 
 afterAll(async () => {

@@ -15,6 +15,7 @@ import {
   incrementEsFoldProjectionTotal,
   incrementEsMapProjectionEnqueueTotal,
   incrementEsMapProjectionTotal,
+  incrementEsProjectionRebuildTotal,
   incrementEsProjectionTotal,
   incrementEsProjectionSubscriberCollapsedTotal,
   incrementEsProjectionSubscriberTotal,
@@ -1145,6 +1146,11 @@ export class ProjectionRouter<
     if (!this.aggregateHistory) throw laneNotRegistered({ kind: "state", lane: projectionName });
     const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
     if (kept.length === 0) return;
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "state",
+      projectionName,
+      reason: "missed_handoff",
+    });
     const history = await this.aggregateHistory({
       tenantId: missed.tenantId,
       aggregateId: String(missed.aggregateId),
@@ -1237,6 +1243,7 @@ export class ProjectionRouter<
           error,
           fields: {
             projectionName,
+            tenantId: filtered[0]?.tenantId,
             eventCount: filtered.length,
           },
           message: "Failed to dispatch batch of events to fold projection queue",
@@ -1344,6 +1351,7 @@ export class ProjectionRouter<
           error,
           fields: {
             projectionName: name,
+            tenantId: matching[0]?.tenantId,
             eventCount: matching.length,
           },
           message: "State projection dispatch failed",
@@ -1479,6 +1487,7 @@ export class ProjectionRouter<
         error,
         fields: {
           handlerName: name,
+          tenantId: accepted[0]?.tenantId,
           eventCount: accepted.length,
         },
         message: "Failed to dispatch batch of events to map projection queue",
@@ -2429,6 +2438,7 @@ export class ProjectionRouter<
             fields: {
               subscriberName: subscriber.name,
               projectionName,
+              tenantId: event.tenantId,
               eventId: event.id,
             },
             message: "Failed to dispatch event to subscriber queue",

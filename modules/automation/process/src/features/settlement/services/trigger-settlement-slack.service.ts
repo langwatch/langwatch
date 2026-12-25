@@ -1,17 +1,15 @@
 import {
+  deriveWebhookContext,
+  rendersDefaultLayout,
   renderTriggerSlack,
   resolveSlackTemplateType,
+  TRACE_DEFAULTS_WITH_MESSAGE,
   type TemplateContext,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
 import { DispatchError } from "@langwatch/eventing";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
-import {
-  deriveWebhookContext,
-  rendersDefaultLayout,
-  TRACE_DEFAULTS_WITH_MESSAGE,
-} from "../../../rules/trigger-default-message.rules.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import type { SettlementNotificationCandidate } from "./trigger-settlement-email.service.ts";
 

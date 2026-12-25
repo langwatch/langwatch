@@ -191,6 +191,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
       }),
       analytics,
       traces,
+      lifecycle: { monitorQueryRefused: async () => undefined },
       dispatch: async (data) => {
         sent.push(data);
       },

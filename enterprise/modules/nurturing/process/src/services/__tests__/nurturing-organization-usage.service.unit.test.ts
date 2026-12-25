@@ -536,7 +536,7 @@ describe("NurturingOrganizationUsageService", () => {
         },
       });
 
-      await expect(service.usageChanged({ projectId: "project-1" })).resolves.toBeUndefined();
+      await expect(service.usageChanged({ projectId: "project-1" })).resolves.toBe("done");
 
       expect(sent.map((calls) => calls.map((call) => call.type))).toEqual([["group"]]);
       const warned = lines.filter((line) => line.level === 40);

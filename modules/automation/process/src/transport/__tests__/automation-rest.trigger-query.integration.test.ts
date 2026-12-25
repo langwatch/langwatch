@@ -255,6 +255,29 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
         });
       });
 
+      /** @scenario "A query that changes while its automation is switched on is not switched on unchecked" */
+      it.each([
+        ["an update", (rig: Rig) => rig.api.patch("/api/triggers/trigger_cost", { active: true })],
+        ["the enable route", (rig: Rig) => rig.api.post("/api/triggers/trigger_cost/enable", {})],
+      ])("refuses %s over a query saved since the check", async (_route, switchOn) => {
+        const rig = createPublicApiRig({
+          rows: [costTrigger({})],
+          query: {
+            ...ON,
+            describe: async (input) => {
+              rig.rows.set("trigger_cost", costTrigger({ query: COST_OVER_ONE }));
+              return describeStatement(input);
+            },
+          },
+        });
+
+        const response = await switchOn(rig);
+
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ code: "trigger_query_changed" });
+        expect(rig.rows.get("trigger_cost")).toMatchObject({ active: false, query: COST_OVER_ONE });
+      });
+
       /** @scenario "Switching on a query that reads cost is refused to whoever may not see cost" */
       it("lets the key edit an automation that is on, and switch on a migrated filter", async () => {
         const rig = createPublicApiRig({
