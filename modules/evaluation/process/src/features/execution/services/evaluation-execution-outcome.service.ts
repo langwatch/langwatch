@@ -51,7 +51,7 @@ export class EvaluationExecutionOutcomeService {
     /** Asked before a judge call, for the daily cap and budgets (ADR-275); absent, no limit. */
     budgets?: Pick<OnlineEvaluationBudgetService, "check">;
     /** Asked instead of them for a backfilled trace (ADR-277). */
-    backfills?: Pick<EvaluationBackfillProgressService, "affords">;
+    backfills?: Pick<EvaluationBackfillProgressService, "affords" | "addUnrecordedSpend">;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService(input);
   }
@@ -64,7 +64,7 @@ export class EvaluationExecutionOutcomeService {
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       budgets?: Pick<OnlineEvaluationBudgetService, "check">;
-      backfills?: Pick<EvaluationBackfillProgressService, "affords">;
+      backfills?: Pick<EvaluationBackfillProgressService, "affords" | "addUnrecordedSpend">;
     },
   ) {}
 
@@ -158,7 +158,26 @@ export class EvaluationExecutionOutcomeService {
     // otherwise write one verdictless row per monitor and trace (#6835). An
     // evaluator's own skip is an answer, so it records a skipped run.
     if (result.notEvaluatable) return [];
-    return this.report({ data, prepared, result, costId: execution.costId });
+    return this.reportJudged({ data, prepared, result, costId: execution.costId });
+  }
+
+  /** The judge is paid by now: a result that is not recorded still counts toward its backfill. */
+  private async reportJudged(input: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+    result: EvaluationExecutionResult;
+    costId: string | null;
+  }): Promise<EvaluationProcessingEvent[]> {
+    const spend = { data: input.data, cost: input.result.cost };
+    try {
+      const events = await this.report(input);
+      // A trace deleted while it was judged records no result.
+      if (events.length === 0) await this.deps.backfills?.addUnrecordedSpend(spend);
+      return events;
+    } catch (error) {
+      await this.deps.backfills?.addUnrecordedSpend(spend);
+      throw error;
+    }
   }
 
   /** A first attempt recorded nothing yet; a retried one would wait for ever, so it ends. */

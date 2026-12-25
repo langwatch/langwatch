@@ -119,7 +119,7 @@ export class AutomationAuthoringService {
       // A row saved under another credentials secret cannot be decrypted by
       // this one; it still lists, with its delivery configuration empty.
       this.collaborators.logger.warn(
-        { error: error instanceof Error ? error.message : String(error), action: trigger.action },
+        { error, action: trigger.action },
         "trigger delivery configuration could not be read; returning it empty",
       );
       return { ...trigger, actionParams: {} };

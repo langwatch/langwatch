@@ -341,6 +341,11 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(reason).toContain("verdict: ");
     expect(reason).not.toContain("secret-value");
     expect(reason).not.toContain("4242");
+    expect(twoBroken.lines.findLine("warn", "The judge gave no valid verdict")).toMatchObject({
+      featureKey: request.featureKey,
+      verdict: "refused",
+      reasonLength: expect.any(Number),
+    });
 
     const prose = harness({ provider: chatting() });
     await expect(prose.judge(request)).rejects.toMatchObject({

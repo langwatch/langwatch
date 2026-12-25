@@ -52,15 +52,21 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
   async findErasedTraceIds({
     tenantId,
     traceIds,
+    markedBy = Number.POSITIVE_INFINITY,
   }: {
     tenantId: string;
     traceIds: readonly string[];
+    markedBy?: number;
   }): Promise<Set<string>> {
     const wanted = new Set(traceIds);
     return new Set(
       this.rows
         .filter(
-          (row) => row.tenantId === tenantId && row.state === "deleted" && wanted.has(row.traceId),
+          (row) =>
+            row.tenantId === tenantId &&
+            row.state === "deleted" &&
+            row.updatedAt <= markedBy &&
+            wanted.has(row.traceId),
         )
         .map((row) => row.traceId),
     );

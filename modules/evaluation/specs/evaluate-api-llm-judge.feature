@@ -52,21 +52,30 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Given a project with release_online_evaluations_editor on
     When a judge is called with no input, output or context, as an evaluation and as a guardrail
     And one such call sends a policy field its prompt names
-    Then the response body equals the one with the flag off
-    And the guardrail passes and no model is called
+    Then an evaluation's response body equals the one with the flag off and no model is called
+    And with the flag off the guardrail is skipped and passes
+    And with the flag on it does not pass (guardrail-api.feature)
 
   @unit
   Scenario: A judge model the project did not enable is refused as before
     Given a judge whose model is outside the enabled and custom models of its provider
     When it is called over the evaluate API with the flag off, then on
     Then the two response bodies are equal and their hint says the model is not enabled
+    And as a guardrail they differ only in the verdict, which is passed false with the flag on
     And no judge call is made
 
   @unit
-  Scenario: A guardrail whose judge fails lets the request through as before
+  Scenario: A guardrail whose judge fails does not pass while the flag is on
     Given a project with release_online_evaluations_editor on
-    When a guardrail's judge call is refused by the provider
-    Then the response is an error with the kind and hint the caller reads today
+    When a guardrail's judge call is refused by the provider, on the guardrail or the evaluate route
+    Then the response is an error with the kind and hint the caller reads today, and a code
+    And it says passed false, so the request is blocked (ADR-282)
+
+  @unit
+  Scenario: A guardrail whose judge fails lets the request through as before while the flag is off
+    Given a project with release_online_evaluations_editor off, or one whose flag read fails
+    When a guardrail's judge call fails on langevals
+    Then the response is an error with the kind and hint the caller reads today and no code
     And it says passed true, so the request is not blocked
 
   # --- What the judge is asked ---

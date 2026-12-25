@@ -127,6 +127,17 @@ const str = (error: HandledErrorShape, key: string, fallback: string): string =>
   return typeof value === "string" && value.length > 0 ? value : fallback;
 };
 
+/** What a `trace_edit_hidden_value_unclear` calls each field it may name in `meta.field`. */
+const TRACE_EDIT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  name: "name",
+  type: "type",
+  input: "input",
+  output: "output",
+  params: "attributes",
+  error: "error",
+  metadata: "metadata",
+};
+
 /** Whose limit a `budget_exceeded` names, by the gateway's `budget_scope`. */
 const BUDGET_SCOPE_OWNERS: Readonly<Record<string, string>> = {
   organization: "Your organization's",
@@ -558,6 +569,15 @@ const presentations = {
     title: "Attribute values withheld",
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
+  },
+  trace_edit_hidden_value_unclear: {
+    title: "Some values are hidden",
+    describe: (error) => {
+      const field = str(error, "field", "");
+      const known = Object.hasOwn(TRACE_EDIT_FIELD_LABELS, field);
+      const where = known ? ` in the ${TRACE_EDIT_FIELD_LABELS[field]}` : "";
+      return `This change would replace a hidden value${where}, so nothing was saved. Ask someone who can see every value on this span to make it.`;
+    },
   },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",
@@ -1435,6 +1455,10 @@ const presentations = {
   evaluator_template_not_found: {
     title: "That evaluator template doesn't exist",
     describe: () => "Pick a template from the gallery, then try again.",
+  },
+  evaluator_templates_not_enabled: {
+    title: "Describing an evaluation isn't available here",
+    describe: () => "Proposing an online evaluation isn't turned on for this project yet.",
   },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
@@ -3458,6 +3482,11 @@ const presentations = {
     title: "The result could not be saved",
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
+  },
+  engine_not_realtime: {
+    title: "This evaluation cannot run as a guardrail",
+    describe: () =>
+      "It reads stored traces, so it cannot answer while a request is running. Use an LLM judge, a decision, code or a specialised evaluator as the guardrail.",
   },
   evaluation_response_timeout: {
     title: "The judge took too long to answer",

@@ -29,7 +29,9 @@ function engineColumnOf(engine: EvaluatorEngine): Pick<EvaluationResultColumns, 
 }
 
 /** A run's cost in US dollars; a cost in another currency records none. */
-function costUsdColumn(cost: EvaluationCost | undefined): Pick<EvaluationResultColumns, "costUsd"> {
+export function costUsdColumn(
+  cost: EvaluationCost | undefined,
+): Pick<EvaluationResultColumns, "costUsd"> {
   if (!cost || cost.currency.toUpperCase() !== "USD") return { costUsd: null };
   return { costUsd: Number.isFinite(cost.amount) && cost.amount >= 0 ? cost.amount : null };
 }

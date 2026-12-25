@@ -437,7 +437,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       this.logger.warn(
         {
           sessionPath: path,
-          message: error instanceof Error ? error.message : String(error),
+          err: error instanceof Error ? errorFacts(error) : undefined,
         },
         "session path did not parse, keeping the held session",
       );
