@@ -100,6 +100,30 @@ describe("planAppReaderWalk", () => {
     });
   });
 
+  describe("given an organisation on a managed server, whose reader route is set", () => {
+    /** @scenario "The app reader is not provisioned on a managed server" */
+    it("leaves that server out by name and provisions the others", () => {
+      const walk = planAppReaderWalk({
+        source: {
+          CLICKHOUSE_URL: SHARED_ADMIN,
+          CLICKHOUSE_READER_URL: SHARED_READER,
+          CLICKHOUSE_URL__acme__org_1: ONE_ADMIN,
+          CLICKHOUSE_READER_URL__acme__org_1: ONE_READER,
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+        },
+      });
+
+      expect(walk.targets.map((target) => target.target)).toEqual(["shared"]);
+      expect(walk.unprovisioned).toEqual([
+        {
+          target: "org_1",
+          variable: "CLICKHOUSE_READER_URL__acme__org_1",
+          reason: "managed-server",
+        },
+      ]);
+    });
+  });
+
   describe("given two organisations on one server with different reader passwords", () => {
     /** @scenario "A server the upgrade cannot reach is named by the variable to set" */
     it("provisions the first and names the second, never replacing a login", () => {
