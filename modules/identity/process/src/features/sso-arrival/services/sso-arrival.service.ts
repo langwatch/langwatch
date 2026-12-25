@@ -303,11 +303,10 @@ export class SsoArrivalService {
       vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
       vouchingLinkWritten: true,
     };
-    const endEarlierSessions = () =>
-      this.endEarlierSessions({ userId: user.id, mintedSessionId, wait });
+    const ending = { userId: user.id, mintedSessionId, wait };
     try {
       if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
-        await endEarlierSessions();
+        await this.endEarlierSessions(ending);
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
       if (adoption.outcome === "already_confirmed") return true;
@@ -328,7 +327,7 @@ export class SsoArrivalService {
         removedAccountIds: adoption.removedAccountIds,
       });
       // The SSO engine commits this sign-in's own session before the link hook runs, so it stays.
-      await endEarlierSessions();
+      await this.endEarlierSessions(ending);
       if (!retirement.complete) {
         logger.warn(
           { userId: user.id },

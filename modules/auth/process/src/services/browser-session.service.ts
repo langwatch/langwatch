@@ -416,9 +416,8 @@ export class BrowserSessionService {
       ({ id, createdAt }) =>
         id !== kept?.id && !(createdUntil && Temporal.Instant.compare(createdAt, createdUntil) > 0),
     );
-    const [docsKeys] = await Promise.allSettled([
-      this.#endDocsKeys({ userId, sessionIds: ending.map((record) => record.id) }),
-    ]);
+    const sessionIds = ending.map(({ id }) => id);
+    const [docsKeys] = await Promise.allSettled([this.#endDocsKeys({ userId, sessionIds })]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
     const deleted = kept
       ? await this.deps.sessions.deleteOthersForUser({ userId, keepSessionId: kept.id })
