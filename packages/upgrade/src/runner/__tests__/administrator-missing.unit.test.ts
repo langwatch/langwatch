@@ -3,6 +3,7 @@
  * A local HTTP server stands in for a managed ClickHouse that lets the app's user create no table.
  * Spec: specs/private-dataplane/clickhouse-managed-server.feature
  */
+import type * as ChildProcess from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { text } from "node:stream/consumers";
 
@@ -15,8 +16,25 @@ import {
   type ImageUpgradeInputs,
   oneReleaseApplier,
   runImageUpgrade,
+  withImageUpgradeRunner,
 } from "../image-upgrade.ts";
 import { upgradeOutcome } from "../upgrade-outcome.ts";
+import type * as UpgradeRunnerModule from "../upgrade-runner.ts";
+import { createUpgradeRunner } from "../upgrade-runner.ts";
+
+const spawned = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof ChildProcess>()),
+  spawn: (command: string, args: string[], options: { env: Record<string, string> }) => {
+    spawned(options.env);
+    return { once: (event: string, done: (code: number) => void) => event === "close" && done(0) };
+  },
+}));
+
+vi.mock("../upgrade-runner.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof UpgradeRunnerModule>();
+  return { ...actual, createUpgradeRunner: vi.fn(actual.createUpgradeRunner) };
+});
 
 describe("given a managed server whose route names the app's own user", () => {
   let server: Server;
@@ -134,6 +152,51 @@ describe("given a managed server whose route names the app's own user", () => {
       expect(asked.filter((query) => !query.trim().startsWith("SELECT"))).toEqual([]);
     });
 
+    /** @scenario "A worker catches the other servers up without a managed server's administrator" */
+    it("goes on to the upgrade history for a server that is only read", async () => {
+      const query = vi.fn(async () => {
+        throw new Error("the history was read");
+      });
+
+      await expect(
+        runImageUpgrade({
+          inputs: {
+            environment: environmentOf(),
+            readOnlyTargets: new Set(["private:org_1"]),
+            databaseUrl: "postgresql://127.0.0.1:1/langwatch",
+            postgres: { query },
+            steps: [],
+            development: false,
+          },
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow("the history was read");
+    });
+
+    /** @scenario "The upgrade fails when it cannot migrate a server only it can reach" */
+    it("tells the runner which servers only this run can migrate", async () => {
+      const environment = {
+        ...environmentOf(),
+        CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+        CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
+      };
+
+      await withImageUpgradeRunner({
+        inputs: {
+          environment,
+          databaseUrl: undefined,
+          postgres: { query: vi.fn() },
+          steps: [],
+          development: false,
+        },
+        use: async () => undefined,
+      });
+
+      expect(vi.mocked(createUpgradeRunner).mock.lastCall?.[0]).toMatchObject({
+        administeredTargets: new Set(["private:org_1"]),
+      });
+    });
+
     /** What one in-process run is given beside a managed server that holds every migration. */
     async function inputsOf({ admitAtBlockingDone }: { admitAtBlockingDone: boolean }) {
       const { gooseFiles: shipped } = readImageTree({ codeSteps: [] });
@@ -168,6 +231,19 @@ describe("given a managed server whose route names the app's own user", () => {
       expect(serving?.readOnlyTargets).toEqual(new Set(["private:org_1"]));
       expect(alone?.environment).toEqual(environmentOf());
       expect(alone).not.toHaveProperty("readOnlyTargets");
+    });
+
+    /** @scenario "A managed server a worker only reads is recorded as current" */
+    it("provisions LangWatchQL on every server but the one that is only read", async () => {
+      const serving = await inputsOf({ admitAtBlockingDone: true });
+
+      const provisioning = serving?.reconcilers?.find(({ name }) => name === "langwatchql");
+      await provisioning?.run({ signal: new AbortController().signal });
+
+      expect(spawned.mock.lastCall?.[0]).toEqual({
+        CLICKHOUSE_URL: "http://shared:8123/langwatch",
+        CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+      });
     });
   });
 });

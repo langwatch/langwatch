@@ -80,6 +80,27 @@ describe("given an administrator that does not fit the route", () => {
       { env: { ...MANAGED, [VARIABLE]: ADMIN.replace("https", "http").replace("443", "80") } },
     ],
     [
+      "the database's name would need quotes in a statement",
+      {
+        route: ROUTE.replace("/langwatch", "/lang-watch"),
+        env: { ...MANAGED, [VARIABLE]: ADMIN.replace("/langwatch", "/lang-watch") },
+      },
+    ],
+    [
+      "the route has no user",
+      {
+        route: "https://:app-secret@managed:443/langwatch",
+        env: { ...MANAGED, [VARIABLE]: ADMIN },
+      },
+    ],
+    [
+      "the route is not https",
+      {
+        route: "http://app:app-secret@managed:8443/langwatch",
+        env: { ...MANAGED, [VARIABLE]: ADMIN.replace(":443", ":8443") },
+      },
+    ],
+    [
       "the user's name would need quotes in a statement",
       {
         route: "https://app%20one:app-secret@managed:443/langwatch",
@@ -123,6 +144,34 @@ describe("given two organizations on one managed server", () => {
       expect(refusal).toMatchObject({ message: expect.not.stringMatching(/secret/) });
     },
   );
+
+  /** @scenario "Two organizations cannot share one user of a managed server" */
+  it.each([
+    [
+      "another database, the same password",
+      { CLICKHOUSE_URL__beta__org_2: ROUTE.replace("/langwatch", "/other") },
+    ],
+    [
+      "the same database, another password",
+      { CLICKHOUSE_URL__beta__org_2: ROUTE.replace("app-secret", "other-secret") },
+    ],
+    [
+      "another port of the host",
+      { CLICKHOUSE_URL__beta__org_2: "https://app:app-secret@managed:8443/other" },
+    ],
+    [
+      "the shared server's own URL",
+      { CLICKHOUSE_URL: "http://app:app-secret@managed:8123/shared" },
+    ],
+  ])("refuses one user beside %s", (_reason, other) => {
+    const env = { ...MANAGED, [VARIABLE]: ADMIN, CLICKHOUSE_URL__acme__org_1: ROUTE, ...other };
+
+    expect(refusalOf({ env })).toMatchObject({
+      message: expect.stringContaining(
+        `CLICKHOUSE_URL__acme__org_1 and ${Object.keys(other).join("")}`,
+      ),
+    });
+  });
 
   /** @scenario "Two organizations cannot share one user of a managed server" */
   it("accepts a user each, and one user for the same database", () => {

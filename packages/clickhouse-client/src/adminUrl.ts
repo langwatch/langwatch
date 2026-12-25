@@ -37,6 +37,8 @@ export interface AdministeredRoute {
 /** What a user or database that a task names in a statement may be called. */
 const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+const SHARED_URL_VARIABLE = "CLICKHOUSE_URL";
+
 const ROUTE_FAMILIES = [
   PRIVATE_ROUTE_ENV_PREFIX,
   STAGED_ROUTE_ENV_PREFIX,
@@ -70,7 +72,10 @@ function mismatchOf({ admin, app }: { admin: URL; app: URL }): string | undefine
   return undefined;
 }
 
-/** The variables that sign in to the app's server as the app's user, the route's own included. */
+/**
+ * The variables that sign in to the app's server as the app's user, the route's own and the shared
+ * server's included. One host is one server, whatever the port or the protocol.
+ */
 function routesOfUser({
   app,
   env,
@@ -79,10 +84,11 @@ function routesOfUser({
   env: Readonly<Record<string, string | undefined>>;
 }): { variable: string; isSame: boolean }[] {
   return Object.entries(env).flatMap(([variable, value = ""]) => {
-    if (!ROUTE_FAMILIES.some((prefix) => variable.startsWith(prefix))) return [];
+    const isRoute = ROUTE_FAMILIES.some((prefix) => variable.startsWith(prefix));
+    if (!isRoute && variable !== SHARED_URL_VARIABLE) return [];
     if (!URL.canParse(value.trim())) return [];
     const other = new URL(value.trim());
-    if (other.host !== app.host || userOf(other) !== userOf(app)) return [];
+    if (other.hostname !== app.hostname || userOf(other) !== userOf(app)) return [];
     const isSame = other.pathname === app.pathname && other.password === app.password;
     return [{ variable, isSame }];
   });

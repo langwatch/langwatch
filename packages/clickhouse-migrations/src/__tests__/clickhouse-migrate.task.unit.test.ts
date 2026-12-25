@@ -246,6 +246,21 @@ describe("clickhouse-migrate task", () => {
       ]);
       expect(stubs.provisionManagedAppUser).not.toHaveBeenCalled();
     });
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it.each(["acme__org_1", "org_1"])(
+      "names the administrator's variable of the route %s",
+      (name) => {
+        const { privateEndpoints } = resolveClickHouseMigrationTaskConfig({
+          [`CLICKHOUSE_URL__${name}`]: "https://app:pw@managed/langwatch",
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+        });
+
+        expect(privateEndpoints.map(({ adminVariable }) => adminVariable)).toEqual([
+          `CLICKHOUSE_ADMIN_URL__${name}`,
+        ]);
+      },
+    );
   });
 
   describe("when two variables name one organization", () => {
