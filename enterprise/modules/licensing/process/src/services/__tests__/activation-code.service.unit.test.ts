@@ -5,6 +5,7 @@ import {
   ActivationCodeNotFoundError,
   ActivationRateLimitedError,
   ConnectInstanceRequiredError,
+  OrganizationNotFoundError,
 } from "@langwatch/enterprise-licensing-contract";
 import { ENTERPRISE_TEMPLATE, UNLIMITED } from "@langwatch/plans";
 import { Temporal, type Instant } from "@langwatch/time";
@@ -110,6 +111,9 @@ function harness(
   const credentials = new RecordingCredentials();
   const service = ActivationCodeService.create({
     repository,
+    organizations: {
+      findById: async (id) => (id === "org-acme" ? { id, name: "ACME" } : null),
+    },
     licenses,
     credentials,
     rateLimit: { allow: async () => options.allow ?? true },
@@ -146,6 +150,38 @@ describe("the shape of an activation code", () => {
   it("refuses text that is not a code", () => {
     expect(normaliseActivationCode("LW-SHORT")).toBeNull();
     expect(normaliseActivationCode("XX-A1B2-C3D4-E5F6-G7H8")).toBeNull();
+  });
+});
+
+describe("issuing an activation code", () => {
+  const input = {
+    organizationId: "org-acme",
+    organizationName: "ACME",
+    email: "ops@example.com",
+    planType: "ENTERPRISE",
+    maxMembers: 25,
+    licenseTermDays: 365,
+    expiresAt: "2026-02-01T00:00:00.000Z",
+    operatorId: "operator",
+  };
+
+  /** @scenario "A code is issued only for an organization that exists" */
+  it("issues a code for an organization that exists", async () => {
+    const { service } = harness({ rows: [] });
+
+    const issued = await service.issue(input);
+
+    expect(issued.row.organizationId).toBe("org-acme");
+  });
+
+  /** @scenario "A code is issued only for an organization that exists" */
+  it("refuses an organization id that names no organization and stores nothing", async () => {
+    const { service, repository } = harness({ rows: [] });
+
+    await expect(service.issue({ ...input, organizationId: "org-typo" })).rejects.toBeInstanceOf(
+      OrganizationNotFoundError,
+    );
+    expect((await repository.listAll({ page: 1, pageSize: 10 })).total).toBe(0);
   });
 });
 

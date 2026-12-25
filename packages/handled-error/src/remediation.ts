@@ -1836,7 +1836,7 @@ const registry = {
   },
   account_under_review: {
     tips: [
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
+      "Try again once the review has finished",
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
     ],
   },

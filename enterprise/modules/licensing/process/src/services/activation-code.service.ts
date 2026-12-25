@@ -12,6 +12,7 @@ import {
   ActivationRateLimitedError,
   ConnectInstanceRequiredError,
   entitledConnectServices,
+  OrganizationNotFoundError,
   type ActivationAnswer,
   type ActivationCodePage,
   type ActivationCodeView,
@@ -67,8 +68,15 @@ export interface ActivationCredentials {
   tokenOf(licenseKey: string): string;
 }
 
+/** The customer a code is issued to, as the organization feature answers it. */
+export interface ActivationCodeCustomers {
+  findById(id: string): Promise<{ id: string; name: string } | null>;
+}
+
 interface ActivationCodeCollaborators {
   repository: ActivationCodeRepository;
+  /** So a code is never issued to an organization that does not exist. */
+  organizations: ActivationCodeCustomers;
   licenses: LicenseMinter;
   /** So the first hosted call after activation is not refused for want of a sync. */
   credentials: ActivationCredentials;
@@ -89,8 +97,14 @@ export class ActivationCodeService {
     this.#now = collaborators.now ?? nowInstant;
   }
 
-  /** Returned once, in plain text: the row holds only its hash and hint. */
+  /**
+   * Returned once, in plain text: the row holds only its hash and hint. An organization id
+   * that names no organization is refused here, not found out when the code is redeemed.
+   */
   async issue(input: IssueActivationCodeInput): Promise<IssuedActivationCode> {
+    const organization = await this.collaborators.organizations.findById(input.organizationId);
+    if (!organization) throw new OrganizationNotFoundError();
+
     const code = mintActivationCode();
     const normalised = normaliseActivationCode(code);
     if (!normalised) throw new Error("a minted activation code failed its own shape check");

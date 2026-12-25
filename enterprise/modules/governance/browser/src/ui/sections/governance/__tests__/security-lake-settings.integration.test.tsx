@@ -50,6 +50,34 @@ describe("SecurityLakeSourceForm", () => {
     expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
   });
 
+  /** @scenario Clicking one CloudTrail source on the settings form ticks only that source */
+  it("unticks only the source whose label is clicked", async () => {
+    render(<SecurityLakeSourceForm {...formProps} onSubmit={vi.fn()} />);
+    const labels = [
+      "CloudTrail management events",
+      "CloudTrail S3 data events",
+      "CloudTrail Lambda data events",
+    ];
+    const ids = labels.map((label) => screen.getByRole("checkbox", { name: label }).id);
+    expect(new Set(ids).size).toBe(labels.length);
+
+    for (const clicked of labels) {
+      await userEvent.click(screen.getByText(clicked));
+      const states = labels.map(
+        (label) =>
+          [
+            label,
+            (screen.getByRole("checkbox", { name: label }) as HTMLInputElement).checked,
+          ] as const,
+      );
+      expect(Object.fromEntries(states)).toEqual(
+        Object.fromEntries(labels.map((label) => [label, label !== clicked])),
+      );
+      await userEvent.click(screen.getByText(clicked));
+      expect(screen.getByRole("checkbox", { name: clicked })).toBeChecked();
+    }
+  });
+
   /** @scenario The settings form names the malformed fields before it saves */
   it("names the Region and role ARN fields and does not submit", async () => {
     const onSubmit = vi.fn();

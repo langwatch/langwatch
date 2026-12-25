@@ -43,11 +43,15 @@ export class AccountUnderReviewError extends HandledError {
   declare readonly code: "account_under_review";
 
   constructor() {
-    super("account_under_review", "Your account is being reviewed; this unlocks shortly.", {
-      httpStatus: 403,
-      fault: "customer",
-      ...remediation("account_under_review"),
-    });
+    super(
+      "account_under_review",
+      "Your account is being reviewed; this unlocks shortly. Reading and setting up keep working in the meantime.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("account_under_review"),
+      },
+    );
     this.name = "AccountUnderReviewError";
   }
 }
