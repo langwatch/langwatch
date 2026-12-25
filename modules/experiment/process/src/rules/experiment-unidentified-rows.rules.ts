@@ -195,16 +195,25 @@ type AlikeColumns = Readonly<{
   rows: { sent: ResultRow; own: ResultRow }[];
 }>;
 
+const failureText = ({ metadata }: ResultRow): string =>
+  lookupKey(asText({ value: metadata?.domainError }));
+
 /** The rows to look up, those that lack a text apart from the others. */
 function rowsToLookUp({
   columns,
+  displaced,
   evaluatorsText,
 }: Readonly<{
   columns: readonly ComparedColumn[];
+  displaced: Rows;
   evaluatorsText: (evaluators: ReadonlySet<string>) => string;
 }>) {
   const lackingText: Search[] = [];
   const complete = new Map<string, AlikeColumns>();
+  // A failure that is stored with a placeholder of its own lacks no text.
+  const failures = new Set(
+    [...displaced, ...columns.flatMap(({ stored }) => stored)].map(failureText),
+  );
   for (const { sent, stored, isVerdict } of columns) {
     const { evaluators } = sent[0] ?? EMPTY_ROW;
     const key = `${isVerdict} ${evaluatorsText(evaluators)}`;
@@ -213,7 +222,8 @@ function rowsToLookUp({
     for (const [index, row] of sent.entries()) {
       const own = stored[index] ?? EMPTY_ROW;
       if (row.metadata?.traceId || isEmptyRow(row)) continue;
-      if (rowLacksText({ sent: row, stored: EMPTY_ROW })) {
+      const metadata = failures.has(failureText(row)) ? row.metadata : null;
+      if (rowLacksText({ sent: row, stored: { ...EMPTY_ROW, metadata } })) {
         lackingText.push({ sent: row, isVerdict, isComplete: false, owns: [own] });
       } else if (!isWholeCopy({ sent: row, stored: own, isVerdict })) {
         alike.rows.push({ sent: row, own });
@@ -350,7 +360,7 @@ export function holdsAmbiguousRow({
   if (displaced.length === 0) return false;
   const keys = rowKeys({ count: limit.count });
   const { texts, evaluatorsText } = keys;
-  const { lackingText, complete } = rowsToLookUp({ columns, evaluatorsText });
+  const { lackingText, complete } = rowsToLookUp({ columns, displaced, evaluatorsText });
   const lookupFor = completeRowLookup({ stored: displaced, count: limit.count, texts });
   if (complete.some((alike) => holdsRowCutShort({ columns: alike, lookupFor, limit }))) return true;
   if (lackingText.length === 0) return false;

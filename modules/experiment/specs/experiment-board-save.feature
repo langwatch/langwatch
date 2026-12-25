@@ -56,7 +56,7 @@ Feature: A board saved over a stored one keeps its complete results
     Given a stored board with results
     When a save that holds the whole results deletes or reorders rows or columns
     Then every cell holds what was sent
-    And no verdict takes the cost or the message of the row that was at its place
+    And no verdict takes the cost or the message of the row that was at its place when their outputs differ
     And neither does one that moves without an output
 
   @unit
@@ -143,7 +143,7 @@ Feature: A board saved over a stored one keeps its complete results
     And so it is with thousands of rows told apart only by nine pass or fail evaluators
 
   @unit
-  Scenario: A complete save of an old board is accepted however large it is
+  Scenario: A complete save of a large old board is accepted
     Given a stored board of five columns and three evaluators without trace ids
     When a save of the same run replaces every result, or empties or fills one column to run it again
     Or it adds, clears, removes or runs again one evaluator on every row

@@ -3,8 +3,9 @@
  * once, however many rows are looked up in it.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
+import { valuesInText } from "./experiment-comparison-limit.rules.ts";
 import { isFields, isPresent, LEFT_OUT_OF_VERDICTS } from "./experiment-incomplete-cells.rules.ts";
-import { asText, lookupKey } from "./experiment-lookup-key.rules.ts";
+import { asText, lookupKey, shortKey } from "./experiment-lookup-key.rules.ts";
 import type { ResultRow } from "./experiment-result-rows.rules.ts";
 
 /** What a copy may lack, or word itself, at any depth. Each is a place of its own. */
@@ -55,19 +56,26 @@ function eachReadApart({ value, place, shortened, visit }: Visited): void {
   }
 }
 
-/** A row, and the only evaluators to read it with. */
-type RowWithin = Readonly<{ row: ResultRow; evaluators: ResultRow["evaluators"] }>;
+/** The evaluators that judged a row. The same set for each row that the same ones judged. */
+export type Panel = ReadonlySet<string>;
+
+/** Which of a panel's evaluators a kind of column has. `read` is how many values that took. */
+type Judged = Readonly<{ names: readonly string[]; judges: string; read: number }>;
+
+/** What joining one text costs beside its parts, in values: it takes about a microsecond. */
+const VALUES_PER_JOIN = 4;
 
 /** How the rows of one save are read. */
 export type RowTexts = Readonly<{
   /** Every cell of a row that a copy may lack a part of, by a name that no other has. */
   cellsOf: (of: Readonly<{ row: ResultRow; isVerdict: boolean }>) => Cell[];
   outputText: (row: ResultRow) => string;
-  /**
-   * A row's text, and the evaluators that judged it, as if it had these evaluators only. `read` is
-   * how many values that took.
-   */
-  textWithin: (within: RowWithin) => Readonly<{ judges: string; text: string; read: number }>;
+  panelOf: (row: ResultRow) => Panel;
+  judgesWithin: (within: Readonly<{ panel: Panel; evaluators: ResultRow["evaluators"] }>) => Judged;
+  /** A row's text as if only these had judged it. `read` is how many values that took. */
+  textWithin: (
+    within: Readonly<{ row: ResultRow; judged: Judged }>,
+  ) => Readonly<{ text: string; read: number }>;
   /** A row's text with all of its verdicts. */
   textOf: (row: ResultRow) => string;
 }>;
@@ -78,7 +86,7 @@ export function rowTexts({
 }: Readonly<{ shortened: (text: string) => string }>): RowTexts {
   const saidInFields = remembered((value: object): Said => {
     // A list is compared with a coded failure by its fields.
-    const fields = Array.isArray(value) ? { ...value } : value;
+    const fields = Array.isArray(value) ? Object.assign({}, value) : value;
     const said = new Map([["", lookupKey(asText({ value: fields, leftOut: READ_APART }))]]);
     eachReadApart({ value, place: "", shortened, visit: (place, text) => said.set(place, text) });
     if (said.has(CODE)) said.set(DETAILS, ANY_TEXT);
@@ -89,9 +97,10 @@ export function rowTexts({
   );
 
   const outputText = remembered(({ output }: ResultRow) => lookupKey(asText({ value: output })));
-  // Metadata that was cleared says something else than metadata without a value.
+  // Metadata that was cleared says something else than metadata without a value. This text and
+  // those of the verdicts are short, as they are joined again for each kind of column.
   const textBesideVerdicts = remembered((row: ResultRow) =>
-    lookupKey(asText({ value: [outputText(row), row.metadata, row.error] })),
+    shortKey(asText({ value: [outputText(row), row.metadata, row.error] })),
   );
   /** The text of each verdict there is, by its evaluator. */
   const verdictTexts = remembered(
@@ -99,7 +108,7 @@ export function rowTexts({
       new Map(
         [...verdicts]
           .filter(([, value]) => isPresent(value))
-          .map(([name, value]) => [name, lookupKey(asText({ value }))] as const),
+          .map(([name, value]) => [name, shortKey(asText({ value }))] as const),
       ),
   );
 
@@ -111,20 +120,40 @@ export function rowTexts({
   const saidInVerdict = ({ name, row }: { name: string; row: ResultRow }): Said =>
     saidIn({ value: row.verdicts.get(name), textOf: () => verdictTexts(row).get(name) });
 
-  // Goes over the row's verdicts or over the evaluators, whichever are fewer.
-  const textWithin = ({ row, evaluators }: RowWithin) => {
-    const verdicts = verdictTexts(row);
-    const [fewer, more] =
-      evaluators.size < verdicts.size ? [evaluators, verdicts] : [verdicts, evaluators];
-    const names = [...fewer.keys()].filter((name) => more.has(name)).toSorted();
-    const judges = lookupKey(JSON.stringify(names.map(shortened)));
-    const judged = names.map((name) => verdicts.get(name));
-    const text = lookupKey(JSON.stringify([textBesideVerdicts(row), judges, ...judged]));
-    // Each verdict found is put in order and joined too.
-    return { judges, text, read: fewer.size + 2 * names.length };
+  const panels = new Map<string, Panel>();
+  const panelOf = remembered((row: ResultRow): Panel => {
+    const names = [...verdictTexts(row).keys()].toSorted();
+    const key = shortKey(JSON.stringify(names.map(shortened)));
+    const panel = panels.get(key) ?? new Set(names);
+    panels.set(key, panel);
+    return panel;
+  });
+
+  // Goes over the panel or over the evaluators, whichever are fewer.
+  const judgesWithin: RowTexts["judgesWithin"] = ({ panel, evaluators }) => {
+    const [fewer, more] = evaluators.size < panel.size ? [evaluators, panel] : [panel, evaluators];
+    const names = [...fewer].filter((name) => more.has(name)).toSorted();
+    const joined = JSON.stringify(names.map(shortened));
+    const read = Math.max(VALUES_PER_JOIN + fewer.size + 2 * names.length, valuesInText(joined));
+    return { names, judges: shortKey(joined), read };
   };
+  const joinedText = ({ row, judged: { names, judges } }: { row: ResultRow; judged: Judged }) => {
+    const verdicts = verdictTexts(row);
+    const judged = names.map((name) => verdicts.get(name));
+    return JSON.stringify([textBesideVerdicts(row), judges, ...judged]);
+  };
+  // Many kinds of columns may have none of a row's evaluators: its text is the same for each.
+  const unjudged = judgesWithin({ panel: new Set(), evaluators: new Set() });
+  const unjudgedText = remembered((row: ResultRow) => joinedText({ row, judged: unjudged }));
+  const textWithin: RowTexts["textWithin"] = ({ row, judged }) => {
+    if (judged.names.length === 0) return { text: unjudgedText(row), read: 1 };
+    const joined = joinedText({ row, judged });
+    const read = Math.max(VALUES_PER_JOIN + 2 * judged.names.length, valuesInText(joined));
+    return { text: lookupKey(joined), read };
+  };
+  const wholePanel = remembered((panel: Panel) => judgesWithin({ panel, evaluators: panel }));
   const textOf = remembered(
-    (row: ResultRow) => textWithin({ row, evaluators: row.evaluators }).text,
+    (row: ResultRow) => textWithin({ row, judged: wholePanel(panelOf(row)) }).text,
   );
   const cellsOf = ({
     row,
@@ -137,5 +166,5 @@ export function rowTexts({
       read: (other: ResultRow) => saidInVerdict({ name, row: other }),
     })),
   ];
-  return { cellsOf, outputText, textWithin, textOf };
+  return { cellsOf, outputText, panelOf, judgesWithin, textWithin, textOf };
 }

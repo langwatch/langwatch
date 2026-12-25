@@ -10,6 +10,7 @@ import {
   ANY_TEXT,
   type Cell,
   DETAILS,
+  type Panel,
   remembered,
   type RowTexts,
 } from "./experiment-row-texts.rules.ts";
@@ -38,12 +39,12 @@ type CompleteSearch = Readonly<{
   findLikely: () => Rows;
 }>;
 
-function groupedBy(rows: Rows, keyOf: (row: ResultRow) => string | undefined) {
-  const groups = new Map<string | undefined, ResultRow[]>();
-  for (const row of rows) {
-    const key = keyOf(row);
+function groupedBy<Item, Key>(items: readonly Item[], keyOf: (item: Item) => Key) {
+  const groups = new Map<Key, Item[]>();
+  for (const item of items) {
+    const key = keyOf(item);
     const group = groups.get(key) ?? [];
-    group.push(row);
+    group.push(item);
     groups.set(key, group);
   }
   return groups;
@@ -58,7 +59,8 @@ export const distinctRows = ({
 
 /** Finds, among rows, those that say what a copy does. They are grouped once by each place. */
 function narrowing({ count }: Readonly<{ count: CountValues }>) {
-  const groupsIn = remembered((_rows: Rows) => new Map<string, ReturnType<typeof groupedBy>>());
+  type Groups = ReadonlyMap<string | undefined, Rows>;
+  const groupsIn = remembered((_rows: Rows) => new Map<string, Groups>());
 
   return ({ rows, fact }: Readonly<{ rows: Rows; fact: Fact }>): Rows => {
     const { cell, place, text } = fact;
@@ -137,7 +139,7 @@ export function completeRowLookup({
   count: CountValues;
   texts: RowTexts;
 }>): (kind: ColumnKind) => (sent: ResultRow) => CompleteSearch | undefined {
-  const { outputText, textWithin } = texts;
+  const { outputText, panelOf, judgesWithin, textWithin } = texts;
   const answerIn = ({ row, isVerdict }: Readonly<{ row: ResultRow; isVerdict: boolean }>) =>
     lookupKey(
       asText({ value: [row.metadata?.duration, row.error, isVerdict ? null : outputText(row)] }),
@@ -145,30 +147,41 @@ export function completeRowLookup({
   const byAnswer = remembered((isVerdict: boolean) =>
     groupedBy(stored, (row) => answerIn({ row, isVerdict })),
   );
-  const distinct = remembered((rows: Rows) => distinctRows({ rows, texts }));
+  const panelsIn = remembered((rows: Rows) => groupedBy(distinctRows({ rows, texts }), panelOf));
 
   return ({ isVerdict, evaluators }) => {
     const narrowed = narrowing({ count });
+    const judgedBy = remembered((panel: Panel) => {
+      const judged = judgesWithin({ panel, evaluators });
+      count(judged.read);
+      return judged;
+    });
     const judgedIn = remembered((answered: Rows) => {
-      const whole = new Set<string>();
-      const byJudges = groupedBy(distinct(answered), (row) => {
-        const { judges, text, read } = textWithin({ row, evaluators });
-        count(1 + read);
-        whole.add(text);
-        return judges;
+      const panels = panelsIn(answered);
+      count(panels.size);
+      const byJudges = groupedBy([...panels], ([panel]) => judgedBy(panel).judges);
+      // Rows are read only for a row sent that the same evaluators judged.
+      return remembered((judges: string) => {
+        const rows = (byJudges.get(judges) ?? []).flatMap(([, own]) => own);
+        const whole = new Set<string>();
+        for (const row of rows) {
+          const { text, read } = textWithin({ row, judged: judgedBy(panelOf(row)) });
+          count(read);
+          whole.add(text);
+        }
+        return { rows, whole };
       });
-      return { whole, byJudges };
     });
 
     return (sent) => {
       const answered = byAnswer(isVerdict).get(answerIn({ row: sent, isVerdict }));
       if (!answered) return undefined;
-      const { whole, byJudges } = judgedIn(answered);
-      const { judges, text } = textWithin({ row: sent, evaluators });
+      const judged = judgedBy(panelOf(sent));
+      const { rows, whole } = judgedIn(answered)(judged.judges);
+      const { text } = textWithin({ row: sent, judged });
       if (whole.has(text)) return undefined;
-      const judged = byJudges.get(judges) ?? [];
       const row = { sent, isVerdict };
-      return { text, findLikely: () => rowsSayingAll({ rows: judged, row, texts, narrowed }) };
+      return { text, findLikely: () => rowsSayingAll({ rows, row, texts, narrowed }) };
     };
   };
 }

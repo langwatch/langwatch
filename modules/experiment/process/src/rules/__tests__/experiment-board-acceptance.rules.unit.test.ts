@@ -161,6 +161,16 @@ describe("given a stored board with results", () => {
     expect(asStored(savedOver({ stored: [FIRST], sent }))).toEqual(resultsOf(sent));
   });
 
+  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
+  it("keeps a verdict's cost beside another output of the same trace", () => {
+    const verdict = { status: "processed", passed: true, details: "Matches" };
+    const sent: Row[] = [{ ...FIRST, output: "Edited", verdict }];
+
+    const result = savedOver({ stored: [FIRST], sent });
+
+    expect(asStored(result)).toEqual(resultsOf([{ ...FIRST, output: "Edited" }]));
+  });
+
   /** @scenario "A cleared cell is saved as cleared" */
   it("stores nothing for a cell sent empty", () => {
     const stored = saved({

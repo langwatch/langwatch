@@ -1,10 +1,10 @@
 /** How much a save may compare with stored rows that are no longer at their place. */
-import type { PersistedResults } from "@langwatch/experiment-contract";
+import type { PersistedResults, TargetRowMetadata } from "@langwatch/experiment-contract";
 import { describe, expect, it } from "vitest";
 
 import { acceptedBoard } from "../experiment-board-acceptance.rules.ts";
-import type { ComparisonLimit } from "../experiment-comparison-limit.rules.ts";
-import { rowsByColumn } from "../experiment-result-rows.rules.ts";
+import { type ComparisonLimit, comparisonLimit } from "../experiment-comparison-limit.rules.ts";
+import { EMPTY_ROW, rowsByColumn } from "../experiment-result-rows.rules.ts";
 import { holdsAmbiguousRow } from "../experiment-unidentified-rows.rules.ts";
 import {
   asStored,
@@ -36,6 +36,17 @@ const asVerdicts = (columns: Columns): PersistedResults => ({
   evaluatorResults: Object.fromEntries(
     Object.entries(columns).map(([id, verdicts]) => [id, { "1023": verdicts }]),
   ),
+});
+
+describe("given a pair of rows that is read twice", () => {
+  /** @scenario "A save that needs too many comparisons is refused" */
+  it("counts the second reading only", () => {
+    const limit = comparisonLimit();
+    const pair = { sent: { ...EMPTY_ROW }, stored: { ...EMPTY_ROW } };
+
+    expect(limit.counterFor(pair)).toBeUndefined();
+    expect(limit.counterFor(pair)).toBe(limit.count);
+  });
 });
 
 describe("given wide failed results that differ in their details only", () => {
@@ -115,6 +126,55 @@ describe("given a result with more fields than are looked up", () => {
     const sent = [{}, rowOf({ order: places.toReversed(), reply: PLACEHOLDER })];
 
     expect(savedOver({ stored, sent })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A save that needs too many comparisons is refused" */
+  it("counts a thousand look-ups for a longer list", () => {
+    const LENGTH = 5000;
+    const list = Array.from({ length: LENGTH }, (_none, at) => at);
+    const rowsWith = (reply: string) =>
+      rowsByColumn(asOutputs({ agent: [{ list, reply }] })).get("agent") ?? [];
+    let counted = 0;
+    const count = (read: number): void => {
+      counted += read;
+    };
+    const limit: ComparisonLimit = { count, counterFor: () => undefined, isPassed: () => false };
+    const columns = [
+      { sent: rowsWith(PLACEHOLDER), stored: [], isVerdict: false, isCopied: [false] },
+    ];
+
+    expect(holdsAmbiguousRow({ columns, displaced: rowsWith("One"), limit })).toBe(true);
+    // Both lists are gone over twice. Looking up all of their values takes six times the length.
+    expect(counted).toBeLessThan(5 * LENGTH);
+  });
+});
+
+describe("given complete rows over 100 stored ones that differ in their cost", () => {
+  const rowsOf = (metadata: TargetRowMetadata[]) =>
+    rowsByColumn({
+      ...asOutputs({ agent: metadata.map(() => "Yes") }),
+      targetMetadata: { agent: metadata },
+    }).get("agent") ?? [];
+  const displaced = rowsOf(Array.from({ length: 100 }, (_none, cost) => ({ cost })));
+  /** The limit is passed as soon as anything is counted. */
+  const lookedUp = (metadata: TargetRowMetadata[]) => {
+    let counted = 0;
+    const count = (read: number): void => {
+      counted += read;
+    };
+    const limit: ComparisonLimit = { count, counterFor: () => count, isPassed: () => counted > 0 };
+    const isCopied = metadata.map(() => false);
+    const columns = [{ sent: rowsOf(metadata), stored: [], isVerdict: false, isCopied }];
+    const isAmbiguous = holdsAmbiguousRow({ columns, displaced, limit });
+    return { isAmbiguous, counted };
+  };
+
+  /** @scenario "A save that needs too many comparisons is refused" */
+  it("stops looking them up as soon as the limit is passed", () => {
+    // Both are stored whole, so only the limit puts them in doubt.
+    expect(lookedUp([{ cost: 1 }, { cost: 2 }]).isAmbiguous).toBe(true);
+    // About one for each stored row. Finding those that say the same takes another.
+    expect(lookedUp([{}]).counted).toBeLessThan(150);
   });
 });
 

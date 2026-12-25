@@ -1,10 +1,12 @@
 /** Saves of the stored run over a board without trace ids: complete ones, and some cut short. */
 import type { PersistedResults } from "@langwatch/experiment-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { acceptedBoard } from "../experiment-board-acceptance.rules.ts";
 import type { ComparisonLimit } from "../experiment-comparison-limit.rules.ts";
+import { completeRowLookup } from "../experiment-complete-rows.rules.ts";
 import { type ResultRow, rowsByColumn } from "../experiment-result-rows.rules.ts";
+import { rowTexts } from "../experiment-row-texts.rules.ts";
 import { comparedColumns, saveContext } from "../experiment-save-context.rules.ts";
 import { holdsAmbiguousRow } from "../experiment-unidentified-rows.rules.ts";
 import {
@@ -68,15 +70,21 @@ const withVerdict = (name: string, verdictOf: (row: number) => Verdict | null): 
     ...cell,
     verdicts: { ...cell.verdicts, [name]: verdictOf(row) },
   }));
+const withoutVerdict = (name: string): Change =>
+  eachCell(({ verdicts = {}, ...cell }) => ({
+    ...cell,
+    verdicts: Object.fromEntries(Object.entries(verdicts).filter(([held]) => held !== name)),
+  }));
 const withoutTopRow: Change = (columns) => columns.map((rows) => rows.slice(1));
 const inFirstColumn =
   (change: Change): Change =>
   ([first = [], ...others]) => [...change([first]), ...others];
 
 const FIELDS = Array.from({ length: 9 }, (_none, at) => at);
-/** One run's results: five columns of ten fields, with three evaluators. */
-const boardOfRun = ({ said, rows = 100 }: { said: string; rows?: number }): Columns =>
-  Array.from({ length: 5 }, (_none, column) =>
+type RunSize = { said: string; rows?: number; columns?: number };
+/** One run's results: five columns, unless told otherwise, of ten fields, with three evaluators. */
+const boardOfRun = ({ said, rows = 100, columns = 5 }: RunSize): Columns =>
+  Array.from({ length: columns }, (_none, column) =>
     Array.from({ length: rows }, (_row, row) => ({
       output: {
         ...Object.fromEntries(FIELDS.map((at) => [`field-${at}`, (row + at) % 7])),
@@ -108,12 +116,8 @@ describe("given an old board of five columns without trace ids", () => {
   const failedAt = (time: string) =>
     withVerdict("third", (row) => ({ status: "error", details: `Failed at ${time}:${row}` }));
   const running = withVerdict("third", () => ({ status: "running" }));
-  const withoutThird = eachCell(({ verdicts: { third: _third, ...verdicts } = {}, ...cell }) => ({
-    ...cell,
-    verdicts,
-  }));
 
-  /** @scenario "A complete save of an old board is accepted however large it is" */
+  /** @scenario "A complete save of a large old board is accepted" */
   it.each<{ change: string; before?: Change; after: Change }>([
     { change: "every result is replaced", after: again },
     { change: "every result is replaced by a traced one", after: (from) => traced(again(from)) },
@@ -138,7 +142,7 @@ describe("given an old board of five columns without trace ids", () => {
     },
     {
       change: "the top row is deleted and an evaluator removed",
-      after: (from) => withoutTopRow(withoutThird(from)),
+      after: (from) => withoutTopRow(withoutVerdict("third")(from)),
     },
   ])("saves it when $change, and reads each row a few times", ({ before, after }) => {
     const stored = before ? before(BOARD) : BOARD;
@@ -147,6 +151,36 @@ describe("given an old board of five columns without trace ids", () => {
     expect(asStored(savedOver({ stored, sent }))).toEqual(resultsIn(sent));
     // A save may read five million: 100 for each of 50,000 results.
     expect(valuesReadPerRow({ stored, sent })).toBeLessThan(100);
+  });
+});
+
+describe("given a board of 200 rows and three columns without trace ids", () => {
+  /** @scenario "A complete save of a large old board is accepted" */
+  it("saves it when one column is run again", () => {
+    const stored = boardOfRun({ said: "Answer", rows: 200, columns: 3 });
+    const sent = inFirstColumn(() => boardOfRun({ said: "New", rows: 200, columns: 1 }))(stored);
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsIn(sent));
+  });
+});
+
+describe("given one answer in ten columns, each with a shared evaluator and one of its own", () => {
+  const boardLabelled = (said: string): Columns =>
+    Array.from({ length: 10 }, (_none, column) =>
+      Array.from({ length: 50 }, (_row, row) => ({
+        output: "Yes",
+        verdicts: { exact: { passed: true }, [`own-${column}`]: { label: `${said} ${row}` } },
+      })),
+    );
+
+  /** @scenario "A complete save of a large old board is accepted" */
+  it("reads each row for its own column only", () => {
+    const stored = boardLabelled("Old");
+    const sent = boardLabelled("New");
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsIn(sent));
+    // For 50,000 rows, 20 each is a fifth of the limit.
+    expect(valuesReadPerRow({ stored, sent })).toBeLessThan(20);
   });
 });
 
@@ -209,11 +243,7 @@ describe("given many rows of two outputs whose verdicts all pass", () => {
     judged(({ row, at }) => ({
       usage: { tokens: 3, cost: at === 0 ? (row + step) / 1_000_000 : 0.001 },
     }));
-  const withoutLast = eachCell(({ verdicts: { "check-7": _last, ...verdicts } = {}, ...cell }) => ({
-    ...cell,
-    verdicts,
-  }));
-  const movedWithoutLast: Change = (columns) => withoutTopRow(withoutLast(columns));
+  const movedWithoutLast: Change = (columns) => withoutTopRow(withoutVerdict("check-7")(columns));
 
   /** @scenario "A complete save is accepted wherever its costs are" */
   it.each<{ change: string; stored: Columns; sent: Columns }>([
@@ -297,7 +327,109 @@ describe("given stored rows of many evaluators, and columns of one evaluator eac
     expect(holdsAmbiguousRow({ columns, displaced, limit })).toBe(false);
     // Each one is read a few times for the save, never all of a row's for each column.
     expect(read).toBeLessThan(10 * SIZE * SIZE);
-    expect(counted).toBeGreaterThan(SIZE * SIZE);
+    // Each text joined counts as a few values, beside those of the verdict in it.
+    expect(counted).toBeGreaterThan(5 * SIZE * SIZE);
+  });
+});
+
+describe("given stored rows of one answer that failed with a long error", () => {
+  const SIZE = 50;
+  const rowWith = ({ metadata = null, verdicts }: Partial<ResultRow>): ResultRow => ({
+    output: "Yes",
+    metadata,
+    error: null,
+    verdicts: verdicts ?? new Map(),
+    evaluators: new Set(verdicts?.keys()),
+  });
+  /** Just short enough, at about 990 characters, to be looked up as it is. */
+  const failure = (row: number) => ({
+    ...FAILURE,
+    meta: { said: `${"x".repeat(815)}${row}` },
+  });
+  const failed = (row: number) => rowWith({ metadata: { domainError: failure(row) } });
+  const judgedFailed = (row: number) =>
+    rowWith({ verdicts: new Map([["check", { status: "error", domainError: failure(row) }]]) });
+  const texts = rowTexts({ shortened: (text) => text });
+
+  const lookedUpIn = (displaced: ResultRow[]) => {
+    const columns = Array.from({ length: SIZE }, (_none, at) => ({
+      sent: [rowWith({ verdicts: new Map([[`check-${at}`, 2]]) })],
+      stored: [],
+      isVerdict: false,
+      isCopied: [false],
+    }));
+    let counted = 0;
+    const count = (values: number): void => {
+      counted += values;
+    };
+    const limit: ComparisonLimit = { count, counterFor: () => count, isPassed: () => false };
+    const joining = vi.spyOn(JSON, "stringify");
+    const isAmbiguous = holdsAmbiguousRow({ columns, displaced, limit });
+    const joined = joining.mock.results.reduce((sum, { value }) => sum + String(value).length, 0);
+    joining.mockRestore();
+    return { isAmbiguous, counted, joined };
+  };
+
+  /** @scenario "A small save cannot hold up the server" */
+  it("does not read rows again for each kind of column that has none of their evaluators", () => {
+    const displaced = Array.from({ length: SIZE }, (_none, row) => failed(row));
+    const { isAmbiguous, counted, joined } = lookedUpIn(displaced);
+
+    expect(isAmbiguous).toBe(false);
+    expect(counted).toBeLessThan(SIZE * SIZE);
+    // Each error a few times. Once for each kind of column, it is 1,000 for each row and kind.
+    expect(joined).toBeLessThan(200 * SIZE * SIZE);
+  });
+
+  /** @scenario "A small save cannot hold up the server" */
+  it("counts a few values for each row and kind when each row has an evaluator of its own", () => {
+    const displaced = Array.from({ length: SIZE }, (_none, row) =>
+      rowWith({ verdicts: new Map([[`check-${row}`, 1]]) }),
+    );
+    const { isAmbiguous, counted } = lookedUpIn(displaced);
+
+    expect(isAmbiguous).toBe(false);
+    expect(counted).toBeGreaterThan(5 * SIZE * SIZE);
+  });
+
+  /** @scenario "A small save cannot hold up the server" */
+  it("counts the characters of what it joins", () => {
+    const evaluators = new Set(["n".repeat(10_000)]);
+
+    expect(texts.judgesWithin({ panel: evaluators, evaluators }).read).toBeGreaterThan(100);
+  });
+
+  /** @scenario "A small save cannot hold up the server" */
+  it.each([
+    { rows: 3, narrowed: 3 * 3 },
+    // More than a few are grouped, and those that a copy may word itself are read again.
+    { rows: 10, narrowed: 3 * 10 + 10 },
+  ])("counts all that it reads of $rows stored rows towards the limit", ({ rows, narrowed }) => {
+    const stored = Array.from({ length: rows }, (_none, row) => judgedFailed(row));
+    const sent = rowWith({ verdicts: new Map([["check", { status: "error", details: "Slow" }]]) });
+    let counted = 0;
+    const count = (values: number): void => {
+      counted += values;
+    };
+    const lookUp = completeRowLookup({ stored, count, texts });
+
+    const likely = lookUp({ isVerdict: false, evaluators: sent.evaluators })(sent)?.findLikely();
+
+    expect(likely).toHaveLength(rows);
+    // The evaluators, the one group that they judged, each row's text, and three things said.
+    expect(counted).toBe(7 + 1 + 6 * rows + narrowed);
+  });
+
+  it.each([
+    { heldIn: "metadata", rowOf: failed },
+    { heldIn: "a verdict", rowOf: judgedFailed },
+    {
+      heldIn: "the row itself",
+      rowOf: (row: number): ResultRow => ({ ...rowWith({}), error: `Failed ${row}` }),
+    },
+  ])("tells rows apart by the end of an error in $heldIn", ({ rowOf }) => {
+    expect(texts.textOf(rowOf(1))).toBe(texts.textOf(rowOf(1)));
+    expect(texts.textOf(rowOf(1))).not.toBe(texts.textOf(rowOf(2)));
   });
 });
 

@@ -1,5 +1,5 @@
 /** Incomplete results that a save holds at another place than the stored ones. */
-import type { PersistedResults } from "@langwatch/experiment-contract";
+import type { PersistedResults, TargetRowMetadata } from "@langwatch/experiment-contract";
 import { describe, expect, it } from "vitest";
 
 import { acceptedBoard } from "../experiment-board-acceptance.rules.ts";
@@ -259,6 +259,39 @@ describe("given an evaluator column whose verdicts moved", () => {
   });
 });
 
+describe("given an evaluator column beside an empty prompt column", () => {
+  /** @scenario "An incomplete row that is stored at another place refuses the save" */
+  it("refuses a moved verdict without its explanation", () => {
+    const inJudge = (verdicts: Record<string, unknown>[]) =>
+      boardWith({ ...EMPTY, runId: "run-1", targetOutputs: { agent: [null], judge: verdicts } });
+    const [first, second] = [1, 2].map((score) => ({ status: "processed", score }));
+    const stored = inJudge([{ ...first }, { ...second, reason: "Slow" }]);
+
+    expect(acceptedBoard({ sent: inJudge([{ ...second }]), stored })).toEqual(REFUSED);
+  });
+});
+
+describe("given a cell without a trace id that failed with a coded error", () => {
+  const failedWith = (said: string): Row => ({
+    error: "Refused",
+    metadata: { domainError: { ...FAILURE, meta: { said } } },
+  });
+
+  /** @scenario "An incomplete row that is stored at another place refuses the save" */
+  it("refuses it at another place without a text of that error", () => {
+    const stored = [FIRST, failedWith("Too long")];
+
+    expect(savedOver({ stored, sent: [failedWith(PLACEHOLDER)] })).toEqual(REFUSED);
+  });
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it("saves it at another place when that text is stored as a placeholder", () => {
+    const sent = [failedWith(PLACEHOLDER), FIRST];
+
+    expect(asStored(savedOver({ stored: sent.toReversed(), sent }))).toEqual(resultsOf(sent));
+  });
+});
+
 describe("given a row without its cost", () => {
   /** @scenario "An incomplete row that is stored at another place refuses the save" */
   it.each([
@@ -391,6 +424,16 @@ describe("given placeholder rows without metadata", () => {
     { name: "another row is gone and an empty one filled", sent: [{ output: "One" }, {}, copied] },
   ])("refuses the save when $name", ({ sent }) => {
     expect(savedOver({ stored, sent })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A placeholder that could be one of several rows refuses the save" */
+  it.each<{ gone: string; costs: TargetRowMetadata[] }>([
+    { gone: "without a cost", costs: [{ cost: 0.02 }, {}] },
+    { gone: "with a cost", costs: [{}, { cost: 0.02 }] },
+  ])("refuses the save when a row $gone is gone that is otherwise the same", ({ costs }) => {
+    const held = costs.map((metadata): Row => ({ output: "Yes", metadata }));
+
+    expect(savedOver({ stored: held, sent: [{ ...copied, metadata: {} }] })).toEqual(REFUSED);
   });
 
   /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */

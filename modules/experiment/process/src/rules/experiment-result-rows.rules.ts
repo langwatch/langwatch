@@ -262,6 +262,7 @@ export const rowLacksText = ({
 }: Pick<ComparedRow, "sent" | "stored" | "count">): boolean =>
   lacksText({ sent: sent.output, stored: stored.output, count }) ||
   lacksText({ sent: sent.error, stored: stored.error }) ||
+  lacksText({ sent: sent.metadata?.domainError, stored: stored.metadata?.domainError, count }) ||
   [...sent.verdicts].some(([name, verdict]) =>
     lacksText({ sent: verdict, stored: stored.verdicts.get(name), count }),
   );

@@ -9,6 +9,7 @@ import { valuesInText } from "./experiment-comparison-limit.rules.ts";
 import { type CountValues, isFields, isPresent } from "./experiment-incomplete-cells.rules.ts";
 
 const LONGEST_KEY = 1000;
+const DIGEST_LENGTH = 64;
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** A text of a fixed length that stands for this one. */
@@ -17,6 +18,10 @@ export const digestOf = (text: string): string => createHash("sha256").update(te
 /** The text itself, or its digest when it is long. */
 export const lookupKey = (text: string): string =>
   text.length > LONGEST_KEY ? digestOf(text) : text;
+
+/** The same, never longer than a digest: for a text that is joined with others many times. */
+export const shortKey = (text: string): string =>
+  text.length > DIGEST_LENGTH ? digestOf(text) : text;
 
 /** One call a level, and no object for its arguments, so a deep value does not run out of stack. */
 function writeText(held: unknown, parts: string[], leftOut: ReadonlySet<string>): void {
