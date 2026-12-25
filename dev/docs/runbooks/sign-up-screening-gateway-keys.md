@@ -20,10 +20,14 @@ Code before ADR-223 v23 asks `/v1/decisions` (OpenAI) or `/v1/systemone`
 the key's Bedrock provider answers. A key serves one of them at a time.
 
 1. Set `SIGN_UP_SCREENING_MODEL=watch`.
-2. Bind the eval key (`sign-up-screening-eval`) to the Bedrock provider and
-   run `dev/dogfood/signup-screening`. This is the first run through the
-   gateway: the numbers in ADR-223 v23 came from a script that called Bedrock
-   directly. Continue only when the gate passes.
+2. Point the eval key (`sign-up-screening-eval`) at the Bedrock routing policy,
+   allow it the Bedrock provider, and set its `modelsAllowed` to
+   `bedrock/eu.anthropic.claude-haiku-5-5`: a key minted for the old route keeps
+   its old policy and model until all three change. Then run
+   `dev/dogfood/signup-screening` twice: on the tagged prompt, and with
+   `SIGNUP_SCREENING_PROMPT_VERSION` set to the version holding `googleSignIn`.
+   These are the first runs through the gateway: the numbers in ADR-223 v23 came
+   from a script that called Bedrock directly. Continue only when both pass.
 3. Mint two new keys bound to the Bedrock provider as below, keeping the old
    keys, and put the new secrets in the store in the same rollout as the
    organization change, once the real call in the Check step answers on each
@@ -34,21 +38,23 @@ the key's Bedrock provider answers. A key serves one of them at a time.
    and watch those reports. Keep the old keys, and a copy of their secret
    values outside the store, until the rollback window has passed; then revoke
    them.
-4. Set `SIGN_UP_SCREENING_MODEL=enforce` again only after an hour in which the
-   counter below rises under `allow`, `unsure` or `refuse` for both subjects,
-   `sign_ups` and `companies`, with no result that is
-   a missing answer (`model_failed`, `model_timed_out`, `model_capped`,
-   `model_unavailable` or `prompt_unavailable`). When no company is created in that hour, create one
-   from a new free account with an ordinary name, on an address that is not on
-   the let-in list: a paid member, a let-in address, or a name the earlier rules
-   decide never reaches the model. New pods serving is not enough, and neither is a passing
-   "Sign-up screening keys" row: it reads the key's model list, which looks the
-   same before and after the provider changes.
-
-5. When every pod runs the new image, move the `production` tag of
+4. Wait until every api and worker pod runs the new image with the new keys. An
+   old pod has no results counter, so its missing answers show nowhere below. If
+   the rollout stalls, stay on `watch`. Then move the `production` tag of
    `screening/account-question` to the version holding `googleSignIn` (ADR-223
-   v24). Not before: an older image refuses that prompt and gets no model answer
-   (`prompt_unavailable`).
+   v24), which passed the eval in step 2. Not before: an older image refuses
+   that prompt and gets no model answer (`prompt_unavailable`).
+5. Set `SIGN_UP_SCREENING_MODEL=enforce` again only after an hour that starts
+   once step 4 is done and in which the counter below rises under `allow`,
+   `unsure` or `refuse` for both subjects, `sign_ups` and `companies`, with no
+   result that is a missing answer (`model_failed`, `model_timed_out`,
+   `model_capped`, `model_unavailable` or `prompt_unavailable`). When no company
+   is created in that hour, create one from a new free account with an ordinary
+   name, on an address that is not on the let-in list: a paid member, a let-in
+   address, or a name the earlier rules decide never reaches the model. Answers
+   on the counter do not replace the pod check in step 4, and neither does a
+   passing "Sign-up screening keys" row: it reads the key's model list, which
+   looks the same before and after the provider changes.
 
 To roll back, set `SIGN_UP_SCREENING_MODEL=watch` and move the `production` tag
 back to the version without `googleSignIn`. Then restore the old secrets and the
@@ -56,7 +62,7 @@ previous image and deploy. That image has no results counter, so read the
 screening facts instead. Set `enforce` again only after an hour in which the
 facts of both a sign-up and a company carry a model answer, and none that asked
 the model carries a reason for a missing one. When no company is created in that
-hour, create one as in step 4.
+hour, create one as in step 5.
 
 ## What you set up
 

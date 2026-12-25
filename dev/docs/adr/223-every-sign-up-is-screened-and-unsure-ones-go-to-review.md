@@ -566,7 +566,8 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   match their work domain and the model was never told how they signed in. The text now carries a
   `sign-in` line, ours and never typed: a Google account, or a Workspace account on the email's own
   domain when the profile says so. At a company and at an existing account's first gated door it is read
-  from the account's linked sign-in methods, which keep no Workspace domain; a read that fails is
+  from the account's linked sign-in methods, which keep no Workspace domain. That read has its own
+  half second before the model's two, so those doors wait up to 2.5 s; one that fails or runs late is
   reported and says nothing. What the line is worth stays in the versioned prompt, in an optional
   `googleSignIn` text added to the instructions only when the line is there, so every other sign-up is
   asked exactly as before: strong evidence on a company's own domain, weak on a free mailbox, never an
@@ -576,5 +577,6 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
 - v25 (2026-12-25, builder, paid-seat release): an account under review that holds an enabled seat
   in an organization on a paid plan is released, and the release is an accepted fact, recorded
   through Accept's own path at the first gated door or read of the waiting accounts that sees the
-  seat. The release stays when the seat goes. While staff have an account switched off it stays
+  seat. The release stays when the seat goes. An accept that fails to save is reported and frees the
+  account for that read only: the next one tries again, and a seat gone by then leaves it held. While staff have an account switched off it stays
   held; once they switch it back on, a paid seat releases it like any other. Amends v6 (11).
