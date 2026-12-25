@@ -174,6 +174,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     slugs: {
       findMonitorBySlug: unreachable("monitor directory"),
       findDatasetBySlug: unreachable("dataset directory"),
+      isPiiGuardrailSwitchedOff: unreachable("monitor directory"),
     },
     savedEvaluators: { resolveForExecution: unreachable("saved evaluator directory") },
     models: { findModelForFeature: async () => null },
