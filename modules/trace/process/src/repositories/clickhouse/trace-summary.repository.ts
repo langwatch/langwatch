@@ -226,7 +226,7 @@ function logSummaryReadFailure({
     {
       traceId,
       scope: tenantScopeKey({ authorization, reads: "traces" }),
-      error: error instanceof Error ? error.message : String(error),
+      error,
     },
     "Failed to get trace summary from ClickHouse",
   );
@@ -271,9 +271,8 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { tenantId, traceId: data.traceId, error: errorMessage },
+        { tenantId, traceId: data.traceId, error },
         "Failed to store trace summary in ClickHouse",
       );
       throw error;
@@ -309,9 +308,8 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { tenantId, count: entries.length, error: errorMessage },
+        { tenantId, count: entries.length, error },
         "Failed to batch store trace summaries in ClickHouse",
       );
       throw error;
@@ -401,7 +399,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         {
           traceId,
           scope: tenantScopeKey({ authorization, reads: "traces" }),
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to resolve the tenant of a trace from ClickHouse",
       );
