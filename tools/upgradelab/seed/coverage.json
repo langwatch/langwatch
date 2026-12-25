@@ -210,6 +210,11 @@
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
     },
+    "monitor:move-retired-evaluators": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs saved lingua/language_detection evaluators, their language in the config or on the online evaluation, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over live stores meanwhile"
+    },
     "monitor:move-to-queries": {
       "status": "pending",
       "seed": "unplanned",

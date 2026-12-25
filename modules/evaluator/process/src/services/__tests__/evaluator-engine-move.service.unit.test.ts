@@ -3,7 +3,11 @@
  * judges, PII detection and types without an exact engine.
  * @see modules/evaluator/specs/evaluator-move-to-engines.feature
  */
-import { LANGUAGE_DETECTION, templateEvaluatorWriteOf } from "@langwatch/evaluator-contract";
+import {
+  LANGUAGE_DETECTION,
+  RIGHT_LANGUAGE_PROMPT,
+  templateEvaluatorWriteOf,
+} from "@langwatch/evaluator-contract";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +15,12 @@ import { rightLanguageTemplate } from "../../features/evaluator-templates/rules/
 import { projectId, setup, judge } from "./evaluator-engine-move.fixture.ts";
 
 const OWN_MODEL = "fireworks/decisions:rune";
+/** The project's Instant Evals run on its own model, whose key is gone: still the one that runs. */
+const OWN_COLUMN = {
+  kind: "own_unavailable",
+  model: "openai/decisions:gpt-6-luna",
+  reason: "key_missing",
+} as const;
 
 describe("EvaluatorEngineMoveService", () => {
   describe("when an LLM judge has no stored engine", () => {
@@ -119,14 +129,87 @@ describe("EvaluatorEngineMoveService", () => {
         model: OWN_MODEL,
       },
       { isSaas: false, decisionModels: [], model: LANGWATCH_WRITTEN_MODEL_ID },
+      { isSaas: true, column: OWN_COLUMN, model: OWN_COLUMN.model },
+      { isSaas: false, decisionModels: [OWN_MODEL], column: OWN_COLUMN, model: OWN_COLUMN.model },
     ])("names $model with $decisionModels, hosted: $isSaas", async ({ model, ...install }) => {
       const { repository, service, create } = setup(install);
-      await create({ id: "plain", config: language() });
+      await create({ id: "plain", config: language({ min_words: 7 }) });
 
       await service.moveToEngines({ projectId, dryRun: false });
 
       const row = await repository.findById({ id: "plain", projectId });
       expect(row?.config).toMatchObject({ settings: { model } });
+    });
+
+    /** @scenario "A language check keeps the settings its runs read" */
+    it("reads the settings at the top level of the config, and drops them there", async () => {
+      const { repository, service, create } = setup();
+      await create({
+        id: "french",
+        config: { ...language({}), check_for: "output_matches_language", expected_language: "FR" },
+      });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "french", projectId });
+      expect(row?.config).toEqual({
+        evaluatorType: "langevals/llm_boolean",
+        settings: {
+          model: LANGWATCH_WRITTEN_MODEL_ID,
+          prompt: expect.stringContaining("The right language is French."),
+        },
+      });
+    });
+
+    /** @scenario "A language check keeps the settings its runs read" */
+    it("waits for the online evaluations' settings when it has none of its own", async () => {
+      const { repository, service, create } = setup();
+      const prompt = async (id: string) => {
+        const row = await repository.findById({ id, projectId });
+        return (row?.config as { settings?: { prompt?: string } } | undefined)?.settings?.prompt;
+      };
+      for (const id of ["agree", "alone", "differ"]) await create({ id, config: language({}) });
+
+      const unread = await service.moveToEngines({ projectId, dryRun: false });
+      expect(unread.items.map(({ outcome, reason }) => [outcome, reason])).toEqual(
+        Array.from({ length: 3 }, () => ["left", "settings_on_monitor"]),
+      );
+
+      const [french, dutch] = ["FR", "NL"].map((code) => ({
+        check_for: "output_matches_language",
+        expected_language: code,
+      }));
+      const read = await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        onlyRetired: true,
+        monitorParameters: {
+          agree: [french, { ...french, min_words: 2 }],
+          differ: [french, dutch],
+        },
+      });
+      expect(read.items.map(({ evaluatorId, reason }) => [evaluatorId, reason])).toEqual([
+        ["agree", null],
+        ["alone", null],
+        ["differ", "monitor_settings_differ"],
+      ]);
+      expect(await prompt("agree")).toContain("The right language is French.");
+      expect(await prompt("alone")).toBe(RIGHT_LANGUAGE_PROMPT);
+    });
+
+    /** @scenario "Language checks move in an organization that finished the engine move before" */
+    it("moves nothing but the retired evaluators when asked for them alone", async () => {
+      const { service, create } = setup();
+      await create({ id: "bool", config: judge("langevals/llm_boolean") });
+      await create({ id: "plain", config: language({ min_words: 7 }) });
+
+      const { items } = await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        onlyRetired: true,
+      });
+
+      expect(items.map((item) => item.evaluatorId)).toEqual(["plain"]);
     });
   });
 

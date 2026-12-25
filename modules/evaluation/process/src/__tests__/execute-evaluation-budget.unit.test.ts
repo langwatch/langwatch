@@ -380,6 +380,7 @@ describe("an online evaluation under a blocking budget that is spent", () => {
   });
 
   /** @scenario "An online evaluation naming a retired evaluator counts toward the caps and budgets" */
+  /** @scenario "The budget and the variables of an unmoved online evaluation are its judge's" */
   it("stops a retired evaluator a spent budget covers", async () => {
     const run = harness({ answer: budgetSpent() });
     const checkType = "lingua/language_detection";
@@ -388,6 +389,9 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     await run.evaluate();
 
     expect(run.judge).not.toHaveBeenCalled();
+    expect(run.channel.checked).toEqual([
+      expect.objectContaining({ model: LANGWATCH_WRITTEN_MODEL_ID }),
+    ]);
   });
 
   /** @scenario "A guardrail is charged but never stopped" */

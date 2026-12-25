@@ -132,6 +132,7 @@ import { EvaluationModelCascadeService } from "../features/execution/services/ev
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
 import { EvaluationQueryMatchService } from "../features/execution/services/evaluation-query-match.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
@@ -889,6 +890,10 @@ export class EvaluationModule implements EvaluationApiContract {
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
+        }),
+        retiredJudges: EvaluationRetiredEvaluatorService.create({
+          decisionModels: dependencies.modelProviders,
+          isSaas: config.isSaas,
         }),
         executionReceipt: EvaluationExecutionReceiptService.create({
           execution,

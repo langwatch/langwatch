@@ -55,8 +55,53 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When a call by the old id is evaluated
     Then the result is an error that says so and no other model is asked
 
-  @unit
+  @integration
   Scenario: A guardrail by the old id that was not judged does not pass
     Given a "lingua/language_detection" guardrail called over the API
-    When its judge answers an error
+    When its judge answers an error, or the call has no input and no expected language
     Then the guardrail answers not passed
+
+  @integration
+  Scenario: A language is kept wherever a run reads it from
+    Given a check that wants a French reply
+    And the language is in the call, in the evaluator's settings, at the top level of its config or on its online evaluation
+    When a Dutch reply is evaluated over the API
+    Then it does not pass
+    And after the upgrade moved the evaluator it still does not pass
+
+  @unit
+  Scenario: The details name the model that answered
+    Given a project whose Instant Evals run on its own decision model
+    When a call by the old id is evaluated
+    Then that model is asked and the details name it
+
+  @unit
+  Scenario: The judge gets only the fields its question names
+    Given settings set to "output matches a language" with Dutch named
+    When a call sends an input and an output
+    Then the input is not sent to the model
+
+  @unit
+  Scenario: With no input and no expected language the check is skipped
+    Given a call by the old id with an empty input and no expected language
+    When it is evaluated
+    Then the result is skipped, says why, and no model is asked
+
+  @unit
+  Scenario: The budget and the variables of an unmoved online evaluation are its judge's
+    Given an online evaluation that still names "lingua/language_detection"
+    When it is evaluated
+    Then its budgets are asked for the decision model that will answer
+    And a query that does not select a field the question names records an error naming the field
+
+  @unit
+  Scenario: A retired evaluator cannot be saved as a new one
+    When a new evaluator that names "lingua/language_detection" is created in the app or over REST
+    Then it is refused and the message names the template to use
+    And a copy of an evaluator saved before is still made
+
+  @unit
+  Scenario: A check the upgrade has not moved shows its settings in the editor
+    Given a saved "lingua/language_detection" evaluator with an expected language
+    When its settings are read for the editor
+    Then the editor shows the four settings it was saved with

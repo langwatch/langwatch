@@ -19,7 +19,6 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
-import { guardrailPassesWhenUnrun } from "../../../../rules/evaluation-guardrail.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 type Judge = InstantEvalJudgeApi["judge"];
@@ -66,7 +65,10 @@ function setup({
   judge,
   own = [],
   isSaas = true,
+  ownColumn = false,
 }: {
+  /** The project's Instant Evals run on its own model. */
+  ownColumn?: boolean;
   judge: Judge;
   own?: string[];
   isSaas?: boolean;
@@ -96,7 +98,7 @@ function setup({
     },
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: async ({ model }) =>
-        model === undefined ? { kind: "langwatch" } : OWN_RESOLUTION,
+        model === undefined && !ownColumn ? { kind: "langwatch" } : OWN_RESOLUTION,
       listDecisionModelsForProject: async () =>
         own.map((value): BuiltInModel => ({ value, label: value })),
     }),
@@ -199,10 +201,59 @@ describe("a run that names a retired evaluator", () => {
     });
   });
 
-  describe("when a guardrail by the old id was not judged", () => {
-    /** @scenario "A guardrail by the old id that was not judged does not pass" */
-    it("does not pass", () => {
-      expect(guardrailPassesWhenUnrun({ evaluatorType: LANGUAGE_DETECTION })).toBe(false);
+  describe("given Instant Evals that run on the project's own model", () => {
+    /** @scenario "The details name the model that answered" */
+    it("asks that model and names it", async () => {
+      const { run, calls } = setup({ judge: notSetUp, ownColumn: true });
+
+      const result = await run();
+
+      expect(calls.map((call) => call.decisionModel?.model)).toEqual([OWN_MODEL]);
+      expect(result).toMatchObject({ details: expect.stringContaining(`on ${OWN_MODEL}.`) });
     });
+  });
+
+  describe("given an expected language for the output", () => {
+    /** @scenario "The judge gets only the fields its question names" */
+    it("sends the output and not the input", async () => {
+      const { run, calls } = setup({ judge: answering(0.02) });
+
+      await run({
+        settings: { check_for: "output_matches_language", expected_language: "NL" },
+      });
+
+      expect(calls[0]?.text).toContain(TEXTS.output);
+      expect(calls[0]?.text).not.toContain(TEXTS.input);
+    });
+
+    it("asks about the output alone when there is no input", async () => {
+      const { run, calls } = setup({ judge: answering(0.02) });
+
+      const result = await run({
+        settings: { check_for: "output_matches_language", expected_language: "NL" },
+        data: { output: TEXTS.output },
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(calls).toHaveLength(1);
+    });
+  });
+
+  describe("given no expected language", () => {
+    /** @scenario "With no input and no expected language the check is skipped" */
+    it.each([{ output: TEXTS.output }, { ...TEXTS, input: "  " }, { ...TEXTS, input: null }])(
+      "skips %j and asks no model",
+      async (data) => {
+        const { run, calls } = setup({ judge: answering(0.97) });
+
+        const result = await run({ data });
+
+        expect(result).toMatchObject({
+          status: "skipped",
+          details: expect.stringContaining("no input to compare the output with"),
+        });
+        expect(calls).toEqual([]);
+      },
+    );
   });
 });

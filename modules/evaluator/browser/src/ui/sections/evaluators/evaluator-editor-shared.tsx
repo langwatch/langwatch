@@ -28,6 +28,7 @@ import {
   evaluatorSettingsSchemaFor,
   findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
+  savedEvaluatorSettingsOf,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
@@ -1272,7 +1273,7 @@ function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorF
     name: evaluator.name,
     settings: savedSettingsForEditing({
       evaluatorType: config?.evaluatorType,
-      settings: config?.settings,
+      settings: savedEvaluatorSettingsOf(config).settings,
     }),
   };
 }

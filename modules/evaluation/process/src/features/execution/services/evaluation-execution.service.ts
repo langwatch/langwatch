@@ -400,7 +400,10 @@ export class EvaluationExecutionService {
     if (!judge) return this.runEvaluator(params);
     const { evaluatorType, settings, engine } = judge;
     const monitor = params.monitor && { ...params.monitor, engine };
-    const result = await this.runEvaluator({ ...params, evaluatorType, settings, monitor });
+    const reading = this.retired.readingOf({ judge, data: params.data.data });
+    if (reading.kind === "skipped") return reading.result;
+    const data = { ...params.data, data: reading.data };
+    const result = await this.runEvaluator({ ...params, evaluatorType, settings, monitor, data });
     return this.retired.resultOf({ judge, result });
   }
 

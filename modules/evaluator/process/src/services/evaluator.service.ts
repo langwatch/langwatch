@@ -8,8 +8,10 @@ import {
   fieldType,
   findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
+  isRetiredEvaluatorType,
   standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorConfig,
   type EvaluatorModelCount,
   type EvaluatorCreateInput,
   type EvaluatorField,
@@ -114,6 +116,15 @@ function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
   };
 }
 
+/** A new evaluator cannot name a retired id; its template asks the same question (ADR-286). */
+function assertNotRetired({ evaluatorType }: EvaluatorConfig): void {
+  if (typeof evaluatorType !== "string" || !isRetiredEvaluatorType(evaluatorType)) return;
+  throw new EvaluatorInvalidTypeError(
+    evaluatorType,
+    `${evaluatorType} is no longer an evaluator. Create one from the "Replies in the right language" template instead.`,
+  );
+}
+
 export class EvaluatorService {
   private readonly code: EvaluatorCodeService;
   private readonly native = EvaluatorNativeService.create();
@@ -216,6 +227,8 @@ export class EvaluatorService {
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
     }
+    // A copy carries its source as it is, a check the upgrade has not moved yet included.
+    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({

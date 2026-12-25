@@ -24,7 +24,7 @@ type Deps = Readonly<{
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   /** The decision models a self-hosted project's own keys can run. */
-  models: Pick<ModelProviderApi, "listDecisionModelsForProject">;
+  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The hosted product, where LangWatch Instant always answers. */
   isSaas: boolean;
 }>;
@@ -90,7 +90,7 @@ export class EvaluatorEngineMoveTargetService {
     reads: ProjectReads;
   }): Promise<MoveTarget> {
     if (plan.kind === "left") return { kind: "left", reason: plan.reason };
-    if (plan.kind === "retired") return this.#judgeTarget({ evaluator, plan, reads });
+    if (plan.kind === "retired") return this.#judgeTarget({ plan, reads });
     const reading = readEvaluatorEngine({
       type: evaluator.type,
       config: evaluator.config,
@@ -123,11 +123,9 @@ export class EvaluatorEngineMoveTargetService {
 
   /** The judge a retired evaluator's id and settings mean, saved as a new evaluator of it is. */
   async #judgeTarget({
-    evaluator,
     plan,
     reads,
   }: {
-    evaluator: Evaluator;
     plan: Extract<RetiredEvaluatorReading, { kind: "retired" }>;
     reads: ProjectReads;
   }): Promise<MoveTarget> {
@@ -135,7 +133,7 @@ export class EvaluatorEngineMoveTargetService {
     return {
       kind: "write",
       evaluatorType,
-      config: { ...((evaluator.config ?? {}) as EvaluatorConfig), evaluatorType, settings },
+      config: { evaluatorType, settings },
       engine,
       commitMessage: engineMoveCommitMessageOf({ kind: "retired" }),
     };
@@ -143,7 +141,8 @@ export class EvaluatorEngineMoveTargetService {
 
   async #decisionModelOf(projectId: string): Promise<string> {
     const { isSaas, models } = this.deps;
+    const column = await models.resolveDecisionModel({ projectId });
     const available = isSaas ? [] : await models.listDecisionModelsForProject({ projectId });
-    return defaultJudgeDecisionModelOf({ isSaas, available });
+    return defaultJudgeDecisionModelOf({ isSaas, column, available });
   }
 }

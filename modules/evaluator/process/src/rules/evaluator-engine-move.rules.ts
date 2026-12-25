@@ -4,7 +4,9 @@
  */
 import {
   AVAILABLE_EVALUATORS,
+  evaluatorOwnSettingsOf,
   isNativeEvaluatorType,
+  isRetiredEvaluatorType,
   readRetiredEvaluator,
   type EvaluatorEngine,
   type EvaluatorEngineMoveLeftReason,
@@ -66,16 +68,48 @@ function actionOf(evaluatorType: string): EngineMoveAction {
 export function engineMovePlanOf({
   type,
   config,
+  monitorParameters,
 }: {
   type: string;
   config: unknown;
+  /** The parameters of the monitors that run it; absent when the pass has not read them. */
+  monitorParameters?: readonly unknown[] | undefined;
 }): EngineMovePlan {
-  const { evaluatorType, settings } = recordOf(config);
+  const { evaluatorType } = recordOf(config);
   if (type !== "evaluator" || typeof evaluatorType !== "string") return { kind: "not_candidate" };
-  const retired = readRetiredEvaluator({ evaluatorType, settings });
-  if (retired.kind === "retired") return { ...retired, evaluatorType };
+  if (isRetiredEvaluatorType(evaluatorType)) {
+    return retiredPlanOf({ evaluatorType, config, monitorParameters });
+  }
   if (!isCandidateType(evaluatorType)) return { kind: "not_candidate" };
   return { ...actionOf(evaluatorType), evaluatorType };
+}
+
+/** The judge a retired check's runs ask today: over its own settings, else its monitors'. */
+function retiredPlanOf({
+  evaluatorType,
+  config,
+  monitorParameters,
+}: {
+  evaluatorType: string;
+  config: unknown;
+  monitorParameters: readonly unknown[] | undefined;
+}): EngineMovePlan {
+  const own = evaluatorOwnSettingsOf(config);
+  if (own.kind === "none" && monitorParameters === undefined) {
+    return { ...left("settings_on_monitor"), evaluatorType };
+  }
+  const settings: readonly unknown[] =
+    own.kind === "none" ? (monitorParameters ?? []) : [own.settings];
+  const readings = new Map<string, Extract<RetiredEvaluatorReading, { kind: "retired" }>>();
+  for (const each of settings.length === 0 ? [undefined] : settings) {
+    const reading = readRetiredEvaluator({ evaluatorType, settings: each });
+    if (reading.kind === "retired") readings.set(reading.prompt, reading);
+  }
+  const [reading, other] = readings.values();
+  if (!reading) return { kind: "not_candidate" };
+  return other
+    ? { ...left("monitor_settings_differ"), evaluatorType }
+    : { ...reading, evaluatorType };
 }
 
 function recordOf(value: unknown): Record<string, unknown> {

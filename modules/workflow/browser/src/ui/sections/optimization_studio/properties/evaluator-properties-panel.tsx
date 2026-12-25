@@ -6,6 +6,7 @@ import { type EvaluatorEditorValues, type EvaluatorOutputs } from "@langwatch/ev
 import {
   findEvaluatorDefinitions,
   evaluatorSettingsSchemaFor,
+  savedEvaluatorSettingsOf,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type { Evaluator, Field } from "@langwatch/workflow-contract";
@@ -122,8 +123,12 @@ function DbEvaluatorForm({
   const evaluatorType = config?.evaluatorType;
   const dbName = evaluator?.name ?? "";
   const dbSettings = useMemo(
-    () => savedSettingsForEditing({ evaluatorType, settings: config?.settings }),
-    [evaluatorType, config?.settings],
+    () =>
+      savedSettingsForEditing({
+        evaluatorType,
+        settings: savedEvaluatorSettingsOf(config).settings,
+      }),
+    [evaluatorType, config],
   );
 
   const [evaluatorDef] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];

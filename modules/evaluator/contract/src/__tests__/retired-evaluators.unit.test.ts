@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   AVAILABLE_EVALUATORS,
+  evaluatorOwnSettingsOf,
+  evaluatorSettingsSchemaFor,
   LANGUAGE_DETECTION,
   RIGHT_LANGUAGE_PROMPT,
   findEvaluatorDefinitions,
   readRetiredEvaluator,
+  savedEvaluatorSettingsOf,
 } from "../index.ts";
 
 const MODEL = "langwatch/instant-evals";
@@ -55,5 +58,40 @@ describe("the retired evaluators table", () => {
       settings: { model: MODEL, prompt: RIGHT_LANGUAGE_PROMPT },
       engine: { kind: "decision", resultType: "pass_fail", failOn: ["true"] },
     });
+  });
+
+  /** @scenario "A check the upgrade has not moved shows its settings in the editor" */
+  it("keeps the settings schema, with the defaults they had", () => {
+    const lookup = evaluatorSettingsSchemaFor(LANGUAGE_DETECTION);
+    if (!lookup.found) throw new Error("the retired id has no settings schema");
+
+    expect(lookup.schema.parse({ expected_language: "FR" })).toEqual({
+      check_for: "input_matches_output",
+      expected_language: "FR",
+      min_words: 7,
+      threshold: 0.25,
+    });
+    expect(lookup.schema.validate({ expected_language: "Klingon" })).toBe(false);
+  });
+
+  /** @scenario "A check the upgrade has not moved shows its settings in the editor" */
+  it("reads a saved check's settings nested first, then from the top level", () => {
+    const evaluatorType = LANGUAGE_DETECTION;
+    const topLevel = { evaluatorType, expected_language: "FR" };
+
+    expect(savedEvaluatorSettingsOf({ ...topLevel, settings: {} })).toEqual({
+      settings: { expected_language: "FR" },
+    });
+    expect(savedEvaluatorSettingsOf({ ...topLevel, settings: { min_words: 3 } })).toEqual({
+      settings: { min_words: 3 },
+    });
+    expect(savedEvaluatorSettingsOf({ evaluatorType })).toEqual({});
+    expect(evaluatorOwnSettingsOf({ evaluatorType, settings: {} })).toEqual({ kind: "none" });
+  });
+
+  it("leaves the top level of a current evaluator alone", () => {
+    const config = { evaluatorType: "langevals/llm_boolean", prompt: "Is it polite?" };
+
+    expect(savedEvaluatorSettingsOf(config)).toEqual({});
   });
 });

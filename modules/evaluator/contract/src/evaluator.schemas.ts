@@ -16,6 +16,7 @@ import {
 } from "./evaluator.ts";
 import type { Evaluator, EvaluatorWithFields } from "./evaluator.ts";
 import { evaluatorsSchema } from "./evaluators.ts";
+import { retiredEvaluatorSettingsSchemas } from "./retired-evaluators.ts";
 
 /** One project. The list read names it and nothing else. */
 const evaluatorApiProjectInputSchemaDefinition = z.object({ projectId: z.string() });
@@ -325,12 +326,12 @@ const settingsSchemas: Readonly<Record<string, SettingsSchema>> = Object.fromEnt
   Object.entries(evaluatorsSchema.shape).map(([type, schema]) => [type, schema.shape.settings]),
 );
 
-/** A built-in evaluator's settings schema; custom and retired evaluators have none. */
+/** A built-in evaluator's settings schema, a retired one's included; a custom one has none. */
 export type EvaluatorSettingsSchemaLookup =
   | { found: true; schema: SettingsSchema }
   | { found: false };
 
 export function evaluatorSettingsSchemaFor(checkType: string): EvaluatorSettingsSchemaLookup {
-  const schema = settingsSchemas[checkType];
+  const schema = settingsSchemas[checkType] ?? retiredEvaluatorSettingsSchemas(checkType)[0];
   return schema ? { found: true, schema } : { found: false };
 }

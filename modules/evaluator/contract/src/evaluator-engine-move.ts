@@ -17,13 +17,17 @@ export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
   "pii_model_unavailable",
   /** Whether the project may run the PII model could not be read; the next pass asks again. */
   "pii_access_unreadable",
+  /** A retired check with no settings of its own: the pass that reads its monitors moves it. */
+  "settings_on_monitor",
+  /** Its monitors set different questions, so no one judge is what they all run. */
+  "monitor_settings_differ",
 ] as const;
 export const evaluatorEngineMoveLeftReasonSchema = z.enum(EVALUATOR_ENGINE_MOVE_LEFT_REASONS);
 export type EvaluatorEngineMoveLeftReason = z.infer<typeof evaluatorEngineMoveLeftReasonSchema>;
 
-/** Left reasons a later run may clear (a licence or a model): the tenant stays open. */
+/** Left reasons a later run may clear (a licence, a model, a setting): the tenant stays open. */
 export const EVALUATOR_ENGINE_MOVE_WAITING_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =
-  new Set(["pii_model_unavailable"]);
+  new Set(["pii_model_unavailable", "settings_on_monitor", "monitor_settings_differ"]);
 
 /** Left reasons from a failed read: the tenant is held pending and the move retries on its own. */
 export const EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =
@@ -79,5 +83,9 @@ export type EvaluatorEngineMoveInput = Readonly<{
   projectId: string;
   /** Only these evaluators; absent, every candidate in the project. */
   evaluatorIds?: readonly string[];
+  /** Only evaluators of a retired id (ADR-286). */
+  onlyRetired?: boolean;
+  /** By evaluator id, the parameters of its monitors, which a check with no settings runs with. */
+  monitorParameters?: Readonly<Record<string, readonly unknown[]>>;
   dryRun: boolean;
 }>;

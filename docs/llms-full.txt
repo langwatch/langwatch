@@ -38922,13 +38922,15 @@ The evaluators are grouped in the same five categories the platform shows:
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. A call that still names it runs the same question:
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. From then on the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
 - **Model:** [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install, the project's first [own decision model](/features/instant-evals/own-model), or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
-- **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read. Otherwise the input and the output both have to be in it.
+- **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
+- **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
+- **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.
 - **Result:** `passed`, a `score` of 1 or 0, the answer in `label` (`true` means the wrong language), and the judge and model that ran in `details`.
 - **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
-- **Settings with no effect:** `min_words` and `threshold` are accepted and do nothing.
+- **Settings with no effect:** `min_words` and `threshold` are accepted and have no effect.
 
 ### PII Detection
 
