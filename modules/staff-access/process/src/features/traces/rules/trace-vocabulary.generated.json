@@ -912,6 +912,7 @@
     "NonRetryableGroupQueueError",
     "NotFoundError",
     "NotificationDeliveryError",
+    "NurturingHoldUnreadError",
     "ObjectBodyShortError",
     "ObjectBodyTooLargeError",
     "ObjectNotFoundError",
