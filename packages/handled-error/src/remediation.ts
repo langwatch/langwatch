@@ -1038,6 +1038,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  engine_not_realtime: {
+    tips: [
+      "Use an LLM judge, a decision, code or a specialised evaluator as the guardrail; Deterministic and batch evaluations read stored traces",
+      "Keep this evaluation as an online evaluation, where it reads the traces you already send",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
   evaluation_response_timeout: {
     tips: [
       "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
@@ -1123,6 +1130,10 @@ const registry = {
   },
   evaluator_template_not_found: {
     tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_templates_not_enabled: {
+    tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_template_needs_span: {
@@ -1740,8 +1751,16 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_busy: {
+    tips: [
+      "Wait for a read of yours that still runs, or a few seconds, then call the function again",
+    ],
+  },
   staff_observability_not_configured: {
-    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+    tips: [
+      "For counters, set PROMETHEUS_QUERY_ENDPOINT on the api",
+      "For logs, deploy the log reader and set LOG_READER_ENDPOINT and LOG_READER_TOKEN_FILE",
+    ],
   },
   staff_observability_store_unavailable: {
     tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
@@ -1836,8 +1855,8 @@ const registry = {
   },
   account_under_review: {
     tips: [
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
     ],
   },
   banned_email_domain_invalid: {

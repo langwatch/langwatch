@@ -3,7 +3,11 @@
  * A PII guardrail that could not check its text never answers passed (ADR-213 v4).
  * @see ../../../../specs/pii-evaluator-on-model.feature
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
 import type { EvaluationApi, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
@@ -13,7 +17,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
 import { piiEvaluationErrorOf } from "../../rules/pii-evaluation-on-model.rules.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const PII_GUARDRAIL_PATH = "/api/guardrails/presidio%2Fpii_detection/evaluate";
@@ -25,6 +29,7 @@ function guardrailDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -32,8 +37,12 @@ function guardrailDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
     },
   });
   const app = runtime.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,

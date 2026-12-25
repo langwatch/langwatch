@@ -1,7 +1,7 @@
 import type { NurturingSignal, NurturingSignalOf } from "@langwatch/enterprise-nurturing-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
@@ -15,6 +15,7 @@ import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/m
 import { MemoryNurturingOrganizationMemberRepository } from "../../repositories/memory/memory.nurturing-organization-member.repository.ts";
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingErasedUserRepository } from "../../repositories/nurturing-erased-user.repository.ts";
+import { resetCache } from "../../rules/nurturing-activity-tracking-service.rules.ts";
 import { NurturingDeliveryService } from "../nurturing-delivery.service.ts";
 import { NurturingService } from "../nurturing.service.ts";
 import { memberCopyOf, unplacedMemberFacts } from "./nurturing-member-facts.test-helpers.ts";
@@ -159,6 +160,8 @@ function claims() {
       seen.add(key);
       return true;
     }),
+    exists: vi.fn(async (key: string) => seen.has(key)),
+    release: vi.fn(async (key: string) => void seen.delete(key)),
   };
 }
 
@@ -1399,6 +1402,9 @@ describe("NurturingDeliveryService", () => {
   });
 
   describe("given Customer.io fails while a rule's decision is sent", () => {
+    // app_active is debounced per person in module state that other files share.
+    beforeEach(() => resetCache());
+
     /** @scenario "Activity tracking failure does not break the login flow" */
     it("session_started: returns normally and reports the failure", async () => {
       const cio = customerIo(500);
@@ -1519,7 +1525,7 @@ describe("NurturingDeliveryService", () => {
     });
 
     /** @scenario "Customer.io failure during signup does not block onboarding" */
-    it("signed_up: returns normally and reports the failure", async () => {
+    it("signed_up: fails its own queued delivery, so the job retries it", async () => {
       const cio = customerIo(500);
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),
@@ -1543,9 +1549,7 @@ describe("NurturingDeliveryService", () => {
             organizationName: "Acme Corp",
           },
         }),
-      ).resolves.toBeUndefined();
-      await settle();
-      expect(cio.reported.length).toBeGreaterThan(0);
+      ).rejects.toThrow("HTTP 500");
     });
   });
 

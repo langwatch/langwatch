@@ -24,6 +24,7 @@ import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import { EventUtils } from "../utils/event.utils.ts";
 import type {
   EventOrderingOptions,
@@ -76,6 +77,7 @@ export class EventSourcingService<
   private readonly globalRegistry?: ProjectionRegistry<Event>;
   private readonly handoffStore?: ProcessStore;
   private readonly prepareEventForProjection: (event: EventType) => EventType;
+  private readonly eventStoreGate: EventStoreGate<EventType> | undefined;
 
   constructor({
     pipelineName,
@@ -93,6 +95,7 @@ export class EventSourcingService<
     globalQueue,
     globalJobRegistry,
     prepareEventForProjection,
+    eventStoreGate,
     commandRegistrations,
     globalRegistry,
     handoffStore,
@@ -111,6 +114,7 @@ export class EventSourcingService<
     this.globalRegistry = globalRegistry;
     this.handoffStore = handoffStore;
     this.prepareEventForProjection = prepareEventForProjection ?? ((event) => event);
+    this.eventStoreGate = eventStoreGate;
 
     // Process composition opts into this production-safety warning. Eventing
     // deliberately does not inspect the host environment itself.
@@ -351,8 +355,25 @@ export class EventSourcingService<
           "event.types": [...new Set(events.map((e) => e.type))].join(","),
         },
       },
-      (span) => this.storeEventsWithinSpan(events, context, span),
+      (span) => this.storeAdmittedEvents(events, context, span),
     );
+  }
+
+  /** Stores what the pipeline's gate admits; a pipeline without a gate stores every event. */
+  private async storeAdmittedEvents(
+    events: readonly EventType[],
+    context: EventStoreReadContext<EventType>,
+    span: Span,
+  ): Promise<void> {
+    if (!this.eventStoreGate) return this.storeEventsWithinSpan(events, context, span);
+    EventUtils.validateTenantId(context, "storeEvents");
+    await this.eventStoreGate({
+      tenantId: String(context.tenantId),
+      events,
+      store: async (admitted) => {
+        if (admitted.length > 0) await this.storeEventsWithinSpan(admitted, context, span);
+      },
+    });
   }
 
   /** The body of `storeEvents`'s active span: validate, enrich, persist, then dispatch. */
@@ -572,7 +593,12 @@ export class EventSourcingService<
         now: nowEpochMs(),
       });
       this.logger.warn(
-        { pipelineName: this.pipelineName, aggregateId, lanes },
+        {
+          pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
+          aggregateId,
+          lanes,
+        },
         "Lanes failed to stage; recorded in the hand-off outbox for re-drive",
       );
       return "recorded";
@@ -580,6 +606,7 @@ export class EventSourcingService<
       this.logger.error(
         {
           pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
           aggregateId,
           lanes,
           error: error instanceof Error ? error.message : String(error),

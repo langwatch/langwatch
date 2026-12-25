@@ -413,8 +413,8 @@ needs the `DATABASE_URL` user to have the `CREATEROLE` attribute even when
 grants) with `ALTER ROLE` on every boot. On PostgreSQL 16 or later, if another
 user created `lwql_ro`, that user or a superuser must also run
 `GRANT "lwql_ro" TO "<database-url-user>" WITH ADMIN OPTION`. The app converges
-the role to this shape (`postgresReaderRoleStatements` in
-`modules/analytics/process/src/services/langwatch-ql-postgres-mapping.service.ts`):
+the role to this shape (`readerRoleStatements` in
+`modules/analytics/process/src/features/provisioning/services/langwatch-ql-postgres-mapping.service.ts`):
 
 ```sql
 CREATE ROLE "lwql_ro" LOGIN;

@@ -263,7 +263,8 @@ the folder.
   `node_modules/.bin` on the PATH is left out; a version or `which` of a program
   the folder provides asks, and so does the version of `pnpm`, `yarn` and
   `cargo`, which the folder chooses. A wildcard is followed
-  through the folder before it runs, and asks when a match leaves it; a segment
+  through the folder before it runs, and asks when it cannot be followed to its
+  end; a match that leaves the folder is refused like that path; a segment
   that starts with a dot is also tried against `.` and `..`, which readdir never
   lists and older shells match there (bash 3.2). A `?` matches one character or
   one byte, a name Node cannot read as text asks, and a segment with more than
@@ -294,7 +295,67 @@ the folder.
   is a folder, or for a wildcard the shell expands in any word after the
   subcommand, as do `git diff --no-index`,
   `git add -f`, `git stash -a`, and `git show <rev>:<path>` of a secret file.
-  The message file of `git commit -F` is judged the same way. `printf` runs only
+  The message file of `git commit -F` is judged the same way. A path is read
+  both as written and as its links lead: it is refused when either reading
+  leaves the folder and asks when either one may hold secrets, so a link to a
+  secret file, one that cannot be followed or read, and a command that follows
+  links while it walks a folder (`tree -l`, `du -L`, `ls -RL`) ask. A link that
+  cannot be followed is also read by its own text when the step opens it (a
+  read, a write, a redirect, the file tools), through chains and folder links,
+  and every rule judges the place it leads to: outside it is refused in every
+  mode, in the git directory or on a secret name it asks as that place does. A
+  link that loops or cannot be read refuses a write and asks for a read. The
+  text of a link is walked step by step from its folder, with the kernel's
+  real path, so a link before a parent step is followed first. A wildcard's
+  matches meet the same refusal when the step opens or changes what they lead
+  to; a step that keeps a link (`ls`, `rm`, `mv`, `echo`, `stat`, `file`, git
+  on the paths it tracks) keeps its answer, unless an option names a file it reads or
+  writes, it follows links (`du -L`), or it is `chmod`, `touch`, `truncate`, or
+  `chown` and `chgrp` without `-h`, or `ls -L` and `find -exec`. Every step judges
+  a match that goes through a link or `..` before its last step, or ends in a
+  slash; a parent step in a wildcard is taken from the real folder. Git keeps a
+  link as it is except in the files it opens itself (`config --file`, `-F`,
+  `--pathspec-from-file`, `apply`, `am`, `merge-file`, `diff --no-index`, a
+  bundle) and in its path variables. Past the match limit, the matches read up to
+  it still count. Brace lists and ranges are written out once per word, up to 1000 words,
+  before any refusal, administrator rights included; a longer list is refused
+  when its folder holds a link that leads outside. One rule covers every second
+  reading of a word: it refuses only when it is, or goes through, a link in the
+  folder that leads outside, so the word as a whole keeps its answer. Second
+  readings are a piece of a range, every word of the line inside a command or
+  process substitution or backquotes (read as a line of its own, nested ones
+  down to eight deep, administrator rights refused there too; arithmetic is no
+  line, and the outer word keeps its plain reading), a
+  value stuck to a short option (each reading up to one that starts like a path
+  or with a name in the folder), the value of a `key=value` word, an output
+  operand (`find -fprint`, `tree -o`, `git --output`), a file git opens and the
+  file a sed `w` (where a sed command stands) or an awk `>` writes; git
+  messages, search patterns and printed text stay out. The places compared
+  after a card are built from the same words. A shell or interpreter that gets
+  code on its line or input is granted only as its exact line, input included; a
+  wider grant never covers it. A shell or interpreter anywhere in the part counts
+  with a code option or a lone dash before its own first operand, unless it is a
+  search or printed word; with no operand and fed input it counts as the command
+  itself or behind a program that runs a command (`uv run`, `docker exec`,
+  `xargs`, `nice`). `eval` counts only as the first word. Options that take a value are skipped with it. A call
+  allowed on a card is judged again before it runs; when it would now ask
+  another question or reach another place, it is refused with one line and
+  Langy asks again, so no second card shares a call id. The
+  file tools write to the place decided on: missing folders are made one step at
+  a time, every step is checked again, the file is opened without following a
+  link, and a place that changed since the decision is refused. The command log
+  is kept only on a path with no link on the way and a plain call id; otherwise
+  the command runs without it and the session says so. The log folder keeps
+  itself out of git with its own ignore file, written the same safe way, so
+  Langy writes nothing under the git directory; when that name holds a link or
+  anything but a plain file, no log is kept. After `--`
+  every word but `-` is also a file name, on top of what it names as an option.
+  A command that prints no content (`ls`, `stat`) and a git step that keeps a
+  link as its text are judged by the link itself. After one plain `cd` into the
+  folder, by relative or full path, later words are read from there by the same
+  rules, stuck values too; after any other folder change, a later read that
+  prints a file asks. A folder removed before a command starts is made again,
+  as 3.4.0 did. `printf` runs only
   with a written format that prints, and `date` only when it reads.
 - **A command that ran without a card says which hooks it left out.** When a
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in

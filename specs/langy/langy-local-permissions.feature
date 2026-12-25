@@ -158,9 +158,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
 
     @unit
     Scenario: A wildcard that can lead outside the folder asks
-      Given a link in the folder points outside it
-      When Langy reads files with a wildcard that matches the link
+      When Langy reads files with a wildcard the rules cannot follow to its end
       Then the command asks for permission
+      And a wildcard with a match that leads outside the folder is refused in every mode, as that path is
       And a wildcard whose matches are all inside the folder runs at once
       And a segment that starts with a dot is also tried against the current and the parent folder, for git operands too
       And a ? matches one character or one byte, a name that cannot be read as text asks, and a segment with more than three stars asks
@@ -318,6 +318,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy runs it with the same first argument
       Then the command runs without a card
       And the same command with a different first argument still asks
+      And a shell or interpreter that gets code on its line or from its input is allowed only as that exact command, its input included, and a wider grant never covers it
+      And when any part of a line is allowed only as that exact command, the session grant holds that exact line alone, with no pattern for its other parts
+      And a shell or interpreter counts anywhere with a code option or lone dash before its own first operand, and with fed input only as the command or behind a program that runs a command, so a search that names a program keeps its session grant
 
     @unit
     Scenario: Interpreter aliases share one grant
@@ -489,6 +492,22 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy reads, edits or lists a path outside the folder, by a relative parent path, an absolute path, a home path or a symlink that resolves outside
       Then the call is refused
       And the pushback names the folder that is allowed
+      And a link that cannot be followed is refused the same way when its text leads outside and the step opens it
+      And a step that keeps a link as it is, like ls, stat or git, keeps its answer for such a link
+      And a link that cannot be followed is judged by the place it leads to, so it is never answered more loosely than that place written directly
+      And a write through a link that loops or cannot be read is refused, and a read of it asks
+      And the words of a simple brace list are judged like the words written out
+      And a write goes to the place that was decided on, and is refused when that place changed since
+      And a call allowed on a card is judged again before it runs: refused when it would now be refused, or when it would now ask another question or reach another place, so Langy asks again
+      And a link's text is followed step by step, a link before a parent step included
+      And a second reading of a word refuses only when it is, or goes through, a link in the folder that leads outside: a value stuck to an option, a key and value part, a piece of a range or brace list, every word of the command line inside a command or process substitution or backquotes (nested ones too, up to eight deep), an output operand, a file a sed or awk script writes and a file git opens
+      And a word whose second readings hold no such link keeps the answer it had before
+      And a command line inside a substitution that asks for administrator rights is refused, as on a plain line
+      And every word a brace list or a range writes out, up to 1000, is judged before any refusal; a longer list is refused when its folder holds a link that leads outside
+      And a command that keeps a link as it is keeps its answer for a wildcard, unless it is told to open a file or follows links
+      And every command judges a match that goes through a link or a parent step before its last step, or ends in a slash
+      And git keeps a link as it is, except in a file it opens itself and in its path variables
+      And a wildcard with a parent step is followed like any other, from where the folder really is
 
     @unit
     Scenario: A command that changes directory outside the folder is refused
@@ -548,6 +567,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then a permission card is rendered
       And the card says the file may hold secrets
       And the name counts in any letter case, and through a wildcard that matches it
+      And a link counts by the file behind it, a link that cannot be followed or read asks, a command that follows links while it walks a folder asks, a search leaves such files out, a word after -- counts as a path, and a read that prints a file after a folder change other than one plain cd asks
 
     @unit
     Scenario: The credentials write says it writes

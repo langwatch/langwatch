@@ -40,6 +40,8 @@ function liveChannels(
       publicBaseUrl: "https://app.langwatch.test",
       prometheusQueryEndpoint,
       tempoQueryEndpoint: undefined,
+      logReaderEndpoint: undefined,
+      logReaderTokenFile: undefined,
     },
   });
 }
@@ -352,6 +354,7 @@ describe("platform.metric_rate", () => {
         channel: HttpPrometheusChannel.create({ origin: prometheus.origin, ...settings }),
       },
       tempo: { configured: false },
+      logs: { configured: false },
     };
     const call = await caller(channels, ["platform.metric_rate"]);
 

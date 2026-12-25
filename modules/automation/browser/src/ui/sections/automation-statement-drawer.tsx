@@ -26,7 +26,11 @@ import {
 } from "../../behavior/automation-session.ts";
 import { useAutomation, useMonitorNames } from "../../behavior/use-automation-reads.ts";
 import { useFollowUpDestinations } from "../../behavior/use-follow-up-actions.ts";
-import { AutomationDrawer } from "../../features/authoring/ui/sections/automation-drawer.tsx";
+import {
+  AutomationDrawer,
+  type UiAutomationDrawerProps,
+} from "../../features/authoring/ui/sections/automation-drawer.tsx";
+import { NextFiringSection } from "../../features/authoring/ui/sections/next-firing-section.tsx";
 import { ViewAutomationDrawer } from "../../features/authoring/ui/sections/view-automation-drawer.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
@@ -49,6 +53,7 @@ import { describeTriggerCondition } from "../../model/trigger-condition-words.ts
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
 import { InlinePicker } from "../blocks/follow-up-controls.tsx";
 import { ValueRuleFields } from "../blocks/value-rule-fields.tsx";
+import { StatementMatchPreview } from "./statement-match-preview.tsx";
 
 type Parsed = { plan: TriggerMatchPlan } | undefined;
 
@@ -253,6 +258,7 @@ function StatementEditorBody({
       projectId,
       name,
       automationId: trigger?.id,
+      rule: isValue ? rule : undefined,
     });
     if (!input) return;
     testFire.mutate(input, {
@@ -265,7 +271,7 @@ function StatementEditorBody({
     <Drawer
       title={trigger ? "Edit automation" : "New automation"}
       onClose={onClose}
-      size="lg"
+      size="xl"
       busy={upsert.isPending}
       footer={{
         primaryAction: { type: "submit", label: "Save", loading: upsert.isPending },
@@ -278,6 +284,9 @@ function StatementEditorBody({
       onSubmit={onSave}
     >
       <VStack align="stretch" gap={4}>
+        {trigger && !trigger.active && (
+          <NextFiringSection automationId={trigger.id} projectId={projectId} />
+        )}
         <Field.Root invalid={hasAttempted && name.trim() === ""}>
           <Field.Label>Name</Field.Label>
           <Input aria-label="Name" value={name} onChange={(event) => setName(event.target.value)} />
@@ -363,6 +372,17 @@ function StatementEditorBody({
             </Text>
           )}
         </VStack>
+        <StatementMatchPreview
+          projectId={projectId}
+          statement={parse.statement}
+          plan={plan}
+          isConfirmed={parse.isConfirmed}
+          name={name}
+          delivery={delivery}
+          templates={trigger?.templates}
+          cadence={cadence}
+          rule={rule}
+        />
       </VStack>
     </Drawer>
   );
@@ -440,4 +460,32 @@ export function RegisteredAutomationStatementDrawer({
     );
   }
   return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
+}
+
+/** The editor as the registry opens it by address, such as from an email: a query opens as one. */
+export function RegisteredAutomationEditorDrawer({ onClose, ...props }: UiAutomationDrawerProps) {
+  const close = useCloseAddressedDrawer();
+  const { project } = useOrganizationTeamProject();
+  const isEnabled = useAutomationHost().isQueryEditorEnabled();
+  const { automationId } = props;
+  const stored = useAutomation({ projectId: project?.id ?? "", triggerId: automationId });
+  // Which editor it is hangs on both reads: until then nothing to type into, and so to lose.
+  const isUndecided =
+    isEnabled === undefined || (isEnabled && automationId && !stored.data && !stored.isError);
+  if (isUndecided) {
+    return (
+      <Drawer
+        title={automationId ? "Edit automation" : "Automation"}
+        onClose={onClose ?? close}
+        size="lg"
+        loading
+      >
+        {null}
+      </Drawer>
+    );
+  }
+  if (isEnabled && automationId && stored.data && opensInStatementEditor(stored.data)) {
+    return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
+  }
+  return <AutomationDrawer {...props} onClose={onClose ?? close} />;
 }

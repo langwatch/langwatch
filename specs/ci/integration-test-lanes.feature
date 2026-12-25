@@ -126,3 +126,36 @@ Feature: Integration tests run in the lane their dependencies call for
       Given a test file whose path contains no pattern syntax
       When the lane's file list is turned into include patterns
       Then the pattern is the path unchanged
+
+  Rule: a slow runner does not change what a container test sees
+
+    # Testcontainers takes turns only inside one process. Two processes could
+    # both start one container, and one of them could start it before the other
+    # had copied its config files in.
+    @unit
+    Scenario: Two test processes never start the same reused container at once
+      Given two test processes that need the same reused container
+      When both ask for it at the same moment
+      Then the second begins to look for it only after the first has started it
+
+    @unit
+    Scenario: The PostgreSQL log is read up to a statement the test logged itself
+      Given a container log that arrives after a silence
+      When a test reads the log to see the statements of a query
+      Then it reads up to a marker statement it sent after that query
+      And every line the server logged before the marker is in the answer
+
+    # A test file holds the ClickHouse server it provisions by listening on a
+    # local port. A port the kernel also gives to outgoing connections can be
+    # taken by any process on the runner.
+    @unit
+    Scenario: The hold on a ClickHouse server uses a port no other process is handed
+      Given the port a test file listens on to hold a ClickHouse server
+      When the port is worked out for any server
+      Then it is below the range Linux hands out to outgoing connections
+
+    @unit
+    Scenario: A port held by another program fails the suite with its number
+      Given another program listening on the port for a ClickHouse server
+      When a test file tries to hold that server
+      Then it fails with an error that names the port and the server

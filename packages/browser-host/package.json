@@ -190,6 +190,10 @@
       "types": "./dist/page-visibility.d.ts",
       "default": "./src/page-visibility.ts"
     },
+    "./unsaved-changes-guard": {
+      "types": "./dist/unsaved-changes-guard.d.ts",
+      "default": "./src/unsaved-changes-guard.tsx"
+    },
     "./passkey": {
       "types": "./dist/passkey.d.ts",
       "default": "./src/passkey.ts"

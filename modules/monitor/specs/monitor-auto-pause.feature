@@ -88,9 +88,10 @@ Feature: A monitor whose evaluations mostly fail pauses itself
 
   @integration
   Scenario: The REST API shows why a monitor paused itself
-    Given a monitor that paused itself
-    When the monitor is read through the REST API
-    Then the response carries autoPausedAt and autoPausedReason
+    Given a monitor that paused itself because its evaluations mostly failed
+    And another whose query the privacy settings refuse
+    When each is read through the REST API
+    Then the response carries autoPausedAt, autoPausedReason and an autoPausedCause that tells the two apart
 
   @integration
   Scenario: The monitor list shows that a monitor paused itself
@@ -150,3 +151,59 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When its results page renders
     Then the notice still reads "Paused: your free Instant Evals budget is used up"
     And the "Upgrade plan" button still opens Plan & billing
+
+  Rule: An online evaluation whose query the privacy settings refuse is paused, and says since when
+
+    Evaluation reports the refusal on the second tick in a row
+    (modules/evaluation/specs/online-evaluation-microbatch.feature). Lifting the privacy rule does
+    not turn the evaluation back on: a person does, by saving it or switching it on.
+
+    @unit
+    Scenario: A monitor whose query is refused is paused from when it stopped judging
+      Given an enabled monitor whose query reads trace output
+      When evaluation reports that the privacy settings refused its query
+      Then the monitor is disabled, dated from when it stopped judging
+      And its reason names trace output, with the cause monitor_query_refused
+      And saving its settings turns it back on
+
+    @unit
+    Scenario Outline: The reason names everything the privacy settings hide
+      Given a monitor whose query reads <hidden>
+      When it is paused because the privacy settings refuse its query
+      Then its reason names <hidden>
+
+      Examples:
+        | hidden                 |
+        | trace input            |
+        | trace output           |
+        | trace input and output |
+
+    @unit
+    Scenario: A refusal of an older revision of the monitor is ignored
+      Given a monitor saved after the refused revision
+      When evaluation reports the refusal
+      Then the monitor stays enabled and no email is sent
+
+    @unit
+    Scenario: The admins are emailed once about a refused query
+      Given a monitor whose query the privacy settings refuse
+      When the same report is delivered twice
+      Then each admin is sent one email that names what is hidden, since when, and how to switch it back on
+
+    @integration
+    Scenario: The online evaluation page says the privacy settings stopped it, and since when
+      Given a monitor paused because the privacy settings hide what its query reads
+      When its results page renders
+      Then the notice names what is hidden and from when traces were not judged
+      And it says to change what the evaluation reads or the privacy rule, with a button to turn it back on
+
+    @unit
+    Scenario: The monitor list names the privacy settings as why a monitor is paused
+      Given a monitor paused because the privacy settings hide what its query reads
+      Then its badge names the privacy settings, with the reason in its tooltip
+
+    @integration
+    Scenario: Staff tell a refused query from a high error rate
+      Given a monitor paused because the privacy settings hide what its query reads
+      When staff read the evaluator errors of its organization
+      Then its disabled reason is query_refused

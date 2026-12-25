@@ -19,6 +19,12 @@ Feature: A dataset trigger on a query appends the columns its query selects
       And the appended row holds TraceId, CapturedInput and TotalCost from that read
 
     @unit
+    Scenario: A saved automation keeps writing its rows in a project that restricts tool calls
+      Given a dataset trigger whose query selects tool calls, in a project that restricts them
+      When a matched trace is dispatched to the dataset
+      Then the appended row holds the selected columns, as it does without the restriction
+
+    @unit
     Scenario: An evaluations query adds the evaluation's variables from its inputs
       Given a dataset trigger with "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0" and no mapping
       And the failing result of monitor_1 on the trace was judged on the variables input and output
@@ -92,6 +98,23 @@ Feature: A dataset trigger on a query appends the columns its query selects
       Given a dataset trigger on evaluations with a sample rate of 0.5
       When failing results land on a trace hashing under 0.5 and on one over
       Then only the trace under 0.5 records a match
+
+  Rule: A row the privacy settings refuse pauses its automation and says so
+
+    @unit
+    Scenario: A dataset row whose query reads hidden text pauses the automation
+      Given a dataset trigger whose rows query selects trace output
+      And the privacy settings hide trace output from the project's own runs
+      When a matched trace's row is refused
+      Then the row is tried again rather than dropped
+      And the automation is paused once it is refused again half a minute later or more
+
+    @unit
+    Scenario: A dataset row waits while the privacy policy cannot be read
+      Given a dataset trigger whose rows query selects trace output
+      When the privacy policy cannot be read more times than the row has delivery attempts
+      Then the row waits, spends no attempt and is never given up
+      And the automation is not paused
 
   Rule: The write path states where the row comes from
 

@@ -59,6 +59,7 @@ export class EventSourcingPipeline<
       replayMarkerChecker: definition.replayMarkerChecker,
       retentionPolicyResolver: definition.retentionPolicyResolver,
       prepareEventForProjection: definition.prepareEventForProjection,
+      eventStoreGate: definition.eventStoreGate,
       warnWhenProjectionsRunInline: definition.warnWhenProjectionsRunInline,
     });
   }

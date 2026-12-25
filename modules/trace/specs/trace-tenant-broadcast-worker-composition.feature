@@ -37,6 +37,13 @@ Feature: Telling a tenant's open tabs that a trace moved, from another process
     Then the subscriber completes and the durable write stands
 
   @unit
+  Scenario: The log of a failed publish does not hold the message
+    Given Redis refusing the publish with an error that carries the message
+    When the trace update broadcast subscriber runs
+    Then the log line names the command and its channel
+    And the message is nowhere in the line
+
+  @unit
   Scenario: A closed live-update subscription releases the tenant's emitter
     Given an api subscribed to a tenant's discover refreshes
     When the subscription's signal aborts

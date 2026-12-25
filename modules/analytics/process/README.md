@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The callable analytics capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/analytics.api.ts:81`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/analytics.api.ts:85`; nothing else in this package is public.
 
 #### `getTimeseries`
 
@@ -152,10 +152,10 @@ validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQ
 
 #### `describeLangWatchQLStatement`
 
-Judges a stored statement as the project's own jobs run it, then describes it: its view, its WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a `valid: false` answer with the issues, never a throw (ADR-235).
+Judges a stored statement under the project's own view, less the cost a `saver` may not see. Describes its view, its WHERE's top-level AND chain and its projection: parse only, no ClickHouse; a refusal is a `valid: false` answer, never a throw (ADR-235).
 
 ```typescript
-describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string }>): Promise<LangWatchQLStatementDescription>;
+describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>): Promise<LangWatchQLStatementDescription>;
 ```
 
 #### `findLangWatchQLUnseenAttributes`
@@ -225,7 +225,7 @@ executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryRes
 Counts one LangWatchQL execution against the project's per-minute limit, as every member run is counted, for a caller that runs passes on a member's behalf. Throws LangWatchQLRateLimitedError past the limit.
 
 ```typescript
-assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void>;
+assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>): Promise<void>;
 ```
 
 #### `hydrateLangWatchQLTexts`
@@ -282,6 +282,14 @@ What the PROJECT itself may see, with nobody asking — the protections a job ju
 
 ```typescript
 resolveProjectProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
+```
+
+#### `resolveSavedBackgroundQueryProtections`
+
+The project's own view without the tools gate, only for a saved alert, automation or online evaluation running in the background, never a query a person sends, previews or saves. Temporary: remove once background runs apply the tools gate.
+
+```typescript
+resolveSavedBackgroundQueryProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
 ```
 
 #### `savedWorkbenchChartPlatformUrl`
@@ -384,7 +392,7 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query`.
 
 ```typescript
-type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:309
+type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:315
 type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:215
 ```
 
@@ -434,7 +442,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:617
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:648
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -602,14 +610,14 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                              | Environment variable                                       | Declared at                              |
 | ------ | --------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:693`           |
-| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:694`           |
-| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:695`           |
-| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:696`           |
-| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:697`           |
-| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:699`           |
-| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:701`           |
-| secret | `clickhouseServerKind`            | ≈ `storesOwner.secrets.clickhouseServerKinds`              | `src/app/analytics.app.ts:703`           |
+| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:700`           |
+| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:701`           |
+| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:702`           |
+| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:703`           |
+| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:704`           |
+| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:706`           |
+| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:708`           |
+| secret | `clickhouseServerKind`            | ≈ `storesOwner.secrets.clickhouseServerKinds`              | `src/app/analytics.app.ts:710`           |
 | config | `langwatchQl.url`                 | `LWQL_CLICKHOUSE_URL`                                      | `../contract/src/analytics.config.ts:17` |
 | config | `langwatchQl.username`            | `LWQL_CLICKHOUSE_USER`                                     | `../contract/src/analytics.config.ts:18` |
 | config | `langwatchQl.database`            | `LWQL_DATABASE`                                            | `../contract/src/analytics.config.ts:19` |

@@ -6,6 +6,7 @@ import type {
   FullyLoadedOrganization,
   Organization,
   OrganizationFounding,
+  SignUpMembership,
   OrganizationIntent,
   OrganizationUser,
   OrganizationUserRole,
@@ -336,6 +337,9 @@ export abstract class OrganizationMembershipRepository {
     toMs: number;
     followUntilMs: number;
   }): Promise<OrganizationFounding[]>;
+
+  /** The person's enabled memberships with each organization's sign-up answers. */
+  abstract findSignUpMemberships(userId: string): Promise<SignUpMembership[]>;
 
   /** The organization's oldest membership with its name; empty where it has none. */
   abstract findRepresentatives(

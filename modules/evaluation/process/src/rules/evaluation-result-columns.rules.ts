@@ -25,7 +25,9 @@ function engineColumnOf(engine: EvaluatorEngine): Pick<EvaluationResultColumns, 
 }
 
 /** A run's cost in US dollars; a cost in another currency records none. */
-function costUsdColumn(cost: EvaluationCost | undefined): Pick<EvaluationResultColumns, "costUsd"> {
+export function costUsdColumn(
+  cost: EvaluationCost | undefined,
+): Pick<EvaluationResultColumns, "costUsd"> {
   if (!cost || cost.currency.toUpperCase() !== "USD") return { costUsd: null };
   return { costUsd: Number.isFinite(cost.amount) && cost.amount >= 0 ? cost.amount : null };
 }
@@ -48,6 +50,7 @@ export function onlineEvaluationResultColumns({
   engine,
   threadId,
   judged,
+  isBackfill = false,
   cost,
   reason,
   judgeTokens,
@@ -56,6 +59,8 @@ export function onlineEvaluationResultColumns({
   engine?: EvaluatorEngine | null | undefined;
   threadId: string | undefined;
   judged: boolean;
+  /** Sent by a backfill over stored traces (ADR-277). */
+  isBackfill?: boolean;
   cost?: EvaluationCost | undefined;
   /** Present only on a failed run whose judge picked a reason code (ADR-240). */
   reason?: string | undefined;
@@ -63,7 +68,7 @@ export function onlineEvaluationResultColumns({
   judgeTokens?: JudgeTokens | undefined;
 }): EvaluationResultColumns {
   return {
-    origin: "online",
+    origin: isBackfill ? "backfill" : "online",
     ...(engine ? engineColumnOf(engine) : engineColumn(evaluatorType)),
     judgedOn: judged && engine?.kind !== "query" ? "text" : null,
     reason: reason || null,
