@@ -19,8 +19,11 @@ Feature: A failed AI call leaves its facts in the log, never its content
   record. A limit is not about an input, so it keeps its sentence. Of ClickHouse's errors only a
   listed few about the server or a limit keep theirs.
 
-  It holds too for an error of a client that carries the request it sent: a failed Slack message
-  holds the text and the webhook's address. The status, the codes and the host stay. Any other
+  It holds too for an error of a client that carries the request it sent or the answer it got: a
+  failed Slack message holds the text and the webhook's address, and a mail server's refusal names
+  the recipient. An error with the status of an answer is one of those, whichever library threw it.
+  The status, the codes and the host stay. An error of our own whose sentence quotes another
+  service's answer is marked where it is made, and is logged the same way. Any other
   error keeps its sentence and its call sites, and of its own fields the numbers, the dates, the
   codes and the ids: an object or a sentence hung on an error can be what a customer sent.
 
@@ -71,6 +74,48 @@ Feature: A failed AI call leaves its facts in the log, never its content
     When it is logged, plain or inside another error, or summarised for the request log
     Then the line holds the names, the codes and the status
     And neither the address, the body nor the answer is in the line
+
+  @unit
+  Scenario: No client library's error puts what it sent or read in the log
+    Given an error of each library that sends for us, made by the library where it exports one
+    And the marker where the library puts what it sent or read
+    When it is logged, plain or inside our own error, or summarised for the request log
+    Then the line holds the codes, the status and the id of the request
+    And the marker is nowhere in the line
+
+  @unit
+  Scenario: A client library's error about its server keeps its sentence
+    Given a Redis, Prisma or fetch error about a server or a constraint
+    When it is logged
+    Then the line holds its sentence
+
+  @unit
+  Scenario: An error that quotes another service's answer is logged without it
+    Given an error of ours whose sentence holds the answer of another service
+    When it is logged
+    Then the line holds its type and its call sites
+    And the marker is nowhere in the line
+    And the caller still reads the sentence
+
+  @unit
+  Scenario: Customer.io's refusal is logged by its length
+    Given a call Customer.io refuses with a body that holds the marker
+    When the refusal is logged
+    Then the line holds the status and the length of the body
+    And the marker is nowhere in the line
+
+  @integration
+  Scenario: Spans the collector could not store are logged by count and type
+    Given a trace whose spans fail with an error that quotes the marker
+    When the collector logs the failure
+    Then the line holds how many failed and the types of the errors
+    And the marker is nowhere in the line
+
+  @unit
+  Scenario: A judge's trace request that fails is logged as an error
+    Given a scenario child whose judge trace read fails
+    When the parent logs the failure
+    Then the line holds the error itself, which the log states by the rules above
 
   @unit
   Scenario: An error of our own keeps its sentence and the codes among its fields

@@ -1,8 +1,14 @@
 /** Spec: specs/observability/ai-error-content.feature */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { markForeignText } from "../ai-sdk-error.ts";
 import { createLoggerFactory } from "../logger.ts";
 import { summarizeError } from "../request/errorSummary.ts";
+import {
+  libraryErrors,
+  libraryErrorsAboutTheServer,
+  refusedRecipient,
+} from "./library-errors.fixture.ts";
 
 const MARKER = "zq7marka";
 const ADDRESS = `https://hooks.example.test/services/T000/B000/${MARKER}`;
@@ -41,6 +47,12 @@ function refusedAddress(): Error {
   }
 }
 
+/** An error with one field of the request, and its text in the sentence too. */
+function holding(field: string): [string, Error] {
+  const error = Object.assign(new Error(`Refused ${MARKER}`), { [field]: { body: MARKER } });
+  return [`only ${field}`, error];
+}
+
 const REQUEST_ERRORS: [string, Error][] = [
   ["an HTTP client", refusedRequest()],
   ["a failed Slack send", failedSend()],
@@ -59,7 +71,11 @@ const REQUEST_ERRORS: [string, Error][] = [
       response: { statusCode: 400, headers: {}, body: { errors: [{ message: MARKER }] } },
     }),
   ],
+  holding("options"),
+  holding("request"),
+  holding("$response"),
 ];
+const LIBRARY_ERRORS = await libraryErrors(MARKER);
 
 function logged(fields: Record<string, unknown>): { line: string; parsed: any } {
   const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -85,6 +101,60 @@ describe("logging an error that holds a request", () => {
     expect(JSON.stringify(summarizeError(error))).not.toContain(MARKER);
   });
 
+  /** @scenario "No client library's error puts what it sent or read in the log" */
+  it.each(LIBRARY_ERRORS)(
+    "drops the text of the error %s throws, also when wrapped",
+    (_name, error) => {
+      const wrapped = Object.assign(new Error(`Send failed: ${error.message}`, { cause: error }), {
+        name: "DispatchError",
+      });
+      for (const logs of [{ error }, { err: error }, { error: wrapped }, { failure: wrapped }]) {
+        expect(logged(logs).line).not.toContain(MARKER);
+      }
+      expect(JSON.stringify(summarizeError(wrapped))).not.toContain(MARKER);
+    },
+  );
+
+  /** @scenario "No client library's error puts what it sent or read in the log" */
+  it("keeps the codes and the status of a refused mail, payment and query", async () => {
+    const errors = Object.fromEntries(LIBRARY_ERRORS);
+    const recipient = await refusedRecipient("someone@example.test");
+
+    expect(logged({ error: recipient }).parsed.error).toMatchObject({
+      code: "EENVELOPE",
+      responseCode: 550,
+    });
+    expect(logged({ error: errors.Stripe }).parsed.error).toMatchObject({
+      code: "email_invalid",
+      providerErrorType: "StripeInvalidRequestError",
+      requestId: "req_1",
+      statusCode: 400,
+    });
+    expect(logged({ error: errors.SendGrid }).parsed.error).toMatchObject({ code: 400 });
+    expect(logged({ error: errors["Prisma, a raw query"] }).parsed.error).toMatchObject({
+      code: "P2010",
+      meta: { modelName: "Project", target: ["projectId", "slug"] },
+    });
+  });
+
+  /** @scenario "A client library's error about its server keeps its sentence" */
+  it("keeps the sentence of an error about the server or a constraint", () => {
+    for (const error of libraryErrorsAboutTheServer()) {
+      expect(logged({ error }).parsed.error.message).toContain(error.message);
+    }
+  });
+
+  /** @scenario "An error that quotes another service's answer is logged without it" */
+  it("drops the sentence of an error of ours that is marked as quoting an answer", () => {
+    const error = markForeignText(new Error(`The service answered 500: ${MARKER}`));
+
+    const { line, parsed } = logged({ error });
+
+    expect(line).not.toContain(MARKER);
+    expect(parsed.error.type).toBe("Error");
+    expect(error.message).toContain(MARKER);
+  });
+
   /** @scenario "A failed request of a client is logged without what it sent" */
   it("keeps the names, the codes, the status and whether a retry could help", () => {
     expect(logged({ error: failedSend() }).parsed.error).toMatchObject({
@@ -102,6 +172,10 @@ describe("logging an error that holds a request", () => {
     });
     expect(logged({ error: REQUEST_ERRORS[3]![1] }).parsed.error).toMatchObject({
       type: "MessageRejected",
+      httpStatus: "400",
+    });
+    expect(logged({ error: REQUEST_ERRORS[4]![1] }).parsed.error).toMatchObject({
+      code: 400,
       httpStatus: "400",
     });
   });
