@@ -7,7 +7,10 @@ import {
   traceAttributeKeyForMetadata,
 } from "@langwatch/trace-contract";
 
-import { createAttributeRedactor } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  createAttributeRedactor,
+  isAttributeNamespace,
+} from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   capturedContentOf,
   carriesRedactionAnywhere,
@@ -118,42 +121,37 @@ type Sources = {
   sparse: boolean;
   /** The correction field a refusal names; never an attribute key. */
   field: "params" | "metadata";
-  /** Whether the saver sent the place back as shown, by path, each asked once. */
+  /** Whether the saver sent an attribute back as shown, by its path, each asked once. */
   sentAsShown: Map<string, boolean>;
 };
 
 const placeKey = (path: Path) => path.join("\u0000");
 
-/**
- * The highest place on `path` the saver sent back exactly as shown, kept whole as stored: a read
- * can reshape what holds a placeholder, as a hidden message reads `{ role, content }`.
- */
-function keptStoredPlace({
-  saved,
-  sources,
-  path,
-}: {
-  saved: unknown;
-  sources: Sources;
-  path: Path;
-}) {
-  const at = (source: unknown, place: Path) => sourceAt({ saved, source, path: place });
-  for (let size = 1; size <= path.length; size++) {
+/** The attribute holding `path`: where the read stops nesting attributes (`holdsAttributes`). */
+function attributeOf({ saved, sources, path }: { saved: unknown; sources: Sources; path: Path }) {
+  if (sources.sparse) return path.slice(0, 1);
+  for (let size = 1; size < path.length; size++) {
     const place = path.slice(0, size);
-    const known = sources.sentAsShown.get(placeKey(place));
-    const same = known ?? sameValue(at(saved, place), at(sources.shownStored, place));
-    sources.sentAsShown.set(placeKey(place), same);
-    if (same) return at(sources.stored, place) === undefined ? void 0 : place;
+    const nests = [saved, sources.stored].every((source) => {
+      const node = sourceAt({ saved, source, path: place });
+      return isRecord(node) && !("type" in node || "role" in node);
+    });
+    if (!nests || !isAttributeNamespace(place.join("."))) return place;
   }
-  return void 0;
+  return path;
 }
 
-/** Writes left once a place above them is kept whole. */
-function outermost(writes: Write[]): Write[] {
-  const places = new Set(writes.map(({ path }) => placeKey(path)));
-  return writes.filter(({ path }) =>
-    path.slice(1).every((_, index) => !places.has(placeKey(path.slice(0, index + 1)))),
-  );
+/**
+ * The attribute holding `path`, kept whole as stored when the saver sent it back exactly as shown:
+ * what a tool call reads as depends on what is around it, and a read can reshape that.
+ */
+function keptAttribute({ saved, sources, path }: { saved: unknown; sources: Sources; path: Path }) {
+  const place = attributeOf({ saved, sources, path });
+  const at = (source: unknown) => sourceAt({ saved, source, path: place });
+  const same =
+    sources.sentAsShown.get(placeKey(place)) ?? sameValue(at(saved), at(sources.shownStored));
+  sources.sentAsShown.set(placeKey(place), same);
+  return same && at(sources.stored) !== undefined ? place : void 0;
 }
 
 /** Whether the value at `path` comes from the stored correction, not the original. */
@@ -181,7 +179,7 @@ function placeholderOutcome({
   if (value === typed) return { kind: "kept" };
   // The placeholder the saver read over a stored value, sent back unchanged, keeps that value.
   const kept = !!stored && source === stored && at(sources.shownStored) === typed;
-  const place = kept ? keptStoredPlace({ saved, sources, path }) : void 0;
+  const place = kept ? keptAttribute({ saved, sources, path }) : void 0;
   if (place) {
     return {
       kind: "putBack",
@@ -231,7 +229,11 @@ function resolved<T extends Record<string, unknown>>({
     if (outcome.kind === "putBack") writes.push(outcome.write);
   }
   if (toolsHidden) writes.push(...quoteWrites({ saved, sources }));
-  return withValuesAt(saved, outermost(writes));
+  // A kept attribute is written first, so a captured value put back inside it lands on top.
+  return withValuesAt(
+    saved,
+    writes.toSorted((a, b) => a.path.length - b.path.length),
+  );
 }
 
 /**
@@ -246,7 +248,7 @@ function quoteWrites({ saved, sources }: { saved: unknown; sources: Sources }): 
     const source = fromStored ? sources.stored : sources.original;
     if (source && at(source) === typed) return [];
     const kept = fromStored && at(sources.shownStored) === typed;
-    const place = kept ? keptStoredPlace({ saved, sources, path }) : void 0;
+    const place = kept ? keptAttribute({ saved, sources, path }) : void 0;
     if (place) return [{ path: place, value: sourceAt({ saved, source, path: place }) }];
     throw new TraceEditHiddenValueUnclearError({ field: sources.field });
   });

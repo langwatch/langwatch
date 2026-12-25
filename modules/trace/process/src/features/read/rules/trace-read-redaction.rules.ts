@@ -230,8 +230,13 @@ export function extractRedactionsForObject(object: unknown): string[] {
 
 interface RedactionMatchers {
   long: string[];
+  /** Short strings of word characters alone, found by looking up a value's words. */
+  words: Set<string>;
   short: RegExp[];
 }
+
+const ONE_WORD = new RegExp(`^${WORD_CHAR}+$`, "u");
+const WORDS = new RegExp(`${WORD_CHAR}+`, "gu");
 
 const matchersByRedactions = new WeakMap<Set<string>, RedactionMatchers>();
 
@@ -240,7 +245,7 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
   const cached = matchersByRedactions.get(redactions);
   if (cached) return cached;
 
-  const matchers: RedactionMatchers = { long: [], short: [] };
+  const matchers: RedactionMatchers = { long: [], words: new Set(), short: [] };
   for (const redaction of redactions) {
     // Only a short string in a word-boundary script is matched as a whole word.
     if (
@@ -248,6 +253,10 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
       !BOUNDARY_SCRIPT_ONLY.test(redaction)
     ) {
       matchers.long.push(redaction);
+      continue;
+    }
+    if (ONE_WORD.test(redaction)) {
+      matchers.words.add(redaction);
       continue;
     }
     const escaped = redaction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -264,10 +273,11 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
  */
 function carriesRedaction(value: string, redactions: Set<string>): boolean {
   if (redactions.has(value)) return true;
-  const { long, short } = matchersFor(redactions);
+  const { long, words, short } = matchersFor(redactions);
 
   return (
     long.some((redaction) => value.includes(redaction)) ||
+    (words.size > 0 && (value.match(WORDS) ?? []).some((word) => words.has(word))) ||
     short.some((pattern) => pattern.test(value))
   );
 }

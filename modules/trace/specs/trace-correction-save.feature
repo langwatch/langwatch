@@ -21,7 +21,8 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     When "dave" saves another edit of the span
     Then the stored correction holds the corrected value, or no "app.tier" where it was removed
     And a save leaving out the span, or its params, keeps the stored params
-    And where the stored correction holds a placeholder, the captured value is stored
+    And where the stored correction holds a placeholder, the captured value is stored,
+      also beside another hidden value it holds
 
   @unit
   Scenario: A save holding a placeholder for a cost keeps the cost
@@ -96,17 +97,31 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
       or a field withheld from them whole
     When the saver edits another attribute, the input or the output of the span, or types over the placeholder
     Then every value they sent is stored, and the stored value stays where they left its placeholder
-    And a value they type over again is stored each time, never the old one
+    And an attribute or metadata value they type over is stored, again each time, never the old one
+    And an input or output of the stored correction they are shown as a placeholder refuses the save
+      when typed over, as a withheld field does
     And a withheld field they send, or clear, as anything but what they were shown
       refuses the save, naming only the field, and the stored correction is unchanged
     And a withheld field sent as its hidden value refuses exactly as a wrong guess does
     And a field they leave out, or send back as shown, keeps the stored value
-    And a part they send back as shown keeps its stored value whole, even where the read reshaped it,
-      such as a hidden message read as one with no role
+    And an attribute they send back as shown keeps its stored value whole, even where the read
+      reshaped it, such as a hidden message read as one with no role
     And neither the answer nor a refusal holds the hidden value
 
   @unit
+  Scenario: A stored tool call is kept only with the whole attribute around it
+    Given a correction holding a tool call the saver is shown as a placeholder, stored or captured
+    When the saver sends back the attribute holding it exactly as shown, and edits another attribute
+    Then the tool call is kept, and their edit is stored
+    And a change anywhere else in that attribute refuses the save, such as a message's role,
+      a part's or a wrapper's type, or the order of its entries
+    And the refusal holds no hidden value, and the stored correction is unchanged
+    And after any save that is stored, the saver's next read holds no value hidden from them before
+
+  @unit
   Scenario: A save does work in step with the size of the correction
-    Given a correction of many spans, or a span with many hidden attributes
-    When it is saved beside a stored correction
-    Then each span is looked up once and each source is hidden once, so the work grows with the size
+    Given a correction of many spans, a span with many hidden attributes,
+      or many hidden attributes beside many short captured texts
+    When it is saved, beside a stored correction or as a first one
+    Then each span is looked up once, each source is hidden once and a short captured text is
+      looked up by word, so the work grows with the size

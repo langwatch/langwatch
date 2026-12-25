@@ -67,6 +67,7 @@ const PROTECTIONS: Record<string, Protections> = {
     hiddenAttributes: MEMBER.hiddenAttributes,
   },
   systemHidden: { ...ADMIN, contentCategories: categoriesHiding("system") },
+  appHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.*", visibleTo: "admins" }] },
   metadataHidden: {
     ...ADMIN,
     hiddenAttributes: [{ pattern: "metadata.customer_tier", visibleTo: "admins" }],
@@ -329,6 +330,19 @@ describe("given a member is shown a placeholder for app.tier", () => {
         gen_ai: { request: { top_p: 0.9 } },
       });
       expect(JSON.stringify(params)).not.toContain("[REDACTED]");
+    });
+
+    /** @scenario "A save keeps the latest corrected value behind a placeholder" */
+    it("stores the captured value there beside another hidden stored value", async () => {
+      const { app, editOverlay } = appWithSpan();
+      await seedCorrection({ editOverlay, params: { app: { tier: SHOWN, other: "real" } } });
+
+      await saveAs({ app, viewer: "appHidden", params: { "gen_ai.request.top_p": 0.9 } });
+
+      expect(await storedParams(app)).toEqual({
+        app: { tier: REAL_TIER, other: "real" },
+        gen_ai: { request: { top_p: 0.9 } },
+      });
     });
   });
 
@@ -1484,5 +1498,240 @@ describe("given a hidden attribute that holds a short word of the captured outpu
     );
 
     expect(refusal).toMatchObject({ code: UNCLEAR });
+  });
+});
+
+type Params = Record<string, unknown>;
+const RESULT_ONE = "private result one";
+const RESULT_TWO = "private result two";
+const WRAPPED = "private wrapped text";
+const TOOL_PARAMS: Params = {
+  gen_ai: {
+    request: { temperature: 0.2 },
+    input: {
+      messages: [
+        { role: "user", content: "What is the weather?" },
+        { role: "tool", tool_call_id: "call_1", content: RESULT_ONE },
+        { role: "tool", tool_call_id: "call_2", content: RESULT_TWO },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "call_1", content: RESULT_ONE }],
+        },
+      ],
+    },
+  },
+  "langwatch.input": { type: "raw", value: WRAPPED },
+};
+const messagesIn = (params: Params) =>
+  ((params.gen_ai as Params).input as Params).messages as Params[];
+const AROUND_A_TOOL_CALL: [string, (params: Params) => void][] = [
+  [
+    "a tool message's role",
+    (params) => {
+      const messages = messagesIn(params);
+      messages[1] = { role: "user", content: messages[1]!.content };
+    },
+  ],
+  [
+    "a tool_result part's type",
+    (params) => {
+      const parts = messagesIn(params)[3]!.content as Params[];
+      parts[0] = { type: "text", content: parts[0]!.content };
+    },
+  ],
+  [
+    "a wrapper's type",
+    (params) => {
+      const wrapper = params["langwatch.input"] as Params;
+      wrapper.type = wrapper.type === "text" ? "json" : "text";
+    },
+  ],
+  [
+    "the order of two tool messages",
+    (params) => {
+      const messages = messagesIn(params);
+      [messages[1], messages[2]] = [messages[2]!, messages[1]!];
+    },
+  ],
+];
+const EDIT_ELSEWHERE: [string, (params: Params) => void] = [
+  "another attribute",
+  (params) => {
+    ((params.gen_ai as Params).request as Params).temperature = 0.7;
+  },
+];
+
+/** What the drawer sends: the stored correction as the viewer read it, its params changed. */
+async function saveShownAs({
+  app,
+  viewer,
+  change,
+}: {
+  app: TraceModule;
+  viewer: Viewer;
+  change: (params: Params) => void;
+}) {
+  const { overlay } = await app.readTraceEditOverlayForViewer({
+    ...TARGET,
+    viewerUserId: viewer,
+    authorization: ownProof({ projectId: TARGET.projectId }),
+  });
+  const shown = overlay!.patch;
+  const spans = shown.spans.map((spanPatch) => {
+    if (spanPatch.spanId !== SPAN_ID || !spanPatch.params) return spanPatch;
+    const params = structuredClone(spanPatch.params);
+    change(params);
+    return { ...spanPatch, params };
+  });
+  return app.saveTraceEditOverlayAsViewer({
+    ...TARGET,
+    viewerUserId: viewer,
+    patch: { ...shown, spans },
+  });
+}
+
+describe("given a stored correction holding tool calls a tools-barred saver reads as placeholders", () => {
+  const seeded = async () => {
+    const world = appWithSpan();
+    await seedCorrection({ editOverlay: world.editOverlay, params: TOOL_PARAMS });
+    return world;
+  };
+
+  describe.each(AROUND_A_TOOL_CALL)("when the saver changes %s", (_name, change) => {
+    /** @scenario "A stored tool call is kept only with the whole attribute around it" */
+    it("refuses the save, holds no hidden text and leaves the correction", async () => {
+      const { app, editOverlay } = await seeded();
+      const before = JSON.stringify(await editOverlay.findByTraceId(TARGET));
+
+      const refusal = await refusalOf(saveShownAs({ app, viewer: "toolsHidden", change }));
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "params" } });
+      expect(JSON.stringify(refusal)).not.toContain("private");
+      expect(JSON.stringify(await editOverlay.findByTraceId(TARGET))).toBe(before);
+    });
+  });
+
+  /** @scenario "A stored tool call is kept only with the whole attribute around it" */
+  it("keeps every tool call when the saver edits another attribute", async () => {
+    const { app } = await seeded();
+
+    const answer = await saveShownAs({ app, viewer: "toolsHidden", change: EDIT_ELSEWHERE[1] });
+
+    const expected = structuredClone(TOOL_PARAMS);
+    EDIT_ELSEWHERE[1](expected);
+    expect(await storedParams(app)).toEqual(expected);
+    expect(JSON.stringify(answer)).not.toContain("private");
+  });
+
+  /** @scenario "A stored tool call is kept only with the whole attribute around it" */
+  it("stores the messages the saver typed over every placeholder in them", async () => {
+    const { app } = await seeded();
+    const typed = [{ role: "user", content: "mine" }];
+
+    await saveShownAs({
+      app,
+      viewer: "toolsHidden",
+      change: (params) => {
+        ((params.gen_ai as Params).input as Params).messages = typed;
+      },
+    });
+
+    expect(await storedParams(app)).toMatchObject({
+      gen_ai: { input: { messages: typed } },
+      "langwatch.input": { value: WRAPPED },
+    });
+  });
+});
+
+describe("given a first save by a tools-barred saver of a captured tool message", () => {
+  /** @scenario "A stored tool call is kept only with the whole attribute around it" */
+  it("refuses a changed role, holding no hidden text and storing nothing", async () => {
+    const TOOL_RESULT = "private tool result";
+    const captured = [{ role: "tool", tool_call_id: "call_1", content: TOOL_RESULT }];
+    const { app, editOverlay } = appWithSpan({ "gen_ai.input.messages": JSON.stringify(captured) });
+    const shownTrace = await app.getTraceForViewer({ ...TARGET, viewerUserId: "toolsHidden" });
+    const params = structuredClone(
+      shownTrace.spans.find((span) => span.span_id === SPAN_ID)?.params ?? {},
+    ) as Params;
+    const input = (params.gen_ai as Params).input as Params;
+    const shown = typeof input.messages === "string" ? JSON.parse(input.messages) : input.messages;
+    const asUser = (shown as Params[]).map(({ content }) => ({ role: "user", content }));
+    input.messages = typeof input.messages === "string" ? JSON.stringify(asUser) : asUser;
+
+    const refusal = await refusalOf(
+      app.saveTraceEditOverlayAsViewer({
+        ...TARGET,
+        viewerUserId: "toolsHidden",
+        patch: { version: 1, spans: [{ spanId: SPAN_ID, params }], deletedSpanIds: [] },
+      }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(refusal)).not.toContain(TOOL_RESULT);
+    expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+  });
+});
+
+describe("given a stored correction partly hidden from each kind of saver", () => {
+  const STORED_PARAMS: Params = {
+    ...TOOL_PARAMS,
+    gen_ai: {
+      ...(TOOL_PARAMS.gen_ai as Params),
+      usage: { cost: 0.9 },
+      system_instructions: "private system prompt",
+    },
+    app: { tier: "private tier", note: "private note" },
+  };
+  const textsIn = (node: unknown): string[] => {
+    if (typeof node === "string") return [node];
+    if (typeof node !== "object" || node === null) return [];
+    return Object.values(node).flatMap(textsIn);
+  };
+  const readsOf = async ({ app, viewer }: { app: TraceModule; viewer: Viewer }) => {
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: viewer,
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    const trace = await app.getTraceForViewer({ ...TARGET, viewerUserId: viewer });
+    return JSON.stringify([overlay, trace]);
+  };
+
+  describe.each<[Viewer]>([
+    ["member"],
+    ["appHidden"],
+    ["costsHidden"],
+    ["toolsHidden"],
+    ["toolsAndTierHidden"],
+    ["systemHidden"],
+    ["metadataHidden"],
+  ])("when %s saves", (viewer) => {
+    /** @scenario "A stored tool call is kept only with the whole attribute around it" */
+    it.each<[string, (params: Params) => void]>([EDIT_ELSEWHERE, ...AROUND_A_TOOL_CALL])(
+      "after changing %s, their next read holds no text hidden from them",
+      async (_name, change) => {
+        const { app, editOverlay } = appWithSpan({}, { "metadata.customer_tier": "vip" });
+        await editOverlay.upsert({
+          ...TARGET,
+          userId: "admin",
+          patch: {
+            version: 1,
+            trace: { metadata: { customer_tier: "private vip", plan: "pro" } },
+            spans: [{ spanId: SPAN_ID, params: STORED_PARAMS }],
+            deletedSpanIds: [],
+          },
+        });
+        const stored = (await editOverlay.findByTraceId(TARGET))!.patch;
+        const shownBefore = await readsOf({ app, viewer });
+        const hidden = textsIn(stored).filter((t) => t.length >= 8 && !shownBefore.includes(t));
+
+        const refusal = await refusalOf(saveShownAs({ app, viewer, change }));
+        const outcome = refusal === null ? "stored" : (refusal as { code?: unknown }).code;
+
+        expect(["stored", UNCLEAR]).toContain(outcome);
+        const shownAfter = await readsOf({ app, viewer });
+        expect(hidden.filter((text) => shownAfter.includes(text))).toEqual([]);
+      },
+    );
   });
 });
