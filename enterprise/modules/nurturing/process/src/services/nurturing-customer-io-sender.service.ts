@@ -4,7 +4,7 @@ import { createLogger } from "@langwatch/observability";
 
 import { CustomerIoCallError } from "../channels/customer-io.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
-import { oncePerPersonClaimKeyOf } from "../rules/nurturing-delivery-debounce.rules.ts";
+import { pickOncePerPersonClaimKey } from "../rules/nurturing-delivery-debounce.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
@@ -49,7 +49,7 @@ export class NurturingCustomerIoSenderService {
     calls: CioBatchCall[];
     deliveredClaim: string;
   }>): Promise<void> {
-    const onceClaim = oncePerPersonClaimKeyOf(signal);
+    const onceClaim = pickOncePerPersonClaimKey(signal);
     if (!onceClaim) return this.send(calls);
     const { claims, customerIo } = this.dependencies;
     await customerIo.batchOrThrow(calls).catch(async (error: unknown) => {

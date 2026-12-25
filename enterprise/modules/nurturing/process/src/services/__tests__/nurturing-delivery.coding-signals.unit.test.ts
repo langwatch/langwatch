@@ -36,7 +36,9 @@ function customerIo() {
         if (down) return new Response(null, { status: down });
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         sent.push({ path: new URL(url instanceof Request ? url.url : url).pathname, body });
-        if (replyLost) throw new DOMException("timed out", "AbortError");
+        // Only a track's reply is lost: identifies go first, and losing theirs holds the track back.
+        if (replyLost && JSON.stringify(body).includes('"type":"track"'))
+          throw new DOMException("timed out", "AbortError");
         return new Response(null, { status: 200 });
       },
     }),
@@ -55,7 +57,7 @@ function customerIo() {
     setDown: (value: boolean, status = 503) => {
       down = value ? status : null;
     },
-    /** While lost, Customer.io records the call but its reply times out. */
+    /** While lost, Customer.io records a track but its reply times out. */
     setReplyLost: (value: boolean) => {
       replyLost = value;
     },
@@ -759,7 +761,7 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       const { delivery, cio } = deliveryOver(new ClockedClaims());
       cio.setDown(true);
 
-      await expect(deliver(delivery, signal)).rejects.toThrow();
+      await expect(deliver(delivery, signal)).rejects.toThrow("HTTP 503");
       cio.setDown(false);
       await deliver(delivery, signal);
       await settle();
@@ -791,7 +793,7 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       const { delivery, cio } = deliveryOver(new ClockedClaims());
       cio.setReplyLost(true);
 
-      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow();
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow("no answer");
       cio.setReplyLost(false);
       await deliver(delivery, usagePageViewed(T0));
       await settle();
@@ -822,7 +824,7 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       const { delivery, cio } = deliveryOver(new ClockedClaims());
       cio.setDown(true, 429);
 
-      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow();
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow("HTTP 429");
     });
   });
 });

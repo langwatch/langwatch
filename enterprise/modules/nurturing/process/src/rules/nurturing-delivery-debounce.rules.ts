@@ -58,10 +58,10 @@ export function ownCodingFirstSessionClaim(
   };
 }
 
-/** The claim of a signal sent once per person, which a failed send must give back; else null. */
-export function oncePerPersonClaimKeyOf(signal: NurturingSignal): string | null {
+/** The claim of a signal sent once per person, which a failed send must give back. */
+export function pickOncePerPersonClaimKey(signal: NurturingSignal): string | undefined {
   const debounce = pickCustomerIoDebounce(signal);
-  return debounce?.seconds === PERSON_ONCE_SECONDS ? debounce.claimKey : null;
+  return debounce?.seconds === PERSON_ONCE_SECONDS ? debounce.claimKey : undefined;
 }
 
 /** The window a Customer.io update waits out, or null for a kind that is never debounced. */

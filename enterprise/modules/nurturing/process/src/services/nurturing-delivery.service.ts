@@ -136,7 +136,8 @@ export class NurturingDeliveryService {
         members: deps.members,
       }),
       erasedPeople: NurturingErasedPeopleService.create(deps.erasedUsers),
-      customerIoSender: customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo }),
+      customerIoSender:
+        customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo }),
     });
   }
 
