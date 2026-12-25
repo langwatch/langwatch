@@ -68,6 +68,13 @@ Feature: The editor opens every online evaluation, however old
     And the second shows its judge and says a save creates its evaluator
 
   @integration
+  Scenario: An evaluation still running a deleted evaluator is saved on a new one
+    Given an evaluation that goes on running an evaluator deleted since, on a deploy label
+    When the member opens its edit address and saves
+    Then the form shows how it judges and says before the save that it creates an evaluator
+    And the evaluation runs the new evaluator's latest version, and the deleted one gets no version
+
+  @integration
   Scenario: The first evaluator of an older evaluation keeps its stored settings
     Given an evaluation set up before evaluators were saved, with a setting the form does not show
     When the member saves it

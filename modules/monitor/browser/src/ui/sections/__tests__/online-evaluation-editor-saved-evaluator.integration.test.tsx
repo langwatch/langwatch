@@ -405,6 +405,25 @@ describe("given an evaluation set up before online evaluations had a query", () 
     });
   });
 
+  /** @scenario "An evaluation still running a deleted evaluator is saved on a new one" */
+  it("saves the judge of a deleted evaluator as a new evaluator", async () => {
+    const running = older({ evaluatorLabel: "production" });
+    const evaluator = { ...running.evaluator, archivedAt: "2026-12-01T09:00:00.000Z" };
+    await openSaved({ ...running, evaluator });
+    expect(screen.getByTestId("engine-llm_judge")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("save-notes")).toHaveTextContent(
+      "Its evaluator was deleted. Saving here creates one.",
+    );
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      evaluatorId: "evaluator_1",
+      evaluatorLabel: null,
+    });
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
   /** @scenario "The label of a deleted evaluator is not kept" */
   it("saves the judge written on its latest version, not on the old label", async () => {
     await openSaved(older({ evaluator: null, evaluatorLabel: "production" }));

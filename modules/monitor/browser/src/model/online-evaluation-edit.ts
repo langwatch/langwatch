@@ -49,6 +49,8 @@ export type SavedMonitor = Pick<
     workflowId?: string | null;
     /** The version the evaluation runs: the one its label points at, else the latest. */
     version?: number | null | undefined;
+    /** Set once it is deleted: the evaluation goes on running it, but nothing can write to it. */
+    archivedAt?: unknown;
   }> | null;
 };
 
@@ -197,27 +199,27 @@ function idleEndOf({ level, threadIdleTimeout }: SavedMonitor): {
 }
 
 /**
- * One that points at no evaluator: an earlier setup's settings read into the form when they can be,
- * so a save creates the evaluator, else How to judge is left to pick.
+ * One whose evaluator cannot be written, as it was deleted or never saved: what it judges with is
+ * read into the form when it can be, so a save creates the evaluator, else it is left to pick.
  */
 function withoutEvaluatorOf(opening: Opening): EditContext {
-  const { id, evaluatorId, checkType, parameters } = opening.monitor;
-  const reading = judgeOfEvaluator({
-    id,
-    type: "evaluator",
-    config: { evaluatorType: checkType, settings: recordOf(parameters) },
-  });
-  const isRead = !evaluatorId && reading.kind === "editable";
-  const note = evaluatorId
-    ? "Its evaluator was deleted. Pick how to judge to save it."
-    : `It runs ${checkType} without a saved evaluator. ${isRead ? "Saving here creates one." : "Pick how to judge to save it."}`;
+  const { id, evaluatorId, evaluator, checkType, parameters } = opening.monitor;
+  const settings = recordOf(parameters);
+  const unsaved = { id, type: "evaluator", config: { evaluatorType: checkType, settings } };
+  const runs = evaluatorId ? evaluator : unsaved;
+  const reading = runs ? judgeOfEvaluator(runs) : undefined;
+  const read = reading?.kind === "editable" ? reading : undefined;
+  const why = evaluatorId
+    ? "Its evaluator was deleted."
+    : `It runs ${checkType} without a saved evaluator.`;
+  const note = `${why} ${read ? "Saving here creates one." : "Pick how to judge to save it."}`;
   return {
     origin: {
       ...opening,
       notes: [...opening.notes, note],
       evaluatorId: undefined,
-      judge: isRead ? reading.judge : DEFAULT_JUDGE,
-      base: isRead ? reading.base : { type: "evaluator", config: {} },
+      judge: read?.judge ?? DEFAULT_JUDGE,
+      base: read?.base ?? { type: "evaluator", config: {} },
       isJudgeReadOnly: false,
     },
   };
@@ -226,7 +228,7 @@ function withoutEvaluatorOf(opening: Opening): EditContext {
 /** The opening with its evaluator read into the form, or shown as the one it runs. */
 function judgeOriginOf(opening: Opening): EditContext {
   const { evaluatorId, evaluator } = opening.monitor;
-  if (!evaluatorId || !evaluator) return withoutEvaluatorOf(opening);
+  if (!evaluatorId || !evaluator || evaluator.archivedAt) return withoutEvaluatorOf(opening);
   const reading = judgeOfEvaluator(evaluator);
   if (reading.kind === "editable") {
     const { judge, base } = reading;
