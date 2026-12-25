@@ -145,6 +145,32 @@ describe("given an evaluator without a verdict in one row when the board was rea
   });
 });
 
+describe("given another writer added a row after the board was read", () => {
+  const read = resultsOf([FIRST]);
+  const stored = resultsOf([FIRST, SECOND]);
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it("keeps a removed evaluator away from the added row", () => {
+    const { evaluatorResults, targetOutputs } = rebased({
+      sent: { ...read, evaluatorResults: {} },
+      read,
+      stored,
+    });
+
+    expect({ evaluatorResults, targetOutputs }).toEqual({
+      evaluatorResults: {},
+      targetOutputs: stored.targetOutputs,
+    });
+  });
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it("takes the added row's verdict of an evaluator the save still holds", () => {
+    const { evaluatorResults } = rebased({ sent: read, read, stored });
+
+    expect(evaluatorResults).toEqual(stored.evaluatorResults);
+  });
+});
+
 describe("given a small save with many rows and many evaluators that hold no verdict", () => {
   /** @scenario "A small save cannot hold up the server" */
   it("takes no time for each evaluator in each row", () => {

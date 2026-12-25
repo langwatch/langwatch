@@ -3,7 +3,7 @@
  * the one sent, unless it is an incomplete copy of one replaced since. Any other is the stored one.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
-import type { PersistedEvaluationsV3State } from "@langwatch/experiment-contract";
+import type { PersistedEvaluationsV3State, PersistedResults } from "@langwatch/experiment-contract";
 
 import { isCellCopy, isMetadataCopy } from "./experiment-incomplete-cells.rules.ts";
 import {
@@ -31,6 +31,15 @@ const heldNames = ({
 }: Versions<Iterable<string>> & Readonly<{ read: ReadonlySet<string> }>): string[] => [
   ...new Set([...sent, ...[...stored].filter((name) => !read.has(name))]),
 ];
+
+/** A row past the end of a board's column. Its evaluators tell one removed from one just added. */
+const missingRow = ({
+  results: { evaluatorResults = {} },
+  id,
+}: Readonly<{ results: Partial<PersistedResults>; id: string }>): ResultRow => ({
+  ...EMPTY_ROW,
+  evaluators: new Set(Object.keys(evaluatorResults[id] ?? {})),
+});
 
 /** The output with its details and error is one result, and each verdict is another. */
 function rebasedRow({
@@ -88,10 +97,14 @@ export function rebasedBoard({
     columns.map((id) => {
       const own = rows.sent.get(id) ?? [];
       const held = rows.stored.get(id) ?? [];
+      const missing = {
+        sent: missingRow({ results, id }),
+        read: missingRow({ results: read?.results ?? {}, id }),
+      };
       const column = Array.from({ length: Math.max(own.length, held.length) }, (_none, index) =>
         rebasedRow({
-          sent: own[index] ?? EMPTY_ROW,
-          read: rows.read.get(id)?.[index] ?? EMPTY_ROW,
+          sent: own[index] ?? missing.sent,
+          read: rows.read.get(id)?.[index] ?? missing.read,
           stored: held[index] ?? EMPTY_ROW,
           isVerdict: !plain.has(id),
         }),
