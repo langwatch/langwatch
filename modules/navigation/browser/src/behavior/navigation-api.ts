@@ -209,6 +209,23 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
   };
 
   boards: {
+    /** Every board the reader may open across the organization, by name in Quick Search. */
+    listInOrganization: {
+      query: {
+        input: { organizationId: string };
+        output: {
+          id: string;
+          name: string;
+          scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
+          /** The owning project, named only where the reader may read it. */
+          project: { name: string } | null;
+          /** Where the board opens; null when no project the reader reads can show it. */
+          openProject: { slug: string } | null;
+          /** The author's display name; null when there is none to name. */
+          ownerName: string | null;
+        }[];
+      };
+    };
     /**
      * The board a Dashboards address opens, by the library's rule (ADR-002): the shell draws its
      * home product's chrome, and a project pick keeps it open unless its project owns its view.
