@@ -218,6 +218,8 @@ export function planOrganizationCopy({
   stagedBases = [],
   applying = [],
   caughtUp = [],
+  only,
+  replaced = [],
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
@@ -235,14 +237,20 @@ export function planOrganizationCopy({
   applying?: readonly string[];
   /** Tables an earlier catch-up finished since the last staged delta. */
   caughtUp?: readonly string[];
+  /** The tables written since the last delta, where that is known; no other one is read. */
+  only?: readonly string[] | undefined;
+  /** Tables a delta to a target that takes no writes replaces in full, whatever their engine. */
+  replaced?: readonly string[];
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
+  const written = only === undefined ? undefined : new Set(only);
   const delta: DeltaContext = {
     windowed,
     targetTakesWrites,
     bases: new Set(stagedBases),
     applying: new Set(applying),
     caughtUp: new Set(caughtUp),
+    replaced: new Set(replaced),
   };
   const writers = writersByTarget({ tables });
   const byName = new Map(tables.map((table) => [table.name, table]));
@@ -264,7 +272,13 @@ export function planOrganizationCopy({
         viewTargets: viewTargetsOf({ table, byName }),
       }),
     );
-  return withRefillsCleared({ plans });
+  return withRefillsCleared({ plans: written === undefined ? plans : plans.map(unlessUnwritten) });
+
+  function unlessUnwritten(plan: TableCopyPlan): TableCopyPlan {
+    const writtenBy = plan.action === "refill" ? plan.source : plan.table;
+    if (plan.action === "skip" || written?.has(writtenBy)) return plan;
+    return { table: plan.table, action: "skip", reason: "not written since the last delta" };
+  }
 }
 
 /** The tables a table's views write into. */
@@ -309,6 +323,7 @@ interface DeltaContext {
   readonly bases: ReadonlySet<string>;
   readonly applying: ReadonlySet<string>;
   readonly caughtUp: ReadonlySet<string>;
+  readonly replaced: ReadonlySet<string>;
 }
 
 /** How a delta takes a table that cannot take its rows twice, or why it cannot. */
@@ -397,7 +412,7 @@ function planTable({
       ? writeTimeColumnOf({ table })
       : null;
   const mode =
-    delta.windowed && !repeatable
+    delta.windowed && (!repeatable || delta.replaced.has(table.name))
       ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
       : { replace: false, catchUp: null };
   if ("blocked" in mode) return { table: table.name, action: "blocked", reason: mode.blocked };

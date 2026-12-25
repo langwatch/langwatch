@@ -1,14 +1,20 @@
 import { isTenantBacklogFull } from "@langwatch/group-queue";
 
-import { isOutOfStatementSlots, isServerOutOfMemory } from "../../services/errorHandling.ts";
+import {
+  heldWriteIn,
+  isOutOfStatementSlots,
+  isServerOutOfMemory,
+} from "../../services/errorHandling.ts";
 
 /**
  * What refused a delivery for want of capacity rather than for anything wrong with it:
  * a queue over its tenant backlog bound (ADR-093), ClickHouse with no statement slot or
- * out of memory, or a receiver's rate limit. Such a refusal clears as the load drains.
+ * out of memory, or a receiver's rate limit, which clear as the load drains. Also a write held
+ * while its organization moves to another ClickHouse server, which ends by itself.
  */
 export type CapacityRefusal =
   | "tenant_backlog"
+  | "writes_held"
   | "statement_slots"
   | "server_memory"
   | "rate_limited";
@@ -30,6 +36,7 @@ function isRateLimited(error: unknown, depth = 0): boolean {
 /** What capacity refused the delivery, or undefined when the failure is about the delivery. */
 export function capacityRefusalOf(error: unknown): CapacityRefusal | undefined {
   if (isTenantBacklogFull(error)) return "tenant_backlog";
+  if (heldWriteIn(error) !== undefined) return "writes_held";
   if (isOutOfStatementSlots(error)) return "statement_slots";
   if (isServerOutOfMemory(error)) return "server_memory";
   if (isRateLimited(error)) return "rate_limited";
@@ -43,6 +50,7 @@ export function isCapacityRefusal(error: unknown): boolean {
 
 /** The least wait before a refused message is offered again, by what refused it. */
 const CAPACITY_WAIT_FLOOR_MS: Record<Exclude<CapacityRefusal, "tenant_backlog">, number> = {
+  writes_held: 1_000,
   statement_slots: 2_000,
   server_memory: 30_000,
   rate_limited: 1_000,
@@ -67,7 +75,9 @@ export function capacityWaitMs({
   random: () => number;
 }): number {
   if (refusal === "tenant_backlog") return 0;
-  const grown = Math.min(Math.max(0, ageMs) * CAPACITY_WAIT_AGE_FRACTION, CAPACITY_WAIT_CEILING_MS);
+  // A held write waits some seconds whatever its age: a longer wait would outlast the switch.
+  const waitedMs = refusal === "writes_held" ? 0 : Math.max(0, ageMs);
+  const grown = Math.min(waitedMs * CAPACITY_WAIT_AGE_FRACTION, CAPACITY_WAIT_CEILING_MS);
   const base = Math.max(CAPACITY_WAIT_FLOOR_MS[refusal], grown);
   return Math.floor(base * (1 + random()));
 }

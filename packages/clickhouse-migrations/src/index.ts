@@ -36,6 +36,23 @@ export { shippedMigrationsDigest } from "./migrations-digest.ts";
 
 export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
 export {
+  describeEstimate,
+  MOVE_TIMING,
+  OrganizationMove,
+  OrganizationMoveStoppedError,
+} from "./organization-move.ts";
+export type {
+  MoveCopyRequest,
+  MoveDirection,
+  MoveEstimate,
+  MoveLedger,
+  MoveOutcome,
+  MoveStep,
+  MoveTiming,
+} from "./organization-move.ts";
+export { OrganizationMoveContents } from "./organization-move.contents.ts";
+export { OrganizationMoveServer } from "./organization-move.server.ts";
+export {
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
 } from "./organization-copy.errors.ts";
@@ -53,10 +70,12 @@ export {
   OrganizationCopyConfigurationError,
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
+  resolveOrganizationMoveEndpoints,
 } from "./organization-copy.config.ts";
 export type {
   OrganizationCopyBackEndpoints,
   OrganizationCopyEndpoints,
+  OrganizationMoveEndpoints,
 } from "./organization-copy.config.ts";
 export { planOrganizationCopy } from "./organization-copy.plan.ts";
 export type { CopyCatalogueTable, TableCopyPlan } from "./organization-copy.plan.ts";

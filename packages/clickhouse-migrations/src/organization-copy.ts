@@ -5,6 +5,7 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 
+import { eachAtOnce } from "./each-at-once.ts";
 import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
 import {
   applyQueryIdOf,
@@ -91,6 +92,9 @@ export class ClickHouseOrganizationCopy {
       targetCluster: string | undefined;
       push: boolean;
       targetReplicas: number | undefined;
+      only: readonly string[] | undefined;
+      replaced: readonly string[];
+      tablesAtOnce: number;
     },
   ) {}
 
@@ -139,6 +143,12 @@ export class ClickHouseOrganizationCopy {
      * A managed server of one replica never answers `insert_quorum = 'auto'`.
      */
     targetReplicas?: number;
+    /** The tables written since the last delta, where that is known: no other one is read. */
+    only?: readonly string[] | undefined;
+    /** Tables a delta to a target that takes no writes replaces in full. */
+    replaced?: readonly string[];
+    /** Tables counted and copied beside each other; one unless given. */
+    tablesAtOnce?: number;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
     // An empty id would match rows no organization owns.
@@ -163,7 +173,17 @@ export class ClickHouseOrganizationCopy {
       targetCluster: options.targetCluster === "" ? undefined : options.targetCluster,
       push: options.push ?? false,
       targetReplicas: options.targetReplicas,
+      only: options.only,
+      replaced: options.replaced ?? [],
+      tablesAtOnce: options.tablesAtOnce ?? 1,
     });
+  }
+
+  private eachTable<Item, Result>(options: {
+    items: readonly Item[];
+    run: (item: Item) => Promise<Result>;
+  }): Promise<Result[]> {
+    return eachAtOnce({ ...options, atOnce: this.options.tablesAtOnce });
   }
 
   /** Whether the target database is Replicated, read by each plan before a helper table is made. */
@@ -203,8 +223,10 @@ export class ClickHouseOrganizationCopy {
       caughtUp: [...marked("done"), ...recovered.added],
     });
     this.recovered = recovered;
-    const tables: TableCopyReport[] = [];
-    for (const plan of plans) tables.push(await this.planReport({ plan, targetTables, migrated }));
+    const tables = await this.eachTable({
+      items: plans,
+      run: (plan) => this.planReport({ plan, targetTables, migrated }),
+    });
     const refusals = tables.flatMap((table) =>
       table.verdict === "refused" ? [`${table.plan.table}: ${table.note ?? "refused"}`] : [],
     );
@@ -224,11 +246,16 @@ export class ClickHouseOrganizationCopy {
     await beforeWrite?.();
     await this.settleApplying();
     if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
-    const tables: TableCopyReport[] = [];
-    for (const report of planned.tables) {
-      if (report.plan.action === "copy") await this.copyTable({ plan: report.plan });
-    }
-    for (const report of planned.tables) tables.push(await this.verify({ report }));
+    await this.eachTable({
+      items: planned.tables,
+      run: async ({ plan }) => {
+        if (plan.action === "copy") await this.copyTable({ plan });
+      },
+    });
+    const tables = await this.eachTable({
+      items: planned.tables,
+      run: (report) => this.verify({ report }),
+    });
     const shortfalls = tables.flatMap((table) =>
       table.plan.action === "copy" && table.verdict === "target has fewer"
         ? [table.plan.table]
@@ -247,7 +274,7 @@ export class ClickHouseOrganizationCopy {
    * too: they describe rows this replacement removes, so no later catch-up may start from them.
    */
   private async deleteExistingRows({ planned }: { planned: OrganizationCopyReport }) {
-    await this.dropCopyTables();
+    await this.dropHelperTables();
     for (const { plan } of planned.tables) {
       if (plan.action === "copy" || plan.action === "refill") {
         await this.deleteOrganizationRows(plan);
@@ -328,7 +355,7 @@ export class ClickHouseOrganizationCopy {
   }
 
   /** Drops every base and catch-up mark of the organization on the target. */
-  private async dropCopyTables(): Promise<void> {
+  async dropHelperTables(): Promise<void> {
     const tables = await columnsByTableOf({
       client: this.options.target,
       database: this.options.targetDatabase,
@@ -400,6 +427,8 @@ export class ClickHouseOrganizationCopy {
       stagedBases,
       applying,
       caughtUp,
+      only: this.options.only,
+      replaced: this.options.replaced,
     });
   }
 

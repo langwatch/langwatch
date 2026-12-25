@@ -19,7 +19,20 @@ const USAGE: Record<CopyDirection, string> = {
   back: `clickhouse-copy-organization-back --org <organizationId> --label <label> [--dry-run=false] [--replace-existing] ${COMMON_USAGE}`,
 };
 
-export interface CopyOrganizationArguments {
+/** What each statement of a copy may take from the servers it reads. */
+export interface ReadLimits {
+  /** Threads each statement reads with; 0 for the server's own number. */
+  readonly maxThreads: number;
+  /** Disk read speed of each statement; 0 for no limit. */
+  readonly maxReadMibPerSecond: number;
+}
+
+export const READ_LIMIT_DEFAULTS: ReadLimits = {
+  maxThreads: DEFAULT_MAX_THREADS,
+  maxReadMibPerSecond: DEFAULT_MAX_READ_MIB_PER_SECOND,
+};
+
+export interface CopyOrganizationArguments extends ReadLimits {
   organizationId: string;
   label: string;
   dryRun: boolean;
@@ -28,10 +41,6 @@ export interface CopyOrganizationArguments {
   excluded: string[];
   /** Back only: delete the organization's rows on shared before a full copy. */
   replaceExisting: boolean;
-  /** Threads each statement reads with; 0 for the server's own number. */
-  maxThreads: number;
-  /** Disk read speed of each statement; 0 for no limit. */
-  maxReadMibPerSecond: number;
 }
 
 /** A flag combination the copy refuses, named by a stable code. */
@@ -54,7 +63,7 @@ function isoOrUndefined({ value, flag }: { value: string | undefined; flag: stri
   }
 }
 
-function limitOf({
+export function limitOf({
   value,
   flag,
   fallback,
@@ -132,10 +141,7 @@ export function parseCopyOrganizationArguments(
 }
 
 /** What every statement of the copy carries, on either server, counts included. */
-export function readLimitSettingsOf({
-  maxThreads,
-  maxReadMibPerSecond,
-}: Pick<CopyOrganizationArguments, "maxThreads" | "maxReadMibPerSecond">): {
+export function readLimitSettingsOf({ maxThreads, maxReadMibPerSecond }: ReadLimits): {
   max_threads?: number;
   max_local_read_bandwidth?: string;
 } {

@@ -17,6 +17,7 @@ import { ClickHousePasswordFile } from "@langwatch/process-stores/clickhouse-pas
 
 import {
   parseCopyOrganizationArguments,
+  type ReadLimits,
   readLimitSettingsOf,
   type CopyDirection,
   type CopyOrganizationArguments,
@@ -73,7 +74,7 @@ function formatCopyReport(report: OrganizationCopyReport): string[] {
   ];
 }
 
-function databaseOf(input: CopyOrganizationInput): Database {
+export function databaseOf(input: CopyOrganizationInput): Database {
   const database = input.connections.database;
   if (!database)
     throw new Error("This task needs DATABASE_URL to list the organization's projects");
@@ -81,7 +82,7 @@ function databaseOf(input: CopyOrganizationInput): Database {
 }
 
 /** The organization's id and the id of every project in its teams, archived ones included. */
-async function tenantIdsOf({
+export async function tenantIdsOf({
   database,
   organizationId,
 }: {
@@ -109,7 +110,7 @@ function pauseNoteOf({ tenantIds }: { tenantIds: readonly string[] }): string {
 }
 
 /** The shared password from CLICKHOUSE_PASSWORD_FILE; an empty or unreadable file is refused. */
-async function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
+export async function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
   const path = environment.CLICKHOUSE_PASSWORD_FILE;
   return path ? ClickHousePasswordFile.open({ path }).current() : undefined;
 }
@@ -118,14 +119,14 @@ async function sharedPasswordOf({ environment }: { environment: TaskInput["envir
  * A client for one server, whose statements all keep to the read limits. The password file's
  * password is used only where the URL carries none.
  */
-function clientOf({
+export function clientOf({
   url,
   password,
-  parsed,
+  limits,
 }: {
   url: string;
   password?: string | undefined;
-  parsed: CopyOrganizationArguments;
+  limits: ReadLimits;
 }) {
   return createClient({
     url,
@@ -133,7 +134,7 @@ function clientOf({
     ...COPY_CLIENT_OPTIONS,
     clickhouse_settings: {
       ...COPY_CLIENT_OPTIONS.clickhouse_settings,
-      ...readLimitSettingsOf(parsed),
+      ...readLimitSettingsOf(limits),
     },
   });
 }
@@ -244,8 +245,8 @@ async function copyOut({
     database: databaseOf(input),
     organizationId: parsed.organizationId,
   });
-  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword, parsed });
-  const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }), parsed });
+  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword, limits: parsed });
+  const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }), limits: parsed });
   const isManaged = endpoints.targetKind === "managed";
   const managedTarget = isManaged
     ? await findManagedCopyTarget({ client: target }).catch(async (error: unknown) => {
@@ -309,8 +310,8 @@ async function copyBack({
   const recorded = endpoints.sourceRetired
     ? await recordedLabelOf({ database, organizationId, label })
     : null;
-  const source = clientOf({ url: endpoints.sourceUrl, parsed });
-  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword, parsed });
+  const source = clientOf({ url: endpoints.sourceUrl, limits: parsed });
+  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword, limits: parsed });
   const phase = endpoints.sourceRetired
     ? `after the flip back: ${endpoints.sourceVariable} is retired and shared takes the organization's writes`
     : `before the flip back: ${endpoints.sourceVariable} still routes the organization`;

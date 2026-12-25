@@ -296,3 +296,50 @@ export function resolveOrganizationCopyBackEndpoints({
     }),
   };
 }
+
+/** Where a move reads and writes: the two servers, and how the one that copies dials the other. */
+export interface OrganizationMoveEndpoints {
+  readonly direction: "out" | "back";
+  readonly shared: { readonly url: string; readonly database: string };
+  /** The organization's staged server, which every process holds the route of. */
+  readonly staged: { readonly url: string; readonly database: string };
+  readonly isStagedManaged: boolean;
+  readonly access: CopySourceAccess;
+}
+
+/** Both ways use the staged route: a live one would serve the organization whatever is recorded. */
+export function resolveOrganizationMoveEndpoints({
+  source,
+  organizationId,
+  label,
+  direction,
+  sharedPassword,
+}: {
+  source: Record<string, string | undefined>;
+  organizationId: string;
+  label: string;
+  direction: "out" | "back";
+  /** From `CLICKHOUSE_PASSWORD_FILE` when the shared URL carries no password. */
+  sharedPassword?: string | undefined;
+}): OrganizationMoveEndpoints {
+  const out = resolveOrganizationCopyEndpoints({ source, organizationId, label, sharedPassword });
+  if (!out.targetStaged) {
+    throw new OrganizationCopyConfigurationError(
+      `${out.targetVariable} is a live route, which only a restart changes: a move needs ${STAGED_ROUTE_ENV_PREFIX}${label}__${organizationId}`,
+    );
+  }
+  const isStagedManaged = out.targetKind === "managed";
+  const staged = new URL(out.targetUrl);
+  // Shared dials a managed server either way, and a self-run one to take its rows back.
+  const access =
+    direction === "out" || isStagedManaged
+      ? out.access
+      : accessOf({ source, server: staged, password: undefined });
+  return {
+    direction,
+    shared: { url: out.sourceUrl, database: out.sourceDatabase },
+    staged: { url: out.targetUrl, database: out.targetDatabase },
+    isStagedManaged,
+    access,
+  };
+}
