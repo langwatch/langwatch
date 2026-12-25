@@ -65,6 +65,92 @@ function recordingBatchLog() {
   return { service, calls };
 }
 
+type Write = "row" | "evaluator result" | "end of the run" | "verdict";
+
+/** A batch log over stores that take every write but the ones they are told to refuse. */
+function batchLogRefusing(refused: { write: Write; index?: number }) {
+  const saved: string[] = [];
+  const save = async ({ write, index }: { write: Write; index?: number }): Promise<void> => {
+    if (write === refused.write && index === refused.index) {
+      throw new Error("connect ECONNREFUSED redis.internal:6379");
+    }
+    saved.push(index === undefined ? write : `${write} ${index}`);
+  };
+  const service = ExperimentBatchLogService.create({
+    runLookup: { resolve: async () => ({ id: "experiment-1", slug: "nightly" }) as Experiment },
+    runs: {
+      startExperimentRun: async () => undefined,
+      recordTargetResult: ({ index }) => save({ write: "row", index }),
+      recordEvaluatorResult: ({ index }) => save({ write: "evaluator result", index }),
+      completeExperimentRun: () => save({ write: "end of the run" }),
+    },
+    report: {
+      reportEvaluation: ({ evaluationId }) =>
+        save({ write: "verdict", index: Number(evaluationId.split("_").at(-2)) }),
+    },
+    limits: createApiFixture<DatasetApi>(),
+  });
+
+  return { service, saved };
+}
+
+/** Two rows with a verdict each, in the batch that ends the run: seven writes. */
+const ENDING_BATCH = {
+  projectId: PROJECT_ID,
+  params: {
+    experiment_slug: "nightly",
+    run_id: "run-1",
+    dataset: [
+      { index: 0, entry: { input: "a" } },
+      { index: 1, entry: { input: "b" } },
+    ],
+    evaluations: [
+      { evaluator: "exact", index: 0, status: "processed" as const, score: 1 },
+      { evaluator: "exact", index: 1, status: "processed" as const, score: 0 },
+    ],
+    timestamps: { finished_at: 1_700_000_000_000 },
+  },
+};
+
+describe("given an SDK logs a batch that ends its run", () => {
+  describe("when one of its writes cannot be saved", () => {
+    /** @scenario "A batch that cannot be saved in full is refused as retryable" */
+    it.each<{ write: Write; index?: number }>([
+      { write: "row", index: 0 },
+      { write: "evaluator result", index: 0 },
+      { write: "end of the run" },
+      { write: "verdict", index: 0 },
+    ])("refuses the batch as retryable when it is a $write", async (refused) => {
+      const { service } = batchLogRefusing(refused);
+
+      await expect(service.log(ENDING_BATCH)).rejects.toMatchObject({
+        code: "experiment_results_not_saved",
+        httpStatus: 503,
+        retryable: true,
+        meta: { saved: 6, failed: 1 },
+      });
+    });
+
+    /** @scenario "Everything else in a batch is still saved when one row cannot be" */
+    it("saves the other rows, every verdict and the end of the run", async () => {
+      const { service, saved } = batchLogRefusing({ write: "row", index: 0 });
+
+      await expect(service.log(ENDING_BATCH)).rejects.toMatchObject({
+        code: "experiment_results_not_saved",
+      });
+
+      expect(saved.toSorted()).toEqual([
+        "end of the run",
+        "evaluator result 0",
+        "evaluator result 1",
+        "row 1",
+        "verdict 0",
+        "verdict 1",
+      ]);
+    });
+  });
+});
+
 describe("given an organization that sets no file limit of its own", () => {
   describe("when a batch smaller than one full dataset row is reported", () => {
     /** @scenario "A batch of results within the organization's limit is accepted" */

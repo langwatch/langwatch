@@ -1,5 +1,5 @@
 import { formatDatasetByteLimit, formatDatasetRowLimit } from "@langwatch/dataset-contract";
-import { HandledError, NotFoundError } from "@langwatch/handled-error";
+import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
 export class ExperimentNotFoundError extends NotFoundError {
   declare readonly code: "experiment_not_found";
@@ -133,6 +133,35 @@ export class ExperimentResultNotStoredError extends HandledError {
       meta: { runId, rowIndex },
     });
     this.name = "ExperimentResultNotStoredError";
+  }
+}
+
+/**
+ * How long a sender waits before it sends a batch again; the REST door renders it as
+ * Retry-After.
+ */
+const RESULTS_NOT_SAVED_RETRY_AFTER_MS = 5_000;
+
+/**
+ * Part of an SDK's batch was not taken for saving. `saved` and `failed` count the batch's writes
+ * (rows, evaluator results, the run's end and verdicts), for the SDK's log line.
+ */
+export class ExperimentResultsNotSavedError extends HandledError {
+  declare readonly code: "experiment_results_not_saved";
+
+  constructor({ saved, failed }: { saved: number; failed: number }) {
+    super(
+      "experiment_results_not_saved",
+      `Some results of this batch were not saved (${failed} of ${saved + failed} writes failed). Send the same batch again: what was already saved is not stored or billed twice.`,
+      {
+        httpStatus: 503,
+        fault: "platform",
+        retryable: true,
+        meta: { saved, failed, retryAfterMs: RESULTS_NOT_SAVED_RETRY_AFTER_MS },
+        ...remediation("experiment_results_not_saved"),
+      },
+    );
+    this.name = "ExperimentResultsNotSavedError";
   }
 }
 

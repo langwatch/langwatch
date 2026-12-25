@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { defineCommand } from "@langwatch/eventing";
 
 import {
@@ -55,6 +57,34 @@ export const evaluatorResultIdentity = (d: {
   evaluatorId: string;
   index: number;
 }): string => `${d.tenantId}:${d.runId}:evaluator:${d.targetId}:${d.evaluatorId}:${d.index}`;
+
+/**
+ * How the queue drops a result it already took when an SDK sends the batch again. The run's
+ * counters add up every delivery, so without it a resend counts the saved rows twice.
+ * Longer than the SDK's three tries of a minute each.
+ */
+export const RESENT_RESULT_DEDUPLICATION = {
+  ttlMs: 10 * 60 * 1000,
+  extend: false,
+  replace: false,
+  shouldSurviveDispatch: true,
+} as const;
+
+/**
+ * One result with its content, whenever it was sent. The content counts, so a row reported
+ * again with another value is still recorded.
+ */
+export function resentResultId({
+  identity,
+  result,
+}: {
+  identity: string;
+  result: { occurredAt: number };
+}): string {
+  const content = JSON.stringify({ ...result, occurredAt: undefined });
+
+  return `${identity}:${createHash("sha256").update(content).digest("hex")}`;
+}
 
 export const RecordTargetResultCommand = defineCommand({
   commandType: "lw.experiment_run.record_target_result",

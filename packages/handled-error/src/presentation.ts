@@ -1632,6 +1632,11 @@ const presentations = {
     describe: () =>
       "The run may still be saving it, or its results have expired. Try again in a moment, or run the cell again.",
   },
+  experiment_results_not_saved: {
+    title: "Some results were not saved",
+    describe: () =>
+      "Send the same batch again. What was already saved is not stored or billed twice.",
+  },
   experiment_result_changed: {
     title: "This output changed",
     describe: () => "The result was run again since you loaded it. Reload to rate the new output.",

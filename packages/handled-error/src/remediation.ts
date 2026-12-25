@@ -1052,6 +1052,12 @@ const registry = {
     ],
     docsPath: "/evaluations/online-evaluation/overview",
   },
+  experiment_results_not_saved: {
+    tips: [
+      "Wait the Retry-After seconds and send the same batch again, with the same run_id",
+      "Read `meta.saved` and `meta.failed` for how many of the batch's writes were taken",
+    ],
+  },
   evaluator_input_too_large: {
     tips: [
       "Shorten the input sent to this evaluator; the payload exceeded the evaluator's size limit",

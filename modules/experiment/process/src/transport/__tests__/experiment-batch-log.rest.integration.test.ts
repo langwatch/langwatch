@@ -6,7 +6,7 @@
  */
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
 import { EvaluationLogResultsTooLargeError } from "@langwatch/evaluation-contract";
-import type { ExperimentApi } from "@langwatch/experiment-contract";
+import { ExperimentResultsNotSavedError, type ExperimentApi } from "@langwatch/experiment-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type * as observabilityModule from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -122,6 +122,31 @@ describe("given the legacy evaluation batch log", () => {
     });
   });
 
+  describe("when some of the batch was not saved", () => {
+    /** @scenario "The sender of a batch saved in part is told to send it again" */
+    it("answers 503 with the code, the counts and a Retry-After", async () => {
+      const post = mount(() =>
+        Promise.reject(new ExperimentResultsNotSavedError({ saved: 9, failed: 3 })),
+      );
+
+      const response = await post({
+        experiment_slug: "my-experiment",
+        run_id: "run-1",
+        dataset: [],
+        evaluations: [],
+      });
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("5");
+      await expect(response.json()).resolves.toEqual({
+        error: "experiment_results_not_saved",
+        message: expect.any(String),
+        retryable: true,
+        meta: { saved: 9, failed: 3, retryAfterMs: 5_000 },
+      });
+    });
+  });
+
   describe("when the body is not a valid batch", () => {
     it("answers 400 and logs the refusal at warn, never error", async () => {
       loggerSpies.warn.mockClear();
@@ -153,6 +178,7 @@ describe("given the legacy evaluation batch log", () => {
   });
 
   describe("when the batch is accepted", () => {
+    /** @scenario "A batch saved in full is acknowledged" */
     it("answers the acknowledgement, and hands the write the caller's own project", async () => {
       const logged: unknown[] = [];
       const post = mount(async (input) => {

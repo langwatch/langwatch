@@ -324,6 +324,20 @@ export const eSBatchEvaluationRESTParamsSchema: ESBatchEvaluationRESTParamsSchem
 
 export type ESBatchEvaluationRESTParams = z.infer<typeof eSBatchEvaluationRESTParamsSchema>;
 
+/** The body of a batch saved only in part, as the batch result log answers it. */
+const resultsNotSavedSchemaDefinition = z.object({
+  error: z.literal("experiment_results_not_saved"),
+  message: z.string().describe("What happened and what to do, as a sentence"),
+  retryable: z.literal(true).describe("The same batch can simply be sent again"),
+  meta: z.object({
+    saved: z.number().int().describe("Writes of this batch that were saved"),
+    failed: z.number().int().describe("Writes of this batch that were not saved"),
+    retryAfterMs: z.number().int().describe("How long to wait before sending the batch again"),
+  }),
+});
+export interface ResultsNotSavedSchema extends Named<typeof resultsNotSavedSchemaDefinition> {}
+export const resultsNotSavedSchema: ResultsNotSavedSchema = resultsNotSavedSchemaDefinition;
+
 /** What the SDK's batch result log reports, for one project. */
 export type LogBatchEvaluationInput = Readonly<{
   projectId: string;

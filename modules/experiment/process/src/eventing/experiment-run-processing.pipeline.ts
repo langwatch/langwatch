@@ -61,11 +61,15 @@ import {
   AbortExperimentRunCommand,
   CompleteExperimentRunCommand,
   ComputeExperimentRunMetricsCommand,
+  evaluatorResultIdentity,
   FailExperimentCellCommand,
   RecordEvaluatorResultCommand,
   RecordTargetResultCommand,
   RequestWorkflowEvaluationCommand,
+  RESENT_RESULT_DEDUPLICATION,
+  resentResultId,
   StartExperimentRunCommand,
+  targetResultIdentity,
 } from "./experiment-run-processing.commands.ts";
 import { ExperimentRunProgressFoldProjection } from "./experiment-run-progress.projection.ts";
 import {
@@ -224,9 +228,17 @@ export function buildExperimentRunProcessingPipeline(
     .withCommand("startExperimentRun", StartExperimentRunCommand)
     .withCommand("recordTargetResult", RecordTargetResultCommand, {
       coalesceMaxBatch: EXPERIMENT_RUN_RESULT_COALESCE_MAX_BATCH,
+      deduplication: {
+        ...RESENT_RESULT_DEDUPLICATION,
+        makeId: (result) => resentResultId({ identity: targetResultIdentity(result), result }),
+      },
     })
     .withCommand("recordEvaluatorResult", RecordEvaluatorResultCommand, {
       coalesceMaxBatch: EXPERIMENT_RUN_RESULT_COALESCE_MAX_BATCH,
+      deduplication: {
+        ...RESENT_RESULT_DEDUPLICATION,
+        makeId: (result) => resentResultId({ identity: evaluatorResultIdentity(result), result }),
+      },
     })
     .withCommand("computeExperimentRunMetrics", ComputeExperimentRunMetricsCommand)
     .withCommand("completeExperimentRun", CompleteExperimentRunCommand)

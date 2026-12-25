@@ -9,6 +9,7 @@ import {
   type EvaluationApi,
 } from "@langwatch/evaluation-contract";
 import {
+  ExperimentResultsNotSavedError,
   eSBatchEvaluationSchema,
   mapLegacyExperimentTargets,
   type ESBatchEvaluation,
@@ -133,66 +134,57 @@ export class ExperimentBatchLogService {
       throw error;
     }
 
-    await Promise.all([
+    const rows = await Promise.allSettled([
       ...batchEvaluation.dataset.map((entry) =>
-        this.deps.runs
-          .recordTargetResult({
-            tenantId: projectId,
-            runId,
-            experimentId,
-            index: entry.index,
-            targetId: entry.target_id ?? "",
-            entry: entry.entry,
-            predicted: entry.predicted ?? undefined,
-            cost: entry.cost ?? undefined,
-            duration: entry.duration ?? undefined,
-            error: entry.error ?? undefined,
-            traceId: entry.trace_id ?? undefined,
-            targets,
-            occurredAt: nowInstant().epochMilliseconds,
-          })
-          .catch((err: unknown) => {
-            logger.warn(
-              { err, runId, index: entry.index, targetId: entry.target_id },
-              "Failed to dispatch recordTargetResult to CH",
-            );
-          }),
+        this.deps.runs.recordTargetResult({
+          tenantId: projectId,
+          runId,
+          experimentId,
+          index: entry.index,
+          targetId: entry.target_id ?? "",
+          entry: entry.entry,
+          predicted: entry.predicted ?? undefined,
+          cost: entry.cost ?? undefined,
+          duration: entry.duration ?? undefined,
+          error: entry.error ?? undefined,
+          traceId: entry.trace_id ?? undefined,
+          targets,
+          occurredAt: nowInstant().epochMilliseconds,
+        }),
       ),
       ...batchEvaluation.evaluations.map((evaluation) =>
-        this.deps.runs
-          .recordEvaluatorResult({
-            tenantId: projectId,
-            runId,
-            experimentId,
-            index: evaluation.index,
-            targetId: evaluation.target_id ?? "",
-            evaluatorId: evaluation.evaluator,
-            evaluatorName: evaluation.name ?? undefined,
-            status: evaluation.status,
-            score: typeof evaluation.score === "number" ? evaluation.score : undefined,
-            label: evaluation.label ?? undefined,
-            passed: evaluation.passed ?? undefined,
-            details: evaluation.details ?? undefined,
-            cost: evaluation.cost ?? undefined,
-            inputs: evaluation.inputs ?? undefined,
-            duration: typeof evaluation.duration === "number" ? evaluation.duration : undefined,
-            occurredAt: nowInstant().epochMilliseconds,
-          })
-          .catch((err: unknown) => {
-            logger.warn(
-              { err, runId, index: evaluation.index, evaluator: evaluation.evaluator },
-              "Failed to dispatch recordEvaluatorResult to CH",
-            );
-          }),
+        this.deps.runs.recordEvaluatorResult({
+          tenantId: projectId,
+          runId,
+          experimentId,
+          index: evaluation.index,
+          targetId: evaluation.target_id ?? "",
+          evaluatorId: evaluation.evaluator,
+          evaluatorName: evaluation.name ?? undefined,
+          status: evaluation.status,
+          score: typeof evaluation.score === "number" ? evaluation.score : undefined,
+          label: evaluation.label ?? undefined,
+          passed: evaluation.passed ?? undefined,
+          details: evaluation.details ?? undefined,
+          cost: evaluation.cost ?? undefined,
+          inputs: evaluation.inputs ?? undefined,
+          duration: typeof evaluation.duration === "number" ? evaluation.duration : undefined,
+          occurredAt: nowInstant().epochMilliseconds,
+        }),
       ),
     ]);
+    // The run still ends and its verdicts still go when a row failed: a sender that never
+    // resends would otherwise leave the run open, and rows that arrive later still count.
+    const completion = await Promise.allSettled(
+      this.#completeRun({ projectId, experimentId, batchEvaluation, expected }),
+    );
+    const verdicts = await Promise.allSettled(this.#reportVerdicts({ projectId, batchEvaluation }));
 
-    await this.#completeRun({ projectId, experimentId, batchEvaluation, expected });
-    await this.#reportVerdicts({ projectId, batchEvaluation });
+    assertAllSaved({ projectId, runId, writes: [...rows, ...completion, ...verdicts] });
   }
 
-  /** A batch that reported a finish or a stop closes its run; one still going does not. */
-  async #completeRun({
+  /** A batch that reported a finish or a stop closes its run; one still going writes nothing. */
+  #completeRun({
     projectId,
     experimentId,
     batchEvaluation,
@@ -202,13 +194,13 @@ export class ExperimentBatchLogService {
     experimentId: string;
     batchEvaluation: ESBatchEvaluation;
     expected: ExperimentRunExpectedCounts | undefined;
-  }): Promise<void> {
+  }): Promise<void>[] {
     const { finished_at: finishedAt, stopped_at: stoppedAt } = batchEvaluation.timestamps;
 
-    if (!finishedAt && !stoppedAt) return;
+    if (!finishedAt && !stoppedAt) return [];
 
-    try {
-      await this.deps.runs.completeExperimentRun({
+    return [
+      this.deps.runs.completeExperimentRun({
         tenantId: projectId,
         runId: batchEvaluation.run_id,
         experimentId,
@@ -216,56 +208,66 @@ export class ExperimentBatchLogService {
         stoppedAt: stoppedAt ?? undefined,
         expected,
         occurredAt: nowInstant().epochMilliseconds,
-      });
-    } catch (error) {
-      logger.warn(
-        { error, runId: batchEvaluation.run_id, projectId },
-        "Failed to dispatch completeExperimentRun to CH",
-      );
-    }
+      }),
+    ];
   }
 
   /** The same pipeline every other verdict travels on, one row at a time. */
-  async #reportVerdicts({
+  #reportVerdicts({
     projectId,
     batchEvaluation,
   }: {
     projectId: string;
     batchEvaluation: ESBatchEvaluation;
-  }): Promise<void> {
+  }): Promise<void>[] {
     const { run_id: runId } = batchEvaluation;
     const rowsByIndex = indexRows({ dataset: batchEvaluation.dataset });
 
-    await Promise.all(
-      batchEvaluation.evaluations.map((evaluation) => {
-        const targetId = evaluation.target_id ?? "";
-        const traceId = namesTrace(evaluation.trace_id)
-          ? evaluation.trace_id
-          : findRowTraceId({ rowsByIndex, evaluation });
-        const evaluationId = `local_eval_${runId}_${evaluation.evaluator}_${evaluation.index}_${targetId}`;
+    return batchEvaluation.evaluations.map((evaluation) => {
+      const targetId = evaluation.target_id ?? "";
+      const traceId = namesTrace(evaluation.trace_id)
+        ? evaluation.trace_id
+        : findRowTraceId({ rowsByIndex, evaluation });
 
-        return this.deps.report
-          .reportEvaluation({
-            tenantId: projectId,
-            evaluationId,
-            evaluatorId: evaluation.evaluator,
-            evaluatorType: evaluation.evaluator,
-            evaluatorName: evaluation.name ?? undefined,
-            traceId: traceId ?? undefined,
-            status: evaluation.status,
-            ...gatedVerdictFields(evaluation),
-            details: evaluation.details ?? undefined,
-            occurredAt: nowInstant().epochMilliseconds,
-          })
-          .catch((err: unknown) => {
-            logger.warn(
-              { err, evaluationId, evaluator: evaluation.evaluator },
-              "Failed to dispatch evaluation to evaluation processing pipeline",
-            );
-          });
-      }),
-    );
+      return this.deps.report.reportEvaluation({
+        tenantId: projectId,
+        evaluationId: `local_eval_${runId}_${evaluation.evaluator}_${evaluation.index}_${targetId}`,
+        evaluatorId: evaluation.evaluator,
+        evaluatorType: evaluation.evaluator,
+        evaluatorName: evaluation.name ?? undefined,
+        traceId: traceId ?? undefined,
+        status: evaluation.status,
+        ...gatedVerdictFields(evaluation),
+        details: evaluation.details ?? undefined,
+        occurredAt: nowInstant().epochMilliseconds,
+      });
+    });
   }
+}
+
+/** Refuses a batch any of whose writes failed: one log line for the batch, never one per row. */
+function assertAllSaved({
+  projectId,
+  runId,
+  writes,
+}: {
+  projectId: string;
+  runId: string;
+  writes: readonly PromiseSettledResult<void>[];
+}): void {
+  const causes = writes.flatMap((write): unknown[] =>
+    write.status === "rejected" ? [write.reason] : [],
+  );
+  if (causes.length === 0) return;
+
+  const failed = causes.length;
+  const saved = writes.length - failed;
+  logger.error(
+    { error: causes[0], runId, projectId, saved, failed },
+    "Some writes of an SDK batch were not saved; the first cause is attached",
+  );
+
+  throw new ExperimentResultsNotSavedError({ saved, failed });
 }
 
 type DatasetRow = ESBatchEvaluation["dataset"][number];

@@ -3,6 +3,7 @@
  * address a released SDK has always called, plus its `/api/v1` twin.
  * @see specs/monitors/guardrails-api-compatibility.feature
  */
+import { retryAfterOf } from "@langwatch/api";
 import { defineRestRouter, MANAGEMENT_API_VERSION, resolver } from "@langwatch/api/rest";
 import {
   DATASET_CEILING_LIMITS,
@@ -18,6 +19,7 @@ import {
 import {
   ExperimentApi,
   eSBatchEvaluationRESTParamsSchema,
+  resultsNotSavedSchema,
   type ESBatchEvaluationRESTParams,
 } from "@langwatch/experiment-contract";
 import { HandledError } from "@langwatch/handled-error";
@@ -50,6 +52,7 @@ type LegacyAnswer = Readonly<{
   status: ContentfulStatusCode;
   mediaType: typeof PRODUCES_JSON;
   body: string;
+  headers?: Readonly<Record<string, string>>;
 }>;
 
 function answer(body: unknown, status: number): LegacyAnswer {
@@ -109,6 +112,11 @@ export const experimentBatchLogRest = defineRestRouter(ExperimentApi)
       413: {
         description:
           "The body is larger than the organization accepts in one request; `error.code` is `evaluation_log_results_too_large` and `error.meta.maxBytes` is the limit",
+      },
+      503: {
+        description:
+          "Some of the batch was not saved; `error` is `experiment_results_not_saved`. Wait the `Retry-After` seconds and send the same batch again: what was already saved is not stored or billed twice",
+        content: { [PRODUCES_JSON]: { schema: resolver(resultsNotSavedSchema) } },
       },
     },
   })
@@ -189,7 +197,7 @@ async function recordBatch({
         "handled error processing batch evaluation",
       );
 
-      return answer({ error: error.code, message: error.message }, error.httpStatus);
+      return refusalOf(error);
     }
 
     logger.error(
@@ -206,6 +214,18 @@ async function recordBatch({
 }
 
 // ============ Shared helpers ============
+
+/** A handled refusal in this door's own shape; one worth sending again says so, and when. */
+function refusalOf(error: HandledError): LegacyAnswer {
+  const body = { error: error.code, message: error.message };
+  if (!error.retryable) return answer(body, error.httpStatus);
+
+  const retryAfter = retryAfterOf(error);
+  return {
+    ...answer({ ...body, retryable: true, meta: error.meta }, error.httpStatus),
+    ...(retryAfter ? { headers: { "Retry-After": retryAfter } } : {}),
+  };
+}
 
 /** A refusal's sentence, whichever kind of failure produced it. */
 function sentenceFor(error: unknown): string {

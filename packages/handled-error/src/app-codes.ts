@@ -385,6 +385,7 @@ export const APP_ERROR_CODES = [
   "experiment_not_ready_for_monitor",
   "experiment_result_changed",
   "experiment_result_not_stored",
+  "experiment_results_not_saved",
   "experiment_stale_workbench_state",
   "experiment_type_mismatch",
   "experiment_version_not_found",
