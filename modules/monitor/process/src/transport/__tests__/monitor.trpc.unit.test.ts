@@ -111,6 +111,7 @@ describe("the monitors tRPC namespace", () => {
         "getAllForProject",
         "getById",
         "isNameAvailable",
+        "rewriteQuery",
         "templateSpanNames",
         "toggle",
         "update",
@@ -223,6 +224,22 @@ describe("the monitors tRPC namespace", () => {
 
       await expect(caller.create(createInput)).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(repository.findAll({ projectId: PROJECT_ID })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when a user who may not manage evaluations asks Langy to change a query", () => {
+    /** @scenario "Edit with Langy needs the permission to manage evaluations" */
+    it("refuses the request before the application is reached", async () => {
+      const { caller } = mount({ permits: (permission) => permission !== "evaluations:manage" });
+
+      await expect(
+        caller.rewriteQuery({
+          projectId: PROJECT_ID,
+          level: "trace",
+          query: "SELECT TraceId FROM traces",
+          request: "only the failed ones",
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
   });
 

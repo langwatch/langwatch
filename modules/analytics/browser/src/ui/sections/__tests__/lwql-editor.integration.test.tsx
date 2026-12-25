@@ -22,6 +22,7 @@ type Recorded = {
   controlledValue: string | undefined;
   provider: Provider | undefined;
   markers: unknown[];
+  decorations: unknown[];
   mounted: FakeModel | undefined;
 };
 
@@ -29,6 +30,7 @@ const recorded = vi.hoisted((): Recorded => ({
   controlledValue: undefined,
   provider: undefined,
   markers: [],
+  decorations: [],
   mounted: undefined,
 }));
 
@@ -85,7 +87,10 @@ vi.mock("@monaco-editor/react", () => ({
       props.onMount(
         {
           getModel: () => model,
-          createDecorationsCollection: () => ({ set: vi.fn() }),
+          createDecorationsCollection: (decorations: unknown[]) => {
+            recorded.decorations = decorations;
+            return { set: vi.fn() };
+          },
           hasTextFocus: () => true,
           getValue: model.getValue,
           setValue: vi.fn(),
@@ -111,10 +116,12 @@ function mount({
   schema,
   value = "SEL",
   markers,
+  litLines,
 }: {
   schema?: LangWatchQLSchema;
   value?: string;
   markers?: Marker[];
+  litLines?: readonly number[];
 }) {
   return renderWithDesignSystem(
     <LwqlEditor
@@ -126,6 +133,7 @@ function mount({
         line: m.startLineNumber,
         column: m.startColumn,
       }))}
+      litLines={litLines}
     />,
   );
 }
@@ -203,6 +211,24 @@ describe("LwqlEditor", () => {
           expect(completionLabels()).toContain("SELECT");
           expect(completionLabels()).not.toContain("count");
         });
+      });
+    });
+  });
+
+  describe("given an editor given lines its host just changed", () => {
+    describe("when the editor is mounted", () => {
+      /** @scenario "Lines the host just changed are tinted whole" */
+      it("tints each of them, and none the statement does not have", async () => {
+        mount({ schema: SCHEMA, value: "SELECT 1\nFROM traces", litLines: [2, 3] });
+        await screen.findByTestId("lwql-input");
+        await waitFor(() =>
+          expect(recorded.decorations).toEqual([
+            {
+              range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 1 },
+              options: { isWholeLine: true, className: "lw-sql-line-lit" },
+            },
+          ]),
+        );
       });
     });
   });

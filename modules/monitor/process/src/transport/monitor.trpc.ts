@@ -72,6 +72,11 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.describeQuery(input))
 
+    .procedure("rewriteQuery")
+    .spends()
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.rewriteQuery(input))
+
     .procedure("applyTemplates")
     .spends()
     .runsCode()

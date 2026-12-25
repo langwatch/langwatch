@@ -11,7 +11,6 @@ import {
 } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { EVALUATOR_PROPOSAL_DESCRIPTION_MAX } from "@langwatch/evaluator-contract";
-import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 /**
  * Describe it: the member says what good or bad looks like, Langy proposes the evaluation and the
  * editor opens on it, unsaved, for the member to check and try before turning it on.
@@ -26,6 +25,7 @@ import {
   holdDescription,
   holdProposal,
 } from "../../model/evaluation-proposal-handoff.ts";
+import { canAskAgain } from "../../model/langy-retry.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { proposalEditorHrefOf } from "../../model/online-evaluation-templates.ts";
 
@@ -46,11 +46,6 @@ function descriptionIssueOf(description: string): string | undefined {
     return `Keep it to ${EVALUATOR_PROPOSAL_DESCRIPTION_MAX} characters or fewer.`;
   }
   return undefined;
-}
-
-/** Whether asking again could work: a provider's refusal or an invalid answer says it will not. */
-function canRetry(error: unknown): boolean {
-  return readHandledError(error)?.retryable ?? true;
 }
 
 export function DescribeEvaluation({
@@ -158,7 +153,7 @@ export function DescribeEvaluation({
           <Box data-testid="describe-failed">
             <HandledErrorAlert
               error={propose.error}
-              {...(canRetry(propose.error) ? { onRetry: submit } : {})}
+              {...(canAskAgain(propose.error) ? { onRetry: submit } : {})}
             />
           </Box>
         )}

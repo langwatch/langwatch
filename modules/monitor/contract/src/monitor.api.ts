@@ -7,6 +7,8 @@ import type {
   MonitorDescribeQueryInput,
   MonitorLevelInput,
   MonitorQueryDescription,
+  MonitorQueryRewrite,
+  MonitorRewriteQueryInput,
   MonitorStoredQuerySetting,
 } from "./monitor-query.ts";
 import type {
@@ -70,6 +72,12 @@ export interface MonitorApi {
   getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
   /** Stored query settings this release cannot read, which {@link list} shows as unset. */
   findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
+  /**
+   * A draft query changed as asked in plain words, on the project's own model. A query the check
+   * refuses is answered as its issues, never as a query.
+   * @throws AiCallFailedError, ModelNotConfiguredError when the project's model cannot answer.
+   */
+  rewriteQuery(input: MonitorRewriteQueryInput): Promise<MonitorQueryRewrite>;
   /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
   /** The query and end rule a new online evaluation starts with, and whether it can carry them. */

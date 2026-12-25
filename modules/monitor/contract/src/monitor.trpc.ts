@@ -4,7 +4,12 @@
  */
 import { defineTrpcContract } from "@langwatch/module";
 
-import { monitorDescribeQueryInputSchema, monitorQueryDescriptionSchema } from "./monitor-query.ts";
+import {
+  monitorDescribeQueryInputSchema,
+  monitorQueryDescriptionSchema,
+  monitorQueryRewriteSchema,
+  monitorRewriteQueryInputSchema,
+} from "./monitor-query.ts";
 import {
   monitorApplyTemplatesInputSchema,
   monitorAppliedTemplatesSchema,
@@ -67,6 +72,11 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .query("describeQuery")
   .withInput(monitorDescribeQueryInputSchema)
   .withOutput(monitorQueryDescriptionSchema)
+
+  /** Langy's change to a draft query, on the project's own model; checked, never saved. */
+  .mutation("rewriteQuery")
+  .withInput(monitorRewriteQueryInputSchema)
+  .withOutput(monitorQueryRewriteSchema)
 
   /** Turns evaluator templates on: an evaluator and an online evaluation each (ADR-265). */
   .mutation("applyTemplates")

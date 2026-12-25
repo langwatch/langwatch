@@ -58,6 +58,7 @@ import {
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
+import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
@@ -164,6 +165,13 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
   const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
   if (!isJudge) return undefined;
   return judge.resultType === "score" ? "score" : "verdict";
+}
+
+/** What the cost strip counted, for the row under Langy's statement; none when it could not. */
+function matchedItemsOf(estimate: CostEstimate): MatchedItems | undefined {
+  if (estimate.status === "estimated") return estimate.estimate.matched;
+  const isCounting = estimate.status === "waiting" || estimate.status === "counting";
+  return isCounting ? "counting" : undefined;
 }
 
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
@@ -679,6 +687,7 @@ export function OnlineEvaluationEditor({
                   reading={sentenceReadingOf(form.judge)}
                   endRuleIssues={form.issues.endRule}
                   unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
+                  matched={matchedItemsOf(estimate)}
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions
