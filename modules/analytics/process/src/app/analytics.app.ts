@@ -19,6 +19,7 @@ import {
   type LangWatchQLCaller,
   type LangWatchQLExecuteInput,
   type LangWatchQLPassInput,
+  type LangWatchQLRateBudget,
   type LangWatchQLKeyDoor,
   type LangWatchQLKeyReach,
   type LangWatchQLProtections,
@@ -1432,8 +1433,14 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.executePass(input);
   }
 
-  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
-    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
+  assertLangWatchQLWithinBounds({
+    projectId,
+    budget,
+  }: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({
+      projectId,
+      ...(budget === undefined ? {} : { budget }),
+    });
   }
 
   /**
