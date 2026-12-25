@@ -130,11 +130,6 @@ export type BlockedSignUp = Readonly<{
 }>;
 
 /**
- * Everything the auth module does for a caller: the signed-in browser session,
- * and the signed-out front door that stands before they have one — one
- * interface because it is one module, meeting at the same person.
- */
-/**
  * Whose browser sessions end. `exceptSessionId` keeps one: the session the sign-in that asks
  * minted. A sign-in that does not know it names `createdUntil`: sessions made after it stay.
  */
@@ -144,6 +139,11 @@ export type BrowserSessionsEnding = Readonly<{
   createdUntil?: Instant;
 }>;
 
+/**
+ * Everything the auth module does for a caller: the signed-in browser session,
+ * and the signed-out front door that stands before they have one — one
+ * interface because it is one module, meeting at the same person.
+ */
 export interface AuthApi {
   /**
    * Whether this deployment offers passkeys. `PASSKEYS_ENABLED` has one owner,
