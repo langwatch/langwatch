@@ -58,7 +58,7 @@ async function doorOver({
   isModelSetUp = true,
 }: {
   config?: Record<string, unknown>;
-  parameters?: Record<string, unknown>;
+  parameters?: Record<string, string>;
   isModelSetUp?: boolean;
 } = {}) {
   const asked: string[] = [];
@@ -97,7 +97,7 @@ async function doorOver({
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
       testPeer({
         token: WorkflowApi,
-        instance: createApiFixture<WorkflowApi>({ listCustomEvaluators: async () => [] } as never),
+        instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
       }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
@@ -107,6 +107,7 @@ async function doorOver({
         instance: createApiFixture<ModelProviderApi>({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
+          findResolvedDefault: async () => null,
         }),
       }),
       testPeer({
@@ -152,12 +153,19 @@ async function doorOver({
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
       testPeer({
         token: DataRetentionApi,
-        instance: createApiFixture<DataRetentionApi>({ getPlatformDefaultRetentionDays: () => 30 }),
+        instance: createApiFixture<DataRetentionApi>({
+          getPlatformDefaultRetentionDays: () => 30,
+          getResolvedForProject: async () => ({ traces: 365, scenarios: 30, experiments: 30 }),
+        }),
       }),
     ],
   });
   stops.push(() => process.stop());
-  const evaluation = process.service(EvaluationApi);
+  // The queue the verdict is reported on: bootInstalledProcess opens no event pipeline.
+  const evaluation = new Proxy(process.service(EvaluationApi), {
+    get: (target, key, receiver) =>
+      key === "reportEvaluation" ? async () => undefined : Reflect.get(target, key, receiver),
+  });
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {

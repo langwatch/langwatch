@@ -5,13 +5,9 @@ import {
   evaluatorConfigSchema,
   evaluatorIdOrSlugInputSchema,
   evaluatorTypeSchema,
-  fieldType,
-  findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
-  isRetiredEvaluatorType,
   standardEvaluatorOutputFields,
   type Evaluator,
-  type EvaluatorConfig,
   type EvaluatorModelCount,
   type EvaluatorCreateInput,
   type EvaluatorField,
@@ -35,6 +31,11 @@ import {
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import {
+  assertNotRetired,
+  builtInEvaluatorWithFields,
+  codeEvaluatorWithFields,
+} from "../rules/evaluator-fields.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
@@ -63,67 +64,6 @@ export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
   /** The source of a copy; its engine is carried as it is, failing answers and asks included. */
   engineFrom?: Evaluator;
 };
-
-function evaluatorResultFieldType(identifier: string): string {
-  if (identifier === "score") return "float";
-  if (identifier === "passed") return "bool";
-
-  return "str";
-}
-
-/** The evaluator runtime this module composes over its own repository. */
-function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const config = codeEvaluatorConfigSchema.safeParse(evaluator.config);
-
-  return {
-    ...evaluator,
-    fields: config.success ? config.data.inputs : [],
-    outputFields: config.success ? config.data.outputs : [...standardEvaluatorOutputFields],
-  };
-}
-
-function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
-  const evaluatorType =
-    evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
-      ? evaluatorConfig.data.evaluatorType
-      : undefined;
-  const [definition] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
-  const fields: EvaluatorField[] = definition
-    ? [
-        ...definition.requiredFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-        })),
-        ...definition.optionalFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-          optional: true,
-        })),
-      ]
-    : [];
-  const outputFields = definition
-    ? Object.keys(definition.result).map((identifier) => ({
-        identifier,
-        type: evaluatorResultFieldType(identifier),
-      }))
-    : [...standardEvaluatorOutputFields];
-
-  return {
-    ...evaluator,
-    fields,
-    outputFields: outputFields.length ? outputFields : [...standardEvaluatorOutputFields],
-  };
-}
-
-/** A new evaluator cannot name a retired id; its template asks the same question (ADR-286). */
-function assertNotRetired({ evaluatorType }: EvaluatorConfig): void {
-  if (typeof evaluatorType !== "string" || !isRetiredEvaluatorType(evaluatorType)) return;
-  throw new EvaluatorInvalidTypeError(
-    evaluatorType,
-    `${evaluatorType} is no longer an evaluator. Create one from the "Replies in the right language" template instead.`,
-  );
-}
 
 export class EvaluatorService {
   private readonly code: EvaluatorCodeService;

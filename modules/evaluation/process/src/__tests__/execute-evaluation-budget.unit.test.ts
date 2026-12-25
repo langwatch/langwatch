@@ -4,6 +4,7 @@
  * @see modules/evaluation/specs/online-evaluation-budgets.feature
  */
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
+import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowEpochMs } from "@langwatch/time";
 import { afterEach, describe, expect, it, vi } from "vitest";

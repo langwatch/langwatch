@@ -153,7 +153,10 @@ export function project({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => decisionModel },
+    decisionModels: {
+      resolveDecisionModel: async () => decisionModel,
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,

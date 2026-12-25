@@ -81,7 +81,7 @@ export async function seedLanguageCheck({
   projectId: string;
   name: string;
   settings?: Record<string, unknown>;
-  parameters?: Record<string, unknown>;
+  parameters?: Record<string, string>;
 }): Promise<{ evaluatorId: string; monitorId: string }> {
   const evaluators = application.service(EvaluatorApi);
   const { id: evaluatorId } = await evaluators.createWithDefaults({

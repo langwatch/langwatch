@@ -19,6 +19,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 type Judge = InstantEvalJudgeApi["judge"];
@@ -107,6 +108,7 @@ function setup({
       isInstantRouted: async () => false,
       isHostedOff: async () => false,
     },
+    media: judgeFiles(),
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     privacy: createApiFixture<DataPrivacyApi>(),
