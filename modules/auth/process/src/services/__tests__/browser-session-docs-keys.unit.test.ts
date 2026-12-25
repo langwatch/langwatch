@@ -117,6 +117,18 @@ describe("given docs session keys minted by a browser session", () => {
     expect(revokedIds).toEqual([["session-1", "session-3"]]);
   });
 
+  /** @scenario "The limit passing while the sessions are being ended spares the sign-in's own" */
+  it("keeps a session created after the time it is given, with its docs keys", async () => {
+    const { service, memory, revoked } = world();
+    const later = memory.db.Session.find(({ id }) => id === "session-3");
+    later!.createdAt = toDate(NOW.add({ milliseconds: 1 }));
+
+    await service.revokeAllBrowserSessions({ userId: "sam", createdUntil: NOW });
+
+    expect(memory.db.Session.map(({ id }) => id)).toEqual(["session-3"]);
+    expect(revoked).toEqual([{ userId: "sam", browserSessionIds: ["session-1", "session-2"] }]);
+  });
+
   it("keeps nothing of the member's when the excepted session is another person's", async () => {
     const { cache, values } = cacheNamingAlex();
     const foreign = world({ cache });
