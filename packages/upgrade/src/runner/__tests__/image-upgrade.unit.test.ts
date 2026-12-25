@@ -4,6 +4,7 @@
  * @see specs/upgrade/stepping.feature
  */
 import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
+import type * as ClickHouseMigrations from "@langwatch/clickhouse-migrations";
 import { Temporal, toDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
@@ -23,6 +24,12 @@ import {
 } from "../image-upgrade.ts";
 import { upgradeOutcome } from "../upgrade-outcome.ts";
 import { isRolledOutSince } from "../upgrade-runner.ts";
+
+const reconcileTTL = vi.hoisted(() => vi.fn());
+vi.mock("@langwatch/clickhouse-migrations", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClickHouseMigrations>()),
+  reconcileTTL,
+}));
 
 /** A ClickHouse client whose every query fails with the server error given. */
 function failingClient({ code, type }: { code: string; type: string }) {
@@ -345,6 +352,30 @@ describe("clickHouseRunOptions()", () => {
       new Set(["private:org_1"]),
     );
     expect(administeredTargetsOf({ environment: routes })).toEqual(new Set());
+  });
+
+  /** @scenario "A managed server rewrites parts for expired rows once a day at most" */
+  /** @scenario "A self-run server keeps its own interval for expired rows" */
+  it("reconciles the TTLs of a managed server as managed and of no other", async () => {
+    const reconcilers = imageReconcilers({
+      inputs: {
+        environment: {
+          CLICKHOUSE_URL: "http://shared:8123/langwatch",
+          CLICKHOUSE_URL__acme__org_1: "https://managed:8443/langwatch",
+          CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+        },
+      },
+    });
+    for (const { run } of reconcilers) await run({ signal: new AbortController().signal });
+
+    expect(
+      reconcileTTL.mock.calls.map(([{ connectionUrl, managed }]) => [connectionUrl, managed]),
+    ).toEqual([
+      ["http://shared:8123/langwatch", false],
+      ["https://managed:8443/langwatch", true],
+      ["http://own:8123/langwatch", false],
+    ]);
   });
 
   /** @scenario "A new password does not stop the running app" */
