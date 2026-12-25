@@ -5,6 +5,7 @@
  */
 
 import { Alert, Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
+import { SupportEmailText } from "@langwatch/design-system/support-email-text";
 import { explainAnyError, explainHandledError } from "@langwatch/handled-error/presentation";
 import type { ReactNode } from "react";
 import { type Control, type FieldValues, useFormState } from "react-hook-form";
@@ -66,7 +67,7 @@ export function HandledErrorState({
         {fallbackTitle ?? explanation.title}
       </Text>
       <Text color="fg.muted" textAlign="center" maxWidth="480px">
-        {explanation.description}
+        <SupportEmailText>{explanation.description}</SupportEmailText>
       </Text>
       {children}
     </VStack>
@@ -89,7 +90,9 @@ export function HandledErrorAlert({
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>{fallbackTitle ?? explanation.title}</Alert.Title>
-        <Alert.Description>{explanation.description}</Alert.Description>
+        <Alert.Description>
+          <SupportEmailText>{explanation.description}</SupportEmailText>
+        </Alert.Description>
       </Alert.Content>
       {onRetry && (
         <Button size="xs" variant="outline" onClick={onRetry}>

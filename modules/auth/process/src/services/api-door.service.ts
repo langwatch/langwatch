@@ -84,6 +84,8 @@ export type ApiDoorPeers = Readonly<{
   auditLog: Pick<AuditLogApi, "record">;
   featureFlags: ApiRestCredentialPeers["featureFlags"];
   legacyKeyLogger?: ApiRestCredentialPeers["legacyKeyLogger"];
+  /** A self-hosted install: a held account is sent to its administrator, not to our support. */
+  selfHosted?: boolean;
 }>;
 
 /** The API door auth binds for the process: who is calling, and what they may do (record §8). */
@@ -188,7 +190,7 @@ export class ApiDoorService {
             failClosed,
             runsCode,
           });
-    if (held) throw new AccountUnderReviewError();
+    if (held) throw new AccountUnderReviewError({ selfHosted: this.#peers.selfHosted });
   }
 
   /** A project's kind, read with its scope (ADR-177); an unknown project has none. */

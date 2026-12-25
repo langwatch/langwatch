@@ -93,6 +93,13 @@ Feature: App opens reach Customer.io on the opening user
     And the send is claimed once per person, so a later answer in another project sends nothing
 
   @unit
+  Scenario: A failed first hold read on a once-per-person send is sent by the retry
+    Given whether the person is held cannot be read before the once-per-person claim is taken
+    When the signal is delivered
+    Then the delivery fails and keeps no claim
+    And the queue's retry of the same signal sends it once
+
+  @unit
   Scenario: A failed once-per-person send is sent by the retry
     Given Customer.io refuses the first send of usage_page_viewed or saw_langy_first_message
     When the queue retries the delivery
@@ -115,6 +122,21 @@ Feature: App opens reach Customer.io on the opening user
     Given Customer.io answers 400 or 401 to usage_page_viewed
     When the delivery runs
     Then it does not fail, and a later page open sends it
+
+  @unit
+  Scenario: A once-per-person claim that cannot be given back fails the delivery and lapses
+    Given Customer.io refuses usage_page_viewed, for now or for good
+    And giving back its once-per-person claim fails
+    When the delivery runs
+    Then it fails, and the claim held while sending lapses within the hour
+    And a page open after that sends it, while a sent one keeps its claim for good
+
+  @unit
+  Scenario: A once-per-person send that went but could not be confirmed is not sent again by its retry
+    Given Customer.io took usage_page_viewed
+    And making its once-per-person claim long failed, so the delivery failed
+    When the queue retries that job at once, and again after the hour
+    Then the job's week-long delivered claim stops both retries, and Customer.io received it once
 
   @unit
   Scenario: A person's later facts are not held behind a spent send

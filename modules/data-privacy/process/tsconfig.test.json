@@ -29,9 +29,6 @@
       "path": "../../../packages/process-stores/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/span-normalisation/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
   ],
