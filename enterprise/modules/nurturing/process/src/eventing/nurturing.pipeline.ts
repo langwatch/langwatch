@@ -708,6 +708,8 @@ export function buildNurturingPipeline(deps: {
         eventType: APP_PAGE_OPENED_EVENT_TYPE,
         data: appPageOpenedEventDataSchema,
         handle: (data) => deliverEach(appOpenedSignals({ data })),
+        // A spent send must not block the person's later facts; a later one sends again.
+        options: { onExhausted: "dead-letter" },
       })
       // Gateway's key facts: the recipient is chosen from nurturing's own key and member copies.
       .withPeerSubscriber("virtualKeyCreated", {
@@ -745,6 +747,8 @@ export function buildNurturingPipeline(deps: {
         eventType: LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE,
         data: langyFirstMessageSeenEventDataSchema,
         handle: (data) => deliverSignal(langyFirstMessageSeenSignal({ data })),
+        // A spent send must not block the person's later facts; a later one sends again.
+        options: { onExhausted: "dead-letter" },
       })
       // Insight's facts for PostHog: one signal per event, never its words or ids.
       .withPeerSubscriber("insightFiled", {

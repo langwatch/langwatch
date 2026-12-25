@@ -17923,6 +17923,7 @@
                                         "enum": [
                                           "input",
                                           "output",
+                                          "tools",
                                           "costs"
                                         ]
                                       },
@@ -18164,6 +18165,7 @@
                                   "enum": [
                                     "input",
                                     "output",
+                                    "tools",
                                     "costs"
                                   ]
                                 },
@@ -18805,6 +18807,7 @@
                                                 "enum": [
                                                   "input",
                                                   "output",
+                                                  "tools",
                                                   "costs"
                                                 ]
                                               },
@@ -19046,6 +19049,7 @@
                                           "enum": [
                                             "input",
                                             "output",
+                                            "tools",
                                             "costs"
                                           ]
                                         },
@@ -19508,6 +19512,7 @@
                                       "enum": [
                                         "input",
                                         "output",
+                                        "tools",
                                         "costs"
                                       ]
                                     },

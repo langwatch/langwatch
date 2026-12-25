@@ -375,6 +375,7 @@ Feature: Nurturing sends the signals its owners record
     Given whether a person is held cannot be read as a once-only or coding-agent send goes out
     When a later fact of the same kind is delivered once the read works
     Then the send is made, since the dropped one was not recorded as sent
+    And a once-only send's failed delivery fails its job, so the job's own retry can send it too
 
   @unit
   Scenario: A failed hold read in a shared sweep skips only that person or organization

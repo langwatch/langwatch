@@ -325,7 +325,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
       }),
       analytics: createApiFixture<AnalyticsApi>({
         resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-        resolveProjectProtections: async () => PROTECTIONS,
+        resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
         assertLangWatchQLWithinBounds: async () => undefined,
         validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
         // LangWatchQL cuts each view at the pass window on its time column, as `traces` is here.

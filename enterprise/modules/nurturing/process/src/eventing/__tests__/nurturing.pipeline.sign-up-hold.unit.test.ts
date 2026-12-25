@@ -436,7 +436,8 @@ describe("given whether a person is held cannot be read", () => {
     // The first read is asked before the claim, the second by the send itself.
     const { delivery, sent } = nurturing({ findHeldSignUps: failingOnRead(2, "user-1") });
 
-    await delivery.deliver(langySeen("e_1"));
+    // A once-per-person send that fails fails its delivery, so its job retries (as for a 503).
+    await expect(delivery.deliver(langySeen("e_1"))).rejects.toThrow(NurturingHoldUnreadError);
     await settle();
     expect(sent()).toEqual([]);
 

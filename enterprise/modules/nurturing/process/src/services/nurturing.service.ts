@@ -73,10 +73,9 @@ type TrackInput = Readonly<{
 }>;
 
 /**
- * Every person call passes here: one waiting on sign-up review is dropped (ADR-223), the rest
- * gain the person's email or are dropped (withPersonEmails). A failed hold or address read sends
- * nothing: OrThrow variants reject so the job retries; the rest drop the call, a failed hold read
- * only for the people whose own read fails. Identifies go first.
+ * Every person call passes here: one waiting on sign-up review is dropped (ADR-223), the rest gain
+ * the person's email or are dropped. A failed hold or address read sends nothing: OrThrow variants
+ * reject so the job retries; the rest drop only the calls of people whose own read fails.
  */
 export class NurturingService {
   private readonly channel: CustomerIoChannel;
@@ -306,10 +305,9 @@ export class NurturingService {
   }
 
   /**
-   * Fails closed: a lost call beats a held person being emailed. A failed hold read is logged
-   * once, by `path`, and rejects with NurturingHoldUnreadError; the caller drops or retries.
-   * `isolating`, for a call that is dropped rather than retried: a failed read of several people
-   * is asked again per person, so only those whose own read fails lose the call.
+   * Fails closed: a lost call beats a held person being emailed. A failed hold read is logged once,
+   * by `path`, and rejects with NurturingHoldUnreadError. `isolating`, for a dropped call: a failed
+   * read of several people is asked again per person, so only those whose own read fails lose it.
    */
   private async withoutHeld<Call extends Recipient>({
     calls,
