@@ -225,8 +225,7 @@ function answerJudgeTraceRequests({
   run: ScenarioChildJudgeTraceRun;
   log: (level: "warn", message: string, extra?: Record<string, unknown>) => void;
 }): void {
-  const onError = (error: unknown) =>
-    log("warn", "Judge trace request failed", { error: String(error) });
+  const onError = (error: unknown) => log("warn", "Judge trace request failed", { error });
   const budget = JudgeTraceReadBudget.create();
   child.on("message", (message: unknown) => {
     void getJudgeTraceReply({ message, run, budget, onError }).then((result) => {

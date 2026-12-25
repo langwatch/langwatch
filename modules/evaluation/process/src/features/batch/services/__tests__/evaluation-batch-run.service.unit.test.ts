@@ -461,7 +461,6 @@ describe("a batch window's run", () => {
     ]);
   });
 
-  /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
   /** @scenario "The log of a failed window does not hold the member's statement" */
   it("logs ClickHouse's refusal by its type, never by the statement it quotes", async () => {
     const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -480,6 +479,7 @@ describe("a batch window's run", () => {
     expect(line).not.toContain("zq7marka");
   });
 
+  /** @scenario "A window still running after an hour is recorded as taking longer than an hour" */
   it("records a window left running for over an hour as crashed, with that reason", async () => {
     const stale = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
     await windows.claim({

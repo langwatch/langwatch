@@ -3,11 +3,19 @@
  * an AI SDK error, of a client's request, of a parser's refusal or of a refusal of an input can
  * hold what a customer said. @see specs/observability/ai-error-content.feature
  */
+import {
+  carriesRequest,
+  codeOf,
+  exchangeFactsOf,
+  type Fields,
+  type ForeignError,
+  hostOf,
+  quotesExchange,
+  recordOf,
+  REQUEST_FIELDS,
+} from "./client-error.ts";
 import { ERROR_SUMMARY } from "./constants.ts";
 import { validationMeta } from "./validation/validationMeta.ts";
-
-type Fields = Readonly<Record<string, unknown>>;
-type ForeignError = Error & Fields;
 
 /** What an error logs as. The brand lets a serialiser recognise it and leave it alone. */
 export type ErrorFacts = { type: string; message: string; stack?: string } & Record<
@@ -16,7 +24,7 @@ export type ErrorFacts = { type: string; message: string; stack?: string } & Rec
 >;
 
 const AI_SDK_MARKER = Symbol.for("vercel.ai.error");
-/** Set by `@langwatch/handled-error` on an error rebuilt from another service's answer. */
+/** Set on an error whose sentence is another service's answer. */
 const RELAYED_MARKER = Symbol.for("langwatch.relayed-error");
 /** Set on an error of ours that shares a parser's name: its sentence quotes no input. */
 const OWN_SENTENCE_MARKER = Symbol.for("langwatch.own-sentence");
@@ -50,11 +58,6 @@ const CLICKHOUSE_SERVER_TYPES: ReadonlySet<unknown> = new Set([
   "TOO_MANY_SIMULTANEOUS_QUERIES",
   "TOO_SLOW",
 ]);
-
-/** Where a client's error keeps its request: axios, Slack, SendGrid, Google and AWS. */
-const REQUEST_FIELDS = ["config", "options", "request", "response", "$response", "$metadata"];
-/** Node's refusal of an address, which quotes it. */
-const REFUSED_ADDRESS_CODE = "ERR_INVALID_URL";
 
 /** The statuses of a refusal that can name what the caller sent. */
 const REFUSED_INPUT_STATUS: ReadonlySet<unknown> = new Set([400, 404, 409, 422]);
@@ -113,6 +116,11 @@ const KNOWN_PARAMS: ReadonlySet<unknown> = new Set([
   "web_search_options",
 ]);
 
+/** Marks an error of ours whose sentence holds another service's answer, which a log drops. */
+export function markForeignText<E extends Error>(error: E): E {
+  return Object.defineProperty(error, RELAYED_MARKER, { value: true });
+}
+
 export function withheld(text: string): string {
   return `[withheld: ${text.length} characters]`;
 }
@@ -142,15 +150,6 @@ function refusesWhatWasSent({ code, httpStatus, fault }: ForeignError): boolean 
   return REFUSED_INPUT_STATUS.has(httpStatus) || fault === "provider";
 }
 
-/** An error of a client that holds the request it sent, or the address it could not use. */
-function carriesRequest(error: ForeignError): boolean {
-  if (error.code === REFUSED_ADDRESS_CODE) return true;
-  return REQUEST_FIELDS.some((field) => {
-    const value = error[field];
-    return value !== null && typeof value === "object";
-  });
-}
-
 function isClickHouseError({ code, type }: ForeignError): boolean {
   return /^\d+$/.test(String(code)) && typeof type === "string" && /^[A-Z][A-Z\d_]+$/.test(type);
 }
@@ -166,7 +165,8 @@ function isForeign(value: unknown): boolean {
   if (isAiSdkError(value) || RELAYED_MARKER in value) return true;
   const error = value as ForeignError;
   if (carriesRequest(error)) return true;
-  return error.isHandled === true ? refusesWhatWasSent(error) : isParserError(error);
+  if (error.isHandled === true) return refusesWhatWasSent(error);
+  return quotesExchange(error) || isParserError(error);
 }
 
 /** Whether a value is, wraps or lists an error whose text is not ours, or cannot be read. */
@@ -268,9 +268,9 @@ function factsOf({ error, seen, depth }: { error: ForeignError } & Walk): ErrorF
       ...Object.fromEntries(NAMED_FIELDS.map((field) => [field, codeOf(error[field])])),
       model: identifierOf(error.model),
       ...(isAiSdkError(error) ? aiCallFactsOf(error) : {}),
-      ...(carriesRequest(error) ? requestFactsOf(error) : {}),
+      ...withoutUndefined(exchangeFactsOf(error)),
       ...parserFactsOf(error),
-      ...(error.isHandled === true ? { meta: metaFactsOf(error.meta) } : {}),
+      meta: metaFactsOf(error.meta),
       ...nestedFactsOf({ error, seen, depth }),
     }),
   };
@@ -334,15 +334,6 @@ function metaFactOf({ field, value }: { field: string; value: unknown }): unknow
   return field === "model" ? identifierOf(value) : codeOf(value);
 }
 
-/** What a client's error tells of its request: the answer's status and the host. */
-function requestFactsOf(error: ForeignError): Record<string, unknown> {
-  const { status, statusCode } = recordOf(error.response);
-  return {
-    httpStatus: codeOf(status ?? statusCode ?? recordOf(error.$metadata).httpStatusCode),
-    urlHost: hostOf(recordOf(error.config).url),
-  };
-}
-
 /** An error's numbers and flags, and the facts of every error its fields lead to. */
 function nestedFactsOf({ error, seen, depth }: { error: Error } & Walk): Record<string, unknown> {
   const kept: Record<string, unknown> = {};
@@ -396,9 +387,16 @@ function plainFactOf(value: unknown): unknown {
 function commandFactsOf(command: unknown): Record<string, unknown> | undefined {
   const { name, args } = recordOf(command);
   if (typeof name !== "string") return undefined;
-  const isSecret = CREDENTIAL_COMMANDS.has(name.toLowerCase());
-  const shown = (arg: unknown, at: number) => (at === 0 && !isSecret ? keyOf(arg) : MASKED);
-  return { name, args: Array.isArray(args) ? args.map(shown) : [] };
+  if (!Array.isArray(args)) return { name, args: [] };
+  const keyAt = keyIndexOf({ name: name.toLowerCase(), args });
+  return { name, args: args.map((arg, at) => (at === keyAt ? keyOf(arg) : MASKED)) };
+}
+
+/** Where a command's first key is: a script comes before the count of its keys and the keys. */
+function keyIndexOf({ name, args }: { name: string; args: readonly unknown[] }): number {
+  if (CREDENTIAL_COMMANDS.has(name)) return -1;
+  if (!name.startsWith("eval")) return 0;
+  return Number(args[1]) > 0 ? 2 : -1;
 }
 
 /** A script sent whole is a first argument too, so a long one is not a key. */
@@ -520,28 +518,9 @@ function parsedOf(text: unknown): unknown {
   }
 }
 
-function recordOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
-
-/** A code, a type or an id: one word, so a sentence put in its place is dropped. */
-function codeOf(value: unknown): string | undefined {
-  if (typeof value === "number") return String(value);
-  return typeof value === "string" && /^[\w.-]{1,64}$/.test(value) ? value : undefined;
-}
-
 /** A model's name, which can hold a path. */
 function identifierOf(value: unknown): string | undefined {
   return typeof value === "string" && /^[\w.:/@-]{1,120}$/.test(value) ? value : undefined;
-}
-
-function hostOf(url: unknown): string | undefined {
-  if (typeof url !== "string") return undefined;
-  try {
-    return new URL(url).host;
-  } catch {
-    return undefined;
-  }
 }
 
 function withoutUndefined(fields: Record<string, unknown>): Record<string, unknown> {
