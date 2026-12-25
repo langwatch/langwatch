@@ -117,6 +117,14 @@ Feature: App opens reach Customer.io on the opening user
     Then it does not fail, and a later page open sends it
 
   @unit
+  Scenario: A once-per-person claim that cannot be given back fails the delivery and lapses
+    Given Customer.io refuses usage_page_viewed, for now or for good
+    And giving back its once-per-person claim fails
+    When the delivery runs
+    Then it fails, and the claim held while sending lapses within the hour
+    And a page open after that sends it, while a sent one keeps its claim for good
+
+  @unit
   Scenario: A person's later facts are not held behind a spent send
     Given an app page open or first Langy message used up its retries
     When the queue gives up on it

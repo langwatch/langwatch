@@ -19,8 +19,12 @@ import {
   DELIVERED_WINDOW_SECONDS,
   deliveredWindowSecondsOf,
   deliveredLeaseOf,
+  UNCONFIRMED_WINDOW_SECONDS,
 } from "../rules/nurturing-delivered-window.rules.ts";
-import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
+import {
+  pickCustomerIoDebounce,
+  pickOncePerPersonClaim,
+} from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
   fireExperimentRan,
   fireScenarioCreated,
@@ -295,7 +299,9 @@ export class NurturingDeliveryService {
     if (userId && (await this.deps.customerIo?.isHeld({ userId, organizationId, path }))) {
       return true;
     }
-    return !(await this.deps.claims.claim(debounce.claimKey, debounce.seconds));
+    // A once-per-person claim is short until its send confirms it, so a lost release only delays it.
+    const seconds = pickOncePerPersonClaim(signal) ? UNCONFIRMED_WINDOW_SECONDS : debounce.seconds;
+    return !(await this.deps.claims.claim(debounce.claimKey, seconds));
   }
 
   /** Runs a rule's decision against the configured Customer.io sink, one call at a time. */

@@ -90,6 +90,19 @@ class ClockedClaims implements NurturingClaimRepository {
   }
 }
 
+/** Claims whose release fails for the keys `stuck` names, as a lost store connection does. */
+class StuckReleaseClaims extends ClockedClaims {
+  readonly #stuck: (key: string) => boolean;
+  constructor(stuck: (key: string) => boolean) {
+    super();
+    this.#stuck = stuck;
+  }
+  override async release(key: string): Promise<void> {
+    if (this.#stuck(key)) throw new Error("claim store unavailable");
+    await super.release(key);
+  }
+}
+
 function deliveryOver(claims: NurturingClaimRepository, cio = customerIo()) {
   const posthog = MemoryPostHogChannel.create();
   const delivery = NurturingDeliveryService.create({
@@ -821,6 +834,26 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       expect(cio.tracks()).toHaveLength(1);
     });
   });
+
+  describe.each([503, 400])(
+    "when Customer.io answers %i to usage_page_viewed and its claim cannot be given back",
+    (status) => {
+      /** @scenario "A once-per-person claim that cannot be given back fails the delivery and lapses" */
+      it("fails the delivery, and a page open past the hour sends it", async () => {
+        const claims = new StuckReleaseClaims((key) => key.startsWith("nurturing:once:"));
+        const { delivery, cio } = deliveryOver(claims);
+        cio.setDown(true, status);
+
+        await expect(deliver(delivery, usagePageViewed(T0))).rejects.toBeInstanceOf(AggregateError);
+        cio.setDown(false);
+        claims.now = T0 + 2 * 60 * 60 * 1000;
+        await deliver(delivery, usagePageViewed(claims.now));
+        await settle();
+
+        expect(cio.tracks()).toHaveLength(1);
+      });
+    },
+  );
 
   describe("when Customer.io answers 429 to usage_page_viewed", () => {
     /** @scenario "A failed once-per-person send is sent by the retry" */
