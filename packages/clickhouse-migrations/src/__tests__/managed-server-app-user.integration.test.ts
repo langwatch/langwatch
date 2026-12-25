@@ -312,7 +312,7 @@ describe("given the app's user the upgrade made on a managed server", () => {
     it.each([
       ["one right too many", () => `GRANT INSERT ON ${database}.* TO ${user}`],
       ["a read of every table", () => `GRANT SELECT ON *.* TO ${user}`],
-      ["every right on the system tables", () => `GRANT ALL ON *.* TO ${user}`],
+      ["every right on the system tables", () => `GRANT ALL ON system.* TO ${user}`],
     ])("refuses no read of a system table while it takes %s", async (_drift, statement) => {
       await admin.command({ query: statement() });
       let isDone = false;
