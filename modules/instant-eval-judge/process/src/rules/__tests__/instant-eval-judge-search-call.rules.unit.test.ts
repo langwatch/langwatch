@@ -283,6 +283,10 @@ describe("the routed search call", () => {
 
     expect(callOf({ table }).outcome).toBe("unrouted");
     expect(callOf({ table, text: "word ".repeat(2_000) }).outcome).toBe("routed");
+    expect(callOf({ table, hasHostedClassifier: false })).toMatchObject({
+      outcome: "routed",
+      isOnlyAnswer: true,
+    });
   });
 
   /** @scenario "A call routes only where an enabled LLM can be reached" */

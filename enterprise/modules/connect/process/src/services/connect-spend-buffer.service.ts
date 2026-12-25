@@ -4,6 +4,7 @@
  * write. The bounded loss on a dying process is stated in ADR-156 §5.
  */
 
+import { generate } from "@langwatch/ksuid";
 import type { Logger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
@@ -19,6 +20,12 @@ interface Pending extends ConnectSpendEntry {
   requests: number;
 }
 
+/** What one write carries. Its id and time stay the same on every try, so it is billed once. */
+interface SpendBatch extends Pending {
+  batchId: string;
+  occurredAt: Instant;
+}
+
 interface ConnectSpendBufferCollaborators {
   recorder: HostedSpendRecorder;
   logger?: Pick<Logger, "error">;
@@ -29,6 +36,7 @@ interface ConnectSpendBufferCollaborators {
   now?: () => Instant;
 }
 
+const HOSTED_SPEND_BATCH_KSUID_RESOURCE = "hostedspend";
 const DEFAULT_FLUSH_INTERVAL_MS = 5_000;
 const DEFAULT_MAX_REQUESTS_PER_KEY = 500;
 
@@ -38,6 +46,8 @@ export class ConnectSpendBufferService {
   }
 
   readonly #pending = new Map<string, Pending>();
+  /** Batches whose write failed, retried as they are: a failed write may still have landed. */
+  #unwritten: SpendBatch[] = [];
   readonly #flushIntervalMs: number;
   readonly #maxRequestsPerKey: number;
   readonly #now: () => Instant;
@@ -52,7 +62,7 @@ export class ConnectSpendBufferService {
   add(entry: ConnectSpendEntry): void {
     // A routed judgement can cost money with no input tokens reported.
     if (entry.inputTokens <= 0 && entry.priceUsd <= 0) return;
-    const merged = this.#merge(entry, 1);
+    const merged = this.#merge(entry);
     if (merged.requests >= this.#maxRequestsPerKey) {
       void this.flush();
       return;
@@ -63,12 +73,19 @@ export class ConnectSpendBufferService {
   /** Writes everything pending. Safe to call at any time, and on shutdown. */
   async flush(): Promise<void> {
     this.#disarmTimer();
-    const batch = [...this.#pending.values()];
+    const occurredAt = this.#now();
+    const fresh = [...this.#pending.values()].map((pending) => ({
+      ...pending,
+      batchId: generate(HOSTED_SPEND_BATCH_KSUID_RESOURCE).toString(),
+      occurredAt,
+    }));
+    const batches = [...this.#unwritten, ...fresh];
     this.#pending.clear();
-    await Promise.all(batch.map((record) => this.#write(record)));
+    this.#unwritten = [];
+    await Promise.all(batches.map((batch) => this.#write(batch)));
   }
 
-  async #write(record: Pending): Promise<void> {
+  async #write(record: SpendBatch): Promise<void> {
     try {
       await this.collaborators.recorder.recordSpend({
         projectId: record.projectId,
@@ -77,7 +94,8 @@ export class ConnectSpendBufferService {
         requests: record.requests,
         costUsd: record.costUsd,
         priceUsd: record.priceUsd,
-        occurredAt: this.#now(),
+        occurredAt: record.occurredAt,
+        batchId: record.batchId,
       });
     } catch (error) {
       // Kept for the next write rather than dropped: usage that was served and
@@ -86,12 +104,12 @@ export class ConnectSpendBufferService {
         { virtualKeyId: record.virtualKeyId, error },
         "Hosted spend could not be recorded, keeping it for the next write",
       );
-      this.#merge(record, record.requests);
+      this.#unwritten.push(record);
       this.#armTimer();
     }
   }
 
-  #merge(entry: ConnectSpendEntry, requests: number): Pending {
+  #merge(entry: ConnectSpendEntry): Pending {
     const key = `${entry.virtualKeyId}/${entry.projectId}`;
     const current = this.#pending.get(key);
     const merged: Pending = {
@@ -100,7 +118,7 @@ export class ConnectSpendBufferService {
       inputTokens: (current?.inputTokens ?? 0) + entry.inputTokens,
       costUsd: (current?.costUsd ?? 0) + entry.costUsd,
       priceUsd: (current?.priceUsd ?? 0) + entry.priceUsd,
-      requests: (current?.requests ?? 0) + requests,
+      requests: (current?.requests ?? 0) + 1,
     };
     this.#pending.set(key, merged);
     return merged;
@@ -134,5 +152,7 @@ export interface HostedSpendRecorder {
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    /** The same on every try of one batch, so a write that landed is not billed again. */
+    batchId: string;
   }): Promise<void>;
 }

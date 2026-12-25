@@ -52,6 +52,7 @@ describe("ConnectSpendBufferService", () => {
         costUsd: 0.30000000000000004,
         priceUsd: 0.39,
         occurredAt: NOW,
+        batchId: expect.any(String),
       },
     ]);
   });
@@ -129,6 +130,31 @@ describe("ConnectSpendBufferService", () => {
     await spend.flush();
 
     expect(recorder.written).toMatchObject([{ inputTokens: 1_000, requests: 1 }]);
+  });
+
+  /** @scenario "Spend that could not be written is kept and written later" */
+  it("retries a failed batch under its own id, apart from what was spent since", async () => {
+    const tried: Written[] = [];
+    let isLost = true;
+    // The write lands, but its answer is lost.
+    const spend = buffer({
+      recordSpend: async (entry) => {
+        tried.push(entry);
+        if (isLost) throw new Error("the answer never came");
+      },
+    });
+    const entry = { virtualKeyId: "vk", projectId: "p", inputTokens: 10, costUsd: 1, priceUsd: 2 };
+
+    spend.add(entry);
+    await spend.flush();
+    isLost = false;
+    spend.add({ ...entry, inputTokens: 30 });
+    await spend.flush();
+    await spend.flush();
+
+    expect(tried.map((row) => row.inputTokens)).toEqual([10, 10, 30]);
+    expect(tried[1]).toEqual(tried[0]);
+    expect(tried[2]?.batchId).not.toBe(tried[0]?.batchId);
   });
 
   it("writes before the interval once one key has made enough calls", async () => {

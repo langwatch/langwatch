@@ -70,9 +70,10 @@ export function instantEvalJudgeSearchCallOf({
       questions: asked,
     });
   }
-  // A guardrail with no classifier keeps its route even when its backend is off: it then fails by
-  // its own mode, where a call with no route would take the search plan and its slower backends.
-  const isKept = isAnyReachingAnLlm || (isGuardrail && !hasHostedClassifier);
+  // With no classifier the judge routes a call anyway, so one whose own backends are off is held
+  // as routed too: this text may be a probe whose length bucket is not the one the rows fall in.
+  const isRoutedAnyway = !hasHostedClassifier && (isGuardrail || isSearchReachingAnLlm({ table }));
+  const isKept = isAnyReachingAnLlm || isRoutedAnyway;
   if (!isKept || !Number.isFinite(ceilingNanoUsd)) return UNROUTED;
   return {
     outcome: "routed",

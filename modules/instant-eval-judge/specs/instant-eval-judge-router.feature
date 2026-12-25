@@ -466,6 +466,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When a call of yes or no questions asks whether it routes
     Then a disabled LLM never makes it route, and an enabled fallback LLM does
     And only the call's own bucket counts: a bucket with no enabled backend, fallback or escalation is unrouted
+    But with no hosted classifier it is routed while any bucket reaches an LLM, since the judge routes it anyway
     And a switched-off primary still routes to its enabled fallback or escalation, as the router asks them
 
   @unit

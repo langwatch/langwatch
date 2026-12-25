@@ -98,6 +98,7 @@ Feature: Hosted services on the gateway host
     Given the spend pipeline is not accepting writes
     When classify calls are judged
     Then their spend is written once the pipeline accepts writes again
+    And a batch tried again keeps its id, so one that had landed is not billed twice
 
   @integration
   Scenario: A caller cannot name another customer's key in its request
