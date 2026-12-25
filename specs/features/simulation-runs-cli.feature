@@ -123,8 +123,15 @@ Feature: Simulation Run CLI Commands
     And the message does not claim the project has no simulation runs
 
   @unit
-  Scenario: A refused page size is reported as a validation error, not as a network error
-    When I run "langwatch simulation-run list --limit 200"
+  Scenario: A server-rejected scenario set filter is reported as a validation error
+    Given the platform rejects the scenario set filter
+    When I run "langwatch simulation-run list --limit 100 --scenario-set-id set_rejected"
     Then the failure carries the code "validation_error" at status 422
-    And the reasons name the limit field and its maximum
+    And the reasons name the scenario set filter
     And no suggestion tells me to check my network
+
+  @regression @unit
+  Scenario: An invalid page size reports the allowed range
+    When I run "langwatch simulation-run list --limit 200"
+    Then the command exits with status 1
+    And the CLI says "--limit must be between 1 and 100"
