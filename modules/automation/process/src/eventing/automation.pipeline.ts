@@ -261,7 +261,7 @@ const GRAPH_ACTIVITY_OPTIONS = {
   groupKeyFn: graphTriggerActivityGroupKey,
 };
 
-/** Evaluation reports sweep like any activity, but one nothing reacts to holds its own dedup slot. */
+/** Evaluation reports sweep like any activity; one nothing reacts to has its own dedup slot. */
 const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
   ...GRAPH_ACTIVITY_OPTIONS,
   deduplication: {

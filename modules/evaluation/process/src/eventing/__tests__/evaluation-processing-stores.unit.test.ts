@@ -215,12 +215,7 @@ describe("given evaluation's fold stores built over the platform default retenti
 
       days = 90;
       await stores.evalRunStore.store(run, context);
-      await stores.evaluationAnalyticsStore.store(
-        EvaluationAnalyticsFoldProjection.create({
-          store: { store: async () => {}, get: async () => ({ kind: "empty" }) },
-        }).init(),
-        context,
-      );
+      await stores.evaluationAnalyticsStore.store(analyticsOf("trace-kept"), context);
 
       expect(runs.map((entry) => entry.retentionDays)).toEqual([90]);
       expect(analytics.map((entry) => entry.retentionDays)).toEqual([90]);
