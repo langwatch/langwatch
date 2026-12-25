@@ -27,7 +27,7 @@ LangWatch is configured through environment variables. How you set them depends 
 | `BASE_HOST`                       | Public URL of the application, used in invite links, emails and the links the app hands out                                             | Yes      | -                             |
 | `NEXTAUTH_URL`                    | Public URL the sign-in layer checks every request origin and callback against. Must match the address users open                        | Yes      | - (Helm: same as `BASE_HOST`) |
 | `LANGWATCH_ENDPOINT`              | Address the app hands out as itself: callback URL for the NLP engine, Langy and scenario runs, and the endpoint shown in setup snippets | Yes      | -                             |
-| `LANGWATCH_API_URL`               | Not read by a self-hosted install, and the Helm chart does not set it. Only the development UI server (`pnpm dev`) reads it, as the address it sends `/api` requests to, so a Docker Compose `.env` copied from `.env.example` can keep or drop the line. The Langy agent's workers reach the app at `LANGY_WORKER_CALLBACK_URL`, which the Helm chart sets to the app's in-cluster Service when it deploys the agent, or at `BASE_HOST` when that is unset | No       | -                             |
+| `LANGWATCH_API_URL`               | Not read by a self-hosted install, and the Helm chart does not set it. Only the development UI server (Vite, under `pnpm dev:hmr`) reads it, as the address it sends `/api` requests to, so a Docker Compose `.env` copied from `.env.example` can keep or drop the line. The Langy agent's workers reach the app at `LANGY_WORKER_CALLBACK_URL`, which the Helm chart sets to the app's in-cluster Service when it deploys the agent, or at `BASE_HOST` when that is unset | No       | -                             |
 
 <Note>
   There is no in-process worker mode. The app and the background workers are always separate
@@ -187,9 +187,9 @@ openssl pkey -inform DER -in pe.der -pubout -outform DER | tail -c 32 | base64  
 ```
 
 - **Docker Compose**: the app, the workers and `langwatch_nlp` all read `.env`, so set both lines there and restart the stack. `infra/compose.yml` blanks the signing key for `langwatch_nlp`.
-- **Helm chart**: the chart reads both from the app Secret under these exact key names, as optional keys, and never generates them. Add them to the Secret you supply (`secrets.existingSecret`, or the `langwatch-app-secrets` Secret you create with `autogen.enabled` off); the Secret the chart generates with autogen on has neither. The app and the workers get both keys; the NLP Deployment gets only the verify key.
+- **Helm chart**: the chart reads both from the app Secret under these exact key names, as optional keys, and never generates them. Add them to the Secret you supply (`secrets.existingSecret`, or the `langwatch-app-secrets` Secret you create with `autogen.enabled` off); the Secret the chart generates with autogen on has neither. The app and the workers get both keys; the NLP Deployment gets only the verify key. The pods read the keys only when they start, so roll the app, the workers and the NLP Deployment after adding them.
 
-To rotate, add the new public key to the verify list, roll the app, the workers and the NLP service, then switch the signing key and roll the app and the workers. Drop the old public key an hour later, once every binding signed with the old key has expired.
+To rotate, add the new public key to the verify list, roll the app, the workers and the NLP service, then switch the signing key and roll the app and the workers. An hour later, once every binding signed with the old key has expired, drop the old public key and roll the three again, or the NLP service keeps accepting bindings signed with it.
 
 ## Object Storage (S3)
 
