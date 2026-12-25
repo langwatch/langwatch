@@ -72,10 +72,10 @@ export class ServerMemoryGate {
       const full = await this.fullReplicas();
       if (full.length === 0) return;
       const names = full.map(described).join(", ");
+      if (!isSaid) this.options.say(`Waiting for a server to free memory: ${names}`);
       if (performance.now() > deadline) {
         throw new CopyMemoryError(`${names}. --max-server-memory-percent sets how much it may use`);
       }
-      if (!isSaid) this.options.say(`Waiting for a server to free memory: ${names}`);
       await pause(this.options.pollMs);
     }
   }

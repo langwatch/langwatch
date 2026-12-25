@@ -243,6 +243,25 @@ function otherRolesTaken({
   ];
 }
 
+/** What takes the right to give the write role on, and the roles inside it. */
+function writeRoleNarrowed({
+  user,
+  role,
+  roles,
+}: {
+  user: string;
+  role: string;
+  roles: readonly HeldRole[];
+}): Taking[] {
+  const isGivenOn = roles.some((held) => !held.isRole && held.name === role && held.isGrantable);
+  return [
+    ...(isGivenOn ? [{ query: `REVOKE ADMIN OPTION FOR ${role} FROM ${user}` }] : []),
+    ...roles
+      .filter(({ isRole }) => isRole)
+      .map(({ name }) => ({ query: `REVOKE ${quoted(name)} FROM ${role}` })),
+  ];
+}
+
 /** What only gives, and what may take a right that a running statement came with. */
 interface Correction {
   readonly given: readonly string[];
@@ -302,12 +321,7 @@ function managedAppUserStatements({
     ...holders
       .filter(({ name }) => !progress.left.has(name))
       .flatMap((holder) => excessRightsOf({ holder, database, reads: progress.reads })),
-    ...[
-      ...(own.some(({ name, isGrantable }) => name === role && isGrantable)
-        ? [`REVOKE ADMIN OPTION FOR ${role} FROM ${user}`]
-        : []),
-      ...inside.map(({ name }) => `REVOKE ${quoted(name)} FROM ${role}`),
-    ].map((query) => ({ query })),
+    ...writeRoleNarrowed({ user, role, roles: state.roles }),
     ...otherRolesTaken({ user, role, others }),
   ];
   const [writes, reads] = holders.map(({ held }) => held);
