@@ -1233,11 +1233,11 @@ const READ_ONLY_COMMAND_RULES: ReadonlyMap<
     "ls",
     {
       options: gitOptions(`-a -A -l -h -R -1 -d -F -G -i -n -o -g -p -r -S -t -u -U -X -v -x -C
-        -m -Q -s -k -L -H -c -B -N -b -q -Z -I= -w= -T= --all --almost-all --color
+        -m -Q -s -k -H -c -B -N -b -q -Z -I= -w= -T= --all --almost-all --color
         --human-readable --recursive --directory --classify --reverse --sort= --time=
         --time-style= --group-directories-first --full-time --inode --size --format=
         --indicator-style= --literal --quoting-style= --hide= --ignore= --width= --tabsize=
-        --dereference --dereference-command-line --si --block-size= --author
+        --dereference-command-line --si --block-size= --author
         --numeric-uid-gid --no-group --context --hyperlink --file-type --escape
         --ignore-backups ${HELP}`),
     },
@@ -1299,7 +1299,7 @@ const READ_ONLY_COMMAND_RULES: ReadonlyMap<
     "tree",
     {
       options: gitOptions(
-        `-a -d -l -f -x -L= -P= -I= -q -N -Q -p -u -g -s -h -D -F -v -t -c -U
+        `-a -d -f -x -L= -P= -I= -q -N -Q -p -u -g -s -h -D -F -v -t -c -U
         -r -i -A -S -n -C -X -J --ignore-case --matchdirs --metafirst --prune --info
         --gitignore --noreport --charset= --filelimit= --timefmt= --si --du --inodes --device
         --dirsfirst --filesfirst --sort= --nolinks ${HELP}`,
@@ -1311,10 +1311,10 @@ const READ_ONLY_COMMAND_RULES: ReadonlyMap<
   [
     "du",
     {
-      options: gitOptions(`-a -s -h -c -k -m -b -x -L -P -H -D -l -S -0 -d= -t= -B= --all
+      options: gitOptions(`-a -s -h -c -k -m -b -x -P -H -D -l -S -0 -d= -t= -B= --all
         --summarize --human-readable --total --apparent-size --si --exclude= --time --time=
         --time-style= --threshold= --block-size= --max-depth= --null --count-links
-        --separate-dirs --inodes --one-file-system --dereference --no-dereference
+        --separate-dirs --inodes --one-file-system --no-dereference
         --dereference-args --bytes ${HELP}`),
     },
   ],
@@ -2668,6 +2668,15 @@ const defaultRealpath = (target: string): string => {
   }
 };
 
+const isReadable = (target: string): boolean => {
+  try {
+    fs.accessSync(target, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const defaultIsDirectory = (target: string): boolean => {
   try {
     return fs.statSync(target).isDirectory();
@@ -2677,10 +2686,54 @@ const defaultIsDirectory = (target: string): boolean => {
 };
 
 export interface PathCheck {
-  /** The path after tilde expansion, resolution against the root and realpath. */
+  /** Where the path leads, each step taken from where the one before it really leads. */
   resolved: string;
+  /** Where the path leads read as written, `..` taken from the words before it, as `cd` does. */
+  written: string;
+  /** True when both readings stay in the folder. */
   inside: boolean;
+  /** Whether the path goes through a link, and whether every link on it could be followed. */
+  link: "none" | "followed" | "broken";
 }
+
+/** What one step of a path is: a link that can be followed, one that cannot, or no link. */
+function linkAt(step: string): PathCheck["link"] {
+  const kind = stepAt(step);
+  return kind === "missing" || kind === "plain" ? "none" : kind;
+}
+
+/** One step of a path as the disk has it: missing, a plain entry, or a link. */
+type Step = "missing" | "plain" | "followed" | "broken";
+
+function stepAt(step: string): Step {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(step);
+  } catch {
+    return "missing";
+  }
+  if (!stat.isSymbolicLink()) return "plain";
+  try {
+    fs.realpathSync(step);
+    return "followed";
+  } catch {
+    return "broken";
+  }
+}
+
+/** True when a real path is the shared folder or inside it. */
+const isInsideRoot = ({
+  target,
+  root,
+  realpath = defaultRealpath,
+}: {
+  target: string;
+  root: string;
+  realpath?: (value: string) => string;
+}): boolean => {
+  const rootReal = realpath(root);
+  return target === rootReal || target.startsWith(`${rootReal}${path.sep}`);
+};
 
 /** Where a path argument really points, and whether that is inside the folder. */
 export function resolvePathInsideRoot({
@@ -2697,11 +2750,124 @@ export function resolvePathInsideRoot({
   const home = homedir ?? process.env.HOME ?? "";
   const expanded =
     target === "~" || target.startsWith("~/") ? path.join(home, target.slice(1)) : target;
-  const absolute = path.resolve(root, expanded);
-  const resolved = realpath(absolute);
   const rootReal = realpath(root);
-  const inside = resolved === rootReal || resolved.startsWith(`${rootReal}${path.sep}`);
-  return { resolved, inside };
+  const walk = walkPath({ expanded, start: path.isAbsolute(expanded) ? "/" : rootReal, realpath });
+  const resolved = realpath(walk.resolved);
+  const written = realpath(path.resolve(root, expanded));
+  const inside = [resolved, written].every((where) =>
+    isInsideRoot({ target: where, root, realpath }),
+  );
+  return { resolved, written, inside, link: walk.link };
+}
+
+/** One pass over the steps, keeping the real parent; the disk is not read past a missing step. */
+function walkPath({
+  expanded,
+  start,
+  realpath,
+}: {
+  expanded: string;
+  start: string;
+  realpath: (value: string) => string;
+}): { resolved: string; link: PathCheck["link"] } {
+  let current = start;
+  let link: PathCheck["link"] = "none";
+  let missing = false;
+  for (const segment of expanded.split("/").filter((step) => step !== "" && step !== ".")) {
+    const up = segment === "..";
+    current = up ? path.dirname(current) : path.join(current, segment);
+    const step: Step = missing || up ? "plain" : stepAt(current);
+    if (step === "followed") current = realpath(current);
+    link = linkAfter({ link, step });
+    missing ||= step === "broken" || step === "missing";
+  }
+  return { resolved: current, link };
+}
+
+/** The last link seen counts; nothing is read after a broken one, so it stays. */
+const linkAfter = ({ link, step }: { link: PathCheck["link"]; step: Step }): PathCheck["link"] =>
+  step === "followed" || step === "broken" ? step : link;
+
+const isPresent = (target: string): boolean => {
+  try {
+    fs.lstatSync(target);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The name a card gives a path that may hold secrets, or null; `keepsLink` keeps a last link. */
+type SecretName = (word: string, keepsLink?: boolean) => string | null;
+
+/**
+ * The name a card gives a path that may hold secrets, judged by the name and by
+ * the real path behind it, as `decideFileTool` judges a file; a link that cannot
+ * be followed or read counts too. Null otherwise.
+ */
+function secretNameOf({
+  root,
+  rootReal,
+  realpath,
+  homedir,
+}: {
+  root: string;
+  rootReal: string;
+  realpath?: (value: string) => string;
+  homedir?: string;
+}): SecretName {
+  const real = realpath === undefined || realpath === defaultRealpath ? cachedRealpath() : realpath;
+  return (word, keepsLink = false) => {
+    if (isSecretPath(word)) return path.basename(word);
+    const name = path.basename(word);
+    const target = keepsLink ? path.dirname(word) : word;
+    const check = resolvePathInsideRoot({ target, root, realpath: real, homedir });
+    const unfollowed = keepsLink ? null : unfollowedLink({ name, check });
+    if (unfollowed !== null) return unfollowed;
+    const behind = secretBehind({ check, rootReal, last: keepsLink ? name : "" });
+    return behind === null ? null : `${name} (which leads to ${behind})`;
+  };
+}
+
+/** Where either reading of a path leads, when that may hold secrets; never the folder itself. */
+function secretBehind({
+  check,
+  rootReal,
+  last,
+}: {
+  check: PathCheck;
+  rootReal: string;
+  last: string;
+}): string | null {
+  const places = [check.resolved, check.written].map((where) =>
+    path.join(path.relative(rootReal, where), last),
+  );
+  return places.find((relative) => relative !== "." && isSecretPath(relative)) ?? null;
+}
+
+/** A real path finder that finds each folder once: a wildcard can match thousands of names. */
+function cachedRealpath(): (value: string) => string {
+  const known = new Map<string, string>();
+  const real = (value: string): string => {
+    const parent = path.dirname(value);
+    const found =
+      known.get(value) ??
+      (parent !== value && linkAt(value) === "none"
+        ? path.join(real(parent), path.basename(value))
+        : defaultRealpath(value));
+    known.set(value, found);
+    return found;
+  };
+  return real;
+}
+
+/** The card name of a link that cannot be followed, or of a file there that cannot be read. */
+function unfollowedLink({ name, check }: { name: string; check: PathCheck }): string | null {
+  if (check.link === "broken") return `${name} (a link that cannot be followed)`;
+  const unreadable = isPresent(check.resolved) && !isReadable(check.resolved);
+  return check.link === "followed" && unreadable
+    ? `${name} (a link to a file that cannot be read)`
+    : null;
 }
 
 const outsideMessage = ({
@@ -2778,8 +2944,9 @@ export function isPathCandidate({
   token: string;
   afterEndOfOptions?: boolean;
 }): boolean {
+  // After `--` every word is a file name, whatever its shape; a lone `-` stays the input.
+  if (afterEndOfOptions) return token !== "" && token !== "-";
   if (!looksLikeAPath(token)) return false;
-  if (afterEndOfOptions) return true;
   if (!VOCABULARY_COMMANDS.has(name)) return true;
   return WRITTEN_AS_A_PATH.test(token);
 }
@@ -3277,18 +3444,23 @@ export const LINE_LIMITS = {
 function tooLongToRead({
   command,
   parts,
+  moved,
   folder,
 }: {
   command: string;
   parts: CommandPart[];
+  /** The parts a plain `cd` moved, read from there: their matches count too. */
+  moved: CommandPart[];
   folder: FolderAnswers;
 }): PolicyDecision | null {
-  const wildcards = parts.flatMap((part) => part.tokens.filter((token) => isWildcard(token)));
+  const wildcardsOf = (some: CommandPart[]) =>
+    some.flatMap((part) => part.tokens.filter((token) => isWildcard(token)));
+  const wildcards = wildcardsOf(parts);
   const within =
     command.length <= LINE_LIMITS.characters &&
     parts.length <= LINE_LIMITS.parts &&
     wildcards.length <= LINE_LIMITS.wildcards &&
-    matchesWithin({ wildcards, folder });
+    matchesWithin({ wildcards: [...wildcards, ...wildcardsOf(moved)], folder });
   if (within) return null;
   const { characters, parts: most, wildcards: wild, matches } = LINE_LIMITS;
   return {
@@ -3315,6 +3487,159 @@ function matchesWithin({
     if (count > LINE_LIMITS.matches) return false;
   }
   return true;
+}
+
+/** Commands that print the names and details of files, never what is in them. */
+const NAMES_ONLY_COMMANDS: ReadonlySet<string> = new Set(
+  "ls stat tree du df realpath dirname basename pwd which uname id whoami true false".split(" "),
+);
+
+/** Git steps that store or show a link as its own text and never open the file behind it. */
+const GIT_KEEPS_LINKS: ReadonlySet<string> = new Set(["add", "status", "diff", "log", "show"]);
+
+/**
+ * What a part reads may hold secrets: from the folder a plain `cd` moved to, or, after any
+ * other folder change, every file it names, since where it reads is not known here.
+ */
+function secretAfterMove({
+  part,
+  moved,
+  unknown,
+  secretRead,
+}: {
+  part: CommandPart;
+  moved: CommandPart | undefined;
+  unknown: boolean;
+  secretRead: SecretName;
+}): string | null {
+  const own = secretReadByPart({ part, secretRead });
+  if (own !== null) return own;
+  if (moved !== undefined) return secretReadByPart({ part: moved, secretRead });
+  if (!unknown || !printsContent(commandWords(part)[0] ?? "")) return null;
+  const words = pathTokensOf(part);
+  const first = words.find((word) => !/^\d+$/.test(word)) ?? words[0];
+  return first === undefined ? null : `${first} (read after the line changes folders)`;
+}
+
+/** A read-only command that prints what is in the files it is given. */
+const printsContent = (name: string): boolean =>
+  !NAMES_ONLY_COMMANDS.has(name) &&
+  !TEXT_PRINTING_COMMANDS.has(name) &&
+  (READ_ONLY_COMMANDS.has(name) || SCRIPT_COMMANDS.has(name));
+
+/** A listing is judged by the names it is given; a command that reads a file, by what it reads. */
+function secretReadByPart({
+  part,
+  secretRead,
+}: {
+  part: CommandPart;
+  secretRead: SecretName;
+}): string | null {
+  const [name = "", ...args] = part.tokens;
+  if (NAMES_ONLY_COMMANDS.has(name)) return secretFileRead(part);
+  const { subcommand = "" } = name === "git" ? readGitCommandLine(args) : {};
+  if (!GIT_KEEPS_LINKS.has(subcommand)) return secretFileRead(part, secretRead);
+  return secretFileRead(part, (word) => secretRead(word, true));
+}
+
+/** A word judged as the shell reads it: a wildcard the shell expands reads each of its matches. */
+function secretReadOf({
+  secretName,
+  unquotedWildcards,
+  folder,
+}: {
+  secretName: SecretName;
+  unquotedWildcards: ReadonlySet<string>;
+  folder: FolderAnswers;
+}): SecretName {
+  return (word, keepsLink) => {
+    const named = secretName(word, keepsLink);
+    if (named !== null || !unquotedWildcards.has(word)) return named;
+    return (
+      folder
+        .wildcardMatches(word)
+        .map((match) => secretName(match, keepsLink))
+        .find((found) => found !== null) ?? null
+    );
+  };
+}
+
+/**
+ * The folder each later part of the line runs in, by part: a plain folder for one
+ * literal `cd` into the shared folder with no link and no parent step, null for any
+ * other folder change. Parts before any change are left out: they run at the top.
+ */
+function foldersOfParts({
+  parts,
+  root,
+  realpath,
+  isDirectory,
+}: {
+  parts: CommandPart[];
+  root: string;
+  realpath: (value: string) => string;
+  isDirectory: (target: string) => boolean;
+}): Map<CommandPart, string | null> {
+  const folders = new Map<CommandPart, string | null>();
+  let folder: string | null | undefined;
+  for (const part of parts) {
+    if (folder !== undefined) folders.set(part, folder);
+    const [name = "", ...args] = commandWords(part);
+    if (!CHANGES_DIRECTORY.has(name)) continue;
+    const plain = folder === undefined && name === "cd" && args.length === 1;
+    folder = plain ? plainFolder({ target: args[0]!, root, realpath, isDirectory }) : null;
+  }
+  return folders;
+}
+
+/** The folder a `cd` word names when it is plain: inside, no link, no parent step, no wildcard. */
+function plainFolder({
+  target,
+  root,
+  realpath,
+  isDirectory,
+}: {
+  target: string;
+  root: string;
+  realpath: (value: string) => string;
+  isDirectory: (target: string) => boolean;
+}): string | null {
+  // A full path counts when it names the shared folder or a folder in it.
+  const relative = path.isAbsolute(target) ? path.relative(root, target) || "." : target;
+  const goesUp = [target, relative].some((word) => word.split("/").includes(".."));
+  if (/^[-~/]/.test(relative) || goesUp || isWildcard(target)) return null;
+  const check = resolvePathInsideRoot({ target: relative, root, realpath });
+  const isFolder = isDirectory(check.resolved);
+  return check.inside && check.link === "none" && isFolder ? relative : null;
+}
+
+/** Each part a plain `cd` moved, read from there; its wildcards count as the shell's too. */
+function movedParts({
+  folders,
+  unquotedWildcards,
+}: {
+  folders: Map<CommandPart, string | null>;
+  unquotedWildcards: Set<string>;
+}): Map<CommandPart, CommandPart> {
+  const moved = new Map<CommandPart, CommandPart>();
+  for (const [part, where] of folders) {
+    if (where === null) continue;
+    const inFolder = partIn({ part, folder: where });
+    moved.set(part, inFolder);
+    for (const [index, token] of inFolder.tokens.entries()) {
+      if (inFolder.expands?.[index] === true) unquotedWildcards.add(token);
+    }
+  }
+  return moved;
+}
+
+/** The part with its relative path words read from `folder`, for the judges that read paths. */
+function partIn({ part, folder }: { part: CommandPart; folder: string }): CommandPart {
+  const paths = new Set(pathTokensOf(part));
+  const tokens = part.tokens.map((token) =>
+    paths.has(token) && !/^[~/]/.test(token) ? `${folder}/${token}` : token,
+  );
+  return { ...part, tokens };
 }
 
 /** The decision for a command: the refusals first, then the read-only set. */
@@ -3350,6 +3675,18 @@ function decideBash({
   );
   const isFolderDirectory = (relative: string): boolean =>
     isDirectory(path.resolve(root, relative));
+  const folders = foldersOfParts({ parts: parsed.parts, root, realpath, isDirectory });
+  const movedOf = movedParts({ folders, unquotedWildcards });
+  const moved = [...movedOf.values()];
+  const secretName = secretNameOf({ root, rootReal, realpath, homedir });
+  const secretRead = secretReadOf({ secretName, unquotedWildcards, folder });
+  const secretOf = (part: CommandPart) =>
+    secretAfterMove({
+      part,
+      moved: movedOf.get(part),
+      unknown: folders.get(part) === null,
+      secretRead,
+    });
   const folderEffect = folderEffectOf({
     parts: parsed.parts,
     folder,
@@ -3376,9 +3713,9 @@ function decideBash({
   const unknowable = parsed.hasSubstitution || parsed.hasExpansion || parsed.unclear;
 
   // Refusals hold in every mode, so they are decided before anything else.
-  const refusal = refusalOf({ parts: parsed.parts, root, realpath, homedir });
+  const refusal = refusalOf({ parts: [...parsed.parts, ...moved], root, realpath, homedir });
   if (refusal !== null) return refusal;
-  const tooLong = tooLongToRead({ command, parts: parsed.parts, folder });
+  const tooLong = tooLongToRead({ command, parts: parsed.parts, moved, folder });
   if (tooLong !== null) return tooLong;
 
   if (parsed.parts.length === 0) {
@@ -3394,11 +3731,10 @@ function decideBash({
 
   // A part that names a file which may hold secrets never runs on its own, so
   // the shell asks for the same answer a read of that file asks for.
+  const judged = (part: CommandPart): boolean =>
+    runsWithoutACard({ part, context }) && folderEffect(part) === null;
   const runsOnItsOwn = (part: CommandPart): boolean =>
-    !unknowable &&
-    runsWithoutACard({ part, context }) &&
-    folderEffect(part) === null &&
-    secretFileRead(part) === null;
+    !unknowable && [part, movedOf.get(part) ?? part].every(judged) && secretOf(part) === null;
 
   const segments: CommandSegment[] = parsed.parts.map((part) => ({
     command: part.text,
@@ -3443,7 +3779,7 @@ function decideBash({
       asking.map((part) => grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context })),
     ),
   ];
-  const secret = unanswered.map((part) => secretFileRead(part)).find((name) => name !== null);
+  const secret = unanswered.map(secretOf).find((name) => name !== null);
   return {
     kind: "ask",
     summary: command,
@@ -3659,11 +3995,32 @@ function pathsNamedAt({
   afterEndOfOptions: boolean;
 }): { paths: string[]; endsOptions: boolean } {
   const token = part.tokens[index]!;
-  const next = part.tokens[index + 1];
   const named = (...paths: string[]) => ({ paths, endsOptions: false });
   // `2>/dev/null` discards output rather than reaching a file outside the
   // folder; any other redirect target is judged as the path it names.
   if (part.redirectTarget[index] === true) return token === DISCARD_DEVICE ? named() : named(token);
+  const asOption = optionPathsAt({ part, index, name, afterEndOfOptions });
+  if (!afterEndOfOptions) return asOption;
+  // After `--` the whole word is a file name too, on top of what it names as an option.
+  const whole = wordAfterEndOfOptions({ part, index, name });
+  return { paths: [...new Set([...asOption.paths, ...whole.paths])], endsOptions: true };
+}
+
+/** The paths a word names read as an option, an option value or an operand. */
+function optionPathsAt({
+  part,
+  index,
+  name,
+  afterEndOfOptions,
+}: {
+  part: CommandPart;
+  index: number;
+  name: string;
+  afterEndOfOptions: boolean;
+}): { paths: string[]; endsOptions: boolean } {
+  const token = part.tokens[index]!;
+  const next = part.tokens[index + 1];
+  const named = (...paths: string[]) => ({ paths, endsOptions: false });
   if ((token === "cd" || DIRECTORY_FLAGS.has(token)) && next !== undefined) return named(next);
   const valuePath = pathOfOptionValue({ part, index, name, afterEndOfOptions });
   if (valuePath !== undefined) return named(...valuePath);
@@ -3708,6 +4065,22 @@ const GIT_MESSAGE_FILE_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "merge",
   "notes",
 ]);
+
+/** A word after `--`: never an option, so it is a path unless it is text the command prints. */
+function wordAfterEndOfOptions({
+  part,
+  index,
+  name,
+}: {
+  part: CommandPart;
+  index: number;
+  name: string;
+}): { paths: string[]; endsOptions: boolean } {
+  const token = part.tokens[index]!;
+  const text = TEXT_PRINTING_COMMANDS.has(name) && part.quoted[index] === true;
+  const isPath = !text && isPathCandidate({ name, token, afterEndOfOptions: true });
+  return { paths: isPath ? [token] : [], endsOptions: true };
+}
 
 /**
  * The message file `-F` or `--file` names at `index` in a git command that reads
@@ -3815,7 +4188,11 @@ function secretGitObject(tokens: string[]): string | null {
  * null when it names none. A wildcard asks too, since what it stands for is
  * known to the shell and not here.
  */
-export function secretFileRead(part: CommandPart): string | null {
+export function secretFileRead(
+  part: CommandPart,
+  secretName: (word: string) => string | null = (word) =>
+    isSecretPath(word) ? path.basename(word) : null,
+): string | null {
   // A bare word of a command with its own vocabulary is a reference or a
   // pattern rather than a file name, so `git branch --list "langy/*"` is read
   // as the prefix of a branch and not as a wildcard over the folder.
@@ -3828,16 +4205,8 @@ export function secretFileRead(part: CommandPart): string | null {
   const candidates = TEXT_PRINTING_COMMANDS.has(name)
     ? part.tokens.filter((_, index) => part.redirectTarget[index] === true)
     : pathTokensOf(part);
-  const messageFiles = messageFilesOf(part);
-  for (const token of candidates) {
-    if (isSecretPath(token)) return path.basename(token);
-    if (!ownVocabulary || messageFiles.includes(token)) {
-      const baseName = path.basename(token);
-      if (globCouldMatchSecret(baseName)) {
-        return baseName;
-      }
-    }
-  }
+  const among = secretAmong({ candidates, secretName, ownVocabulary, part });
+  if (among !== null) return among;
   if (!ownVocabulary) return null;
   // An unquoted wildcard is a file pattern to the shell, git included.
   const pattern = part.tokens.find(
@@ -3848,6 +4217,28 @@ export function secretFileRead(part: CommandPart): string | null {
       globCouldMatchSecret(path.basename(token)),
   );
   return pattern === undefined ? null : path.basename(pattern);
+}
+
+/** The first path word that may hold secrets, by what it reaches or what it could stand for. */
+function secretAmong({
+  candidates,
+  secretName,
+  ownVocabulary,
+  part,
+}: {
+  candidates: string[];
+  secretName: (word: string) => string | null;
+  ownVocabulary: boolean;
+  part: CommandPart;
+}): string | null {
+  const messageFiles = messageFilesOf(part);
+  for (const token of candidates) {
+    const secret = secretName(token);
+    if (secret !== null) return secret;
+    const isFileWord = !ownVocabulary || messageFiles.includes(token);
+    if (isFileWord && globCouldMatchSecret(path.basename(token))) return path.basename(token);
+  }
+  return null;
 }
 
 /** The path this part would leave the folder through, or null. */
@@ -3865,7 +4256,10 @@ function boundaryEscape({
   for (const target of pathTokensOf(part)) {
     const check = resolvePathInsideRoot({ target, root, realpath, homedir });
     if (!check.inside) {
-      return outsideMessage({ target, resolved: check.resolved, root });
+      const outside = isInsideRoot({ target: check.resolved, root, realpath })
+        ? check.written
+        : check.resolved;
+      return outsideMessage({ target, resolved: outside, root });
     }
   }
   return null;

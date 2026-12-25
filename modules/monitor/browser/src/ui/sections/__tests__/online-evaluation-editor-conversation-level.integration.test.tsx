@@ -122,7 +122,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate },
+          evaluators: { listVersions: invalidate, getCreationAllowance: invalidate },
         })) as never,
         monitors: createApiFixture(
           {
@@ -142,6 +142,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
             },
@@ -160,7 +161,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
-                return answered(options.enabled ? store.preview : undefined);
+                const preview =
+                  typeof store.preview === "function"
+                    ? (store.preview(input.query) as unknown)
+                    : store.preview;
+                return answered(options.enabled ? preview : undefined);
               },
             },
           } as never,
@@ -444,6 +449,41 @@ describe("given a new online evaluation", () => {
       query: expect.stringContaining("FROM conversations"),
     });
     expect(screen.queryByText(/Save the evaluation to judge ended conversations/)).toBeNull();
+  });
+
+  /** @scenario "Test it says when traces carry no conversation id" */
+  it("names the missing attribute only when no trace has a conversation id", async () => {
+    const listOf = (count: number) => ({
+      window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+      hasMore: false,
+      traces: Array.from({ length: count }, () => ({
+        traceId: "d4e5f60718293a4b5c6d7e8f7f3a91c2",
+        variables: {},
+      })),
+    });
+    let conversationsInProject = 0;
+    store.preview = (query: string) => {
+      if (!/ AS \w+/.test(query))
+        throw new Error("The preview refuses a statement with no variable");
+      if (query.includes("FROM traces")) return listOf(1);
+      return listOf(query.includes("WHERE") ? 0 : conversationsInProject);
+    };
+    const view = renderNew();
+    await pickLevel("Conversation");
+    await pause();
+    expect(screen.getByTestId("test-empty")).toHaveTextContent(
+      "Your traces have no conversation id. Set gen_ai.conversation.id on your spans.",
+    );
+
+    view.unmount();
+    conversationsInProject = 1;
+    renderNew();
+    await pickLevel("Conversation");
+    await pause();
+    expect(screen.getByTestId("test-empty")).toHaveTextContent(
+      "No trace in this window matches the query.",
+    );
+    store.preview = undefined;
   });
 
   describe("when Test it lists a conversation of 3 turns", () => {
