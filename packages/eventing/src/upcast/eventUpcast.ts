@@ -166,9 +166,10 @@ export class EventUpcaster {
       return upcast.data?.(event.data);
     } catch (error) {
       throw new ValidationError({
-        reason: `Upcast "${upcastStepId({ pipeline: this.upcasts?.pipeline ?? "", from: upcast.from.type })}" could not transform a stored payload: ${error instanceof Error ? error.message : String(error)}`,
+        reason: `Upcast "${upcastStepId({ pipeline: this.upcasts?.pipeline ?? "", from: upcast.from.type })}" could not transform a stored payload`,
         field: "data",
         context: { eventId: event.id, from: upcast.from.type, to: upcast.to },
+        cause: error,
       });
     }
   }
