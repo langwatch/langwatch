@@ -787,6 +787,19 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(seesLess.counts()).toHaveLength(2);
     });
 
+    /** @scenario "A viewer who cannot see tool calls never shares a count with one who can" */
+    it("counts again for a viewer who cannot see tool calls", async () => {
+      const first = serviceOf({ analytics: analyticsOf() });
+      await first.service.estimate(inputOf(), BY);
+      const toolsHidden = analyticsOf({
+        protections: { ...VIEWER, contentCategories: { tools: { canSee: false } } },
+      });
+      const again = serviceOf({ analytics: toolsHidden, cache: first.cache });
+      const estimate = validOf(await again.service.estimate(inputOf(), { id: "user_2" }));
+      expect(estimate.isCached).toBe(false);
+      expect(toolsHidden.counts()).toHaveLength(2);
+    });
+
     /** @scenario "An unreachable cache still answers the estimate" */
     it("counts and answers when the cache cannot be reached", async () => {
       const analytics = analyticsOf();

@@ -59,6 +59,20 @@ Feature: An evaluation run folds and executes deterministically
     When it is validated
     Then it is refused and nothing is written
 
+  # Both reports carry one idempotency key, so billing counts the evaluation once.
+  @unit
+  Scenario: An evaluation reported again keeps its latest result
+    Given an evaluation reported as failed and reported again as passed
+    When both reports are folded in one batch
+    Then the evaluation run holds the passed result, so an automation waiting for it fires
+    And the run holds the same result as when each report is folded on its own
+
+  @unit
+  Scenario: The analytics row of an evaluation reported again holds its latest result
+    Given an evaluation reported as failed, whose analytics row is still cached
+    When the same evaluation is reported again as passed
+    Then its analytics row holds the passed result
+
   # #9575: deterministic ids keep the KSUID byte layout their row was stored with.
   @unit
   Scenario: An evaluation run stored before its id layout was recorded keeps its id on the next write

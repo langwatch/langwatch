@@ -287,7 +287,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Score: { source: "score" },
       Label: { source: "label" },
       Passed: { source: "passed" },
-      Details: { source: "details", content: ["input", "output"] }, // quotes input and output
+      Details: { source: "details", content: ["input", "output", "tools"] }, // quotes the run
       Cost: { source: "cost", access: { allOf: ["cost:view"] } },
       DatasetSlug: { source: "datasetSlug" },
       DatasetId: { source: "datasetId" },
@@ -1007,7 +1007,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Status: "inherit",
       QuestionParts: { content: "output" },
       AnswerParts: { content: "output" },
-      ToolCallsPayload: { source: "ToolCalls", content: "output" }, // not the ToolCalls count
+      // The tool calls themselves, not the ToolCalls count.
+      ToolCallsPayload: { source: "ToolCalls", content: ["output", "tools"] },
       PlanPayload: { source: "Plan", content: "output" }, // not a plan label
       Error: { content: "output" },
       StartedAt: "inherit",
@@ -1548,7 +1549,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       TenantId: { source: "projectId" },
       TraceEditOverlayId: { source: "id" },
       TraceId: { source: "traceId" },
-      Patch: { source: "patch", content: "output" },
+      Patch: { source: "patch", content: ["output", "input", "tools"] }, // edits any span field
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
       CreatedAt: { source: "createdAt" },

@@ -3,11 +3,14 @@
  * tenant or explicit organisation belongs on, whether or not it skipped the
  * tenant check. Statements naming neither route to the shared instance.
  */
+import { type AbortSignalLike, AcquireAbortedError } from "@langwatch/limiter";
 import { nowInstant } from "@langwatch/time";
 
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
+import { namesAutoQuorum, REPLICA_COUNT_QUERY, withinQuorum } from "./quorum.ts";
 import { inbandExceptionOf } from "./statementShape.ts";
+import { isThreadCapRefusal, THREAD_CAP_QUERY, threadCapOf, withinThreadCap } from "./threadCap.ts";
 import { wellFormedRows } from "./wellFormedRows.ts";
 
 /**
@@ -198,19 +201,6 @@ function isSchemaBehind(error: Error): boolean {
   );
 }
 
-/** Runs one statement on `vendor`, naming its private target on a schema-behind failure. */
-async function onTarget<Client extends RoutableStatementClient, Result>(
-  connection: ClickHouseConnection<Client>,
-  vendor: Client,
-  run: () => Promise<Result>,
-): Promise<Result> {
-  try {
-    return await run();
-  } catch (error) {
-    throw targetTagged(connection, vendor, error);
-  }
-}
-
 function targetTagged<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
   vendor: Client,
@@ -223,35 +213,127 @@ function targetTagged<Client extends RoutableStatementClient>(
     : new PrivateTargetSchemaError({ privateTarget, cause: error });
 }
 
+/** The answer, or, once cancelled, the refusal a statement gets that is cancelled in the queue. */
+function unlessAborted<Answer>({
+  answer,
+  signal,
+}: {
+  answer: Promise<Answer>;
+  signal: AbortSignalLike | undefined;
+}): Promise<Answer> {
+  if (signal === undefined) return answer;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new AcquireAbortedError());
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/**
+ * Fits a statement's settings to its organisation's own server; the shared server's go unread. A
+ * failed read leaves the statement as it is, and a cancelled one stops waiting for the answer.
+ */
+class OwnServerSettings<Client extends RoutableStatementClient> {
+  /** Read once per server, for a statement naming threads, until the server refuses the number. */
+  private readonly caps = new WeakMap<Client, Promise<number | undefined>>();
+
+  constructor(private readonly connection: ClickHouseConnection<Client>) {}
+
+  async fitted<Request extends InsertRequest | QueryRequest>(
+    vendor: Client,
+    request: Request,
+  ): Promise<Request> {
+    const { settings, signal } = request;
+    if (settings === undefined || this.connection.privateTargetOf(vendor) === undefined) {
+      return request;
+    }
+    let fitted = settings;
+    if (settings.max_threads !== undefined) {
+      const cap = await unlessAborted({ answer: this.capOf(vendor), signal });
+      fitted = withinThreadCap({ settings: fitted, cap });
+    }
+    // Read every time: a plan that gains replicas must get its quorum back without a restart.
+    if (namesAutoQuorum(settings)) {
+      const rows = await unlessAborted({ answer: rowsOf(vendor, REPLICA_COUNT_QUERY), signal });
+      fitted = withinQuorum({ settings: fitted, rows });
+    }
+    return { ...request, settings: fitted };
+  }
+
+  /** Drops the cap where the server refused the thread count, so the next statement reads it. */
+  learnFrom(vendor: Client, error: unknown): void {
+    if (isThreadCapRefusal(error)) this.caps.delete(vendor);
+  }
+
+  private capOf(vendor: Client): Promise<number | undefined> {
+    const known = this.caps.get(vendor);
+    if (known !== undefined) return known;
+    const read = rowsOf(vendor, THREAD_CAP_QUERY).then((rows) => {
+      if (rows === undefined) this.caps.delete(vendor);
+      return threadCapOf(rows ?? []);
+    });
+    this.caps.set(vendor, read);
+    return read;
+  }
+}
+
+/** A system read's rows; undefined where the server did not answer it. */
+async function rowsOf(
+  vendor: RoutableStatementClient,
+  query: string,
+): Promise<readonly unknown[] | undefined> {
+  try {
+    const rows = await (await vendor.query({ query, format: "JSONEachRow" })).json();
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return undefined;
+  }
+}
+
 export function routingDriver<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
 ): QueryDriver {
+  const own = new OwnServerSettings(connection);
+  const failed = (vendor: Client, error: unknown): unknown => {
+    own.learnFrom(vendor, error);
+    return targetTagged(connection, vendor, error);
+  };
+  /** Runs one statement on its server, naming its private target on a schema-behind failure. */
+  const sent = async <Request extends InsertRequest | QueryRequest, Result>(
+    asked: Request,
+    run: (vendor: Client, request: Request) => Promise<Result>,
+  ): Promise<Result> => {
+    const vendor = await serverFor(connection, asked);
+    const request = await own.fitted(vendor, asked);
+    try {
+      return await run(vendor, request);
+    } catch (error) {
+      throw failed(vendor, error);
+    }
+  };
   return {
-    async insert(request: InsertRequest): Promise<void> {
-      const vendor = await serverFor(connection, request);
-      await onTarget(connection, vendor, () => vendor.insert(insertParams(request)));
+    async insert(asked: InsertRequest): Promise<void> {
+      await sent(asked, (vendor, request) => vendor.insert(insertParams(request)));
     },
 
-    async command(request: QueryRequest): Promise<void> {
-      const vendor = await serverFor(connection, request);
-      await onTarget(connection, vendor, () => vendor.command(queryParams(request)));
+    async command(asked: QueryRequest): Promise<void> {
+      await sent(asked, (vendor, request) => vendor.command(queryParams(request)));
     },
 
-    async execute<Row>(request: QueryRequest): Promise<QueryResult<Row>> {
-      const vendor = await serverFor(connection, request);
-
-      const started = nowInstant().epochMilliseconds;
-      const rows = await onTarget(connection, vendor, async () => {
+    execute<Row>(asked: QueryRequest): Promise<QueryResult<Row>> {
+      return sent(asked, async (vendor, request) => {
+        const started = nowInstant().epochMilliseconds;
         const resultSet = await sendRead(vendor, request);
-        const read = (await resultSet.json()) as Row[];
-        refuseInbandException(read);
-        return read;
+        const rows = (await resultSet.json()) as Row[];
+        refuseInbandException(rows);
+        return { rows, stats: { durationMs: nowInstant().epochMilliseconds - started } };
       });
-      return { rows, stats: { durationMs: nowInstant().epochMilliseconds - started } };
     },
 
-    async *stream<Row>(request: QueryRequest): AsyncGenerator<Row[]> {
-      const vendor = await serverFor(connection, request);
+    async *stream<Row>(asked: QueryRequest): AsyncGenerator<Row[]> {
+      const vendor = await serverFor(connection, asked);
+      const request = await own.fitted(vendor, asked);
       try {
         const resultSet = await sendRead(vendor, request);
         for await (const batch of resultSet.stream<Row>()) {
@@ -260,7 +342,7 @@ export function routingDriver<Client extends RoutableStatementClient>(
           yield rows;
         }
       } catch (error) {
-        throw targetTagged(connection, vendor, error);
+        throw failed(vendor, error);
       }
     },
   };

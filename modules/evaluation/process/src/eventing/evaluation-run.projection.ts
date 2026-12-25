@@ -85,7 +85,8 @@ export class EvaluationRunFoldProjection
   readonly name = "evaluationRun";
   readonly version = EVALUATION_PROJECTION_VERSIONS.STATE;
   readonly store: FoldProjectionStore<EvaluationRunData>;
-  readonly options = { eventOrdering: "acceptedAt" } as const;
+  /** An evaluation reported again keeps one idempotency key, and its latest result. */
+  readonly options = { eventOrdering: "acceptedAt", lastCopyWins: true } as const;
 
   protected readonly events = evaluationRunEvents;
 
