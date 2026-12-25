@@ -158,9 +158,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
 
     @unit
     Scenario: A wildcard that can lead outside the folder asks
-      Given a link in the folder points outside it
-      When Langy reads files with a wildcard that matches the link
+      When Langy reads files with a wildcard the rules cannot follow to its end
       Then the command asks for permission
+      And a wildcard with a match that leads outside the folder is refused in every mode, as that path is
       And a wildcard whose matches are all inside the folder runs at once
       And a segment that starts with a dot is also tried against the current and the parent folder, for git operands too
       And a ? matches one character or one byte, a name that cannot be read as text asks, and a segment with more than three stars asks
@@ -489,6 +489,13 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy reads, edits or lists a path outside the folder, by a relative parent path, an absolute path, a home path or a symlink that resolves outside
       Then the call is refused
       And the pushback names the folder that is allowed
+      And a link that cannot be followed is refused the same way when its text leads outside and the step opens it
+      And a step that keeps a link as it is, like ls, stat or git, keeps its answer for such a link
+      And a link that cannot be followed is judged by the place it leads to, so it is never answered more loosely than that place written directly
+      And a write through a link that loops or cannot be read is refused, and a read of it asks
+      And the words of a simple brace list are judged like the words written out
+      And a write goes to the place that was decided on, and is refused when that place changed since
+      And a call allowed on a card is judged again before it runs: refused when it would now be refused, asked again when it would now ask another question
 
     @unit
     Scenario: A command that changes directory outside the folder is refused

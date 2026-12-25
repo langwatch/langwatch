@@ -318,6 +318,147 @@ describe("given a folder connected to a Langy conversation", () => {
       expect((result!.error as { code: string }).code).toBe("permission_denied");
     });
 
+    /** @scenario "The log directory is kept out of git" */
+    it("says in one line when a command runs without its log", async () => {
+      const away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
+      fs.symlinkSync(away, path.join(root, ".langwatch"));
+      try {
+        socket.deliver(callFrame({ tool: "local_bash", params: { command: "pwd" } }));
+        await waitUntil(() => socket.sentOf("result").length === 1, { what: "the command" });
+        const [result] = socket.sentOf("result");
+        const output = result!.output as { stderr: string; logPath?: string };
+        expect(output.stderr).toContain("No log was kept for this command");
+        expect(output.logPath).toBeUndefined();
+        expect(lines.join("\n")).toContain("No log was kept for this command");
+        expect(fs.readdirSync(away)).toEqual([]);
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+      }
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("judges a call again when the card is answered, for a read and a write", async () => {
+      const away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
+      try {
+        fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+        fs.writeFileSync(path.join(away, "x.txt"), "acme-away-text\n");
+        fs.symlinkSync(".env", path.join(root, "e.md"));
+        fs.symlinkSync(".env", path.join(root, "w.md"));
+        socket.deliver(
+          callFrame({ callId: "call-1", tool: "local_bash", params: { command: "cat e.md" } }),
+        );
+        socket.deliver(
+          callFrame({
+            callId: "call-2",
+            tool: "local_write",
+            params: { path: "w.md", content: "x" },
+          }),
+        );
+        await settle();
+        expect(socket.sentOf("permission_required")).toHaveLength(2);
+        for (const link of ["e.md", "w.md"]) {
+          fs.rmSync(path.join(root, link));
+          fs.symlinkSync(
+            path.join(away, link === "e.md" ? "x.txt" : "new.txt"),
+            path.join(root, link),
+          );
+        }
+        for (const callId of ["call-1", "call-2"]) {
+          socket.deliver({ type: "permission", callId, decision: "allow_once" });
+        }
+        await waitUntil(() => socket.sentOf("result").length === 2, {
+          what: "both calls to answer",
+        });
+        for (const result of socket.sentOf("result")) {
+          expect(result.ok).toBe(false);
+          expect((result.error as { code: string }).code).toBe("path_refused");
+        }
+        expect(JSON.stringify(socket.sentOf("result"))).not.toContain("acme-away-text");
+        expect(fs.existsSync(path.join(away, "new.txt"))).toBe(false);
+        expect(fs.readFileSync(path.join(root, ".env"), "utf8")).toBe("A=1\n");
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+      }
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("asks again when the answer would now reach another place, and runs what now runs", async () => {
+      fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+      fs.writeFileSync(path.join(root, "notes.txt"), "plain\n");
+      fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+      fs.symlinkSync(".env", path.join(root, "e.md"));
+      fs.symlinkSync(".env", path.join(root, "w.md"));
+      socket.deliver(
+        callFrame({ callId: "call-1", tool: "local_bash", params: { command: "cat e.md" } }),
+      );
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_write",
+          params: { path: "w.md", content: "x" },
+        }),
+      );
+      await settle();
+      expect(socket.sentOf("permission_required")).toHaveLength(2);
+      fs.rmSync(path.join(root, "e.md"));
+      fs.symlinkSync("notes.txt", path.join(root, "e.md"));
+      fs.rmSync(path.join(root, "w.md"));
+      fs.symlinkSync(".git/hooks/pre-commit", path.join(root, "w.md"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      socket.deliver({ type: "permission", callId: "call-2", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the read to run" });
+      await settle();
+      const [read] = socket.sentOf("result");
+      expect((read!.output as { stdout: string }).stdout).toBe("plain\n");
+      expect(socket.sentOf("permission_required")).toHaveLength(3);
+      expect(fs.existsSync(path.join(root, ".git", "hooks", "pre-commit"))).toBe(false);
+      socket.deliver({ type: "permission", callId: "call-2", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 2, { what: "the write to run" });
+      expect(fs.readFileSync(path.join(root, ".git", "hooks", "pre-commit"), "utf8")).toBe("x");
+      expect(fs.readFileSync(path.join(root, ".env"), "utf8")).toBe("A=1\n");
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("asks again when the reason or the place changed, judged under the grants of the card", async () => {
+      fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+      fs.writeFileSync(path.join(root, ".env.local"), "B=2\n");
+      fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+      fs.symlinkSync(".env", path.join(root, "e.md"));
+      fs.symlinkSync(".git/hooks/pre-commit", path.join(root, "w.md"));
+      socket.deliver(
+        callFrame({ callId: "call-1", tool: "local_bash", params: { command: "cat e.md" } }),
+      );
+      socket.deliver(
+        callFrame({ callId: "call-2", tool: "local_bash", params: { command: "cat e.md" } }),
+      );
+      socket.deliver(
+        callFrame({
+          callId: "call-3",
+          tool: "local_write",
+          params: { path: "w.md", content: "x" },
+        }),
+      );
+      await settle();
+      expect(socket.sentOf("permission_required")).toHaveLength(3);
+      fs.rmSync(path.join(root, "e.md"));
+      fs.symlinkSync(".env.local", path.join(root, "e.md"));
+      fs.rmSync(path.join(root, "w.md"));
+      fs.symlinkSync(".git/hooks/post-merge", path.join(root, "w.md"));
+      socket.deliver({ type: "permission", callId: "call-3", decision: "allow_once" });
+      socket.deliver({ type: "permission", callId: "call-2", decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("permission_required").length === 5, {
+        what: "both asked again",
+      });
+      expect(fs.existsSync(path.join(root, ".git", "hooks", "post-merge"))).toBe(false);
+      socket.deliver({ type: "permission", callId: "call-2", decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the granted read" });
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("permission_required").length === 6, {
+        what: "the first read asked again",
+      });
+      expect(socket.sentOf("result")).toHaveLength(1);
+    });
+
     /** @scenario "A line is read where bash ends it" */
     it("fits a long line and a long path to what the card takes, and prints the whole line here", async () => {
       lines.length = 0;
@@ -517,6 +658,47 @@ describe("given a folder connected to a Langy conversation", () => {
       await settle();
       return approvals;
     };
+
+    /** @scenario "A path outside the folder is refused" */
+    it("judges a call again when the terminal answers, and asks again for another place", async () => {
+      const away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
+      try {
+        fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+        fs.writeFileSync(path.join(away, "x.txt"), "acme-away-text\n");
+        fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+        fs.symlinkSync(".env", path.join(root, "e.md"));
+        fs.symlinkSync(".env", path.join(root, "w.md"));
+        const approvals = await ask("cat e.md");
+        socket.deliver(
+          callFrame({
+            callId: "call-2",
+            tool: "local_write",
+            params: { path: "w.md", content: "x" },
+          }),
+        );
+        await settle();
+        fs.rmSync(path.join(root, "e.md"));
+        fs.symlinkSync(path.join(away, "x.txt"), path.join(root, "e.md"));
+        fs.rmSync(path.join(root, "w.md"));
+        fs.symlinkSync(".git/hooks/pre-commit", path.join(root, "w.md"));
+        approvals.answer({ decision: "allow_pattern" });
+        await waitUntil(() => socket.sentOf("result").length === 1, { what: "the read to answer" });
+        const [read] = socket.sentOf("result");
+        expect((read!.error as { code: string }).code).toBe("path_refused");
+        expect(JSON.stringify(read)).not.toContain("acme-away-text");
+        await waitUntil(() => approvals.cards.length === 2, { what: "the write's question" });
+        approvals.answer({ decision: "allow_once" });
+        await waitUntil(() => approvals.cards.length === 3, { what: "the write asked again" });
+        expect(socket.sentOf("permission_required")).toHaveLength(3);
+        expect(fs.existsSync(path.join(root, ".git", "hooks", "pre-commit"))).toBe(false);
+        approvals.answer({ decision: "allow_once" });
+        await waitUntil(() => socket.sentOf("result").length === 2, { what: "the write to run" });
+        expect(fs.readFileSync(path.join(root, ".git", "hooks", "pre-commit"), "utf8")).toBe("x");
+        expect(fs.readFileSync(path.join(root, ".env"), "utf8")).toBe("A=1\n");
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+      }
+    });
 
     /** @scenario "The selector offers the session grant first" */
     it("opens the selector with the folder, the command and the time limit", async () => {

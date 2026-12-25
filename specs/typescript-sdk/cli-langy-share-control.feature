@@ -621,7 +621,9 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
     Scenario: The log directory is kept out of git
       Given a connected folder that is a git repository
       When the CLI writes its first log file
-      Then the log directory is excluded from git through the repository's own exclude file
+      Then the log directory holds its own ignore file, so git leaves it out in a repository, a worktree and a submodule
+      And the ignore file is written once, never through a link, and nothing under the git directory is touched
+      And a command whose log place goes through a link, or whose call id is not a plain name, runs without a log and the session says so
 
   Rule: The command is a live session, not a query
 

@@ -17,6 +17,13 @@ export interface FolderAnswers {
   wildcardLeaves: (pattern: string) => boolean;
   /** The paths in the folder a wildcard matches now, relative to it. */
   wildcardMatches: (pattern: string) => string[];
+  /**
+   * The matches, relative to the folder, that lead outside it or are links that cannot
+   * be followed, and folders outside it a later segment is read in.
+   */
+  wildcardOutside: (pattern: string) => string[];
+  /** True when one segment of a wildcard matches more names than the rules read. */
+  wildcardTooMany: (pattern: string) => boolean;
 }
 
 /** Where programs are found when every entry of the PATH is in the folder. */
@@ -106,25 +113,26 @@ const namesFor = ({ directory, segment }: { directory: string; segment: string }
 
 interface FollowedWildcard {
   leaves: boolean;
+  tooMany: boolean;
   found: string[];
+  outside: string[];
 }
 
-/** One segment of a wildcard followed from each path found so far, or null when it must ask. */
-function followSegment({
-  found,
-  segment,
-  root,
-  folder,
-}: {
-  found: string[];
-  segment: string;
-  root: string;
-  folder: string;
-}): string[] | null {
-  const isWildcard = /[*?[]/.test(segment);
-  if (!isWildcard) return found.map((directory) => path.join(directory, segment));
+const hasWildcard = (segment: string): boolean => /[*?[]/.test(segment);
+
+/** One segment of a wildcard followed from each path found so far; null when it must ask. */
+function followSegment({ found, segment }: { found: string[]; segment: string }): {
+  next: string[] | null;
+  tooMany: boolean;
+  /** For a segment with too many matches, the ones read up to the limit. */
+  seen: string[];
+} {
+  if (!hasWildcard(segment)) {
+    const next = found.map((directory) => path.join(directory, segment));
+    return { next, tooMany: false, seen: [] };
+  }
   const stars = segment.replace(/\[.*\]/, "*").split("*").length - 1;
-  if (stars > MAX_STARS) return null;
+  if (stars > MAX_STARS) return { next: null, tooMany: false, seen: [] };
   const matches = segmentMatches(segment);
   const next = found.flatMap((directory) =>
     namesFor({ directory, segment })
@@ -132,26 +140,81 @@ function followSegment({
       .map((name) => path.join(directory, name)),
   );
   // A name Node could not read as text is one it cannot open to check.
-  const unclear = next.length > MAX_MATCHES || next.some((entry) => entry.includes("\uFFFD"));
-  if (unclear || next.some((entry) => !isInFolder({ entry, root, folder }))) return null;
-  return next;
+  const tooMany = next.length > MAX_MATCHES;
+  if (tooMany) return { next: null, tooMany, seen: next.slice(0, MAX_MATCHES) };
+  if (next.some((entry) => entry.includes("\uFFFD"))) return { next: null, tooMany, seen: [] };
+  return { next, tooMany: false, seen: [] };
+}
+
+/** What the shell reaches past matches outside the folder: the paths, or folders it reads on. */
+function reachedOutside({ away, rest }: { away: string[]; rest: string[] }): string[] {
+  if (rest.some(hasWildcard)) return away.filter(isFolder);
+  return away.map((entry) => path.join(entry, ...rest)).filter(isPresent);
+}
+
+const isFolder = (entry: string): boolean => {
+  try {
+    return fs.statSync(entry).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where the shell goes past the matches of one wildcard segment when it leaves
+ * the folder: matches outside, or links leading nowhere that a later segment reads
+ * through, judged by the place they lead to. Null when it stays inside.
+ */
+function leadsOff({
+  next,
+  rest,
+  root,
+  folder,
+}: {
+  next: string[];
+  rest: string[];
+  root: string;
+  folder: string;
+}): string[] | null {
+  const away = next.filter((entry) => !isInFolder({ entry, root, folder }));
+  if (away.length > 0) return reachedOutside({ away, rest });
+  const through = rest.length > 0 ? next.filter(isBrokenLink) : [];
+  return through.length > 0 ? through : null;
 }
 
 /** Follows a wildcard through the folder, segment by segment, as the shell expands it. */
 function followWildcard({ pattern, root }: { pattern: string; root: string }): FollowedWildcard {
   const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
   let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
-  if (segments.includes("..")) return { leaves: true, found };
+  if (segments.includes("..")) return { leaves: true, tooMany: false, found, outside: [] };
   const folder = realpathOf(root);
-  for (const segment of segments) {
-    const next = followSegment({ found, segment, root, folder });
-    if (next === null) return { leaves: true, found };
+  for (const [index, segment] of segments.entries()) {
+    const { next, tooMany, seen } = followSegment({ found, segment });
+    const rest = segments.slice(index + 1);
+    if (next === null) {
+      const away = seen.filter((entry) => !isInFolder({ entry, root, folder }));
+      return { leaves: true, tooMany, found, outside: reachedOutside({ away, rest }) };
+    }
+    const outside = hasWildcard(segment) ? leadsOff({ next, rest, root, folder }) : null;
+    if (outside !== null) return { leaves: true, tooMany: false, found, outside };
     found = next;
   }
   // A link that leads nowhere is still a name the shell expands.
   found = found.filter((entry) => isPresent(entry));
-  return { leaves: found.some((entry) => !isInFolder({ entry, root, folder })), found };
+  const away = found.filter((entry) => !isInFolder({ entry, root, folder }));
+  const outside = [...away, ...found.filter(isBrokenLink)];
+  return { leaves: away.length > 0, tooMany: false, found, outside };
 }
+
+const isBrokenLink = (entry: string): boolean => {
+  try {
+    if (!fs.lstatSync(entry).isSymbolicLink()) return false;
+    fs.realpathSync(entry);
+    return false;
+  } catch {
+    return true;
+  }
+};
 
 const isPresent = (entry: string): boolean => {
   try {
@@ -218,5 +281,8 @@ export function folderAnswers(root: string): FolderAnswers {
     runsFromFolder: (name) => programFoundInFolder({ name, root }),
     wildcardLeaves: (pattern) => follow(pattern).leaves,
     wildcardMatches: (pattern) => follow(pattern).found.map((entry) => path.relative(root, entry)),
+    wildcardOutside: (pattern) =>
+      follow(pattern).outside.map((entry) => path.relative(root, entry)),
+    wildcardTooMany: (pattern) => follow(pattern).tooMany,
   };
 }

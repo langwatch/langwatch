@@ -16,6 +16,7 @@ import {
   type BashOutput,
 } from "../../../agent/local-control-protocol";
 import { LocalCallFailure } from "./errors";
+import { makeFolders, openPlain, stepsArePlain } from "./folder-files";
 import { pathOutsideFolder, programOutsideFolder } from "./folder-programs";
 
 /** How long a killed process group has to end before it is killed outright. */
@@ -189,7 +190,9 @@ export function gitFindsWorkTree(folder: string): boolean | null {
 export interface RunningCommand {
   /** The process group leader, undefined when the spawn failed. */
   pid: number | undefined;
-  logPath: string;
+  /** Undefined when no log could be kept; `logNote` then says why in one line. */
+  logPath: string | undefined;
+  logNote?: string;
   result: Promise<BashOutput>;
   /** Kills the process group. A background command is left alone. */
   cancel: () => void;
@@ -234,51 +237,52 @@ export function logPathFor({ root, callId }: { root: string; callId: string }): 
   return path.join(root, LOCAL_LOG_DIR, `${callId}.log`);
 }
 
-/**
- * The repository's own exclude file, or null when the folder is not a git
- * repository. A worktree and a submodule carry a `.git` file that names the
- * real directory, so the file is read rather than assumed to be a directory.
- */
-function gitInfoDir(root: string): string | null {
-  const dotGit = path.join(root, ".git");
-  let stats: fs.Stats;
+/** A call id that is safe as a file name: letters, digits, dash and underscore. */
+const PLAIN_CALL_ID = /^[A-Za-z0-9_-]{1,200}$/;
+
+/** The line the session prints when a command runs without its log. */
+export const NO_LOG_NOTE =
+  "No log was kept for this command: its place in the folder goes through a link or cannot be written.";
+
+/** The command's log, opened without following a link on the way; or why there is none. */
+function openLog({
+  root,
+  callId,
+}: {
+  root: string;
+  callId: string;
+}): { fd: number; logPath: string } | { note: string } {
+  if (!PLAIN_CALL_ID.test(callId)) return { note: NO_LOG_NOTE };
   try {
-    stats = fs.statSync(dotGit);
+    const rootReal = fs.realpathSync(root);
+    const place = path.join(rootReal, LOCAL_LOG_DIR, `${callId}.log`);
+    makeFolders({ folder: path.dirname(place), rootReal });
+    if (!stepsArePlain({ place, rootReal })) return { note: NO_LOG_NOTE };
+    ignoreLogFolder({ folder: path.dirname(place) });
+    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND;
+    return { fd: openPlain({ place, flags }), logPath: logPathFor({ root, callId }) };
   } catch {
-    return null;
-  }
-  if (stats.isDirectory()) return path.join(dotGit, "info");
-  try {
-    const pointer = fs.readFileSync(dotGit, "utf8").trim();
-    const match = /^gitdir:\s*(.+)$/.exec(pointer);
-    if (!match) return null;
-    return path.join(path.resolve(root, match[1]!), "info");
-  } catch {
-    return null;
+    return { note: NO_LOG_NOTE };
   }
 }
 
 /**
- * Keeps the log directory out of git through the repository's own exclude
- * file, so the developer's `.gitignore` is untouched. Runs once per session,
- * and does nothing at all outside a git repository.
+ * Keeps the log folder out of git with an ignore file of its own, written once
+ * and never through a link, so `.git` is left alone in worktrees and submodules too.
+ * The caller has checked every folder on the way.
  */
-export function excludeLogDirFromGit(root: string): void {
-  const info = gitInfoDir(root);
-  if (!info) return;
-  const excludeFile = path.join(info, "exclude");
-  const entry = ".langwatch/";
+function ignoreLogFolder({ folder }: { folder: string }): void {
+  const place = path.join(folder, ".gitignore");
   try {
-    fs.mkdirSync(info, { recursive: true });
-    const current = fs.existsSync(excludeFile) ? fs.readFileSync(excludeFile, "utf8") : "";
-    const currentLines = current.split("\n");
-    for (const line of currentLines) {
-      if (line.trim() === entry) return;
+    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL;
+    const fd = openPlain({ place, flags });
+    try {
+      fs.writeSync(fd, "*\n");
+    } finally {
+      fs.closeSync(fd);
     }
-    const separator = current === "" || current.endsWith("\n") ? "" : "\n";
-    fs.appendFileSync(excludeFile, `${separator}${entry}\n`);
   } catch {
-    // A read-only repository is not a reason to refuse the command.
+    // Already there, or a link where it goes: the command runs all the same.
     void 0;
   }
 }
@@ -332,8 +336,10 @@ class CappedText {
   }
 }
 
-const tailNote = (logPath: string): string =>
-  `\n[output cut at ${BASH_OUTPUT_CAP_BYTES} bytes. The whole log is at ${logPath}]`;
+const tailNote = (logPath: string | undefined): string =>
+  logPath === undefined
+    ? `\n[output cut at ${BASH_OUTPUT_CAP_BYTES} bytes]`
+    : `\n[output cut at ${BASH_OUTPUT_CAP_BYTES} bytes. The whole log is at ${logPath}]`;
 
 /**
  * Starts one command and returns its handle at once. The result settles when
@@ -347,25 +353,16 @@ export function startCommand({
   background = false,
   answered = false,
 }: StartCommandInput): RunningCommand {
-  const logPath = logPathFor({ root, callId });
-  try {
-    fs.mkdirSync(path.dirname(logPath), { recursive: true });
-  } catch (error) {
-    throw new LocalCallFailure({
-      code: "exec_failed",
-      message: `Could not create the log directory ${path.dirname(logPath)}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    });
-  }
-  excludeLogDirFromGit(root);
-
+  const log = openLog({ root, callId });
   const startedAt = Date.now();
   const env = environmentFor({ answered, root });
-  return background
-    ? startBackground({ command, root, logPath, startedAt, env })
-    : startForeground({ command, root, logPath, startedAt, timeout, env });
+  const running = background
+    ? startBackground({ command, root, log, startedAt, env })
+    : startForeground({ command, root, log, startedAt, timeout, env });
+  return "note" in log ? { ...running, logNote: log.note } : running;
 }
+
+type OpenedLog = { fd: number; logPath: string } | { note: string };
 
 /**
  * A background command owns its log file: the child writes to the descriptor
@@ -375,27 +372,27 @@ export function startCommand({
 function startBackground({
   command,
   root,
-  logPath,
+  log,
   startedAt,
   env,
 }: {
   command: string;
   root: string;
-  logPath: string;
+  log: OpenedLog;
   startedAt: number;
   env: NodeJS.ProcessEnv;
 }): RunningCommand {
-  const fd = fs.openSync(logPath, "a");
+  const logPath = "fd" in log ? log.logPath : undefined;
   let child;
   try {
     child = spawn(...SHELL_ARGS(command), {
       cwd: root,
       env,
       detached: true,
-      stdio: ["ignore", fd, fd],
+      stdio: "fd" in log ? ["ignore", log.fd, log.fd] : "ignore",
     });
   } finally {
-    fs.closeSync(fd);
+    if ("fd" in log) fs.closeSync(log.fd);
   }
   child.unref();
   const pid = child.pid;
@@ -408,41 +405,100 @@ function startBackground({
       stdout: "",
       stderr: "",
       truncated: false,
-      logPath,
+      ...(logPath === undefined ? {} : { logPath }),
       ...(pid === undefined ? {} : { pid }),
       durationMs: Date.now() - startedAt,
     }),
   };
 }
 
-function endLog({ log, done }: { log: fs.WriteStream; done: () => void }): void {
-  if (log.destroyed || log.writableEnded) {
+function endLog({ log, done }: { log: fs.WriteStream | null; done: () => void }): void {
+  if (log === null || log.destroyed || log.writableEnded) {
     done();
     return;
   }
   log.end(done);
 }
 
+const stoppedBy = ({
+  timedOut,
+  cancelled,
+}: {
+  timedOut: boolean;
+  cancelled: boolean;
+}): "timeout" | "cancelled" | null => {
+  if (timedOut) return "timeout";
+  return cancelled ? "cancelled" : null;
+};
+
+/** What a finished command answers: its output, or why it was stopped. */
+function outcomeOf({
+  code,
+  stopped,
+  limitMs,
+  logPath,
+  stdout,
+  stderr,
+  startedAt,
+}: {
+  code: number | null;
+  stopped: "timeout" | "cancelled" | null;
+  limitMs: number;
+  logPath: string | undefined;
+  stdout: CappedText;
+  stderr: CappedText;
+  startedAt: number;
+}): { output: BashOutput } | { error: LocalCallFailure } {
+  if (stopped === "timeout") {
+    const rest = logPath === undefined ? "" : ` The output so far is at ${logPath}.`;
+    return {
+      error: new LocalCallFailure({
+        code: "timeout",
+        message: `The command was stopped at its ${wholeSeconds(limitMs)} second limit. To give it more time, ask for it again with a larger timeout parameter, which is in seconds and may go up to ${BASH_MAX_TIMEOUT_SECONDS}.${rest}`,
+      }),
+    };
+  }
+  if (stopped === "cancelled") {
+    return {
+      error: new LocalCallFailure({
+        code: "cancelled",
+        message: "The command was stopped before it ended.",
+      }),
+    };
+  }
+  return {
+    output: {
+      exitCode: code,
+      stdout: stdout.text() + (stdout.truncated ? tailNote(logPath) : ""),
+      stderr: stderr.text() + (stderr.truncated ? tailNote(logPath) : ""),
+      truncated: stdout.truncated || stderr.truncated,
+      ...(logPath === undefined ? {} : { logPath }),
+      durationMs: Date.now() - startedAt,
+    },
+  };
+}
+
 function startForeground({
   command,
   root,
-  logPath,
+  log: opened,
   startedAt,
   timeout,
   env,
 }: {
   command: string;
   root: string;
-  logPath: string;
+  log: OpenedLog;
   startedAt: number;
   timeout?: number;
   env: NodeJS.ProcessEnv;
 }): RunningCommand {
-  const log = fs.createWriteStream(logPath, { flags: "a" });
+  const logPath = "fd" in opened ? opened.logPath : undefined;
+  const log = "fd" in opened ? fs.createWriteStream(opened.logPath, { fd: opened.fd }) : null;
   // The log is a convenience, never the answer: the shared folder can be moved
   // or removed while a command runs, and an unhandled stream error would take
   // the whole session down. Drop the log and keep the command's own output.
-  log.on("error", () => undefined);
+  log?.on("error", () => undefined);
   const child = spawn(...SHELL_ARGS(command), {
     cwd: root,
     env,
@@ -456,11 +512,11 @@ function startForeground({
   const stderr = new CappedText(budget);
   child.stdout?.on("data", (chunk: Buffer) => {
     stdout.add(chunk);
-    log.write(chunk);
+    log?.write(chunk);
   });
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr.add(chunk);
-    log.write(chunk);
+    log?.write(chunk);
   });
 
   let timedOut = false;
@@ -495,33 +551,17 @@ function startForeground({
     });
 
     const onClosed = (code: number | null) => {
-      if (timedOut) {
-        reject(
-          new LocalCallFailure({
-            code: "timeout",
-            message: `The command was stopped at its ${wholeSeconds(limitMs)} second limit. To give it more time, ask for it again with a larger timeout parameter, which is in seconds and may go up to ${BASH_MAX_TIMEOUT_SECONDS}. The output so far is at ${logPath}.`,
-          }),
-        );
-        return;
-      }
-      if (cancelled) {
-        reject(
-          new LocalCallFailure({
-            code: "cancelled",
-            message: "The command was stopped before it ended.",
-          }),
-        );
-        return;
-      }
-      const truncated = stdout.truncated || stderr.truncated;
-      resolve({
-        exitCode: code,
-        stdout: stdout.text() + (stdout.truncated ? tailNote(logPath) : ""),
-        stderr: stderr.text() + (stderr.truncated ? tailNote(logPath) : ""),
-        truncated,
+      const outcome = outcomeOf({
+        code,
+        stopped: stoppedBy({ timedOut, cancelled }),
+        limitMs,
         logPath,
-        durationMs: Date.now() - startedAt,
+        stdout,
+        stderr,
+        startedAt,
       });
+      if ("error" in outcome) reject(outcome.error);
+      else resolve(outcome.output);
     };
   });
 

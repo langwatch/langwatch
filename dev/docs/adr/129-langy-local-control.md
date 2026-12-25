@@ -263,7 +263,8 @@ the folder.
   `node_modules/.bin` on the PATH is left out; a version or `which` of a program
   the folder provides asks, and so does the version of `pnpm`, `yarn` and
   `cargo`, which the folder chooses. A wildcard is followed
-  through the folder before it runs, and asks when a match leaves it; a segment
+  through the folder before it runs, and asks when it cannot be followed to its
+  end; a match that leaves the folder is refused like that path; a segment
   that starts with a dot is also tried against `.` and `..`, which readdir never
   lists and older shells match there (bash 3.2). A `?` matches one character or
   one byte, a name Node cannot read as text asks, and a segment with more than
@@ -298,7 +299,21 @@ the folder.
   both as written and as its links lead: it is refused when either reading
   leaves the folder and asks when either one may hold secrets, so a link to a
   secret file, one that cannot be followed or read, and a command that follows
-  links while it walks a folder (`tree -l`, `du -L`, `ls -RL`) ask. After `--`
+  links while it walks a folder (`tree -l`, `du -L`, `ls -RL`) ask. A link that
+  cannot be followed is also read by its own text when the step opens it (a
+  read, a write, a redirect, the file tools), through chains and folder links,
+  and every rule judges the place it leads to: outside it is refused in every
+  mode, in the git directory or on a secret name it asks as that place does. A
+  link that loops or cannot be read refuses a write and asks for a read. A
+  wildcard's matches and the words of a simple brace list meet the same
+  refusal; past the match limit, the matches read up to it still count. The
+  file tools write to the place decided on: missing folders are made one step at
+  a time, every step is checked again, the file is opened without following a
+  link, and a place that changed since the decision is refused. The command log
+  is kept only on a path with no link on the way and a plain call id; otherwise
+  the command runs without it and the session says so. The log folder keeps
+  itself out of git with its own ignore file, written the same safe way, so
+  Langy writes nothing under the git directory. After `--`
   every word but `-` is also a file name, on top of what it names as an option.
   A command that prints no content (`ls`, `stat`) and a git step that keeps a
   link as its text are judged by the link itself. After one plain `cd` into the

@@ -10,8 +10,10 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { LocalToolCall } from "../../../../agent/local-control-protocol";
 import { gitFindsWorkTree, startCommand } from "../executor";
 import { folderAnswers, pathOutsideFolder, programOutsideFolder } from "../folder-programs";
+import { insideRoot, writeFile, writeInside } from "../fs-ops";
 import { decide, LINE_LIMITS, type PolicyDecision } from "../policy";
 
 describe("given a shared folder on disk", () => {
@@ -49,6 +51,9 @@ describe("given a shared folder on disk", () => {
   };
   const expectRun = (commands: readonly string[]): void => {
     for (const command of commands) expect(bash(command), command).toEqual({ kind: "run" });
+  };
+  const expectRefuse = (commands: readonly string[]): void => {
+    for (const command of commands) expect(bash(command).kind, command).toBe("refuse");
   };
 
   /** Puts a program of this name in the folder's `node_modules/.bin`, first on the PATH. */
@@ -97,28 +102,22 @@ describe("given a shared folder on disk", () => {
 
   describe("when a wildcard could follow a link", () => {
     /** @scenario "A wildcard that can lead outside the folder asks" */
-    it("asks when a match leaves the folder and runs when none does", () => {
+    it("refuses when a match leaves the folder and runs when none does", () => {
       expectRun(["cat src/*.ts", "wc -l src/a*", "cat s*/app.ts"]);
       fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "notes.md"));
       fs.symlinkSync(top, path.join(root, "parent"));
-      expectAsk(
-        [
-          "cat src/*.md",
-          "cat src/n?tes.md",
-          "head s*/notes.md",
-          "cat par*/notes.txt",
-          "cat src/note[rs].md",
-        ],
-        "This uses a wildcard that can lead outside this folder.",
-      );
+      expectRefuse([
+        "cat src/*.md",
+        "cat src/n?tes.md",
+        "head s*/notes.md",
+        "cat par*/notes.txt",
+        "cat src/note[rs].md",
+        "git log -- src/n*.md",
+      ]);
       expectAsk(
         ["git log -- 'src/n*.md'"],
         "This uses a wildcard that can lead outside this folder.",
       );
-      expect(bash("git log -- src/n*.md")).toMatchObject({
-        kind: "ask",
-        reason: expect.stringContaining("uses a wildcard that can lead outside this folder"),
-      });
       expectRun(["cat src/*.ts"]);
     });
 
@@ -149,7 +148,7 @@ describe("given a shared folder on disk", () => {
       for (const pattern of ["src/.?/app.ts", "src/.*", ".eslint*", "*.ts"]) {
         expect(answers.wildcardLeaves(pattern), pattern).toBe(false);
       }
-      expectAsk([
+      expectRefuse([
         "cat .?/notes.txt",
         "cat .[.]/notes.txt",
         "head -5 .[.]/notes.txt",
@@ -718,17 +717,15 @@ describe("given a shared folder on disk", () => {
       fs.symlinkSync(path.join(top, "outside.txt"), path.join(root, "-o"));
       const reads = ["cat", "head", "tail", "wc", "sort", "uniq", "cut -c1-", "file"];
       expectAsk([
-        ...reads.flatMap((read) =>
-          ["-x", "--y", "-k.pem", "-g", "-*"].map((w) => `${read} -- ${w}`),
-        ),
+        ...reads.flatMap((read) => ["-x", "--y", "-k.pem", "-g"].map((w) => `${read} -- ${w}`)),
         "cat -- -- -x",
         "diff README.md -- -x",
         "cmp README.md -- -x",
         "git log -- -k.pem",
-        "cat *",
         "head ./-x",
         "cat -- --k=v",
       ]);
+      expectRefuse([...reads.map((read) => `${read} -- -*`), "cat *"]);
       fs.symlinkSync(".env", path.join(root, "-"));
       expectRun(["cat -- -"]);
       for (const command of ["cat -- -o", "wc -- -o", "ls -l -- -o", "git log -- -o"]) {
@@ -773,8 +770,8 @@ describe("given a shared folder on disk", () => {
     it("asks for a secret file and refuses one outside the folder", () => {
       fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "message"));
       expectAsk(["git commit -aF secrets.yml", "git commit -F s*.yml", "git commit --file s*.yml"]);
-      expectAsk(["git commit -F mess*", "git checkout main && git commit -F note.txt"]);
-      expect(bash("git commit -aF message").kind).toBe("refuse");
+      expectAsk(["git checkout main && git commit -F note.txt"]);
+      expectRefuse(["git commit -aF message", "git commit -F mess*"]);
       expectRun(["git commit -aF note.txt", "git commit -am message", "git commit -F -"]);
     });
   });
@@ -827,7 +824,7 @@ describe("given a shared folder on disk", () => {
         grants: new Set(["git add with a wildcard"]),
         skipPermissions: false,
       });
-      expect(leaving).toMatchObject({ kind: "ask" });
+      expect(leaving).toMatchObject({ kind: "refuse" });
       expectRun(["git log -- src/*.ts", "git commit -m 'fix *'", "git worktree list"]);
     });
 
@@ -899,10 +896,7 @@ describe("given a shared folder on disk", () => {
       fs.mkdirSync(path.join(top, "acme-notes"));
       fs.writeFileSync(path.join(top, "acme-notes", "plan.txt"), "outside\n");
       fs.symlinkSync(path.join(top, "acme-notes", "plan.txt"), path.join(root, "src", "plan.md"));
-      expectAsk(
-        ["cat src/p*.md", "cat src/pla?.md"],
-        "This uses a wildcard that can lead outside this folder.",
-      );
+      expectRefuse(["cat src/p*.md", "cat src/pla?.md"]);
     });
   });
 
@@ -910,9 +904,9 @@ describe("given a shared folder on disk", () => {
     /** @scenario "A wildcard that can lead outside the folder asks" */
     it("matches ? to one character or one byte, and asks for a name Node cannot read", () => {
       fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "\u{1F600}"));
-      expectAsk(["cat src/?", "cat src/????", "cat src/[a-z]"]);
+      expectRefuse(["cat src/?", "cat src/????", "cat src/[a-z]"]);
       fs.symlinkSync(path.join(top, "notes.txt"), path.join(root, "src", "\u{1F600}.md"));
-      expectAsk(["cat src/????.md"], "This uses a wildcard that can lead outside this folder.");
+      expectRefuse(["cat src/????.md"]);
       fs.rmSync(path.join(root, "src", "\u{1F600}.md"));
       expect(folderAnswers(root).wildcardLeaves("src/[[:alpha:]]")).toBe(true);
       fs.rmSync(path.join(root, "src", "\u{1F600}"));
@@ -1057,18 +1051,12 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
       fs.symlinkSync("..", path.join(root, "sub", "lk"));
     });
 
-    const refusedInEveryMode = (commands: readonly string[]): void => {
-      for (const command of commands) {
-        const grants = [patternOf(bash("cd sub")), "* *"];
-        expect(decideWith({ command }).kind, command).toBe("refuse");
-        expect(decideWith({ command, grants }).kind, command).toBe("refuse");
-        expect(decideWith({ command, skipPermissions: true }).kind, command).toBe("refuse");
-      }
-    };
+    const expectRefusedInEveryMode = (commands: readonly string[]): void =>
+      expectRefusedEverywhere({ root, commands, grants: [patternOf(bash("cd sub")), "* *"] });
 
     /** @scenario "A secret file asks even for a read" */
     it("still checks an option value after --, and adds the whole word", () => {
-      refusedInEveryMode([
+      expectRefusedInEveryMode([
         "npm run p -- --config=../x.txt",
         "npx tsc -- --project=../src",
         "pnpm test -- --dir=../..",
@@ -1082,12 +1070,12 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
     /** @scenario "A secret file asks even for a read" */
     it("reads a word after a plain cd from there with the same rules", () => {
       fs.symlinkSync(path.join(top, "other"), path.join(root, "sub", "o1"));
-      refusedInEveryMode([
+      expectRefusedInEveryMode([
         "cd sub && cat lk/../notes.txt",
         `cd ${root}/sub && cat lk/../notes.txt`,
       ]);
       const grants = [patternOf(bash("cd sub"))];
-      expect(decideWith({ command: "cd sub && cat o*", grants }).kind).toBe("ask");
+      expect(decideWith({ command: "cd sub && cat o*", grants }).kind).toBe("refuse");
       fs.mkdirSync(path.join(root, "src", "many"));
       for (let index = 0; index <= LINE_LIMITS.matches / 2; index += 1) {
         fs.writeFileSync(path.join(root, "src", "many", `f${index}`), "");
@@ -1310,6 +1298,371 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
     });
   });
 });
+
+describe("given a shared folder with links that cannot be followed", () => {
+  let top: string;
+  let root: string;
+
+  beforeEach(() => {
+    top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "langy-links-")));
+    root = path.join(top, "acme");
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    fs.mkdirSync(path.join(root, "docs"));
+    fs.writeFileSync(path.join(root, "src", "app.ts"), "x\n");
+    fs.writeFileSync(path.join(top, "notes.txt"), "outside\n");
+  });
+
+  afterEach(() => {
+    fs.rmSync(top, { recursive: true, force: true });
+  });
+
+  const decideWith = (input: {
+    command: string;
+    grants?: string[];
+    skipPermissions?: boolean;
+  }): PolicyDecision => bashIn({ root, ...input });
+  const bash = (command: string): PolicyDecision => decideWith({ command });
+  const expectAsk = (commands: readonly string[]): void => {
+    for (const command of commands) expect(bash(command).kind, command).toBe("ask");
+  };
+  const expectRun = (commands: readonly string[]): void => {
+    for (const command of commands) expect(bash(command), command).toEqual({ kind: "run" });
+  };
+
+  describe("when a wildcard match or a link that cannot be followed leads outside", () => {
+    beforeEach(() => {
+      fs.mkdirSync(path.join(top, "out"));
+      fs.writeFileSync(path.join(top, "out", "x.txt"), "outside\n");
+      fs.writeFileSync(path.join(root, "README.md"), "hello\n");
+      fs.mkdirSync(path.join(root, "sub"));
+      fs.writeFileSync(path.join(root, "sub", "a.txt"), "a\n");
+      fs.symlinkSync("../out/x.txt", path.join(root, "o1"));
+      fs.symlinkSync("../../out/x.txt", path.join(root, "sub", "o2"));
+      fs.symlinkSync("../out", path.join(root, "od"));
+      fs.symlinkSync("../out/gone.txt", path.join(root, "b1"));
+      fs.symlinkSync("../../out/gone.txt", path.join(root, "src", "b2"));
+      fs.symlinkSync("src", path.join(root, "pk"));
+      fs.symlinkSync("missing.txt", path.join(root, "bi"));
+    });
+
+    const tool = (call: LocalToolCall, skipPermissions = false): PolicyDecision =>
+      decide({ call, root, grants: new Set(), skipPermissions });
+
+    const expectRefusedInEveryMode = (commands: readonly string[], place: string): void => {
+      const grants = [patternOf(bash("cd sub")), "cat *", "ls *", "* *"];
+      expectRefusedEverywhere({ root, commands, grants, place });
+    };
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a wildcard whose match leads outside, at the top and after a plain cd", () => {
+      expectRefusedInEveryMode(
+        ["cat o*", "head -n 1 o?", "wc -l sub/o*", "cat od/*", "cat o*/x.txt", "ls o*"],
+        `${top}/out`,
+      );
+      expectRefusedInEveryMode(["cd sub && cat o2*", "cd sub && cat */x.txt"], `${top}/out`);
+    });
+
+    /** @scenario "A wildcard that can lead outside the folder asks" */
+    it("runs a wildcard whose matches are all inside, as before", () => {
+      expectRun(["cat sub/*.txt", "cat src/*.ts", "cat R*"]);
+      const grants = [patternOf(bash("cd sub"))];
+      expect(decideWith({ command: "cd sub && cat a*", grants }).kind).toBe("run");
+      expect(decideWith({ command: "cat sub/*.txt", skipPermissions: true }).kind).toBe("run");
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a read of a link that cannot be followed when it leads outside", () => {
+      expectRefusedInEveryMode(
+        ["cat b1", "cat src/b2", "cat pk/b2", "cd src && cat b2", "head b*", "echo hi > b1"],
+        `${top}/out/gone.txt`,
+      );
+      expectRefusedInEveryMode(["ls > b1", "cp README.md b1"], `${top}/out/gone.txt`);
+      for (const call of [
+        { tool: "local_read", params: { path: "b1" } },
+        { tool: "local_write", params: { path: "pk/b2", content: "x" } },
+      ] as const) {
+        expect(tool(call, true), call.tool).toMatchObject({ kind: "refuse" });
+      }
+      expect(() => insideRoot({ target: "b1", root })).toThrow(`${top}/out/gone.txt`);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a wildcard step that matches a link to a missing folder outside", () => {
+      fs.symlinkSync("../gonedir", path.join(root, "bd"));
+      expectRefusedInEveryMode(
+        ["cat bd/new.txt", "cat bd*/new.txt", "cat bd*/n*"],
+        `${top}/gonedir`,
+      );
+      expectRefusedInEveryMode(["cat b?/new.txt", "cat b[d]/new.txt"], `${top}/`);
+      expectRun(["ls bd*", "ls -l bd"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("keeps the answer for a link inside and for a step that keeps the link", () => {
+      expectAsk(["cat bi"]);
+      expect(decideWith({ command: "cat bi", skipPermissions: true }).kind).toBe("run");
+      expect(tool({ tool: "local_write", params: { path: "bi", content: "x" } })).toEqual({
+        kind: "run",
+      });
+      expectRun(["ls b1", "ls pk/b2", "stat b1", "git status b1", "git add b1"]);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("names the reading that leaves the folder for the file tools too", () => {
+      fs.mkdirSync(path.join(root, "sub", "deep"));
+      fs.symlinkSync("sub/deep", path.join(root, "in"));
+      const target = "in/../../notes.txt";
+      expect(tool({ tool: "local_read", params: { path: target } })).toMatchObject({
+        kind: "refuse",
+        message: expect.stringContaining(`points at ${top}/notes.txt,`),
+      });
+      expect(() => insideRoot({ target, root })).toThrow(`resolves to ${top}/notes.txt,`);
+    });
+
+    /** @scenario "A line is read where bash ends it" */
+    it("counts one wildcard past the match limit as past it", () => {
+      fs.mkdirSync(path.join(root, "src", "many"));
+      for (let index = 0; index <= LINE_LIMITS.matches; index += 1) {
+        fs.writeFileSync(path.join(root, "src", "many", `${index}.txt`), "");
+      }
+      expect(bash("cat src/many/*")).toMatchObject({
+        kind: "ask",
+        reason: expect.stringContaining("longer than the rules read"),
+      });
+    });
+  });
+
+  describe("when a link that cannot be followed leads to a place inside", () => {
+    beforeEach(() => {
+      fs.writeFileSync(path.join(root, "README.md"), "hello\n");
+      fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+      fs.mkdirSync(path.join(root, "sub"));
+      fs.symlinkSync(".git/hooks/pre-commit", path.join(root, "notes.md"));
+      fs.symlinkSync("../.git/hooks/pre-commit", path.join(root, "sub", "n.md"));
+      fs.symlinkSync(".env", path.join(root, "e.md"));
+      fs.symlinkSync("c2", path.join(root, "c1"));
+      fs.symlinkSync(".env", path.join(root, "c2"));
+      fs.symlinkSync("l2", path.join(root, "l1"));
+      fs.symlinkSync("l1", path.join(root, "l2"));
+      fs.symlinkSync("../out", path.join(root, "od"));
+      fs.symlinkSync("od/x.txt", path.join(root, "ox"));
+    });
+
+    const tool = (call: LocalToolCall, skipPermissions = false): PolicyDecision =>
+      decide({ call, root, grants: new Set(), skipPermissions });
+    const write = (target: string): LocalToolCall => ({
+      tool: "local_write",
+      params: { path: target, content: "x" },
+    });
+    const edit = (target: string): LocalToolCall => ({
+      tool: "local_edit",
+      params: { path: target, edits: [{ append: "x" }] },
+    });
+    const env = (target: string): LocalToolCall => ({
+      tool: "local_langwatch_env",
+      params: { path: target },
+    });
+
+    /** @scenario "Writing under the git directory asks" */
+    it("judges a write by the place the link leads to, as if it were written there", () => {
+      for (const [link, place] of [
+        ["notes.md", ".git/hooks/pre-commit"],
+        ["sub/n.md", ".git/hooks/pre-commit"],
+        ["e.md", ".env"],
+        ["c1", ".env"],
+      ] as const) {
+        for (const make of [write, edit, env]) {
+          const direct = tool(make(place));
+          expect(direct.kind, place).toBe("ask");
+          expect(tool(make(link)).kind, link).toBe("ask");
+        }
+      }
+      expect(fs.existsSync(path.join(root, ".git", "hooks", "pre-commit"))).toBe(false);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a write and asks a read for a link that loops", () => {
+      for (const make of [write, edit, env]) {
+        expect(tool(make("l1"), true), make("l1").tool).toMatchObject({ kind: "refuse" });
+      }
+      expect(tool({ tool: "local_read", params: { path: "l1" } }).kind).toBe("ask");
+      refusedEverywhere(["echo hi > l1", "cp README.md l1"]);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a link through a folder link that leads outside", () => {
+      fs.mkdirSync(path.join(top, "out"));
+      expect(tool(write("ox"), true)).toMatchObject({ kind: "refuse" });
+      expect(() => insideRoot({ target: "ox", root })).toThrow(`${top}/out/x.txt`);
+    });
+
+    /** @scenario "Writing under the git directory asks" */
+    it("answers the shell as for the place itself, under a grant too", () => {
+      expectRun(["git add notes.md", "git add ./sub/n.md"]);
+      for (const grants of [[], ["cp README.md"], ["cp *"], ["git config --file"]]) {
+        expectNeverLooser({
+          root,
+          grants,
+          links: [
+            ["notes.md", ".git/hooks/pre-commit"],
+            ["sub/n.md", ".git/hooks/pre-commit"],
+            ["e.md", ".env"],
+          ],
+          writes: ["cp README.md", "git config --file"],
+        });
+      }
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("writes the place a link leads to, never through a link it did not judge", () => {
+      writeFile({ params: { path: "e.md", content: "A=1\n" }, root });
+      expect(fs.readFileSync(path.join(root, ".env"), "utf8")).toBe("A=1\n");
+      expect(fs.lstatSync(path.join(root, "e.md")).isSymbolicLink()).toBe(true);
+      const loop = { params: { path: "l1", content: "x" }, root };
+      expect(() => writeFile(loop)).toThrow(/cannot be read to its end/);
+      const other = path.join(root, "other.txt");
+      const decided = { params: { path: "e.md", content: "x" }, root, decided: other };
+      expect(() => writeFile(decided)).toThrow(refused);
+      fs.mkdirSync(path.join(top, "out"));
+      fs.symlinkSync(path.join(top, "out", "y.txt"), path.join(root, "late.md"));
+      const place = path.join(root, "late.md");
+      expect(() => writeInside({ place, root, content: "x" })).toThrow(refused);
+      fs.symlinkSync("README.md", path.join(root, "r.md"));
+      const linked = { place: path.join(root, "r.md"), root, content: "x" };
+      expect(() => writeInside(linked)).toThrow(refused);
+      const folder = { place: path.join(root, "sub"), root, content: "x" };
+      expect(() => writeInside(folder)).toThrow(refused);
+      expect(fs.existsSync(path.join(top, "out", "y.txt"))).toBe(false);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("reads a simple brace list as its words for the refusal", () => {
+      fs.mkdirSync(path.join(top, "out"));
+      fs.writeFileSync(path.join(top, "out", "x.txt"), "outside\n");
+      refusedEverywhere(["cat {ox,README.md}", "cat README.{md,txt} {od/x.txt,a}", "cat {o*,a}"]);
+      expect(decideWith({ command: "cat {README.md,sub}", skipPermissions: true }).kind).toBe(
+        "run",
+      );
+      expect(bash("cat '{ox,README.md}'").kind).not.toBe("refuse");
+    });
+
+    /** @scenario "A wildcard that can lead outside the folder asks" */
+    it("refuses only where the rest of a wildcard can follow an outside match", () => {
+      fs.mkdirSync(path.join(top, "out"));
+      fs.writeFileSync(path.join(top, "out", "x.txt"), "outside\n");
+      fs.symlinkSync("../out/x.txt", path.join(root, "q1"));
+      fs.mkdirSync(path.join(root, "qz"));
+      fs.writeFileSync(path.join(root, "qz", "x.txt"), "x\n");
+      expectAsk(["cat q*/x.txt", "cat q*/*.txt"]);
+      refusedEverywhere(["cat q*"]);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a write and asks a read for a link it cannot read", () => {
+      if (process.getuid?.() === 0) return;
+      fs.mkdirSync(path.join(root, "locked"));
+      fs.symlinkSync("locked/x", path.join(root, "u1"));
+      fs.chmodSync(path.join(root, "locked"), 0o000);
+      try {
+        expect(tool(write("u1"), true)).toMatchObject({ kind: "refuse" });
+        expect(tool({ tool: "local_read", params: { path: "u1" } }).kind).toBe("ask");
+      } finally {
+        fs.chmodSync(path.join(root, "locked"), 0o755);
+      }
+    });
+
+    /** @scenario "A line is read where bash ends it" */
+    it("refuses a wildcard past the match limit when the matches read show one outside", () => {
+      fs.mkdirSync(path.join(top, "out"));
+      fs.writeFileSync(path.join(top, "out", "x.txt"), "outside\n");
+      fs.mkdirSync(path.join(root, "far"));
+      fs.mkdirSync(path.join(root, "near"));
+      for (let index = 0; index <= LINE_LIMITS.matches; index += 1) {
+        fs.symlinkSync(path.join(top, "out", "x.txt"), path.join(root, "far", `${index}`));
+        fs.writeFileSync(path.join(root, "near", `${index}`), "");
+      }
+      refusedEverywhere(["cat far/*"]);
+      expect(decideWith({ command: "cat near/*", skipPermissions: true }).kind).toBe("run");
+    });
+
+    const refused = /Only paths inside|cannot be read to its end|changed since/;
+
+    const refusedEverywhere = (commands: readonly string[]): void =>
+      expectRefusedEverywhere({ root, commands, grants: ["* *", "cat *", "cp *"] });
+  });
+});
+
+const bashIn = ({
+  root,
+  command,
+  grants = [],
+  skipPermissions = false,
+}: {
+  root: string;
+  command: string;
+  grants?: readonly string[];
+  skipPermissions?: boolean;
+}): PolicyDecision =>
+  decide({
+    call: { tool: "local_bash", params: { command } },
+    root,
+    grants: new Set(grants),
+    skipPermissions,
+  });
+
+/** Every command is refused alone, under the grants and with checks off; `place` is named. */
+function expectRefusedEverywhere({
+  root,
+  commands,
+  grants,
+  place,
+}: {
+  root: string;
+  commands: readonly string[];
+  grants: readonly string[];
+  place?: string;
+}): void {
+  for (const command of commands) {
+    for (const decision of [
+      bashIn({ root, command }),
+      bashIn({ root, command, grants }),
+      bashIn({ root, command, skipPermissions: true }),
+    ]) {
+      expect(decision, command).toMatchObject({ kind: "refuse" });
+      if (place !== undefined) {
+        expect(decision, command).toMatchObject({
+          code: "path_refused",
+          message: expect.stringContaining(place),
+        });
+      }
+    }
+  }
+}
+
+const RANK = { run: 0, ask: 1, refuse: 2 } as const;
+
+/** A write through each link is answered at least as strictly as the same write to its place. */
+function expectNeverLooser({
+  root,
+  grants,
+  links,
+  writes,
+}: {
+  root: string;
+  grants: readonly string[];
+  links: readonly (readonly [string, string])[];
+  writes: readonly string[];
+}): void {
+  for (const [link, place] of links) {
+    for (const write of writes) {
+      const direct = bashIn({ root, command: `${write} ${place} a.b c`, grants }).kind;
+      const linked = bashIn({ root, command: `${write} ${link} a.b c`, grants }).kind;
+      expect(RANK[linked], `${write} ${link} ${grants.join()}`).toBeGreaterThanOrEqual(
+        RANK[direct],
+      );
+    }
+  }
+}
 
 /** The pattern an asking decision would grant; fails the test for any other decision. */
 function patternOf(decision: PolicyDecision): string {

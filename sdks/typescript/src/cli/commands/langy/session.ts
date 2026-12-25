@@ -34,6 +34,7 @@ import {
   readFile,
   writeFile,
   writeLangwatchEnv,
+  writePlace,
 } from "./fs-ops";
 import { decide } from "./policy";
 import { RelayClient } from "./relay-client";
@@ -84,6 +85,12 @@ interface PendingPermission {
   summary: string;
   /** Every pattern an "allow this pattern" answer grants for this call. */
   patterns: string[];
+  /** Why it asked, with the grants and mode it was decided under, to judge it again by. */
+  reason: string;
+  grants: ReadonlySet<string>;
+  skipPermissions: boolean;
+  /** Where a write led when the card was made. */
+  place: string | undefined;
   /** Closes the selector when the card answered first. */
   closeSelector?: () => void;
 }
@@ -120,6 +127,8 @@ class SharedFolderSession {
   /** Every call this session took, so a replayed one is never taken twice. */
   private readonly handled = new Set<string>();
   private readonly pending = new Map<string, PendingPermission>();
+  /** Where each write led when it was decided, so the write refuses if that changes. */
+  private readonly decidedPlaces = new Map<string, string>();
   private readonly background: { pid: number; logPath: string }[] = [];
   private readonly askQueue: TerminalAsk[] = [];
   private selectorOpen = false;
@@ -302,11 +311,13 @@ class SharedFolderSession {
       await this.executeCommand(call, { answered });
       return;
     }
+    const decided = this.decidedPlaces.get(call.callId);
+    this.decidedPlaces.delete(call.callId);
     try {
       const text =
         call.tool === "local_langwatch_env"
-          ? await this.writeCredentials(call)
-          : runFileTool({ call, root: this.root });
+          ? await this.writeCredentials(call, decided)
+          : runFileTool({ call, root: this.root, ...(decided ? { decided } : {}) });
       this.ui.callResult({ call, text });
       this.sendResult({ callId: call.callId, text });
     } catch (error) {
@@ -318,7 +329,7 @@ class SharedFolderSession {
    * The project's key, fetched here and written here. It goes into the file
    * and nowhere else: not the result, not the terminal, not the panel.
    */
-  private async writeCredentials(call: LocalCall): Promise<string> {
+  private async writeCredentials(call: LocalCall, decided?: string): Promise<string> {
     if (call.tool !== "local_langwatch_env") return "";
     const { project, readProjectApiKey, endpoint } = this.options;
     const file = call.params.path ?? ".env";
@@ -335,6 +346,7 @@ class SharedFolderSession {
       apiKey,
       endpoint,
       projectName: project.name,
+      ...(decided ? { decided } : {}),
     });
   }
 
@@ -370,13 +382,13 @@ class SharedFolderSession {
         this.background.push({ pid: output.pid, logPath: output.logPath ?? "" });
       }
       stopSpinner();
-      const notice = noticeAfterRun();
+      const notice = joinNotices([noticeAfterRun(), command.logNote]);
       this.ui.callOutcome({ call, output });
       if (notice !== null) this.ui.note(notice);
       this.sendResult({ callId: call.callId, output: withNotice({ output, notice }) });
     } catch (error) {
       stopSpinner();
-      this.failCommand({ call, error, notice: noticeAfterRun() });
+      this.failCommand({ call, error, notice: joinNotices([noticeAfterRun(), command.logNote]) });
     } finally {
       this.running.delete(call.callId);
     }
@@ -404,6 +416,8 @@ class SharedFolderSession {
       this.sendFailure({ callId: call.callId, code: decision.code, message: decision.message });
       return;
     }
+    const place = decidedPlace({ call, root: this.root });
+    if (place !== undefined) this.decidedPlaces.set(call.callId, place);
     if (decision.kind === "ask") {
       this.askPermission({ call, decision });
       return;
@@ -424,6 +438,10 @@ class SharedFolderSession {
       call,
       summary: decision.summary,
       patterns: decision.patterns,
+      reason: decision.reason,
+      grants: new Set(this.grants),
+      skipPermissions: this.skipPermissions,
+      place: this.decidedPlaces.get(call.callId),
     });
     this.client.send({
       type: "permission_required",
@@ -521,6 +539,7 @@ class SharedFolderSession {
       }),
     });
     if (this.runIfAllowed({ waiting, decision })) return;
+    this.decidedPlaces.delete(callId);
     this.sendFailure({
       callId,
       code: "permission_denied",
@@ -548,6 +567,7 @@ class SharedFolderSession {
       }),
     });
     if (this.runIfAllowed({ waiting, decision })) return;
+    this.decidedPlaces.delete(callId);
     this.sendFailure({
       callId,
       code: decision === "expired" ? "permission_expired" : "permission_denied",
@@ -558,7 +578,11 @@ class SharedFolderSession {
     });
   }
 
-  /** Whether the answer allowed the call; an allowed one is granted and run. */
+  /**
+   * Whether the answer allowed the call. An allowed one is judged again as the
+   * card was made: a refusal now is refused, another question is asked anew,
+   * and only the same question or a run goes ahead.
+   */
   private runIfAllowed({
     waiting,
     decision,
@@ -566,11 +590,31 @@ class SharedFolderSession {
     waiting: PendingPermission;
     decision: string;
   }): boolean {
+    if (decision !== "allow_once" && decision !== "allow_pattern") return false;
+    const { call } = waiting;
+    const now = decide({
+      call: call as LocalToolCall,
+      root: this.root,
+      grants: waiting.grants,
+      skipPermissions: waiting.skipPermissions,
+    });
+    const place = decidedPlace({ call, root: this.root });
+    if (now.kind === "refuse") {
+      this.decidedPlaces.delete(call.callId);
+      this.ui.callRefused({ call, message: now.message });
+      this.sendFailure({ callId: call.callId, code: now.code, message: now.message });
+      return true;
+    }
+    if (place === undefined) this.decidedPlaces.delete(call.callId);
+    else this.decidedPlaces.set(call.callId, place);
+    if (now.kind === "ask" && !sameQuestion({ waiting, now, place })) {
+      this.askPermission({ call, decision: now });
+      return true;
+    }
     if (decision === "allow_pattern") {
       for (const pattern of waiting.patterns) this.grants.add(pattern);
     }
-    if (decision !== "allow_once" && decision !== "allow_pattern") return false;
-    void this.execute(waiting.call, { answered: true });
+    void this.execute(call, { answered: true });
     return true;
   }
 
@@ -603,6 +647,7 @@ class SharedFolderSession {
     }
     this.pending.get(callId)?.closeSelector?.();
     this.pending.delete(callId);
+    this.decidedPlaces.delete(callId);
     this.client.forgetInFlight(callId);
   }
 }
@@ -670,15 +715,66 @@ function denialMessage({ summary, reason }: { summary: string; reason?: string }
   return `The developer denied ${summary} and said: ${reason}. Do that instead, and do not run the command again in this turn.`;
 }
 
-/** One file tool, as its text answer. */
-function runFileTool({ call, root }: { call: LocalCall; root: string }): string {
+/** The notices for one command as one line, or null when there is none. */
+function joinNotices(notices: (string | null | undefined)[]): string | null {
+  const kept = notices.filter((notice): notice is string => typeof notice === "string");
+  return kept.length === 0 ? null : kept.join(" ");
+}
+
+/** Where a write call's path leads now, or undefined for a call that writes no file. */
+/** True when a call judged again asks what its card asked, about the same place. */
+function sameQuestion({
+  waiting,
+  now,
+  place,
+}: {
+  waiting: PendingPermission;
+  now: Extract<ReturnType<typeof decide>, { kind: "ask" }>;
+  place: string | undefined;
+}): boolean {
+  return (
+    now.reason === waiting.reason &&
+    place === waiting.place &&
+    now.patterns.length === waiting.patterns.length &&
+    now.patterns.every((pattern, index) => pattern === waiting.patterns[index])
+  );
+}
+
+/** The path a file tool writes, or undefined for a call that writes no file. */
+function writeTargetOf(call: LocalCall): string | undefined {
+  if (call.tool === "local_write" || call.tool === "local_edit") return call.params.path;
+  if (call.tool === "local_langwatch_env") return call.params.path ?? ".env";
+  return undefined;
+}
+
+function decidedPlace({ call, root }: { call: LocalCall; root: string }): string | undefined {
+  const target = writeTargetOf(call);
+  if (target === undefined) return undefined;
+  try {
+    return writePlace({ target, root });
+  } catch {
+    return undefined;
+  }
+}
+
+/** One file tool, as its text answer; a write goes to the place decided on or not at all. */
+function runFileTool({
+  call,
+  root,
+  decided,
+}: {
+  call: LocalCall;
+  root: string;
+  decided?: string;
+}): string {
+  const at = decided ? { decided } : {};
   switch (call.tool) {
     case "local_read":
       return readFile({ params: call.params, root });
     case "local_write":
-      return writeFile({ params: call.params, root });
+      return writeFile({ params: call.params, root, ...at });
     case "local_edit":
-      return editFile({ params: call.params, root });
+      return editFile({ params: call.params, root, ...at });
     case "local_grep":
       return grep({ params: call.params, root });
     case "local_find":
