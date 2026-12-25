@@ -23,6 +23,8 @@ export interface DailyBarChartProps {
   bars: readonly DailyBar[];
   /** Labels spread evenly under the bars: the first, middle and last day. */
   axis: readonly string[];
+  /** The bar the middle one of three labels names, which it then sits under; else the centre. */
+  axisMiddleBar?: number;
   /** What a screen reader hears in place of the bars. */
   summary: string;
   /** Height of the bar area. */
@@ -77,6 +79,7 @@ function BarMarker({ name }: { name: string }) {
 export function DailyBarChart({
   bars,
   axis,
+  axisMiddleBar,
   summary,
   height = "96px",
   colorPalette = "orange",
@@ -136,9 +139,20 @@ export function DailyBarChart({
           );
         })}
       </Box>
-      <HStack justify="space-between">
-        {axis.map((label) => (
-          <Text key={label} textStyle="micro" color="fg.muted">
+      <HStack justify="space-between" position="relative">
+        {axis.map((label, index) => (
+          <Text
+            key={label}
+            textStyle="micro"
+            color="fg.muted"
+            {...(axisMiddleBar !== undefined && axis.length === 3 && index === 1
+              ? {
+                  position: "absolute",
+                  left: `${((axisMiddleBar + 0.5) / bars.length) * 100}%`,
+                  transform: "translateX(-50%)",
+                }
+              : {})}
+          >
             {label}
           </Text>
         ))}

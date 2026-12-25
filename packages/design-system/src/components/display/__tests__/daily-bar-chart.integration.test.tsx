@@ -40,6 +40,7 @@ describe("DailyBarChart", () => {
           title: `${index + 1} Nov: ${index + 1} events`,
         }))}
         axis={["1 Nov", "15 Nov", "30 Nov"]}
+        axisMiddleBar={14}
         summary="Events per day this month, from 1 Nov."
         data-testid="month-chart"
       />,
@@ -49,7 +50,8 @@ describe("DailyBarChart", () => {
     expect(bar).toHaveAttribute("aria-label", "3 Nov: 3 events");
     await userEvent.setup().hover(bar);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("3 Nov: 3 events");
-    expect(screen.getByText("15 Nov")).toBeInTheDocument();
+    const middle = Number.parseFloat(getComputedStyle(screen.getByText("15 Nov")).left);
+    expect(middle).toBeCloseTo((14.5 / 30) * 100);
     expect(screen.getByText("Events per day this month, from 1 Nov.")).toBeInTheDocument();
   });
 

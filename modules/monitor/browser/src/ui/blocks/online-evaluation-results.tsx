@@ -208,10 +208,12 @@ function barTopOf(results: OnlineEvaluationResults): number | undefined {
   return undefined;
 }
 
+const middleOf = ({ series }: OnlineEvaluationResults) => Math.floor((series.length - 1) / 2);
+
 /** The first, middle and last bucket's labels, each once. */
 function axisOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   const { series } = results;
-  const picks = [series[0], series[Math.floor((series.length - 1) / 2)], series.at(-1)];
+  const picks = [series[0], series[middleOf(results)], series.at(-1)];
   return [...new Set(picks.flatMap((point) => (point ? [label(point.start)] : [])))];
 }
 
@@ -718,6 +720,7 @@ export function OnlineEvaluationResultsBody({
           <DailyBarChart
             bars={bars}
             axis={axisOf({ results, label })}
+            axisMiddleBar={middleOf(results)}
             summary={`${chart.title} ${per}: ${bars.map((bar) => bar.title).join(", ")}.`}
             height="160px"
             colorPalette="blue"
