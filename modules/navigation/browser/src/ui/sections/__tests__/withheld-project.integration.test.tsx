@@ -32,6 +32,7 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
       getAll: server.query("workflow.getAll"),
     },
     agents: { getAll: server.query("agents.getAll") },
+    boards: { listInOrganization: server.query("boards.listInOrganization") },
     project: { personalPrivacy: { useQuery: () => server.state.privacy } },
   },
 }));

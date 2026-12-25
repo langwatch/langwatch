@@ -14,7 +14,13 @@ import {
   pickModelMetadata,
   pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
-import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
+import {
+  APICallError,
+  type LanguageModelUsage,
+  type ModelMessage,
+  RetryError,
+  type SystemModelMessage,
+} from "ai";
 
 import type { ExecutionDialect } from "./execution-handle.rules.ts";
 import { runsOnOpenAiChat } from "./judge-verdict-wire.rules.ts";
@@ -122,14 +128,25 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
 
 /**
  * Reasoning off on an OpenAI model whose entry can turn it off: OpenAI's chat completions refuse
- * function tools, so the verdict tool, under any other reasoning effort.
+ * function tools, so the verdict tool, under any other effort. A model that always reasons
+ * answers without a tool, and takes the caller's effort where its entry lists it.
  */
-function reasoningOffOptionsOf(model: string): ProviderOptions {
+function reasoningOptionsOf({
+  model,
+  effort,
+}: {
+  model: string;
+  effort: string | undefined;
+}): ProviderOptions {
   const providerKey = model.split("/")[0] ?? "";
   if (!runsOnOpenAiChat(model)) return {};
   const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
-  if (!reasoning?.canDisable || !reasoning.allowedValues.includes("none")) return {};
-  return { [providerKey]: { reasoningEffort: "none" } };
+  if (!reasoning) return {};
+  if (reasoning.canDisable && reasoning.allowedValues.includes("none")) {
+    return { [providerKey]: { reasoningEffort: "none" } };
+  }
+  if (!reasoning.allowedValues.some((allowed) => allowed === effort)) return {};
+  return { [providerKey]: { reasoningEffort: effort } };
 }
 
 /** The prompt of one judge call: system turn, messages and the provider hints (ADR-249). */
@@ -138,22 +155,24 @@ export function judgePromptOf({
   system,
   messages,
   cache,
+  reasoningEffort,
 }: {
   /** The model that runs, provider prefixed. */
   model: string;
   system: string;
   messages: readonly JudgeMessage[];
   cache?: JudgePromptCache;
+  reasoningEffort?: string | undefined;
 }): {
   system: string | SystemModelMessage;
   messages: ModelMessage[];
   providerOptions?: ProviderOptions;
 } {
   const cacheKey = promptCacheKeyOptionsOf(cache).providerOptions ?? {};
-  const reasoningOff = reasoningOffOptionsOf(model);
-  const providerKeys = new Set([...Object.keys(cacheKey), ...Object.keys(reasoningOff)]);
+  const reasoning = reasoningOptionsOf({ model, effort: reasoningEffort });
+  const providerKeys = new Set([...Object.keys(cacheKey), ...Object.keys(reasoning)]);
   const providerOptions: ProviderOptions = Object.fromEntries(
-    [...providerKeys].map((key) => [key, { ...cacheKey[key], ...reasoningOff[key] }]),
+    [...providerKeys].map((key) => [key, { ...cacheKey[key], ...reasoning[key] }]),
   );
   return {
     system: judgeSystemOf({ system, messages, ...(cache ? { cache } : {}) }),
@@ -292,6 +311,16 @@ export function judgeTemperatureOptionOf({
   if (supported.length > 0 && !accepts) return {};
   if (temperature !== undefined) return { temperature };
   return deterministic && accepts ? { temperature: 0 } : {};
+}
+
+/**
+ * Whether the provider refused the call because the model takes only its default temperature, 1.
+ * The catalogue cannot tell for a model it does not know, so the refusal itself is read.
+ */
+export function isTemperatureRefused(error: unknown): boolean {
+  const refusal = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(refusal) || refusal.statusCode !== 400) return false;
+  return /temperature/i.test(refusal.message) && /only the default \(1\)/i.test(refusal.message);
 }
 
 type SchemaIssue = { path: PropertyKey[]; message: string };
