@@ -645,7 +645,10 @@ async function liveWorker({ events }: { events: ReplayEvent[] }) {
   const app = await NurturingModule.create({
     dependencies: {
       users: peopleWithEmails(),
-      organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
+      organizations: createApiFixture<OrganizationApi>(
+        { findHeldSignUps: async () => [] },
+        "OrganizationApi",
+      ),
     },
     config: {
       customerIoRegion: void 0,
