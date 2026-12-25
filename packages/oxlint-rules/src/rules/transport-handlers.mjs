@@ -9,6 +9,7 @@ const FLUENT_ENDPOINT_METHODS = new Set([
   "withInput",
   "withOutput",
   "withPermission",
+  "withPermissionWhenPresent",
   "withoutPermission",
   "withStatus",
   "withMiddlewareContext",
