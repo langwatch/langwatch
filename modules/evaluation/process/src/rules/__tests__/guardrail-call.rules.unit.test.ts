@@ -149,14 +149,16 @@ describe("what a judge is handed on a guardrail call", () => {
   /** @scenario "A judge asked about an image still reads the named variables" */
   it("hands it the named variable beside the image, and the contexts as they were sent", () => {
     const image = "https://files.example.com/receipt.png";
-    const { data, placeholders } = guardrailDataOf({
+    const handed = guardrailDataOf({
       checkType: JUDGE,
       sent: { output: image, contexts: ["the policy"], order: { id: 1 } },
       settings,
     });
 
-    expect(data).toMatchObject({ output: image, contexts: JSON.stringify(["the policy"]) });
-    expect(placeholders).toMatchObject({ order: { id: 1 } });
+    expect(handed).toMatchObject({
+      data: { output: image, contexts: JSON.stringify(["the policy"]) },
+      placeholders: { order: { id: 1 } },
+    });
   });
 
   it("reads the names in a judge written as messages", () => {
