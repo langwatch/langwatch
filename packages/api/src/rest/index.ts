@@ -369,6 +369,7 @@ export {
 export type { RestDeclaredResult, RestSharedPath } from "./declaration.ts";
 
 // Named by every declaration's inferred type, so a module's declaration emit can name them.
+export type { AskFieldPermission } from "./declaration.ts";
 export type {
   ApiEntitlement,
   EntitlementOptions,
