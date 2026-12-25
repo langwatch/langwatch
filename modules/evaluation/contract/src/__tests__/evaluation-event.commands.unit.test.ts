@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { timedInReportOrder } from "../evaluation-report-order.ts";
+import { timedInReportOrder } from "../evaluation-event.commands.ts";
 
 const timesOf = (reports: { evaluationId: string; occurredAt: number }[]) =>
   timedInReportOrder({ reports }).map(({ evaluationId, occurredAt }) => [evaluationId, occurredAt]);
