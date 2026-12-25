@@ -86,9 +86,8 @@ const MEMBER_BATCH_SIZE = 100;
 type MemberBatch = Readonly<{ userIds: readonly string[]; traits: Partial<CioPersonTraits> }>;
 
 /**
- * Sends each recorded signal once, as main sent it: Customer.io through the
- * moved billing rules, PostHog as main's trackServerEvent. A failed sink only
- * logs, bar claimed and once-per-person sends. @see specs/features/customer-io-nurturing-integration.feature
+ * Sends each recorded signal once to Customer.io and PostHog. A failed sink only logs,
+ * bar claimed and once-per-person sends. @see specs/features/customer-io-nurturing-integration.feature
  */
 export class NurturingDeliveryService {
   private constructor(
