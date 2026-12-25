@@ -36,9 +36,10 @@ import {
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
-/** A conversation has no metadata, so a new condition there starts on its user. */
 function emptyWordsFor(scope: ConditionScope): ConditionWords {
-  return scope === "conversation" ? { field: "user", op: "=", value: "", key: "" } : EMPTY_WORDS;
+  return scope === "conversation"
+    ? { ...EMPTY_WORDS, field: "conversation_metadata" }
+    : EMPTY_WORDS;
 }
 
 /** A condition the words cannot say: its SQL as written, and Remove. */

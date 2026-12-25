@@ -211,6 +211,7 @@ function timePeriodLabel(minutes: number): string {
   if (minutes < 60) return `last ${minutes} minutes`;
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
+  if (remainder === 0 && hours > 24 && hours % 24 === 0) return `last ${hours / 24} days`;
   if (remainder === 0) {
     return hours === 1 ? "last 1 hour" : `last ${hours} hours`;
   }
