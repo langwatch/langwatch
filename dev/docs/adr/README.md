@@ -160,6 +160,7 @@ Reusable framework decisions live with their packages:
 | [275](./275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md)  | Online evaluation spend is checked and charged on the gateway budget ledger                                                | Proposed                  |
 | [276](./276-the-models-playground-runs-through-the-models-door.md)                    | The Models Playground runs through the models door, paid as a model call                                                   | Accepted                  |
 | [279](./279-background-outbox-work-gives-way-to-a-busy-database.md)                   | Background outbox work gives way to a busy database                                                                        | Accepted                  |
+| [280](./280-a-signed-in-mcp-client-lists-langwatch-models-on-the-platform.md)         | A signed-in MCP client lists LangWatch models on the platform and is offered no organization tool                          | Accepted                  |
 | [281](./281-language-detection-runs-in-nlpgo.md)                                      | Language detection runs in nlpgo, on a small copy of lingua-go                                                             | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework

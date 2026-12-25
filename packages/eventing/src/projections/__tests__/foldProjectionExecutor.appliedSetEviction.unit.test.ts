@@ -122,6 +122,51 @@ describe("FoldProjectionExecutor applied-set eviction", () => {
     });
   });
 
+  describe("given two events sent under one idempotency key", () => {
+    const first = { ...makeEvent("first", 1000), idempotencyKey: "one-key" };
+    const second = { ...makeEvent("second", 1001), idempotencyKey: "one-key" };
+    const folded = async (input: {
+      options: { lastCopyWins?: boolean };
+      events: Event[];
+      isFirstApplied?: boolean;
+    }): Promise<string[]> => {
+      const { store } = durableStore({
+        state: input.isFirstApplied ? { ids: ["first"], LastEventOccurredAt: 1000 } : null,
+        appliedEventIds: input.isFirstApplied ? ["one-key"] : [],
+      });
+      const fold = createMockFoldProjectionDefinition("copies", {
+        store,
+        init,
+        apply: appendingApply(),
+        options: input.options,
+      });
+      const state = await executor.executeBatch(fold, input.events, {
+        aggregateId: TEST_CONSTANTS.AGGREGATE_ID,
+        tenantId,
+      });
+      return state.ids;
+    };
+
+    /** @scenario "a fold whose last copy wins folds the newest copy sent under one key" */
+    it("folds the newest copy where the last copy wins, and the first elsewhere", async () => {
+      const events = [second, first];
+
+      expect(await folded({ options: { lastCopyWins: true }, events })).toEqual(["second"]);
+      expect(await folded({ options: {}, events })).toEqual(["first"]);
+    });
+
+    /** @scenario "a fold whose last copy wins folds the newest copy sent under one key" */
+    it("folds a later copy on its own only where the last copy wins", async () => {
+      const later = { events: [second], isFirstApplied: true };
+
+      expect(await folded({ options: { lastCopyWins: true }, ...later })).toEqual([
+        "first",
+        "second",
+      ]);
+      expect(await folded({ options: {}, ...later })).toEqual(["first"]);
+    });
+  });
+
   describe("given a fresh delivery with nothing previously applied", () => {
     describe("when it commits", () => {
       it("records exactly the delivered ids, keeping the set bounded", async () => {

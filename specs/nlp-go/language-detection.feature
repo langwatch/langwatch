@@ -69,6 +69,12 @@ Feature: The NLP engine answers the language detection evaluator
       When the caller leaves before a text is read, or between the output and the input
       Then the texts that are left are not read
 
+    @unit
+    Scenario: Long texts checked at the same time get the answer each gets alone
+      Given a text long enough that its score in every language is too small for a plain number
+      When the engine checks it several times at the same time
+      Then each result has the verdict, the languages and the confidence the text gets on its own
+
   Rule: The verdicts stay the ones that were compared with langevals
 
     @unit
@@ -90,5 +96,6 @@ Feature: The NLP engine answers the language detection evaluator
     Scenario: Settings the evaluator does not know are refused
       When a caller posts an unknown check, language or number
       Then the response status is 400
-      And the response and the log name the setting and what it takes, never the value it held
+      And the response names the setting and what it takes, never the value it held
+      And the log says only that the request was refused
       And neither the response nor the log carries the texts
