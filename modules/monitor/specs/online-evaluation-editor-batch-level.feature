@@ -158,7 +158,7 @@ Feature: Batch level in the online evaluation editor
 
   @integration
   Scenario: The level settings offer Batch
-    When the member opens the level token in Plain words
+    When the member opens the level token in Simple
     Then Trace, Conversation and Batch can be picked, with no "Soon" label
 
   @integration
@@ -166,13 +166,14 @@ Feature: Batch level in the online evaluation editor
     When the member picks Batch
     Then the period offers Hourly, Daily and Weekly, with Daily picked
     And the item offers Trace and Conversation
-    And the hint names this hour at the project's minute, such as "Every day at 16:37, over the day before."
+    And the hour picked is this hour at the project's minute
+    And picking Hourly, which has no hour to pick, says when it runs
 
   @integration
   Scenario: Picking Batch over traces bounds the statement by the window
     When the member picks Batch
     Then the Query tab reads FROM traces and bounds OccurredAt by the period start and end
-    And Plain words reads "Every day's traces from your live application, not tests or simulations, the judge reads the input and the output."
+    And Simple reads "Every day's traces from your live application, not tests or simulations, the judge reads the input and the output."
 
   @integration
   Scenario: Picking Conversation as the batch item reads the conversations view
@@ -190,7 +191,7 @@ Feature: Batch level in the online evaluation editor
 
   @integration
   Scenario: A weekly batch of conversations saves from plain words alone
-    Given a new evaluation on Plain words
+    Given a new evaluation on Simple
     When the member opens the level, picks Batch, Weekly and Conversation, then closes it and saves
     Then no refusal about the batch's window is shown at any step
     And the online evaluation is written over conversations bounded by the week, with the weekly schedule

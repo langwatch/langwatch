@@ -5,8 +5,8 @@ Feature: One statement edited in words or as a query
 
   @integration
   Scenario: The first tab shows its pane and Query edits the text
-    Given a statement editor with Plain words and Query tabs
-    Then the Plain words pane shows
+    Given a statement editor with Simple and Query tabs
+    Then the Simple pane shows
     When I open Query and type
     Then the change handler receives the new statement
 
@@ -21,7 +21,7 @@ Feature: One statement edited in words or as a query
   Scenario: Words left behind by a Query edit stay readable under a small notice
     Given a Query edit with an issue at line 3 left the words not editable
     Then the words still show, with one small line under them
-    And it says the issue is on line 3, that Query shows it, and that the words are the last version that worked
+    And it says the issue is on line 3
     And it offers Open Query
 
   @integration
@@ -31,11 +31,11 @@ Feature: One statement edited in words or as a query
     Then the retry handler runs
 
   @integration
-  Scenario: The words say why they wait
+  Scenario: The words wait only while the query is checked
     Given a statement still being checked
     Then the words tab says the query is being checked
     Given a statement that says more than the words can show
-    Then the words tab says so and offers Open Query
+    Then the words show with nothing added
 
   @integration
   Scenario: An empty statement shows the hint under Query

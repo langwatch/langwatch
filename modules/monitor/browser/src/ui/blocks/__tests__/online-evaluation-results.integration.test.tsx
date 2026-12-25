@@ -133,7 +133,7 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
     expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
     expect(bars[1]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
     expect(bars[2]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
-    expect(screen.getByText("per hour, click a bar to open those traces")).toBeInTheDocument();
+    expect(screen.getByText("per hour")).toBeInTheDocument();
   });
 
   /** @scenario "A window where everything failed still draws a bar" */

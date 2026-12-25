@@ -174,9 +174,6 @@ function ColumnMapping({
 }) {
   return (
     <VStack align="stretch" gap={1.5} data-testid="backtest-mapping">
-      <Text textStyle="xs" color="fg.muted">
-        A dataset row has no trace. Point each variable at a column.
-      </Text>
       <Grid templateColumns="minmax(0, 0.8fr) auto minmax(0, 1fr)" gap={2} alignItems="center">
         {variables.map((variable) => (
           <Box key={variable} display="contents">
@@ -667,11 +664,7 @@ function TracesBacktest({
   const cost = testCostWordsOf({ count, costPerCallUsd: estimate?.costPerCallUsd });
   const agreement = done === undefined ? "" : traceAgreementLineOf(done);
   const tally = done === undefined ? "" : verdictTallyLineOf(done.rows);
-  const intro =
-    monitorId === undefined
-      ? "Runs the judge on the latest traces the query matched."
-      : "Runs the judge on the latest traces the query matched, beside the current version.";
-  const plan = cost === "" ? intro : `${intro} Costs ${cost} to run.`;
+  const plan = cost === "" ? "" : `Costs ${cost} to run.`;
   const status = waiting ?? (agreement || tally || plan);
   return (
     <VStack align="stretch" gap={2.5}>

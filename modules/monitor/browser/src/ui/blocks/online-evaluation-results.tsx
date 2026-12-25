@@ -216,7 +216,7 @@ function axisOf({ results, label }: { results: OnlineEvaluationResults; label: L
 
 function LabelShares({ results }: { results: OnlineEvaluationResults }) {
   return (
-    <Card title="Share of labels" description="Most common first" padding="lg">
+    <Card title="Share of labels" padding="lg">
       <VStack align="stretch" gap={2.5} data-testid="results-label-share">
         {results.totals.labels.map((entry) => (
           <HStack
@@ -287,7 +287,6 @@ function FailureReasons({
     >
       <Card
         title={`Why some ${judgedNounOf(level).many} were not judged`}
-        description="Most frequent first"
         padding="none"
         footer={
           hidden > 0 ? (
@@ -382,7 +381,7 @@ function ScoreSpread({
   }));
   const mid = (histogram.min + histogram.max) / 2;
   return (
-    <Card title="Score spread" description="Ten equal bins, lowest to highest score" padding="lg">
+    <Card title="Score spread" padding="lg">
       <DailyBarChart
         bars={bars}
         axis={[formatScore(histogram.min), formatScore(mid), formatScore(histogram.max)]}
@@ -652,7 +651,7 @@ export function OnlineEvaluationResultsBody({
         </StatTile>
         <StatTile
           label="Cost"
-          hint={cost.known ? "in this window" : costHintOf({ canViewCost })}
+          hint={cost.known ? undefined : costHintOf({ canViewCost })}
           data-testid="results-cost"
         >
           <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
@@ -664,7 +663,7 @@ export function OnlineEvaluationResultsBody({
       {topicTiles === undefined && (
         <Card
           title={chart.title}
-          description={openBar ? `${reads}, click a bar to open those traces` : reads}
+          description={reads}
           padding="lg"
           actions={
             tracesHrefOf && (

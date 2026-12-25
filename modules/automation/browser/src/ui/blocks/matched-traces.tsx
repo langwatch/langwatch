@@ -13,10 +13,9 @@ import {
   type MatchedTrace,
 } from "../../model/trigger-match-preview.ts";
 
-const GAP_WORDS: Readonly<Record<TriggerMatchPreviewGap, string>> = {
-  value: "A value alert watches one number, so there are no single traces to list.",
+const GAP_WORDS: Readonly<Record<Exclude<TriggerMatchPreviewGap, "value">, string>> = {
   trace_id: "Add TraceId to the columns the query selects to see matching traces here.",
-  invalid: "This query cannot be used in an automation yet, so there is nothing to preview.",
+  invalid: "This query cannot be used in an automation yet.",
 };
 
 function Note({ children }: { children: string }) {
@@ -155,7 +154,7 @@ export function MatchedTraces({
     case "no_permission":
       return <Note>You need permission to see traces to preview what this matches.</Note>;
     case "unavailable":
-      return <Note>{GAP_WORDS[state.reason]}</Note>;
+      return state.reason === "value" ? null : <Note>{GAP_WORDS[state.reason]}</Note>;
     case "failed":
       return (
         <VStack align="start" gap={2} role="alert">
@@ -168,9 +167,7 @@ export function MatchedTraces({
         </VStack>
       );
     case "empty":
-      return (
-        <Note>Nothing matched in the last 7 days. The automation acts on the next match.</Note>
-      );
+      return <Note>Nothing matched in the last 7 days.</Note>;
     case "ready":
       return <TraceList state={state} traceHref={traceHref} />;
   }

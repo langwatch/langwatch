@@ -229,8 +229,8 @@ describe("StatementMatchPreview", () => {
   });
 
   describe("given a query with nothing single to list", () => {
-    /** @scenario "A value alert explains that it has no single matches" */
-    it("explains a value alert and shows an example alert with its threshold", async () => {
+    /** @scenario "A value alert shows only its message" */
+    it("shows an example alert with its threshold and no matches column", async () => {
       const { calls } = renderPreview(
         {},
         {
@@ -240,8 +240,8 @@ describe("StatementMatchPreview", () => {
         },
       );
 
-      expect(await screen.findByText(/A value alert watches one number/)).toBeVisible();
       await waitFor(() => expect(message()).toHaveTextContent("42"));
+      expect(screen.queryByText("What it matches")).toBeNull();
       expect(message()).toHaveTextContent("Example data");
       expect(calls).toEqual([]);
     });

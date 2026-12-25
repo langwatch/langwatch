@@ -1917,7 +1917,7 @@ describe("given Test it", () => {
     await user().click(await screen.findByTestId("test-disagree-trace_2"));
 
     const feedback = await screen.findByTestId("test-feedback");
-    expect(feedback).toHaveTextContent("Langy suggests how to change the code.");
+    expect(feedback).toHaveTextContent("You disagree with 1 verdict.");
     await user().click(within(feedback).getByTestId("test-feedback-ask"));
     await waitFor(() => expect(langyAsks).toHaveLength(1));
     const question = (langyAsks[0] as { question: string }).question;
@@ -3018,7 +3018,7 @@ describe("given the micro-batch is on for the project", () => {
     renderWithMicrobatch();
     await name("Token spike");
     await pickEngine("query");
-    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    await user().click(screen.getByText("Simple", { selector: "span" }));
     const sentence = screen.getByTestId("plain-words-sentence");
     expect(sentence).toHaveTextContent(
       "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched.",
@@ -3032,7 +3032,7 @@ describe("given the micro-batch is on for the project", () => {
     ).toBeInTheDocument();
 
     await user().click(screen.getByText("Score", { selector: "span" }));
-    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    await user().click(screen.getByText("Simple", { selector: "span" }));
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
       "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score.",
     );
@@ -3043,7 +3043,7 @@ describe("given the micro-batch is on for the project", () => {
     renderWithMicrobatch();
     await writeStatement(MATCHED);
     const sentence = async () => {
-      await user().click(screen.getByText("Plain words", { selector: "span" }));
+      await user().click(screen.getByText("Simple", { selector: "span" }));
       return screen.getByTestId("plain-words-sentence");
     };
 
@@ -3917,20 +3917,17 @@ describe("given conditions kept from an earlier setup", () => {
   }
 
   /** @scenario "A moved evaluation shows its kept conditions under What to evaluate" */
-  it("shows each condition's field, rule and value with a note on where they came from", () => {
+  it("shows each condition's field, rule and value", () => {
     store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
     renderEdit();
     const block = onlyWhen();
     expect(block.getByLabelText("Condition 1 field")).toHaveDisplayValue("Input");
     expect(block.getByLabelText("Condition 1 rule")).toHaveDisplayValue("contains");
     expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
-    expect(screen.getByTestId("only-when")).toHaveTextContent(
-      "These conditions come from this evaluation's earlier setup.",
-    );
   });
 
   /** @scenario "Kept conditions the query does not answer to yet say so" */
-  it("says whether the conditions apply today", () => {
+  it("says the conditions are not applied yet, and nothing once they are", () => {
     const monitor = savedMonitor({ preconditions: [REFUND] });
     store.saved = { kind: "found", monitor };
     const before = renderEdit();
@@ -3941,9 +3938,8 @@ describe("given conditions kept from an earlier setup", () => {
 
     store.saved = { kind: "found", monitor: { ...monitor, preconditionsAfterQuery: true } };
     renderEdit();
-    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
-      "What the query matches is judged only when every one holds.",
-    );
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveValue("refund");
+    expect(screen.queryByTestId("only-when-note")).toBeNull();
   });
 
   /** @scenario "A new evaluation has no Only when block and saves no conditions" */

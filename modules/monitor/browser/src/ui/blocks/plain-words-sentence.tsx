@@ -1,5 +1,5 @@
 /**
- * The Plain words view: one sentence over the statement's parts. Each condition and variable is
+ * The Simple view: one sentence over the statement's parts. Each condition and variable is
  * a token that opens the same controls the Variables tab has; "Add condition" and "Add variable"
  * follow the sentence.
  */

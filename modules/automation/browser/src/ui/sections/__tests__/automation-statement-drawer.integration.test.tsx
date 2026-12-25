@@ -1,6 +1,6 @@
 /**
  * @vitest-environment jsdom
- * The one-statement automation editor: Plain words and Query over one statement, the When row of
+ * The one-statement automation editor: Simple and Query over one statement, the When row of
  * a value statement, the estimate, Save and Send a test.
  */
 import { cleanup, screen, waitFor } from "@testing-library/react";
@@ -160,13 +160,13 @@ describe("AutomationStatementDrawer", () => {
   afterEach(cleanup);
 
   describe("when the member creates a trigger", () => {
-    /** @scenario "The editor shows Plain words and Query over one statement" */
-    it("draws what the Query tab says in Plain words once it parses", async () => {
+    /** @scenario "The editor shows Simple and Query over one statement" */
+    it("draws what the Query tab says in Simple once it parses", async () => {
       renderDrawer();
-      expect(screen.getByRole("radio", { name: "Plain words" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "Query" })).toBeChecked();
 
       await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
-      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+      await userEvent.click(screen.getByRole("radio", { name: "Simple" }));
 
       await waitFor(() =>
         expect(screen.getByTestId("statement-words")).toHaveTextContent(
@@ -216,7 +216,9 @@ describe("AutomationStatementDrawer", () => {
           "Matches about 3,000 a day.",
         ),
       );
-      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent("A value alert");
+      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
+        "That is one message per match.",
+      );
     });
   });
 
@@ -361,7 +363,7 @@ describe("AutomationStatementDrawer", () => {
   });
 
   describe("given a follow-up action of an evaluation", () => {
-    /** @scenario "A follow-up action opened in the editor names its evaluation in Plain words" */
+    /** @scenario "A follow-up action opened in the editor names its evaluation in Simple" */
     it("names the evaluation and reads every fail", async () => {
       reads.trigger = {
         id: "trigger-hook",
@@ -397,7 +399,7 @@ describe("AutomationStatementDrawer", () => {
       renderDrawer({ automationId: "trigger-label" });
 
       expect(await screen.findByText("read-only trigger-label")).toBeInTheDocument();
-      expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Simple" })).not.toBeInTheDocument();
     });
   });
 
@@ -410,7 +412,7 @@ describe("AutomationStatementDrawer", () => {
       await screen.findByRole("option", { name: "Fails" });
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
       await writeQuery("SELECT count() AS value FROM traces");
-      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+      await userEvent.click(screen.getByRole("radio", { name: "Simple" }));
 
       await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
       expect(screen.getByRole("combobox", { name: "Action" })).toHaveValue("message");
@@ -436,7 +438,7 @@ describe("RegisteredAutomationStatementDrawer", () => {
     });
 
     expect(screen.getByText("the old automation editor")).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Simple" })).not.toBeInTheDocument();
   });
 
   it("opens the statement editor while the flag is on", () => {
@@ -445,7 +447,7 @@ describe("RegisteredAutomationStatementDrawer", () => {
       host: fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] }),
     });
 
-    expect(screen.getByRole("radio", { name: "Plain words" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeInTheDocument();
   });
 
   describe("when a link opens the editor of an automation", () => {

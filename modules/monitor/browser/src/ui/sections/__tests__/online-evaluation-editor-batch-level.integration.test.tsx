@@ -188,25 +188,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
 const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
 const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** The minute this project's new batches start at. */
 const MINUTE = newBatchMinuteOf("proj-1");
 
-function timeOf(hour: number) {
-  return `${String(hour).padStart(2, "0")}:${String(MINUTE).padStart(2, "0")}`;
-}
-
 /** The hour and weekday a new batch starts at: the ones it is now. */
 function nowSlot() {
   const now = new Date();
-  const hour = now.getHours();
-  return {
-    hour,
-    weekday: now.getDay(),
-    at: timeOf(hour),
-    weekdayName: WEEKDAYS[now.getDay()] ?? "",
-  };
+  return { hour: now.getHours(), weekday: now.getDay() };
 }
 
 const TRACE_PERIOD =
@@ -355,7 +344,7 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "Picking Batch shows the period and the item settings" */
-  it("shows Hourly, Daily and Weekly with Daily picked, the item and the hint", async () => {
+  it("shows Hourly, Daily and Weekly with Daily picked at this hour, and the item", async () => {
     renderNew();
     await user().click(screen.getByTestId("plain-level"));
     const settings = await screen.findByTestId("level-settings");
@@ -366,9 +355,10 @@ describe("given a new online evaluation", () => {
     expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "unchecked");
     expect(segment("batch-item", "Trace")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-item", "Conversation")).toBeInTheDocument();
-    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
-      `Every day at ${nowSlot().at}, over the day before.`,
-    );
+    expect(screen.getByTestId("batch-hour")).toHaveValue(String(nowSlot().hour));
+    expect(screen.queryByTestId("batch-hint")).toBeNull();
+    await user().click(within(settings).getByText("Hourly"));
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent("Every hour");
   });
 
   /** @scenario "Picking Batch over traces bounds the statement by the window" */
@@ -381,7 +371,7 @@ describe("given a new online evaluation", () => {
       `${TRACE_PERIOD}\n  AND ${applicationTrafficConditionOf("trace")}`,
     );
     await pause();
-    await openTab("Plain words");
+    await openTab("Simple");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
       /^Every day's traces from your live application, not tests or simulations, the judge reads the input and the output\./,
     );
@@ -413,9 +403,7 @@ describe("given a new online evaluation", () => {
     await pickBatch();
     await pick("batch-period", "Weekly");
     const slot = nowSlot();
-    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
-      `Every ${slot.weekdayName} at ${slot.at}, over the week before.`,
-    );
+    expect(screen.getByTestId("batch-weekday")).toHaveValue(String(slot.weekday));
     const weeklyCron = `${MINUTE} ${slot.hour} * * ${slot.weekday}`;
     await pause();
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
@@ -483,9 +471,8 @@ describe("given a new online evaluation", () => {
     const hour = slot.hour === 9 ? 10 : 9;
     fireEvent.change(screen.getByTestId("batch-hour"), { target: { value: String(hour) } });
     fireEvent.change(screen.getByTestId("batch-window"), { target: { value: "14" } });
-    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
-      `Every ${slot.weekdayName} at ${timeOf(hour)}, over the 14 days before.`,
-    );
+    expect(screen.getByTestId("batch-hour")).toHaveValue(String(hour));
+    expect(screen.getByTestId("batch-window")).toHaveValue("14");
     await pause();
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
     await user().click(screen.getByTestId("engine-llm_judge"));
@@ -640,9 +627,9 @@ describe("given a saved batch-level evaluation", () => {
     expect(segment("level-picker", "Batch")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-item", "Conversation")).toHaveAttribute("data-state", "checked");
-    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
+    expect(screen.queryByTestId("batch-hint")?.textContent ?? null).toBe(
       VIEWER_ZONE === "Europe/Amsterdam"
-        ? "Every Monday at 00:00, over the week before."
+        ? null
         : "Every Monday at 00:00 (Europe/Amsterdam), over the week before.",
     );
 

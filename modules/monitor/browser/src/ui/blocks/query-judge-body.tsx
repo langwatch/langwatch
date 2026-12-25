@@ -44,9 +44,7 @@ export function QueryJudgeBody({
           <Sigma />
         </Alert.Indicator>
         <Alert.Content>
-          <Alert.Description>
-            No model is called, so it is free to run. Results come once a minute.
-          </Alert.Description>
+          <Alert.Description>No model is called, so it is free to run.</Alert.Description>
         </Alert.Content>
       </Alert.Root>
 

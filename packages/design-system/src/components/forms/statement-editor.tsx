@@ -136,7 +136,7 @@ type WordsNoticeProps = {
   onOpenQuery: () => void;
 };
 
-/** Why the words cannot be edited right now, or why what they say is refused, with the way out. */
+/** Why what the words say is refused, with the way out, or that the query is being checked. */
 function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: WordsNoticeProps) {
   if (isEditableInWords) {
     if (check.status !== "invalid") return null;
@@ -151,21 +151,7 @@ function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: W
       </Alert.Root>
     );
   }
-  if (isBeyondWords) {
-    return (
-      <Alert.Root status="info" size="sm" data-testid="what-words-beyond">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>The query says more than these words can show.</Alert.Title>
-          <Alert.Description>
-            It has a part such as GROUP BY, ORDER BY or a comment. Edit it in Query.
-          </Alert.Description>
-        </Alert.Content>
-        <OpenQueryButton onOpenQuery={onOpenQuery} />
-      </Alert.Root>
-    );
-  }
-  if (check.status === "checking") {
+  if (!isBeyondWords && check.status === "checking") {
     return (
       <HStack gap={2} color="fg.muted" data-testid="what-checking">
         <Spinner size="xs" />
@@ -182,10 +168,7 @@ function issuePlaceOf(check: StatementCheck): string {
   return at ? ` on line ${at.line}` : "";
 }
 
-/**
- * Under words that cannot be edited because the query does not parse: one small line saying where
- * the issue is, that Query shows it, and that the words above are the last version that worked.
- */
+/** Under words that cannot be edited because the query does not parse: where the issue is. */
 function StaleWordsNotice({
   check,
   onOpenQuery,
@@ -195,8 +178,8 @@ function StaleWordsNotice({
 }) {
   const words =
     check.status === "empty"
-      ? "The query is empty. Write one in Query to edit these words."
-      : `The query has an issue${issuePlaceOf(check)}. Query shows it; until it is fixed, these words show the last version that worked.`;
+      ? "The query is empty."
+      : `The query has an issue${issuePlaceOf(check)}.`;
   return (
     <HStack gap={1.5} align="center" color="fg.muted" data-testid="what-words-stale">
       <Box color="fg.warning" flexShrink={0} display="inline-flex">

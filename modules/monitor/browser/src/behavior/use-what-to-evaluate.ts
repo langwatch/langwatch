@@ -1,5 +1,5 @@
 /**
- * The one statement behind What to evaluate (Query text, Plain words and Variables parts, the
+ * The one statement behind What to evaluate (Query text, Simple and Variables parts, the
  * describeQuery parse after a pause), the level it runs at, when a conversation ends and when a
  * batch runs. ADR-235, ADR-260, ADR-261.
  */
@@ -56,8 +56,6 @@ import { useDebouncedValue } from "./use-debounced-value.ts";
 /** What monitor reads from an accepted parse. */
 type MonitorParse = Readonly<{
   parts: QueryParts;
-  /** Whether the parse planned it on the one-minute micro-batch (ADR-246). */
-  isMicrobatch: boolean;
   /** What the parse says a deterministic check would refuse in it (ADR-247). */
   deterministicIssues: readonly string[];
   /** The evaluations the parse says the statement runs after (ADR-254). */
@@ -70,7 +68,6 @@ function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }
     statement: printStatement(parts, level, { isBatch }),
     parsed: {
       parts,
-      isMicrobatch: false,
       deterministicIssues: [],
       runsAfter: [],
     } satisfies MonitorParse,
@@ -80,7 +77,6 @@ function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }
 /** A saved statement before describe draws it: no parts yet, so the words wait for the parse. */
 const UNDRAWN: MonitorParse = {
   parts: { conditions: [], variables: [] },
-  isMicrobatch: false,
   deterministicIssues: [],
   runsAfter: [],
 };
@@ -102,8 +98,6 @@ export type WhatToEvaluate = Readonly<{
   check: StatementCheckLike;
   /** Whether describe has accepted this very statement; nothing is counted before that. */
   isConfirmed: boolean;
-  /** Whether the last statement that parsed runs on the one-minute micro-batch (ADR-246). */
-  isMicrobatch: boolean;
   /** What a deterministic check would refuse in the last statement that parsed (ADR-247). */
   deterministicIssues: readonly string[];
   /** The evaluations the last statement that parsed runs after, as the server reads it. */
@@ -156,7 +150,6 @@ function translateDescribeAnswer({
     valid: true,
     parsed: {
       parts: partsFromPlan(answer.matchPlan),
-      isMicrobatch: answer.matchPlan.mode === "microbatch",
       deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
       runsAfter: monitorRunsAfterOf(answer.matchPlan),
     },
@@ -374,7 +367,6 @@ export function useWhatToEvaluate({
     isBeyondWords: statement.isBeyondWords,
     check: statement.check,
     isConfirmed: statement.isConfirmed,
-    isMicrobatch: statement.accepted.isMicrobatch,
     deterministicIssues: statement.accepted.deterministicIssues,
     runsAfter: statement.accepted.runsAfter,
     level,

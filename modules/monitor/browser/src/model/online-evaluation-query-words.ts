@@ -1,6 +1,6 @@
 /**
  * The words the editor's What to evaluate section shows for one LangWatchQL statement, and the
- * printer that turns edits made in Plain words or Variables back into that statement. Pure:
+ * printer that turns edits made in Simple or Variables back into that statement. Pure:
  * the parse itself comes from monitor.describeQuery. ADR-235.
  */
 import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
@@ -37,7 +37,7 @@ export type LevelChoice = EditorLevel | "batch";
  */
 export type ConditionScope = EditorLevel | "conversation_end";
 
-/** The fields a condition can be written on from Plain words or Variables. */
+/** The fields a condition can be written on from Simple or Variables. */
 export const CONDITION_FIELDS = [
   { key: "metadata", label: "Metadata", ops: ["=", "!="], numeric: false, needsKey: true },
   {

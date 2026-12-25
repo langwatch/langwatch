@@ -13,7 +13,7 @@ FROM traces
 WHERE Name = 'checkout'`;
 
 const TABS = [
-  { value: "plain", label: "Plain words" },
+  { value: "plain", label: "Simple" },
   { value: "query", label: "Query" },
 ];
 

@@ -559,8 +559,7 @@ function LangyFeedback({
     >
       <Text textStyle="xs" color="fg.muted">
         You disagree with {disagreements.length}{" "}
-        {disagreements.length === 1 ? "verdict" : "verdicts"}. Say what the judge should have said,
-        and Langy suggests how to change {judgedOn.change}.
+        {disagreements.length === 1 ? "verdict" : "verdicts"}.
       </Text>
       <Textarea
         size="sm"
@@ -730,13 +729,14 @@ function YourTraces({
           </Button>
         </Alert.Root>
       )}
-      {run.status === "idle" && !blockedReason && listed.status === "idle" && (
-        <Text textStyle="xs" color="fg.muted" data-testid="test-idle">
-          {reading.isDeterministic
-            ? "Read the result of traces the query matched from its column. Nothing is reported and no model is called."
-            : "Run the judge on traces the query matched. Nothing is reported; each call is billed as a test."}
-        </Text>
-      )}
+      {run.status === "idle" &&
+        !blockedReason &&
+        listed.status === "idle" &&
+        !reading.isDeterministic && (
+          <Text textStyle="xs" color="fg.muted" data-testid="test-idle">
+            Each call is billed as a test.
+          </Text>
+        )}
       {hasNoMatch && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-empty">
           {hasNoConversationIds ? (

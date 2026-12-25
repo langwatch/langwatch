@@ -14,7 +14,7 @@ import {
 afterEach(cleanup);
 
 const TABS = [
-  { value: "plain", label: "Plain words" },
+  { value: "plain", label: "Simple" },
   { value: "query", label: "Query" },
 ];
 
@@ -92,9 +92,7 @@ describe("Feature: One statement edited in words or as a query", () => {
 
     expect(screen.getByText("Every trace")).toBeInTheDocument();
     const notice = screen.getByTestId("what-words-stale");
-    expect(notice).toHaveTextContent(
-      "The query has an issue on line 3. Query shows it; until it is fixed, these words show the last version that worked.",
-    );
+    expect(notice).toHaveTextContent("The query has an issue on line 3.");
     expect(screen.getByText("Every trace").compareDocumentPosition(notice)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -113,15 +111,16 @@ describe("Feature: One statement edited in words or as a query", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  /** @scenario "The words say why they wait" */
-  it("says the query is being checked, or says more than the words show", () => {
+  /** @scenario "The words wait only while the query is checked" */
+  it("says the query is being checked, and nothing when it says more than the words", () => {
     renderTabs({ check: { status: "checking" }, isEditableInWords: false });
     expect(screen.getByTestId("what-checking")).toHaveTextContent("Checking the query");
     cleanup();
 
     renderTabs({ isEditableInWords: false, isBeyondWords: true });
-    const beyond = screen.getByTestId("what-words-beyond");
-    expect(within(beyond).getByRole("button", { name: "Open Query" })).toBeInTheDocument();
+    expect(screen.getByText("Every trace")).toBeInTheDocument();
+    expect(screen.queryByTestId("what-checking")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open Query" })).toBeNull();
   });
 
   /** @scenario "An empty statement shows the hint under Query" */
