@@ -589,7 +589,12 @@ export class EventSourcingService<
         now: nowEpochMs(),
       });
       this.logger.warn(
-        { pipelineName: this.pipelineName, aggregateId, lanes },
+        {
+          pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
+          aggregateId,
+          lanes,
+        },
         "Lanes failed to stage; recorded in the hand-off outbox for re-drive",
       );
       return "recorded";
@@ -597,6 +602,7 @@ export class EventSourcingService<
       this.logger.error(
         {
           pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
           aggregateId,
           lanes,
           error: error instanceof Error ? error.message : String(error),

@@ -23,11 +23,19 @@ export class NurturingClaimReleaseService {
     error,
     keys,
   }: Readonly<{ error: unknown; keys: readonly string[] }>): Promise<never> {
+    await this.releasedAllOrThrow({ error, keys });
+    throw error;
+  }
+
+  /** Gives every claim back; a failed release fails with the step's error beside it. */
+  async releasedAllOrThrow({
+    error,
+    keys,
+  }: Readonly<{ error: unknown; keys: readonly string[] }>): Promise<void> {
     const released = await this.releasedAll(keys);
     if (released.length > 0) {
       throw new AggregateError([error, ...released], "nurturing could not give back every claim");
     }
-    throw error;
   }
 
   /** A failed send gives back this delivery's claims, so the queue's retry acts. */

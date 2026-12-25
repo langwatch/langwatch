@@ -1,9 +1,5 @@
 import { moduleApi } from "@langwatch/module";
-import type {
-  OtlpInstrumentationScope,
-  OtlpResource,
-  OtlpSpan,
-} from "@langwatch/otlp/trace-request";
+import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
 import type {
@@ -238,11 +234,7 @@ export interface DataPrivacyApi {
    */
   turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
-  dropSpanContent(input: {
-    span: OtlpSpan;
-    instrumentationScope: OtlpInstrumentationScope | null;
-    projectId: string;
-  }): Promise<SpanContentDropResult>;
+  dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }
 
 export const DataPrivacyApi = moduleApi<DataPrivacyApi>()("data-privacy");

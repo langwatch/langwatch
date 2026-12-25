@@ -3,11 +3,7 @@ import {
   type TriggerMatchPlan,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
-import {
-  type EvaluationApi,
-  type EvaluationRunData,
-  isAuditEvaluationOrigin,
-} from "@langwatch/evaluation-contract";
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { TraceApi, TraceSummaryData } from "@langwatch/trace-contract";
 
 import type {
@@ -149,7 +145,10 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     isStale: boolean;
   }): Promise<boolean> {
     if (input.isStale && input.plan.subject === "evaluations") {
-      const runs = await this.findResults(input);
+      const runs = await this.evaluations.findRunsByTraceId({
+        tenantId: input.projectId,
+        traceId: input.traceId,
+      });
       const plan = input.plan;
       const passes = runs.some((run) =>
         matchesTriggerEvaluationRow({ plan, row: triggerEvaluationRowOfRun(run) }),
@@ -160,7 +159,9 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     if (query === null) return true;
     const needs = this.traces.classifyQuery({ query });
     const [evaluations, events, spans] = await Promise.all([
-      needs.evaluations ? this.findResults(input) : null,
+      needs.evaluations
+        ? this.evaluations.findRunsByTraceId({ tenantId: input.projectId, traceId: input.traceId })
+        : null,
       needs.events ? this.deriveEvents(input) : null,
       needs.spans
         ? this.spans
@@ -194,7 +195,12 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     }
 
     const needs = this.traces.classifyQuery({ query });
-    const evaluations = needs.evaluations ? await this.findResults(input) : null;
+    const evaluations = needs.evaluations
+      ? await this.evaluations.findRunsByTraceId({
+          tenantId: input.projectId,
+          traceId: input.traceId,
+        })
+      : null;
     const events = needs.events ? await this.deriveEvents(input) : null;
 
     return this.traceFilters.matchesFilterQuery({
@@ -229,24 +235,15 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
       return true;
     }
 
-    const evaluations = await this.findResults(input);
+    const evaluations = await this.evaluations.findRunsByTraceId({
+      tenantId: input.projectId,
+      traceId: input.traceId,
+    });
 
     return this.evaluationFilters.matchesEvaluationFilters({
       filters: evaluation,
       evaluations,
     });
-  }
-
-  /** The trace's results a match may rest on: an audit's second opinion confirms none. */
-  private async findResults(input: {
-    projectId: string;
-    traceId: string;
-  }): Promise<EvaluationRunData[]> {
-    const runs = await this.evaluations.findRunsByTraceId({
-      tenantId: input.projectId,
-      traceId: input.traceId,
-    });
-    return runs.filter((run) => !isAuditEvaluationOrigin(run.origin));
   }
 
   private deriveEvents(input: { projectId: string; traceId: string; foldState: TraceSummaryData }) {
