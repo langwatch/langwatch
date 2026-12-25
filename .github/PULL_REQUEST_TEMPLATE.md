@@ -19,7 +19,7 @@ If no owner request applies, replace this whole section with `## Owner's ask: no
 
 Source: tasks#
 
-- [ ] 
+- [ ]
 
 ## What changed
 
