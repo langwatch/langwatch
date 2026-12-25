@@ -7,15 +7,28 @@ import { Link } from "@langwatch/browser-host/link";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Box, Grid, HStack, Text } from "@langwatch/design-system/primitives";
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
-export type EvaluatorPageCrumb = Readonly<{ label: string; href: string }>;
+export type EvaluatorPageCrumb = Readonly<{
+  label: string;
+  href: string;
+  /** Leaves the page in place of the link, so unsaved changes are asked about first. */
+  onLeave?: () => void;
+}>;
 
-function Crumb({ label, href }: EvaluatorPageCrumb) {
+function Crumb({ label, href, onLeave }: EvaluatorPageCrumb) {
+  const leave = (event: MouseEvent<HTMLAnchorElement>) => {
+    const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    if (!onLeave || opensElsewhere) return;
+    event.preventDefault();
+    onLeave();
+  };
   return (
     <>
       <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
-        <Link href={href}>{label}</Link>
+        <Link href={href} onClick={leave}>
+          {label}
+        </Link>
       </Text>
       <Box color="fg.subtle" flexShrink={0}>
         <ChevronRight size={14} aria-hidden />

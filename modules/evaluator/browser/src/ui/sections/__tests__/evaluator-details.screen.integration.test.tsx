@@ -220,7 +220,8 @@ describe("an evaluator's page", () => {
     await rename(user);
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.click(screen.getByTestId("evaluator-page-cancel"));
-    expect(ask).toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Evaluators" }));
+    expect(ask).toHaveBeenCalledTimes(2);
     expect(host.navigations).toEqual([]);
 
     ask.mockReturnValue(true);

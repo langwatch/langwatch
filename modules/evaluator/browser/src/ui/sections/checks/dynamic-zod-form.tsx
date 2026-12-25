@@ -325,6 +325,7 @@ const DynamicZodForm = ({
   prefix,
   errors,
   variant = "default",
+  hasRoom = false,
   onlyFields,
   skipFields,
 }: {
@@ -333,6 +334,8 @@ const DynamicZodForm = ({
   prefix: string;
   errors: FieldErrors<CheckConfigFormData>["settings"];
   variant?: "default" | "studio";
+  /** Whether long texts grow with what they hold, as on a page of its own. */
+  hasRoom?: boolean;
   onlyFields?: string[];
   skipFields?: string[];
 }) => {
@@ -349,6 +352,7 @@ const DynamicZodForm = ({
     register,
     control,
     variant,
+    hasRoom,
     prefix,
     resolvedModels: {
       model: resolvedDefaultModel.data?.model ?? "",
@@ -422,6 +426,7 @@ type ZodFieldContext = {
   register: UseFormRegister<FieldValues>;
   control: Control<FieldValues>;
   variant: "default" | "studio";
+  hasRoom: boolean;
   prefix: string;
   resolvedModels: { model: string; embeddingsModel: string };
 };
@@ -613,13 +618,19 @@ function choiceField<T extends EvaluatorTypes>(
 }
 
 function stringField<T extends EvaluatorTypes>(ctx: ZodFieldContext, field: ZodFieldArgs<T>) {
-  const { register, variant } = ctx;
+  const { register, variant, hasRoom } = ctx;
   const fullPath = fullPathOf(ctx, field.fieldName);
   const fieldKey = field.fieldName.split(".").reverse()[0] ?? "";
   if (["topic", "name"].includes(fieldKey) || !isNaN(+fieldKey)) {
     return <Input size={variant === "studio" ? "sm" : "md"} {...register(fullPath)} />;
   }
-  return <Textarea size={variant === "studio" ? "sm" : "md"} {...register(fullPath)} />;
+  return (
+    <Textarea
+      size={variant === "studio" ? "sm" : "md"}
+      {...(hasRoom ? { fieldSizing: "content", minHeight: "72px", maxHeight: "420px" } : {})}
+      {...register(fullPath)}
+    />
+  );
 }
 
 function arrayField<T extends EvaluatorTypes>(

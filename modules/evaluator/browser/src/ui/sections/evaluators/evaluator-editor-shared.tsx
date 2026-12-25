@@ -146,6 +146,8 @@ type EvaluatorFormValues = {
 };
 
 export type EvaluatorEditorController = {
+  /** Whether the editor is a page of its own rather than a drawer. */
+  isPage: boolean;
   form: UseFormReturn<EvaluatorFormValues>;
   evaluatorId: string | undefined;
   evaluatorType: string | undefined;
@@ -571,6 +573,7 @@ export function useEvaluatorEditorController(
 
   return {
     form,
+    isPage,
     evaluatorId,
     evaluatorType,
     evaluatorDef,
@@ -655,6 +658,7 @@ export function EvaluatorGateSection({
 export function EvaluatorEditorBody({ controller }: { controller: EvaluatorEditorController }) {
   const {
     form,
+    isPage,
     evaluatorId,
     projectId,
     workflowVersionNotice,
@@ -749,6 +753,7 @@ export function EvaluatorEditorBody({ controller }: { controller: EvaluatorEdito
             prefix="settings"
             errors={form.formState.errors.settings}
             variant="default"
+            hasRoom={isPage}
             // Comparison shortcut: skip fields ComparisonConfigForm already
             // owns plus noise beside it. Everything else (model, max_tokens,
             // prompt, temperature, swap_and_reconcile) still renders here.

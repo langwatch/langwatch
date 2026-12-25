@@ -75,7 +75,7 @@ Feature: Evaluators are created and edited on their own pages
     @integration
     Scenario: Leaving an evaluator with unsaved changes asks first
       Given the page of an evaluator whose name was changed and not saved
-      When the member picks Cancel
+      When the member picks Cancel or the link back to the list
       Then the page asks before leaving, and stays when the member declines
 
     @integration

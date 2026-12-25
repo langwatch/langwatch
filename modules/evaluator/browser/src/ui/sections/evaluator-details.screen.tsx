@@ -3,16 +3,7 @@
  * and activity beside them. Behind release_online_evaluations_editor.
  * @see modules/evaluator/specs/evaluator-pages.feature
  */
-import {
-  Alert,
-  Box,
-  Button,
-  HStack,
-  Skeleton,
-  Spacer,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Alert, Box, Button, Skeleton, VStack } from "@langwatch/design-system/primitives";
 import { evaluatorClient } from "@langwatch/evaluator-client";
 import { useRef } from "react";
 
@@ -40,23 +31,29 @@ function crumbsTo(listHref: string) {
   return [{ label: "Evaluators", href: listHref }];
 }
 
+/** The way back to the list from settings, which asks about unsaved changes first. */
+function crumbsLeaving({ listHref, onLeave }: { listHref: string; onLeave: () => void }) {
+  return crumbsTo(listHref).map((crumb) => ({ ...crumb, onLeave }));
+}
+
 function HistorySide({ projectId, evaluator }: Omit<SavedProps, "listHref">) {
   const history = useEvaluatorHistory({ projectId, evaluatorId: evaluator.id });
   return (
-    <VStack align="stretch" gap={2} data-testid="evaluator-page-history">
-      <HStack>
-        <Text textStyle="sm" fontWeight="medium">
-          History
-        </Text>
-        <Spacer />
-        {history.hasVersions && (
-          <Button size="xs" variant="outline" onClick={() => history.setIsDeployOpen(true)}>
-            Deploy
-          </Button>
-        )}
-      </HStack>
+    <Box position="relative" data-testid="evaluator-page-history">
+      {history.hasVersions && (
+        <Button
+          size="xs"
+          variant="outline"
+          position="absolute"
+          top="-6px"
+          right={0}
+          onClick={() => history.setIsDeployOpen(true)}
+        >
+          Deploy
+        </Button>
+      )}
       <EvaluatorHistoryContent history={history} evaluatorName={evaluator.name} />
-    </VStack>
+    </Box>
   );
 }
 
@@ -91,7 +88,7 @@ function SettingsPage({ projectId, listHref, evaluator }: SavedProps) {
   });
   return (
     <EvaluatorPageFrame
-      crumbs={crumbsTo(listHref)}
+      crumbs={crumbsLeaving({ listHref, onLeave: controller.handleClose })}
       title={evaluator.name}
       side={<HistorySide projectId={projectId} evaluator={evaluator} />}
       actions={
