@@ -48,7 +48,14 @@ describe("a topic clustering window", () => {
   let topics: MemoryEvaluationTopicsChannel;
   let windows: MemoryEvaluationBatchWindowRepository;
   let spent: boolean;
-  let checks: number;
+  let checks: {
+    model?: string | undefined;
+    otherModels?: readonly string[] | undefined;
+    asksEveryBudget?: boolean | undefined;
+  }[];
+  let spentModel: string | undefined;
+  let lookupFailure: Error | undefined;
+  let models: Record<string, string>;
   let confirmed: boolean;
   let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
   let ledgerFailures: number;
@@ -57,7 +64,7 @@ describe("a topic clustering window", () => {
     const analytics = createApiFixture<AnalyticsApi>({
       executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => ({
+      resolveSavedBackgroundQueryProtections: async () => ({
         catalogue: { permissions: [] },
         canSeeCosts: true,
         canSeeCapturedInput: true,
@@ -109,9 +116,10 @@ describe("a topic clustering window", () => {
       }),
       analytics,
       budgets: {
-        check: async () => {
-          checks += 1;
-          return spent ? stoppedByDailyCap() : { kind: "may_run" };
+        check: async ({ model, otherModels, asksEveryBudget }) => {
+          checks.push({ model, otherModels, asksEveryBudget });
+          const isSpent = spent || [...(otherModels ?? []), model].includes(spentModel ?? "none");
+          return isSpent ? stoppedByDailyCap() : { kind: "may_run" };
         },
       },
       costs: {
@@ -127,6 +135,12 @@ describe("a topic clustering window", () => {
       confirmedOrganization: { allowsUnattendedSpend: async () => confirmed },
       lateTraces: { judge: async () => undefined },
       topics,
+      models: {
+        findModelToCall: async ({ featureKey }) => {
+          if (lookupFailure) throw lookupFailure;
+          return models[featureKey] ?? null;
+        },
+      },
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -152,7 +166,13 @@ describe("a topic clustering window", () => {
     topics.answerWith(clustered(0.3));
     windows = MemoryEvaluationBatchWindowRepository.create();
     spent = false;
-    checks = 0;
+    checks = [];
+    spentModel = undefined;
+    lookupFailure = undefined;
+    models = {
+      "analytics.topic_clustering_embeddings": "openai/text-embedding-3-small",
+      "analytics.topic_clustering_llm": "anthropic/claude-haiku",
+    };
     confirmed = true;
     costRows = [];
     ledgerFailures = 0;
@@ -260,11 +280,37 @@ describe("a topic clustering window", () => {
     expect(await recorded()).toEqual([expect.objectContaining({ status: "capped" })]);
   });
 
+  /** @scenario "A provider budget of either model stops a topic window before anything is embedded" */
+  it.each([
+    ["embeddings", "openai/text-embedding-3-small"],
+    ["naming", "anthropic/claude-haiku"],
+  ])("asks the topic module nothing when the %s model's budget is spent", async (_role, model) => {
+    spentModel = model;
+
+    await run();
+
+    expect(topics.calls).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "capped" })]);
+  });
+
+  /** @scenario "A project with no topic models still has its other budgets asked" */
+  it("asks once without a model when the project has none set", async () => {
+    models = {};
+
+    await run();
+
+    expect(checks).toEqual([{ asksEveryBudget: false }, {}]);
+  });
+
   /** @scenario "A topic window's calls name the online evaluation they are made for" */
   it("asks the budgets before the page and before the grouping, and names the evaluation to the topic module", async () => {
     await run();
 
-    expect(checks).toBe(2);
+    expect(checks).toEqual([
+      { asksEveryBudget: false },
+      { model: "openai/text-embedding-3-small", otherModels: ["anthropic/claude-haiku"] },
+    ]);
     expect(topics.calls).toEqual([
       expect.objectContaining({ monitorId: MONITOR, monitorName: expect.any(String) }),
     ]);
@@ -312,6 +358,18 @@ describe("a topic clustering window", () => {
       matched: 300,
       error: TOPIC_WINDOW_FAILURE.noEmbeddingsModel,
     });
+  });
+
+  /** @scenario "A model lookup that fails fails the window as the grouping's failure" */
+  it("fails the window as topic clustering when the models cannot be looked up", async () => {
+    lookupFailure = new Error("connection lost");
+
+    await run();
+
+    expect(topics.calls).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    const [window] = await recorded();
+    expect(window).toMatchObject({ status: "failed", error: TOPIC_WINDOW_FAILURE.unexplained });
   });
 
   /** @scenario "A grouping that fails after its embeddings writes what they cost" */

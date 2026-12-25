@@ -166,7 +166,7 @@ export function matchStatement({
   view?: EstimateView;
 }): string {
   if (view === "conversations") {
-    return `SELECT TraceId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
+    return `SELECT TraceId, ConversationId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
   }
   if (level !== "conversation") return `SELECT TraceId FROM traces WHERE ${whereOf(conditions)}`;
   const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
@@ -261,6 +261,8 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     protections.canSeeCosts ?? null,
     protections.canSeeCapturedInput ?? null,
     protections.canSeeCapturedOutput ?? null,
+    // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
+    protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
   ]);
 }

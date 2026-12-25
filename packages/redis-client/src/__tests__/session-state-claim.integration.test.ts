@@ -17,8 +17,11 @@ describe.skipIf(!redisUrl)("Redis session state claims", () => {
   });
 
   afterAll(async () => {
-    await connections[0]?.del("competing", "renewable");
-    for (const connection of connections) connection.disconnect();
+    try {
+      await connections[0]?.del("competing", "renewable");
+    } finally {
+      for (const connection of connections) connection.disconnect();
+    }
   });
 
   function clients(): [Redis, Redis] {

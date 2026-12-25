@@ -51,6 +51,7 @@ import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.t
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
 import type { EvaluationBatchLateTracesService } from "./evaluation-batch-late-traces.service.ts";
 import {
@@ -83,7 +84,7 @@ type EvaluationBatchRunDeps = Readonly<{
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
-    | "resolveProjectProtections"
+    | "resolveSavedBackgroundQueryProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
@@ -99,6 +100,8 @@ type EvaluationBatchRunDeps = Readonly<{
   topics: EvaluationTopics;
   /** Judges the traces that arrived after their window ran, once per run. */
   lateTraces: Pick<EvaluationBatchLateTracesService, "judge">;
+  /** The models a topic clustering window calls, whose providers' budgets are asked. */
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
@@ -248,7 +251,7 @@ export class EvaluationBatchRunService {
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveProjectProtections({ projectId }),
+      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
     ]);
     return { project, protections };
   }

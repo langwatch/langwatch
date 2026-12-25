@@ -58,12 +58,13 @@ import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { openAiApiKey, Secret } from "@langwatch/secrets";
+import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
+import { languageDetectionEndpointOf } from "../channels/language-detection.channel.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
@@ -82,6 +83,10 @@ import { createLogEvaluationResultReport } from "../eventing/log-evaluation-resu
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
+import { EvaluationBackfillPageService } from "../features/backfill/services/evaluation-backfill-page.service.ts";
+import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
+import { EvaluationBackfillRunService } from "../features/backfill/services/evaluation-backfill-run.service.ts";
+import { EvaluationBackfillService } from "../features/backfill/services/evaluation-backfill.service.ts";
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
 import {
   EvaluationBatchItemInputsService,
@@ -208,7 +213,10 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       findRetentionDays: async () => [],
     },
     execution: { execute: async () => unavailable("evaluation executor") },
-    inputResolution: { resolveInputs: async (input) => input.inputs },
+    inputResolution: {
+      resolveInputs: async (input) => input.inputs,
+      resolveInputsForBackgroundJob: async (input) => input.inputs,
+    },
     environment: { read: () => ({}) },
     customEvaluators: { findAll: async () => [] },
     rescore: { runForTrace: async () => unavailable("trace evaluation runtime") },
@@ -355,6 +363,8 @@ function verdictOf(
 type EvaluationBatchLevel = Readonly<{
   clock: EvaluationBatchClockService;
   results: EvaluationBatchResultsService;
+  /** What a member does with a backfill, which runs on the same clock (ADR-277). */
+  backfills: EvaluationBackfillService;
 }>;
 
 /** The provider spend pipeline and the hand-off its sender binds. */
@@ -400,6 +410,7 @@ export class EvaluationModule implements EvaluationApiContract {
   };
   static readonly secrets = {
     openAi: openAiApiKey,
+    nlpInternal: nlpInternalSecret,
     azureContentSafety: Secret.load("AZURE_CONTENT_SAFETY_KEY", { optional: true }),
   } as const;
 
@@ -627,9 +638,41 @@ export class EvaluationModule implements EvaluationApiContract {
       organizations: dependencies.organizations,
       mail: dependencies.notifications,
     });
+    const backfillPages = EvaluationBackfillPageService.create({
+      analytics: dependencies.analytics,
+      results: repositories.onlineResults,
+    });
+    const models = EvaluationModelCascadeService.create(dependencies.modelProviders);
     const batch: EvaluationBatchLevel = {
       results: batchResults,
+      backfills: EvaluationBackfillService.create({
+        backfills: repositories.backfills,
+        flag: editorFlag,
+        monitors: dependencies.monitors,
+        traces: dependencies.traces,
+        retention: EvaluationRetentionDaysService.create(dependencies.retention),
+        results: repositories.onlineResults,
+        estimates: OnlineEvaluationEstimateService.create({
+          analytics: dependencies.analytics,
+          monitors: dependencies.monitors,
+          modelProviders: dependencies.modelProviders,
+          projects: dependencies.projects,
+          editorFlag,
+          cache: repositories.estimateCache,
+        }),
+        settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+        pages: backfillPages,
+      }),
       clock: EvaluationBatchClockService.create({
+        backfills: repositories.backfills,
+        backfillRunner: EvaluationBackfillRunService.create({
+          backfills: repositories.backfills,
+          flag: editorFlag,
+          monitors: dependencies.monitors,
+          traces: dependencies.traces,
+          pages: backfillPages,
+          dispatch: (data) => commands.sendBackfillItem(data),
+        }),
         runner: EvaluationBatchRunService.create({
           windows: repositories.batchWindows,
           flag: editorFlag,
@@ -647,6 +690,7 @@ export class EvaluationModule implements EvaluationApiContract {
             results: repositories.onlineResults,
             analytics: dependencies.analytics,
           }),
+          models,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,
@@ -688,6 +732,18 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         telemetry,
         spend: providerSpend,
+      }),
+      languageDetectionClient: LangevalsEvaluatorService.create({
+        langevals: channels.languageDetection,
+        staging,
+        config: {
+          endpoint:
+            config.nlpServiceUrl &&
+            languageDetectionEndpointOf({ nlpServiceUrl: config.nlpServiceUrl }),
+          maxRetries: LANGEVALS_MAX_RETRIES,
+          timeoutMs: LANGEVALS_TIMEOUT_MS,
+        },
+        telemetry,
       }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
@@ -761,7 +817,7 @@ export class EvaluationModule implements EvaluationApiContract {
           findDatasetBySlug: (input) => datasets.findDatasetBySlug(input),
         },
         savedEvaluators: EvaluationSavedEvaluatorService.create(dependencies.evaluators),
-        models: EvaluationModelCascadeService.create(dependencies.modelProviders),
+        models,
         ledger: {
           recordCost: (input) => costs.recordEntry(input),
           recordDatasetRow: (input) => datasets.recordDatasetRow(input),
@@ -885,6 +941,10 @@ export class EvaluationModule implements EvaluationApiContract {
           flag: microbatchFlag,
         }),
         budgets,
+        backfills: EvaluationBackfillProgressService.create({
+          backfills: repositories.backfills,
+          budgets: channels.spend,
+        }),
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
         runs: EvaluationRunProjectionService.create({
@@ -1033,6 +1093,11 @@ export class EvaluationModule implements EvaluationApiContract {
     return this.#batch.clock.pipeline(input);
   }
 
+  private backfills(): EvaluationBackfillService {
+    if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
+    return this.#batch.backfills;
+  }
+
   /** Binds the batch pipeline's own sender. */
   connectBatchCommands(commands: EventingCommands<EvaluationBatchPipeline>): void {
     if (!this.#batch) throw new Error("This evaluation app was composed without a batch pipeline");
@@ -1098,6 +1163,20 @@ export class EvaluationModule implements EvaluationApiContract {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);
   };
+  getOnlineEvaluationBackfill: EvaluationApiContract["getOnlineEvaluationBackfill"] = (input, by) =>
+    this.backfills().getState(input, by);
+  previewOnlineEvaluationBackfill: EvaluationApiContract["previewOnlineEvaluationBackfill"] = (
+    input,
+    by,
+  ) => this.backfills().preview(input, by);
+  startOnlineEvaluationBackfill: EvaluationApiContract["startOnlineEvaluationBackfill"] = (
+    input,
+    by,
+  ) => this.backfills().start(input, by);
+  stopOnlineEvaluationBackfill: EvaluationApiContract["stopOnlineEvaluationBackfill"] = (
+    input,
+    by,
+  ) => this.backfills().stop(input, by);
   listOnlineEvaluationTopics: EvaluationApiContract["listOnlineEvaluationTopics"] = (input) =>
     this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>

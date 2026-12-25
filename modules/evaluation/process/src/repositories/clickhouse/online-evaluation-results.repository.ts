@@ -4,6 +4,7 @@ import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
@@ -14,11 +15,13 @@ import {
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
+  type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationBatchTracesQuery,
+  type OnlineEvaluationJudgedTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -101,10 +104,12 @@ const latestRunsSql = (late: string, extras: RunExtras = "none"): string => `
     tupleElement(Latest, 12) AS JudgeCacheReadTokens,
     tupleElement(Latest, 13) AS ConversationId,
     ${RUN_EXTRAS[extras].map((extra, index) => `tupleElement(Latest, ${14 + index}) AS ${extra.name},`).join("\n    ")}
+    JudgedAt,
     EvaluationId
   FROM (
     SELECT
       EvaluationId,
+      max(UpdatedAt) AS JudgedAt,
       argMax(
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
@@ -263,7 +268,8 @@ const bucketsSql = ({
     sum(ifNull(JudgeInputTokens, 0)) AS JudgeInputTokens,
     sum(ifNull(JudgeCacheReadTokens, 0)) AS JudgeCacheReadTokens,
     toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
-    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
+    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt,
+    toUnixTimestamp64Milli(max(JudgedAt)) AS LastJudgedAt
   FROM (${countedRunsSql(late)})
   GROUP BY EvaluatorId, BucketStart, Version
   ORDER BY EvaluatorId, BucketStart, Version
@@ -447,6 +453,59 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   GROUP BY Topic
 `;
 
+/** Goose 00137 and 00141 columns a trace's results are told apart by, NULL while missing. */
+const JUDGED_LATE_COLUMNS = {
+  EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
+  ...ORIGIN_LATE_COLUMN,
+  Reason: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/** Each named trace with a good result, and whether it is of the version asked for. */
+const judgedTracesSql = (late: string): string => `
+  SELECT
+    TraceId,
+    countIf(EvaluatorVersion IS NOT DISTINCT FROM {version:Nullable(UInt32)}) > 0 AS AtVersion,
+    countIf(EvaluatorVersion IS DISTINCT FROM {version:Nullable(UInt32)}) > 0 AS AtOtherVersion
+  FROM (
+    SELECT
+      tupleElement(Latest, 1) AS TraceId,
+      tupleElement(Latest, 2) AS Status,
+      tupleElement(Latest, 3) AS Reason,
+      tupleElement(Latest, 4) AS EvaluatorVersion,
+      tupleElement(Latest, 5) AS Origin,
+      tupleElement(Latest, 6) AS IsGuardrail
+    FROM (
+      SELECT
+        EvaluationId,
+        argMax(tuple(TraceId, Status, Reason, EvaluatorVersion, Origin, IsGuardrail), UpdatedAt)
+          AS Latest
+      FROM (
+        SELECT
+          ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
+          ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+          ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+        FROM ${TABLE_NAME} AS ${RUNS}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluatorId = {monitorId:String}
+          AND TraceId IN {traceIds:Array(String)}
+          AND ScheduledAt >= {start:DateTime64(3)}
+          AND ScheduledAt < {end:DateTime64(3)}
+      )
+      GROUP BY EvaluationId
+    )
+  )
+  WHERE ${ONLINE_ORIGINS}
+    AND (Status = 'processed'
+      OR (Status = 'skipped' AND NOT has({unjudgedReasons:Array(String)}, ifNull(Reason, ''))))
+  GROUP BY TraceId
+`;
+
+type ClickHouseJudgedTraceRow = {
+  TraceId: string;
+  AtVersion: number | boolean;
+  AtOtherVersion: number | boolean;
+};
+
 type ClickHouseLatestResultRow = {
   EvaluationId: string;
   ConversationId: string | null;
@@ -540,6 +599,7 @@ type ClickHouseBucketRow = {
   JudgeCacheReadTokens: number | string;
   FirstRunAt: number | string;
   LastRunAt: number | string;
+  LastJudgedAt: number | string;
 };
 
 type ClickHouseScoreBoundsRow = {
@@ -621,6 +681,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       judgeCacheReadTokens: Number(row.JudgeCacheReadTokens),
       firstRunAt: Number(row.FirstRunAt),
       lastRunAt: Number(row.LastRunAt),
+      lastJudgedAt: Number(row.LastJudgedAt),
     }));
   }
 
@@ -841,6 +902,34 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       })),
       limit: input.limit,
     });
+  }
+
+  async findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]> {
+    if (input.traceIds.length === 0 || input.endMs <= input.startMs) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findJudgedTraces",
+    );
+    const rows = await this.read<ClickHouseJudgedTraceRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: judgedTracesSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: JUDGED_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        traceIds: [...input.traceIds],
+        version: input.evaluatorVersion,
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+        unjudgedReasons: [...UNJUDGED_SKIP_REASONS],
+      },
+    });
+    return rows.map((row) => ({
+      traceId: row.TraceId,
+      atVersion: Boolean(row.AtVersion),
+      atOtherVersion: Boolean(row.AtOtherVersion),
+    }));
   }
 
   async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {

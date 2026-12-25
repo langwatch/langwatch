@@ -23,6 +23,7 @@ import {
   type ApprovalPrompt,
   type TerminalApproval,
 } from "./approval";
+import { CARD_LIMITS, fitForCard, patternsForCard, segmentsForCard } from "./card-fit";
 import { failureCode, failureMessage, LocalCallFailure } from "./errors";
 import { startCommand, timeoutSecondsFor, type RunningCommand } from "./executor";
 import {
@@ -428,11 +429,11 @@ class SharedFolderSession {
       type: "permission_required",
       protocol: LOCAL_CONTROL_PROTOCOL_VERSION,
       callId: call.callId,
-      summary: decision.summary,
-      pattern: decision.pattern,
-      reason: decision.reason,
+      summary: fitForCard({ text: decision.summary, limit: CARD_LIMITS.text }),
+      pattern: fitForCard({ text: decision.pattern, limit: CARD_LIMITS.label }),
+      reason: fitForCard({ text: decision.reason, limit: CARD_LIMITS.label }),
       skipOffered: true,
-      ...(decision.segments === undefined ? {} : { segments: decision.segments }),
+      ...(decision.segments === undefined ? {} : { segments: segmentsForCard(decision.segments) }),
       // Only a command runs under a time limit, so only a command carries one.
       ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
     });
@@ -508,7 +509,7 @@ class SharedFolderSession {
       protocol: LOCAL_CONTROL_PROTOCOL_VERSION,
       callId,
       decision,
-      ...(decision === "allow_pattern" ? { patterns: waiting.patterns } : {}),
+      ...(decision === "allow_pattern" ? { patterns: patternsForCard(waiting.patterns) } : {}),
     });
     this.ui.permissionSettled({
       call: waiting.call,

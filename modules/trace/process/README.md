@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:234`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:240`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -529,6 +529,30 @@ findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePla
 findExistingTraceIds(input: { projectId: string; traceIds: readonly string[]; }): Promise<string[]>;
 ```
 
+#### `listTraceCandidates`
+
+One page of the project's stored traces in the range, newest first.
+
+```typescript
+listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+```
+
+#### `countTraceCandidates`
+
+The range's distinct stored traces.
+
+```typescript
+countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+```
+
+#### `findTraceCandidateSample`
+
+A spread of the range's stored traces by the hash of their ids, for an estimate.
+
+```typescript
+findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+```
+
 #### `countLateTraces`
 
 Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after they started, counted from each moment of `since` (epoch ms), in the order asked.
@@ -975,8 +999,10 @@ readDiscover(params: { authorization: Authorization; timeRange: { from: number; 
 
 #### `readFacetValues`
 
+With `protections`, a facet the viewer may not list answers no values.
+
 ```typescript
-readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; }): Promise<FacetValuesResult>;
+readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; protections?: Protections; }): Promise<FacetValuesResult>;
 ```
 
 #### `aiQuery`
@@ -984,7 +1010,7 @@ readFacetValues(params: { authorization: Authorization; timeRange: { from: numbe
 A sentence to a trace query, on the project's `traces.ai_search` model.
 
 ```typescript
-aiQuery(input: { projectId: string; authorization: Authorization; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
+aiQuery(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
 ```
 
 #### `aiAction`
@@ -992,7 +1018,7 @@ aiQuery(input: { projectId: string; authorization: Authorization; prompt: string
 A sentence to an applied query or a new lens.
 
 ```typescript
-aiAction(input: { projectId: string; authorization: Authorization; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
+aiAction(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
 ```
 
 #### `routeSearch`
@@ -1000,7 +1026,7 @@ aiAction(input: { projectId: string; authorization: Authorization; prompt: strin
 Enter on a sentence: a filter, a judgement, a phrase or the assistant.
 
 ```typescript
-routeSearch(input: RouteSearchInput & { authorization: Authorization }): Promise<RouteSearchResult>;
+routeSearch(input: RouteSearchInput & { authorization: Authorization; protections: Protections }): Promise<RouteSearchResult>;
 ```
 
 #### `authorizationForTrace`
@@ -2387,7 +2413,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:324
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:332
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639

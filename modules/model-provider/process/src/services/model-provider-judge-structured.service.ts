@@ -9,6 +9,7 @@ import {
   getStaticModelCostRates,
   judgeMessageSchema,
   type JudgeMessage,
+  type JudgeUsage,
   ModelInputUnsupportedError,
   modelCostRatesOf,
   type ModelCost,
@@ -37,6 +38,7 @@ import {
   type JudgePromptCache,
   judgeTemperatureOptionOf,
   judgeUsageOf,
+  isTemperatureRefused,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
@@ -227,6 +229,29 @@ function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire })
   return wire === "asked_tool" ? `${system}\n\n${askedToolInstruction(VERDICT_TOOL)}` : system;
 }
 
+/** What the answered call used and cost, whether or not its verdict is valid. */
+function pricedCallOf({
+  model,
+  answered,
+  projectRates,
+}: {
+  model: string;
+  answered: Pick<JudgeAnswer, "usage"> & { hourWrites: ReturnType<typeof hourCacheWritesOf> };
+  /** Absent when the project's rules could not be read, which leaves the call unpriced. */
+  projectRates: readonly ModelCostRate[] | undefined;
+}): { usage: JudgeUsage; costUsd: number | null } {
+  const usage = judgeUsageOf(answered.usage);
+  if (!projectRates) return { usage, costUsd: null };
+  const cost = judgeCostOf({
+    model,
+    usage,
+    cacheWrite1hTokens: answered.hourWrites,
+    projectRates,
+    catalogueRates: getStaticModelCostRates(),
+  });
+  return { usage, costUsd: cost.priced ? cost.usd : null };
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -279,7 +304,13 @@ export class ModelProviderJudgeStructuredService {
       const system = systemFor({ system: input.system, wire });
       const call: JudgeCall = {
         model: handle,
-        ...judgePromptOf({ model, system, messages, ...cacheOption }),
+        ...judgePromptOf({
+          model,
+          system,
+          messages,
+          ...cacheOption,
+          reasoningEffort: input.reasoningEffort,
+        }),
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({
@@ -288,11 +319,14 @@ export class ModelProviderJudgeStructuredService {
           deterministic: input.deterministic,
         }),
       };
-      const answer =
-        wire === "json_schema"
-          ? await verdictByJson({ call, schema: input.schema })
-          : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
+      const answer = await this.verdictOf({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
+    });
+    const { usage, costUsd } = pricedCallOf({
+      model,
+      answered,
+      // The handle hands back only the rules that may price this call: none on a managed provider.
+      projectRates: rules.readable ? resolved.projectRates : undefined,
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
@@ -307,24 +341,39 @@ export class ModelProviderJudgeStructuredService {
         originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
         retryable: false,
         model,
+        ...(costUsd === null ? {} : { costUsd }),
       });
     }
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
     const object = verdict.object as z.infer<Schema>;
-
-    const usage = judgeUsageOf(answered.usage);
-    // The handle hands back only the rules that may price this call: none on a managed provider.
-    const cost = rules.readable
-      ? judgeCostOf({
-          model,
-          usage,
-          cacheWrite1hTokens: answered.hourWrites,
-          projectRates: resolved.projectRates,
-          catalogueRates: getStaticModelCostRates(),
-        })
-      : undefined;
-    const costUsd = cost?.priced ? cost.usd : null;
     return { object, model, usage, costUsd };
+  }
+
+  /** The verdict, asked once more at temperature 1 when the model takes no other. */
+  private async verdictOf(input: {
+    call: JudgeCall;
+    schema: z.ZodType;
+    wire: JudgeVerdictWire;
+    model: string;
+  }): Promise<JudgeAnswer> {
+    const answerTo = (call: JudgeCall) =>
+      input.wire === "json_schema"
+        ? verdictByJson({ call, schema: input.schema })
+        : this.verdictByToolElseJson({ ...input, call });
+    const { temperature } = input.call;
+    try {
+      return await answerTo(input.call);
+    } catch (error) {
+      if (temperature === undefined || temperature === 1 || !isTemperatureRefused(error)) {
+        throw error;
+      }
+      // The error itself carries the request, so the trace's text, and stays out of the log.
+      this.logger.info(
+        { model: input.model },
+        "The judge model takes only its default temperature; asking again with temperature 1",
+      );
+      return answerTo({ ...input.call, temperature: 1 });
+    }
   }
 
   /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */

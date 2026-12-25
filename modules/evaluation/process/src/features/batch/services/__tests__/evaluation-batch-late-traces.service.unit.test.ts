@@ -514,7 +514,7 @@ describe("a batch evaluation's late traces", () => {
         }),
         analytics: createApiFixture<AnalyticsApi>({
           resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-          resolveProjectProtections: async () => PROTECTIONS,
+          resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
           assertLangWatchQLWithinBounds: async () => {
             if (isRefused) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
           },
@@ -533,6 +533,7 @@ describe("a batch evaluation's late traces", () => {
         budgets: { check: async () => ({ kind: "may_run" }) },
         costs: { recordCost: async () => "cost" },
         confirmedOrganization: { allowsUnattendedSpend: async () => true },
+        models: { findModelToCall: async () => null },
         topics: MemoryEvaluationTopicsChannel.create(),
         lateTraces: lateTraces(),
         dispatch: async ({ traceId }) => void dispatched.push(traceId),

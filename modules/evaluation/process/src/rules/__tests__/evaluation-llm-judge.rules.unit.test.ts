@@ -5,6 +5,7 @@
 import type { EvaluatorJudgeEngine } from "@langwatch/evaluator-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   fitContexts,
@@ -70,6 +71,34 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           reasoning: "r",
           result: false,
         });
+      });
+    });
+  });
+
+  describe("given a score judge with the range 1 to 5", () => {
+    describe("when it judges a trace", () => {
+      /** @scenario A score judge asks in the words langevals asks in */
+      it("uses langevals' wording and names the range", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "score",
+          settings: { prompt: "Rate the answer", min: 1, max: 5 },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "score", settings, data: { output: "Done!" } }),
+        );
+
+        expect(request.system).toBe(
+          "Rate the answer. Always output a valid json for the function call\n\nThe score runs from 1 to 5.",
+        );
+        expect(userTextOf(request)).toBe(
+          "# Output\nDone!\n\n# Task\nRate the answer\n\nThe score runs from 1 to 5.",
+        );
+        const { score, reasoning } = z.toJSONSchema(request.schema).properties as Record<
+          string,
+          { description?: string }
+        >;
+        expect(score?.description).toBe("your final score for the task");
+        expect(reasoning?.description).toContain("how they combine into the final score");
       });
     });
   });
@@ -332,6 +361,75 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    /** @scenario A prompt variable never takes the room of the content */
+    it("keeps half the room for a long output and fills the variables that fit", () => {
+      const output = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      const fits = "Kind. ".repeat(200);
+      const requestWith = (prompt: string, data: Record<string, unknown>) => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { prompt, max_tokens: 1_000 },
+        });
+        return askOf(llmJudgeRequestOf({ resultType: "pass_fail", settings, data }));
+      };
+
+      const once = requestWith("Is it {{tone}}?", { output, tone: fits });
+      const twice = requestWith("Is it {{tone}} or not {{tone}}?", { output, tone: fits });
+
+      expect(userTextOf(once)).toContain(`Is it ${fits}?`);
+      expect(userTextOf(once)).toContain("ENDING");
+      expect(once.note).toMatch(/^\d+ tokens were omitted/);
+      expect(once.note).not.toContain("tone");
+      expect(userTextOf(twice)).toContain("Is it {{tone}} or not {{tone}}?");
+      expect(twice.note).toContain("maximum of 1000 tokens: tone.");
+      for (const request of [once, twice]) {
+        const sent = `${request.system}${userTextOf(request)}`;
+        expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
+      }
+    });
+
+    /** @scenario A prompt variable never takes the room of the content */
+    it("leaves an oversized variable out of a judge written as messages and judges the output", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "system", content: "Follow {{policy}}." },
+            { role: "user", content: "Is {{output}} polite?" },
+          ],
+          max_tokens: 1_000,
+        },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { output: "go away", policy: "filler ".repeat(4_000) },
+        }),
+      );
+
+      expect(request.system).toContain("Follow {{policy}}.");
+      expect(userTextOf(request)).toBe("Is go away polite?");
+      expect(request.note).toContain("maximum of 1000 tokens: policy.");
+    });
+
+    /** @scenario A run with only variables too large to cut is skipped */
+    it("skips a run whose only variable has no useful room", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: `${"word ".repeat(80)}{{answer}}`, max_tokens: 300 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { answer: "filler ".repeat(4_000) },
+      });
+
+      expect(request).toMatchObject({ kind: "skip", reason: "evaluator_input_too_large" });
+    });
+
     /** @scenario Max tokens of 0 reads as the default budget */
     it("reads max tokens 0 as the default budget, never a skip", () => {
       const settings = llmJudgeSettingsOf({
@@ -446,7 +544,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   describe("given a system message reading a variable that is not the output", () => {
     /** @scenario "A variable the system message reads is counted in the budget" */
     it("cuts the output to what the filled system message leaves", () => {
-      const policy = `POLICY ${"rule ".repeat(400)}`;
+      const policy = `POLICY ${"rule ".repeat(300)}`;
       const output = `OPENING ${"filler ".repeat(400)}ENDING`;
       const settings = llmJudgeSettingsOf({
         resultType: "pass_fail",

@@ -5,6 +5,7 @@ class GetApiV1QueryReferenceResponse200LwqlSchemaAppFunctionsItemGatesItemType0(
     COSTS = "costs"
     INPUT = "input"
     OUTPUT = "output"
+    TOOLS = "tools"
 
     def __str__(self) -> str:
         return str(self.value)

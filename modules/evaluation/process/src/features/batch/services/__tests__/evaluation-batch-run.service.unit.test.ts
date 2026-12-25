@@ -16,6 +16,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { stoppedByDailyCap } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
+import {
+  refuseHiddenTools,
+  TOOLS_RESTRICTED_PROJECT,
+} from "../../../../__tests__/support/tools-restricted-project.fixture.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import {
@@ -108,22 +112,21 @@ describe("a batch window's run", () => {
   function service() {
     const analytics = createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
-      resolveProjectProtections: async () => ({
-        catalogue: { permissions: [] },
-        canSeeCosts: true,
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-      }),
+      ...TOOLS_RESTRICTED_PROJECT,
       assertLangWatchQLWithinBounds: async () => {
         admissions += 1;
         if (rateLimited || refusedAdmissions(admissions)) {
           throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
         }
       },
-      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }) as never,
+      validateLangWatchQL: ({ protections }) => {
+        refuseHiddenTools(protections);
+        return { parameters: [], appFunctions: [] };
+      },
       executeLangWatchQLPass: async (input) => {
         passes.push(input.pass);
         passInputs.push(input);
+        refuseHiddenTools(input.protections);
         if (input.pass.kind === "count") {
           if (failCount) throw failCount;
           return { columns: [], rows: [{ total: matching.length }] } as never;
@@ -186,6 +189,7 @@ describe("a batch window's run", () => {
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
       lateTraces: { judge: async () => undefined },
       topics: MemoryEvaluationTopicsChannel.create(),
+      models: { findModelToCall: async () => null },
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -218,6 +222,17 @@ describe("a batch window's run", () => {
     waits = [];
     failKeysPass = undefined;
     conversationsOf = {};
+  });
+
+  /** @scenario "A saved batch evaluation keeps running in a project that restricts tool calls" */
+  it("judges a window whose query reads tool calls while the project restricts them", async () => {
+    const query = QUERY.replace("ComputedInput", "llm_messages(TraceId)");
+    monitor = monitorOf({ query });
+
+    await run();
+
+    expect(sent).toHaveLength(3);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
   });
 
   /** @scenario "A trace-level batch item carries the conversation its trace belongs to" */

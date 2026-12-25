@@ -1,5 +1,6 @@
 import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
+import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
 import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
@@ -12,11 +13,13 @@ import {
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
+  type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationBatchTracesQuery,
+  type OnlineEvaluationJudgedTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -220,6 +223,23 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
   }
 
+  async findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]> {
+    const asked = new Set(input.traceIds);
+    const judged = new Map<string, JudgedTrace>();
+    for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
+      const { traceId } = run;
+      if (!traceId || !asked.has(traceId) || !isGoodResult(run)) continue;
+      const isAtVersion = (run.evaluatorVersion ?? null) === input.evaluatorVersion;
+      const known = judged.get(traceId);
+      judged.set(traceId, {
+        traceId,
+        atVersion: isAtVersion || (known?.atVersion ?? false),
+        atOtherVersion: !isAtVersion || (known?.atOtherVersion ?? false),
+      });
+    }
+    return [...judged.values()];
+  }
+
   async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {
     if (input.endMs <= input.startMs || input.limit < 1) return [];
     const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
@@ -330,6 +350,12 @@ function countedRuns({
   return counted;
 }
 
+/** Processed, or skipped by the evaluator itself, not by what kept it from running. */
+function isGoodResult(run: EvaluationRunData): boolean {
+  if (run.status === "processed") return true;
+  return run.status === "skipped" && !UNJUDGED_SKIP_REASONS.includes(run.reason ?? "");
+}
+
 /** Negative when `left` sorts first in byte order, as ClickHouse orders strings. */
 function byteOrder(left: string, right: string): number {
   if (left === right) return 0;
@@ -397,5 +423,6 @@ function runCountsOf(run: EvaluationRunData, scheduledAt: number): RunCounts {
     judgeCacheReadTokens: run.judgeCacheReadTokens ?? 0,
     firstRunAt: scheduledAt,
     lastRunAt: scheduledAt,
+    lastJudgedAt: run.updatedAt,
   };
 }

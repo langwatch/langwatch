@@ -1,5 +1,6 @@
 import {
   type Protections,
+  type Trace,
   TRACE_EDIT_SPAN_FIELDS,
   TRACE_EDIT_TRACE_FIELDS,
   type TraceEditOverlayPatch,
@@ -11,12 +12,49 @@ import {
   traceAttributeKeyForMetadata,
 } from "@langwatch/trace-contract";
 
-import { createAttributeRedactor } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  createAttributeRedactor,
+  hiddenCategoryAudience,
+  redactedPlaceholder,
+} from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  createSpanAttributeRedactor,
+  hideCustomMetadata,
+  isToolCallSpan,
+} from "../../read/rules/trace-read-redaction.rules.ts";
+import { hideToolTurns, type TextPlace } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
+
+/**
+ * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
+ * hidden tools category treats every corrected span and the trace itself as a tool call.
+ */
+export type TraceToolCallFacts =
+  | Readonly<{ kind: "unknown" }>
+  | Readonly<{ kind: "known"; toolSpanIds: ReadonlySet<string>; rootIsToolCall: boolean }>;
+
+/** How a hidden tools category narrows one span's or the trace's corrected content. */
+type ToolTurnView = Readonly<{
+  isToolCall: boolean;
+  /** A corrected error may still quote a tool's, whichever span it is on. */
+  hidesError: boolean;
+  /** `place` is `value` for a span's own input or output, `data` for text naming no span. */
+  hide: <T>(value: T, place: TextPlace) => T;
+  hideParams: (params: TraceEditSpanPatch["params"]) => TraceEditSpanPatch["params"];
+  hideMetadata: (metadata: TraceMetadataEdits) => TraceMetadataEdits;
+}>;
+
+const TOOLS_VISIBLE: ToolTurnView = {
+  isToolCall: false,
+  hidesError: false,
+  hide: (value) => value,
+  hideParams: (params) => params,
+  hideMetadata: (metadata) => metadata,
+};
 
 /**
  * The content category each editable span field belongs to. `params` rides
  * under `input` because it carries the request payload; `name`, `type` and
- * `error` are structural and belong to no category, so they are never withheld.
+ * `error` belong to no category, though an error's text can repeat a tool's.
  */
 const SPAN_FIELD_CONTENT_CATEGORY: Record<TraceEditSpanField, "input" | "output" | null> = {
   name: null,
@@ -56,11 +94,13 @@ function readableFieldValue({
   spanPatch,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   field: TraceEditSpanField;
   spanPatch: TraceEditSpanPatch;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): unknown {
   const value = spanPatch[field];
   if (value === undefined) {
@@ -68,15 +108,21 @@ function readableFieldValue({
   }
 
   const category = SPAN_FIELD_CONTENT_CATEGORY[field];
-  if (category !== null && isDeniedByCategory[category]) {
+  if (category !== null && (isDeniedByCategory[category] || tools.isToolCall)) {
+    return void 0;
+  }
+
+  if (field === "error" && value !== null && tools.hidesError) {
     return void 0;
   }
 
   if (field === "params") {
-    return createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params);
+    return tools.hideParams(
+      createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params),
+    );
   }
 
-  return value;
+  return category === null ? value : tools.hide(value, "value");
 }
 
 /** The span edits this viewer may read, or null when none of them survive. */
@@ -84,10 +130,12 @@ function deriveRedactedSpanPatch({
   spanPatch,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   spanPatch: TraceEditSpanPatch;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): TraceEditSpanPatch | null {
   const draft: Record<string, unknown> = { spanId: spanPatch.spanId };
   let carriesEdit = false;
@@ -99,8 +147,9 @@ function deriveRedactedSpanPatch({
       spanPatch,
       isDeniedByCategory,
       hiddenAttributes,
+      tools,
     });
-    changed ||= value !== spanPatch[field];
+    changed ||= !isSameValue(value, spanPatch[field]);
     if (value === undefined) {
       continue;
     }
@@ -137,34 +186,35 @@ export type TraceMetadataEdits = NonNullable<
 >;
 
 /**
- * Corrected metadata under the viewer's restrict rules. The rules are written against the
- * attribute paths the trace was ingested with, so the map is put back into that spelling to be
- * matched and read out of it again, keeping one definition of which attributes are hidden.
+ * Corrected metadata as the captured metadata reads: every rule goes by the attribute path the
+ * trace was ingested with, so the map is put back into that spelling.
+ * A value left alone stays the same reference, or a save would take it for one never shown.
  */
 function deriveRedactedMetadataEdits({
   metadata,
   hiddenAttributes,
+  tools,
 }: {
   metadata: TraceMetadataEdits | null;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): TraceMetadataEdits | null {
   if (metadata === null) {
     return metadata;
   }
 
-  const byAttributeKey: Record<string, unknown> = {};
+  const byAttributeKey: TraceMetadataEdits = {};
   for (const [key, value] of Object.entries(metadata)) {
     byAttributeKey[traceAttributeKeyForMetadata(key)] = value;
   }
 
-  const redacted = createAttributeRedactor({ hidden: hiddenAttributes })(byAttributeKey);
-  if (redacted === byAttributeKey) {
-    return metadata;
-  }
-
+  const redacted = createAttributeRedactor({ hidden: hiddenAttributes })(
+    tools.hideMetadata(byAttributeKey),
+  );
   const next: TraceMetadataEdits = {};
-  for (const key of Object.keys(metadata)) {
-    next[key] = redacted[traceAttributeKeyForMetadata(key)];
+  for (const [key, value] of Object.entries(metadata)) {
+    const readable = redacted[traceAttributeKeyForMetadata(key)];
+    next[key] = isSameValue(readable, value) ? value : readable;
   }
 
   return next;
@@ -179,11 +229,13 @@ function readableTraceFieldValue({
   traceEdits,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   field: TraceEditTraceField;
   traceEdits: NonNullable<TraceEditOverlayPatch["trace"]>;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): unknown {
   const value = traceEdits[field];
   if (value === undefined) {
@@ -193,15 +245,28 @@ function readableTraceFieldValue({
   if (isDeniedByCategory[TRACE_FIELD_CONTENT_CATEGORY[field]]) {
     return void 0;
   }
+  if (field !== "metadata" && tools.isToolCall) {
+    return void 0;
+  }
 
   if (field === "metadata") {
     return deriveRedactedMetadataEdits({
       metadata: traceEdits.metadata ?? null,
       hiddenAttributes,
+      tools,
     });
   }
 
-  return value;
+  const edit = traceEdits[field];
+  if (!edit) return edit;
+  const text = tools.hide(edit.value, "data");
+
+  return text === edit.value ? edit : { value: text };
+}
+
+/** A redacted field equals the captured one when nothing in it was hidden. */
+function isSameValue(next: unknown, previous: unknown): boolean {
+  return next === previous || JSON.stringify(next) === JSON.stringify(previous);
 }
 
 /**
@@ -211,10 +276,12 @@ function redactTraceEdits({
   traceEdits,
   isDeniedByCategory,
   hiddenAttributes,
+  tools,
 }: {
   traceEdits: TraceEditOverlayPatch["trace"];
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): { value: TraceEditOverlayPatch["trace"]; isChanged: boolean } {
   if (!traceEdits) {
     return { value: traceEdits, isChanged: false };
@@ -230,8 +297,9 @@ function redactTraceEdits({
       traceEdits,
       isDeniedByCategory,
       hiddenAttributes,
+      tools,
     });
-    isChanged ||= value !== traceEdits[field];
+    isChanged ||= !isSameValue(value, traceEdits[field]);
     if (value === undefined) {
       continue;
     }
@@ -260,21 +328,25 @@ export function redactPatchForViewer({
   patch,
   protections,
   isWindowRedacted,
+  toolCalls,
 }: {
   patch: TraceEditOverlayPatch;
   protections: Protections;
   isWindowRedacted?: boolean;
+  toolCalls?: TraceToolCallFacts;
 }): TraceEditOverlayPatch {
   const isDeniedByCategory = deniedCategoriesFor({
     protections,
     isWindowRedacted,
   });
   const hiddenAttributes = isDeniedByCategory.input ? void 0 : protections.hiddenAttributes;
+  const toolsFor = toolTurnViewFor({ protections, toolCalls });
 
   const traceEdits = redactTraceEdits({
     traceEdits: patch.trace,
     isDeniedByCategory,
     hiddenAttributes,
+    tools: toolsFor({ isToolCall: toolCalls?.kind === "known" && toolCalls.rootIsToolCall }),
   });
   let isChanged = traceEdits.isChanged;
 
@@ -284,6 +356,13 @@ export function redactPatchForViewer({
       spanPatch,
       isDeniedByCategory,
       hiddenAttributes,
+      tools: toolsFor({
+        // Corrected attributes can make a span a tool call even when the captured one was not.
+        isToolCall:
+          spanPatch.type === "tool" ||
+          isToolCallSpan({ params: spanPatch.params }) ||
+          (toolCalls?.kind === "known" && toolCalls.toolSpanIds.has(spanPatch.spanId)),
+      }),
     });
     if (redacted !== spanPatch) {
       isChanged = true;
@@ -308,4 +387,59 @@ export function redactPatchForViewer({
   }
 
   return next;
+}
+
+/**
+ * A redacted correction for a read that applies it: under a hidden tools category its custom
+ * metadata names fold into the one entry captured metadata has, as a name can hold content too.
+ * The correction read on its own keeps them, since a save matches a hidden value by its name.
+ */
+export function foldCustomMetadataNames({
+  patch,
+  protections,
+}: {
+  patch: TraceEditOverlayPatch;
+  protections: Protections;
+}): TraceEditOverlayPatch {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  const metadata = patch.trace?.metadata;
+  if (!audience.hidden || !metadata) return patch;
+  const folded = hideCustomMetadata({
+    metadata: metadata as Trace["metadata"],
+    placeholder: redactedPlaceholder(audience.visibleTo),
+  });
+
+  return { ...patch, trace: { ...patch.trace, metadata: folded } };
+}
+
+/**
+ * The tools view for one span or the trace: hidden whole when it is a tool call, or when the
+ * caller could not say (fail-closed); otherwise only what is known safe in it is left.
+ */
+function toolTurnViewFor({
+  protections,
+  toolCalls,
+}: {
+  protections: Protections;
+  toolCalls: TraceToolCallFacts | undefined;
+}): (fact: { isToolCall: boolean }) => ToolTurnView {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!audience.hidden) return () => TOOLS_VISIBLE;
+  const placeholder = redactedPlaceholder(audience.visibleTo);
+  // A corrected tool call's params are withheld whole before they reach this redactor.
+  const redactParams = createSpanAttributeRedactor({ protections, showsMessages: true });
+  const view: Omit<ToolTurnView, "isToolCall"> = {
+    hidesError: true,
+    hide: <T>(value: T, place: TextPlace): T => {
+      const hidden = hideToolTurns({ value, placeholder, place }) as T;
+      return isSameValue(hidden, value) ? value : hidden;
+    },
+    hideParams: (params) => {
+      const hidden = redactParams(params);
+      return isSameValue(hidden, params) ? params : hidden;
+    },
+    hideMetadata: createSpanAttributeRedactor({ protections, showsMessages: false }),
+  };
+
+  return ({ isToolCall }) => ({ ...view, isToolCall: toolCalls?.kind !== "known" || isToolCall });
 }

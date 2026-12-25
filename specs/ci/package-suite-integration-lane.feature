@@ -407,13 +407,18 @@ Feature: A package's integration suite runs in CI when it declares one
       Given a file named *.integration.test.ts that every script CI runs in its package leaves out
       When the package suites job starts
       Then it fails, naming the file
-      And a test:browser script, or a config that picks files by a variable, counts as collecting none
+      And a config that picks files by a variable, or is made by a builder the check does not know, counts as collecting none
+      And a test:browser script counts for what its browser config picks, by default only *.browser.test files
 
     @unit
     Scenario: A registered script its workflow does not run fails the job
       Given a register line whose reason names a workflow with no step for one of its scripts
       When the package suites job starts
       Then it fails, naming the workflow and the script
+      And a step that runs the script of another package only does not count
+      And a step that names a file or folder to run does not count
+      And a path that is an option's value, such as a config or an output file, narrows nothing
+      And a step that takes its package from a row of the job's matrix counts
 
     @unit
     Scenario: An integration script no single report covers fails the job

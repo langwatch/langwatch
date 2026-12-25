@@ -114,6 +114,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
     resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     executeLangWatchQLPass: async (input: LangWatchQLPassInput) => {
@@ -182,6 +183,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
       lateTraces: { judge: async () => undefined },
       topics: input.topics ?? MemoryEvaluationTopicsChannel.create(),
+      models: { findModelToCall: async () => null },
       dispatch: async (data) => {
         sent.push(data);
       },

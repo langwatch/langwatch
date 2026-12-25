@@ -71,7 +71,7 @@ describe.skipIf(!clickHouseUrl)("a trace that arrives after its batch window ran
   const analytics = createApiFixture<AnalyticsApi>({
     executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
-    resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     executeLangWatchQLPass: async (input: LangWatchQLPassInput) => {
@@ -172,6 +172,7 @@ describe.skipIf(!clickHouseUrl)("a trace that arrives after its batch window ran
       budgets: { check: async () => ({ kind: "may_run" }) },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
+      models: { findModelToCall: async () => null },
       topics: MemoryEvaluationTopicsChannel.create(),
       dispatch: async (data) => {
         sent.push(data);

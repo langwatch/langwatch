@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-18
 
-**Status:** Proposed
+**Status:** Proposed. [ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) replaces parts of decisions 6 and 7: an item skipped with `budget_exceeded` counts as capped like `daily_cap_reached`, an evaluation can be recorded as stopped more than once a day, and its stopped mark is cleared once a run has budget again.
 
 **Builds on:** [ADR-235](235-online-evaluation-query.md) (the query, the level and the schedule),
 [ADR-241](241-online-evaluation-daily-cap.md) (the daily cap),
