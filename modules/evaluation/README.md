@@ -47,6 +47,7 @@ Anything else evaluation needs belongs to another module and is reached through 
 | `privacy`        | `DataPrivacyApi`      | [data-privacy](../data-privacy/README.md)             |
 | `projects`       | `ProjectApi`          | [project](../project/README.md)                       |
 | `retention`      | `DataRetentionApi`    | [data-retention](../data-retention/README.md)         |
+| `storedObjects`  | `StoredObjectApi`     | [stored-object](../stored-object/README.md)           |
 | `traces`         | `TraceApi`            | [trace](../trace/README.md)                           |
 | `workflows`      | `WorkflowApi`         | [workflow](../workflow/README.md)                     |
 

@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { HIDDEN_CONTENT_SKIP_DETAILS } from "../../../../rules/evaluation-read-protections.rules.ts";
 import { withMappedInputs } from "../evaluation-draft-test-mapped.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -135,6 +136,7 @@ function buildService({
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
   });
   return { service, evaluate, readTracesWithSpans };
 }

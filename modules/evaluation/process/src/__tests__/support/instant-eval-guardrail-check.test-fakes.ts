@@ -15,6 +15,7 @@ import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../../features/execution/services/evaluation-guardrail-check.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { judgeFiles } from "./judge-files.fixtures.ts";
 
 function unreachable(what: string): () => never {
   return () => {
@@ -32,6 +33,7 @@ export function instantEvalGuardrailCheckOver({
 }): Pick<EvaluationApi, "checkGuardrail"> {
   const execution = EvaluationExecutionService.create({
     isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

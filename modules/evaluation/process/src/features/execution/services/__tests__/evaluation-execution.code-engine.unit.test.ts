@@ -14,6 +14,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { CODE_ENGINE_TIMEOUT_MS } from "../evaluation-custom-evaluation.service.ts";
@@ -52,6 +53,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
   });
   const service = EvaluationExecutionService.create({
     isSaas: true,
+    media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [buildTrace()],
       readThreadsTraces: async () => [],

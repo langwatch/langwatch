@@ -1,4 +1,6 @@
 import {
+  allowedProxyHosts,
+  blockLocalHttpCalls,
   foldCacheTtlSeconds,
   Config,
   isSaas,
@@ -41,7 +43,6 @@ export const { langevalsEndpoint } = Config.define((c) => ({
  * switches the catalogue reports on. Absence of the endpoint composes no runtime.
  */
 export const evaluationConfig = Config.define((c) => ({
-  isSaas,
   langevalsEndpoint,
   stagingThresholdBytes: langevalsStagingThresholdBytes,
   stagingTtlSeconds: langevalsStagingTtlSeconds,
@@ -68,6 +69,11 @@ export const evaluationConfig = Config.define((c) => ({
     positiveInteger.max(120).default(120),
   ),
   foldCacheTtlSeconds,
+  /** The address fence a judge reads a public image or audio clip behind (ADR-238 decision 9). */
+  blockLocalHttpCalls,
+  allowedProxyHosts,
+  /** LangWatch's own cloud, where those reads verify TLS. */
+  isSaas,
 }));
 
 export type EvaluationServerConfig = ConfigOf<typeof evaluationConfig>;

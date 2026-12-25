@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { EvaluationRunRepository } from "../../../../repositories/evaluation.repository.ts";
 import { withMappedInputs } from "../evaluation-draft-test-mapped.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -53,6 +54,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
   );
   const service = EvaluationExecutionService.create({
     isSaas: true,
+    media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [trace],
       readThreadsTraces: async () => [],

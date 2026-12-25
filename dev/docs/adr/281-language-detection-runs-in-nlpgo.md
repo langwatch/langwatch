@@ -4,7 +4,7 @@
 
 **Status:** Superseded by [ADR-286](./286-language-detection-asks-a-decision-model.md).
 
-> One line: `lingua/language_detection` keeps its type, settings and results, and runs in the NLP service on lingua-go with the small language models, so langevals can be removed without losing it.
+> One line: `lingua/language_detection` keeps its type and settings, and runs in the NLP service on lingua-go with the small language models, so langevals can be removed without losing it. Its verdict differs from langevals' on 34 of the 1,110 compared texts, and can differ on a text over 100 KB.
 
 ## Context
 
@@ -17,7 +17,7 @@
 
 1. **The library.** nlpgo uses `github.com/pemistahl/lingua-go` v1.4.0, vendored in `services/third_party/lingua-go` with the one- to three-letter models only: 11 MB instead of 128 MB.
 2. **A second look.** The detector runs in low accuracy mode, which reads three-letter groups. A text whose groups match no language is read once more by its one- to three-letter groups. That is a change in the vendored copy, listed in its `VENDORED.md`.
-3. **Same evaluator.** `POST /go/evaluators/lingua/language_detection/evaluate` takes the body langevals takes and answers the same results and messages. Stored evaluators need no change, there is no charge, and no model provider is needed. The route requires the internal secret like every `/go` route.
+3. **Same evaluator.** `POST /go/evaluators/lingua/language_detection/evaluate` takes the body langevals takes and answers in the same format, with the same messages. Where a verdict can differ is in decision 8 and in [the comparison](#how-close-it-is-to-langevals). Stored evaluators need no change, there is no charge, and no model provider is needed. The route requires the internal secret like every `/go` route.
 4. **Who calls it.** Evaluation posts to `LANGWATCH_NLP_SERVICE` through its own channel. It does not go through the workflow module, which sends a project's calls to that project's Lambda on Cloud.
 5. **When langevals still answers.** Only when nlpgo says it has no such route, or no NLP service is configured. An older nlpgo answers an unknown `/go` route with 502 and a text that starts "nlpgo serves only /go/* paths"; both are checked, since a proxy answers 502 too. It is not retried first. A 401, a timeout or a connection error does not fall back and keeps the retry rules evaluations have.
 6. **Which one ran is only logged**, with the project id and the nlpgo version. It is not in the result, its details or an error.

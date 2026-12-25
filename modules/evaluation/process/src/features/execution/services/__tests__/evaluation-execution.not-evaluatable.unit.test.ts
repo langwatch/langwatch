@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "skipped" }) {
@@ -30,6 +31,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
   );
   const service = EvaluationExecutionService.create({
     isSaas: true,
+    media: judgeFiles(),
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: async ({ projectId }) => ownProof({ projectId }) },

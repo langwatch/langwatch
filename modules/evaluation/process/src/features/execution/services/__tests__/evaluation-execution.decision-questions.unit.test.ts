@@ -17,6 +17,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import { evaluatorDataOfVariables } from "../../../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -90,6 +91,7 @@ function buildService({
   const results = MemoryEvaluationInstantEvalResultsChannel.create();
   const service = EvaluationExecutionService.create({
     isSaas: true,
+    media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([buildTrace()]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),
@@ -127,6 +129,7 @@ function buildService({
     projects,
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
+      media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>(),
       flags,
       projects,

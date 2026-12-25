@@ -41,6 +41,7 @@ import {
   TestCostRecorder,
 } from "./support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments, reportedOf } from "./support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "./support/judge-files.fixtures.ts";
 import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
@@ -110,6 +111,7 @@ const TRACE: Trace = {
 function executionService(): EvaluationExecutionService {
   return EvaluationExecutionService.create({
     isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

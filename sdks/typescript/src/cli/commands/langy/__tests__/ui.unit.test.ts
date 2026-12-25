@@ -369,6 +369,16 @@ describe("the transcript one call produces", () => {
     });
   });
 
+  describe("when sharing ends with background processes still running", () => {
+    it("names the log of each process that has one, and leaves it out when there is none", () => {
+      const writer = recordingWriter();
+      createUi(writer).backgroundKept([{ pid: 11, logPath: "/acme/a.log" }, { pid: 12 }]);
+      const text = writer.lines.join("\n");
+      expect(text).toContain("process 11, log /acme/a.log");
+      expect(text).toMatch(/process 12(?!, log)/);
+    });
+  });
+
   describe("when the policy refuses a call", () => {
     /** @scenario "A refused call reads as a refusal" */
     it("reads as a refusal", () => {
