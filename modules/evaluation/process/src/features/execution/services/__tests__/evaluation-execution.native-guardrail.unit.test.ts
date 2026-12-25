@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
@@ -81,6 +82,7 @@ function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluat
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
   };
 
   return { service: EvaluationExecutionService.create(deps), executeNative };

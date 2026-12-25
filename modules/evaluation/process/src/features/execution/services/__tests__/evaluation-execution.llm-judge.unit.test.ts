@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
 import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
@@ -118,6 +119,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([trace]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),
@@ -154,6 +156,7 @@ function buildService({
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
+      media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},

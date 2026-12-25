@@ -7,6 +7,7 @@ import {
   createTestTenantId,
   TEST_CONSTANTS,
 } from "../../services/__tests__/testHelpers.ts";
+import { MAX_APPLIED_EVENT_IDS } from "../foldCache/foldCacheEntry.ts";
 import type { FoldProjectionStore } from "../foldProjection.types.ts";
 import { FoldProjectionExecutor } from "../foldProjectionExecutor.ts";
 import type { ProjectionStoreContext } from "../projectionStoreContext.ts";
@@ -167,6 +168,38 @@ describe("FoldProjectionExecutor applied-set eviction", () => {
         "second",
       ]);
       expect(await folded({ options: {}, ...later })).toEqual(["first"]);
+    });
+  });
+
+  describe("given more events than the set holds, the first of them sent again last", () => {
+    const events: Event[] = [
+      ...Array.from({ length: MAX_APPLIED_EVENT_IDS + 1 }, (_, i) => makeEvent(`e${i}`, 1000 + i)),
+      { ...makeEvent("e0-again", 9000), idempotencyKey: "e0" },
+    ];
+    const newest = [...events.slice(2, -1).map(({ id }) => id), "e0"];
+
+    describe.each([
+      { delivery: "fresh", deliveryAttempt: 1 },
+      { delivery: "retried", deliveryAttempt: 2 },
+    ])("when a $delivery delivery commits", ({ deliveryAttempt }) => {
+      /** @scenario "an event applied again is remembered by its latest delivery" */
+      it("remembers the event sent again and forgets the oldest", async () => {
+        const { store, storeFn } = durableStore({ state: init(), appliedEventIds: [] });
+        const fold = createMockFoldProjectionDefinition("eviction-again", {
+          store,
+          init,
+          apply: appendingApply(),
+          options: { lastCopyWins: true },
+        });
+
+        await executor.executeBatch(fold, events, {
+          aggregateId: TEST_CONSTANTS.AGGREGATE_ID,
+          tenantId,
+          deliveryAttempt,
+        });
+
+        expect(committedAppliedIds(storeFn)).toEqual(newest);
+      });
     });
   });
 

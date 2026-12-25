@@ -2012,6 +2012,9 @@ const registry = {
       "batch_without_evaluation means send monitorId naming the online evaluation, with no graph",
     ],
   },
+  trigger_query_changed: {
+    tips: ["Read the automation again, check its query, then switch it on"],
+  },
   trigger_query_conflict: {
     tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],
   },

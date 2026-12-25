@@ -143,6 +143,25 @@ Feature: A trigger written as one LangWatchQL statement
       But the key may still edit an automation that is already on
       And switch on one whose query the platform wrote for its filter
 
+    @unit
+    Scenario: A member who may not see cost does not switch on a query that reads it
+      Given an automation that is off and whose stored query reads trace cost
+      When a member who may not see cost switches it on in the app
+      Then it is refused with "trigger_query_invalid" and stays off
+
+    # Its runs read tool calls whatever the project's rule says, so a switch asks no more of it.
+    @unit
+    Scenario: A stored query that reads tool calls is switched on again in a project that restricts them
+      Given a project that restricts tool calls, and an automation there that is off and reads them
+      When a member switches it on again
+      Then it is switched on, though a save of the same query is refused
+
+    @unit @integration
+    Scenario: A query that changes while its automation is switched on is not switched on unchecked
+      Given an automation that is off and whose stored query was checked for whoever switches it on
+      When another query is saved before the switch is written
+      Then the switch is refused with "trigger_query_changed" and the automation stays off
+
     @integration
     Scenario: A query with a condition only ClickHouse can check is saved to run on the micro-batch
       Given release_online_evaluations_editor is on for the project

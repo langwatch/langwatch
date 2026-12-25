@@ -65,7 +65,7 @@ export function refusalClearedByNewQuery({
   before,
   command,
 }: {
-  before: Trigger | null;
+  before: Pick<Trigger, "query" | "pausedReason"> | null;
   command: UpdateTriggerCommand;
 }): Pick<UpdateTriggerCommand, "pausedReason" | "pausedAt"> {
   const isRewritten = command.query !== undefined && command.query !== (before?.query ?? null);
