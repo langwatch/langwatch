@@ -77,13 +77,16 @@ export class GatewayGuardrailEvaluationService {
     private readonly repository: GatewayGuardrailRepository,
     private readonly monitors: MonitorApi,
     /** Evaluation owns running a guardrail's evaluator, its deadline and its cost. */
-    private readonly evaluations: Pick<EvaluationApi, "checkGuardrail">,
+    private readonly evaluations: Pick<
+      EvaluationApi,
+      "checkGuardrail" | "isPiiGuardrailSwitchedOff"
+    >,
   ) {}
 
   static create(input: {
     repository: GatewayGuardrailRepository;
     monitors: MonitorApi;
-    evaluations: Pick<EvaluationApi, "checkGuardrail">;
+    evaluations: Pick<EvaluationApi, "checkGuardrail" | "isPiiGuardrailSwitchedOff">;
   }): GatewayGuardrailEvaluationService {
     return new GatewayGuardrailEvaluationService(
       input.repository,
@@ -246,7 +249,6 @@ export class GatewayGuardrailEvaluationService {
     return Promise.all(
       guardrails.map(async (guardrail): Promise<GuardrailOutcome> => {
         const monitor = monitorsByEvaluator.get(guardrail.evaluatorId);
-        // A guardrail whose evaluator lost its AS_GUARDRAIL monitor fails by its failure mode.
         const outcome = monitor
           ? await this.runOne({
               guardrail,
@@ -258,10 +260,7 @@ export class GatewayGuardrailEvaluationService {
               deadline:
                 monitor.checkType === PII_DETECTION_EVALUATOR ? deadlines?.pii : deadlines?.usual,
             })
-          : guardrailFailureVerdict({
-              guardrail,
-              reason: "guardrail evaluator is not enabled for guardrail execution",
-            });
+          : await this.withoutMonitor({ projectId, guardrail, signal: lookups });
         if (outcome !== "deadline_exceeded" && outcome.decision === "block") {
           settled.abort(SIBLING_BLOCKED);
         }
@@ -314,6 +313,30 @@ export class GatewayGuardrailEvaluationService {
     }
 
     return byEvaluator;
+  }
+
+  /** Switched-off PII detection allows; any other lost monitor fails by its failure mode. */
+  private async withoutMonitor({
+    projectId,
+    guardrail,
+    signal,
+  }: {
+    projectId: string;
+    guardrail: Parameters<typeof guardrailFailureVerdict>[0]["guardrail"] & { evaluatorId: string };
+    signal: AbortSignal;
+  }): Promise<GuardrailCheckVerdict> {
+    const isSwitchedOff = await untilAborted({
+      signal,
+      work: this.evaluations.isPiiGuardrailSwitchedOff({
+        projectId,
+        evaluatorId: guardrail.evaluatorId,
+      }),
+    });
+    if (isSwitchedOff) return ALLOW;
+    return guardrailFailureVerdict({
+      guardrail,
+      reason: "guardrail evaluator is not enabled for guardrail execution",
+    });
   }
 
   private async runOne({

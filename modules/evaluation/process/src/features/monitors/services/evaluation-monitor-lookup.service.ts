@@ -1,16 +1,21 @@
 import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
+  type EvaluationGuardrailsLookup,
   type EvaluationMonitorSummary,
   type EvaluationSlugLookup,
 } from "@langwatch/evaluation-contract";
-import { readVerdictEngine, type EvaluatorVerdictReading } from "@langwatch/evaluator-contract";
+import {
+  PII_DETECTION_EVALUATOR,
+  readVerdictEngine,
+  type EvaluatorVerdictReading,
+} from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
 type Deps = {
-  monitors: Pick<MonitorApi, "findBySlug">;
+  monitors: Pick<MonitorApi, "findBySlug" | "findByEvaluator" | "getAllByIds">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
 };
 
@@ -46,6 +51,22 @@ export class EvaluationMonitorLookupService {
       evaluatorVersion: monitor.evaluator?.version ?? null,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     };
+  }
+
+  /** PII only: it is paid, so the upgrade switched it off, and off it must let text through. */
+  async isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean> {
+    const named = await this.deps.monitors.findByEvaluator(input);
+    const monitors = await this.deps.monitors.getAllByIds({
+      projectId: input.projectId,
+      monitorIds: named.map(({ id }) => id),
+    });
+    const guardrails = monitors.filter(({ executionMode }) => executionMode === "AS_GUARDRAIL");
+    return (
+      guardrails.length > 0 &&
+      guardrails.every(
+        ({ enabled, checkType }) => !enabled && checkType === PII_DETECTION_EVALUATOR,
+      )
+    );
   }
 
   /** A monitor with an evaluator runs its resolved version's engine and settings, as runs do. */

@@ -29,6 +29,8 @@ const { state, calls } = vi.hoisted(() => ({
     experimentsPending: false,
     experimentsError: null as unknown,
     toggleError: null as unknown,
+    /** Why the PII model cannot run here; null when it can. */
+    piiUnavailable: null as Record<string, unknown> | null,
     latest: null as { results: Record<string, unknown>[] } | null,
     latestError: null as unknown,
     /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
@@ -70,6 +72,7 @@ type DetailsClient = {
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationLatestResults: Query;
+    availableEvaluators: Query;
   };
 };
 
@@ -159,6 +162,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           },
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
+          availableEvaluators: {
+            useQuery: () => ({
+              data: {
+                "presidio/pii_detection": { unavailable: state.piiUnavailable ?? undefined },
+              },
+            }),
           },
           listOnlineEvaluationLatestResults: {
             useQuery: (_input, options) => ({
@@ -778,6 +788,51 @@ describe("given the viewer pauses the evaluation on its details page", () => {
       { projectId: "proj-1", id: "mon_judge" },
       { id: "mon_judge", enabled: false },
     );
+  });
+});
+
+describe("given PII detection that is switched off", () => {
+  beforeEach(() => {
+    state.monitor = monitor({
+      enabled: false,
+      checkType: "presidio/pii_detection",
+      evaluator: null,
+    });
+    state.piiUnavailable = null;
+  });
+
+  const switchOn = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    await user.click(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
+    return screen.findByTestId("pii-price-dialog");
+  };
+
+  /** @scenario "Switching PII detection on shows its price first" */
+  it("shows the price, and switches it on only once confirmed", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+    expect(calls.toggle).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+    });
+  });
+
+  /** @scenario "The dialog says why PII detection cannot be switched on" */
+  it("says it needs a paid plan, with no button to switch it on", async () => {
+    state.piiUnavailable = {
+      reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(dialog).toHaveTextContent("which needs a paid plan. Upgrade your plan to use it.");
+    expect(within(dialog).queryByRole("button", { name: "Switch on" })).not.toBeInTheDocument();
   });
 });
 

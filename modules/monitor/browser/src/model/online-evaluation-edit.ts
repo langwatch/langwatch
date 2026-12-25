@@ -21,6 +21,8 @@ export type SavedMonitor = Pick<
   MonitorWithEvaluator,
   | "id"
   | "name"
+  | "enabled"
+  | "autoPausedAt"
   | "checkType"
   | "query"
   | "endRule"
@@ -59,6 +61,20 @@ export type EditOrigin = Readonly<{
   /** The evaluator is one the form cannot write back, so a save leaves it alone. */
   isJudgeReadOnly: boolean;
 }>;
+
+/** Whether saving starts paid PII detection: a new one, one turned into it, or one that paused. */
+export function switchesPiiOn({
+  judge,
+  origin,
+}: {
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+}): boolean {
+  if (judge.engine !== "pii") return false;
+  if (!origin) return true;
+  const { enabled, autoPausedAt } = origin.monitor;
+  return enabled ? origin.judge.engine !== "pii" : Boolean(autoPausedAt);
+}
 
 /** What an edit needs beyond its origin: why How to judge is read-only, if it is. */
 export type EditContext = Readonly<{

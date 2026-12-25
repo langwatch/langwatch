@@ -4,6 +4,7 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -49,6 +50,9 @@ export function monitorsOverMemory({
       notifications: createApiFixture<NotificationService>(),
       analytics,
       modelProviders: createApiFixture<ModelProviderApi>(),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+      }),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorSetup["secrets"]>(),

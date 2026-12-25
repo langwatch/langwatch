@@ -264,6 +264,13 @@ Feature: Guardrails wrap every gateway dispatch
       Then it runs the monitor created first, by creation time and then id, on every request
 
     @unit
+    Scenario: the gateway allows a request whose PII detection is switched off
+      Given a fail-closed guardrail whose PII evaluator has only switched-off guardrail monitors
+      When the gateway checks a request
+      Then the request is allowed and no evaluator runs
+      And a guardrail on another evaluator without an enabled monitor still follows its failure mode
+
+    @unit
     Scenario: the gateway hands the monitor's mappings to the guardrail check
       Given a guardrail whose monitor maps "question" from the trace input
       When the gateway checks a request

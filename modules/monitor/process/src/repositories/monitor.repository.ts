@@ -42,7 +42,7 @@ export interface MonitorRepository {
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
   /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
-  setEnabled(input: MonitorToggleInput): Promise<void>;
+  setEnabled(input: MonitorToggleInput & { piiEnabledAt?: Instant }): Promise<void>;
   /**
    * Disables a monitor still enabled at `revision` (its `updatedAt`), recording when and why it
    * paused itself; false when it is already off or was changed since.
@@ -85,6 +85,8 @@ export interface MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    /** True switches the monitor off, as the move does with paid PII detection. */
+    switchOff?: true;
   }): Promise<boolean>;
   /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
   clearCapped(input: {
@@ -101,6 +103,8 @@ export interface MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       /** True when the write names the preconditions: a query match then answers to them. */
       preconditionsAfterQuery?: true;
+      /** When this write switches paid PII detection on. */
+      piiEnabledAt?: Instant;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -119,6 +123,8 @@ export interface MonitorRepository {
       preconditionsAfterQuery?: true;
       /** True when a write does not name the check type; the stored one stays, whatever it is. */
       keepsCheckType?: true;
+      /** When this write switches paid PII detection on. */
+      piiEnabledAt?: Instant;
       /** The row as the caller read it; one a write changed since refuses. */
       read?: MonitorRead;
     },
@@ -136,6 +142,8 @@ export interface MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      /** When this write switches paid PII detection on. */
+      piiEnabledAt?: Instant;
       /** The published row as the caller read it; one gone or changed since refuses. */
       read?: MonitorRead;
     },

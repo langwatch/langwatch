@@ -710,6 +710,29 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
   });
 
+  describe("when a guardrail's evaluator has no enabled monitor", () => {
+    /** @scenario "the gateway allows a request whose PII detection is switched off" */
+    it.each([
+      { evaluator: "switched-off PII detection", isSwitchedOff: true, decision: "allow" },
+      { evaluator: "any other evaluator", isSwitchedOff: false, decision: "block" },
+    ])("answers $decision for $evaluator", async ({ isSwitchedOff, decision }) => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [{ name: "check", evaluatorId: "evaluator_check", failureMode: "FAIL_CLOSED" }],
+        }),
+        monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: async ({ evaluatorId }) =>
+            isSwitchedOff && evaluatorId === "evaluator_check",
+        }),
+      });
+
+      const answer = await service.check(checkOf({ names: ["check"], direction: "request" }));
+
+      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision } });
+    });
+  });
+
   describe("when a guardrail's monitor runs an LLM judge whose failOn is true", () => {
     /** @scenario The evaluate API and guardrails read the judge's failing answers too */
     it("checks the guardrail with that judge engine", async () => {

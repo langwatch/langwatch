@@ -10,8 +10,8 @@ import { repurposesMonitor } from "./monitor-system-created.rules.ts";
 /** The marks a write sets, each absent when the write leaves it as stored. */
 type MonitorWriteMarks = { systemCreated?: false; evaluatorSince?: Instant };
 
-/** The marks a repository stores: those, and that a query match answers to the preconditions. */
-type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true };
+/** Those, that a query match answers to the preconditions, and when PII was switched on. */
+type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true; piiEnabledAt?: Instant };
 
 /**
  * A system-created evaluation turned into another workload is billed from this write on, and one
@@ -41,12 +41,14 @@ export function markColumnsOf({
   systemCreated,
   evaluatorSince,
   preconditionsAfterQuery,
+  piiEnabledAt,
 }: StoredMarks): Partial<
-  Pick<Monitor, "systemCreated" | "evaluatorSince" | "preconditionsAfterQuery">
+  Pick<Monitor, "systemCreated" | "evaluatorSince" | "preconditionsAfterQuery" | "piiEnabledAt">
 > {
   return {
     ...(systemCreated === false ? { systemCreated } : {}),
     ...(evaluatorSince ? { evaluatorSince: toDate(evaluatorSince) } : {}),
     ...(preconditionsAfterQuery ? { preconditionsAfterQuery } : {}),
+    ...(piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {}),
   };
 }

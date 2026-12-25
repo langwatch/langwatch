@@ -776,6 +776,7 @@ function contractCases(backend: Backend): void {
         evaluators: new FakeMonitorEvaluators([backend.evaluatorId()]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
+        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
         generateId: () => id("monitor"),
       });
     const input = (name: string) => {
@@ -1299,6 +1300,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
         evaluators: new FakeMonitorEvaluators([]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
+        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
         generateId: () => id("monitor"),
       });
 

@@ -2,13 +2,21 @@
 
 import { useState } from "react";
 
+import { engineBadgeOf } from "../model/online-evaluation-results-words.ts";
+
 type MonitorRef = { id: string; name: string };
 
 export function useMonitorRowActions({
   monitorById,
   setEnabled,
+  askPrice,
 }: {
-  monitorById: ReadonlyMap<string, { id: string; name: string; enabled: boolean }>;
+  monitorById: ReadonlyMap<
+    string,
+    { id: string; name: string; enabled: boolean } & Parameters<typeof engineBadgeOf>[0]
+  >;
+  /** Runs the switch at once, or after a yes to the price where it is PII detection. */
+  askPrice: (input: { isPii: boolean; run: () => void }) => void;
   setEnabled: (args: { id: string; enabled: boolean }) => void;
 }) {
   const [copyMonitor, setCopyMonitor] = useState<MonitorRef | null>(null);
@@ -28,7 +36,11 @@ export function useMonitorRowActions({
     confirmDelete: (monitorId: string) => setMonitorToDelete(refOf(monitorId)),
     toggle: (monitorId: string) => {
       const monitor = monitorById.get(monitorId);
-      if (monitor) setEnabled({ id: monitor.id, enabled: !monitor.enabled });
+      if (!monitor) return;
+      askPrice({
+        isPii: !monitor.enabled && engineBadgeOf(monitor)?.kind === "pii",
+        run: () => setEnabled({ id: monitor.id, enabled: !monitor.enabled }),
+      });
     },
   };
 }

@@ -106,6 +106,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
+        availableEvaluators: { useQuery: () => ({ data: {} }) },
         listOnlineEvaluationSummaries: {
           useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
         },
@@ -279,6 +280,28 @@ describe("given a project with online evaluations and a guardrail", () => {
         id: "mon_1",
         projectId: "proj-1",
         enabled: false,
+      });
+    });
+  });
+
+  describe("when PII detection that is off is switched on", () => {
+    /** @scenario "Switching PII detection on shows its price first" */
+    it("shows the price, and switches it on only once confirmed", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: false })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Enable"));
+
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      expect(calls.toggle).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+      expect(calls.toggle).toHaveBeenCalledWith({
+        id: "mon_1",
+        projectId: "proj-1",
+        enabled: true,
       });
     });
   });

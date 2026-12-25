@@ -1,0 +1,119 @@
+/**
+ * @vitest-environment node
+ * Every write that switches paid PII detection on asks for the plan.
+ * @see modules/monitor/specs/monitor-pii-switched-on.feature
+ */
+import type { PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type { MonitorCreateInput } from "@langwatch/monitor-contract";
+import { describe, expect, it } from "vitest";
+
+import { createMonitorTestApp, FakeMonitorEvaluators } from "./monitor.fixture.ts";
+
+const PROJECT_ID = "project-1";
+const PII_TYPE = "presidio/pii_detection";
+const NOT_PAID: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
+const PLAN_REQUIRED = { code: "pii_model_plan_required" };
+
+function creation(overrides: Partial<MonitorCreateInput> = {}): MonitorCreateInput {
+  return {
+    projectId: PROJECT_ID,
+    name: "Personal data",
+    checkType: PII_TYPE,
+    evaluatorId: "pii",
+    preconditions: [],
+    parameters: {},
+    mappings: {},
+    sample: 1,
+    executionMode: "ON_MESSAGE",
+    ...overrides,
+  };
+}
+
+const judge = () => creation({ checkType: "langevals/llm_boolean", evaluatorId: "judge" });
+
+/** An app whose plan the test changes, as an organization's does between two writes. */
+function appWithPlan(access: PiiEvaluationAccess) {
+  const plan = { access };
+  const app = createMonitorTestApp({
+    evaluators: new FakeMonitorEvaluators(["pii", "judge"], {
+      pii: { evaluatorType: PII_TYPE, settings: {} },
+      judge: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Polite?" } },
+    }),
+    piiAccess: () => plan.access,
+  });
+  const isOn = async (id: string) => (await app.getById({ id, projectId: PROJECT_ID })).enabled;
+  return { app, plan, isOn };
+}
+
+describe("given an organization without the plan PII detection needs", () => {
+  /** @scenario "PII detection cannot be switched on without the plan" */
+  it("refuses to switch it on, and leaves it off", async () => {
+    const { app, isOn } = appWithPlan(NOT_PAID);
+    const { id } = await app.create(creation({ enabled: false }));
+
+    await expect(app.toggle({ id, projectId: PROJECT_ID, enabled: true })).rejects.toMatchObject(
+      PLAN_REQUIRED,
+    );
+    await expect(
+      app.patch({ id, projectId: PROJECT_ID, changes: { enabled: true } }),
+    ).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(app.update({ ...creation({ enabled: true }), id })).rejects.toMatchObject(
+      PLAN_REQUIRED,
+    );
+    expect(await isOn(id)).toBe(false);
+  });
+
+  /** @scenario "PII detection cannot be switched on without the plan" */
+  it("refuses to create one that is on, a guardrail included", async () => {
+    const { app } = appWithPlan(NOT_PAID);
+
+    await expect(app.create(creation())).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(
+      app.create(creation({ enabled: true, executionMode: "AS_GUARDRAIL" })),
+    ).rejects.toMatchObject(PLAN_REQUIRED);
+    expect(await app.list({ projectId: PROJECT_ID })).toEqual([]);
+  });
+
+  /** @scenario "PII detection cannot be switched on without the plan" */
+  it("refuses to turn an evaluation that is on into it", async () => {
+    const { app } = appWithPlan(NOT_PAID);
+    const { id } = await app.create(judge());
+
+    await expect(app.update({ ...creation(), id })).rejects.toMatchObject(PLAN_REQUIRED);
+    expect((await app.getById({ id, projectId: PROJECT_ID })).evaluatorId).toBe("judge");
+  });
+
+  /** @scenario "Everything else about PII detection needs no plan" */
+  it("switches it off, and renames one that is on", async () => {
+    const { app, plan, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation());
+    plan.access = NOT_PAID;
+
+    await app.patch({ id, projectId: PROJECT_ID, changes: { name: "Names and emails" } });
+    expect(await isOn(id)).toBe(true);
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: false });
+    expect(await isOn(id)).toBe(false);
+  });
+
+  /** @scenario "Other evaluations are switched on without the plan" */
+  it("switches an LLM judge on", async () => {
+    const { app, isOn } = appWithPlan(NOT_PAID);
+    const { id } = await app.create({ ...judge(), enabled: false });
+
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+    expect(await isOn(id)).toBe(true);
+  });
+});
+
+describe("given an organization with the plan", () => {
+  /** @scenario "PII detection can be switched on with the plan" */
+  it("switches it on", async () => {
+    const { app, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation({ enabled: false }));
+
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+    expect(await isOn(id)).toBe(true);
+  });
+});

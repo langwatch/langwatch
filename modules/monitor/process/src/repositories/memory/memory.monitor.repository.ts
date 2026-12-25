@@ -47,6 +47,10 @@ const NOT_AUTO_PAUSED = {
   autoPausedCause: null,
 } as const;
 
+function piiSwitchOf({ piiEnabledAt }: { piiEnabledAt?: Instant }) {
+  return piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {};
+}
+
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
 }
@@ -229,9 +233,13 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & { piiEnabledAt?: Instant }): Promise<void> {
     const row = this.#require(input);
-    Object.assign(row, { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) });
+    Object.assign(row, {
+      enabled: input.enabled,
+      ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
+    });
     row.updatedAt = toDate(nowInstant());
   }
 
@@ -262,6 +270,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
+      piiEnabledAt?: Instant;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -293,6 +302,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
       preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
+      ...piiSwitchOf(input),
       createdAt: now,
       updatedAt: now,
     });
@@ -307,6 +317,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: false,
       batchStartsAt: null,
       evaluatorSince: null,
+      piiEnabledAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -353,6 +364,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    switchOff?: true;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -360,6 +372,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.query && row.query != null) return false;
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
+    if (input.switchOff) row.enabled = false;
     if (input.queryOnlyPreconditions) {
       row.preconditions = structuredClone(input.queryOnlyPreconditions);
     }
@@ -393,6 +406,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
+      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -461,6 +475,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -474,6 +489,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
     };
 
     const existing = this.#rows.find(

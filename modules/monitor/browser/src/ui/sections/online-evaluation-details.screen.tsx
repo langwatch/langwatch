@@ -34,6 +34,7 @@ import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useWeekSummary } from "../../behavior/use-week-summary.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
@@ -73,6 +74,7 @@ import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.t
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
 function Refused({
   title,
@@ -507,6 +509,20 @@ function stoppedAtPropOf({
   return autoPausedAt ? { stoppedAt: momentOf({ at: toEpochMs(autoPausedAt), timeZone }) } : {};
 }
 
+/** Switches an evaluation on or off, after a yes to the price where that starts PII detection. */
+function pricedSwitchOf({
+  engine,
+  ask,
+  setEnabled,
+}: {
+  engine: ReturnType<typeof engineBadgeOf>;
+  ask: ReturnType<typeof usePiiPriceConfirm>["ask"];
+  setEnabled: ReturnType<typeof useToggleMonitor>["setEnabled"];
+}) {
+  return (change: { id: string; enabled: boolean }) =>
+    ask({ isPii: change.enabled && engine?.kind === "pii", run: () => setEnabled(change) });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -540,6 +556,7 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
+  const piiPrice = usePiiPriceConfirm();
   // Read for every evaluation shown: its runs' stored errors are worded by the plan too.
   const pausePlan = useAutoPausedPlan({ enabled: !!monitor.data });
   const editTarget = useEditTarget({
@@ -584,6 +601,7 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
+  const switchTo = pricedSwitchOf({ engine, ask: piiPrice.ask, setEnabled: toggle.setEnabled });
   const backLink = (
     <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
       Online evaluations
@@ -591,6 +609,7 @@ export default function OnlineEvaluationDetailsScreen() {
   );
   return (
     <>
+      <PiiPriceDialog projectId={projectId} asked={piiPrice} />
       <PageLayout.Header>
         {data && (
           <>
@@ -604,7 +623,7 @@ export default function OnlineEvaluationDetailsScreen() {
               <MonitorStatus
                 monitor={data}
                 canManage={canManage}
-                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+                onToggle={(enabled) => switchTo({ id: data.id, enabled })}
               />
               {canManage && (
                 <ManageActions
@@ -644,7 +663,7 @@ export default function OnlineEvaluationDetailsScreen() {
               plan={pausePlan}
               {...stoppedAtPropOf({ autoPausedAt: data.autoPausedAt, timeZone })}
               canManage={canManage}
-              onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
+              onResume={() => switchTo({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}
             />
           )}

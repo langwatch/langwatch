@@ -15,6 +15,7 @@ import type {
   EvaluationCostRecord,
   EvaluationModelLookup,
   EvaluationMonitorSummary,
+  EvaluationGuardrailsLookup,
   EvaluationSlugLookup,
   EvaluationSlugMatch,
   GuardrailCheckInput,
@@ -242,6 +243,8 @@ export interface EvaluationApi {
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */
   findMonitorBySlug(input: EvaluationSlugLookup): Promise<EvaluationMonitorSummary | null>;
+  /** Whether a saved PII evaluator has guardrails and every one of them is switched off. */
+  isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean>;
   /** One dataset by slug, or null. */
   findDatasetBySlug(input: EvaluationSlugLookup): Promise<EvaluationSlugMatch | null>;
   /** The model the project's cascade resolves for one feature key, or null. */

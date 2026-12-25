@@ -52,7 +52,8 @@ The evaluators are grouped in the same five categories the platform shows:
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`. Other evaluators that error return `passed: true`.
 - **Guardrail requests that fail in an SDK:** on a timeout or a network error, the Python SDK returns `passed=False` for `presidio/pii_detection` and the TypeScript SDK throws. For the slug of a saved PII evaluator or monitor, the Python SDK returns `passed=True`, so check `status` there.
-- **Disabled PII monitors:** a PII monitor you disabled skips the check and returns `status: "skipped"` with `passed: true`. Read `status` when you need a completed check.
+- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches every PII evaluation and guardrail off once. To use one, switch it on: the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it.
+- **Disabled PII monitors:** a disabled PII monitor skips the check and returns `status: "skipped"` with `passed: true`, and is not billed. A guardrail call to `evaluators/<slug>` of a PII evaluator answers the same when it has guardrails and all of them are disabled, and the AI Gateway allows the request. Read `status` when you need a completed check.
 
 ### API Keys & Secrets Detection
 

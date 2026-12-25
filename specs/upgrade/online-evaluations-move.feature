@@ -15,7 +15,7 @@ Feature: Online evaluations move to engines and queries on upgrade
     Then no project is held, and the organization ends migrated with no hold, since PII detection waits on a licence
     And every evaluator is moved, already moved or left with a known reason
     But language detection keeps its type and has no evaluator move to report, since nlpgo runs it (ADR-281)
-    And every online evaluation stays enabled
+    And every online evaluation stays enabled, but PII detection is switched off
     And every trace-level one, and the conversation-level one with a supported idle timeout, gets a query and keeps its conditions
     And the guardrail and the conversation-level one with no idle timeout are left with a known reason
 

@@ -16,7 +16,8 @@
 > gives every online evaluation the every-trace query (trace level) or the conversation statement
 > with a quiet end (conversation level), and the runtime still checks the stored preconditions after
 > the query matches on the rows it marks. What has no exact move is left, with a reason in the
-> report. Nothing is disabled, nothing is re-judged, and nothing changes how it is billed.
+> report. PII detection, which is paid, is switched off once (decision 13). Nothing else is disabled,
+> nothing is re-judged, and nothing changes how it is billed.
 
 ## Context
 
@@ -96,8 +97,8 @@ every row the move writes, and so does this release with the editor flag turned 
    `{ onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: threadIdleTimeout / 60 }`: a
    `conversation_end` plan with no condition and no variable. Both keep the monitor's own mappings.
    The query, end rule and plan are written through the monitor's own query write path as the
-   system. The move never touches `enabled`, preconditions, idle timeout, mappings, sample or
-   parameters.
+   system. The move never touches `enabled` (but for PII detection, decision 13), preconditions,
+   idle timeout, mappings, sample or parameters.
 
 6. **The preconditions stay, and the runtime checks them after the query matches on a marked
    row.** `Monitor.preconditionsAfterQuery` marks the rows whose preconditions still decide after a
@@ -181,7 +182,7 @@ every row the move writes, and so does this release with the editor flag turned 
      query in place (decision 7), which no later pass repairs once the organization is finalized.
    - The evaluator step does not wait: an older process runs a moved evaluator on its legacy
      fields, and a version it saves afterwards runs the same way here (decision 4).
-   - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
+   - Moved means enabled, but for PII detection (decision 13). The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
      Cloud organizations without the flag are held instead: no evaluator moves and no query is
      written for them.
@@ -196,7 +197,8 @@ every row the move writes, and so does this release with the editor flag turned 
 10. **Billing.**
     - `llm_*`: same judge, prompt, model and provider key. No change.
     - PII: already runs on the PII model, billed per character for paying organizations and free for
-      the free list (ADR-213). No change.
+      the free list (ADR-213). The price is the same; it is switched off until someone accepts it
+      (decision 13).
     - Everything left keeps running where it ran and is billed as before.
 
 11. **Reporting.** Each tenant pass stores its report (`MonitorMoveReport`, and
@@ -222,6 +224,14 @@ every row the move writes, and so does this release with the editor flag turned 
       the condition clears (a licence or a PII model added) moves the evaluator. The cost: an
       install with any steady tenant runs one pass an hour, which `identity:secret-heal` now does
       as well.
+
+13. **PII detection is switched off once.** It runs on a paid model, and nobody had to accept its
+    price before. In a project it does not hold, the monitor step switches off every enabled PII
+    evaluation and guardrail, whatever the plan, and notes `pii_switched_off`. Switching one on, or
+    creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
+    `pii_model_plan_required` without the paid plan or the licence, and otherwise stores
+    `Monitor.piiEnabledAt`. A row that has it is left on by every later pass.
+    See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
 ## Rollback
 

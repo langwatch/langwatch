@@ -1,0 +1,78 @@
+Feature: PII detection runs only once someone switches it on with its price known
+  PII detection runs on a paid model. The upgrade's move leaves it switched off, and switching it on
+  needs the paid plan, or the Enterprise licence on a self-hosted server.
+
+  # --- The move ---
+
+  @unit
+  Scenario: The move switches PII detection off
+    Given a PII evaluation, a PII guardrail and a PII monitor without an evaluator row, all on
+    When the move runs
+    Then each of them is off and the report notes "pii_switched_off" for it
+    And every other evaluation keeps its enabled state
+
+  @unit
+  Scenario: The move switches PII detection off whether or not the project may run it
+    Given an organization with the paid plan, and one without it
+    When the move runs on each
+    Then the PII evaluation is off in both
+
+  @unit
+  Scenario: A second move leaves PII detection someone switched on
+    Given PII detection the move switched off and a member switched on again
+    When the move runs again
+    Then it stays on
+
+  @unit
+  Scenario: A project the move holds keeps its PII detection as it was
+    Given a Cloud project with the online evaluations editor off
+    When the move runs
+    Then its PII evaluation stays on and the report does not note it
+
+  # --- Switching it on ---
+
+  @unit
+  Scenario: PII detection cannot be switched on without the plan
+    Given an organization without the paid plan or the licence
+    When a member switches PII detection on, creates it, saves it on, or turns another evaluation into it
+    Then the write is refused with "pii_model_plan_required" and nothing is written
+
+  @unit
+  Scenario: PII detection can be switched on with the plan
+    Given an organization with the paid plan
+    When a member switches PII detection on
+    Then it is on
+
+  @unit
+  Scenario: Everything else about PII detection needs no plan
+    Given an organization without the paid plan or the licence
+    When a member switches PII detection off, creates it switched off, or renames it while it is on
+    Then the write is stored
+
+  @unit
+  Scenario: Other evaluations are switched on without the plan
+    Given an organization without the paid plan or the licence
+    When a member switches an LLM judge on
+    Then it is on
+
+  # --- On the page ---
+
+  @integration
+  Scenario: Switching PII detection on shows its price first
+    Given PII detection that is off
+    When a member switches it on from the list or its page
+    Then a dialog shows the price and nothing is written yet
+    And confirming switches it on
+
+  @integration
+  Scenario: The dialog says why PII detection cannot be switched on
+    Given PII detection that is off and an organization without the paid plan
+    When a member switches it on
+    Then the dialog says it needs a paid plan and offers no button to switch it on
+
+  @integration
+  Scenario: Saving a new PII evaluation shows its price first
+    Given a new evaluation that judges with PII detection
+    When the member saves it
+    Then a dialog shows the price and nothing is written yet
+    And confirming saves the evaluation

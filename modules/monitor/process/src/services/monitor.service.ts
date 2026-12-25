@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
@@ -49,6 +50,7 @@ import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 import { MonitorParametersService } from "./monitor-parameters.service.ts";
+import { MonitorPiiSwitchService } from "./monitor-pii-switch.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
   Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
@@ -61,6 +63,8 @@ type MonitorServiceOptions = {
   evaluators: Pick<EvaluatorApi, "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   users: Pick<UserApi, "getProfiles">;
+  /** Whether the project's plan or licence includes paid PII detection. */
+  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   generateId: () => string;
   /** Where deleted and replicated facts are recorded; absent, none is (unit compositions). */
   lifecycleFacts?: Pick<
@@ -76,9 +80,11 @@ export class MonitorService {
   }
 
   private readonly parameters: MonitorParametersService;
+  private readonly piiSwitch: MonitorPiiSwitchService;
 
   private constructor(private readonly options: MonitorServiceOptions) {
     this.parameters = MonitorParametersService.create(options);
+    this.piiSwitch = MonitorPiiSwitchService.create(options);
   }
 
   /** Every monitor; one pinned to a label carries that version's evaluator, as it runs. */
@@ -242,7 +248,11 @@ export class MonitorService {
   }
 
   async toggle(input: MonitorToggleInput): Promise<{ success: true }> {
-    await this.options.repository.setEnabled(monitorToggleInputSchema.parse(input));
+    const parsed = monitorToggleInputSchema.parse(input);
+    await this.options.repository.setEnabled({
+      ...parsed,
+      ...(await this.piiSwitch.onToggle(parsed)),
+    });
 
     return { success: true };
   }
@@ -256,6 +266,7 @@ export class MonitorService {
     });
     await this.parameters.assertWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+    const switchedOn = await this.piiSwitch.onCreate({ ...parsed, evaluator });
     const name = await this.uniqueName(parsed.projectId, parsed.name);
     const id = parsed.id ?? this.options.generateId();
 
@@ -263,6 +274,7 @@ export class MonitorService {
       ...parsed,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
+      ...switchedOn,
       id,
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
@@ -289,9 +301,14 @@ export class MonitorService {
       await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+    const switchedOn = await this.piiSwitch.onUpdate({
+      ...parsed,
+      ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+    });
 
     return this.options.repository.update({
       ...parsed,
+      ...switchedOn,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
@@ -357,6 +374,7 @@ export class MonitorService {
   ): Promise<Monitor> {
     const parsed = monitorExperimentUpsertInputSchema.parse(input);
     const executionMode = monitorExecutionModeSchema.parse(parsed.executionMode);
+    const switchedOn = await this.piiSwitch.onPublish(parsed);
     const [existing] = await this.options.repository.findByExperiment({
       projectId: parsed.projectId,
       experimentId: parsed.experimentId,
@@ -365,6 +383,7 @@ export class MonitorService {
     try {
       return await this.options.repository.upsertForExperiment({
         ...parsed,
+        ...switchedOn,
         // A monitor the experiment already owns keeps its id; the generator only
         // answers for the row this call may have to create.
         id: this.options.generateId(),

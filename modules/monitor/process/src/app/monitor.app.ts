@@ -5,6 +5,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -107,6 +108,8 @@ export class MonitorModule implements MonitorApi {
     analytics: AnalyticsApi,
     /** The models the project can call, for the LLM judge a template turns on. */
     modelProviders: ModelProviderApi,
+    /** Whether the project's plan or licence includes paid PII detection. */
+    privacy: DataPrivacyApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -137,6 +140,7 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
       featureFlags: dependencies.featureFlags,
       users: dependencies.users,
+      privacy: dependencies.privacy,
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
       lifecycleFacts: this.#lifecycleFacts,
     });

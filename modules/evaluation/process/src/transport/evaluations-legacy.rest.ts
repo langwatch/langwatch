@@ -56,6 +56,7 @@ import {
   evaluatorFailureLogFieldsOf,
   evaluatorsSchema,
   getEvaluatorDefaultSettings,
+  PII_DETECTION_EVALUATOR,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
   type EvaluatorEngine,
@@ -752,7 +753,13 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
     ? null
     : await app.findMonitorBySlug({ projectId, slug: evaluatorSlug });
 
-  const switchedOff = buildDisabledGuardrailAnswer({ monitor, isGuardrail: failsClosed });
+  const switchedOff = await buildDisabledGuardrailAnswer({
+    app,
+    projectId,
+    saved,
+    monitor,
+    isGuardrail: failsClosed,
+  });
   if (switchedOff) return switchedOff;
 
   await refuseStoredResultsEngine({
@@ -786,7 +793,13 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   }
 
   const isGuardrail = !!(asGuardrail || params.as_guardrail);
-  const disabled = buildDisabledGuardrailAnswer({ monitor, isGuardrail });
+  const disabled = await buildDisabledGuardrailAnswer({
+    app,
+    projectId,
+    saved,
+    monitor,
+    isGuardrail,
+  });
 
   if (disabled) return disabled;
 
@@ -923,17 +936,30 @@ async function withThreadConversation({
 }
 
 /**
- * A guardrail whose monitor an operator has switched off does not block the
- * request it was guarding: it skips, and says it passed.
+ * A guardrail that is switched off does not block the request it was guarding: it skips, and says
+ * it passed. PII detection is also asked for by its evaluator, which the copied code names.
  */
-function buildDisabledGuardrailAnswer({
+async function buildDisabledGuardrailAnswer({
+  app,
+  projectId,
+  saved,
   monitor,
   isGuardrail,
 }: {
+  app: EvaluationApi;
+  projectId: string;
+  saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
-}): LegacyAnswer | null {
-  if (!monitor || monitor.enabled || !isGuardrail) return null;
+}): Promise<LegacyAnswer | null> {
+  if (!isGuardrail || monitor?.enabled) return null;
+  const evaluatorId = saved.savedEvaluatorId;
+  const isOff =
+    monitor !== null ||
+    (evaluatorId !== undefined &&
+      saved.checkType === PII_DETECTION_EVALUATOR &&
+      (await app.isPiiGuardrailSwitchedOff({ projectId, evaluatorId })));
+  if (!isOff) return null;
 
   return answer({ status: "skipped", details: `Guardrail is not enabled`, passed: true }, 200);
 }

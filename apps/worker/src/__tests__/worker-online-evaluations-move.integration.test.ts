@@ -73,7 +73,7 @@ describe.skipIf(!liveStoresConfigured)(
 
     describe("when an operator runs both online evaluation move steps", () => {
       /** @scenario "Every langevals online evaluation is moved or left with a reason on upgrade" */
-      it("moves every evaluator or leaves it with a reason, and every query maps or is left", () => {
+      it("moves every evaluator or leaves it with a reason, and every query maps or is left", async () => {
         const waits = first.report.items.some(
           ({ engine }) =>
             engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
@@ -101,9 +101,16 @@ describe.skipIf(!liveStoresConfigured)(
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
               : ["mapped", "already_has_query"].includes(item.query.outcome);
-          return !engineExplained || !queryExplained || !item.enabled;
+          const keepsState = item.enabled || item.checkTypeBefore === PII_TYPE;
+          return !engineExplained || !queryExplained || !keepsState;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
+        const switchedOff = await worker?.application
+          .service(MonitorApi)
+          .list({ projectId: seeded.projectId });
+        expect(
+          switchedOff?.filter(({ enabled }) => !enabled).map(({ checkType }) => checkType),
+        ).toEqual([PII_TYPE]);
         expect(
           first.report.items.filter((item) => item.checkTypeBefore === LANGUAGE_DETECTION_TYPE),
         ).toMatchObject([

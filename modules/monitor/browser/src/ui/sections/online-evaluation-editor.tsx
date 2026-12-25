@@ -40,6 +40,7 @@ import {
 } from "../../behavior/use-online-evaluation-form.ts";
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
 import { useTestReads } from "../../behavior/use-test-reads.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
@@ -51,7 +52,11 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
-import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
+import {
+  switchesPiiOn,
+  type EditContext,
+  type EditOrigin,
+} from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
   estimateEngineOf,
@@ -78,6 +83,7 @@ import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
@@ -552,6 +558,17 @@ function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm>
   );
 }
 
+/** Whether Save would go through and start paid PII detection. */
+function savesPiiOn({
+  form,
+  origin,
+}: {
+  form: Pick<ReturnType<typeof useOnlineEvaluationForm>, "canSave" | "judge">;
+  origin: EditOrigin | undefined;
+}): boolean {
+  return form.canSave && switchesPiiOn({ judge: form.judge, origin });
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -630,7 +647,7 @@ export function OnlineEvaluationEditor({
     isFollowUpChanged: hasFollowUps && followUps.isChanged,
   });
 
-  const onSave = () => {
+  const save = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
     if (origin && form.isJudgeChanged && form.canSave) {
       setIsVersionOpen(true);
@@ -639,6 +656,8 @@ export function OnlineEvaluationEditor({
     void form.save();
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
+  const piiPrice = usePiiPriceConfirm();
+  const onSave = () => piiPrice.ask({ isPii: savesPiiOn({ form, origin }), run: save });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>
@@ -794,6 +813,7 @@ export function OnlineEvaluationEditor({
           />
         </Flex>
 
+        <PiiPriceDialog projectId={projectId} asked={piiPrice} />
         {origin && (
           <VersionDialogs
             projectId={projectId}

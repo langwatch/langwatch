@@ -163,6 +163,8 @@ const monitorSchemaDefinition = z
     batchStartsAt: z.date().nullish(),
     /** Since when it runs the evaluator it runs now; null since it was made. */
     evaluatorSince: z.date().nullish(),
+    /** When paid PII detection was last switched on; unset, the upgrade's move switches it off. */
+    piiEnabledAt: z.date().nullish(),
     /**
      * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
      * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
