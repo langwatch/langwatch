@@ -41,6 +41,9 @@ export interface MoveFollower {
 /** A process that reports each 15 s and missed this much is silent; the driver waits it out. */
 const SILENT_AFTER_MS = 60_000;
 
+/** The longest the switch waits for a row that another transaction has: writes wait meanwhile. */
+const FLIP_LOCK_WITHIN_MS = 3_000;
+
 /** What the organization's writes go through while a move is prepared. */
 export interface OrganizationMoveWay {
   readonly writeDatabase: string | null;
@@ -234,6 +237,9 @@ export class OrganizationMoveLedger {
   }): Promise<{ heldForMs: number; notFollowing: readonly MoveFollower[] }> {
     const { organizationId, rosterTable } = this.options;
     return this.options.prisma.$transaction(async (client) => {
+      await client.$executeRaw(
+        Prisma.sql`${OWN_ROW} SELECT set_config('lock_timeout', ${String(FLIP_LOCK_WITHIN_MS)}, true)`,
+      );
       const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
         SELECT (EXTRACT(EPOCH FROM (${DATABASE_CLOCK} - "heldSince")) * 1000)::double precision
                  AS "heldForMs"
@@ -257,13 +263,16 @@ export class OrganizationMoveLedger {
         ${OWN_ROW}
         UPDATE "Organization" SET "privateClickHouseLabel" = ${label} WHERE "id" = ${organizationId}
       `);
-      await client.$executeRaw(Prisma.sql`
+      const changed = await client.$executeRaw(Prisma.sql`
         UPDATE "ClickHouseServerMove"
         SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
             "returnRole" = NULL, "direction" = NULL, "copiedSince" = NULL, "heldSince" = NULL,
             "heldUntil" = NULL, "note" = 'Switched', "updatedAt" = ${DATABASE_NOW}
-        WHERE "organizationId" = ${organizationId}
+        WHERE "organizationId" = ${organizationId} AND "number" = ${number}
+          AND "phase" = 'held' AND "heldUntil" > ${DATABASE_CLOCK}
       `);
+      // The label's row can be waited for until the hold ran out: this takes the label back too.
+      if (changed === 0) throw this.lost({ number });
       return { heldForMs, notFollowing: [] };
     });
   }

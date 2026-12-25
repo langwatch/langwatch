@@ -142,10 +142,10 @@ export function clientOf({
 }
 
 /**
- * The server's URL without its database, which every statement of the copy names itself: a dry
+ * The server's URL without its database, which every statement names itself: a dry
  * run then plans against a server whose database only a real copy creates.
  */
-function serverUrlOf({ url }: { url: string }): string {
+export function serverUrlOf({ url }: { url: string }): string {
   const server = new URL(url);
   server.pathname = "/";
   server.searchParams.delete("database");

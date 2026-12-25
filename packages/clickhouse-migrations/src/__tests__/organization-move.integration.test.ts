@@ -56,6 +56,47 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
     ]);
   }, 180_000);
 
+  /** @scenario "A repeated delete reaches the rows of one organization alone" */
+  it("repeats a delete that names no tenant without another organization's row", async () => {
+    const { shared, own } = harness;
+    await move({ direction: "out" });
+    await harness.add({ into: own, trace: "g1" });
+    await own.command({
+      query: "ALTER TABLE trace_summaries DELETE WHERE TraceId = 't1' OR TraceId = 'g1'",
+    });
+    await move({ direction: "back" });
+
+    const query = "SELECT TenantId AS tenant, TraceId AS trace FROM trace_summaries ORDER BY trace";
+    expect(await rowsOf({ client: shared, query, params: {} })).toEqual([
+      { tenant: "project_globex", trace: "g1" },
+      { tenant: "project_a", trace: "t2" },
+      { tenant: "project_a", trace: "t3" },
+    ]);
+  }, 180_000);
+
+  /** @scenario "A project made while its organization moves is moved with it" */
+  it.each(["copied", "prepared", "held"] as const)(
+    "moves the rows of a project made after %s",
+    async (madeAfter) => {
+      const { late } = await move({
+        direction: "out",
+        afterStep: async (step) => {
+          if (step !== madeAfter) return;
+          harness.tenants.push("project_new");
+          const tenant = "project_new";
+          await harness.add({ into: harness.shared, trace: "n1", tenant, hoursAgo: 0 });
+        },
+      });
+
+      // A version copied by two deltas is one row once its parts merge.
+      const held = new Set(await harness.tracesOn(harness.own));
+      expect([...held]).toEqual(["n1", "t1", "t2", "t3"]);
+      expect(late).toEqual([]);
+      expect(harness.said.filter((line) => /tries again/.test(line))).toEqual([]);
+    },
+    180_000,
+  );
+
   /** @scenario "A row deleted just before or during the first copy does not come back" */
   it("leaves out a row deleted before the copy, while its delete still runs, or after", async () => {
     const { shared } = harness;

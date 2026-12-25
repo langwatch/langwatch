@@ -3,7 +3,7 @@ import {
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
 import { isMoveFenceRefusal, isWriteDenied, namesDatabase } from "./organizationMoveFence.ts";
-import type { InsertRequest, QueryRequest } from "./query.ts";
+import type { AbortSignalLike, InsertRequest, QueryRequest } from "./query.ts";
 import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 
 /**
@@ -194,8 +194,8 @@ export class OrganizationMoves {
   }
 
   /**
-   * Runs one insert or command where the organization's writes may run now. A write that is held,
-   * or that the server refuses because its move closed it, was not stored: it waits for the next
+   * Runs one insert or command where the organization's writes may run now. One that is held, that
+   * its closed server refuses or whose record was never read was not stored: it waits for the next
    * state and runs again, or is refused as held in a worker.
    */
   async write<Request extends InsertRequest | QueryRequest>({
@@ -214,17 +214,23 @@ export class OrganizationMoves {
 
     const deadline = this.now() + this.limits.waitMs;
     for (;;) {
-      this.assertKnown({ organizationId });
       const admission = admitted({ entry, now: this.now() });
       if (admission === undefined) {
-        await this.waitForChange({ entry, rows: rowsOf(request), deadline });
+        await this.waitForChange({
+          entry,
+          rows: rowsOf(request),
+          deadline,
+          signal: request.signal,
+        });
         continue;
       }
       try {
         await run(throughMove({ request, state: admission.state }));
         return;
       } catch (error) {
-        if (!(await this.isClosed({ entry, state: admission.state, error, deadline }))) throw error;
+        const { state } = admission;
+        const { signal } = request;
+        if (!(await this.isClosed({ entry, state, error, deadline, signal }))) throw error;
       } finally {
         admission.end();
       }
@@ -240,11 +246,13 @@ export class OrganizationMoves {
     state,
     error,
     deadline,
+    signal,
   }: {
     entry: Followed;
     state: OrganizationMoveState;
     error: unknown;
     deadline: number;
+    signal: AbortSignalLike | undefined;
   }): Promise<boolean> {
     const name = state.writeDatabase ?? state.writeRole;
     if (name !== null && isMoveFenceRefusal({ error, name })) {
@@ -252,7 +260,7 @@ export class OrganizationMoves {
       return true;
     }
     if (!isWriteDenied({ error })) return false;
-    await woken({ by: entry.readers, withinMs: deadline - this.now() });
+    await woken({ by: entry.readers, withinMs: deadline - this.now(), signal });
     return entry.state !== undefined && entry.state.number > state.number;
   }
 
@@ -260,10 +268,12 @@ export class OrganizationMoves {
     entry,
     rows,
     deadline,
+    signal,
   }: {
     entry: Followed;
     rows: number;
     deadline: number;
+    signal: AbortSignalLike | undefined;
   }): Promise<void> {
     const { organizationId } = entry.server;
     const left = deadline - this.now();
@@ -274,23 +284,44 @@ export class OrganizationMoves {
     }
     entry.waitingRows += rows;
     try {
-      await woken({ by: entry.waiting, withinMs: left });
+      await woken({ by: entry.waiting, withinMs: left, signal });
     } finally {
       entry.waitingRows -= rows;
     }
   }
 }
 
-/** Waits until a set's callers are woken, or for the given time. */
-function woken({ by, withinMs }: { by: Set<() => void>; withinMs: number }): Promise<void> {
-  return new Promise((resolve) => {
+/** Waits until a set's callers are woken, or for the given time; throws once the caller left. */
+function woken({
+  by,
+  withinMs,
+  signal,
+}: {
+  by: Set<() => void>;
+  withinMs: number;
+  signal: AbortSignalLike | undefined;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => settle(), Math.max(0, withinMs));
-    const settle = () => {
+    const leave = () => {
       clearTimeout(timer);
       by.delete(settle);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const settle = () => {
+      leave();
       resolve();
     };
+    const onAbort = () => {
+      leave();
+      reject(new DOMException("The caller left while its write waited.", "AbortError"));
+    };
+    if (signal?.aborted === true) {
+      onAbort();
+      return;
+    }
     by.add(settle);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 

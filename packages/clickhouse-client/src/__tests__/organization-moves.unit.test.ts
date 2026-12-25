@@ -122,6 +122,7 @@ describe("given an organization that moves between servers", () => {
       "ALTER TABLE langwatch.stored_spans DELETE WHERE TenantId = {tenantId:String}",
       "INSERT INTO `langwatch`.`stored_spans` SELECT * FROM stored_spans",
       "INSERT INTO stored_spans SELECT * FROM langwatch.stored_spans",
+      'DELETE FROM "langwatch" . "stored_spans" WHERE TenantId = {tenantId:String}',
     ])("refuses %s before it is sent", async (sql) => {
       const { moves } = movesOf();
       moves.follow({ states: [state()] });
@@ -136,6 +137,21 @@ describe("given an organization that moves between servers", () => {
       await expect(write).rejects.toThrow("names its database itself");
       expect(run).not.toHaveBeenCalled();
     });
+
+    /** @scenario "A prepared organization's statement that names the shared database is refused" */
+    it.each(["langwatch.stored_spans", "langwatch . stored_spans", '"langwatch"."stored_spans"'])(
+      "refuses an insert into %s before it is sent",
+      async (table) => {
+        const { moves } = movesOf();
+        moves.follow({ states: [state()] });
+        const { sent, run } = serverOf();
+
+        await expect(insertWith(moves, run, { ...insertOf(), table })).rejects.toThrow(
+          "names its database itself",
+        );
+        expect(sent).toEqual([]);
+      },
+    );
 
     /** @scenario "A process reports a phase only when no write of an earlier phase still runs" */
     it("reports the earlier write until it has ended", async () => {
@@ -226,6 +242,25 @@ describe("given an organization that moves between servers", () => {
       await first;
 
       expect(sentWhileHeld).toEqual([insertOf("project_2")]);
+    });
+
+    /** @scenario "A caller that leaves gives up its waiting write" */
+    it("ends the write of a caller that left, and gives its place to the next", async () => {
+      const { moves } = movesOf({ limits: { writes: 1 } });
+      moves.follow({ states: [held] });
+      const { sent, run } = serverOf();
+      const caller = new AbortController();
+      const left = insertWith(moves, run, { ...insertOf(), signal: caller.signal });
+      const outcome = left.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(0);
+      caller.abort();
+      const ended = await outcome;
+      const next = insertWith(moves, run);
+      moves.follow({ states: [switched] });
+      await next;
+
+      expect(ended).toMatchObject({ name: "AbortError" });
+      expect(sent).toHaveLength(1);
     });
 
     it("refuses a worker's write at once, as a planned wait", async () => {
@@ -389,12 +424,13 @@ describe("given an organization that moves between servers", () => {
   });
 
   describe("when the record was never read", () => {
-    it("refuses its write and runs every other organization's", async () => {
-      const { moves } = movesOf();
+    it("refuses its write as a planned wait and runs every other organization's", async () => {
+      const { moves } = movesOf({ whileHeld: "refuse" });
       const { sent, run } = serverOf();
 
       await expect(insertWith(moves, run)).rejects.toMatchObject({
-        name: "OrganizationMoveUnknownError",
+        name: "ClickHouseWritesHeldError",
+        waiting: true,
       });
       await insertWith(moves, run, insertOf("project_2"));
 

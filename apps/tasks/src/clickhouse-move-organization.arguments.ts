@@ -13,11 +13,25 @@ const USAGE =
   "[--dry-run=false | --undo] [--gone-after-minutes <n>] [--max-threads <n>] " +
   "[--max-read-mib-per-second <n>]";
 
+/** Past a process's liveness kill and past the longest statement, which may run for 10 minutes. */
+const LEAST_GONE_AFTER_MINUTES = 11;
+
+function goneAfterMsOf(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const minutes = limitOf({ value, flag: "--gone-after-minutes", fallback: 0 });
+  if (minutes < LEAST_GONE_AFTER_MINUTES) {
+    throw new Error(
+      `--gone-after-minutes takes ${LEAST_GONE_AFTER_MINUTES} or more: a process that is silent for less can still write`,
+    );
+  }
+  return minutes * 60_000;
+}
+
 export interface MoveOrganizationArguments extends ReadLimits {
   readonly organizationId: string;
   readonly label: string;
   readonly direction: MoveDirection;
-  /** `plan` writes nothing: it reports the move, who follows it and how long writes would wait. */
+  /** `plan` writes nothing: it reports the move and how long writes would wait. */
   readonly action: "plan" | "run" | "undo";
   /** How long a process must be silent to have died; undefined takes the driver's own. */
   readonly goneAfterMs: number | undefined;
@@ -31,7 +45,7 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
       org: { type: "string" },
       label: { type: "string" },
       to: { type: "string", default: "staged" },
-      "dry-run": { type: "string", default: "true" },
+      "dry-run": { type: "string" },
       undo: { type: "boolean", default: false },
       "gone-after-minutes": { type: "string" },
       "max-threads": { type: "string" },
@@ -40,24 +54,23 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
     strict: true,
   });
   const { org, label, to } = values;
-  const dryRun = values["dry-run"];
+  const { "dry-run": dryRun = "true", undo } = values;
   if (org === undefined || label === undefined || !["staged", "shared"].includes(to)) {
     throw new Error(`Usage: ${USAGE}`);
   }
   if (dryRun !== "true" && dryRun !== "false") {
     throw new Error(`--dry-run takes true or false. Usage: ${USAGE}`);
   }
-  const minutes = values["gone-after-minutes"];
+  if (undo && values["dry-run"] !== undefined) {
+    throw new Error(`--undo has no dry run: leave --dry-run out. Usage: ${USAGE}`);
+  }
   const run = dryRun === "false" ? "run" : "plan";
   return {
     organizationId: org,
     label,
     direction: to === "staged" ? "out" : "back",
-    action: values.undo ? "undo" : run,
-    goneAfterMs:
-      minutes === undefined
-        ? undefined
-        : limitOf({ value: minutes, flag: "--gone-after-minutes", fallback: 0 }) * 60_000,
+    action: undo ? "undo" : run,
+    goneAfterMs: goneAfterMsOf(values["gone-after-minutes"]),
     maxThreads: limitOf({
       value: values["max-threads"],
       flag: "--max-threads",

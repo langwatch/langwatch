@@ -73,7 +73,7 @@ const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The tenant column, in the order looked for: a project or organization id. */
-const TENANT_COLUMNS = ["TenantId", "project_id"] as const;
+export const TENANT_COLUMNS = ["TenantId", "project_id"] as const;
 
 /**
  * The column the writer stamps as it writes a row, in the order looked for. An event's own time

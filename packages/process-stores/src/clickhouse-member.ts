@@ -16,6 +16,7 @@ import {
   ClickHouseShutdownService,
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
+  ClickHouseWritesHeldError,
   DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
   DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
@@ -221,8 +222,10 @@ const STATEMENT_BOUND_INSTANCE = "routed";
 class ClickHouseOverloadedError extends HandledError {
   declare readonly code: "clickhouse_overloaded";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
+  constructor(options: { reasons?: readonly Error[]; retryAfterMs?: number | undefined } = {}) {
+    const { retryAfterMs } = options;
     super("clickhouse_overloaded", "Too many queries in flight", {
+      ...(retryAfterMs === undefined ? {} : { meta: { retryAfterMs } }),
       httpStatus: 503,
       fault: "platform",
       retryable: true,
@@ -235,7 +238,10 @@ class ClickHouseOverloadedError extends HandledError {
 
 export class OverloadedRefusal extends ClickHouseOverloadErrorFactory {
   create({ cause }: { cause: unknown }): unknown {
-    return new ClickHouseOverloadedError({ reasons: cause instanceof Error ? [cause] : [] });
+    return new ClickHouseOverloadedError({
+      reasons: cause instanceof Error ? [cause] : [],
+      retryAfterMs: cause instanceof ClickHouseWritesHeldError ? cause.retryAfterMs : undefined,
+    });
   }
 }
 

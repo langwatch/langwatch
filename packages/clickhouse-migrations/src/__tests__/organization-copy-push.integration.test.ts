@@ -23,13 +23,28 @@ const AFTER_EVERY_ROW: CopyWindow = { since: new Date(Date.now() + 3_600_000).to
  * that answers holds a table's new rows only once the copy asked how far every replica read. The
  * server underneath is one node, so its helper tables stay plain and that is answered here.
  */
-function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
+function laggingReplicasOf({
+  source,
+  target,
+}: {
+  source: ClickHouseClient;
+  target: ClickHouseClient;
+}) {
   const synced = new Set<string>();
   const readEarly: string[] = [];
   const queued: string[] = [];
   const served = new Set<string>();
+  const pushedInto: string[] = [];
   const writtenEarly: string[] = [];
   const nameIn = (query: string) => /`(_org_copy_\w+|trace_summaries)`/g.exec(query)?.[1] ?? "";
+  // A push fills a helper table from the source, which names it inside remote().
+  const push = source.command.bind(source);
+  const pushes = vi.spyOn(source, "command").mockImplementation((params) => {
+    const into = /^INSERT INTO FUNCTION [^)]*\b(_org_copy_\w+)/.exec(params.query)?.[1];
+    if (into !== undefined) pushedInto.push(into);
+    if (into !== undefined && !served.has(into)) writtenEarly.push(into);
+    return push(params);
+  });
   const command: ClickHouseClient["command"] = (params) => {
     if (params.query.includes("ON CLUSTER")) queued.push(params.query);
     const into = nameIn(/^INSERT INTO (\S+)/.exec(params.query)?.[1] ?? "");
@@ -69,7 +84,7 @@ function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
       return typeof value === "function" ? value.bind(client) : value;
     },
   });
-  return { client, synced, readEarly, queued, served, writtenEarly };
+  return { client, synced, readEarly, queued, pushedInto, writtenEarly, pushes };
 }
 
 function verdictFor({ report, table }: { report: OrganizationCopyReport; table: string }) {
@@ -255,13 +270,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     /** @scenario "Every replica of a managed server catches up before the copy reads it" */
     /** @scenario "A new helper table is written only once every replica serves it" */
     it("counts a short table again, and reads no helper table, before every replica caught up", async () => {
-      const { client, synced, readEarly, queued, served, writtenEarly } = laggingReplicasOf({
-        target,
-      });
+      const lagging = laggingReplicasOf({ source, target });
+      const { client, synced, readEarly, queued, pushedInto, writtenEarly } = lagging;
       const to = { into: client, targetReplicas: 3 };
 
       const full = await pushWith({ ...to, replaceExisting: true }).copy();
       await pushWith({ ...to, window: AFTER_EVERY_ROW }).copy();
+      lagging.pushes.mockRestore();
 
       expect(verdictFor({ report: full, table: "trace_summaries" })).toBe("match");
       expect(full.shortfalls).toEqual([]);
@@ -269,7 +284,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       expect(readEarly).toEqual([]);
       expect(queued).toEqual([]);
       expect(writtenEarly).toEqual([]);
-      expect([...served].some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
+      expect(pushedInto.some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
       expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 12 });
     });
   });

@@ -7,6 +7,7 @@ import process from "node:process";
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
   AliasFence,
+  fenceLabelOf,
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
   describeEstimate,
@@ -34,6 +35,7 @@ import {
   type CopyOrganizationInput,
   clientOf,
   databaseOf,
+  serverUrlOf,
   sharedPasswordOf,
   tenantIdsOf,
 } from "./clickhouse-copy-organization.ts";
@@ -41,6 +43,7 @@ import {
   type MoveOrganizationArguments,
   parseMoveOrganizationArguments,
 } from "./clickhouse-move-organization.arguments.ts";
+import type { LeasedRun } from "./migration-lock.ts";
 
 export interface MoveOrganizationInput extends CopyOrganizationInput {
   readonly connections: {
@@ -50,7 +53,7 @@ export interface MoveOrganizationInput extends CopyOrganizationInput {
           /** Where the upgrade ledger, and the roster of serving processes in it, are found. */
           readonly sql: UpgradePostgres;
           /** The upgrade lease: migrations and a move change the same tables, so one runs. */
-          readonly hold: (run: () => Promise<void>) => Promise<void>;
+          readonly hold: (run: LeasedRun) => Promise<void>;
         })
       | null;
   };
@@ -82,25 +85,40 @@ export async function clickhouseMoveOrganization({
   const parsed = parseMoveOrganizationArguments(args);
   const { database } = input.connections;
   if (!database) throw new Error("This task needs DATABASE_URL to read and record the move");
-  const run = () => moveUnderLease({ input, parsed, timing, afterStep });
+  const run = ({ signal }: { signal?: AbortSignal }) =>
+    withServers({
+      input,
+      parsed,
+      use: (servers) =>
+        parsed.action === "undo"
+          ? undoMove({ servers, parsed })
+          : move({ servers, input, parsed, timing, afterStep, signal }),
+    });
   // A plan writes nothing, so it runs beside a deploy.
-  if (parsed.action === "plan") await run();
+  if (parsed.action === "plan") await run({});
   else await database.hold(run);
 }
 
-async function moveUnderLease({
+/** The two servers of a move, each reached only once it is asked for. */
+interface Servers {
+  readonly endpoints: OrganizationMoveEndpoints;
+  readonly ledger: OrganizationMoveLedger;
+  readonly open: Readonly<Record<"shared" | "staged", () => Promise<Side>>>;
+}
+
+const say = (line: string) => void process.stdout.write(`${line}\n`);
+
+async function withServers({
   input,
   parsed,
-  timing,
-  afterStep,
+  use,
 }: {
   input: MoveOrganizationInput;
   parsed: MoveOrganizationArguments;
-  timing: Partial<MoveTiming>;
-  afterStep: ((step: MoveStep) => Promise<void>) | undefined;
+  use: (servers: Servers) => Promise<void>;
 }): Promise<void> {
-  const { organizationId, label, direction, goneAfterMs } = parsed;
-  const say = (line: string) => void process.stdout.write(`${line}\n`);
+  const { organizationId, label, direction } = parsed;
+  const ways = fenceLabelOf({ label, organizationId });
   const { database } = input.connections;
   if (!database) throw new Error("This task needs DATABASE_URL to read and record the move");
   const environment = { ...input.environment };
@@ -112,94 +130,133 @@ async function moveUnderLease({
     direction,
     sharedPassword,
   });
-  const tenantIds = await tenantIdsOf({ database: databaseOf(input), organizationId });
-  if (parsed.action === "run" && direction === "out") {
-    // The same schema as shared, and the app's own user of a managed server.
-    await migrateClickHouseEndpoint({
-      url: endpoints.staged.url,
-      appUrl: endpoints.staged.appUrl,
-      source: environment,
-      serverKind: endpoints.isStagedManaged ? "managed" : "self-run",
-    });
-  }
   const clients: ClickHouseClient[] = [];
-  const open = (options: { url: string; password?: string | undefined; isLimited: boolean }) => {
-    const limits = options.isLimited ? parsed : { maxThreads: 0, maxReadMibPerSecond: 0 };
-    const client = clientOf({ url: options.url, password: options.password, limits });
+  const open: OpenClient = ({ url, password, isLimited }) => {
+    const limits = isLimited ? parsed : { maxThreads: 0, maxReadMibPerSecond: 0 };
+    const client = clientOf({ url, password, limits });
     clients.push(client);
     return client;
   };
   try {
-    const { source, target } = await sidesOf({
-      endpoints,
-      label,
-      open,
-      sharedPassword,
-      environment,
-    });
-    await assertDistinctCopyServers({
-      source: source.server.client,
-      target: target.server.client,
-      sourceDatabase: source.server.database,
-      targetDatabase: target.server.database,
-    });
     const ledger = OrganizationMoveLedger.create({
       prisma: database.client,
       organizationId,
       label,
       rosterTable: (await ledgerTables({ postgres: database.sql })).roster,
     });
-    const move = OrganizationMove.create({
+    await use({
+      endpoints,
       ledger,
-      direction,
-      label,
-      tenantIds,
-      source: source.server,
-      target: target.server,
-      fences: { source: source.fence, target: target.fence },
-      contents: await OrganizationMoveContents.open({
-        source: source.server,
-        target: target.server,
-        tenantIds,
-        settings: readLimitSettingsOf(parsed),
-        tablesAtOnce: TABLES_AT_ONCE.last,
-      }),
-      copyOf: (request) => copyOf({ request, source, target, endpoints, tenantIds }),
-      say,
-      timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
-      ...(afterStep === undefined ? {} : { afterStep }),
+      open: {
+        staged: () => stagedSideOf({ endpoints, label: ways, open }),
+        shared: () => sharedSideOf({ endpoints, label: ways, open, sharedPassword, environment }),
+      },
     });
-    await act({ action: parsed.action, move, ledger, say });
   } finally {
     await Promise.allSettled(clients.map((client) => client.close()));
   }
 }
 
-async function act({
-  action,
-  move,
-  ledger,
-  say,
+/** Opens the organization with the server that serves it first: the other one may be down. */
+async function undoMove({
+  servers: { ledger, open },
+  parsed: { label },
 }: {
-  action: MoveOrganizationArguments["action"];
-  move: OrganizationMove;
-  ledger: OrganizationMoveLedger;
-  say: (line: string) => void;
+  servers: Servers;
+  parsed: MoveOrganizationArguments;
 }): Promise<void> {
-  if (action === "undo") {
-    await move.undo({ note: "Undone by the operator" });
-    say("Opened on the server that serves the organization now");
-  } else if (action === "plan") {
-    const record = await ledger.read();
-    say(`Now: ${record.recordedLabel ?? "shared"}, ${record.phase}, change ${record.number}`);
-    if (record.note !== null) say(`Last change: ${record.note}`);
-    say(describeEstimate(await move.estimate()));
-    say("dry run: nothing was written");
-  } else {
-    const { late } = await move.run();
-    if (late.length > 0) throw new LateRowsError(late.length);
-    say("The move has ended");
+  const { recordedLabel } = await ledger.read();
+  const [servedBy, other] =
+    recordedLabel === label ? (["staged", "shared"] as const) : (["shared", "staged"] as const);
+  const { fence: serving } = await open[servedBy]();
+  await OrganizationMove.reopen({ ledger, serving, note: "Undone by the operator" });
+  say("Opened on the server that serves the organization now");
+  await serving.dropAll();
+  try {
+    await (await open[other]()).fence.dropAll();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    say(
+      `The ${other} server may keep leftovers of the move, undo again once it answers: ${reason}`,
+    );
   }
+}
+
+async function move({
+  servers: { endpoints, ledger, open },
+  input,
+  parsed,
+  timing,
+  afterStep,
+  signal,
+}: {
+  servers: Servers;
+  input: MoveOrganizationInput;
+  parsed: MoveOrganizationArguments;
+  timing: Partial<MoveTiming>;
+  afterStep: ((step: MoveStep) => Promise<void>) | undefined;
+  signal: AbortSignal | undefined;
+}): Promise<void> {
+  const { organizationId, label, direction, goneAfterMs, action } = parsed;
+  if (action === "run" && direction === "out") {
+    // The same schema as shared, and the app's own user of a managed server.
+    await migrateClickHouseEndpoint({
+      url: endpoints.staged.url,
+      appUrl: endpoints.staged.appUrl,
+      source: { ...input.environment },
+      serverKind: endpoints.isStagedManaged ? "managed" : "self-run",
+    });
+  }
+  const [staged, shared] = [await open.staged(), await open.shared()];
+  const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
+  await assertDistinctCopyServers({
+    source: source.server.client,
+    target: target.server.client,
+    sourceDatabase: source.server.database,
+    targetDatabase: target.server.database,
+  });
+  const driver = OrganizationMove.create({
+    ledger,
+    direction,
+    label,
+    tenantIds: () => tenantIdsOf({ database: databaseOf(input), organizationId }),
+    source: source.server,
+    target: target.server,
+    fences: { source: source.fence, target: target.fence },
+    contents: await OrganizationMoveContents.open({
+      source: source.server,
+      target: target.server,
+      settings: readLimitSettingsOf(parsed),
+      tablesAtOnce: TABLES_AT_ONCE.last,
+    }),
+    copyOf: (request) => copyOf({ request, source, target, endpoints }),
+    say,
+    timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
+    signal,
+    ...(afterStep === undefined ? {} : { afterStep }),
+  });
+  if (action === "plan") await planMove({ driver, ledger });
+  else await runMove({ driver });
+}
+
+async function planMove({
+  driver,
+  ledger,
+}: {
+  driver: OrganizationMove;
+  ledger: OrganizationMoveLedger;
+}): Promise<void> {
+  const record = await ledger.read();
+  say(`Now: ${record.recordedLabel ?? "shared"}, ${record.phase}, change ${record.number}`);
+  if (record.note !== null) say(`Last change: ${record.note}`);
+  say(describeEstimate(await driver.estimate()));
+  say("dry run: nothing was written");
+}
+
+async function runMove({ driver }: { driver: OrganizationMove }): Promise<void> {
+  const { late, isLateWatched } = await driver.run();
+  if (late.length > 0) throw new LateRowsError(late.length);
+  say(isLateWatched ? "The move has ended" : "The move has ended; late rows were not looked for");
 }
 
 /** The switch is done, and the old server holds rows the new one has not: an operator decides. */
@@ -212,59 +269,66 @@ class LateRowsError extends Error {
   }
 }
 
-async function sidesOf({
-  endpoints,
+type OpenClient = (options: {
+  url: string;
+  password?: string | undefined;
+  isLimited: boolean;
+}) => ClickHouseClient;
+
+async function stagedSideOf({
+  endpoints: { staged, isStagedManaged },
   label,
   open,
-  sharedPassword,
-  environment,
 }: {
   endpoints: OrganizationMoveEndpoints;
   label: string;
-  open: (options: {
-    url: string;
-    password?: string | undefined;
-    isLimited: boolean;
-  }) => ClickHouseClient;
-  sharedPassword: string | undefined;
-  environment: MoveOrganizationInput["environment"];
-}): Promise<{ source: Side; target: Side }> {
-  const { shared, staged, isStagedManaged, direction } = endpoints;
-  const own = open({ url: staged.url, isLimited: false });
+  open: OpenClient;
+}): Promise<Side> {
+  const url = serverUrlOf({ url: staged.url });
+  const client = open({ url, isLimited: false });
   const cluster = isStagedManaged
-    ? (await findManagedCopyTarget({ client: own })).targetCluster
+    ? (await findManagedCopyTarget({ client })).targetCluster
     : undefined;
-  const stagedServer = await OrganizationMoveServer.open({
-    client: own,
-    database: staged.database,
-    cluster,
-  });
-  const stagedSide = {
-    server: stagedServer,
-    limited: open({ url: staged.url, isLimited: true }),
+  const { database } = staged;
+  const server = await OrganizationMoveServer.open({ client, database, cluster });
+  return {
+    server,
+    limited: open({ url, isLimited: true }),
     fence:
       staged.appUrl === undefined
-        ? AliasFence.create({ server: stagedServer, label })
+        ? AliasFence.create({ server, label })
         : RoleFence.create({
-            server: stagedServer,
+            server,
             app: open({ url: staged.appUrl, isLimited: false }),
             user: decodeURIComponent(new URL(staged.appUrl).username),
             label,
           }),
   };
-  const sharedServer = await OrganizationMoveServer.open({
-    client: open({ url: shared.url, password: sharedPassword, isLimited: false }),
+}
+
+async function sharedSideOf({
+  endpoints: { shared },
+  label,
+  open,
+  sharedPassword: password,
+  environment,
+}: {
+  endpoints: OrganizationMoveEndpoints;
+  label: string;
+  open: OpenClient;
+  sharedPassword: string | undefined;
+  environment: MoveOrganizationInput["environment"];
+}): Promise<Side> {
+  const server = await OrganizationMoveServer.open({
+    client: open({ url: shared.url, password, isLimited: false }),
     database: shared.database,
     cluster: environment.CLICKHOUSE_CLUSTER,
   });
-  const sharedSide = {
-    server: sharedServer,
-    limited: open({ url: shared.url, password: sharedPassword, isLimited: true }),
-    fence: AliasFence.create({ server: sharedServer, label }),
+  return {
+    server,
+    limited: open({ url: shared.url, password, isLimited: true }),
+    fence: AliasFence.create({ server, label }),
   };
-  return direction === "out"
-    ? { source: sharedSide, target: stagedSide }
-    : { source: stagedSide, target: sharedSide };
 }
 
 function copyOf({
@@ -272,15 +336,13 @@ function copyOf({
   source,
   target,
   endpoints,
-  tenantIds,
 }: {
   request: MoveCopyRequest;
   source: Side;
   target: Side;
   endpoints: OrganizationMoveEndpoints;
-  tenantIds: readonly string[];
 }): ClickHouseOrganizationCopy {
-  const { kind, window, only, replaced, limit } = request;
+  const { kind, tenantIds, window, only, replaced, limit } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({

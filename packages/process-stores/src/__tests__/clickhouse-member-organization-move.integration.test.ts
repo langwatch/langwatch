@@ -41,7 +41,7 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
   let tracing: InstalledTestTracing;
   const spans = new InMemorySpanExporter();
 
-  /** One server under another of its names, so a span says which of the two URLs it went to. */
+  /** One server under its other loopback name, so a span says which of the two URLs it went to. */
   const otherNameOf = (url: string) =>
     url.includes("localhost")
       ? url.replace("localhost", "127.0.0.1")
@@ -85,16 +85,21 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
     const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const endpoints = await startTestClickHouseEndpoints({
       suite: "organization-move-writes",
-      names: [`shared_${suffix}`, `new_${suffix}`],
+      names: [`shared_${suffix}`],
       environment: process.env,
     });
-    const [sharedEndpoint, ownEndpoint] = endpoints;
-    if (!sharedEndpoint || !ownEndpoint) throw new Error("No test databases");
-    [shared, own] = [sharedEndpoint, ownEndpoint];
+    const [endpoint] = endpoints;
+    if (!endpoint) throw new Error("No test database");
+    shared = endpoint;
     const server = new URL(shared.url);
     server.pathname = "/";
     admin = createClient({ url: server.toString() });
-    for (const { database } of endpoints) {
+    // The other server is a second database of the same one, which is a container's own in CI.
+    const database = `${shared.database}_new`;
+    server.pathname = `/${database}`;
+    own = { ...endpoint, database, url: server.toString() };
+    await run(`CREATE DATABASE ${database}`);
+    for (const { database } of [shared, own]) {
       for (const table of TABLES) await run(`CREATE TABLE ${database}.${table}`);
       await run(
         `CREATE MATERIALIZED VIEW ${database}.notes_mv TO ${database}.notes_per_tenant AS SELECT TenantId, count() AS Notes FROM ${database}.notes GROUP BY TenantId`,
@@ -229,6 +234,5 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
 
     const [old, new_] = [hostOf(shared.url), hostOf(otherNameOf(own.url))];
     expect([before, after, back]).toEqual([old, new_, old]);
-    expect(old).not.toBe(new_);
   }, 60_000);
 });

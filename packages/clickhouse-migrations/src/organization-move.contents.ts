@@ -148,7 +148,6 @@ export class OrganizationMoveContents {
     private readonly options: {
       source: OrganizationMoveServer;
       target: OrganizationMoveServer;
-      tenantIds: readonly string[];
       settings: ClickHouseSettings;
       tablesAtOnce: number;
     },
@@ -158,7 +157,6 @@ export class OrganizationMoveContents {
   static async open(options: {
     source: OrganizationMoveServer;
     target: OrganizationMoveServer;
-    tenantIds: readonly string[];
     /** The read limits of a comparison that runs beside the platform. */
     settings: ClickHouseSettings;
     tablesAtOnce: number;
@@ -182,9 +180,11 @@ export class OrganizationMoveContents {
    * table it does not name is not read. `withLimits` keeps to the read limits.
    */
   async differences({
+    tenantIds,
     partitions,
     withLimits,
   }: {
+    tenantIds: readonly string[];
     partitions?: ReadonlyMap<string, readonly string[]>;
     withLimits: boolean;
   }): Promise<{ differences: ContentDifference[]; source: SourceContents }> {
@@ -196,8 +196,8 @@ export class OrganizationMoveContents {
       run: async (table) => {
         const only = partitions?.get(table.table);
         const [source, target] = await Promise.all([
-          this.contentOf({ side: "source", table, only, settings }),
-          this.contentOf({ side: "target", table, only, settings }),
+          this.contentOf({ side: "source", tenantIds, table, only, settings }),
+          this.contentOf({ side: "target", tenantIds, table, only, settings }),
         ]);
         const { replicas: sourceReplicas } = this.options.source;
         const { replicas: targetReplicas } = this.options.target;
@@ -219,8 +219,10 @@ export class OrganizationMoveContents {
 
   /** What the source holds in the partitions named, by table. */
   async sourceContents({
+    tenantIds,
     partitions,
   }: {
+    tenantIds: readonly string[];
     partitions: ReadonlyMap<string, readonly string[]>;
   }): Promise<SourceContents> {
     const found = await eachAtOnce({
@@ -231,6 +233,7 @@ export class OrganizationMoveContents {
         const { settings } = this.options;
         const contents = await this.contentOf({
           side: "source",
+          tenantIds,
           table,
           only,
           settings,
@@ -253,12 +256,14 @@ export class OrganizationMoveContents {
 
   private contentOf({
     side,
+    tenantIds,
     table,
     only,
     settings,
     isOne = false,
   }: {
     side: "source" | "target";
+    tenantIds: readonly string[];
     table: ComparedTable;
     only: readonly string[] | undefined;
     settings: ClickHouseSettings;
@@ -281,7 +286,7 @@ export class OrganizationMoveContents {
         FROM ${from}${table.isFinal ? " FINAL" : ""} WHERE ${clauses.join(" AND ")}
         GROUP BY replica, partition`,
       params: {
-        tenants: [...this.options.tenantIds],
+        tenants: [...tenantIds],
         partitions: [...(only ?? [])],
         expiry: Math.floor(this.expiryBoundMs / 1_000),
       },

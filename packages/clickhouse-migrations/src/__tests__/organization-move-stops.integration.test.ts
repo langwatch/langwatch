@@ -9,7 +9,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import type { ClickHouseClient } from "@clickhouse/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { messageOf } from "../organization-copy.replicas.ts";
+import { messageOf, rowsOf } from "../organization-copy.replicas.ts";
 import { describeEstimate, type MoveStep } from "../organization-move.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
@@ -20,6 +20,16 @@ const SERVED_AS_BEFORE = {
   writeRole: null,
   recordedLabel: null,
 };
+
+/** Lets the next statement that begins so hang for good; the ones after it are sent. */
+function neverAnswer({ client, begins }: { client: ClickHouseClient; begins: string }): void {
+  const send = client.command.bind(client);
+  const spy = vi.spyOn(client, "command").mockImplementation((command) => {
+    if (!command.query.startsWith(begins)) return send(command);
+    spy.mockRestore();
+    return new Promise(() => undefined);
+  });
+}
 
 /** Lets the next insert of a copy hang until its caller gives up on it. */
 function hangOnce({
@@ -60,9 +70,9 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     }
     await harness.dieAfter({ direction: "out", step: "switched" });
     const driver = await harness.driver({ direction: "out" });
-    const { late } = await driver.run();
+    const { late, isLateWatched } = await driver.run();
 
-    expect(late).toEqual([]);
+    expect({ late, isLateWatched }).toEqual({ late: [], isLateWatched: false });
     expect(await harness.tracesOn(harness.own)).toEqual([
       "after closed",
       "after copied",
@@ -192,6 +202,33 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     expect(await harness.tracesOn(harness.own)).toEqual([]);
   }, 180_000);
 
+  /** @scenario "A sum that gets its first row just before the hold is moved" */
+  it("holds once more for a sum that had no row at the last delta", async () => {
+    let isAdded = false;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { holdAgainAfterMs: 100 },
+      afterStep: async (step) => {
+        if (step !== "held" || isAdded) return;
+        isAdded = true;
+        await harness.shared.command({
+          query:
+            "INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT 'project_a', toStartOfHour(now64(3)), 'gpt', 'llm', 4",
+        });
+      },
+    });
+
+    await driver.run();
+
+    expect(
+      await rowsOf<{ spans: number }>({
+        client: harness.own,
+        query: "SELECT toUInt32(sum(SpanCount)) AS spans FROM trace_analytics_rollup",
+        params: {},
+      }),
+    ).toEqual([{ spans: 4 }]);
+  }, 180_000);
+
   /** @scenario "An insert that hangs during the hold opens the writes again soon" */
   it("gives up on one insert of the last copy, opens the writes and tries again", async () => {
     const waited: { ms: number; serverLimit: unknown }[] = [];
@@ -278,6 +315,47 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
       expect.stringMatching(/^Copying \w+ failed: the hold reached its limit/),
     ]);
   }, 280_000);
+
+  /** @scenario "Closing the old server ends with the hold" */
+  it("opens the writes at the limit when the drop never answers, and switches later", async () => {
+    let isHung = false;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { maxHoldMs: 12_000, holdAgainAfterMs: 100 },
+      afterStep: async (step) => {
+        if (step !== "held" || isHung) return;
+        isHung = true;
+        neverAnswer({ client: harness.shared, begins: "DROP DATABASE" });
+      },
+    });
+
+    await driver.run();
+
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 12\.0 s$/),
+    );
+    expect(await harness.tracesOn(harness.own)).toEqual(["t1"]);
+  }, 280_000);
+
+  /** @scenario "A move that loses the upgrade lease stops" */
+  it.each<MoveStep>(["copied", "prepared", "held", "closed", "last copy"])(
+    "switches nothing once the lease is lost after %s",
+    async (lostAfter) => {
+      const lease = new AbortController();
+      const driver = await harness.driver({
+        direction: "out",
+        signal: lease.signal,
+        afterStep: async (step) => {
+          if (step === lostAfter) lease.abort(new Error("another run took it"));
+        },
+      });
+
+      await expect(driver.run()).rejects.toThrow("the upgrade lease was lost");
+      expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE);
+      expect(await harness.moveDatabases()).toEqual([]);
+    },
+    180_000,
+  );
 
   /** @scenario "A hold that is expected to take too long is refused" */
   it("begins no hold that is expected to take longer than it may", async () => {

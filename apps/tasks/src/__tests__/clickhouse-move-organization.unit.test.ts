@@ -7,6 +7,7 @@ import {
 } from "@langwatch/prisma-client";
 import { describe, expect, it, vi } from "vitest";
 
+import { parseMoveOrganizationArguments } from "../clickhouse-move-organization.arguments.ts";
 import { clickhouseMoveOrganization } from "../clickhouse-move-organization.ts";
 
 /** Nothing answers there: a task that reads Postgres fails by another name. */
@@ -28,6 +29,47 @@ function besideAnUpgrade() {
     });
   return { hold, move };
 }
+
+const flags = (...given: string[]) =>
+  parseMoveOrganizationArguments(["--org", "org_1", "--label", "acme", ...given]);
+
+describe("given the flags of an operator", () => {
+  /** @scenario "The move task runs only what its flags say" */
+  it.each([
+    [[], { direction: "out", action: "plan", goneAfterMs: undefined }],
+    [["--dry-run=false"], { direction: "out", action: "run" }],
+    [["--to", "shared"], { direction: "back", action: "plan" }],
+    [["--to", "shared", "--dry-run=false"], { direction: "back", action: "run" }],
+    [["--undo"], { action: "undo" }],
+    [["--gone-after-minutes", "30"], { goneAfterMs: 1_800_000 }],
+  ])("reads %j", (given, meant) => {
+    expect(flags(...given)).toMatchObject({ organizationId: "org_1", label: "acme", ...meant });
+  });
+
+  /** @scenario "The move task runs only what its flags say" */
+  it.each([
+    ["no organization", () => parseMoveOrganizationArguments(["--label", "acme"]), /^Usage/],
+    ["no label", () => parseMoveOrganizationArguments(["--org", "org_1"]), /^Usage/],
+    ["another server", () => flags("--to", "elsewhere"), /^Usage/],
+    ["an unclear dry run", () => flags("--dry-run=no"), /takes true or false/],
+    ["a dry run of an undo", () => flags("--undo", "--dry-run=true"), /has no dry run/],
+    ["a flag it does not know", () => flags("--force"), /Unknown option/],
+  ])("refuses %s", (_case, parse, reason) => {
+    expect(parse).toThrow(reason);
+  });
+});
+
+describe("given a move with a time of silence of its own", () => {
+  /** @scenario "A process counts as dead only after its longest statement" */
+  it.each(["0", "10"])("refuses %s minutes before it asks for the lease", async (minutes) => {
+    const { hold, move } = besideAnUpgrade();
+
+    await expect(move("--dry-run=false", "--gone-after-minutes", minutes)).rejects.toThrow(
+      "--gone-after-minutes takes 11 or more",
+    );
+    expect(hold).not.toHaveBeenCalled();
+  });
+});
 
 describe("given an upgrade that runs", () => {
   /** @scenario "A move and an upgrade never run at the same time" */

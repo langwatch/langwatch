@@ -94,6 +94,8 @@ interface DriverOptions {
   readonly direction: MoveDirection;
   readonly afterStep?: ((step: MoveStep) => Promise<void>) | undefined;
   readonly timing?: Partial<MoveTiming>;
+  /** Aborted once the upgrade lease is lost. */
+  readonly signal?: AbortSignal;
   /** How the organization's own server is reached, where not as its administrator. */
   readonly ownAs?: ClickHouseClient;
   /** Changes the copy a step runs. */
@@ -104,6 +106,8 @@ export class MoveHarness {
   readonly ledger = new MemoryLedger();
   /** Every line the drivers said. */
   readonly said: string[] = [];
+  /** The organization and its projects, as Postgres has them. */
+  readonly tenants = [...TENANTS];
   private readonly guests: { readonly user: string; readonly client: ClickHouseClient }[] = [];
   private readonly listeners = new Set<(line: string) => void>();
 
@@ -217,18 +221,20 @@ export class MoveHarness {
     return rows.map(({ name }) => name);
   }
 
-  /** A trace of two hours ago, as the app inserts it. */
+  /** A trace of two hours ago unless told otherwise, as the app inserts it. */
   async add({
     into,
     trace,
     tenant = "project_a",
+    hoursAgo = 2,
   }: {
     into: ClickHouseClient;
     trace: string;
     tenant?: string;
+    hoursAgo?: number;
   }): Promise<void> {
     await into.command({
-      query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', '${trace}', at, at, at FROM (SELECT now64(3) - toIntervalHour(2) AS at)`,
+      query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', '${trace}', at, at, at FROM (SELECT now64(3) - toIntervalHour(${hoursAgo}) AS at)`,
     });
   }
 
@@ -284,6 +290,7 @@ export class MoveHarness {
     direction,
     afterStep,
     timing,
+    signal,
     ownAs = this.own,
     copyOf = ({ copy }) => copy,
   }: DriverOptions): Promise<OrganizationMove> {
@@ -293,14 +300,13 @@ export class MoveHarness {
       ledger: this.ledger,
       direction,
       label: LABEL,
-      tenantIds: TENANTS,
+      tenantIds: async () => [...this.tenants],
       source,
       target,
       fences: { source: this.fenceOf(source), target: this.fenceOf(target) },
       contents: await OrganizationMoveContents.open({
         source,
         target,
-        tenantIds: TENANTS,
         settings: {},
         tablesAtOnce: 8,
       }),
@@ -310,6 +316,7 @@ export class MoveHarness {
         for (const heard of this.listeners) heard(line);
       },
       timing: { watchLateMs: 0, ...timing },
+      signal,
       ...(afterStep === undefined ? {} : { afterStep }),
     });
   }
@@ -344,7 +351,7 @@ export class MoveHarness {
   private copyBetween({
     source,
     target,
-    request: { kind, window, only, replaced, limit },
+    request: { kind, tenantIds, window, only, replaced, limit },
   }: {
     source: OrganizationMoveServer;
     target: OrganizationMoveServer;
@@ -356,7 +363,7 @@ export class MoveHarness {
       sourceDatabase: source.database,
       targetDatabase: target.database,
       access: this.access,
-      tenantIds: TENANTS,
+      tenantIds,
       window,
       targetTakesWrites: kind === "last",
       replaceExisting: kind === "full",

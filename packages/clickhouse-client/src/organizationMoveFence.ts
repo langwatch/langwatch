@@ -9,6 +9,12 @@ export function moveNameOf({ label, number }: { label: string; number: number })
   return `${MOVE_NAME_PREFIX}${label.replaceAll(/\W/g, "_")}_${number}`;
 }
 
+/** Whether a database or a role is a way of this label's moves, and not of a longer label's. */
+export function isMoveNameOf({ label, name }: { label: string; name: string }): boolean {
+  const own = moveNameOf({ label, number: 0 }).slice(0, -1);
+  return name.startsWith(own) && /^\d+(_return)?$/.test(name.slice(own.length));
+}
+
 /** UNKNOWN_TABLE, UNKNOWN_DATABASE, TABLE_IS_DROPPED, UNKNOWN_ROLE, SET_NON_GRANTED_ROLE. */
 const DROPPED_CODES: ReadonlySet<string> = new Set(["60", "81", "218", "511", "512"]);
 const ACCESS_DENIED = "497";
@@ -35,8 +41,8 @@ export function isWriteDenied({ error }: { error: unknown }): boolean {
   return codeOf(error) === ACCESS_DENIED;
 }
 
-const QUALIFIED_NAME = /\b(?:INTO|TABLE|UPDATE|FROM|JOIN)\s+(`?)(\w+)\1\s*\.\s*`?\w/gi;
-const QUALIFIED_TABLE = /^`?\w+`?\.`?\w+`?$/;
+const QUALIFIED_NAME = /\b(?:INTO|TABLE|UPDATE|FROM|JOIN)\s+([`"]?)(\w+)\1\s*\.\s*[`"]?\w/gi;
+const QUALIFIED_TABLE = /^[`"]?\w+[`"]?\s*\.\s*[`"]?\w+[`"]?$/;
 
 /** Whether a write names a table with its database, which would go around the move's own. */
 export function namesDatabase({ text }: { text: string }): boolean {

@@ -4,12 +4,17 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
-import { isMoveFenceRefusal, MOVE_NAME_PREFIX, moveNameOf } from "@langwatch/clickhouse-client";
+import {
+  isMoveFenceRefusal,
+  isMoveNameOf,
+  MOVE_NAME_PREFIX,
+  moveNameOf,
+} from "@langwatch/clickhouse-client";
 
 import { MANAGED_APP_WRITE_RIGHTS, managedAppWriteRoleOf } from "./managed-server.app-user.ts";
 import { assertCanRead, messageOf, pause, rowsOf } from "./organization-copy.replicas.ts";
 import { quoted } from "./organization-copy.sql.ts";
-import { type MoveFence, moveNamesOf, type MoveWay } from "./organization-move.fence.ts";
+import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
 import {
   MoveServerNotClosedError,
   type OrganizationMoveServer,
@@ -202,9 +207,10 @@ export class RoleFence implements MoveFence {
       client: server.client,
       query: `SELECT DISTINCT name FROM ${server.everywhere("system.roles")}
         WHERE startsWith(name, {prefix:String}) ORDER BY name`,
-      params: { prefix: moveNamesOf({ label }) },
+      params: { prefix: MOVE_NAME_PREFIX },
     });
     for (const { name } of roles) {
+      if (!isMoveNameOf({ label, name })) continue;
       await server.client.command({ query: `DROP ROLE IF EXISTS ${quoted({ identifier: name })}` });
     }
   }

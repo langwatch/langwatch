@@ -8,6 +8,7 @@ import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
 import { type Instant, nowInstant } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
+import { TENANT_COLUMNS } from "./organization-copy.plan.ts";
 import {
   assertCanRead,
   assertReplicasAnswer,
@@ -17,7 +18,7 @@ import {
   rowsOf,
   untilEveryReplicaHas,
 } from "./organization-copy.replicas.ts";
-import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
+import { limitedToTenants, literal, markedAsOwn, quoted } from "./organization-copy.sql.ts";
 
 /** Named where the server has it: from 26.8 an alias table needs no permission of its own. */
 const ALIAS_SETTING = "allow_experimental_alias_table_engine";
@@ -27,7 +28,7 @@ const ALIASES_AT_ONCE = 6;
 const POLL_MS = 200;
 const SETTLE_WITHIN_MS = 3 * 60_000;
 /** Deletes and updates of one table repeated as one mutation, which rewrites its parts once. */
-const COMMANDS_AT_ONCE = 50;
+const COMMANDS_AT_ONCE = 20;
 
 /** A replica did not say that it closed, so the organization must open again where it was. */
 export class MoveServerNotClosedError extends Error {
@@ -357,18 +358,63 @@ export class OrganizationMoveServer {
     return rows.map(({ table }) => table);
   }
 
-  /** Runs statements the other server ran, in their order, on this copy of the rows, and waits. */
-  async repeat({ mutations }: { mutations: readonly MoveMutation[] }): Promise<void> {
-    for (const table of new Set(mutations.map((mutation) => mutation.table))) {
+  /**
+   * Runs statements the other server ran, in their order, on this copy of the rows, and waits. One
+   * that names no tenant there would reach every organization here, so each is limited to these.
+   */
+  async repeat({
+    mutations,
+    tenantIds,
+    signal,
+  }: {
+    mutations: readonly MoveMutation[];
+    tenantIds: readonly string[];
+    /** No statement begins once it is aborted. */
+    signal?: AbortSignal | undefined;
+  }): Promise<void> {
+    const tables = [...new Set(mutations.map((mutation) => mutation.table))];
+    const tenantColumns = await this.tenantColumnsOf({ tables });
+    for (const table of tables) {
+      const tenantColumn = tenantColumns.get(table);
+      if (tenantColumn === undefined) {
+        throw new Error(`A delete or an update of ${table} cannot be kept to one organization`);
+      }
       const statements = mutations.filter((mutation) => mutation.table === table);
       for (let first = 0; first < statements.length; first += COMMANDS_AT_ONCE) {
         const commands = statements.slice(first, first + COMMANDS_AT_ONCE);
+        const limited = commands.map(({ command }) =>
+          markedAsOwn({ command: limitedToTenants({ command, tenantColumn }) }),
+        );
+        signal?.throwIfAborted();
         await this.client.command({
-          query: `ALTER TABLE ${this.named(table)} ${commands.map(markedAsOwn).join(", ")}`,
+          query: `ALTER TABLE ${this.named(table)} ${limited.join(", ")}`,
+          query_params: { tenants: [...tenantIds] },
           clickhouse_settings: { mutations_sync: "2" },
         });
       }
     }
+  }
+
+  private async tenantColumnsOf({
+    tables,
+  }: {
+    tables: readonly string[];
+  }): Promise<Map<string, string>> {
+    if (tables.length === 0) return new Map();
+    const rows = await rowsOf<{ table: string; names: string[] }>({
+      client: this.client,
+      query: `SELECT table, groupArray(name) AS names FROM system.columns
+        WHERE database = {database:String} AND has({tables:Array(String)}, table)
+          AND has({names:Array(String)}, name) GROUP BY table`,
+      params: { database: this.database, tables: [...tables], names: [...TENANT_COLUMNS] },
+    });
+    return new Map(
+      rows.flatMap(({ table, names }) =>
+        TENANT_COLUMNS.filter((name) => names.includes(name))
+          .slice(0, 1)
+          .map((name): [string, string] => [table, name]),
+      ),
+    );
   }
 
   /** `database.table` for the server itself, or for every replica of it. */

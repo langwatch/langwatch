@@ -3,7 +3,9 @@
  * aliases they go through; a managed one has no alias tables and takes their rights away.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
-import { MOVE_NAME_PREFIX, moveNameOf } from "@langwatch/clickhouse-client";
+import { createHash } from "node:crypto";
+
+import { isMoveNameOf, MOVE_NAME_PREFIX, moveNameOf } from "@langwatch/clickhouse-client";
 
 import type { OrganizationMoveServer } from "./organization-move.server.ts";
 
@@ -12,6 +14,17 @@ export interface MoveWay {
   readonly writeDatabase: string | null;
   readonly writeRole: string | null;
   readonly returnRole: string | null;
+}
+
+/** The label in the names of one organization's ways: a second one can have the same label. */
+export function fenceLabelOf({
+  label,
+  organizationId,
+}: {
+  label: string;
+  organizationId: string;
+}): string {
+  return `${label}_${createHash("sha256").update(organizationId).digest("hex").slice(0, 12)}`;
 }
 
 export interface MoveFence {
@@ -32,11 +45,6 @@ export interface MoveFence {
   close(input: { way: MoveWay; timeoutMs: number }): Promise<void>;
   /** Drops the ways of every run of this move. */
   dropAll(): Promise<void>;
-}
-
-/** What every way of the moves of one label starts with. */
-export function moveNamesOf({ label }: { label: string }): string {
-  return moveNameOf({ label, number: 0 }).slice(0, -1);
 }
 
 /** The fence of a self-run server: a database of aliases, which waits for its inserts to drop. */
@@ -78,7 +86,7 @@ export class AliasFence implements MoveFence {
 
   async dropAll(): Promise<void> {
     for (const name of await this.server.databasesStartingWith({ prefix: MOVE_NAME_PREFIX })) {
-      if (!name.startsWith(moveNamesOf({ label: this.label }))) continue;
+      if (!isMoveNameOf({ label: this.label, name })) continue;
       await this.server.drop({ name, timeoutMs: 60_000 });
     }
   }

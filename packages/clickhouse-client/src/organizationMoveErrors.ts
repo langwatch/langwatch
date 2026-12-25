@@ -10,7 +10,7 @@ export class ClickHouseWritesHeldError extends Error {
   readonly retryAfterMs = 1_000;
 
   constructor(readonly organizationId: string) {
-    super(`Writes of organisation "${organizationId}" wait while it moves between servers.`);
+    super(`Writes of organisation "${organizationId}" wait until its server is known.`);
     this.name = "ClickHouseWritesHeldError";
   }
 }

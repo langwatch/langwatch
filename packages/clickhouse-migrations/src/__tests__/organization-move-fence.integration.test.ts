@@ -66,6 +66,16 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
     expect(await harness.tracesOn(harness.shared)).toEqual(["g1"]);
   }, 60_000);
 
+  /** @scenario "Two labels that begin alike keep their own ways" */
+  it("drops its own databases and not the ones of a longer label", async () => {
+    const longer = String(way.writeDatabase).replace(/_1$/, "_eu_1");
+    await harness.shared.command({ query: `CREATE DATABASE ${longer}` });
+
+    await fence.dropAll();
+
+    expect(await harness.moveDatabases()).toEqual([longer]);
+  }, 60_000);
+
   /** @scenario "Closing the server waits for an insert that already runs" */
   it("closes only once an insert that already runs has stored all its rows", async () => {
     const ended: string[] = [];

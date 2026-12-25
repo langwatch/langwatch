@@ -9,10 +9,12 @@ import { createServer, type Server } from "node:http";
 import { text } from "node:stream/consumers";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { isMoveNameOf, moveNameOf } from "@langwatch/clickhouse-client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { untilEveryReplicaServes } from "../organization-copy.replicas.ts";
 import { differencesOf } from "../organization-move.contents.ts";
+import { fenceLabelOf } from "../organization-move.fence.ts";
 import { OrganizationMoveServer } from "../organization-move.server.ts";
 
 const NAME = "langwatch_move_acme_1";
@@ -120,6 +122,33 @@ describe("given a shared server of three replicas", () => {
     await expect(close()).rejects.toMatchObject({
       code: "move_server_not_closed",
       message: expect.stringContaining(names),
+    });
+  });
+
+  describe("when it repeats a delete of the other server", () => {
+    const repeat = (signal?: AbortSignal) => {
+      answers.push(["AS names", lines([{ table: "event_log", names: ["TenantId"] }])]);
+      const command = "(DELETE WHERE A = 1 OR B = 2)";
+      const mutations = [{ table: "event_log", id: "1", command }];
+      return server.repeat({ mutations, tenantIds: ["org_acme"], signal });
+    };
+    const altered = () => sent.filter((statement) => statement.startsWith("ALTER TABLE"));
+
+    /** @scenario "A repeated delete reaches the rows of one organization alone" */
+    it("limits it to the organization's rows", async () => {
+      await repeat();
+
+      expect(altered()).toEqual([
+        expect.stringContaining("DELETE WHERE (A = 1 OR B = 2) AND `TenantId` IN {tenants:"),
+      ]);
+    });
+
+    /** @scenario "A step the driver gave up on repeats no delete" */
+    it("sends nothing once the driver gave the step up", async () => {
+      await expect(repeat(AbortSignal.abort(new Error("the hold is over")))).rejects.toThrow(
+        "the hold is over",
+      );
+      expect(altered()).toEqual([]);
     });
   });
 
@@ -292,5 +321,18 @@ describe("given the rows of one table on both servers", () => {
     expect(compare(source)).toEqual([
       { table: "spans", partition: "202651", sourceRows: 3, targetRows: rows, replica },
     ]);
+  });
+});
+
+describe("given two organizations whose servers have the same label", () => {
+  /** @scenario "Two organizations with one label keep their own ways" */
+  it("tells the way of one from the way of the other", () => {
+    const [own, other] = ["org_a", "org_b"].map((organizationId) =>
+      fenceLabelOf({ label: "acme", organizationId }),
+    );
+    const name = moveNameOf({ label: String(own), number: 1 });
+
+    expect(isMoveNameOf({ label: String(own), name })).toBe(true);
+    expect(isMoveNameOf({ label: String(other), name })).toBe(false);
   });
 });

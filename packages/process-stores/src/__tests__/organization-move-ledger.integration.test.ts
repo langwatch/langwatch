@@ -24,11 +24,12 @@ const GONE_AFTER_MS = 20 * 60_000;
 describe.skipIf(!DB_URL)("given an organization whose writes go through a move", () => {
   const run = randomUUID().slice(0, 8);
   const roster = `"move_roster_${run}"`;
+  const mine = `org-move-${run}-`;
   const { client: prisma } = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
     logger: createLogger("langwatch:process-stores:test:organization-move"),
   }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
-  // The roster is this test's own table, and it deletes only the rows it made.
+  // The roster is this run's own table, and the run deletes only the rows it made.
   const unguarded = skipTenantCheck({ SKIP_TENANT_CHECK: true }).sql;
   const execute = (statement: string, ...values: readonly (string | number)[]) =>
     prisma.$executeRawUnsafe(`${statement} ${unguarded}`, ...values);
@@ -78,7 +79,7 @@ describe.skipIf(!DB_URL)("given an organization whose writes go through a move",
   });
 
   beforeEach(async () => {
-    organizationId = `org-move-${randomUUID()}`;
+    organizationId = `${mine}${randomUUID()}`;
     await prisma.organization.create({
       data: { id: organizationId, name: "ACME", slug: organizationId },
     });
@@ -97,14 +98,44 @@ describe.skipIf(!DB_URL)("given an organization whose writes go through a move",
   });
 
   afterAll(async () => {
-    const organizations = { startsWith: "org-move-" };
     await execute(`DROP TABLE IF EXISTS ${roster}`);
-    await execute(
-      `DELETE FROM "ClickHouseServerMoveReport" WHERE "organizationId" LIKE 'org-move-%'`,
-    );
-    await execute(`DELETE FROM "ClickHouseServerMove" WHERE "organizationId" LIKE 'org-move-%'`);
-    await prisma.organization.deleteMany({ where: { id: organizations } });
+    for (const table of ["ClickHouseServerMoveReport", "ClickHouseServerMove"]) {
+      await execute(`DELETE FROM "${table}" WHERE "organizationId" LIKE $1`, `${mine}%`);
+    }
+    await prisma.organization.deleteMany({ where: { id: { startsWith: mine } } });
     await prisma.$disconnect();
+  });
+
+  describe("when another transaction has the organization's row", () => {
+    /** @scenario "A switch that waits for another transaction does not outlast the hold" */
+    it.each([
+      { lockedForMs: 1_500, holdForMs: 800 },
+      { lockedForMs: 4_500, holdForMs: 10_000 },
+    ])(
+      "switches nothing after $lockedForMs ms of a hold of $holdForMs ms",
+      async (times) => {
+        await serve({ processId: "api-1" });
+        await report({ processId: "api-1", number: prepared });
+        let isLocked: () => void = () => undefined;
+        const locked = new Promise<void>((resolve) => (isLocked = resolve));
+        const other = prisma.$transaction(async (client) => {
+          await client.$executeRawUnsafe(
+            `SELECT 1 FROM "Organization" WHERE "id" = $1 FOR UPDATE ${unguarded}`,
+            organizationId,
+          );
+          isLocked();
+          await new Promise((resolve) => setTimeout(resolve, times.lockedForMs));
+        });
+        await locked;
+        const held = await ledger.hold({ number: prepared, forMs: times.holdForMs });
+
+        await expect(flip({ number: held })).rejects.toThrow(/Nothing was switched|lock timeout/);
+        await other;
+        expect(await stateOf()).toMatchObject({ recordedLabel: null });
+        expect(await ledger.read()).toMatchObject({ recordedLabel: null });
+      },
+      20_000,
+    );
   });
 
   describe("when it is held and every process follows", () => {

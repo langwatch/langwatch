@@ -69,6 +69,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then it has read no move
 
   @unit
+  Scenario: A read that began before the switch goes to the server that serves now
+    Given a read of "org_1" that looks up where the organization is served
+    When the process follows the switch before that answer comes
+    Then the read goes to the staged server
+
+  @unit
   Scenario: A Postgres outage stops no organization that is already served
     Given a process that has read the move of "org_1" once
     When Postgres stops answering
@@ -80,6 +86,7 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given a process that starts while Postgres does not answer
     When a project of "org_1" and a project of another organization are routed
     Then the first is refused as one to try again
+    And a write of the first waits as a held one does
     And the second is routed to the shared server
 
   @unit
@@ -136,6 +143,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the hold lasts longer than a write may wait
     Then the write is refused with a 503 that says to try again
     And a clock that is set back or forward changes nothing about how long it waited
+
+  @unit
+  Scenario: A caller that leaves gives up its waiting write
+    Given a write of an API request that waits for the switch
+    When its caller leaves
+    Then the write ends at once, takes no more memory and is never sent
 
   @unit
   Scenario: Waiting writes take a limited amount of memory
@@ -249,9 +262,59 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver starts a move
     Then it names the table and starts nothing
 
+  @integration
+  Scenario: A managed server is closed by taking a role away
+    Given a prepared move of "org_1" away from a managed server
+    When a write names no role
+    Then it is refused, and a write with the role of the move is stored
+    And once the driver closes the server both are refused
+
+  @integration
+  Scenario: Closing a managed server waits for a write that already runs
+    Given a write of "org_1" that is storing its rows on a managed server
+    When the driver closes that server
+    Then the driver waits until that write has ended
+    And all of its rows are stored
+
+  @integration
+  Scenario: A managed server counts as closed only when every replica took the role away
+    When one replica still has the role, or accepts a write with it
+    Then the server does not count as closed
+
+  @integration
+  Scenario: A managed server whose user the fence cannot close starts no move
+    Given an app's user with a right outside its one role, or inserts answered before they are stored
+    When the driver checks the server
+    Then it says what is wrong and starts nothing
+
   # ---------------------------------------------------------------------------
   # The driver
   # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: Two organizations with one label keep their own ways
+    Given two organizations whose servers have the same label
+    When the driver drops what the runs of one of them left
+    Then the way of the other is still there
+
+  @integration
+  Scenario: A dry run of a move plans against a server whose database does not exist yet
+    Given a staged server that holds no database for the organization
+    When the driver only plans the move
+    Then it says how long writes are expected to wait and creates no database
+
+  @integration
+  Scenario: A sum that gets its first row just before the hold is moved
+    Given a table of sums in which the organization had no row at the last delta
+    When it gets one just before the hold
+    Then the driver opens the writes again, copies the table in full and holds once more
+    And the new server has the sum once
+
+  @integration
+  Scenario: Two labels that begin alike keep their own ways
+    Given a stopped move under the label "acme_eu" and another one under "acme"
+    When the driver drops what the runs under "acme" left
+    Then the way of "acme_eu" is still there
 
   @integration
   Scenario: The driver moves an organization to its staged server
@@ -274,6 +337,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When a process of an earlier release starts to serve
     Then the flip is refused and names that process
     And no label is recorded for "org_1"
+
+  @integration
+  Scenario: A project made while its organization moves is moved with it
+    Given the first copy has ended
+    When a project of "org_1" is made and its first row is written on the old server
+    Then the staged server has that row when the organization is switched
 
   # Every table made or dropped goes through the cluster's own queue, one after the other, while
   # writes wait. A rollup's gain is added straight to its table, and the comparison proves it.
@@ -307,6 +376,18 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And what it gave up on sends no insert after that
 
   @integration
+  Scenario: Closing the old server ends with the hold
+    Given the drop that closes the old server never answers
+    When the hold reaches its limit
+    Then the driver opens the writes on the old server and tries again later
+
+  @unit
+  Scenario: A step the driver gave up on repeats no delete
+    Given deletes to repeat on the other server
+    When the driver gave the step up before they are sent
+    Then none of them is sent
+
+  @integration
   Scenario: The switch records the label and opens the writes in one step
     Given the move of "org_1" is held and every process follows it
     When the driver switches
@@ -325,6 +406,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When a process reads the move after the hold has ended
     Then "org_1" is served and written as before the move
     And a driver that wakes later cannot switch
+
+  @integration
+  Scenario: A switch that waits for another transaction does not outlast the hold
+    Given another transaction has the organization's row until after the hold has ended
+    When the driver switches
+    Then the switch is refused, no label is recorded, and the organization stays where it was
 
   @integration
   Scenario: A hold has a longest time that no renewal extends
@@ -366,6 +453,23 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then it stops before it reads or changes anything
     And a dry run of a move is still allowed
 
+  @integration @unit
+  Scenario: A move that loses the upgrade lease stops
+    Given a move that runs
+    When another run takes the upgrade lease
+    Then the move switches nothing and opens the organization where it was
+
+  @unit
+  Scenario: The move task runs only what its flags say
+    When the task is started without --dry-run=false or --undo
+    Then it only plans, and --to says in which direction
+    And a missing organization, an unknown flag or a dry run of an undo is refused
+
+  @unit
+  Scenario: A process counts as dead only after its longest statement
+    When a move is asked to count a process as dead after less than 11 minutes of silence
+    Then it is refused before anything is read
+
   @integration
   Scenario Outline: A move that stopped can be continued
     Given the driver stopped after <step>
@@ -396,6 +500,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
       | the old server was closed  |
       | the last copy              |
 
+  @integration
+  Scenario: A move is undone while the staged server is down
+    Given the move of "org_1" is prepared and its staged server does not answer
+    When the operator undoes the move
+    Then "org_1" is served and written as before the move
+    And the operator is told that the staged server may keep leftovers
+
   @unit
   Scenario: A driver that fails during the hold undoes it
     Given the move of "org_1" is held
@@ -408,6 +519,7 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given "org_1" was switched to "acme"
     When a row of "org_1" is found on the shared server that was written after the hold
     Then the driver names its table and how many rows there are
+    And a run that only finishes an earlier switch says that it did not look for late rows
 
   @unit
   Scenario: A failed migration on a staged server in use stops the deploy
@@ -434,6 +546,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When it moves back
     Then the shared server has its rows as they were on its own server
     And the only delete repeated there is the app's
+
+  @integration @unit
+  Scenario: A repeated delete reaches the rows of one organization alone
+    Given a delete on the organization's own server that names no tenant
+    When the organization moves back to the shared server
+    Then the delete is repeated there for the organization's rows alone
+    And a row of another organization that it would match is still there
 
   @integration
   Scenario: A row deleted just before or during the first copy does not come back

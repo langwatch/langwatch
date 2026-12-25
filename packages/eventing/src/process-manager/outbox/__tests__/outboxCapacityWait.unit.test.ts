@@ -245,6 +245,26 @@ describe("OutboxDispatcherService capacity waits", () => {
     });
   });
 
+  describe("given a message that failed six times before its organization's writes are held", () => {
+    /** @scenario "An outbox message for a held organization is released with no attempt used" */
+    it("offers it again within seconds, and not after the backoff of its failures", async () => {
+      const handler = vi.fn().mockRejectedValue(new ClickHouseWritesHeldError("org_1"));
+      for (let i = 0; i < 6; i++) handler.mockRejectedValueOnce(new Error("broken"));
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: { "worker-dispatch": handler },
+        maxAttempts: 20,
+        random: () => 0.9,
+      });
+      await driveUntilSettled({ dispatcher, store, rounds: 6 });
+      const heldAt = (await messageOf(store)).nextAttemptAt + 1;
+
+      await dispatcher.runOnce({ now: heldAt });
+
+      expect((await messageOf(store)).nextAttemptAt - heldAt).toBeLessThanOrEqual(2_000);
+    });
+  });
+
   describe("given a handler that could not read what it must check first", () => {
     /** @scenario "A delivery that could not read what it must check first is never dead-lettered" */
     it("delivers the message once it can be read, each wait at least thirty seconds", async () => {
