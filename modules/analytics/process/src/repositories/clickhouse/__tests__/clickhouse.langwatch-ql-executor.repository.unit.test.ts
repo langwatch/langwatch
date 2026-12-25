@@ -4,6 +4,7 @@
  * unknown error. Driven through a stubbed driver; the claim is the mapping.
  * @see specs/lwql/app-functions.feature
  * @see specs/analytics/dashboard-widget-resilience.feature
+ * @see specs/analytics/lwql-heavy-and-burst-resilience.feature
  * @see specs/lwql/api.feature
  * @see specs/lwql/isolation.feature
  */
@@ -963,6 +964,154 @@ describe("given the server fails a statement with POSTGRESQL_CONNECTION_FAILURE"
         httpStatus: 503,
         retryable: true,
       });
+    });
+  });
+});
+
+const STATEMENT_TIMEOUT = "ERROR:  canceling statement due to statement timeout";
+
+/** ClickHouse's text for a PostgreSQL driver error, which names no `DB::Exception`. */
+const postgresDriverText = (what: string) =>
+  `std::exception. Code: 1001, type: pqxx::sql_error, e.what() = ${what}\n (version 25.10.2.65 (official build))`;
+
+/** The response body the driver hands over whole when it finds no code in it. */
+const failedJsonBody = ({ exception, data = [] }: { exception: string; data?: unknown[] }) =>
+  JSON.stringify({ meta: [{ name: "n", type: "UInt64" }], data, rows: data.length, exception });
+
+describe("given PostgreSQL cancels an engine table's read at its statement timeout", () => {
+  describe("when the refusal reaches the caller", () => {
+    /** @scenario "A read PostgreSQL cancels at its statement timeout is a named timeout" */
+    it.each([
+      [
+        "a JSON body",
+        failedJsonBody({
+          exception: postgresDriverText(`Failure during '[END COPY]': ${STATEMENT_TIMEOUT}`),
+        }),
+      ],
+      ["plain text", postgresDriverText(`Failure during '[END COPY]': ${STATEMENT_TIMEOUT}`)],
+      ["plain text naming no step", postgresDriverText(STATEMENT_TIMEOUT)],
+      [
+        "text with a CONTEXT block",
+        postgresDriverText(
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}\n` +
+            'CONTEXT:  while locking a row\nSQL function "f" statement 1',
+        ),
+      ],
+      [
+        "text naming no step, with a CONTEXT block",
+        postgresDriverText(`${STATEMENT_TIMEOUT}\nCONTEXT:  parallel worker`),
+      ],
+    ])("refuses with query_timeout when the error arrives as %s", async (_shape, message) => {
+      queryMock.mockRejectedValueOnce(new Error(message));
+
+      expect(await refusalOf("SELECT count() AS n FROM analytics.prompt_versions")).toEqual({
+        code: "query_timeout",
+        fault: "platform",
+        httpStatus: 504,
+      });
+    });
+  });
+});
+
+describe("given a run that fails with another error", () => {
+  const timeoutText = postgresDriverText(STATEMENT_TIMEOUT);
+
+  describe("when the statement timeout's words are only quoted in it", () => {
+    /** @scenario "Only PostgreSQL's own statement timeout is read as one" */
+    it.each([
+      [
+        "a PostgreSQL error quoting a value",
+        failedJsonBody({
+          exception: postgresDriverText(
+            `ERROR:  invalid input syntax for type integer: "${STATEMENT_TIMEOUT}"`,
+          ),
+        }),
+      ],
+      [
+        "a PostgreSQL error quoting the query",
+        postgresDriverText(
+          `Failure during 'COPY (SELECT 1 WHERE 'x' = '${STATEMENT_TIMEOUT}') TO STDOUT': ERROR:  division by zero`,
+        ),
+      ],
+      [
+        "a PostgreSQL error quoting a query that also holds the version suffix",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during 'COPY (SELECT 'x': ${STATEMENT_TIMEOUT} (version ') TO STDOUT': ` +
+          "ERROR:  division by zero (version 25.10.2.65 (official build))",
+      ],
+      [
+        "a PostgreSQL error quoting a value that also holds a CONTEXT block",
+        postgresDriverText(
+          "Failure during '[END COPY]': ERROR:  invalid input syntax for type integer: " +
+            `"[x]': ${STATEMENT_TIMEOUT}\nCONTEXT:  parallel worker"\nCONTEXT:  parallel worker`,
+        ),
+      ],
+      [
+        "a PostgreSQL error quoting a query that also holds a CONTEXT block",
+        postgresDriverText(
+          `Failure during 'COPY (SELECT '[x]': ${STATEMENT_TIMEOUT}\nCONTEXT:  x') TO STDOUT': ` +
+            "ERROR:  division by zero",
+        ),
+      ],
+      [
+        "a returned row",
+        failedJsonBody({ exception: "Unrelated failure", data: [{ exception: timeoutText }] }),
+      ],
+      ["an unrelated error's text", `Unrelated failure near '${timeoutText}`],
+      // Long enough that a pattern trying each split of the spaces runs past the test's time limit.
+      [
+        "a PostgreSQL error that goes on after a long run of spaces",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${" ".repeat(200_000)}x`,
+      ],
+      [
+        "a PostgreSQL error that goes on after a long run of line breaks",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${"\n".repeat(200_000)}x`,
+      ],
+    ])("does not refuse %s with query_timeout", async (_shape, message) => {
+      queryMock.mockRejectedValueOnce(new Error(message));
+
+      const refusal = await refusalOf(`SELECT '${STATEMENT_TIMEOUT}' AS n FROM analytics.prompts`);
+
+      expect(refusal).toEqual({ code: undefined, fault: undefined, httpStatus: undefined });
+    });
+
+    /** @scenario "Only PostgreSQL's own statement timeout is read as one" */
+    it("keeps the refusal of a coded error that quotes them", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error(`Syntax error: failed at '${timeoutText}'`), {
+          code: "62",
+          type: "SYNTAX_ERROR",
+        }),
+      );
+
+      expect((await refusalOf("SELECT 1")).code).toBe("lwql_invalid_query");
+    });
+  });
+
+  describe("when PostgreSQL fails the read for another reason", () => {
+    /** @scenario "Only PostgreSQL's own statement timeout is read as one" */
+    it.each([
+      "ERROR:  canceling statement due to user request",
+      "ERROR:  canceling statement due to lock timeout",
+      "ERROR:  permission denied for view lwql_prompts",
+    ])("passes %s through untranslated, as before", async (what) => {
+      const message = failedJsonBody({
+        exception: postgresDriverText(`Failure during '[END COPY]': ${what}`),
+      });
+      queryMock.mockRejectedValueOnce(new Error(message));
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .catch((error: unknown) => error);
+
+      expect(thrown).toMatchObject({ name: "Error", message });
+      expect(thrown).not.toHaveProperty("code");
     });
   });
 });

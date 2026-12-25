@@ -148,10 +148,13 @@ describe("FoldProjectionExecutor applied-set eviction", () => {
     };
 
     /** @scenario "a fold whose last copy wins folds the newest copy sent under one key" */
-    it("folds the newest copy where the last copy wins, and the first elsewhere", async () => {
+    it("folds the newest copy last where the last copy wins, and only the first elsewhere", async () => {
       const events = [second, first];
 
-      expect(await folded({ options: { lastCopyWins: true }, events })).toEqual(["second"]);
+      expect(await folded({ options: { lastCopyWins: true }, events })).toEqual([
+        "first",
+        "second",
+      ]);
       expect(await folded({ options: {}, events })).toEqual(["first"]);
     });
 

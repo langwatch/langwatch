@@ -1,4 +1,19 @@
-import { TRACE_TRIGGER_DEFAULTS, type TemplateContext } from "@langwatch/automation-contract";
+import {
+  TRACE_TRIGGER_DEFAULTS,
+  type TemplateContext,
+  type TriggerSummary,
+} from "@langwatch/automation-contract";
+
+/**
+ * Whether a delivery without its own template renders the default the editor previews and tests.
+ * An automation made from filters, a migrated one included, keeps the legacy layout.
+ * Spec: modules/automation/specs/trigger-match-preview.feature.
+ */
+export function rendersDefaultLayout(
+  trigger: Pick<TriggerSummary, "query" | "queryMigration">,
+): boolean {
+  return (trigger.query ?? null) !== null && (trigger.queryMigration ?? null) === null;
+}
 
 /** A default render's context with the automation's configured message beside it. */
 export type TemplateContextWithMessage = TemplateContext & { message: string };

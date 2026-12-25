@@ -219,6 +219,7 @@ export interface CioOrgTraits extends CioOrganizationUsageTraits {
 
 export type CioEventName =
   | "signed_up"
+  | "signup_accepted"
   | "scenario_created"
   | "team_member_invited"
   | "workflow_created"

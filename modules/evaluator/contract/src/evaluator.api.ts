@@ -13,6 +13,7 @@ import type {
 } from "./evaluator-engine-move.ts";
 import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
+import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
   AssignEvaluatorLabelInput,
@@ -25,6 +26,7 @@ import type {
 import type {
   EvaluatorCascadeArchive,
   EvaluatorCopy,
+  EvaluatorCreationAllowance,
   EvaluatorHistoryEntry,
   EvaluatorPushToCopiesResult,
   EvaluatorRelatedEntities,
@@ -156,10 +158,14 @@ export interface EvaluatorApi {
    * evaluator cap applies to every caller but `system`.
    */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
+  /** What the plan says about creating one more evaluator, before `create` refuses it. */
+  getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance>;
   /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
   /** One shipped template. @throws EvaluatorTemplateNotFoundError when none carries the id. */
   getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
+  /** An evaluation Langy proposes from a plain description, for the editor to open unsaved. */
+  proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal>;
   /**
    * Creates any kind of evaluator for the public API; a built-in one runs on the
    * project's resolved default and embeddings models.

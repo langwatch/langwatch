@@ -84,6 +84,8 @@ const langWatchQLStatementIssueSchemaDefinition = z
     code: z.string(),
     message: z.string(),
     at: z.object({ line: z.number(), column: z.number() }).strict().optional(),
+    /** What the project lacks to read it: `input`, `output` or a permission; absent otherwise. */
+    missingGates: z.array(z.string()).optional(),
   })
   .strict();
 export interface LangWatchQLStatementIssueSchema extends Named<

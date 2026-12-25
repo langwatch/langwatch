@@ -44,6 +44,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       And the two projected traces without a row leave the queue
 
     @unit
+    Scenario: A saved automation keeps matching in a project that restricts tool calls
+      Given a micro-batch trigger whose query reads tool calls, in a project that restricts them
+      When the tick runs the page pass and a row comes back for a trace
+      Then the match is recorded, as it is without the restriction
+
+    @unit
     Scenario: Settlement does not confirm a micro-batch match again in memory
       Given a trigger on the micro-batch path
       When settlement confirms a match the micro-batch recorded
