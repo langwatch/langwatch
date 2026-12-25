@@ -422,7 +422,6 @@ function renderPanel() {
   });
 }
 
-
 /** The held first send ends as `FIRST_SEND_ENDS` says, and the engine is idle again. */
 async function endHeldFirstSend({ held }: { held: { answer: () => void; fail: () => void } }) {
   if (FIRST_SEND_ENDS === "in a failure") {
@@ -516,6 +515,16 @@ async function askFromBoard({
   return request!;
 }
 
+/** The board's `question` goes out once, its turn left running. */
+async function questionSent({ question }: { question: string }) {
+  await waitFor(() => expect(requestsCarrying(question)).toHaveLength(1));
+}
+
+/** The kickoff sends only on an idle engine. */
+function kickoffHeldWhileBusy() {
+  expect(requestsCarrying(KICKOFF_BRIEF)).toEqual([]);
+}
+
 /** What each order leaves to check: the kickoff, the board's first create and its follow-up. */
 type Asked = { kickoff: LoggedRequest; boardStart: LoggedRequest; followUp: LoggedRequest };
 
@@ -526,10 +535,9 @@ describe.each([
     run: async (board: BoardAsk): Promise<Asked> => {
       const firstSend = holdNextCreate();
       act(() => board.ask({ question: BOARD_QUESTION, askedFrom: ASKED_FROM }));
-      await waitFor(() => expect(requestsCarrying(BOARD_QUESTION)).toHaveLength(1));
+      await questionSent({ question: BOARD_QUESTION });
       queueKickoff();
-      // The kickoff sends only on an idle engine.
-      expect(requestsCarrying(KICKOFF_BRIEF)).toEqual([]);
+      kickoffHeldWhileBusy();
       await endHeldFirstSend({ held: firstSend });
       const kickoff = await kickoffSent();
       // The held question never opened a chat, so the follow-up is the board's first.
