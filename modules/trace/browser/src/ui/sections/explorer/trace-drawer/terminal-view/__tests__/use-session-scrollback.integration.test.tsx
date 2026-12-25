@@ -21,7 +21,7 @@ const { fetchTranscript, fetchSpans, fetchEvents, utils, conversation } = vi.hoi
         transcript: { fetch: fetchTranscript },
       },
       traces: {
-        spansFull: { fetch: fetchSpans },
+        spansFullWithTotal: { fetch: fetchSpans },
         traceEvents: { fetch: fetchEvents },
       },
     },
@@ -110,7 +110,7 @@ beforeEach(() => {
   fetchSpans.mockReset();
   fetchEvents.mockReset();
   fetchTranscript.mockResolvedValue({ entries: EARLIER_ENTRIES });
-  fetchSpans.mockResolvedValue([]);
+  fetchSpans.mockResolvedValue({ spans: [], truncation: null });
   fetchEvents.mockResolvedValue([]);
 });
 
@@ -200,7 +200,7 @@ describe("useSessionScrollback", () => {
 
     describe("when the turn's transcript lands before its tool spans", () => {
       it("commits nothing until the whole turn is in hand", async () => {
-        let releaseSpans: (spans: unknown[]) => void = () => undefined;
+        let releaseSpans: (read: { spans: unknown[]; truncation: null }) => void = () => undefined;
         fetchSpans.mockReturnValue(
           new Promise((resolve) => {
             releaseSpans = resolve;
@@ -217,7 +217,7 @@ describe("useSessionScrollback", () => {
         expect(result.current.status).toBe("loading");
 
         await act(async () => {
-          releaseSpans([]);
+          releaseSpans({ spans: [], truncation: null });
         });
 
         expect(result.current.entries).toHaveLength(3);

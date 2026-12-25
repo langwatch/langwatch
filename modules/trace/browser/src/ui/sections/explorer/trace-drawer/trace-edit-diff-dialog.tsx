@@ -1,6 +1,6 @@
 import { Dialog } from "@langwatch/design-system/dialog";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type { TraceEditOverlayPatch } from "@langwatch/trace-contract";
+import type { SpanReadTruncation, TraceEditOverlayPatch } from "@langwatch/trace-contract";
 import { useMemo, useState } from "react";
 
 import {
@@ -15,6 +15,7 @@ import {
 } from "../../../../model/coding-agent/trace/terminal-line-diff.ts";
 import { applyOverlayToTraceHeader } from "../../../../model/traces/edit-overlay/apply-trace-edit-overlay-to-views.ts";
 import { SegmentedToggle } from "../../../elements/explorer/trace-drawer/segmented-toggle.tsx";
+import { SpanReadCutNote } from "../../../elements/explorer/trace-drawer/span-read-cut-note.tsx";
 
 type DiffTab = "trace" | "spans";
 
@@ -35,7 +36,7 @@ export function TraceEditDiffDialog({ open, onClose, patch }: TraceEditDiffDialo
   // Null until the reader picks a side themselves, so the dialog can keep
   // opening on whichever one has something to read as the payloads land.
   const [pickedTab, setPickedTab] = useState<DiffTab | null>(null);
-  const { traceLines, spansLines, traceStat, spansStat } = useTraceEditDiff({
+  const { traceLines, spansLines, traceStat, spansStat, truncation } = useTraceEditDiff({
     open,
     patch,
   });
@@ -85,6 +86,11 @@ export function TraceEditDiffDialog({ open, onClose, patch }: TraceEditDiffDialo
         </HStack>
       }
     >
+      {tab === "spans" && truncation && (
+        <Box paddingX={4} paddingTop={3}>
+          <SpanReadCutNote truncation={truncation} kind="diff" />
+        </Box>
+      )}
       <DiffHunks lines={lines} stat={stat} />
     </Dialog>
   );
@@ -99,6 +105,7 @@ function useTraceEditDiff({ open, patch }: { open: boolean; patch: TraceEditOver
   spansLines: DiffLine[];
   traceStat: DiffStat;
   spansStat: DiffStat;
+  truncation: SpanReadTruncation | null;
 } {
   const headerQuery = useTraceHeaderCanonical();
   const spansQuery = useSpansFullCanonical(open);
@@ -113,7 +120,7 @@ function useTraceEditDiff({ open, patch }: { open: boolean; patch: TraceEditOver
   }, [headerQuery.data, patch]);
 
   const spansPair = useMemo(() => {
-    const spans = spansQuery.data;
+    const spans = spansQuery.data?.spans;
     if (!spans) return { before: "", after: "" };
     return {
       before: prettyJson(spans),
@@ -132,7 +139,13 @@ function useTraceEditDiff({ open, patch }: { open: boolean; patch: TraceEditOver
   const traceStat = useMemo(() => diffStat(traceLines), [traceLines]);
   const spansStat = useMemo(() => diffStat(spansLines), [spansLines]);
 
-  return { traceLines, spansLines, traceStat, spansStat };
+  return {
+    traceLines,
+    spansLines,
+    traceStat,
+    spansStat,
+    truncation: spansQuery.data?.truncation ?? null,
+  };
 }
 
 /** The lines of one side, or a note that this side is unchanged. */

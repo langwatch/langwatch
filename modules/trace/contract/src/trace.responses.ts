@@ -25,7 +25,11 @@ import {
   spanMetricsSchema,
   spanTimestampsSchema,
 } from "./trace-format.schemas.ts";
-import { spanDetailSchema, spanLangwatchSignalsSchema } from "./trace-view.contract.ts";
+import {
+  spanDetailSchema,
+  spanLangwatchSignalsSchema,
+  spanReadTruncationSchema,
+} from "./trace-view.contract.ts";
 import { spanTreeNodeSchema } from "./trace.ts";
 
 const traceEditOverlayAuthorSchema = z
@@ -235,6 +239,16 @@ export const tracesSpanLangwatchSignalsSchema: TracesSpanLangwatchSignalsSchema 
 const tracesSpanDetailsSchemaDefinition = z.array(spanDetailSchema);
 export interface TracesSpanDetailsSchema extends Named<typeof tracesSpanDetailsSchemaDefinition> {}
 export const tracesSpanDetailsSchema: TracesSpanDetailsSchema = tracesSpanDetailsSchemaDefinition;
+
+/** `spansFullWithTotal`: the same spans, and the cut when the read's ceiling dropped some. */
+const spanDetailsReadSchemaDefinition = z.object({
+  spans: z.array(spanDetailSchema),
+  truncation: spanReadTruncationSchema.nullable(),
+});
+export interface SpanDetailsReadSchema extends Named<typeof spanDetailsReadSchemaDefinition> {}
+export const spanDetailsReadSchema: SpanDetailsReadSchema = spanDetailsReadSchemaDefinition;
+
+export type SpanDetailsRead = z.infer<typeof spanDetailsReadSchema>;
 
 /**
  * Trace-level event shape, derived from a span's OTel events. Read from

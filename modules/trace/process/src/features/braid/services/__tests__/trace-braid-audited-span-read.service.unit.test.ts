@@ -38,6 +38,7 @@ const SHOWING_AN_OWNER = {
   findSpanById: ownRow,
   getSpanEvents: [{ event_id: "event-1" }],
   getSpansPaginated: { spans: [ownRow, ownerRow], total: 2, totalOwnerProjectIds: [] },
+  getSpansWithTotalByTraceId: { spans: [ownRow, ownerRow], total: 2, totalOwnerProjectIds: [] },
   getSpansSince: [ownRow, ownerRow],
   getSpanSummaryByTraceId: [ownRow, ownerRow],
   getLangwatchSignalsByTraceId: [ownRow, ownerRow],
@@ -196,6 +197,35 @@ describe("TraceBraidAuditedSpanReadService", () => {
       recordView.mockRejectedValueOnce(new Error("audit store unreachable"));
 
       await expect(read("getSpansPaginated")).rejects.toThrow("audit store unreachable");
+    });
+  });
+
+  describe("when a cut span read's total counts an owner's spans it does not show", () => {
+    const cut = { spans: [ownRow], total: 600, totalOwnerProjectIds: [OWNER] };
+
+    /** @scenario "A cut trace's total counting an owner's spans is audited before it is shown" */
+    it("records the braided spans viewed entry naming the owner before it returns", async () => {
+      const { read, recordView, authorization } = doorOver({
+        results: { ...SHOWING_AN_OWNER, getSpansWithTotalByTraceId: cut },
+      });
+
+      await expect(read("getSpansWithTotalByTraceId")).resolves.toMatchObject({ total: 600 });
+
+      expect(recordView).toHaveBeenCalledWith({
+        actor: authorization.actor,
+        readerProjectId: READER,
+        ownerProjectIds: [OWNER],
+      });
+    });
+
+    /** @scenario "A cut trace's total counting an owner's spans is audited before it is shown" */
+    it("refuses rather than return the total when the entry cannot be written", async () => {
+      const { read, recordView } = doorOver({
+        results: { ...SHOWING_AN_OWNER, getSpansWithTotalByTraceId: cut },
+      });
+      recordView.mockRejectedValueOnce(new Error("audit store unreachable"));
+
+      await expect(read("getSpansWithTotalByTraceId")).rejects.toThrow("audit store unreachable");
     });
   });
 

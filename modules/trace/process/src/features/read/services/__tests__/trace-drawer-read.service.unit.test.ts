@@ -237,6 +237,10 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
     readSpanTreeDelta: vi.fn<TraceApi["readSpanTreeDelta"]>(async () => treeNodes),
     readTraceSummary: vi.fn<TraceApi["readTraceSummary"]>(async () => summaryOf({})),
     readSpans: vi.fn<TraceApi["readSpans"]>(async () => []),
+    readSpansWithTotal: vi.fn<TraceApi["readSpansWithTotal"]>(async () => ({
+      spans: [],
+      total: 0,
+    })),
     enrichSpansFromCodingAgentLogs: vi.fn<TraceApi["enrichSpansFromCodingAgentLogs"]>(
       async ({ spans }) => spans,
     ),
@@ -884,6 +888,52 @@ describe("the drawer's views of a braided trace", () => {
         { spanId: "reader-span", signals: ["genai"] },
         { spanId: "owner-span", signals: ["rag"], ownerProjectId: OWNER },
       ]);
+    });
+  });
+});
+
+describe("the trace views' span read with its total", () => {
+  const stored = Array.from({ length: 3 }, (_, index) => ({
+    ...chatStep,
+    span_id: `step-${index}`,
+  }));
+
+  describe("when the read held every span of the trace", () => {
+    /** @scenario "A trace that fits the span read is not marked as cut" */
+    it("answers the spans the old read answers, and no cut", async () => {
+      const { reads, service, view } = drawer();
+      reads.readSpans.mockResolvedValue(stored);
+      reads.readSpansWithTotal.mockResolvedValue({ spans: stored, total: stored.length });
+
+      const read = await service.spansFullWithTotal(view);
+
+      expect(read.spans).toEqual(await service.spansFull(view));
+      expect(read.truncation).toBeNull();
+    });
+  });
+
+  describe("when the read stopped at its ceiling", () => {
+    /** @scenario "A trace larger than the span read says how many spans it holds" */
+    it("says how many spans it shows of how many the trace holds", async () => {
+      const { reads, service, view } = drawer();
+      reads.readSpansWithTotal.mockResolvedValue({ spans: stored, total: 4000 });
+
+      const read = await service.spansFullWithTotal(view);
+
+      expect(read.spans).toHaveLength(3);
+      expect(read.truncation).toEqual({ shownSpanCount: 3, totalSpanCount: 4000 });
+    });
+
+    it("reads the total under the opened trace's proof, after the withholding check", async () => {
+      const { reads, service, view } = drawer();
+      reads.readSpansWithTotal.mockResolvedValue({ spans: stored, total: 4000 });
+
+      await service.spansFullWithTotal(view);
+
+      expect(reads.assertTraceNotWithheld).toHaveBeenCalledTimes(1);
+      expect(reads.readSpansWithTotal).toHaveBeenCalledWith(
+        expect.objectContaining({ authorization: view.authorization, reads: "spans" }),
+      );
     });
   });
 });

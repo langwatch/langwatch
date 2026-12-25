@@ -120,6 +120,21 @@ function seedPreviewTrace({ utils, projectId, trace, tenantArg }: SeedInput): vo
     },
     detail.spansFull,
   );
+  // A tour fixture is never cut.
+  const spansRead = { spans: detail.spansFull, truncation: null };
+  utils.traces.spansFullWithTotal.setData(
+    { projectId: projectId, traceId: trace.traceId, ...tenantArg },
+    spansRead,
+  );
+  utils.traces.spansFullWithTotal.setData(
+    {
+      projectId: projectId,
+      traceId: trace.traceId,
+      ...tenantArg,
+      occurredAtMs: trace.timestamp,
+    },
+    spansRead,
+  );
 
   for (const span of detail.spanDetails) {
     utils.traces.spanDetail.setData(

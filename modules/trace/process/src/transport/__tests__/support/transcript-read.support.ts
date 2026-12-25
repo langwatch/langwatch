@@ -29,6 +29,13 @@ import type { TraceViewerProtectionService } from "../../../services/trace-viewe
 // Real TraceModule required: readSpans decides tenant key and visibility cutoff.
 export function createTranscriptApp(protections?: Partial<TraceViewerProtectionService>) {
   const getSpansByTraceId = vi.fn<TracesSpanReader["getSpansByTraceId"]>();
+  // As the span read service answers a trace that fits its ceiling: the spans, counted as read.
+  const getSpansWithTotalByTraceId = vi.fn<TracesSpanReader["getSpansWithTotalByTraceId"]>(
+    async (params) => {
+      const spans = await getSpansByTraceId(params);
+      return { spans, total: spans.length, totalOwnerProjectIds: [] };
+    },
+  );
   const getLogsByTraceId = vi.fn<TraceLogRecordReader["getLogsByTraceId"]>();
   const app = createTraceAppHarness({
     authorizeRead: ownProofAuthorizer,
@@ -36,12 +43,15 @@ export function createTranscriptApp(protections?: Partial<TraceViewerProtectionS
       ? { protections: createApiFixture<TraceViewerProtectionService>(protections, "protections") }
       : {}),
     traces: {
-      spans: createApiFixture<TracesSpanReader>({ getSpansByTraceId }, "spans"),
+      spans: createApiFixture<TracesSpanReader>(
+        { getSpansByTraceId, getSpansWithTotalByTraceId },
+        "spans",
+      ),
       logRecords: createApiFixture<TraceLogRecordReader>({ getLogsByTraceId }, "logRecords"),
       canonicalisation: undefined,
     },
   });
-  return { app, getSpansByTraceId, getLogsByTraceId };
+  return { app, getSpansByTraceId, getSpansWithTotalByTraceId, getLogsByTraceId };
 }
 
 /**

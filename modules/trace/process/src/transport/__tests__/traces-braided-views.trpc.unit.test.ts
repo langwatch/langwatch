@@ -30,6 +30,9 @@ function mount() {
     })),
     readSpansSinceForViewer: vi.fn<TraceApi["readSpansSinceForViewer"]>(async () => []),
     readSpansFullForViewer: vi.fn<TraceApi["readSpansFullForViewer"]>(async () => []),
+    readSpansFullWithTotalForViewer: vi.fn<TraceApi["readSpansFullWithTotalForViewer"]>(
+      async () => ({ spans: [], truncation: null }),
+    ),
     readAgentCallGraphForViewer: vi.fn<TraceApi["readAgentCallGraphForViewer"]>(async () => ({
       nodes: [],
       edges: [],
@@ -79,6 +82,7 @@ describe("the drawer's views of a braided trace", () => {
       ["spansPaginated", "readSpansPageForViewer", { limit: 50, offset: 0 }],
       ["spansDelta", "readSpansSinceForViewer", { sinceStartTimeMs: 0 }],
       ["spansFull", "readSpansFullForViewer", {}],
+      ["spansFullWithTotal", "readSpansFullWithTotalForViewer", {}],
       ["resourceInfo", "readSpanResourcesForViewer", {}],
       ["agentCallGraph", "readAgentCallGraphForViewer", {}],
     ] as const)("%s asks %s alone, for the viewer", async (procedure, operation, extra) => {

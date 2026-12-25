@@ -79,6 +79,17 @@ describe("GET /api/v1/traces/:traceId/transcript", () => {
     );
   });
 
+  describe("when the trace held more spans than the transcript read takes", () => {
+    /** @scenario "The transcript API says when its spans were cut" */
+    it("answers the transcript with its truncation field beside the existing ones", async () => {
+      const cut = { ...transcript, truncation: { shownSpanCount: 512, totalSpanCount: 4000 } };
+      const res = await mount(async () => cut)("trace-abc");
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(cut);
+    });
+  });
+
   describe("when no trace matches", () => {
     /** @scenario "The REST transcript route answers 404 for an unknown trace" */
     it("answers 404 carrying the trace_not_found code", async () => {

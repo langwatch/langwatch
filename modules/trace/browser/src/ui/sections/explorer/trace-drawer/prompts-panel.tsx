@@ -29,6 +29,7 @@ import { usePromptByHandle } from "../../../../features/trace-drawer/behavior/us
 import { BRAIDED_ACTION_DISABLED_REASON } from "../../../../model/braids/braided-span.ts";
 import { parseTracePromptIds, promptReferenceKey } from "../../../../model/prompt-attributes.ts";
 import { aggregatePromptUsage, type PromptUsage } from "../../../../model/prompt-usages.ts";
+import { SpanReadCutNote } from "../../../elements/explorer/trace-drawer/span-read-cut-note.tsx";
 import { RedactedInline } from "../../redacted-field.tsx";
 import { UnavailableActionButton } from "./io-toolbar-buttons.tsx";
 
@@ -60,7 +61,9 @@ export function PromptsPanel({
 
   const fallbackRefs = useMemo(() => parseTracePromptIds(trace.attributes), [trace.attributes]);
 
-  const { data: spansFull, isLoading } = useSpansFull(true);
+  const { data: spansRead, isLoading } = useSpansFull(true);
+  const spansFull = spansRead?.spans;
+  const cutNote = <SpanReadCutNote truncation={spansRead?.truncation} kind="derived" />;
 
   const usages = useMemo(
     () => aggregatePromptUsage(spansFull, fallbackRefs),
@@ -82,6 +85,7 @@ export function PromptsPanel({
         <Text textStyle="xs" color="fg.muted">
           Spans on this trace did not reference a managed prompt.
         </Text>
+        {cutNote}
       </VStack>
     );
   }
@@ -126,6 +130,12 @@ export function PromptsPanel({
               {usages.length} prompt{usages.length === 1 ? "" : "s"} in this trace
             </Text>
           </HStack>
+        </Box>
+      )}
+
+      {spansRead?.truncation && (
+        <Box paddingX={4} paddingTop={3}>
+          {cutNote}
         </Box>
       )}
 

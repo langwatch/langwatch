@@ -18,7 +18,8 @@ const PROJECT_ID = "project_test";
 const TRACE_ID = "a3c6656cf433e97549f654034be02955";
 const traceTranscriptReadService = TraceTranscriptReadService.create();
 
-const { app, getSpansByTraceId, getLogsByTraceId } = createTranscriptApp();
+const { app, getSpansByTraceId, getSpansWithTotalByTraceId, getLogsByTraceId } =
+  createTranscriptApp();
 const ports = createTranscriptReadPorts();
 
 function claudeLogRow(attributes: Record<string, string>, timeUnixMs: number) {
@@ -106,6 +107,47 @@ describe("readCodingAgentTranscript", () => {
 
       expect(transcript.entries).toEqual([]);
       expect(transcript.totals.modelCalls).toBe(0);
+    });
+  });
+
+  describe("given a trace whose span read was cut at its ceiling", () => {
+    /** @scenario "The transcript API says when its spans were cut" */
+    it("adds the truncation field naming the spans read and the trace's total", async () => {
+      getLogsByTraceId.mockResolvedValue([]);
+      getSpansWithTotalByTraceId.mockResolvedValueOnce({
+        spans: [],
+        total: 4000,
+        totalOwnerProjectIds: [],
+      });
+
+      const transcript = await traceTranscriptReadService.readCodingAgentTranscript({
+        reads: app,
+        ports,
+        authorization: ownProof({ projectId: PROJECT_ID }),
+        projectId: PROJECT_ID,
+        traceId: TRACE_ID,
+        protections: openProtections,
+      });
+
+      expect(transcript.truncation).toEqual({ shownSpanCount: 0, totalSpanCount: 4000 });
+    });
+  });
+
+  describe("given a trace whose span read held every span", () => {
+    /** @scenario "The transcript API says when its spans were cut" */
+    it("answers without the truncation field, exactly as before", async () => {
+      getLogsByTraceId.mockResolvedValue([]);
+
+      const transcript = await traceTranscriptReadService.readCodingAgentTranscript({
+        reads: app,
+        ports,
+        authorization: ownProof({ projectId: PROJECT_ID }),
+        projectId: PROJECT_ID,
+        traceId: TRACE_ID,
+        protections: openProtections,
+      });
+
+      expect(transcript).not.toHaveProperty("truncation");
     });
   });
 });

@@ -103,6 +103,8 @@ import {
   type SpanAnalyticsFloor,
   type TraceManagedPromptVersionFloor,
   type SpanDetail,
+  type SpanDetailsRead,
+  type SpanReadTruncation,
   type BraidActivity,
   type BraidAttributeKeys,
   type BraidPreview,
@@ -738,6 +740,9 @@ export type TracesSpanReader = Readonly<{
   getSpansPaginated(
     params: ByTrace &
       TraceViewRead & { limit: number; offset: number; visibilityCutoffMs?: number | null },
+  ): Promise<PagedOwnedSpans>;
+  getSpansWithTotalByTraceId(
+    params: ByTrace & TraceViewRead & { limit?: number; visibilityCutoffMs?: number | null },
   ): Promise<PagedOwnedSpans>;
   getSpansSince(
     params: ByTrace &
@@ -3735,6 +3740,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#drawer.spansFull(input);
   }
 
+  readSpansFullWithTotalForViewer(input: TraceDrawerReadInput): Promise<SpanDetailsRead> {
+    return this.#drawer.spansFullWithTotal(input);
+  }
+
   readAgentCallGraphForViewer(input: TraceDrawerReadInput): Promise<AgentCallGraph> {
     return this.#drawer.agentCallGraph(input);
   }
@@ -3875,6 +3884,28 @@ export class TraceModule implements TraceApi, CollectorApp {
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
       ...occurredAtHint(input.occurredAtMs),
     });
+  }
+
+  /** {@link readSpans} and how many spans the trace holds; a count of owners' spans is audited. */
+  async readSpansWithTotal(input: {
+    authorization: Authorization;
+    traceId: string;
+    occurredAtMs?: number;
+    visibilityCutoffMs?: number | null;
+    limit?: number;
+    reads?: TraceViewRead["reads"];
+  }): Promise<{ spans: OwnedSpan[]; total: number }> {
+    const { spans, total } = await this.#spanReads.read("getSpansWithTotalByTraceId", {
+      authorization: input.authorization,
+      traceId: input.traceId,
+      ...(input.reads !== undefined ? { reads: input.reads } : {}),
+      ...(input.visibilityCutoffMs !== undefined
+        ? { visibilityCutoffMs: input.visibilityCutoffMs }
+        : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      ...occurredAtHint(input.occurredAtMs),
+    });
+    return { spans, total };
   }
 
   /** One page of a trace's spans; a page showing owner spans is audited first (ADR-201 §8). */
@@ -4723,7 +4754,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     projectId: string;
     traceId: string;
     principal: PrincipalRef | null;
-  }): Promise<CodingAgentTranscript> {
+  }): Promise<CodingAgentTranscript & { truncation?: SpanReadTruncation }> {
     const protections = await this.resolveApiKeyProtections(input);
     const trace = await this.#getTraceByIdOrPrefix({ ...input, protections });
 
@@ -4790,7 +4821,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     codePath: string;
     route: string;
     authorization?: Authorization;
-  }): Promise<CodingAgentTranscript> {
+  }): Promise<CodingAgentTranscript & { truncation?: SpanReadTruncation }> {
     const { protections } = input;
     const authorization = input.authorization ?? (await this.#authorizeOwnRead(input));
     await this.assertTraceNotWithheld({

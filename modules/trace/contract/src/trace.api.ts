@@ -170,6 +170,7 @@ import type {
 } from "./trace.queries.ts";
 import type {
   DerivedTraceEvent,
+  SpanDetailsRead,
   TracesConversationContext,
   TracesSessionsPage,
 } from "./trace.responses.ts";
@@ -430,6 +431,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   readSpanTreeForViewer(input: TraceDrawerReadInput): Promise<SpanTreeNode[]>;
   /** Every span's detail, protected and described by its owner (ADR-201 §5). */
   readSpansFullForViewer(input: TraceDrawerReadInput): Promise<SpanDetail[]>;
+  /** {@link readSpansFullForViewer} and, when the read's ceiling cut the list, how many it holds. */
+  readSpansFullWithTotalForViewer(input: TraceDrawerReadInput): Promise<SpanDetailsRead>;
   /** Agents in one trace, the calls between them and each agent's tokens and cost. */
   readAgentCallGraphForViewer(input: TraceDrawerReadInput): Promise<AgentCallGraph>;
   /** The resource pane, each braided span's resources gated by its owner. */
@@ -668,6 +671,16 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
     reads?: "spans" | "traces";
   }): Promise<OwnedSpan[]>;
+  /** {@link readSpans} and the trace's span count, counted only when the read is full (§8). */
+  readSpansWithTotal(input: {
+    authorization: Authorization;
+    traceId: string;
+    occurredAtMs?: number;
+    visibilityCutoffMs?: number | null;
+    limit?: number;
+    /** `spans`: the trace view's read, where the proof's braids show owners' spans (ADR-201 §5). */
+    reads?: "spans" | "traces";
+  }): Promise<{ spans: OwnedSpan[]; total: number }>;
   readSpansPage(input: {
     authorization: Authorization;
     traceId: string;

@@ -45,6 +45,7 @@ import type {
   SessionGroupsResult,
   SharedTraceDto,
   SpanDetail,
+  SpanDetailsRead,
   SpanLangwatchSignals,
   SpanTreeNode,
   Trace,
@@ -242,6 +243,8 @@ export type TraceApiMap = {
 
     /** Every span in the trace, in full. */
     spansFull: { query: { input: TraceScope & SpanReadHint; output: SpanDetail[] } };
+    /** The same spans, and the cut when the read's ceiling dropped some. */
+    spansFullWithTotal: { query: { input: TraceScope & SpanReadHint; output: SpanDetailsRead } };
     agentCallGraph: { query: { input: TraceScope & SpanReadHint; output: AgentCallGraph } };
 
     /** One span, in full. */

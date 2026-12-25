@@ -18,6 +18,7 @@ import { LuCheck, LuCopy, LuMinus, LuSearch, LuWrapText, LuX } from "react-icons
 import { useSpansFull } from "../../../../features/span/behavior/use-spans-full.ts";
 import { ShikiCodeBlock, useCopyToClipboard } from "../../../../index.ts";
 import { SegmentedToggle } from "../../../elements/explorer/trace-drawer/segmented-toggle.tsx";
+import { SpanReadCutNote } from "../../../elements/explorer/trace-drawer/span-read-cut-note.tsx";
 
 type RawTab = "trace" | "spans";
 
@@ -58,7 +59,7 @@ export function RawJsonDialog({ open, onClose, trace }: RawJsonDialogProps) {
 
   const traceJson = useMemo(() => JSON.stringify(trace, null, pretty ? 2 : 0), [trace, pretty]);
   const spansJson = useMemo(
-    () => stringifySpans(spansQuery.data, pretty),
+    () => stringifySpans(spansQuery.data?.spans, pretty),
     [spansQuery.data, pretty],
   );
 
@@ -174,6 +175,9 @@ export function RawJsonDialog({ open, onClose, trace }: RawJsonDialogProps) {
               </Text>
             )}
           </HStack>
+          {tab === "spans" && (
+            <SpanReadCutNote truncation={spansQuery.data?.truncation} kind="list" />
+          )}
         </VStack>
       }
     >

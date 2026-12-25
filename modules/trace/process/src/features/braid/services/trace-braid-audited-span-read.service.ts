@@ -86,6 +86,10 @@ const OWNERS_OF: { readonly [K in TraceSpanRead]: OwnerRule<K> } = {
     ...braidOwnersOf(result.spans),
     ...result.totalOwnerProjectIds,
   ],
+  getSpansWithTotalByTraceId: ({ result }) => [
+    ...braidOwnersOf(result.spans),
+    ...result.totalOwnerProjectIds,
+  ],
   getSpansSince: rows,
   getSpanSummaryByTraceId: rows,
   getLangwatchSignalsByTraceId: rows,

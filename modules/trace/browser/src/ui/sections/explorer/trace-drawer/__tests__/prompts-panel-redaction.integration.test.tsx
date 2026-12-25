@@ -22,7 +22,7 @@ vi.mock("../../../../../behavior/prompts/use-span-playground-href.ts", () => ({
   useSpanPlaygroundHref: () => () => "",
 }));
 vi.mock("../../../../../features/span/behavior/use-spans-full.ts", () => ({
-  useSpansFull: () => ({ data: mocks.spans, isLoading: false }),
+  useSpansFull: () => ({ data: { spans: mocks.spans, truncation: null }, isLoading: false }),
 }));
 vi.mock("../../../../../features/trace-drawer/behavior/use-prompt-by-handle.ts", () => ({
   usePromptByHandle: () => ({ resolvedHandle: null, latestVersion: null, missing: false }),

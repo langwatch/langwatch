@@ -92,15 +92,17 @@ export interface OccurredAtHint {
   occurredAtMs?: number;
 }
 
+/** How many spans a trace holds; under braids, the owners counted, for the audit (ADR-201 §8). */
+export type TraceSpanCount = {
+  total: number;
+  totalOwnerProjectIds: string[];
+};
+
 /**
  * One page of a trace's spans and the count of all of them. Under braids the count holds owners'
  * spans past the page too, so it names those owners for the audit (ADR-201 §8).
  */
-export type PagedOwnedSpans = {
-  spans: OwnedSpan[];
-  total: number;
-  totalOwnerProjectIds: string[];
-};
+export type PagedOwnedSpans = TraceSpanCount & { spans: OwnedSpan[] };
 
 /** One span by id; under braids `ownerProjectId` names its owner, else the reader (ADR-201). */
 export type SingleSpanParams = {
@@ -217,6 +219,13 @@ export abstract class SpanStorageRepository {
     } & OccurredAtHint &
       TraceViewRead,
   ): Promise<PagedOwnedSpans>;
+  /**
+   * How many spans {@link findSpansByTraceId} would return without its ceiling: the same fence,
+   * braid conditions and latest-version election, counting ids only (langwatch/tasks#325).
+   */
+  abstract countSpansByTraceId(
+    params: { authorization: Authorization; traceId: string } & OccurredAtHint & TraceViewRead,
+  ): Promise<TraceSpanCount>;
   abstract findSpansSince(
     params: {
       authorization: Authorization;
@@ -356,6 +365,11 @@ export class NullSpanStorageRepository implements SpanStorageRepository {
     } & OccurredAtHint,
   ): Promise<PagedOwnedSpans> {
     return { spans: [], total: 0, totalOwnerProjectIds: [] };
+  }
+  async countSpansByTraceId(
+    _params: { authorization: Authorization; traceId: string } & OccurredAtHint & TraceViewRead,
+  ): Promise<TraceSpanCount> {
+    return { total: 0, totalOwnerProjectIds: [] };
   }
 
   async findSpansSince(

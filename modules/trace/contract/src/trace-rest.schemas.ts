@@ -23,6 +23,7 @@ import {
   traceSchema,
 } from "./trace-format.schemas.ts";
 import type { TraceDateField } from "./trace-legacy-read.types.ts";
+import { spanReadTruncationSchema } from "./trace-view.contract.ts";
 
 /** The most traces one `includeSpans` search page answers; the REST handler refuses above it. */
 const TRACES_WITH_SPANS_PAGE_SIZE_MAX = resolveRequestBound("tracesWithSpansPageSizeMax", "FREE");
@@ -308,6 +309,11 @@ const transcriptResponseSchema = z.object({
     costUsd: z.number(),
   }),
   subAgents: z.array(z.object({}).passthrough()),
+  truncation: spanReadTruncationSchema
+    .optional()
+    .describe(
+      "Present only when the trace held more spans than the transcript read takes: the entries are built from the first `shownSpanCount` of `totalSpanCount` spans.",
+    ),
 });
 
 /** The transcript route's own output: unknown top-level keys pass through unchanged. */

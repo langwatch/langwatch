@@ -55,6 +55,7 @@ import {
   tracesListEventsSchema,
   tracesListPageSchema,
   tracesNewCountSchema,
+  spanDetailsReadSchema,
   tracesSpanDetailsSchema,
   tracesSpanLangwatchSignalsSchema,
   tracesSpansDeltaSchema,
@@ -622,6 +623,17 @@ export const tracesTrpc = defineTrpcContract("traces")
     }),
   )
   .withOutput(tracesSpanDetailsSchema)
+
+  /** `spansFull` plus the cut when the read's ceiling dropped spans; the trace views read this. */
+  .query("spansFullWithTotal")
+  .withInput(
+    z.object({
+      projectId: z.string(),
+      traceId: z.string(),
+      ...spanReadHintShape,
+    }),
+  )
+  .withOutput(spanDetailsReadSchema)
 
   /** Agents in the trace and the calls between them, A2A hops included. */
   .query("agentCallGraph")

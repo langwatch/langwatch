@@ -233,5 +233,25 @@ describe.skipIf(!clickHouseConfigured)(
         expect(page.totalOwnerProjectIds).toEqual([]);
       });
     });
+
+    describe("when the trace view counts the spans behind a cut read", () => {
+      /** @scenario "A cut trace's total counts only the spans the reader may see" */
+      it("counts as the paged read does, and names the owners it counts", async () => {
+        const count = await repo.countSpansByTraceId({
+          authorization: authorization(),
+          reads: "spans",
+          ...at,
+        });
+
+        expect(count).toEqual({ total: 4, totalOwnerProjectIds: [owner] });
+      });
+
+      /** @scenario "A cut trace's total counts only the spans the reader may see" */
+      it("counts only the reader's own spans when the read does not ask for braids", async () => {
+        const count = await repo.countSpansByTraceId({ authorization: authorization(), ...at });
+
+        expect(count).toEqual({ total: 2, totalOwnerProjectIds: [] });
+      });
+    });
   },
 );

@@ -1,5 +1,5 @@
 import { SESSION_NAME_FACT_KEY, type TranscriptEntry } from "@langwatch/coding-agent-contract";
-import { Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Text, VStack } from "@langwatch/design-system/primitives";
 import { useMemo } from "react";
 
 import { useTraceQueryArgs } from "../../../../../behavior/explorer/use-trace-query-args.ts";
@@ -19,6 +19,7 @@ import { promptLineText } from "../../../../../model/coding-agent/trace/terminal
 import { indexToolSpansBySpanId } from "../../../../../model/coding-agent/trace/terminal-tool-spans.ts";
 import { TerminalSkeleton } from "../../../../elements/coding-agent/trace/terminal-skeleton.tsx";
 import { TerminalView } from "../../../../elements/coding-agent/trace/terminal-view.tsx";
+import { SpanReadCutNote } from "../../../../elements/explorer/trace-drawer/span-read-cut-note.tsx";
 import { useSessionScrollback } from "./use-session-scrollback.ts";
 
 /** Stable identity while the transcript is still in flight. */
@@ -63,14 +64,14 @@ export function TerminalTab({
   // A logs-only agent (Grok, ADR-192) names itself only on its log records.
   const logsQuery = useTraceLogsRead({
     ...turn,
-    enabled: spansQuery.isSuccess && spansQuery.data.length === 0,
+    enabled: spansQuery.isSuccess && spansQuery.data.spans.length === 0,
   });
   const sessionRow = useCodingAgentSession({ projectId, traceId }).data ?? null;
 
   const toolSpans = useMemo(
     () =>
       indexToolSpansBySpanId({
-        spans: spansQuery.data ?? [],
+        spans: spansQuery.data?.spans ?? [],
         events: eventsQuery.data ?? [],
       }),
     [spansQuery.data, eventsQuery.data],
@@ -78,7 +79,7 @@ export function TerminalTab({
 
   const banner = deriveSessionBanner({
     resourceAttributes: resourceQuery.data?.resourceAttributes ?? {},
-    spans: spansQuery.data ?? [],
+    spans: spansQuery.data?.spans ?? [],
     logs: logsQuery.data ?? [],
   });
 
@@ -105,7 +106,7 @@ export function TerminalTab({
     declaredSessionName:
       sessionRow?.title || resourceQuery.data?.resourceAttributes[SESSION_NAME_FACT_KEY] || null,
     traceId,
-    spans: spansQuery.data ?? [],
+    spans: spansQuery.data?.spans ?? [],
     entries: session.entries,
   });
 
@@ -118,7 +119,7 @@ export function TerminalTab({
     return <TranscriptError />;
   }
 
-  return (
+  const terminal = (
     <TerminalView
       entries={session.entries}
       rowKeys={session.rowKeys}
@@ -131,6 +132,19 @@ export function TerminalTab({
       banner={banner}
       promptLine={promptLine}
     />
+  );
+  // The transcript is built from the same span read, so the read's cut is the transcript's.
+  const truncation = spansQuery.data?.truncation;
+  if (!truncation) return terminal;
+  return (
+    <VStack align="stretch" gap={0} height="full">
+      <Box paddingX={3} paddingY={2}>
+        <SpanReadCutNote truncation={truncation} kind="derived" />
+      </Box>
+      <Box flex={1} minHeight={0}>
+        {terminal}
+      </Box>
+    </VStack>
   );
 }
 

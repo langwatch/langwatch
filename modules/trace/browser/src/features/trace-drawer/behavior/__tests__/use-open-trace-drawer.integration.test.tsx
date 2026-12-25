@@ -26,6 +26,7 @@ vi.mock("../../../../behavior/trace-api.ts", () => {
     "header",
     "spanTree",
     "spansFull",
+    "spansFullWithTotal",
     "spanDetail",
     "spanLangwatchSignals",
     "traceEvents",

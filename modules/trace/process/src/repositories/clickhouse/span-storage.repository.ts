@@ -88,6 +88,7 @@ import {
   MAX_STORED_TRACE_SPAN_ROWS,
   type SingleSpanParams,
   type StoredTraceSpan,
+  type TraceSpanCount,
 } from "../span-storage.repository.ts";
 
 const TABLE_NAME = "stored_spans" as const;
@@ -367,6 +368,18 @@ const BRAIDED_SPAN_RANGE_QUERY = `
     ${STORED_SPANS_ID_BOUND}
     AND ${dedupInTuple(STORED_SPANS_ID_BOUND)}
   HAVING count() > 0
+`;
+
+/**
+ * The reader's own spans of a trace, counted as the full span read elects them: one per project
+ * and span id, so the count can never exceed what that read would return uncut.
+ */
+const OWN_SPAN_COUNT_QUERY = `
+  SELECT count(DISTINCT TenantId, SpanId) AS Total
+  FROM ${TABLE_NAME}
+  WHERE ${tenantScope("StartTime")}
+    AND TraceId = {traceId:String}
+    ${STORED_SPANS_ID_BOUND}
 `;
 
 /** The outer select's fence: under braids it carries the conditions, beside a bare election. */
@@ -697,6 +710,13 @@ const spanRangeRowsSchema = z.array(
     Total: numeric,
     FromMs: numeric,
     ToMs: numeric,
+    Tenants: z.array(chString).optional(),
+  }),
+);
+
+const spanCountRowsSchema = z.array(
+  z.looseObject({
+    Total: numeric,
     Tenants: z.array(chString).optional(),
   }),
 );
@@ -1861,6 +1881,41 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
           spans: ownedSpansOf({ rows: pageRows, authorization, braided }),
           total: Number(range.Total),
           totalOwnerProjectIds: (range.Tenants ?? []).flatMap(
+            (tenantId) => braidedOwnerOf({ authorization, tenantId }).ownerProjectId ?? [],
+          ),
+        };
+      },
+    );
+  }
+
+  async countSpansByTraceId({
+    authorization,
+    traceId,
+    occurredAtMs,
+    reads,
+  }: {
+    authorization: Authorization;
+    traceId: string;
+  } & OccurredAtHint &
+    TraceViewRead): Promise<TraceSpanCount> {
+    const braided = readsOwnersSpans({ authorization, reads });
+    return this.readTraceSpans<TraceSpanCount>(
+      { authorization, traceId, occurredAtMs },
+      async (idBound) => {
+        // Under braids, the paged read's count: a span its braid's condition drops is not counted.
+        const result = await this.readerOf(authorization, braided).query({
+          query: braided ? BRAIDED_SPAN_RANGE_QUERY : OWN_SPAN_COUNT_QUERY,
+          query_params: { traceId },
+          format: "JSONEachRow",
+          idBound,
+        });
+        const [row] = spanCountRowsSchema.parse(await result.json());
+        if (braided && row !== undefined && row.Tenants === undefined) {
+          throw new Error("A braided span count came back without the projects it counts");
+        }
+        return {
+          total: row === undefined ? 0 : Number(row.Total),
+          totalOwnerProjectIds: (row?.Tenants ?? []).flatMap(
             (tenantId) => braidedOwnerOf({ authorization, tenantId }).ownerProjectId ?? [],
           ),
         };

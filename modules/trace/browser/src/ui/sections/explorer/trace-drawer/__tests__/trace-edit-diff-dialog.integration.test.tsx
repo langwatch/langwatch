@@ -2,7 +2,12 @@
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import type { SpanDetail, TraceHeader, TraceEditOverlayPatch } from "@langwatch/trace-contract";
+import type {
+  SpanDetail,
+  SpanReadTruncation,
+  TraceEditOverlayPatch,
+  TraceHeader,
+} from "@langwatch/trace-contract";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -42,6 +47,7 @@ const header = vi.hoisted((): { current: TraceHeader } => ({
 }));
 
 const spansFull = vi.hoisted(() => ({ current: [] as SpanDetail[] }));
+const spansCut = vi.hoisted(() => ({ current: null as SpanReadTruncation | null }));
 
 vi.mock("../../../../../features/trace-drawer/behavior/use-trace-header.ts", () => ({
   useTraceHeaderCanonical: () => ({ data: header.current }),
@@ -53,7 +59,9 @@ vi.mock("../../../../../features/span/behavior/use-spans-full.ts", async () => {
   );
   return {
     ...actual,
-    useSpansFullCanonical: () => ({ data: spansFull.current }),
+    useSpansFullCanonical: () => ({
+      data: { spans: spansFull.current, truncation: spansCut.current },
+    }),
   };
 });
 
@@ -81,6 +89,29 @@ describe("TraceEditDiffDialog", () => {
   afterEach(() => {
     cleanup();
     spansFull.current = [];
+    spansCut.current = null;
+  });
+
+  describe("given a correction on a trace whose span read was cut", () => {
+    describe("when the span differences are opened", () => {
+      /** @scenario "The correction diff says later steps are kept but not shown" */
+      it("says how many steps it shows and that later corrections are kept", async () => {
+        spansFull.current = [capturedSpan];
+        spansCut.current = { shownSpanCount: 512, totalSpanCount: 4000 };
+
+        renderDialog({
+          version: 1,
+          spans: [{ spanId: "span-1", name: "search the web" }],
+          deletedSpanIds: [],
+        });
+
+        expect(
+          await screen.findByText(
+            "Showing 512 of 4,000 steps. Corrections to later steps are kept but not shown here.",
+          ),
+        ).toBeInTheDocument();
+      });
+    });
   });
 
   describe("given a correction that replaces the trace output", () => {

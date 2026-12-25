@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mockUseQuery } = vi.hoisted(() => ({ mockUseQuery: vi.fn() }));
 
 vi.mock("../../../../../../behavior/trace-api.ts", () => ({
-  api: { traces: { spansFull: { useQuery: mockUseQuery } } },
+  api: { traces: { spansFullWithTotal: { useQuery: mockUseQuery } } },
 }));
 
 vi.mock("../../../../../../behavior/explorer/use-trace-query-args.ts", () => ({
@@ -56,7 +56,7 @@ describe("TurnSteps", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseQuery.mockReturnValue({
-      data: SPANS,
+      data: { spans: SPANS, truncation: null },
       isLoading: false,
       isError: false,
     });
@@ -84,6 +84,26 @@ describe("TurnSteps", () => {
         expect(screen.getByText("Bash")).toBeInTheDocument();
         expect(screen.getByText("pnpm test")).toBeInTheDocument();
         expect(screen.getByText(/2\.4s/)).toBeInTheDocument();
+      });
+
+      it("says nothing about a cut when the read held every span", async () => {
+        renderStrip();
+        await userEvent.click(screen.getByRole("button", { name: /2 steps ran/ }));
+
+        expect(screen.queryByTestId("span-read-cut-note")).not.toBeInTheDocument();
+      });
+
+      /** @scenario "A view built from a cut span list says what it was built from" */
+      it("says the steps were built from the first spans of the trace when the read was cut", async () => {
+        mockUseQuery.mockReturnValue({
+          data: { spans: SPANS, truncation: { shownSpanCount: 512, totalSpanCount: 4000 } },
+          isLoading: false,
+          isError: false,
+        });
+        renderStrip();
+        await userEvent.click(screen.getByRole("button", { name: /2 steps ran/ }));
+
+        expect(screen.getByText("Built from the first 512 of 4,000 steps.")).toBeInTheDocument();
       });
 
       it("fetches the spans only then", async () => {

@@ -12,17 +12,17 @@ import type {
   OwnedSpan,
 } from "@langwatch/trace-contract";
 
-import type {
-  ModelSpanSampleRow,
-  ModelUsageStatsRow,
-  NormalizedSpanByIdParams,
-  OccurredAtHint,
-  PagedOwnedSpans,
-  SpanLangwatchSignalsRow,
+import {
+  type ModelSpanSampleRow,
+  type ModelUsageStatsRow,
+  type NormalizedSpanByIdParams,
+  type OccurredAtHint,
+  type PagedOwnedSpans,
+  type SpanLangwatchSignalsRow,
   SpanStorageRepository,
-  StoredTraceSpan,
-  TraceEventRollupParams,
-  TraceViewRead,
+  type StoredTraceSpan,
+  type TraceEventRollupParams,
+  type TraceViewRead,
 } from "../../../repositories/span-storage.repository.ts";
 import { hasEventRefs, parseSpanEventRefs } from "../../../rules/trace-event-ref-parsing.rules.ts";
 import { TraceOffloadResolutionService } from "../../../services/trace-offload-resolution.service.ts";
@@ -156,6 +156,21 @@ export class SpanStorageService {
       kind: resolvedSpans[index]!.kind,
     }));
     return applyVisibilityGate(spans, params.visibilityCutoffMs);
+  }
+
+  /**
+   * The full span read and the trace's span count. Counted only when the read came back at its
+   * ceiling, so a trace that fits sends one statement as before (langwatch/tasks#325).
+   */
+  async getSpansWithTotalByTraceId(
+    params: ByTraceView & { limit?: number } & VisibilityGate,
+  ): Promise<PagedOwnedSpans> {
+    const spans = await this.getSpansByTraceId(params);
+    if (spans.length < SpanStorageRepository.clampSpanReadLimit(params.limit)) {
+      return { spans, total: spans.length, totalOwnerProjectIds: [] };
+    }
+    const { total, totalOwnerProjectIds } = await this.repository.countSpansByTraceId(params);
+    return { spans, total: Math.max(total, spans.length), totalOwnerProjectIds };
   }
 
   /** A braided read's bodies, each resolved under the project that stored it (ADR-201 §5). */

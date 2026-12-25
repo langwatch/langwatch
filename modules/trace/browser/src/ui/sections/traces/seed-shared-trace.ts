@@ -20,6 +20,8 @@ export function seedSharedTrace({
     utils.traces.header.setData({ ...input, full: true }, shared.header);
     utils.traces.spanTree.setData(input, shared.spanTree);
     utils.traces.spansFull.setData(input, shared.spansFull);
+    // The share page says when its own step detail is cut, above the drawer.
+    utils.traces.spansFullWithTotal.setData(input, { spans: shared.spansFull, truncation: null });
     utils.traces.spanLangwatchSignals.setData(input, shared.spanSignals);
     utils.traces.traceEvents.setData(input, shared.events);
     utils.traces.resourceInfo.setData(input, shared.resources);

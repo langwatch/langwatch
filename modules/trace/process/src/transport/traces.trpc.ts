@@ -650,6 +650,12 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
       app.readSpansFullForViewer({ ...input, authorization, viewerUserId: actor.id }),
     )
 
+    .procedure("spansFullWithTotal")
+    .withPermission("traces:view")
+    .handle(({ app, input, authorization, actor }) =>
+      app.readSpansFullWithTotalForViewer({ ...input, authorization, viewerUserId: actor.id }),
+    )
+
     .procedure("agentCallGraph")
     .withPermission("traces:view")
     .handle(({ app, input, authorization, actor }) =>

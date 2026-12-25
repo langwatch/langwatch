@@ -19,6 +19,8 @@ exports[`useOpenTraceDrawer > seeds every read of a preview trace, prefetches no
   "set spanTree {"projectId":"project-1","traceId":"lw-preview-sample","occurredAtMs":1000} list:1",
   "set spansFull {"projectId":"project-1","traceId":"lw-preview-sample"} list:1",
   "set spansFull {"projectId":"project-1","traceId":"lw-preview-sample","occurredAtMs":1000} list:1",
+  "set spansFullWithTotal {"projectId":"project-1","traceId":"lw-preview-sample"} value",
+  "set spansFullWithTotal {"projectId":"project-1","traceId":"lw-preview-sample","occurredAtMs":1000} value",
   "set spanDetail {"projectId":"project-1","traceId":"lw-preview-sample","spanId":"lw-preview-sample-root"} value",
   "set spanDetail {"projectId":"project-1","traceId":"lw-preview-sample","spanId":"lw-preview-sample-root","occurredAtMs":1000} value",
   "set spanLangwatchSignals {"projectId":"project-1","traceId":"lw-preview-sample"} list:0",

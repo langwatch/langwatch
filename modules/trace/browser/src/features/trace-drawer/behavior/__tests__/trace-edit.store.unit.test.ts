@@ -195,6 +195,33 @@ describe("traceEditStore", () => {
       });
     });
 
+    describe("when the views' span read was cut before the spans it corrected", () => {
+      /** @scenario "Saving a correction on a cut trace keeps corrections past the cut" */
+      it("keeps every stored correction and deletion, whichever spans the views read", () => {
+        state().startEditing({
+          traceId: "trace-1",
+          basePatch: {
+            version: 1,
+            spans: [{ spanId: "span-600", name: "renamed past the cut" }],
+            deletedSpanIds: ["span-700"],
+          },
+        });
+        state().setSpanName({
+          spanId: "span-2",
+          name: "read the file",
+          baselineName: CAPTURED_NAME,
+        });
+
+        const patch = buildTraceEditPatch(draftState());
+
+        expect(patch.spans).toEqual([
+          { spanId: "span-600", name: "renamed past the cut" },
+          { spanId: "span-2", name: "read the file" },
+        ]);
+        expect(patch.deletedSpanIds).toEqual(["span-700"]);
+      });
+    });
+
     describe("when a span the correction deleted is restored", () => {
       /** @scenario "Restoring a deleted span brings it back" */
       it("drops it from the deletions the correction stores", () => {

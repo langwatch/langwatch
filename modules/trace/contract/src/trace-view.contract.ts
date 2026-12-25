@@ -298,6 +298,19 @@ export const spanDetailSchema: SpanDetailSchema = spanDetailSchemaDefinition;
 
 export type SpanDetail = z.infer<typeof spanDetailSchema>;
 
+/** A trace's span list cut at its read's ceiling: how many spans it shows, of how many. */
+const spanReadTruncationSchemaDefinition = z.object({
+  shownSpanCount: z.number().int().nonnegative(),
+  totalSpanCount: z.number().int().nonnegative(),
+});
+export interface SpanReadTruncationSchema extends Named<
+  typeof spanReadTruncationSchemaDefinition
+> {}
+export const spanReadTruncationSchema: SpanReadTruncationSchema =
+  spanReadTruncationSchemaDefinition;
+
+export type SpanReadTruncation = z.infer<typeof spanReadTruncationSchema>;
+
 /** Adjacent conversation turns and their position within the conversation. */
 const conversationTurnSchema = z.object({
   traceId: z.string(),

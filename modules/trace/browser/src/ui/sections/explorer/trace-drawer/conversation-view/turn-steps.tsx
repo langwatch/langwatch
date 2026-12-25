@@ -18,6 +18,7 @@ import { memo, useMemo, useState } from "react";
 
 import { useTraceQueryArgs } from "../../../../../behavior/explorer/use-trace-query-args.ts";
 import { useSpansFullRead } from "../../../../../behavior/reads/use-trace-detail-reads.ts";
+import { SpanReadCutNote } from "../../../../elements/explorer/trace-drawer/span-read-cut-note.tsx";
 
 const LLM_REQUEST_SPAN = "claude_code.llm_request";
 const TOOL_SPAN = "claude_code.tool";
@@ -66,7 +67,7 @@ export const TurnSteps = memo(function TurnSteps({
     enabled: isOpen && projectId !== "",
   });
 
-  const steps = useMemo(() => selectSteps(query.data ?? []), [query.data]);
+  const steps = useMemo(() => selectSteps(query.data?.spans ?? []), [query.data]);
 
   if (spanCount === 0) return null;
 
@@ -87,6 +88,7 @@ export const TurnSteps = memo(function TurnSteps({
 
       {isOpen && (
         <Box borderLeftWidth="1px" borderColor="border.muted" paddingLeft={3} paddingY={1}>
+          <SpanReadCutNote truncation={query.data?.truncation} kind="derived" />
           {query.isLoading && (
             <VStack align="stretch" gap={1.5} aria-busy="true">
               {["55%", "70%", "40%"].map((w) => (

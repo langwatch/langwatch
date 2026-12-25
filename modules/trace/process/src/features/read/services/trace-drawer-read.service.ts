@@ -11,6 +11,7 @@ import {
   type Protections,
   type Span,
   type SpanDetail,
+  type SpanDetailsRead,
   type SpanLangwatchSignals,
   type SpanTreeDeltaInput,
   type SpanTreeInput,
@@ -35,6 +36,7 @@ import {
   redactTraceHeader,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
+import { spanReadTruncationOf } from "../../../rules/trace-span-read-limits.rules.ts";
 import { gateHeaderCost, resourceInfoOf } from "../../../rules/trace-view-gates.rules.ts";
 import { readsBraidedSpans, verifiedMarksOf } from "../../braid/rules/braided-span-owner.rules.ts";
 import { braidedTraceSummaryOf } from "../../braid/rules/braided-trace-totals.rules.ts";
@@ -55,6 +57,7 @@ type TraceDrawerReads = Pick<
   | "readSpanTreeDelta"
   | "readSpanSummaries"
   | "readSpans"
+  | "readSpansWithTotal"
   | "enrichSpansFromCodingAgentLogs"
   | "readSpanResources"
   | "readSpansWithResources"
@@ -274,6 +277,25 @@ export class TraceDrawerReadService {
 
   async spansFull(input: TraceDrawerReadInput): Promise<SpanDetail[]> {
     return this.#protectedSpans({ input, joinsCodingAgentLogs: true });
+  }
+
+  /** {@link spansFull} and, when the read's ceiling cut the list, how many spans the trace holds. */
+  async spansFullWithTotal(input: TraceDrawerReadInput): Promise<SpanDetailsRead> {
+    const opened = await this.#open(input);
+    const { spans: storedSpans, total } = await this.deps.reads.readSpansWithTotal({
+      authorization: opened.authorization,
+      traceId: input.traceId,
+      occurredAtMs: input.occurredAtMs,
+      visibilityCutoffMs: opened.protections.visibilityCutoffMs,
+      reads: "spans",
+    });
+    const spans = await this.#protectedSpanDetails({
+      input,
+      opened,
+      storedSpans,
+      joinsCodingAgentLogs: true,
+    });
+    return { spans, truncation: spanReadTruncationOf({ shown: storedSpans.length, total }) };
   }
 
   /** Protected span details; the coding-agent log join only adds message bodies. */

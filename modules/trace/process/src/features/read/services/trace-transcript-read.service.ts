@@ -8,7 +8,13 @@ import {
   buildCodingAgentTranscript,
   type CodingAgentTranscript,
 } from "@langwatch/coding-agent-contract";
-import type { Protections, Span, SpanDetail, TraceLogRecordDto } from "@langwatch/trace-contract";
+import type {
+  Protections,
+  Span,
+  SpanDetail,
+  SpanReadTruncation,
+  TraceLogRecordDto,
+} from "@langwatch/trace-contract";
 
 import type { TraceLogRecordReadRow } from "#app/trace.app";
 
@@ -18,6 +24,7 @@ import {
   type TraceDerivedAttrPrefixes,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
+import { spanReadTruncationOf } from "../../../rules/trace-span-read-limits.rules.ts";
 
 /**
  * The ports this read needs that Trace does not own. Free of the metadata
@@ -35,12 +42,12 @@ export type TracesReadMembers = Readonly<{
 
 /** The span, log and transcript reads this service stands on; the trace app answers them. */
 type TraceTranscriptReads = Readonly<{
-  readSpans(input: {
+  readSpansWithTotal(input: {
     authorization: Authorization;
     traceId: string;
     occurredAtMs?: number;
     visibilityCutoffMs?: number | null;
-  }): Promise<Span[]>;
+  }): Promise<{ spans: Span[]; total: number }>;
   enrichSpansFromCodingAgentLogs(input: {
     projectId: string;
     traceId: string;
@@ -75,8 +82,8 @@ async function loadSpansFullWithProtections({
   traceId: string;
   occurredAtMs?: number;
   protections: Protections;
-}): Promise<SpanDetail[]> {
-  const storedSpans = await reads.readSpans({
+}): Promise<{ spans: SpanDetail[]; truncation: SpanReadTruncation | null }> {
+  const { spans: storedSpans, total } = await reads.readSpansWithTotal({
     authorization,
     traceId,
     occurredAtMs,
@@ -93,7 +100,10 @@ async function loadSpansFullWithProtections({
     ...(occurredAtMs !== undefined ? { occurredAtMs } : {}),
   });
 
-  return mapSpansToDetailDtos({ spans, protections, ports: ports.mappers });
+  return {
+    spans: mapSpansToDetailDtos({ spans, protections, ports: ports.mappers }),
+    truncation: spanReadTruncationOf({ shown: storedSpans.length, total }),
+  };
 }
 
 /** Load one trace's log records, gated by the viewer's visibility exactly as `traceLogs` does. */
@@ -161,14 +171,14 @@ export class TraceTranscriptReadService {
     traceId: string;
     occurredAtMs?: number;
     protections: Protections;
-  }): Promise<CodingAgentTranscript> {
+  }): Promise<CodingAgentTranscript & { truncation?: SpanReadTruncation }> {
     const args = { reads, ports, projectId, authorization, traceId, occurredAtMs, protections };
-    const [spans, logs] = await Promise.all([
+    const [{ spans, truncation }, logs] = await Promise.all([
       loadSpansFullWithProtections(args),
       loadTraceLogsWithProtections(args),
     ]);
 
-    return buildCodingAgentTranscript({
+    const transcript = buildCodingAgentTranscript({
       spans,
       logs: logs.map((row) => ({
         timestampMs: row.timeUnixMs,
@@ -177,5 +187,7 @@ export class TraceTranscriptReadService {
         serviceName: row.resourceAttributes["service.name"] ?? null,
       })),
     });
+    // Added only when spans were cut, so an uncut transcript's answer is unchanged.
+    return truncation === null ? transcript : { ...transcript, truncation };
   }
 }

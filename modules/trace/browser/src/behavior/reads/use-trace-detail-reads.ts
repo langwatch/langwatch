@@ -8,6 +8,7 @@ type TraceRead = {
   tenantId?: string | null;
 };
 
+/** A trace's span details and the read's cut, when its ceiling dropped spans. */
 export function useSpansFullRead({
   projectId,
   traceId,
@@ -15,7 +16,7 @@ export function useSpansFullRead({
   tenantId,
   enabled = true,
 }: TraceRead & { enabled?: boolean }) {
-  return api.traces.spansFull.useQuery(
+  return api.traces.spansFullWithTotal.useQuery(
     { projectId, traceId, occurredAtMs, ...(tenantId ? { tenantId } : {}) },
     { enabled },
   );

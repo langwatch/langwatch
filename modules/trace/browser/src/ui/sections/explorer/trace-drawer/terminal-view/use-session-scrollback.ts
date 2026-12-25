@@ -76,7 +76,10 @@ async function readTurn({
   };
   const [transcript, spans, events] = await Promise.all([
     utils.codingAgents.transcript.fetch(input),
-    utils.traces.spansFull.fetch(input).catch(() => []),
+    utils.traces.spansFullWithTotal
+      .fetch(input)
+      .then((read) => read.spans)
+      .catch(() => []),
     utils.traces.traceEvents.fetch(input).catch(() => []),
   ]);
 
