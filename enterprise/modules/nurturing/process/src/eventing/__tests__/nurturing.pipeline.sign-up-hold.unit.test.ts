@@ -408,17 +408,29 @@ describe("given whether a person is held cannot be read", () => {
     expect([...claimed].filter((key) => key.startsWith("nurturing:once:"))).toEqual([]);
   });
 
-  /** @scenario A failed hold read on a direct send sends nothing and is logged */
-  it("drops the coding-agent send without claiming it or failing the delivery", async () => {
+  /** @scenario A failed hold read sends nothing and the delivery is retried */
+  it("fails the first coding-agent session with its claim free, and a retry sends it once", async () => {
     const claimed = new Set<string>();
-    const { delivery, sent } = nurturing({ findHeldSignUps: unreadable, claimed });
+    let down = true;
+    const { delivery, sent } = nurturing({
+      findHeldSignUps: async () => (down ? unreadable() : []),
+      claimed,
+    });
 
-    await expect(delivery.deliver(codingSession("e_1"))).resolves.toBeUndefined();
+    await expect(delivery.deliver(codingSession("e_1"))).rejects.toThrow(NurturingHoldUnreadError);
+    await settle();
+    expect(sent()).toEqual([]);
+    expect([...claimed]).toEqual([]);
+
+    down = false;
+    await delivery.deliver(codingSession("e_1"));
+    await delivery.deliver(codingSession("e_1"));
     await settle();
 
-    expect(sent()).toEqual([]);
-    await expectLoggedByIdOnly("identify uses_coding_agent");
-    expect([...claimed].filter((key) => key.includes("uses_coding_agent"))).toEqual([]);
+    const tracks = sent()
+      .flatMap((body) => body.batch ?? [body])
+      .filter((call) => call.event === "coding_agent_first_session");
+    expect(tracks).toHaveLength(1);
   });
 
   /** A hold read that fails once, on the given read of `userId`. */

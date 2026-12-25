@@ -42,6 +42,7 @@ describe("fireFirstTraceIntegrated", () => {
         userId: "user-1",
         event: "first_trace_integrated",
         properties: { sdk_language: "python", sdk_framework: "openai", project_id: "project-1" },
+        messageId: "first_trace_integrated:user-1:project-1",
       },
     ]);
   });

@@ -161,6 +161,7 @@ function claims() {
       return true;
     }),
     exists: vi.fn(async (key: string) => seen.has(key)),
+    confirm: vi.fn(async () => {}),
     release: vi.fn(async (key: string) => void seen.delete(key)),
   };
 }
@@ -270,29 +271,44 @@ describe("NurturingDeliveryService", () => {
           properties: { sdk_language: "python", sdk_framework: "unknown", projectId: "project-1" },
         },
       ]);
+      // Awaited as one send: the identify's batch first, then the track under its fixed messageId.
       expect(cio.sent).toEqual([
         {
-          path: "/v1/identify",
-          body: expect.objectContaining({
-            userId: "admin-1",
-            traits: {
-              has_traces: true,
-              sdk_language: "python",
-              sdk_framework: "unknown",
-              first_trace_at: 1_792_664_000,
-              email: "admin-1@example.com",
-            },
-          }),
-        },
-        ...trackRequests({
-          userId: "admin-1",
-          event: "first_trace_integrated",
-          properties: {
-            sdk_language: "python",
-            sdk_framework: "unknown",
-            project_id: "project-1",
+          path: "/v1/batch",
+          body: {
+            batch: [
+              {
+                type: "identify",
+                userId: "admin-1",
+                traits: {
+                  has_traces: true,
+                  sdk_language: "python",
+                  sdk_framework: "unknown",
+                  first_trace_at: 1_792_664_000,
+                  email: "admin-1@example.com",
+                },
+              },
+            ],
           },
-        }),
+        },
+        {
+          path: "/v1/batch",
+          body: {
+            batch: [
+              expect.objectContaining({
+                type: "track",
+                userId: "admin-1",
+                event: "first_trace_integrated",
+                properties: {
+                  sdk_language: "python",
+                  sdk_framework: "unknown",
+                  project_id: "project-1",
+                },
+                messageId: "first_trace_integrated:admin-1:project-1",
+              }),
+            ],
+          },
+        },
         {
           path: "/v1/batch",
           body: {

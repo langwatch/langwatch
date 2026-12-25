@@ -71,7 +71,14 @@ function joinedCalls({
         ...(seat ? { relationshipAttributes: { seat } } : {}),
       },
     },
-    { type: "track", userId, event, properties: joinProperties(joined) },
+    {
+      type: "track",
+      userId,
+      event,
+      properties: joinProperties(joined),
+      // Fixed per person and organization, so Customer.io drops a retry whose first reply was lost.
+      messageId: `${event}:${userId}:${organizationId}`,
+    },
   ];
 }
 

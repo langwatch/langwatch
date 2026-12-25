@@ -357,7 +357,7 @@ Feature: Nurturing sends the signals its owners record
   @unit
   Scenario: A failed hold read sends nothing and the delivery is retried
     Given whether a person is held cannot be read
-    When their sign-up, a join, a claimed gateway, governance or variant fact, or another send that retries is delivered
+    When their sign-up, a join, a first trace, a first coding-agent session, an invite or SSO join, a claimed gateway, governance or variant fact, or another send that retries is delivered
     Then nothing is sent or marked for that person, and the delivery fails so its job retries
     And once the read works, a person who is not held is sent the fact exactly once
 
@@ -372,7 +372,7 @@ Feature: Nurturing sends the signals its owners record
   @unit
   Scenario: A failed hold read on a direct send sends nothing and is logged
     Given whether a person is held cannot be read
-    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a coding-agent send, a milestone or a self-hosted report
+    When a fact sent at once is delivered about them: their new account, a session, a seat change, a team invitation, a member fact, a coding agent's member or own-session traits, a milestone other than the first trace, or a self-hosted report
     Then nothing is sent to Customer.io for that call, and it is not retried
     And one error is logged naming the call, the person's id, the organization's id when known and the error's class, with no email, name, trait value or error message
     And the delivery does not fail because of it
@@ -647,3 +647,41 @@ Feature: Nurturing sends the signals its owners record
     Given a person signs up with the name "jane@acme.com", "J", "J Doe", "jdoe42", "j_doe", "jane.doe" or no name at all
     When the sign-up is identified to Customer.io
     Then the person's traits carry no first_name
+
+  # A first trace, a first coding-agent session and a join (by invite or SSO) are sent awaited.
+  @unit
+  Scenario: A refused first trace, first coding-agent session or join is sent once by the retry
+    Given Customer.io refuses the send of a first trace, a first coding-agent session or a join
+    When the delivery runs
+    Then it fails and gives back its claim
+    And the queue's retry sends it once
+
+  @unit
+  Scenario: A sent first trace, first coding-agent session or join is not sent again
+    Given Customer.io took a first trace, a first coding-agent session or a join
+    When the same event is processed again, after the hour an unsent claim holds
+    Then nothing more is sent
+
+  @unit
+  Scenario: A resent first trace, first coding-agent session or join is the same event to Customer.io
+    Given Customer.io took the track of a first trace, a first coding-agent session or a join but its reply timed out
+    When the queue retries the delivery
+    Then the track carries the same fixed messageId both times, which Customer.io deduplicates
+
+  @unit
+  Scenario: A permanently refused first trace, first coding-agent session or join is not retried
+    Given Customer.io answers 400 to a first trace, a first coding-agent session or a join
+    When the delivery runs
+    Then it does not fail, its claim is given back, and a later delivery of the same event sends it
+
+  @unit
+  Scenario: A first trace, first coding-agent session or join whose send never finished is sent after the hour
+    Given a delivery claimed a first trace, a first coding-agent session or a join and died before Customer.io answered
+    When the same event is delivered again after the hour
+    Then it is sent, as its claim was held short until the send went
+
+  @unit
+  Scenario: A failed first trace send still tells the organization's members
+    Given a project of an organization with members has its first trace
+    When Customer.io takes the members' identify but fails the first trace's own send
+    Then the members are told has_traces once, though the delivery fails and is retried

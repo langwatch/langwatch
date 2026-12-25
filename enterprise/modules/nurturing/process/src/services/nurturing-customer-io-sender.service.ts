@@ -4,6 +4,7 @@ import { createLogger } from "@langwatch/observability";
 
 import { CustomerIoCallError } from "../channels/customer-io.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
+import { isAwaitedSend } from "../rules/nurturing-delivered-window.rules.ts";
 import { pickOncePerPersonClaim } from "../rules/nurturing-delivery-debounce.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
@@ -35,10 +36,8 @@ export class NurturingCustomerIoSenderService {
   ) {}
 
   /**
-   * A once-per-person signal is awaited: a failed send gives back both claims and fails the
-   * delivery, so its job retries; a permanent refusal fails it only when a release failed. Its
-   * claim is short while sending, so a lost release lapses; a sent one is held for good.
-   * Every other signal is fire-and-forget.
+   * A once-per-person signal, a first trace, a first session or a join is awaited (sendOrGiveBack);
+   * a sent once-per-person claim is then held for good. Every other signal is fire-and-forget.
    */
   async sendRoute({
     signal,
@@ -50,23 +49,45 @@ export class NurturingCustomerIoSenderService {
     deliveredClaim: string;
   }>): Promise<void> {
     const onceClaim = pickOncePerPersonClaim(signal);
-    if (!onceClaim) return this.send(calls);
+    if (!onceClaim) {
+      if (!isAwaitedSend(signal)) return this.send(calls);
+      await this.sendOrGiveBack({ signal, calls, keys: [deliveredClaim] });
+      return;
+    }
+    if (!(await this.sendOrGiveBack({ signal, calls, keys: [deliveredClaim, onceClaim.claimKey] })))
+      return;
+    // After the send: a failed confirm must not give back the claim of a send that went.
+    await this.dependencies.claims.confirm(onceClaim.claimKey, onceClaim.seconds);
+  }
+
+  /**
+   * True once Customer.io took the calls. A failed send gives back `keys` and fails, so the job
+   * retries; a permanent refusal gives them back and resolves false, failing only when a release
+   * failed. Each key is held short while sending, so a lost release lapses.
+   */
+  async sendOrGiveBack({
+    signal,
+    calls,
+    keys,
+  }: Readonly<{
+    signal: NurturingSignal;
+    calls: CioBatchCall[];
+    keys: readonly string[];
+  }>): Promise<boolean> {
     const { claims, customerIo } = this.dependencies;
     try {
       await customerIo.batchOrThrow(calls);
+      return true;
     } catch (error) {
       const release = NurturingClaimReleaseService.create(claims);
-      const keys = [deliveredClaim, onceClaim.claimKey];
       if (!isPermanentRefusal(error)) return release.rethrowAfterReleasing({ error, keys });
       await release.releasedAllOrThrow({ error, keys });
       nurturingLogger.warn(
         { error, kind: signal.kind, tenantId: signal.tenantId },
-        "Customer.io permanently refused a once-per-person send; it is not retried",
+        "Customer.io permanently refused an awaited send; it is not retried",
       );
-      return;
+      return false;
     }
-    // Outside the try: a failed confirm must not give back the claim of a send that went.
-    await claims.confirm(onceClaim.claimKey, onceClaim.seconds);
   }
 
   send(calls: CioBatchCall[]): void {
