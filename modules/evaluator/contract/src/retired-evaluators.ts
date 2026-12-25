@@ -96,6 +96,8 @@ type RetiredEvaluator = Readonly<{
   evaluatorType: "langevals/llm_boolean";
   engine: EvaluatorJudgeEngine;
   promptOf: (settings: unknown) => string;
+  /** The template a new evaluator starts from in its place. */
+  templateName: string;
 }>;
 
 const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
@@ -119,6 +121,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     evaluatorType: "langevals/llm_boolean",
     engine: { kind: "decision", resultType: "pass_fail", failOn: [...LANGUAGE_DETECTION_FAIL_ON] },
     promptOf: languageDetectionPromptOf,
+    templateName: "Replies in the right language",
   },
 };
 
@@ -162,6 +165,14 @@ export function readRetiredEvaluator({
 
 export function isRetiredEvaluatorType(evaluatorType: string): boolean {
   return retiredRows(evaluatorType).length > 0;
+}
+
+/** Why no new evaluator may name this id: it was retired, or it is not in the catalogue. */
+export function refusedEvaluatorTypeMessage(evaluatorType: string): string {
+  const [retired] = retiredRows(evaluatorType);
+  return retired
+    ? `${evaluatorType} is no longer an evaluator. Create one from the "${retired.templateName}" template instead.`
+    : `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`;
 }
 
 /** The definition a retired id had: one, or none for an id that is not retired. */

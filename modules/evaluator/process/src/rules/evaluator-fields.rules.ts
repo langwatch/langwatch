@@ -10,6 +10,7 @@ import {
   fieldType,
   findEvaluatorDefinitions,
   isRetiredEvaluatorType,
+  refusedEvaluatorTypeMessage,
   standardEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 
@@ -69,8 +70,5 @@ export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithF
 /** A new evaluator cannot name a retired id; its template asks the same question (ADR-286). */
 export function assertNotRetired({ evaluatorType }: EvaluatorConfig): void {
   if (typeof evaluatorType !== "string" || !isRetiredEvaluatorType(evaluatorType)) return;
-  throw new EvaluatorInvalidTypeError(
-    evaluatorType,
-    `${evaluatorType} is no longer an evaluator. Create one from the "Replies in the right language" template instead.`,
-  );
+  throw new EvaluatorInvalidTypeError(evaluatorType, refusedEvaluatorTypeMessage(evaluatorType));
 }

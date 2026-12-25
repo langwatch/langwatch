@@ -16,6 +16,7 @@ import {
 } from "./evaluator-version.ts";
 import { evaluatorPersonViewSchema, evaluatorTypeSchema } from "./evaluator.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+import { refusedEvaluatorTypeMessage } from "./retired-evaluators.ts";
 
 const evaluatorWireFieldSchema = z.object({
   identifier: z.string(),
@@ -171,13 +172,12 @@ function refineBuiltInConfig(config: Record<string, unknown>, ctx: z.RefinementC
     return;
   }
   if (!validEvaluatorTypes.includes(evaluatorType)) {
-    // The accepted set rides as `params`, which the boundary validator
-    // surfaces as `meta.expected`/`meta.received`. The message never inlines
-    // it, because prose is what gets truncated on its way to a model.
+    // The accepted set rides as `params`, surfaced as `meta.expected`/`meta.received`. The message
+    // never inlines it, because prose is what gets truncated on its way to a model.
     ctx.addIssue({
       code: "custom",
       path: ["config", "evaluatorType"],
-      message: `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`,
+      message: refusedEvaluatorTypeMessage(evaluatorType),
       params: {
         expected: [...validEvaluatorTypes].toSorted(),
         received: evaluatorType,
