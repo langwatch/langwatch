@@ -1187,6 +1187,20 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the account is not named
 
   @unit
+  Scenario: Accept finds an account its unlinked screening holds by address
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    When Ops lists the account and an operator accepts it
+    Then it is offered for Accept under that screening, found by the account's address
+    And its accepted fact is recorded for that screening and the hold is settled
+
+  # Every release of a hold is an accepted fact, so nurturing replays what the hold kept back.
+  @unit
+  Scenario: An allow that frees an unlinked screening's hold records its accepted fact
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    When its first gated door screens it again after the reuse window and the screening allows
+    Then the unlinked screening's accepted fact is recorded, in the screening's name, before the account is freed
+
+  @unit
   Scenario: The card says Refused in enforce and Would be refused in watch
     Given a sign-up the screening refused
     Then its card leads with "Refused" with SIGN_UP_SCREENING "enforce" and "Would be refused" with "watch"

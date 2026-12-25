@@ -693,12 +693,26 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       channel: setup.channels.signUpScreeningTraces,
       projectId: promptProject.kind === "project" ? promptProject.projectId : undefined,
     });
+    const signUpAwaiting = SignUpAwaitingReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      users: setup.dependencies.users,
+      now: nowInstant,
+    });
+    // Before the screening, which has it accept the unlinked attempt a newer verdict frees.
+    const signUpReviews = SignUpReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      holds: setup.repositories.signUpReviews,
+      awaiting: signUpAwaiting,
+      now: nowInstant,
+    });
+    application.#signUpReviews = signUpReviews;
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
       modelMode: screeningModelMode,
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
       reviews: setup.repositories.signUpReviews,
+      addressHolds: signUpReviews,
       users: setup.dependencies.users,
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
@@ -720,11 +734,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
       screening: signUpScreening,
-      awaiting: SignUpAwaitingReviewService.create({
-        attempts: setup.repositories.signUpAttempts,
-        users: setup.dependencies.users,
-        now: nowInstant,
-      }),
+      awaiting: signUpAwaiting,
       signals: infrastructure.signals,
     });
 
@@ -733,11 +743,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       attempts: setup.repositories.signUpAttempts,
       companySeriesWindowHours: setup.config.signUp.companySeriesWindowHours,
       mode: screeningMode === "enforce" ? "enforce" : "watch",
-    });
-    application.#signUpReviews = SignUpReviewService.create({
-      attempts: setup.repositories.signUpAttempts,
-      holds: setup.repositories.signUpReviews,
-      now: nowInstant,
     });
 
     application.#bannedEmailDomains = BannedEmailDomainService.create({

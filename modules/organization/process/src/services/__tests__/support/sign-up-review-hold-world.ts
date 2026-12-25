@@ -139,6 +139,7 @@ export function holdWorld() {
       }),
       attempts: world.attempts,
       reviews: store,
+      addressHolds: review(),
       users,
       memberships: memberships(),
       plans,
@@ -173,20 +174,20 @@ export function holdWorld() {
       memberships: memberships(),
       plans,
       screening: screening(options),
-      awaiting: SignUpAwaitingReviewService.create({
-        attempts: world.attempts,
-        users,
-        now: () => world.clock,
-      }),
+      awaiting: awaiting(),
       signals: { reportError: (failure) => world.reported.push(failure) },
     });
   }
+
+  const awaiting = () =>
+    SignUpAwaitingReviewService.create({ attempts: world.attempts, users, now: () => world.clock });
 
   /** Staff review, which settles the hold the hold service answers from. */
   function review() {
     const service = SignUpReviewService.create({
       attempts: world.attempts,
       holds: world.reviews,
+      awaiting: awaiting(),
       now: () => world.clock,
     });
     service.connect({

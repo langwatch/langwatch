@@ -34,6 +34,7 @@ import {
 } from "../rules/sign-up-screening.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpModelAnswer } from "./sign-up-decision-model.service.ts";
+import type { SignUpReviewService } from "./sign-up-review.service.ts";
 import {
   type SignUpDecisionModel,
   SignUpScreeningLayersService,
@@ -93,6 +94,8 @@ type SignUpScreeningDependencies = Readonly<{
   }>;
   attempts: SignUpAttemptRepository;
   reviews: SignUpReviewRepository;
+  /** Accepts the unlinked attempt a newer screening frees: every release replays to nurturing. */
+  addressHolds: Pick<SignUpReviewService, "acceptFreedAddressHold">;
   /** The address and name of an account made before screening, read at its first gated door. */
   users: Readonly<{
     findById(input: { id: string }): Promise<Readonly<{
@@ -167,7 +170,7 @@ export class SignUpScreeningService {
       const attempt = await this.dependencies.attempts.findById({ screeningId: input.screeningId });
       if (!attempt) return;
       try {
-        await this.#recordReview({ userId: input.userId, screening: attempt });
+        await this.#recordReview(this.#reviewOf({ userId: input.userId, screening: attempt }));
       } finally {
         await this.#eraseIfErased({ userId: input.userId, email: attempt.email });
       }
@@ -208,7 +211,9 @@ export class SignUpScreeningService {
       });
       const { verdict, reused, exempt: atWrite } = screened;
       try {
-        const review = await this.#recordReview({ userId, screening: verdict, exempt: atWrite });
+        const row = this.#reviewOf({ userId, screening: verdict, exempt: atWrite });
+        await this.#freeAddressHold({ row, exempt: atWrite });
+        const review = await this.#recordReview(row);
         const holds = this.dependencies.mode === "enforce" && !reused && verdict.underReview;
         if (holds && !review.underReview) {
           await this.dependencies.reviews.holdForReview({
@@ -271,7 +276,9 @@ export class SignUpScreeningService {
     try {
       // A new attempt is written linked; one reused from the sign-up door is linked here.
       await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
-      return { kind: "reviewed", review: await this.#recordReview({ userId, screening, exempt }) };
+      const row = this.#reviewOf({ userId, screening, exempt });
+      await this.#freeAddressHold({ row, exempt });
+      return { kind: "reviewed", review: await this.#recordReview(row) };
     } finally {
       await this.#eraseIfErased({ userId, email: account.email });
     }
@@ -301,11 +308,11 @@ export class SignUpScreeningService {
   }
 
   /**
-   * The account's review, the first screening linked to it winning: in enforce, unsure waits on
-   * review, and so does a refusal that still got in. Watch writes no hold, so a verdict it
-   * recorded never holds once enforce is on: the attempt and the fact keep "would be held".
+   * The account's review: in enforce, unsure waits on review, and so does a refusal that still got
+   * in. Watch writes no hold, so a verdict it recorded never holds once enforce is on: the attempt
+   * and the fact keep "would be held".
    */
-  async #recordReview({
+  #reviewOf({
     userId,
     screening,
     exempt = false,
@@ -314,8 +321,8 @@ export class SignUpScreeningService {
     screening: Pick<SignUpScreening, "screeningId" | "decision" | "underReview">;
     /** A paying organization's member: the verdict is kept, the account is never held. */
     exempt?: boolean;
-  }): Promise<SignUpReviewRow> {
-    const row: SignUpReviewRow = {
+  }): SignUpReviewRow {
+    return {
       userId,
       screeningId: screening.screeningId,
       decision: screening.decision,
@@ -326,8 +333,24 @@ export class SignUpScreeningService {
       settledAt: null,
       createdAt: this.dependencies.now(),
     };
+  }
+
+  /** Writes the review unless one exists: the first screening linked to the account wins. */
+  async #recordReview(row: SignUpReviewRow): Promise<SignUpReviewRow> {
     await this.dependencies.reviews.recordIfAbsent({ row });
-    return (await this.dependencies.reviews.find({ userId })) ?? row;
+    return (await this.dependencies.reviews.find({ userId: row.userId })) ?? row;
+  }
+
+  /**
+   * Before a review that holds nobody is written: an account its address held through an unlinked
+   * attempt is freed by it, so that attempt is accepted first, as every release is.
+   */
+  async #freeAddressHold({ row, exempt }: { row: SignUpReviewRow; exempt: boolean }) {
+    if (this.dependencies.mode !== "enforce" || exempt || row.underReview) return;
+    await this.dependencies.addressHolds.acceptFreedAddressHold({
+      userId: row.userId,
+      freedBy: row.screeningId,
+    });
   }
 
   async #screen(request: ScreeningRequest, hooks: ScreenHooks = {}): Promise<Screened> {

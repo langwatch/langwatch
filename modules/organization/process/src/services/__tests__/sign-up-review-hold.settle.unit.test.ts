@@ -45,6 +45,41 @@ describe("SignUpReviewHoldService", () => {
       });
     });
 
+    /** @scenario "An allow that frees an unlinked screening's hold records its accepted fact" */
+    it("records the unlinked screening accepted when a later allow frees the account", async () => {
+      await w.attempts.create({
+        row: {
+          screeningId: "scr_unlinked",
+          email: "sam.jones@acme.io",
+          name: null,
+          door: "email",
+          decision: "unsure",
+          decidedBy: "score",
+          signalIds: [],
+          underReview: true,
+          userId: null,
+          createdAt: START,
+        },
+      });
+      w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
+      await expect(w.hold().findHeld({ userIds: ["user_sam"] })).resolves.toEqual(["user_sam"]);
+      w.clock = START.add({ minutes: 31 });
+
+      // The first gated door screens it again, past the reuse window, and the screening allows.
+      await expect(w.hold().isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+
+      expect(w.accepted).toEqual([
+        {
+          tenantId: "platform",
+          screeningId: "scr_unlinked",
+          userId: "user_sam",
+          operatorId: "sign_up_screening",
+          occurredAt: w.clock.epochMilliseconds,
+        },
+      ]);
+      await expect(w.hold().findHeld({ userIds: ["user_sam"] })).resolves.toEqual([]);
+    });
+
     it("accepts nothing for an account with no review", async () => {
       await expect(w.accept({ userId: "user_unknown" })).resolves.toEqual({ accepted: 0 });
       expect(w.accepted).toEqual([]);
