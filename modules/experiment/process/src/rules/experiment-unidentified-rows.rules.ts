@@ -76,6 +76,30 @@ const eachShownInVerdict = ({ value, ...shown }: Shown): void =>
     value: isFields(value) && value.status !== "processed" ? { ...value, details: null } : value,
   });
 
+/** What a copy of the verdicts shows too, each on its own. An empty one's name is not shortened. */
+function eachPartOfVerdicts({
+  verdicts,
+  run,
+  shortened,
+  shortPlace,
+  visit,
+}: Pick<Shown, "shortPlace" | "visit"> &
+  Readonly<{
+    verdicts: ResultRow["verdicts"];
+    /** What the row tells of its run, repeated in the key of each verdict. */
+    run: readonly unknown[];
+    shortened: (text: string) => string;
+  }>): void {
+  for (const [name, value] of Object.entries(verdicts)) {
+    if (!isPresent(value)) continue;
+    const evaluator = shortened(name);
+    const facts = isFields(value) ? VERDICT_FACTS.map((fact) => value[fact]) : value;
+    const judged = asText([...run, evaluator, facts]);
+    if (!judged.includes(PLACEHOLDER_TEXT)) visit(judged);
+    eachShownInVerdict({ place: `verdict ${evaluator}`, value, shortPlace, visit });
+  }
+}
+
 /** Names rows, and what they show, by short keys. The digest of a long name is taken once. */
 function rowKeys() {
   const digests = new Map<string, string>();
@@ -121,15 +145,7 @@ function rowKeys() {
     eachInOutput({ place: "output", value: output, shortPlace, visit });
     eachShownValue({ place: "error", value: error, shortPlace, visit });
     eachShownValue({ place: "cost", value: metadata?.cost, shortPlace, visit });
-
-    for (const [name, value] of Object.entries(verdicts)) {
-      if (!isPresent(value)) continue;
-      const evaluator = shortened(name);
-      const facts = isFields(value) ? VERDICT_FACTS.map((fact) => value[fact]) : value;
-      const judged = asText([...run, evaluator, facts]);
-      if (!judged.includes(PLACEHOLDER_TEXT)) visit(judged);
-      eachShownInVerdict({ place: `verdict ${evaluator}`, value, shortPlace, visit });
-    }
+    eachPartOfVerdicts({ verdicts, run, shortened, shortPlace, visit });
   };
 
   /** The same text for columns that hold the same evaluators. */
@@ -150,6 +166,32 @@ type Search = Readonly<{
   owns: ResultRow[];
 }>;
 
+/**
+ * What a row sent is looked up by: its text, or the row itself when it lacks some.
+ * Undefined when it needs no look-up.
+ */
+function findSearchKey({
+  row,
+  own,
+  isVerdict,
+  column,
+  textOf,
+  isDisplaced,
+}: Readonly<{
+  row: ResultRow;
+  own: ResultRow;
+  isVerdict: boolean;
+  column: string;
+  textOf: (row: ResultRow) => string;
+  isDisplaced: (text: string) => boolean;
+}>): ResultRow | string | undefined {
+  if (row.metadata?.traceId || isEmptyRow(row)) return undefined;
+  if (rowLacksText({ sent: row, stored: EMPTY_ROW })) return row;
+  if (isWholeCopy({ sent: row, stored: own, isVerdict })) return undefined;
+  const text = textOf(row);
+  return isDisplaced(text) ? undefined : `${column} ${text}`;
+}
+
 /** The rows to look up. Complete rows that say the same are one, wherever they were sent. */
 function searchesIn({
   columns,
@@ -164,15 +206,11 @@ function searchesIn({
   for (const { sent, stored, isVerdict } of columns) {
     const column = `${isVerdict} ${evaluatorsText((sent[0] ?? EMPTY_ROW).evaluators)}`;
     for (const [index, row] of sent.entries()) {
-      if (row.metadata?.traceId || isEmptyRow(row)) continue;
-
       const own = stored[index] ?? EMPTY_ROW;
-      const hasEveryText = !rowLacksText({ sent: row, stored: EMPTY_ROW });
-      if (hasEveryText && isWholeCopy({ sent: row, stored: own, isVerdict })) continue;
-      const text = hasEveryText ? textOf(row) : undefined;
-      if (text !== undefined && isDisplaced(text)) continue;
+      const key = findSearchKey({ row, own, isVerdict, column, textOf, isDisplaced });
+      if (key === undefined) continue;
 
-      const key = text === undefined ? row : `${column} ${text}`;
+      const hasEveryText = key !== row;
       const search: Search = searches.get(key) ?? { sent: row, isVerdict, hasEveryText, owns: [] };
       search.owns.push(own);
       searches.set(key, search);
@@ -180,6 +218,13 @@ function searchesIn({
   }
   return [...searches.values()];
 }
+
+/** The stored rows that share the part fewest of them have, or all when no part is shared. */
+const fewestSharing = ({
+  sharing,
+  all,
+}: Readonly<{ sharing: readonly ResultRow[][]; all: ResultRow[] }>): ResultRow[] =>
+  sharing.reduce((fewest, rows) => (rows.length < fewest.length ? rows : fewest), all);
 
 /**
  * Whether a row sent without a trace id could be another stored row than the one at its place.
@@ -224,10 +269,7 @@ export function holdsAmbiguousRow({
 
   let compared = 0;
   return lookups.some(({ sent, isVerdict, hasEveryText, owns, sharing }) => {
-    const likely = sharing.reduce(
-      (fewest, rows) => (rows.length < fewest.length ? rows : fewest),
-      distinct,
-    );
+    const likely = fewestSharing({ sharing, all: distinct });
     if (!hasEveryText && likely.length > MOST_COMPARED) return true;
     compared += likely.length;
     if (compared > MOST_COMPARED_IN_SAVE || !mayCompare({ row: sent, others: likely })) return true;

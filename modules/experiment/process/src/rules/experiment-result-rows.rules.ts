@@ -119,6 +119,30 @@ function withLists<Cell>({
   );
 }
 
+/** Puts one row's verdicts in the lists. Only a whole row makes a list longer than it was. */
+function placeVerdicts({
+  lists,
+  lengths,
+  index,
+  verdicts,
+  isWhole,
+}: {
+  lists: Map<string, unknown[]>;
+  lengths: ReadonlyMap<string, number>;
+  index: number;
+  verdicts: ResultRow["verdicts"];
+  isWhole: boolean;
+}): void {
+  for (const [name, verdict] of Object.entries(verdicts)) {
+    const hasPlace = isWhole || index < (lengths.get(name) ?? 0);
+    if (!hasPlace || !isPresent(verdict)) continue;
+    const list = lists.get(name) ?? [];
+    while (list.length < index) list.push(null);
+    list[index] = verdict;
+    lists.set(name, list);
+  }
+}
+
 /**
  * The results with other rows in them, every list as long as it was. Only a row named in
  * `wholeRows` adds cells that the results had no place for.
@@ -173,14 +197,7 @@ export function resultsWithRows({
     );
     for (const [index, { verdicts }] of (rows.get(id) ?? []).entries()) {
       const isWhole = wholeRows.get(id)?.has(index) ?? false;
-      for (const [name, verdict] of Object.entries(verdicts)) {
-        const hasPlace = isWhole || index < (lengths.get(name) ?? 0);
-        if (!hasPlace || !isPresent(verdict)) continue;
-        const list = lists.get(name) ?? [];
-        while (list.length < index) list.push(null);
-        list[index] = verdict;
-        lists.set(name, list);
-      }
+      placeVerdicts({ lists, lengths, index, verdicts, isWhole });
     }
     return Object.fromEntries(lists);
   };
