@@ -205,6 +205,51 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When a member saves another query, or switches it off, just before the pause is written
       Then the pause is not written and no email is sent
 
+    # Switched off and on, or saved, since: what the run read is no longer how the automation is set.
+    @unit
+    Scenario: A refused run that began before the automation was last saved is not counted
+      Given an automation whose query was refused on one tick
+      When a member switches it off and on while the next run is still reading
+      And that run refuses the query
+      Then the refusal is not counted and the automation stays active
+
+    @unit
+    Scenario: The pause releases the Slack connection before it is written
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When the pause is written
+      Then its Slack connection was released before, so the pause undoes no later switch on
+
+    @unit
+    Scenario: A pause overtaken by a save gives the Slack connection back
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When its Slack connection is released and a member saves another query before the pause is written
+      Then the automation stays active and holds its Slack connection again
+
+    @unit
+    Scenario: A Slack connection given back while the automation is switched off is released
+      Given an overtaken pause that is giving the Slack connection back
+      When a member switches the automation off, or deletes it, at the same moment
+      Then the connection ends released, so it can be deleted
+
+    @unit
+    Scenario: Switching off releases a Slack connection claimed again meanwhile
+      Given a member who switches an automation off or deletes it, which releases its Slack connection
+      When an overtaken pause claims the connection again before that change is written
+      Then the connection ends released, and an automation switched on again right after keeps its own
+
+    @unit
+    Scenario: Switching off releases the Slack connection an automation moved to just before
+      Given an automation a member moves to another Slack connection just before it is paused
+      When the pause was decided on the automation as it was before the move
+      Then neither connection stays claimed
+
+    @unit
+    Scenario: A Slack connection that cannot be released is tried again on the next tick
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When its Slack connection cannot be released
+      Then the automation stays active and no email is sent
+      And the next refused tick releases it and pauses the automation
+
     # The first refusal lives on the automation's own row, so every write to it can be conditional.
     @unit
     Scenario: An accepted tick whose reset fails is read again
@@ -218,6 +263,8 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When the pause is written for another query, another first refusal or an automation switched off
       Then the automation is left as it is
       And a new query, or switching it on again, starts the count over
+      And a run that began before the automation was last saved counts for nothing
+      And the time of a run, noted on the automation, is not a save
 
     @unit
     Scenario: A new query clears the reason its old one was paused for
@@ -225,6 +272,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When a member saves another query
       Then the pause reason and time are cleared and the automation stays off
       And saving anything else keeps them
+
+    @integration
+    Scenario: A pause written while a new query is being saved is cleared with it
+      Given a member is saving another query over a refused one
+      When the pause for the old query is written just before the save
+      Then the saved automation carries no pause reason or time
 
     @unit
     Scenario: The email that cannot be sent does not undo the pause

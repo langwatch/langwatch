@@ -91,8 +91,8 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
     },
     onlineEvaluation: {
       load: async () => ({
-        default: (await import("./ui/sections/evaluations/online-evaluation-drawer.tsx"))
-          .OnlineEvaluationDrawer,
+        default: (await import("./ui/sections/evaluations/online-evaluation-drawer-entry.tsx"))
+          .OnlineEvaluationDrawerEntry,
       }),
     },
     guardrails: {

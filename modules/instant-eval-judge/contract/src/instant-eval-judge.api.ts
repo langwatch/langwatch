@@ -158,6 +158,11 @@ export function instantEvalUnavailableDecisionModelSkipOf({
   return reason === "not_enabled" ? "classifier_not_configured" : "classifier_key_invalid";
 }
 
+/** An image or an audio clip a decision model reads beside the text, and the text naming it. */
+export type InstantEvalMediaPart =
+  | Readonly<{ type: "text"; text: string }>
+  | Readonly<{ type: "image" | "audio"; data: string; mediaType: string }>;
+
 /** One text and every question about it, judged for a project. */
 export interface InstantEvalClassification {
   /** Names the share of the rate the request draws on; the classifier never sees it. */
@@ -168,6 +173,8 @@ export interface InstantEvalClassification {
   readonly signal?: AbortSignal;
   /** Present when the project runs on its own decision model instead of LangWatch's. */
   readonly decisionModel?: InstantEvalOwnDecisionModel;
+  /** Read by an own model on the `gemini_decisions` wire alone; the caller sends none to others. */
+  readonly media?: readonly InstantEvalMediaPart[];
   /** Present when the call is routed; absent, the hosted classifier answers alone, as before. */
   readonly route?: InstantEvalJudgeRouteRequest;
   /** A routed call's spend cap, shared by every call of one judged query (ADR-190 decision 13). */

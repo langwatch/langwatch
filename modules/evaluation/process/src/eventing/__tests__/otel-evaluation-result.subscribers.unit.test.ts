@@ -154,6 +154,29 @@ describe("given a gen_ai.evaluation.result log record", () => {
     });
   });
 
+  describe("when its request reported the same evaluation before it", () => {
+    /** @scenario "Two results of one evaluation in one log request keep the order they were sent in" */
+    it("stores the later result though the earlier one is accepted last", async () => {
+      const evaluation = await installedEvaluation();
+      const result = (passed: string) => ({
+        ...RESULT,
+        "langwatch.evaluation.id": "eval_sent",
+        "langwatch.evaluation.passed": passed,
+      });
+
+      await evaluation.hearLog(
+        resultLogRecord({
+          attributes: result("true"),
+          recordId: "b".repeat(64),
+          repeatInRequest: 1,
+        }),
+      );
+      await evaluation.hearLog(resultLogRecord({ attributes: result("false") }));
+
+      expect(await evaluation.runs()).toMatchObject([{ evaluationId: "eval_sent", passed: true }]);
+    });
+  });
+
   describe("when it names its trace but no span", () => {
     /** @scenario "A result that names its trace but no span is an evaluation on the trace" */
     it("stores the evaluation on that trace", async () => {

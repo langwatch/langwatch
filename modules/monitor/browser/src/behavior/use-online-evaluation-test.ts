@@ -52,7 +52,11 @@ type Draft = Readonly<{
   mappings?: OwnInputs["mappings"] | undefined;
 }>;
 
-export type StartInput = Draft;
+export type StartInput = Draft &
+  Readonly<{
+    /** The workflow a picked workflow evaluator runs. */
+    workflowId?: string | undefined;
+  }>;
 
 /** The range a test reads and how many examples of it. */
 export type TestReads = Readonly<{
@@ -84,6 +88,7 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
     ...judgeTestDraftOf(write),
     level,
     query: statement.trim(),
+    ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
     ...(schedule ? { schedule } : {}),
     ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
   };

@@ -1,7 +1,6 @@
 /**
  * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
  * says on hover or focus what its engine is good for, or why it cannot be picked here.
- * Specialised model opens a drawer.
  */
 import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
@@ -82,7 +81,7 @@ export function EnginePicker({
   disabled,
   isMicrobatchEnabled = false,
   isBatch = false,
-  onOpenDrawer,
+  onOpenSpecialised,
   engines,
 }: {
   /** The engines shown; absent, all of them. */
@@ -91,8 +90,8 @@ export function EnginePicker({
   isBatch?: boolean;
   value: JudgeEngineKind | null;
   onChange: (engine: JudgeEngineKind) => void;
-  /** Opens the drawer for the engines this editor does not write (Specialised model). */
-  onOpenDrawer: () => void;
+  /** Opens the ready-made evaluators where Specialised model is no engine of this form. */
+  onOpenSpecialised?: (() => void) | undefined;
   disabled?: boolean;
   /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
   isMicrobatchEnabled?: boolean;
@@ -148,11 +147,11 @@ export function EnginePicker({
               pointerEvents: "none",
               _hover: { bg: "bg.panel", color: "fg.muted" },
             }}
-            aria-pressed={choice.opensDrawer ? undefined : isPicked}
+            aria-pressed={isPicked}
             disabled={disabled || !isOffered}
             onClick={() => {
               if (!isOffered) return;
-              if (choice.opensDrawer) onOpenDrawer();
+              if (choice.kind === "specialised" && onOpenSpecialised) onOpenSpecialised();
               else onChange(choice.kind);
             }}
             data-testid={`engine-${choice.kind}`}

@@ -363,6 +363,26 @@ describe("TriggerQueryRowsService", () => {
       expect(mails).toHaveLength(1);
     });
 
+    /** @scenario "A dataset row that is read starts the count of refusals over" */
+    it("counts from the first refusal again once a row was read in between", async () => {
+      const { rows, mails, time, read, refusals } = rigWith("hidden");
+      const shown = serviceOver({ rows: [{ TraceId: "trace-1" }], refusals }).service;
+
+      expect(await read()).toMatchObject({ retryable: true });
+      time.now += 30_000;
+      await shown.findSelectedRows({
+        trigger: outputTrigger,
+        tenantId: "project-1",
+        traceId: "trace-1",
+        occurredAtMs: 100_000_000,
+      });
+      const refusedAgain = await read();
+
+      expect(refusedAgain).toMatchObject({ retryable: true });
+      expect(rows.get("trigger-1")?.active).toBe(true);
+      expect(mails).toEqual([]);
+    });
+
     /** @scenario "A dataset row waits while the privacy policy cannot be read" */
     it("keeps trying, and pauses nothing, while the privacy policy cannot be read", async () => {
       const { rows, mails, time, read } = rigWith("unreadable");

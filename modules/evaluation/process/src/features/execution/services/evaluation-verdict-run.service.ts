@@ -5,6 +5,7 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 
+import type { JudgeTraceMedia } from "../../../rules/evaluation-judge-media-scan.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 
@@ -45,6 +46,8 @@ export class EvaluationVerdictRunService {
       droppedCategories?: string[] | undefined;
       /** The trace's own system instructions, which the LLM judge reads as context. */
       systemInstructions?: string | undefined;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia?: JudgeTraceMedia | undefined;
     },
   ): Promise<SingleEvaluationResult> {
     const { engine, ...run } = input;

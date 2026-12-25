@@ -7,6 +7,7 @@ import { promptVariablesOf } from "@langwatch/evaluator-contract";
 
 import { codeParametersOf } from "./online-evaluation-code-names.ts";
 import {
+  codeInputsOf,
   judgeIssuesOf,
   judgePromptText,
   type ENGINE_CHOICES,
@@ -25,16 +26,6 @@ export const EVALUATOR_PAGE_ENGINES: readonly (typeof ENGINE_CHOICES)[number]["k
 ];
 
 const DEFAULT_VARIABLES = ["input", "output"];
-
-/** The inputs a saved code evaluator declares; empty for another evaluator. */
-export function codeInputsOf(base: JudgeBase | undefined): string[] {
-  const inputs = base?.config.inputs;
-  if (!Array.isArray(inputs)) return [];
-  return inputs.flatMap((input: unknown) => {
-    const identifier = (input as { identifier?: unknown } | null)?.identifier;
-    return typeof identifier === "string" ? [identifier] : [];
-  });
-}
 
 /**
  * The variables a judge reads, in the order it names them. A prompt that names none is still sent

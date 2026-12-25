@@ -61,6 +61,7 @@ import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
@@ -106,7 +107,6 @@ import { EvaluatorEnvironmentService } from "../features/evaluators/services/eva
 import { EvaluatorModelEnvService } from "../features/evaluators/services/evaluator-model-env.service.ts";
 import { LangevalsClusteringService } from "../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
-import { LangevalsPiiDetectionService } from "../features/evaluators/services/langevals-pii-detection.service.ts";
 import { LangevalsProviderSpendHandOffService } from "../features/evaluators/services/langevals-provider-spend-hand-off.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
@@ -128,6 +128,7 @@ import {
   EVAL_INPUTS_PREVIEW_BYTES,
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import { EvaluationJudgeMediaService } from "../features/execution/services/evaluation-judge-media.service.ts";
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
@@ -415,6 +416,8 @@ export class EvaluationModule implements EvaluationApiContract {
     notifications: NotificationService,
     /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-213). */
     privacy: DataPrivacyApi,
+    /** The images and audio a trace refers to, which its judge is sent (ADR-238 decision 9). */
+    storedObjects: StoredObjectApi,
   };
   static readonly secrets = {
     openAi: openAiApiKey,
@@ -443,7 +446,6 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #guardrailCalls: EvaluationGuardrailCallService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
-  readonly #piiDetection: LangevalsPiiDetectionService;
   readonly #monitorTrend: MonitorTrendService;
   readonly #estimates: OnlineEvaluationEstimateService;
   readonly #onlineResults: OnlineEvaluationResultsService;
@@ -465,7 +467,6 @@ export class EvaluationModule implements EvaluationApiContract {
     members,
     commands,
     clustering,
-    piiDetection,
     executionIntent,
     eventing,
     lifecycle,
@@ -481,7 +482,6 @@ export class EvaluationModule implements EvaluationApiContract {
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
-    piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
     lifecycle: EvaluationLifecycleService | undefined;
@@ -521,7 +521,6 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     this.#lifecycle = lifecycle;
     this.#clustering = clustering;
-    this.#piiDetection = piiDetection;
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
     this.#erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
@@ -722,7 +721,12 @@ export class EvaluationModule implements EvaluationApiContract {
       counts: repositories.monitorErrorRates,
       lifecycle,
     });
+    const media = EvaluationJudgeMediaService.create({
+      storedObjects: dependencies.storedObjects,
+      links: channels.mediaLinks,
+    });
     const execution = EvaluationExecutionService.create({
+      media,
       traces: dependencies.traces,
       runs: repositories.runs,
       authz: dependencies.authz,
@@ -774,6 +778,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
+        media,
         stableBlocks: monitorErrorRates,
       }),
       editorFlag,
@@ -897,11 +902,6 @@ export class EvaluationModule implements EvaluationApiContract {
         staging,
         spend: providerSpend,
       }),
-      piiDetection: LangevalsPiiDetectionService.create({
-        endpoint: config.langevalsEndpoint,
-        langevals,
-        staging,
-      }),
       executionIntent: EvaluationExecutionIntentService.create({
         monitors: dependencies.monitors,
         evaluators: dependencies.evaluators,
@@ -1001,7 +1001,6 @@ export class EvaluationModule implements EvaluationApiContract {
     /** Absent where a suite composes none; a failed langevals usage write is then only logged. */
     providerSpend?: EvaluationProviderSpendLane;
     clustering: LangevalsClusteringService;
-    piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
   }): EvaluationModule {
@@ -1016,7 +1015,6 @@ export class EvaluationModule implements EvaluationApiContract {
       dependents,
       providerSpend,
       clustering,
-      piiDetection,
       executionIntent,
       eventing,
     } = setup;
@@ -1043,7 +1041,6 @@ export class EvaluationModule implements EvaluationApiContract {
       dependents,
       providerSpend,
       clustering,
-      piiDetection,
       executionIntent,
       eventing,
     });
@@ -1223,7 +1220,6 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#filterMatching.matchesEvaluationFilters(input);
   requestTopicClustering: EvaluationApiContract["requestTopicClustering"] = (input) =>
     this.#clustering.request(input);
-  detectPii: EvaluationApiContract["detectPii"] = (input) => this.#piiDetection.detect(input);
 
   async reportEvaluation(data: ReportEvaluationCommandData): Promise<void> {
     await this.#report.reportEvaluation(data);

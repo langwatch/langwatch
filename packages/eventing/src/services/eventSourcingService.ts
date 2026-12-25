@@ -41,6 +41,8 @@ import {
 } from "./handoff/commandHandoff.ts";
 import {
   type FailedHandoff,
+  type HandoffRefusal,
+  handoffRefusalOf,
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
   handoffMessageKey,
@@ -552,6 +554,8 @@ export class EventSourcingService<
         incrementEsHandoffTotal({
           pipelineName: this.pipelineName,
           laneKind: failure.kind,
+          laneName: failure.lane,
+          reason: handoffRefusalOf(failure.error),
           outcome,
         });
       }
@@ -589,7 +593,12 @@ export class EventSourcingService<
         now: nowEpochMs(),
       });
       this.logger.warn(
-        { pipelineName: this.pipelineName, aggregateId, lanes },
+        {
+          pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
+          aggregateId,
+          lanes,
+        },
         "Lanes failed to stage; recorded in the hand-off outbox for re-drive",
       );
       return "recorded";
@@ -597,6 +606,7 @@ export class EventSourcingService<
       this.logger.error(
         {
           pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
           aggregateId,
           lanes,
           error: error instanceof Error ? error.message : String(error),
@@ -648,6 +658,8 @@ export class EventSourcingService<
     incrementEsHandoffTotal({
       pipelineName: this.pipelineName,
       laneKind: kind,
+      laneName: lane,
+      reason: "none",
       outcome: "redriven",
     });
   }
@@ -706,7 +718,7 @@ export class EventSourcingService<
           sender,
           pipeline: this.pipelineName,
           command,
-          record: (refused) => this.recordRefusedCommands(refused),
+          record: (request) => this.recordRefusedCommands(request),
           defaultDelayMs: this.queueManager.getCommandDefaultDelay(command),
           now: nowEpochMs,
         }),
@@ -718,7 +730,13 @@ export class EventSourcingService<
    * Records command sends a finished drain refused, one row per send, so the next process
    * stages them (specs/background/queue-drain-send-gate.feature). A throw means they were not.
    */
-  private async recordRefusedCommands(refused: readonly CommandHandoffPayload[]): Promise<void> {
+  private async recordRefusedCommands({
+    refused,
+    reason,
+  }: {
+    refused: readonly CommandHandoffPayload[];
+    reason: HandoffRefusal;
+  }): Promise<void> {
     if (!this.handoffStore || refused.length === 0) return;
     const traceCarrier: Record<string, string> = {};
     propagation.inject(otelContext.active(), traceCarrier);
@@ -745,7 +763,10 @@ export class EventSourcingService<
         incrementEsHandoffTotal({
           pipelineName: this.pipelineName,
           laneKind: HANDOFF_COMMAND_INTENT,
+          laneName: command,
+          reason,
           outcome: "unrecorded",
+          rows: sends.length,
         });
         this.logger.error(
           {
@@ -761,7 +782,10 @@ export class EventSourcingService<
       incrementEsHandoffTotal({
         pipelineName: this.pipelineName,
         laneKind: HANDOFF_COMMAND_INTENT,
+        laneName: command,
+        reason,
         outcome: "recorded",
+        rows: sends.length,
       });
       this.logger.warn(
         { pipelineName: this.pipelineName, command, sends: sends.length },
@@ -784,6 +808,8 @@ export class EventSourcingService<
     incrementEsHandoffTotal({
       pipelineName: this.pipelineName,
       laneKind: HANDOFF_COMMAND_INTENT,
+      laneName: refused.command,
+      reason: "none",
       outcome: "redriven",
     });
   }

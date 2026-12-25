@@ -149,6 +149,12 @@ Feature: Invitation acceptance and role recomputation
     When either link is opened
     Then both are refused as not found, naming no organization
 
+  @integration
+  Scenario: An invitation link whose code the store cannot hold is refused as invalid
+    Given an invitation code holding a NUL byte
+    When its link is opened
+    Then it is refused as a validation failure, not a server fault
+
   @unit
   Scenario: An expired invitation link is refused as expired and can ask for a fresh one
     Given a pending invitation whose expiry has passed

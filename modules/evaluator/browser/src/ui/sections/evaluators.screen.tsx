@@ -8,13 +8,13 @@ import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Grid, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { evaluatorClient } from "@langwatch/evaluator-client";
+import { hasEvaluatorPage } from "@langwatch/evaluator-contract";
 import { CheckSquare, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
-import { opensOnPage } from "../../model/evaluator-page.ts";
 import { EvaluatorDeleteDialog } from "../blocks/evaluator-delete-dialog.tsx";
 import { EvaluatorGridCard } from "../blocks/evaluator-grid-card.tsx";
 import { EvaluatorPushToCopiesDialog } from "./evaluator-push-to-copies-dialog.tsx";
@@ -111,7 +111,7 @@ export default function EvaluatorsScreen() {
   });
 
   const openEditor = (evaluator: { id: string; type?: string; config: unknown }) => {
-    if (hasPage && opensOnPage(evaluator)) {
+    if (hasPage && hasEvaluatorPage(evaluator)) {
       host.navigate(`/${projectSlug}/evaluators/${evaluator.id}`);
       return;
     }
