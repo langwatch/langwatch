@@ -5,6 +5,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import { CustomerIoChannel } from "../channels/customer-io.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import { readFor } from "../rules/nurturing-accept-read.rules.ts";
+import { ACCEPT_LEASE_SECONDS } from "../rules/nurturing-delivered-window.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 
 type StagedSendDependencies = Readonly<{
@@ -59,7 +60,8 @@ class StagedCustomerIoChannel extends CustomerIoChannel {
 
 /**
  * Work that reads everything before it sends anything. Sends are held and releases deferred until
- * {@link commit}; {@link discard} gives back the claims taken, so nothing reads as sent.
+ * {@link commit}; {@link discard} gives back the claims taken, so nothing reads as sent. A claim is
+ * only leased until the commit, so a job that dies mid-way blocks its redelivery for minutes.
  */
 export class NurturingStagedSendService {
   static create(dependencies: StagedSendDependencies): NurturingStagedSendService {
@@ -69,7 +71,8 @@ export class NurturingStagedSendService {
   readonly channel: StagedCustomerIoChannel;
   readonly users: Pick<UserApi, "getProfiles">;
   readonly claims: NurturingClaimRepository;
-  readonly #taken: string[] = [];
+  /** Each claim taken, with the window the commit confirms it for. */
+  readonly #taken = new Map<string, number | null>();
   readonly #releases: string[] = [];
   /** A failed address read, kept: a sender may swallow it and drop its calls. */
   #unread: Error | undefined;
@@ -89,8 +92,8 @@ export class NurturingStagedSendService {
     };
     this.claims = {
       claim: async (key, ttlSeconds) => {
-        const taken = await claims.claim(key, ttlSeconds);
-        if (taken) this.#taken.push(key);
+        const taken = await claims.claim(key, ACCEPT_LEASE_SECONDS);
+        if (taken) this.#taken.set(key, ttlSeconds);
         return taken;
       },
       exists: (key) => claims.exists(key),
@@ -100,16 +103,18 @@ export class NurturingStagedSendService {
   }
 
   async commit(): Promise<void> {
+    const { claims } = this.dependencies;
     if (this.#unread) throw this.#unread;
     await this.channel.flush();
-    await Promise.all(this.#releases.map((key) => this.dependencies.claims.release(key)));
+    await Promise.all([...this.#taken].map(([key, ttlSeconds]) => claims.confirm(key, ttlSeconds)));
+    await Promise.all(this.#releases.map((key) => claims.release(key)));
   }
 
   /** Fails with `error`, once every claim taken here is given back. */
   discard({ error }: { error: unknown }): Promise<never> {
     return NurturingClaimReleaseService.create(this.dependencies.claims).rethrowAfterReleasing({
       error,
-      keys: this.#taken,
+      keys: [...this.#taken.keys()],
     });
   }
 }

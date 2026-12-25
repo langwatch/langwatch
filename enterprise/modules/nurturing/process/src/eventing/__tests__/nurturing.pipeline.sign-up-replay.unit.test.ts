@@ -16,7 +16,7 @@ import {
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { USER_CREATED_EVENT_TYPE, type UserApi } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NurturingModule } from "../../app/nurturing.app.ts";
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
@@ -323,6 +323,64 @@ describe("given the hold is settled between a send's hold read and its held mark
       expect.objectContaining({ messageId: "joined_organization:user-1:org-1" }),
     ]);
     await expect(repositories.claims.exists(mark)).resolves.toBe(false);
+  });
+});
+
+describe("given an Accept's job that hangs past its lease", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @scenario A hung Accept does not block a later one, and both send under the same ids */
+  it("lets a second job replay everything, each track under the first job's message id", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const invited = { ...membership, organizationId: "org-2", organizationName: "Beta" };
+    const { acceptedFact, deliver, fetchFn, hold, onboard, sent } = await world({
+      memberships: [membership, { ...invited, role: "MEMBER" }],
+    });
+    await onboard();
+    await deliver({
+      type: INVITE_ACCEPTED_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-2",
+        organizationName: "Beta",
+        inviteId: "invite-1",
+        role: "MEMBER",
+        occurredAt: Date.UTC(2026, 11, 1),
+      },
+    });
+    hold.active = false;
+    let resume = () => {};
+    const hung = new Promise<void>((entered) => {
+      fetchFn.mockImplementationOnce(async () => {
+        entered();
+        await new Promise<void>((resolve) => {
+          resume = () => resolve();
+        });
+        return new Response(null);
+      });
+    });
+    const occurredAt = Date.UTC(2026, 11, 2);
+
+    const first = acceptedFact({ occurredAt });
+    await hung;
+    vi.setSystemTime(Date.now() + 121_000);
+    await acceptedFact({ screeningId: "s_2", occurredAt });
+    resume();
+    await first;
+
+    const tracks = sent().filter((call) => call.type === "track");
+    for (const event of [
+      "signed_up",
+      "joined_via_invite",
+      "joined_organization",
+      "signup_accepted",
+    ]) {
+      const ids = tracks.filter((call) => call.event === event).map((call) => call.messageId);
+      expect({ event, ids }).toEqual({ event, ids: [ids[0], ids[0]] });
+      expect(ids[0]).toEqual(expect.any(String));
+    }
   });
 });
 

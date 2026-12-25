@@ -18,8 +18,7 @@ import { selfHostedTraits } from "../rules/nurturing-customer-io-timestamp.rules
 import {
   DELIVERED_WINDOW_SECONDS,
   deliveredWindowSecondsOf,
-  isConfirmedAfterSend,
-  UNCONFIRMED_WINDOW_SECONDS,
+  deliveredLeaseOf,
 } from "../rules/nurturing-delivered-window.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
@@ -160,15 +159,17 @@ export class NurturingDeliveryService {
     const deliveredClaim = `nurturing:${key}`;
     const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
     const ttlSeconds = window.kind === "never" ? null : window.seconds;
-    const confirms = isConfirmedAfterSend(signal);
-    const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : ttlSeconds;
+    const lease = deliveredLeaseOf(signal);
+    const heldSeconds = lease.kind === "until_sent" ? lease.seconds : ttlSeconds;
     if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
     const sent = await this.toCustomerIo({ signal, deliveredClaim, windowSeconds: ttlSeconds });
-    // Unconfirmed when nothing went, so the claim lapses in an hour and a later debit retries.
-    if (confirms && sent) await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
+    // Unconfirmed when nothing went, so the claim lapses and a later debit or redelivery retries.
+    if (lease.kind === "until_sent" && sent) {
+      await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
+    }
     this.toPostHogSafely(signal);
     await this.parts.memberIdentify?.codingAgentMembers(signal);
     await this.parts.ownCodingDelivery?.deliver(signal);

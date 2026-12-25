@@ -419,6 +419,14 @@ Feature: Nurturing sends the signals its owners record
     When staff accept it again and the hold is settled
     Then the whole replay is sent once, ending with "signup_accepted"
 
+  # An Accept's claims are leased for two minutes until its replay went; the queue redelivers a dead job after 300s.
+  @unit
+  Scenario: A hung Accept does not block a later one, and both send under the same ids
+    Given an Accept's replay whose job hangs or dies after taking its claims
+    When the acceptance is delivered again once the two-minute lease has run out
+    Then it replays everything again, "joined_organization" included
+    And every track either job sends carries the same fixed message id, so Customer.io keeps one
+
   @unit
   Scenario: An Accept sends what was held back about an onboarded sign-up, in order
     Given a held sign-up that created an organization during onboarding
