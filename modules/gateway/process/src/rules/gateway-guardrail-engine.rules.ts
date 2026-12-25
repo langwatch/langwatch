@@ -1,6 +1,6 @@
 /**
  * Whether an evaluator version may hold a request open: decision models, specialised models and
- * code may, anything that waits on a language model or a query may not (ADR-284).
+ * code may, anything that waits on a language model or a query may not (ADR-285).
  */
 import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {

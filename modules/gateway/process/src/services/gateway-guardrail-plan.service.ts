@@ -1,6 +1,6 @@
 /**
  * Decides what each guardrail of a check runs and what its evaluator reads of the call: its own
- * evaluator at its label, or, on one made on a monitor, what that monitor says (ADR-284).
+ * evaluator at its label, or, on one made on a monitor, what that monitor says (ADR-285).
  */
 
 import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";

@@ -1,4 +1,4 @@
-# ADR-284: A gateway guardrail names its evaluator and label
+# ADR-285: A gateway guardrail names its evaluator and label
 
 **Date:** 2026-12-24
 

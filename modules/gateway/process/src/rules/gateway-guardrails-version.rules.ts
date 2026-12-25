@@ -4,7 +4,7 @@ import type { GatewayConfigBundlePersistence } from "@langwatch/gateway-contract
 import { type Instant, nowInstant } from "@langwatch/time";
 
 /**
- * The guardrails' share of the ETag (ADR-284): a key that runs none keeps the token it had. Any
+ * The guardrails' share of the ETag (ADR-285): a key that runs none keeps the token it had. Any
  * change to one it runs, or to its attachments, moves it; the gateway never runs the others.
  */
 export function guardrailsVersion({
