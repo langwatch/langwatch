@@ -35,15 +35,16 @@ export class SignUpAwaitingReviewService {
   }
 
   /**
-   * As awaitingAmong, with the attempt that holds each account. `excluding` reads as if that
-   * attempt were not written yet: what held the account before a newer screening.
+   * As awaitingAmong, with the attempt that holds each account. `freedBy` reads as if that
+   * attempt, and every unlinked one holding nobody, were not written: what held the account before
+   * it was freed. An allow written before the account was known frees it with no accepted fact.
    */
   async holdingAttemptsAmong({
     userIds,
-    excluding,
+    freedBy,
   }: {
     userIds: readonly string[];
-    excluding?: string;
+    freedBy?: string;
   }): Promise<Map<string, SignUpAttemptRow>> {
     if (userIds.length === 0) return new Map();
     const profiles = await this.dependencies.users.getProfiles({ userIds: [...userIds] });
@@ -55,19 +56,25 @@ export class SignUpAwaitingReviewService {
       emails: addresses.map(({ email }) => email),
       since: this.dependencies.now().subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS }),
     });
+    const counts = (attempt: SignUpAttemptRow) =>
+      freedBy === undefined ||
+      (attempt.screeningId !== freedBy && (attempt.userId !== null || holds(attempt)));
     const newest = new Map(
       attempts
-        .filter((attempt) => attempt.screeningId !== excluding)
+        .filter(counts)
         .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
         .map((attempt) => [attempt.email, attempt]),
     );
     return new Map(
       addresses.flatMap(({ userId, email }) => {
         const attempt = newest.get(email);
-        return attempt && (attempt.underReview || attempt.decision === "refuse")
-          ? [[userId, attempt] as const]
-          : [];
+        return attempt && holds(attempt) ? [[userId, attempt] as const] : [];
       }),
     );
   }
+}
+
+/** An attempt that holds its address: under review, or a refusal. */
+function holds(attempt: SignUpAttemptRow): boolean {
+  return attempt.underReview || attempt.decision === "refuse";
 }

@@ -146,7 +146,7 @@ export class SignUpReviewService {
   /**
    * A newer screening's review is about to free an account an unlinked attempt held by address:
    * that attempt is accepted first, in the screening's name, so nurturing replays what the hold
-   * kept back. An account with a review is held by it, not by its address, and is left alone.
+   * kept back, also after an unlinked allow freed it. An account with a review is left alone.
    */
   async acceptFreedAddressHold({
     userId,
@@ -159,7 +159,7 @@ export class SignUpReviewService {
     if (await this.dependencies.holds.find({ userId })) return;
     const holding = await this.dependencies.awaiting.holdingAttemptsAmong({
       userIds: [userId],
-      excluding: freedBy,
+      freedBy,
     });
     const held = holding.get(userId);
     if (!held) return;

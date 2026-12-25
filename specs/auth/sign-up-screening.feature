@@ -1210,6 +1210,13 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the decision model is not asked
 
   @unit
+  Scenario: An unlinked allow that frees an older unlinked screening's hold records its accepted fact once the account is screened
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    And a newer sign-up for the same address is allowed, and is not linked either
+    When the account's first gated door screens it after the reuse window
+    Then the older screening's accepted fact is recorded, in the screening's name, before the account is freed
+
+  @unit
   Scenario: The card says Refused in enforce and Would be refused in watch
     Given a sign-up the screening refused
     Then its card leads with "Refused" with SIGN_UP_SCREENING "enforce" and "Would be refused" with "watch"

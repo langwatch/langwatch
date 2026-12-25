@@ -8,6 +8,7 @@ import { signUpScreeningAcceptedEventDataSchema } from "@langwatch/organization-
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
+import type { SignUpAttemptRow } from "../../repositories/sign-up-attempt.repository.ts";
 import { holdWorld, START, type HoldWorld } from "./support/sign-up-review-hold-world.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
 
@@ -16,6 +17,24 @@ describe("SignUpReviewHoldService", () => {
   beforeEach(() => {
     w = holdWorld();
   });
+
+  /** An attempt for Sam's address the door never linked: unsure and under review unless told. */
+  const unlinkedAttempt = (row: Partial<SignUpAttemptRow> = {}) =>
+    w.attempts.create({
+      row: {
+        screeningId: "scr_unlinked",
+        email: "sam.jones@acme.io",
+        name: null,
+        door: "email",
+        decision: "unsure",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: true,
+        userId: null,
+        createdAt: START,
+        ...row,
+      },
+    });
 
   describe("when an operator accepts the account", () => {
     /** @scenario "Accept lifts the review hold, even when the attempt was already swept" */
@@ -47,20 +66,7 @@ describe("SignUpReviewHoldService", () => {
 
     /** @scenario "An allow that frees an unlinked screening's hold records its accepted fact" */
     it("records the unlinked screening accepted when a later allow frees the account", async () => {
-      await w.attempts.create({
-        row: {
-          screeningId: "scr_unlinked",
-          email: "sam.jones@acme.io",
-          name: null,
-          door: "email",
-          decision: "unsure",
-          decidedBy: "score",
-          signalIds: [],
-          underReview: true,
-          userId: null,
-          createdAt: START,
-        },
-      });
+      await unlinkedAttempt();
       w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
       await expect(w.hold().findHeld({ userIds: ["user_sam"] })).resolves.toEqual(["user_sam"]);
       w.clock = START.add({ minutes: 31 });
@@ -78,6 +84,35 @@ describe("SignUpReviewHoldService", () => {
         },
       ]);
       await expect(w.hold().findHeld({ userIds: ["user_sam"] })).resolves.toEqual([]);
+    });
+
+    /** @scenario "An unlinked allow that frees an older unlinked screening's hold records its accepted fact once the account is screened" */
+    it("records the older screening accepted at the first gated door, after an unlinked allow freed the account", async () => {
+      await unlinkedAttempt();
+      w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
+      // Another sign-up for the address, allowed and written before any account was known.
+      await unlinkedAttempt({
+        screeningId: "scr_allow",
+        decision: "allow",
+        underReview: false,
+        createdAt: START.add({ minutes: 10 }),
+      });
+      w.clock = START.add({ minutes: 11 });
+      await expect(w.hold().findHeld({ userIds: ["user_sam"] })).resolves.toEqual([]);
+      expect(w.accepted).toEqual([]);
+      w.clock = START.add({ minutes: 45 });
+
+      await expect(w.hold().isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+
+      expect(w.accepted).toEqual([
+        {
+          tenantId: "platform",
+          screeningId: "scr_unlinked",
+          userId: "user_sam",
+          operatorId: "sign_up_screening",
+          occurredAt: w.clock.epochMilliseconds,
+        },
+      ]);
     });
 
     it("accepts nothing for an account with no review", async () => {
@@ -144,20 +179,7 @@ describe("SignUpReviewHoldService", () => {
 
     /** @scenario "A paid seat that frees an unlinked screening's hold records its accepted fact" */
     it("records the unlinked screening accepted when the first gated door finds the paid seat", async () => {
-      await w.attempts.create({
-        row: {
-          screeningId: "scr_unlinked",
-          email: "sam.jones@acme.io",
-          name: null,
-          door: "email",
-          decision: "unsure",
-          decidedBy: "score",
-          signalIds: [],
-          underReview: true,
-          userId: null,
-          createdAt: START,
-        },
-      });
+      await unlinkedAttempt();
       w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
       w.member({ userId: "user_sam", organizationId: "org_paid" });
       w.paidOrganizations.add("org_paid");
