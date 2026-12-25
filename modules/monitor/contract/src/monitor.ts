@@ -19,6 +19,9 @@ import {
   monitorQueryWriteSchema,
 } from "./monitor-query.ts";
 
+/** The stored pause cause of a monitor whose query reads what the privacy settings hide. */
+export const MONITOR_QUERY_REFUSED_CAUSE = "monitor_query_refused";
+
 export const monitorExecutionModeSchema = z.enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"]);
 export type MonitorExecutionMode = z.infer<typeof monitorExecutionModeSchema>;
 
@@ -133,11 +136,11 @@ const monitorSchemaDefinition = z
     threadIdleTimeout: z.number().int().positive().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
-    /** When the monitor paused itself because its evaluations mostly errored; cleared on enable. */
+    /** From when it stopped judging, when it paused itself; cleared on enable. */
     autoPausedAt: z.date().nullish(),
     /** Why it paused itself, in words a person reads. */
     autoPausedReason: z.string().nullish(),
-    /** The cause of its most common error; null when only the reason's text says it. */
+    /** The cause of its most common error, or MONITOR_QUERY_REFUSED_CAUSE; null when unknown. */
     autoPausedCause: z.string().nullish(),
     evaluatorLabel: z.string().nullish(),
     /** Null for monitors created before creators were recorded. */

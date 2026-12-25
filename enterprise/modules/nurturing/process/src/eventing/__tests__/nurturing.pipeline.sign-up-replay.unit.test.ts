@@ -7,6 +7,7 @@
 import { SSO_AUTO_ADDED_EVENT_TYPE } from "@langwatch/auth-contract";
 import type { Event, EventSubscriberDefinition } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
+import type * as observability from "@langwatch/observability";
 import {
   INVITE_ACCEPTED_EVENT_TYPE,
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
@@ -27,6 +28,18 @@ import { peopleWithEmails } from "../../services/__tests__/nurturing-person-emai
 import { NurturingHoldUnreadError } from "../../services/nurturing.service.ts";
 
 type Call = Record<string, any>;
+
+const { usageWarn } = vi.hoisted(() => ({ usageWarn: vi.fn() }));
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observability>();
+  return {
+    ...actual,
+    createLogger: (name: string) =>
+      name === "langwatch:nurturing:sign-up-current-traits"
+        ? { warn: usageWarn }
+        : actual.createLogger(name),
+  };
+});
 
 const membership: SignUpMembership = {
   organizationId: "org-1",
@@ -114,7 +127,15 @@ async function world({
   const settle = async () => {
     for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  const deliver = async ({ type, data }: { type: string; data: Record<string, unknown> }) => {
+  const deliver = async ({
+    type,
+    data,
+    deliveryAttempt,
+  }: {
+    type: string;
+    data: Record<string, unknown>;
+    deliveryAttempt?: number;
+  }) => {
     const event = {
       id: `evt-${type}`,
       aggregateId: "user-1",
@@ -128,7 +149,11 @@ async function world({
       idempotencyKey: `${type}:user-1`,
     } as Event;
     for (const subscriber of subscribers.filter(({ eventTypes }) => eventTypes.includes(type))) {
-      await subscriber.handle(event, { tenantId: event.tenantId, aggregateId: event.aggregateId });
+      await subscriber.handle(event, {
+        tenantId: event.tenantId,
+        aggregateId: event.aggregateId,
+        deliveryAttempt,
+      });
     }
     await settle();
   };
@@ -137,8 +162,13 @@ async function world({
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
       return body.batch ?? [body];
     });
-  const acceptedFact = ({ screeningId = "s_1", occurredAt = 91_000 } = {}) =>
+  const acceptedFact = ({
+    screeningId = "s_1",
+    occurredAt = 91_000,
+    deliveryAttempt,
+  }: { screeningId?: string; occurredAt?: number; deliveryAttempt?: number } = {}) =>
     deliver({
+      deliveryAttempt,
       type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
       data: { screeningId, operatorId: "user_ops", occurredAt },
     });
@@ -741,14 +771,112 @@ describe("given a read for an accepted sign-up fails", () => {
   });
 });
 
+describe.each([
+  { missing: "creation copy", recorded: copyAdmin, late: copyCreation },
+  { missing: "admin", recorded: copyCreation, late: copyAdmin },
+])("given the organization a held person signed up has no $missing", ({ recorded, late }) => {
+  /** @scenario "An Accept waits for the usage inputs of an organization the person signed up" */
+  it("fails with nothing sent, then sends the usage and signup_accepted once", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await recorded(repositories);
+    await onboard();
+
+    await expect(accept()).rejects.toThrow("could not read usage inputs");
+    expect(sent()).toEqual([]);
+    await late(repositories);
+    await accept();
+
+    expect(sent()).toContainEqual(
+      expect.objectContaining({ traits: expect.objectContaining({ project_count: 1 }) }),
+    );
+    expect(names(sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
+  });
+});
+
+describe("given the usage inputs of a signed-up organization are never recorded", () => {
+  /** @scenario "An Accept gives up on usage inputs that are never recorded" */
+  it("sends signup_accepted without the usage on the last attempt, and warns", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await onboard();
+
+    await expect(accept({ deliveryAttempt: 12 })).rejects.toThrow("could not read usage inputs");
+    expect(sent()).toEqual([]);
+    await accept({ deliveryAttempt: 13 });
+
+    expect(names(sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
+    expect(sent().some((call) => call.traits && "project_count" in call.traits)).toBe(false);
+    expect(usageWarn).toHaveBeenCalledExactlyOnceWith(
+      {
+        organizationId: "org-1",
+        userId: "user-1",
+        reason: "usage_inputs_not_recorded",
+        deliveryAttempt: 13,
+      },
+      expect.stringContaining("usage is skipped"),
+    );
+  });
+});
+
+describe("given an organization a held person only joined has no usage inputs", () => {
+  /** @scenario "An Accept does not wait for usage inputs of an organization the person only joined" */
+  it("sends signup_accepted, as such an organization may never have them", async () => {
+    const { accept, deliver, repositories, sent } = await world({
+      memberships: [{ ...membership, role: "MEMBER" }],
+    });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await deliver({
+      type: INVITE_ACCEPTED_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+        inviteId: "invite-1",
+        role: "MEMBER",
+      },
+    });
+
+    await accept();
+
+    expect(names(sent())).toContain("signup_accepted");
+  });
+});
+
 /** The last value a person was told for a trait, and where in the sends it was. */
 const lastTold = (calls: Call[], trait: string) => {
   const index = calls.findLastIndex((call) => call.traits && trait in call.traits);
   return { index, value: calls[index]?.traits[trait] };
 };
 
-/** One project of the organization, holding one prompt. */
+function copyCreation(repositories: Repositories) {
+  return repositories.organizationsCreated.recordOrganizationCreated({
+    organizationId: "org-1",
+    createdAt: Date.now(),
+  });
+}
+
+function copyAdmin(repositories: Repositories) {
+  return repositories.milestones.recordOrganization({
+    organizationId: "org-1",
+    adminUserId: "user-1",
+    seeded: false,
+  });
+}
+
+/** One project of the organization, holding one prompt, with the organization copied. */
 async function makePrompt(repositories: Repositories) {
+  await copyCreation(repositories);
+  await copyAdmin(repositories);
   await repositories.placements.recordProject({
     projectId: "project-1",
     organizationId: "org-1",

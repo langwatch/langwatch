@@ -22407,7 +22407,7 @@
             "name": "device_code",
             "schema": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[\\w-]+$"
             },
             "required": true
           }
@@ -119580,14 +119580,21 @@
                         "type": "string"
                       },
                       "autoPausedAt": {
-                        "description": "When the monitor paused itself because its evaluations mostly failed.",
+                        "description": "When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.",
                         "type": [
                           "string",
                           "null"
                         ]
                       },
                       "autoPausedReason": {
-                        "description": "Why the monitor paused itself.",
+                        "description": "Why the monitor paused itself, in words.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "autoPausedCause": {
+                        "description": "The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.",
                         "type": [
                           "string",
                           "null"
@@ -120107,14 +120114,21 @@
                       "type": "string"
                     },
                     "autoPausedAt": {
-                      "description": "When the monitor paused itself because its evaluations mostly failed.",
+                      "description": "When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
                     "autoPausedReason": {
-                      "description": "Why the monitor paused itself.",
+                      "description": "Why the monitor paused itself, in words.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "autoPausedCause": {
+                      "description": "The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.",
                       "type": [
                         "string",
                         "null"
@@ -121815,14 +121829,21 @@
                       "type": "string"
                     },
                     "autoPausedAt": {
-                      "description": "When the monitor paused itself because its evaluations mostly failed.",
+                      "description": "When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
                     "autoPausedReason": {
-                      "description": "Why the monitor paused itself.",
+                      "description": "Why the monitor paused itself, in words.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "autoPausedCause": {
+                      "description": "The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.",
                       "type": [
                         "string",
                         "null"
@@ -122375,14 +122396,21 @@
                       "type": "string"
                     },
                     "autoPausedAt": {
-                      "description": "When the monitor paused itself because its evaluations mostly failed.",
+                      "description": "When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
                     "autoPausedReason": {
-                      "description": "Why the monitor paused itself.",
+                      "description": "Why the monitor paused itself, in words.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "autoPausedCause": {
+                      "description": "The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.",
                       "type": [
                         "string",
                         "null"

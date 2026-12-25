@@ -263,3 +263,23 @@ func TestTreeKeptAcrossPollsSeesEditsNewFilesAndRemovals(t *testing.T) {
 		t.Error("an idle poll changed the fingerprint")
 	}
 }
+
+// @scenario "A file added in the same clock tick as the last look is still seen"
+func TestTreeSeesAFileAddedWithinTheDirectorysClockTick(t *testing.T) {
+	root := t.TempDir()
+	writeUnder(t, root, "src/a.go", "package a\n")
+	src := filepath.Join(root, "src")
+	tree := PathsTree(root, "src")
+	before := tree.Fingerprint()
+	info, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeUnder(t, root, "src/b.go", "package a\n")
+	if err := os.Chtimes(src, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if tree.Fingerprint() == before {
+		t.Error("a file added within the directory's clock tick was not seen")
+	}
+}

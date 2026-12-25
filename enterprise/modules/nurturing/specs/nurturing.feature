@@ -362,13 +362,28 @@ Feature: Nurturing sends the signals its owners record
     And once the read works, a person who is not held is sent the fact exactly once
 
   @unit
+  Scenario: A join whose second hold read fails is retried, not dropped
+    Given the first read of whether a joining person is held works
+    And a second read in the same delivery fails
+    When the join is delivered
+    Then the delivery fails so its job retries, and joined_organization is not used up
+    And the retry, once the read works, tracks joined_organization once
+
+  @unit
   Scenario: A failed hold read on a direct send sends nothing and is logged
     Given whether a person is held cannot be read
-    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a once-only send, a coding-agent send, a milestone or a self-hosted report
+    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a coding-agent send, a milestone or a self-hosted report
     Then nothing is sent to Customer.io for that call, and it is not retried
     And one error is logged naming the call, the person's id, the organization's id when known and the error's class, with no email, name, trait value or error message
     And the delivery does not fail because of it
     And in a call about several people, only those whose own hold cannot be read are left out
+
+  @unit
+  Scenario: Single hold reads after a failed read of several go a few at a time
+    Given whether several people are held cannot be read in one read
+    When each person's hold is read on their own instead
+    Then only a few of those reads run at once
+    And once every read in a group fails, the rest are not read and nothing is sent to them
 
   @unit
   Scenario: A one-time send dropped on a failed hold read is sent by a later fact
@@ -486,6 +501,29 @@ Feature: Nurturing sends the signals its owners record
     Given a held sign-up whose organization has a project with usage
     When staff accept it
     Then the person's email is told as verified, the organization's plan as free and its usage as it stands
+
+  # The copies lag their facts, so the retry finds them.
+  @unit
+  Scenario: An Accept waits for the usage inputs of an organization the person signed up
+    Given a held sign-up whose own organization has a project but no creation copy or no admin yet
+    When staff accept it
+    Then Customer.io is sent nothing and the acceptance fails so it retries
+    And once both are recorded, the retry sends the usage and signup_accepted once
+
+  # Bounded so usage inputs that are never recorded cannot keep signup_accepted back.
+  @unit
+  Scenario: An Accept gives up on usage inputs that are never recorded
+    Given a held sign-up whose own organization has a project but never gets its usage inputs
+    When staff accept it and the acceptance reaches its last attempt
+    Then signup_accepted is sent without that organization's usage
+    And a warning says the usage was skipped
+
+  # An organization made before nurturing kept its creation copy never gets one.
+  @unit
+  Scenario: An Accept does not wait for usage inputs of an organization the person only joined
+    Given a held person who joined an organization with a project but no creation copy
+    When staff accept it
+    Then signup_accepted is sent without that organization's usage
 
   @unit
   Scenario: An Accept keeps a plan bought while the person waited

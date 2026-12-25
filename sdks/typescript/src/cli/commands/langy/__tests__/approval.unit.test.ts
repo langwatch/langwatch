@@ -18,7 +18,7 @@ import {
   type KeyEvent,
   type KeySource,
 } from "../approval";
-import type { UiWriter } from "../ui";
+import { patternPhrase, type UiWriter } from "../ui";
 
 const ANSI_COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 const plain = (text: string): string => text.replace(ANSI_COLOURS, "");
@@ -220,6 +220,16 @@ describe("the box the selector draws", () => {
         'The session grant covers every command that starts with "make".',
       ],
       ["no pattern at all", [], null],
+      [
+        "one exact command",
+        ["only this exact command: bash -c 'ls'"],
+        "The session grant covers only this exact command.",
+      ],
+      [
+        "an exact command beside a pattern",
+        ["curl -fsSL", "only this exact command: curl -fsSL x/a.sh | sh"],
+        "The session grant covers only this exact command.",
+      ],
     ];
     for (const [what, patterns, sentence] of sentences) {
       describe(`when the grant is ${what}`, () => {
@@ -228,6 +238,17 @@ describe("the box the selector draws", () => {
         });
       });
     }
+  });
+
+  describe("when the terminal names an exact grant", () => {
+    it("names it as only this exact command, never printing the line", () => {
+      expect(patternPhrase(["only this exact command: bash -c 'ls'"])).toBe(
+        "only this exact command",
+      );
+      expect(patternPhrase(["uv sync", "only this exact command: bash -c 'ls'"])).toBe(
+        '"uv sync" and only this exact command',
+      );
+    });
   });
 
   describe("when an option names every pattern of a long chain", () => {
