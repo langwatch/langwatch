@@ -502,12 +502,10 @@ export class FoldProjectionExecutor {
     // Replace ONLY on the first commit of a fresh delivery (GC); otherwise
     // extend to preserve prior attempts and sub-batches, preventing re-applies.
     const isRetry = (context.deliveryAttempt ?? 1) > 1;
-    return isRetry || context.isDeliveryContinuation
-      ? mergeAppliedEventIds({
-          previous: loadedAppliedIds,
-          applied: deliveredIds,
-        })
-      : [...new Set(deliveredIds)];
+    return mergeAppliedEventIds({
+      previous: isRetry || context.isDeliveryContinuation ? loadedAppliedIds : [],
+      applied: deliveredIds,
+    });
   }
 
   // Drops events already folded (queue is at-least-once; re-apply would double-count in

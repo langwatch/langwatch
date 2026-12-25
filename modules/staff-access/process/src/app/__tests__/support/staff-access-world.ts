@@ -509,7 +509,13 @@ export function staffAccessWorld({
     channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
+    config: {
+      publicBaseUrl,
+      prometheusQueryEndpoint: undefined,
+      tempoQueryEndpoint: undefined,
+      logReaderEndpoint: undefined,
+      logReaderTokenFile: undefined,
+    },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
