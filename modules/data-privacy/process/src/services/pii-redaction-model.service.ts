@@ -19,10 +19,8 @@ import type { PieceAnswerScope } from "../rules/pii-piece-answers.rules.ts";
 import {
   batchCharactersOf,
   errorDetailOf,
-  failureName,
   type ModelClearInput,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
-  PII_REDACTION_MODEL_SPLIT_FLAG,
   retryFieldsOf,
   SINGLE_CALL_RULES,
   SPLIT_RUN_RULES,
@@ -139,10 +137,8 @@ export class PiiRedactionModelService {
   private readonly routing: PiiRedactionModelRoutingService;
   /** Line answers kept for a day (ADR-207 decision 16). */
   private readonly lineAnswers: PiiLineAnswersService;
-  private readonly featureFlags: FeatureFlagApi;
   private readonly spend: PiiRedactionSpendService;
   private readonly metrics: PiiModelMetrics;
-  private readonly log: UsageLogger;
   /** Every fallback's count and usage line. */
   private readonly usage: PiiRedactionModelUsageService;
 
@@ -158,10 +154,8 @@ export class PiiRedactionModelService {
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
     this.lineAnswers = PiiLineAnswersService.create({ pieceAnswers: input.pieceAnswers });
-    this.featureFlags = input.featureFlags;
     this.spend = input.spend;
     this.metrics = input.metrics;
-    this.log = input.log;
     this.retry = PiiRedactionModelRetryService.create({
       breakers: this.breakers,
       metrics: input.metrics,
@@ -211,7 +205,8 @@ export class PiiRedactionModelService {
     // The whole batch passes the size gates first; held lines only shrink what is sent.
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
-      (await this.#isSplitting({ organizationId, projectId }));
+      this.splitCalls.canSplit() &&
+      (await this.routing.splitFlagOf({ organizationId, projectId }));
     if (routing.kind === "financing_capped") return this.#stop({ routing, call, splitting });
     // An unread flag is a routing failure, not a length the model refused.
     if (splitting === "unread") return this.#fellBack({ call, outcome: "routing_error" });
@@ -474,33 +469,6 @@ export class PiiRedactionModelService {
   #fellBack(fallback: Fallback): null {
     this.usage.fellBack(fallback);
     return null;
-  }
-
-  /**
-   * Whether this batch may split: a channel that takes split calls, and the org's split flag;
-   * `unread` when the flag could not be read, so the batch is not split either.
-   */
-  async #isSplitting({
-    organizationId,
-    projectId,
-  }: {
-    organizationId: string;
-    projectId: string;
-  }): Promise<boolean | "unread"> {
-    if (!this.splitCalls.canSplit()) return false;
-    try {
-      return await this.featureFlags.isEnabled(PII_REDACTION_MODEL_SPLIT_FLAG, {
-        kind: "project",
-        projectId,
-        organizationId,
-      });
-    } catch (error) {
-      this.log.warn(
-        { projectId, reason: failureName(error) },
-        "PII redaction model split flag could not be read; not splitting",
-      );
-      return "unread";
-    }
   }
 }
 

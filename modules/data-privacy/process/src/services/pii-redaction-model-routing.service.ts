@@ -9,10 +9,15 @@ import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 
 import { financedRouteOf } from "../rules/pii-model-financing.rules.ts";
-import { failureName, PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
+import {
+  failureName,
+  PII_REDACTION_MODEL_FLAG,
+  PII_REDACTION_MODEL_SPLIT_FLAG,
+} from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
+import type { UsageLogger } from "./pii-redaction-model-usage.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
@@ -74,6 +79,7 @@ type RoutingDependencies = {
   financing: Pick<PiiModelFinancingService, "stateOf">;
   /** Who stands behind an evaluator or guardrail check on Cloud. */
   checkPayers: Pick<PiiCheckPayerService, "coverOf">;
+  log: Pick<UsageLogger, "warn">;
   now: () => number;
 };
 
@@ -158,6 +164,29 @@ export class PiiRedactionModelRoutingService {
       organizationId,
     });
     return routed ? { kind: "on", organizationId } : { kind: "off" };
+  }
+
+  /** The organization's split flag; `unread` when it could not be read, so nothing is split. */
+  async splitFlagOf({
+    organizationId,
+    projectId,
+  }: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<boolean | "unread"> {
+    try {
+      return await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_SPLIT_FLAG, {
+        kind: "project",
+        projectId,
+        organizationId,
+      });
+    } catch (error) {
+      this.deps.log.warn(
+        { projectId, reason: failureName(error) },
+        "PII redaction model split flag could not be read; not splitting",
+      );
+      return "unread";
+    }
   }
 
   /**

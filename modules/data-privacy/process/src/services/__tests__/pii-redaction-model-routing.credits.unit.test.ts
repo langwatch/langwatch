@@ -107,6 +107,7 @@ function setup({
     payers: PiiRedactionPayerService.create({ featureFlags, billing, now }),
     financing: financingOverMemory({ featureFlags, now }).financing,
     checkPayers: everyCheckPriced,
+    log: { warn: () => void 0 },
     now,
   });
   const route = () => routing.routingOf({ projectId: PROJECT_ID });
