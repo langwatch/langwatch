@@ -240,22 +240,30 @@ func reviewCheckProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 		problems = append(problems, fmt.Sprintf("%s: concurrency must be exactly group %s with cancel-in-progress: false, so a comment's run never cancels a verdict's", ReviewCheckFile, reviewCheckGroup))
 	}
 	for _, name := range workflow.JobNames() {
-		problems = append(problems, reviewIfProblems(workflow, name, reviewCheckIf)...)
-		job := workflow.Jobs[name]
-		if !job.Concurrency.IsZero() {
-			problems = append(problems, fmt.Sprintf("%s: job %s must have no concurrency, which could cancel another head's verdict", ReviewCheckFile, name))
-		}
-		if !job.Needs.IsZero() {
-			problems = append(problems, fmt.Sprintf("%s: job %s must have no needs: a failed one would skip the verdict", ReviewCheckFile, name))
-		}
-		permissions := workflow.EffectivePermissions(name)
-		if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
-			problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read, statuses: write", ReviewCheckFile, name))
-		}
+		problems = append(problems, reviewCheckJobProblems(workflow, name)...)
 	}
 	if !slices.ContainsFunc(workflow.JobNames(), func(name string) bool { return decidesFromHead(workflow.Jobs[name]) }) {
 		problems = append(problems, fmt.Sprintf("%s: needs a run step with no if, first in its job, whose env sets HEAD_SHA to %s and BOT to %s and whose script has %s, and no < <( that hides a failure",
 			ReviewCheckFile, reviewHeadSHA, ReviewBot, strings.Join(verdictPins, ", ")))
+	}
+
+	return problems
+}
+
+// reviewCheckJobProblems reports one verdict job whose condition, concurrency,
+// needs or permissions could skip, cancel or over-privilege the verdict.
+func reviewCheckJobProblems(workflow *ciscan.Workflow, name string) []string {
+	problems := reviewIfProblems(workflow, name, reviewCheckIf)
+	job := workflow.Jobs[name]
+	if !job.Concurrency.IsZero() {
+		problems = append(problems, fmt.Sprintf("%s: job %s must have no concurrency, which could cancel another head's verdict", ReviewCheckFile, name))
+	}
+	if !job.Needs.IsZero() {
+		problems = append(problems, fmt.Sprintf("%s: job %s must have no needs: a failed one would skip the verdict", ReviewCheckFile, name))
+	}
+	permissions := workflow.EffectivePermissions(name)
+	if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
+		problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read, statuses: write", ReviewCheckFile, name))
 	}
 
 	return problems
