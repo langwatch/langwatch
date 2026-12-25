@@ -11,9 +11,11 @@ import {
   parseTriggerMicrobatchEntry,
   selectsEvaluationId,
   selectsTraceId,
+  TRIGGER_MICROBATCH_TICK_MS,
   TRIGGER_MICROBATCH_WINDOW_LEAD_MS,
   triggerMicrobatchFate,
   triggerMicrobatchPassSplit,
+  triggerMicrobatchRetryAt,
   triggerMicrobatchSlotOf,
   triggerMicrobatchWindowOf,
 } from "../automation-microbatch.rules.ts";
@@ -27,6 +29,19 @@ const entry = (traceId: string, evaluationId: string | null = null, occurredAt =
 });
 
 describe("trigger micro-batch rules", () => {
+  /** @scenario "An id kept for the next trigger tick is due by it, however late the run started" */
+  it.each([0, 1_000, 31_000, 59_998])(
+    "keeps an id until after a run that started %i ms late and no longer than the next tick",
+    (lateMs) => {
+      const tickAt = Date.UTC(2026, 11, 24, 9, 15);
+      const startedAt = tickAt + lateMs;
+      const retryAt = triggerMicrobatchRetryAt({ tickAt, startedAt });
+
+      expect(retryAt).toBeGreaterThan(startedAt);
+      expect(retryAt).toBeLessThanOrEqual(tickAt + TRIGGER_MICROBATCH_TICK_MS);
+    },
+  );
+
   it("runs a rows plan that needs ClickHouse on the micro-batch, and no other", () => {
     expect(runsOnTriggerMicrobatch(microbatchPlan())).toBe(true);
     expect(runsOnTriggerMicrobatch(tracesRowsPlan("metadata.cost:>1"))).toBe(false);

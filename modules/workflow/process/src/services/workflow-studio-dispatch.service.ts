@@ -239,8 +239,10 @@ export class WorkflowStudioDispatchService {
       try {
         event = JSON.parse(frame.slice(6)) as StudioServerEvent;
       } catch (error) {
-        const message = (error as Error).message ?? "Failed to parse server event";
-        logger.error({ error, event: frame }, message);
+        logger.error(
+          { error, frameLength: frame.length },
+          "An event of the workflow engine could not be parsed",
+        );
 
         throw error;
       }

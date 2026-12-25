@@ -1,4 +1,5 @@
 import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
+import { holdsForeignText } from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -89,6 +90,16 @@ describe("LangevalsPiiDetectionService", () => {
 
       await expect(refusal).rejects.toBeInstanceOf(LangevalsPiiDetectionError);
       await expect(refusal).rejects.toThrow("presidio exploded");
+    });
+
+    /** @scenario "An error that quotes another service's answer is logged without it" */
+    it("marks that refusal, so a log drops the body", async () => {
+      const { langevals, service } = setup(ENDPOINT);
+      langevals.answerWith(new Response("bad input: call 555-0100", { status: 422 }));
+
+      const error = await service.detect(request(["call 555-0100"])).catch((e: unknown) => e);
+
+      expect(holdsForeignText(error)).toBe(true);
     });
 
     /** @scenario "A PII answer that is not one result per text is refused" */
