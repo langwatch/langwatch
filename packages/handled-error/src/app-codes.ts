@@ -1111,6 +1111,7 @@ export const APP_ERROR_CODES = [
   "test_fire_unavailable",
   "trace_attribute_values_withheld",
   "trace_deleted",
+  "trace_edit_hidden_value_unclear",
   "trace_export_rate_limited",
   "trace_id_ambiguous",
   "trace_ids_too_many",
