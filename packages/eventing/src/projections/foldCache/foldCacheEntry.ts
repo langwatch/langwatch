@@ -97,7 +97,7 @@ export function mergeAppliedEventIds({
 
   const seen = new Set(applied);
   const kept = previous.filter((id) => !seen.has(id));
-  const merged = [...kept, ...applied];
+  const merged = [...kept, ...seen];
 
   return merged.length > MAX_APPLIED_EVENT_IDS ? merged.slice(-MAX_APPLIED_EVENT_IDS) : merged;
 }
