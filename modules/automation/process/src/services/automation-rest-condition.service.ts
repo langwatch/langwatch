@@ -84,7 +84,7 @@ export class AutomationRestConditionService {
       this.deps.logger.warn(
         {
           projectId: input.projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "could not derive a statement from the trigger's filter; kept on the old path",
       );
@@ -252,10 +252,7 @@ export class AutomationRestConditionService {
     try {
       this.deps.traceFilters.assertCompiles({ query, projectId });
     } catch (error) {
-      this.deps.logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "trace query refused by the filter translator",
-      );
+      this.deps.logger.warn({ projectId, error }, "trace query refused by the filter translator");
       throw new TriggerFilterQueryInvalidError();
     }
     return query;
