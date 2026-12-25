@@ -12,6 +12,9 @@ const TRANSIENT_NETWORK_CODES: ReadonlySet<string> = new Set([
   "EAI_AGAIN",
 ]);
 
+/** Read by `@langwatch/observability`: the error's sentence is ours and quotes no input. */
+const OWN_SENTENCE_MARKER = Symbol.for("langwatch.own-sentence");
+
 /**
  * Error categories for standardized error handling.
  */
@@ -306,7 +309,8 @@ export class FoldStateNotVisibleError extends RecoverableError {
 }
 
 /**
- * Error thrown when validation fails (invalid data, missing fields, etc.).
+ * Error thrown when validation fails (invalid data, missing fields, etc.). `reason` is a sentence
+ * of ours that quotes no payload: what refused the payload is the `cause`, logged by its facts.
  */
 export class ValidationError extends CriticalError {
   override readonly name = "ValidationError";
@@ -319,19 +323,17 @@ export class ValidationError extends CriticalError {
     field,
     value,
     context = {},
+    cause,
   }: {
     reason: string;
     field?: string;
     value?: unknown;
     context?: Record<string, unknown>;
+    cause?: unknown;
   }) {
     const message = field ? `[VALIDATION] ${reason} (field: ${field})` : `[VALIDATION] ${reason}`;
-    super(message, {
-      ...context,
-      field,
-      value,
-      reason,
-    });
+    super(message, { ...context, field, value, reason }, cause);
+    Object.defineProperty(this, OWN_SENTENCE_MARKER, { value: true });
     this.field = field;
     this.value = value;
     this.reason = reason;

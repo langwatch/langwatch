@@ -290,6 +290,13 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And the backfill stops once such calls reached the amount
 
   @unit
+  Scenario: A paid judge call that leaves no result counts toward the amount
+    Given a judge that answered at a cost, and a result that cannot be recorded
+    When the trace is tried again, recorded as an error or found deleted
+    Then the cost of that call is in the backfill's spend, once
+    And a trace that is tried again and judged pays, and counts, its second call too
+
+  @unit
   Scenario: A spent blocking budget stops a backfill for good and is named
     Given a blocking budget of the project's organisation is spent
     When a waiting trace reaches the judge

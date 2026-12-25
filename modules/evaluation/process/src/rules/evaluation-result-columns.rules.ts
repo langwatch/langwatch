@@ -1,4 +1,8 @@
-import type { EvaluationCost, EvaluationResultColumns } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationCost,
+  EvaluationJudgedOn,
+  EvaluationResultColumns,
+} from "@langwatch/evaluation-contract";
 import {
   isCodeEvaluatorCheckType,
   isLlmJudgeEvaluator,
@@ -25,7 +29,9 @@ function engineColumnOf(engine: EvaluatorEngine): Pick<EvaluationResultColumns, 
 }
 
 /** A run's cost in US dollars; a cost in another currency records none. */
-function costUsdColumn(cost: EvaluationCost | undefined): Pick<EvaluationResultColumns, "costUsd"> {
+export function costUsdColumn(
+  cost: EvaluationCost | undefined,
+): Pick<EvaluationResultColumns, "costUsd"> {
   if (!cost || cost.currency.toUpperCase() !== "USD") return { costUsd: null };
   return { costUsd: Number.isFinite(cost.amount) && cost.amount >= 0 ? cost.amount : null };
 }
@@ -39,8 +45,8 @@ function judgeTokenColumns(
 }
 
 /**
- * The result columns an online run records. Every judge reads text today, so a run that was
- * judged is judged on text; a run that never reached its evaluator, or whose result is a column
+ * The result columns an online run records. A judged run was judged on text unless its judge says
+ * it read an image or audio; a run that never reached its evaluator, or whose result is a column
  * of its query (ADR-247), records no `judgedOn`.
  */
 export function onlineEvaluationResultColumns({
@@ -52,6 +58,7 @@ export function onlineEvaluationResultColumns({
   cost,
   reason,
   judgeTokens,
+  judgedOn = "text",
 }: {
   evaluatorType: string;
   engine?: EvaluatorEngine | null | undefined;
@@ -64,11 +71,13 @@ export function onlineEvaluationResultColumns({
   reason?: string | undefined;
   /** The input tokens an LLM judge call sent and the ones its prompt cache served (ADR-249). */
   judgeTokens?: JudgeTokens | undefined;
+  /** What the judge read beside text. */
+  judgedOn?: EvaluationJudgedOn | undefined;
 }): EvaluationResultColumns {
   return {
     origin: isBackfill ? "backfill" : "online",
     ...(engine ? engineColumnOf(engine) : engineColumn(evaluatorType)),
-    judgedOn: judged && engine?.kind !== "query" ? "text" : null,
+    judgedOn: judged && engine?.kind !== "query" ? judgedOn : null,
     reason: reason || null,
     conversationId: threadId || null,
     ...costUsdColumn(cost),

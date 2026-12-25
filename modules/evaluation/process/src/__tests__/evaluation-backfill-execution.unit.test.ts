@@ -207,6 +207,75 @@ describe("a backfilled trace at the judge", () => {
     expect(judgeCalls).toHaveBeenCalledTimes(2);
   });
 
+  /** @scenario "A paid judge call that leaves no result counts toward the amount" */
+  it("counts a judge call whose result cannot be recorded, before the trace is tried again", async () => {
+    const { intent, judgeCalls, retries, read, traces } = await executionOver({ limitUsd: 0.02 });
+    const lookup = vi.spyOn(traces, "findErasedTraceIds");
+    judgeCalls.mockImplementationOnce(async () => {
+      lookup.mockRejectedValueOnce(new Error("the database did not answer"));
+      lookup.mockRejectedValueOnce(new Error("the database did not answer"));
+      return JUDGED;
+    });
+
+    expect(await intent.handle(backfilled())).toEqual([]);
+    expect(await read()).toMatchObject({ judged: 0, failed: 0, spentUsd: 0.01 });
+
+    const [retry] = retries.retryEvaluation.mock.calls.map(([input]) => input);
+    await intent.handle(backfilled(retry?.data));
+    expect(await read()).toMatchObject({
+      status: "stopped",
+      stopReason: "amount",
+      judged: 1,
+      spentUsd: 0.02,
+    });
+  });
+
+  /** @scenario "A paid judge call that leaves no result counts toward the amount" */
+  it("counts a judge call once when its result is recorded as an error instead", async () => {
+    const { intent, judgeCalls, retries, read, traces } = await executionOver();
+    const lookup = vi.spyOn(traces, "findErasedTraceIds");
+    judgeCalls.mockImplementationOnce(async () => {
+      lookup.mockRejectedValueOnce(new Error("the database did not answer"));
+      return JUDGED;
+    });
+
+    const [event] = await intent.handle(backfilled());
+
+    expect(event).toMatchObject({ data: { status: "error", origin: "backfill" } });
+    expect(retries.retryEvaluation).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({ failed: 1, spentUsd: 0.01 });
+  });
+
+  /** @scenario "A paid judge call that leaves no result counts toward the amount" */
+  it("counts a judge call whose trace was deleted while it was judged", async () => {
+    const { intent, judgeCalls, read, traces } = await executionOver();
+    judgeCalls.mockImplementationOnce(async () => {
+      traces.erased.deleteForever({ projectId: PROJECT, traceId: "trace-evaluation-test" });
+      return JUDGED;
+    });
+
+    expect(await intent.handle(backfilled())).toEqual([]);
+
+    expect(await read()).toMatchObject({ judged: 0, skipped: 1, spentUsd: 0.01 });
+  });
+
+  /** @scenario "A paid judge call that leaves no result counts toward the amount" */
+  it("still tries the trace again when the cost cannot be added either", async () => {
+    const { backfills, intent, judgeCalls, retries, read, traces } = await executionOver();
+    vi.spyOn(backfills, "addSpend").mockRejectedValueOnce(new Error("the database did not answer"));
+    judgeCalls.mockImplementationOnce(async () => {
+      const lookup = vi.spyOn(traces, "findErasedTraceIds");
+      lookup.mockRejectedValueOnce(new Error("the database did not answer"));
+      lookup.mockRejectedValueOnce(new Error("the database did not answer"));
+      return JUDGED;
+    });
+
+    expect(await intent.handle(backfilled())).toEqual([]);
+
+    expect(retries.retryEvaluation).toHaveBeenCalledOnce();
+    expect(await read()).toMatchObject({ spentUsd: 0 });
+  });
+
   /** @scenario "A spent blocking budget stops a backfill for good and is named" */
   it("is not judged past a spent blocking budget, which the backfill names", async () => {
     const { intent, judgeCalls, read } = await executionOver({

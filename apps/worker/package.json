@@ -105,6 +105,7 @@
   },
   "devDependencies": {
     "@langwatch/account-suspension-contract": "workspace:*",
+    "@langwatch/annotation-contract": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/clickhouse-migrations": "workspace:*",

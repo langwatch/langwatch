@@ -28,8 +28,15 @@ function customerIo() {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   let down: number | null = null;
   let replyLost = false;
+  let holdReadsToFail = 0;
   const service = NurturingService.create({
     users: peopleWithEmails(),
+    holds: {
+      findHeldSignUps: async () => {
+        if (holdReadsToFail-- > 0) throw new Error("hold store unavailable");
+        return [];
+      },
+    },
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn: async (url: string | URL | Request, init?: RequestInit) => {
@@ -61,6 +68,9 @@ function customerIo() {
     setReplyLost: (value: boolean) => {
       replyLost = value;
     },
+    failNextHoldRead: () => {
+      holdReadsToFail = 1;
+    },
     identifies: () => callsOf("identify"),
     tracks: () => callsOf("track"),
   };
@@ -87,6 +97,31 @@ class ClockedClaims implements NurturingClaimRepository {
   }
   async release(key: string): Promise<void> {
     this.#until.delete(key);
+  }
+}
+
+/** Claims whose release fails for the keys `stuck` names, as a lost store connection does. */
+class StuckReleaseClaims extends ClockedClaims {
+  readonly #stuck: (key: string) => boolean;
+  constructor(stuck: (key: string) => boolean) {
+    super();
+    this.#stuck = stuck;
+  }
+  override async release(key: string): Promise<void> {
+    if (this.#stuck(key)) throw new Error("claim store unavailable");
+    await super.release(key);
+  }
+}
+
+/** Claims whose first confirm fails, as a store connection lost for a moment does. */
+class FirstConfirmFailsClaims extends ClockedClaims {
+  #failed = false;
+  override async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    if (!this.#failed) {
+      this.#failed = true;
+      throw new Error("claim store unavailable");
+    }
+    await super.confirm(key, ttlSeconds);
   }
 }
 
@@ -774,6 +809,20 @@ describe("NurturingDeliveryService once-per-person sends", () => {
     });
   });
 
+  describe.each(onceOnly)("when the first hold read for %s fails", (_kind, signal, type) => {
+    /** @scenario "A failed first hold read on a once-per-person send is sent by the retry" */
+    it("fails the delivery, and the same signal is sent by the retry", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.failNextHoldRead();
+
+      await expect(deliver(delivery, signal)).rejects.toThrow("the sign-up hold could not be read");
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
   describe.each(onceOnly)("when the %s send succeeded", (_kind, signal, type) => {
     /** @scenario "A sent once-per-person signal is never sent again" */
     it("sends nothing when the same event is processed again", async () => {
@@ -816,6 +865,44 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       await expect(deliver(delivery, usagePageViewed(T0))).resolves.toBeUndefined();
       cio.setDown(false);
       await deliver(delivery, usagePageViewed(T0 + 1000));
+      await settle();
+
+      expect(cio.tracks()).toHaveLength(1);
+    });
+  });
+
+  describe.each([503, 400])(
+    "when Customer.io answers %i to usage_page_viewed and its claim cannot be given back",
+    (status) => {
+      /** @scenario "A once-per-person claim that cannot be given back fails the delivery and lapses" */
+      it("fails the delivery, and a page open past the hour sends it", async () => {
+        const claims = new StuckReleaseClaims((key) => key.startsWith("nurturing:once:"));
+        const { delivery, cio } = deliveryOver(claims);
+        cio.setDown(true, status);
+
+        await expect(deliver(delivery, usagePageViewed(T0))).rejects.toBeInstanceOf(AggregateError);
+        cio.setDown(false);
+        claims.now = T0 + 2 * 60 * 60 * 1000;
+        await deliver(delivery, usagePageViewed(claims.now));
+        await settle();
+
+        expect(cio.tracks()).toHaveLength(1);
+      });
+    },
+  );
+
+  describe("when Customer.io takes usage_page_viewed but confirming its claim fails", () => {
+    /** @scenario "A once-per-person send that went but could not be confirmed is not sent again by its retry" */
+    it("fails the delivery, and the queue's retries of that job send nothing more", async () => {
+      const claims = new FirstConfirmFailsClaims();
+      const { delivery, cio } = deliveryOver(claims);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow(
+        "claim store unavailable",
+      );
+      await deliver(delivery, usagePageViewed(T0));
+      claims.now = T0 + 2 * 60 * 60 * 1000;
+      await deliver(delivery, usagePageViewed(T0));
       await settle();
 
       expect(cio.tracks()).toHaveLength(1);

@@ -98,6 +98,18 @@ export class MemoryEvaluationBackfillRepository implements EvaluationBackfillRep
     return this.find(key);
   }
 
+  async addSpend({
+    costUsd,
+    nowMs,
+    ...key
+  }: Parameters<EvaluationBackfillRepository["addSpend"]>[0]): Promise<void> {
+    this.#change(key, (row) => ({
+      ...row,
+      spentUsd: row.spentUsd + costUsd,
+      progressedAtMs: nowMs,
+    }));
+  }
+
   async end({
     status,
     reason,

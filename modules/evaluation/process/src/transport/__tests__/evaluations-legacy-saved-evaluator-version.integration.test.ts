@@ -5,7 +5,7 @@
  * @see modules/evaluation/specs/evaluator-version-on-run.feature
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -24,6 +24,7 @@ import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
@@ -34,7 +35,7 @@ import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const caller = { type: "user", id: "user_ada" } as const;
@@ -119,6 +120,7 @@ async function doorOverCodeVersions() {
         instance: createApiFixture<MonitorApi>({ findBySlug: async () => [] }),
       }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({ token: InstantEvalJudgeApi, instance: createApiFixture<InstantEvalJudgeApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
@@ -137,6 +139,7 @@ async function doorOverCodeVersions() {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -144,6 +147,9 @@ async function doorOverCodeVersions() {
     },
   });
   const app = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => evaluation,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });

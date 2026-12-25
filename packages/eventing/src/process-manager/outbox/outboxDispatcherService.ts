@@ -851,8 +851,8 @@ export class OutboxDispatcherService {
   }): Promise<void> {
     const { errorType, errorMessage } = toSafeFailureDiagnostic(error);
     // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
-    // memory, a receiver's rate limit) is a wait, not a failed delivery: it spends no attempt and
-    // comes back after a jittered wait (specs/outbox-capacity-waits.feature).
+    // memory, a rate limit, an unread check) is a wait, not a failed delivery: it spends no
+    // attempt and comes back after a jittered wait (specs/outbox-capacity-waits.feature).
     const refusal = capacityRefusalOf(error);
     const capacityWait = refusal !== undefined;
     // Writes held while an organization moves are planned, so the span is no failure either.
