@@ -102,7 +102,8 @@ Feature: The required review check reflects a real review
   @unit
   Scenario: A review workflow that could skip or displace a verdict is reported
     Given review-gate.yml's job is skipped for a comment review and review-check.yml's job is skipped after a skipped run
-    When either job has no condition or any other one, or the verdict step has a condition
+    When either job has no condition or any other one, or the verdict step has a condition or is not first
+    And the verdict job has needs or its own concurrency
     And review-check.yml's skipped runs share a concurrency group with verdict runs, or a run in progress can be cancelled
     Then the review-gate guard fails, because a dismissed approval could stay green or each comment would take a machine
 

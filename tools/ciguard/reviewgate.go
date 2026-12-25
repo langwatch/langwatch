@@ -241,31 +241,36 @@ func reviewCheckProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 	}
 	for _, name := range workflow.JobNames() {
 		problems = append(problems, reviewIfProblems(workflow, name, reviewCheckIf)...)
+		job := workflow.Jobs[name]
+		if !job.Concurrency.IsZero() {
+			problems = append(problems, fmt.Sprintf("%s: job %s must have no concurrency, which could cancel another head's verdict", ReviewCheckFile, name))
+		}
+		if !job.Needs.IsZero() {
+			problems = append(problems, fmt.Sprintf("%s: job %s must have no needs: a failed one would skip the verdict", ReviewCheckFile, name))
+		}
 		permissions := workflow.EffectivePermissions(name)
 		if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
 			problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read, statuses: write", ReviewCheckFile, name))
 		}
 	}
 	if !slices.ContainsFunc(workflow.JobNames(), func(name string) bool { return decidesFromHead(workflow.Jobs[name]) }) {
-		problems = append(problems, fmt.Sprintf("%s: needs a run step with no if whose env sets HEAD_SHA to %s and BOT to %s and whose script has %s, and no < <( that hides a failure",
+		problems = append(problems, fmt.Sprintf("%s: needs a run step with no if, first in its job, whose env sets HEAD_SHA to %s and BOT to %s and whose script has %s, and no < <( that hides a failure",
 			ReviewCheckFile, reviewHeadSHA, ReviewBot, strings.Join(verdictPins, ", ")))
 	}
 
 	return problems
 }
 
-// decidesFromHead reports an unconditional step pinned to the run's head
-// commit and the bot whose script fails on any gh failure.
+// decidesFromHead reports an unconditional first step (an earlier failure would
+// skip it) pinned to the run's head commit and the bot, failing on any gh failure.
 func decidesFromHead(job ciscan.Job) bool {
-	for i := range job.Steps {
-		step := &job.Steps[i]
-		pinned := step.If == "" && strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot
-		if pinned && !strings.Contains(step.Run, "< <(") && !slices.ContainsFunc(verdictPins, func(pin string) bool { return !strings.Contains(step.Run, pin) }) {
-			return true
-		}
+	if len(job.Steps) == 0 {
+		return false
 	}
+	step := &job.Steps[0]
+	pinned := step.If == "" && strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot
 
-	return false
+	return pinned && !strings.Contains(step.Run, "< <(") && !slices.ContainsFunc(verdictPins, func(pin string) bool { return !strings.Contains(step.Run, pin) })
 }
 
 // reviewSafetyProblems: both workflows run for forks' reviews, so no step
