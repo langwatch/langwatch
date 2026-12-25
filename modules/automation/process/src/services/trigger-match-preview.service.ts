@@ -59,7 +59,7 @@ export class TriggerMatchPreviewService {
   }): Promise<TriggerMatchPreview> {
     const { projectId, userId, signal } = input;
     const query = input.query.trim();
-    const description = await this.deps.queries.describe({ projectId, query });
+    const description = await this.deps.queries.describe({ projectId, query, saver: { userId } });
     if (!description.valid) return { status: "unavailable", reason: "invalid" };
     const [reason] = findPreviewGaps(description);
     if (reason) return { status: "unavailable", reason };

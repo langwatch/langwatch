@@ -1,3 +1,4 @@
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
@@ -145,7 +146,10 @@ export interface AutomationApi {
   /** The authoring drawer's save: one row, whichever of the three kinds it is. */
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
   /** Parse only: the plan a save of this query would store, or why it would be refused. */
-  describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+  describeTriggerQuery(
+    input: AutomationApiDescribeQueryInput,
+    author: AutomationAuthor,
+  ): Promise<TriggerQueryDescription>;
   /** Runs the query as the member over the last 7 days: at most 5 trace ids, never their text. */
   previewTriggerQueryMatches(
     input: AutomationApiPreviewQueryMatchesInput,
@@ -162,8 +166,11 @@ export interface AutomationApi {
   copyFollowUpActions(
     input: AutomationApiCopyFollowUpActionsInput,
   ): Promise<{ copied: number; skipped: number }>;
-  /** Pausing and resuming, including the report's calendar entry. */
-  setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+  /** Pausing and resuming, a report's calendar entry included; a resume checks the query too. */
+  setAutomationActive(
+    input: AutomationApiToggleTriggerInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger>;
   /**
    * Suspension (ADR-209): pauses every active trigger of the projects through
    * `setAutomationActive`'s path. Answers how many were active; a rerun, 0.
@@ -183,6 +190,8 @@ export interface AutomationApi {
   createPublicTrigger(input: {
     projectId: string;
     actorId: string;
+    /** The key the request came on: a query may read only what that key may. */
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestCreateInput;
   }): Promise<PublicTrigger>;
   /** Main's public-API update: channel and kind fixed, a sent-back placeholder keeps the secret. */
@@ -190,6 +199,8 @@ export interface AutomationApi {
     projectId: string;
     triggerId: string;
     actorId: string;
+    /** The key the request came on: a query may read only what that key may. */
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestUpdateInput;
   }): Promise<PublicTrigger>;
   /** Main's public-API pause/resume: `trigger_not_found` on a miss; a resumed report re-syncs. */
@@ -197,6 +208,8 @@ export interface AutomationApi {
     projectId: string;
     triggerId: string;
     active: boolean;
+    /** Who a stored query is checked for before it is switched on. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger>;
   /** Main's public-API delete: `trigger_not_found` on a miss; a report's schedule retires too. */
   deletePublicTrigger(input: { projectId: string; triggerId: string }): Promise<void>;

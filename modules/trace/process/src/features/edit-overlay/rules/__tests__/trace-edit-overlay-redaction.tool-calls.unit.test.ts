@@ -326,6 +326,61 @@ describe("given a correction to trace metadata with a tool's arguments, result a
         labels: ["billing", "urgent"],
       });
     });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("stores the value they typed over a hidden key", () => {
+      const view = { protections: protectionsFor(hidden), toolCalls };
+      const readable = redactPatchForViewer({ patch: stored, ...view });
+
+      const saved = restoreWithheldEdits({
+        incoming: {
+          ...readable,
+          trace: { metadata: { ...readable.trace?.metadata, plan: "basic" } },
+        },
+        stored,
+        ...view,
+      });
+
+      expect(saved.trace?.metadata).toEqual({ ...stored.trace?.metadata, plan: "basic" });
+    });
+  });
+});
+
+describe("given a viewer who cannot see tool calls saving over a corrected tool turn", () => {
+  const view = { protections: protectionsFor(hidden), toolCalls };
+  const readable = redactPatchForViewer({ patch, ...view });
+  const shownLlm = readable.spans.find((span) => span.spanId === "llm-span")!;
+  const refusalOf = (incoming: TraceEditOverlayPatch) => {
+    try {
+      restoreWithheldEdits({ incoming, stored: patch, ...view });
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("keeps the stored conversation when it is sent back as shown", () => {
+    const saved = restoreWithheldEdits({ incoming: readable, stored: patch, ...view });
+
+    expect(saved.spans.find((span) => span.spanId === "llm-span")?.input).toEqual(
+      patch.spans[1]?.input,
+    );
+  });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it.each<[string, TraceEditOverlayPatch["spans"][number], string]>([
+    [
+      "a tool span's output",
+      { spanId: "tool-span", output: { type: "text", value: "0" } },
+      "output",
+    ],
+    ["a changed conversation", { ...shownLlm, input: { type: "text", value: "mine" } }, "input"],
+  ])("refuses %s typed over what was hidden, naming only the field", (_case, span, field) => {
+    const refusal = refusalOf({ ...readable, spans: [span] });
+
+    expect(refusal).toMatchObject({ code: "trace_edit_hidden_value_unclear", meta: { field } });
+    expect(JSON.stringify(refusal)).not.toMatch(/9120|4471/);
   });
 });
 

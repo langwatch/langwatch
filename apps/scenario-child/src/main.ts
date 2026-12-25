@@ -154,6 +154,7 @@ main().catch(async (error: unknown) => {
   // The parent reads the whole text on stdout; the log keeps the facts of the failure.
   logger.error({ err: scenarioChildFailureFacts(error) }, "scenario execution failed");
   await flushScenarioOtelTraces(logger);
-  process.stdout.write(`${JSON.stringify(line)}\n`);
-  process.exit(1);
+  process.stdout.write(`${JSON.stringify(line)}\n`, () => {
+    process.exit(1);
+  });
 });

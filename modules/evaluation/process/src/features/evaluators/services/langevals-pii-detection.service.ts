@@ -4,6 +4,7 @@ import {
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
 import { batchEvaluationResultSchema } from "@langwatch/evaluator-contract";
+import { markForeignText } from "@langwatch/observability";
 
 import type {
   LangevalsChannel,
@@ -54,7 +55,7 @@ export class LangevalsPiiDetectionService {
     });
 
     if (!response.ok) {
-      throw new LangevalsPiiDetectionError(await response.text());
+      throw markForeignText(new LangevalsPiiDetectionError(await response.text()));
     }
 
     const answer: unknown = await response.json();
