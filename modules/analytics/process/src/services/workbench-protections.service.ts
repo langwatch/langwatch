@@ -3,6 +3,7 @@ import {
   type LangWatchQLCatalogueAccess,
   type LangWatchQLProtections,
   type LangWatchQLRunCaller,
+  type LangWatchQLStatementSaver,
 } from "@langwatch/analytics-contract";
 /**
  * What one caller may read of a project through LangWatchQL's catalogue: the tables and columns
@@ -225,6 +226,50 @@ export class WorkbenchProtectionsService {
   }
 
   /**
+   * The project's own view, less the cost a saver may not see. The rest stays the project's, so
+   * whoever may save an automation needs no permission of its own for each view. The tools gate is
+   * included, unless the statement is judged as its background run reads it.
+   */
+  async resolveSavedStatementProtections({
+    projectId,
+    saver,
+    isBackgroundRun = false,
+  }: {
+    projectId: string;
+    saver?: LangWatchQLStatementSaver | undefined;
+    isBackgroundRun?: boolean;
+  }): Promise<LangWatchQLProtections> {
+    const [project, own] = await Promise.all([
+      isBackgroundRun
+        ? this.resolveSavedBackgroundQueryProtections({ projectId })
+        : this.resolveProjectProtections({ projectId }),
+      saver && this.saverProtections({ projectId, saver }),
+    ]);
+    if (!own || own.canSeeCosts) return project;
+    const permissions = project.catalogue.permissions.filter((held) => held !== "cost:view");
+    return { ...project, canSeeCosts: false, catalogue: { permissions } };
+  }
+
+  /** What whoever saves a statement may read themselves. Asking is no look inside the project. */
+  private saverProtections({
+    projectId,
+    saver,
+  }: {
+    projectId: string;
+    saver: LangWatchQLStatementSaver;
+  }): Promise<LangWatchQLProtections> {
+    if ("credential" in saver) {
+      return this.resolveApiKeyProtections({ projectId, credential: saver.credential });
+    }
+    return this.memberProtections({
+      userId: saver.userId,
+      projectId,
+      loaded: undefined,
+      recordsLook: false,
+    });
+  }
+
+  /**
    * The project's own view with tool calls visible, for a saved query's background run. Input and
    * output stay gated, and every column or function gated on tools is gated on one of them too.
    * Temporary: remove once background runs apply the tools gate.
@@ -290,6 +335,7 @@ export class WorkbenchProtectionsService {
         // Named, not left out: an unnamed category reads as visible.
         contentCategories: { tools: { canSee: false } },
         catalogue,
+        isContentPolicyUnreadable: true,
       };
     }
 

@@ -37,6 +37,7 @@ import {
   type LangWatchQLTextHydrationInput,
   type LangWatchQLTextPage,
   type LangWatchQLStatementDescription,
+  type LangWatchQLStatementSaver,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -1494,12 +1495,24 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, tools gate included: this is no background run. */
+  /**
+   * Judged with the project's own protections, less the cost its saver may not see. The tools gate
+   * is included, unless it is judged as a background run.
+   */
   async describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string }>,
+    input: Readonly<{
+      projectId: string;
+      sql: string;
+      saver?: LangWatchQLStatementSaver;
+      isBackgroundRun?: boolean;
+    }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql } = input;
-    const protections = await this.resolveProjectProtections({ projectId });
+    const { projectId, sql, saver, isBackgroundRun = false } = input;
+    const protections = await this.#protections.resolveSavedStatementProtections({
+      projectId,
+      saver,
+      isBackgroundRun,
+    });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({

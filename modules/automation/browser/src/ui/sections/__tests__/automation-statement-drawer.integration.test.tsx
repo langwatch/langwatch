@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Callbacks = { onSuccess?: (value: unknown) => void; onError?: (error: unknown) => void };
 
 const reads = vi.hoisted(() => ({
-  trigger: undefined as Record<string, unknown> | undefined,
+  trigger: undefined as Record<string, unknown> | null | undefined,
+  nextFiring: undefined as Record<string, unknown> | undefined,
   matchesPerDay: 40,
   previewError: undefined as unknown,
   upsert: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
         useQuery: (_input: unknown, options: { enabled: boolean }) =>
           options.enabled ? { ...idle, data: reads.trigger } : idle,
       },
+      getNextFiring: { useQuery: () => ({ ...idle, data: reads.nextFiring }) },
       describeQuery: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) =>
           options.enabled ? { ...idle, data: describeOf(input.query) } : idle,
@@ -112,6 +114,7 @@ vi.mock("../../../features/authoring/ui/sections/view-automation-drawer.tsx", ()
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import {
   AutomationStatementDrawer,
+  RegisteredAutomationEditorDrawer,
   RegisteredAutomationStatementDrawer,
 } from "../automation-statement-drawer.tsx";
 import { withPeerReads } from "./peer-reads.fixture.tsx";
@@ -443,5 +446,96 @@ describe("RegisteredAutomationStatementDrawer", () => {
     });
 
     expect(screen.getByRole("radio", { name: "Plain words" })).toBeInTheDocument();
+  });
+
+  describe("when a link opens the editor of an automation", () => {
+    const QUERY_TRIGGER = {
+      id: "tr_1",
+      name: "Refund promises",
+      active: true,
+      action: "SEND_EMAIL",
+      actionParams: { members: ["ada@acme.com"] },
+      notificationCadence: "immediate",
+      monitorId: null,
+      query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+    };
+    const openLink = (enabledFlags: string[]) =>
+      renderWithAutomationHost(
+        withPeerReads({
+          reads: {},
+          element: <RegisteredAutomationEditorDrawer automationId="tr_1" onClose={vi.fn()} />,
+        }),
+        { host: fakeAutomationHost({ enabledFlags }) },
+      );
+
+    /** @scenario "A link to an automation written as a query opens its query" */
+    it("opens the statement editor for a query, and the old editor for the rest", () => {
+      reads.trigger = QUERY_TRIGGER;
+      openLink(["release_online_evaluations_editor"]);
+      expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Refund promises");
+      expect(screen.getByRole("radio", { name: "Query" })).toBeInTheDocument();
+      cleanup();
+
+      openLink([]);
+      expect(screen.getByText("the old automation editor")).toBeInTheDocument();
+      cleanup();
+
+      reads.trigger = { ...QUERY_TRIGGER, query: null };
+      openLink(["release_online_evaluations_editor"]);
+      expect(screen.getByText("the old automation editor")).toBeInTheDocument();
+    });
+
+    /** @scenario "A link waits to know which editor it opens" */
+    it("shows a loading drawer, not the old editor, until the flag and the automation are read", () => {
+      reads.trigger = undefined;
+      const host = fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] });
+      const isEnabled = vi.spyOn(host, "isQueryEditorEnabled").mockReturnValue(undefined);
+      const drawer = () =>
+        withPeerReads({
+          reads: {},
+          element: <RegisteredAutomationEditorDrawer automationId="tr_1" onClose={vi.fn()} />,
+        });
+      const expectLoading = () => {
+        expect(screen.getByRole("dialog", { name: "Edit automation" })).toBeInTheDocument();
+        expect(screen.queryByText("the old automation editor")).not.toBeInTheDocument();
+        expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      };
+
+      renderWithAutomationHost(drawer(), { host });
+      expectLoading();
+      cleanup();
+
+      isEnabled.mockReturnValue(true);
+      renderWithAutomationHost(drawer(), { host });
+      expectLoading();
+    });
+
+    /** @scenario "A link to a deleted automation says it is gone" */
+    it("says the automation no longer exists once its read answers nothing", () => {
+      reads.trigger = null;
+      openLink(["release_online_evaluations_editor"]);
+
+      expect(screen.getByText("This automation no longer exists.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /try again|retry/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByText("the old automation editor")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "The statement editor says from when a paused automation stopped" */
+    it("says when a paused automation stopped and how to switch it back on", () => {
+      reads.trigger = { ...QUERY_TRIGGER, active: false, pausedReason: "query_refused:output" };
+      reads.nextFiring = {
+        kind: "paused",
+        subject: "automation",
+        pausedReason: "query_refused:output",
+        pausedAt: "2026-12-24T09:00:00.000Z",
+      };
+      openLink(["release_online_evaluations_editor"]);
+
+      expect(screen.getByText("Nothing: it stopped on")).toBeInTheDocument();
+      expect(
+        screen.getByText(/this query reads trace output.*switch it back on/),
+      ).toHaveTextContent("Traces from then on were not acted on.");
+    });
   });
 });

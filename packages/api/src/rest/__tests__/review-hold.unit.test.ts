@@ -19,7 +19,7 @@ import { createRestRuntime } from "../runtime.ts";
 
 class AccountUnderReview extends HandledError {
   constructor() {
-    super("account_under_review", "Your account is being reviewed; this unlocks shortly.", {
+    super("account_under_review", "Your account is being reviewed.", {
       httpStatus: 403,
     });
   }

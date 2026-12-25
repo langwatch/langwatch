@@ -27,11 +27,18 @@ import {
   NurturingHeldBackService,
 } from "./nurturing-held-back.service.ts";
 import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
+import type { UsageSyncOutcome } from "./nurturing-organization-usage.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
 type OnboardingVariant = Awaited<
   ReturnType<OrganizationApi["readGuidedOnboardingState"]>
 >["variant"];
+
+/**
+ * Attempts an Accept gets while it waits for an organization's usage inputs: about 27 minutes of
+ * backoff at most, as a key's first request. Then it goes without the usage.
+ */
+export const SIGN_UP_USAGE_INPUTS_ATTEMPTS = 13;
 
 export type SignupCurrentTraitsDependencies = Readonly<{
   memberFacts: Pick<NurturingMemberFactsService, "tracesOfPerson">;
@@ -45,7 +52,11 @@ export type SignupCurrentTraitsDependencies = Readonly<{
     projectId: string;
     customerIo: NurturingService;
     claims: NurturingClaimRepository;
-  }) => Promise<void>;
+  }) => Promise<UsageSyncOutcome>;
+  /** Lines carry ids and a reason, never an email. */
+  logger: Readonly<{
+    warn(payload: Readonly<Record<string, unknown>>, message: string): void;
+  }>;
 }>;
 
 /** What billing has told of an organization's plan, as Customer.io's `plan`. */
@@ -69,11 +80,14 @@ export class NurturingSignupCurrentTraitsService {
     memberships,
     customerIo,
     claims,
+    deliveryAttempt,
   }: Readonly<{
     userId: string;
     memberships: readonly SignUpMembership[];
     customerIo: NurturingService;
     claims: NurturingClaimRepository;
+    /** The queue's 1-based delivery attempt; absent counts as the first, so the job still retries. */
+    deliveryAttempt?: number;
   }>): Promise<void> {
     const traits = await this.personTraits({ userId, memberships });
     if (Object.keys(traits).length > 0) {
@@ -82,12 +96,43 @@ export class NurturingSignupCurrentTraitsService {
     for (const { organizationId } of memberships) {
       await readFor({
         step: "usage inputs",
-        read: async () => {
-          const [projectId] = await this.dependencies.placements.findProjectIds({ organizationId });
-          if (projectId) await this.dependencies.syncUsage({ projectId, customerIo, claims });
-        },
+        read: () => this.sendUsage({ userId, organizationId, customerIo, claims, deliveryAttempt }),
       });
     }
+  }
+
+  /**
+   * Fails while an organization the person signed up lacks its copies, which lag their facts. One
+   * they only joined may predate the creation copy and never have it, so it is not waited for.
+   * The wait ends at {@link SIGN_UP_USAGE_INPUTS_ATTEMPTS}.
+   */
+  private async sendUsage({
+    userId,
+    organizationId,
+    customerIo,
+    claims,
+    deliveryAttempt,
+  }: Readonly<{
+    userId: string;
+    organizationId: string;
+    customerIo: NurturingService;
+    claims: NurturingClaimRepository;
+    deliveryAttempt?: number;
+  }>): Promise<void> {
+    const [projectId] = await this.dependencies.placements.findProjectIds({ organizationId });
+    if (!projectId) return;
+    const outcome = await this.dependencies.syncUsage({ projectId, customerIo, claims });
+    if (outcome === "done") return;
+    const signUp = { kind: "signed_up", userId, organizationId } as const;
+    if (!(await NurturingHeldBackService.create(claims).isMarked(signUp))) return;
+    const attempt = deliveryAttempt ?? 1;
+    if (attempt < SIGN_UP_USAGE_INPUTS_ATTEMPTS) {
+      throw new Error("the organization's usage inputs are not recorded yet");
+    }
+    this.dependencies.logger.warn(
+      { organizationId, userId, reason: "usage_inputs_not_recorded", deliveryAttempt: attempt },
+      "an organization's usage inputs are still not recorded after the retries; its usage is skipped",
+    );
   }
 
   /**

@@ -4,6 +4,7 @@
  * The worker booted as main.ts boots it, wholly live over the local Postgres, Redis and a
  * migrated ClickHouse (ARCHITECTURE.md §7: one tier per process). Secrets are synthetic.
  */
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { AutomationApi } from "@langwatch/automation-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
@@ -21,6 +22,7 @@ import {
 /** This suite's own Redis database, so no other process takes its jobs. */
 const REDIS_DB_INDEX = "9";
 
+const USER_ID = "user-dispatch-recheck";
 const FAILING_MONITOR = "monitor-failing";
 const PASSING_MONITOR = "monitor-passing";
 const REWRITTEN_MONITOR = "monitor-rewritten";
@@ -34,6 +36,8 @@ describe.skipIf(!liveStoresConfigured)(
     let projectId: string;
     const traceId = `trace-${generate("test").toString()}`;
     const triggers: Record<string, string> = {};
+    /** Each automation's own annotation queue: where its action stores the trace. */
+    const queues: Record<string, string> = {};
 
     /** What the automation spent of its daily ceiling: a slot is taken only once confirmed. */
     const spend = async (name: string): Promise<number> => {
@@ -41,6 +45,14 @@ describe.skipIf(!liveStoresConfigured)(
         .service(AutomationApi)
         .readDailyCapStatus({ projectId });
       return status.counts[triggers[name]!]?.count ?? 0;
+    };
+
+    /** The traces the automation's action put on its queue. */
+    const queued = async (name: string): Promise<string[]> => {
+      const items = await worker.application.service(AnnotationApi).listQueueItems({ projectId });
+      return items
+        .filter(({ annotationQueueId }) => annotationQueueId === queues[name])
+        .map((item) => item.traceId);
     };
 
     beforeAll(async () => {
@@ -56,7 +68,7 @@ describe.skipIf(!liveStoresConfigured)(
           language: "python",
           framework: "openai",
         },
-        { id: "user-dispatch-recheck" },
+        { id: USER_ID },
       );
       projectId = project.id;
 
@@ -104,11 +116,22 @@ describe.skipIf(!liveStoresConfigured)(
         hasEval: { filterQuery: "has:eval" },
       };
       for (const [name, condition] of Object.entries(conditions)) {
+        const queue = await worker.application.service(AnnotationApi).configure({
+          projectId,
+          name,
+          description: "",
+          userIds: [],
+          scoreTypeIds: [],
+        });
+        queues[name] = queue.id;
         const trigger = await automations.create({
           projectId,
           name,
           action: "ADD_TO_ANNOTATION_QUEUE",
-          actionParams: { annotators: [{ id: "queue-dispatch-recheck", name: "Recheck" }] },
+          actionParams: {
+            annotators: [{ id: `queue-${queue.id}`, name }],
+            createdByUserId: USER_ID,
+          },
           notificationCadence: "immediate",
           traceDebounceMs: 0,
           ...condition,
@@ -165,7 +188,8 @@ describe.skipIf(!liveStoresConfigured)(
       await vi.waitFor(
         async () => {
           for (const name of ["matchingVerdict", "evaluatorOnly", "laterVerdict", "hasEval"]) {
-            if ((await spend(name)) !== 1) throw new Error(`${name} has not dispatched yet`);
+            if ((await queued(name)).length === 0)
+              throw new Error(`${name} has not stored its result yet`);
           }
         },
         { timeout: 120_000, interval: 1000 },
@@ -179,13 +203,15 @@ describe.skipIf(!liveStoresConfigured)(
 
     describe("when the trace holds the verdict the filter asks for", () => {
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
-      it("confirms the match, spending one of the automation's daily ceiling", async () => {
+      it("confirms the match with one of the daily ceiling and stores its result", async () => {
         expect(await spend("matchingVerdict")).toBe(1);
+        expect(await queued("matchingVerdict")).toEqual([traceId]);
       });
 
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("confirms a filter that only names the evaluator", async () => {
         expect(await spend("evaluatorOnly")).toBe(1);
+        expect(await queued("evaluatorOnly")).toEqual([traceId]);
       });
     });
 
@@ -193,6 +219,7 @@ describe.skipIf(!liveStoresConfigured)(
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("drops the match", async () => {
         expect(await spend("oppositeVerdict")).toBe(0);
+        expect(await queued("oppositeVerdict")).toEqual([]);
       });
     });
 
@@ -200,11 +227,13 @@ describe.skipIf(!liveStoresConfigured)(
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("confirms a filter asking for the later verdict", async () => {
         expect(await spend("laterVerdict")).toBe(1);
+        expect(await queued("laterVerdict")).toEqual([traceId]);
       });
 
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("drops a filter asking for the earlier verdict", async () => {
         expect(await spend("earlierVerdict")).toBe(0);
+        expect(await queued("earlierVerdict")).toEqual([]);
       });
     });
 
@@ -212,6 +241,7 @@ describe.skipIf(!liveStoresConfigured)(
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("confirms has:eval on a trace with evaluation runs", async () => {
         expect(await spend("hasEval")).toBe(1);
+        expect(await queued("hasEval")).toEqual([traceId]);
       });
     });
   },

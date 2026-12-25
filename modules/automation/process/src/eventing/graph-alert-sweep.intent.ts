@@ -36,7 +36,7 @@ export function runGraphAlertSweep(
             projectId: candidate.projectId,
             triggerId: candidate.triggerId,
             reason: candidate.reason,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Graph-alert sweep candidate failed; retrying the durable intent",
         );
