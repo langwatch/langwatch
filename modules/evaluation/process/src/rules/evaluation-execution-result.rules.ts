@@ -4,6 +4,7 @@ import {
   type Money,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 
 import { resultReasonFieldOf } from "./evaluation-failure-cause.rules.ts";
 import { judgeTokensFieldOf } from "./evaluation-judge-tokens.rules.ts";
@@ -53,4 +54,16 @@ export function billedCostOf(result: SingleEvaluationResult): BilledCost {
   if (!("cost" in result)) return { kind: "unbilled" };
   const cost = moneySchema.safeParse(result.cost);
   return cost.success ? { kind: "billed", cost: cost.data } : { kind: "unbilled" };
+}
+
+/** A re-score of a trace with no value for a field the evaluator reads answers a skip. */
+export function skippedForEmptyField(error: unknown): { kind: "skipped"; details: string } {
+  if (
+    HandledError.isHandled(error) &&
+    error.code === "evaluator_missing_field" &&
+    error.meta.onTrace
+  ) {
+    return { kind: "skipped", details: error.message };
+  }
+  throw error;
 }

@@ -18,6 +18,10 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  refuseHiddenTools,
+  TOOLS_RESTRICTED_PROJECT,
+} from "../../../../__tests__/fixtures/tools-restricted-project.fixture.ts";
+import {
   fixedQueryFlag,
   followUpMonitor,
   microbatchPlan,
@@ -106,16 +110,14 @@ describe("AutomationMicrobatchRunService", () => {
   }: { triggers?: TriggerSummary[]; flagOn?: boolean; monitors?: Monitor[] } = {}) {
     const analytics = createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => ({
-        catalogue: { permissions: [] },
-        canSeeCosts: true,
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-      }),
+      ...TOOLS_RESTRICTED_PROJECT,
       assertLangWatchQLWithinBounds: async () => {
         if (isRateLimited) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
       },
-      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+      validateLangWatchQL: ({ protections }) => {
+        refuseHiddenTools(protections);
+        return { parameters: [], appFunctions: [] };
+      },
       hydrateLangWatchQLTextPage: async ({ traceIds, sql }) => {
         pageSizes.push(traceIds.length);
         ranSql.push(sql);
@@ -204,6 +206,20 @@ describe("AutomationMicrobatchRunService", () => {
       ]);
       expect(await queuedIds()).toEqual([]);
       expect(await queue.findProjects({ limit: 10 })).toEqual([]);
+    });
+  });
+
+  describe("given a trigger whose query reads tool calls the project restricts", () => {
+    /** @scenario "A saved automation keeps matching in a project that restricts tool calls" */
+    it("records the match", async () => {
+      await queueTraces(["trace-a"]);
+      matching = new Set(["trace-a"]);
+      projected = new Set(["trace-a"]);
+      const query = QUERY.replace("TraceId", "TraceId, llm_messages(TraceId) AS messages");
+
+      await runner({ triggers: [trigger({ query })] }).runProject({ projectId: PROJECT });
+
+      expect(sent.map((match) => match.traceId)).toEqual(["trace-a"]);
     });
   });
 
