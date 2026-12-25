@@ -5,11 +5,7 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
-import {
-  isMoveFenceRefusal,
-  MOVE_NAME_PREFIX,
-  moveNameOf,
-} from "@langwatch/clickhouse-client";
+import { isMoveFenceRefusal, MOVE_NAME_PREFIX, moveNameOf } from "@langwatch/clickhouse-client";
 
 import { MANAGED_APP_WRITE_RIGHTS, managedAppWriteRoleOf } from "./managed-server.app-user.ts";
 import { quoted } from "./organization-copy.sql.ts";

@@ -7,7 +7,7 @@ import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
 
 import { eachAtOnce } from "./each-at-once.ts";
-import { literal, quoted } from "./organization-copy.sql.ts";
+import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
 
 /** Named where the server has it: from 26.8 an alias table needs no permission of its own. */
 const ALIAS_SETTING = "allow_experimental_alias_table_engine";
@@ -318,12 +318,12 @@ export class OrganizationMoveServer {
 
   /** Runs statements the other server ran, in their order, on this copy of the rows, and waits. */
   async repeat({ mutations }: { mutations: readonly MoveMutation[] }): Promise<void> {
-    const byTable = Map.groupBy(mutations, ({ table }) => table);
-    for (const [table, statements] of byTable) {
+    for (const table of new Set(mutations.map((mutation) => mutation.table))) {
+      const statements = mutations.filter((mutation) => mutation.table === table);
       for (let first = 0; first < statements.length; first += COMMANDS_AT_ONCE) {
         const commands = statements.slice(first, first + COMMANDS_AT_ONCE);
         await this.client.command({
-          query: `ALTER TABLE ${this.named(table)} ${commands.map(({ command }) => command).join(", ")}`,
+          query: `ALTER TABLE ${this.named(table)} ${commands.map(markedAsOwn).join(", ")}`,
           clickhouse_settings: { mutations_sync: "2" },
         });
       }

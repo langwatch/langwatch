@@ -4,6 +4,7 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
+import { isOwnMutation } from "./organization-copy.sql.ts";
 import {
   type ContentDifference,
   lateRowsOf,
@@ -96,11 +97,6 @@ export const MOVE_TIMING: MoveTiming = {
 
 /** Writes stamped by a process's own clock, or stamped before a retry, are looked for this far back. */
 const DELTA_MARGIN_MS = 10 * 60_000;
-/**
- * Deletes and updates are looked for this far back: the clocks of two servers may differ by it. The
- * copy of a move the other way cleared this server too, and repeating that would empty the target.
- */
-const MUTATION_MARGIN_MS = 30_000;
 /** Deltas before the hold: each is shorter than the one before, until one is short enough. */
 const MOST_DELTAS = 6;
 const SHORT_DELTA_MS = 60_000;
@@ -410,7 +406,11 @@ export class OrganizationMove {
     for (const [key, content] of contents) this.held.set(key, content);
   }
 
-  /** Repeats on the target what deleted or changed the organization's rows on the source. */
+  /**
+   * Repeats on the target what the app deleted or changed on the source. The full copy waited for
+   * every one that began before it, so what is repeated from before it changes nothing there, and
+   * rows written again since are in the window of the copy that follows.
+   */
   private async repeatMutations({
     since,
     withinMs = MUTATIONS_END_WITHIN_MS,
@@ -420,11 +420,13 @@ export class OrganizationMove {
   }) {
     const { source, target, tenantIds } = this.options;
     const { mutations: all, incomplete } = await source.mutationsSince({
-      since: new Date(since.getTime() - MUTATION_MARGIN_MS),
+      since: earlier(since),
       tenantIds,
     });
     const keyOf = ({ table, id }: MoveMutation) => `${table} ${id}`;
-    const mutations = all.filter((mutation) => !this.repeated.has(keyOf(mutation)));
+    const mutations = all.filter(
+      (mutation) => !isOwnMutation(mutation) && !this.repeated.has(keyOf(mutation)),
+    );
     await this.waitForMutations({ mutations, withinMs });
     await target.repeat({ mutations });
     for (const mutation of mutations) this.repeated.add(keyOf(mutation));

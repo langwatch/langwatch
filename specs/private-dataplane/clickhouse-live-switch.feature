@@ -297,3 +297,20 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And some of them are sent twice
     When the moves have ended
     Then each debit counts once in the ledger and in the totals of its budget
+
+  # The copy of a move clears its target first. A move the other way finds that delete on what is
+  # then its source, so each statement of a copy or a move is marked and never repeated.
+  @integration
+  Scenario: An organization that moves straight back keeps its rows
+    Given an organization that moved to its own server a moment ago
+    And its app added a row there and deleted another
+    When it moves back
+    Then the shared server has its rows as they were on its own server
+    And the only delete repeated there is the app's
+
+  @integration
+  Scenario: A row deleted just before or during the first copy does not come back
+    Given a delete that ended before the move, one that still runs, and one sent after the first copy
+    When the organization moves
+    Then the first copy waits for the delete that still runs
+    And none of the three rows is on the new server

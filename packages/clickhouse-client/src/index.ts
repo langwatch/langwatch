@@ -102,11 +102,7 @@ export {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
-export {
-  isMoveFenceRefusal,
-  MOVE_NAME_PREFIX,
-  moveNameOf,
-} from "./organizationMoveFence.ts";
+export { isMoveFenceRefusal, MOVE_NAME_PREFIX, moveNameOf } from "./organizationMoveFence.ts";
 export type {
   OrganizationMovePhase,
   OrganizationMoveReport,

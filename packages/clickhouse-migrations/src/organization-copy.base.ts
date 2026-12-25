@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
+
+import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
 /**
  * The staged base: the rows a staged delta replaced a table with, kept beside it on the target.
  * After the flip, what shared gained since the last staged delta is its rows now less the base.
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
-import { createHash } from "node:crypto";
-
-import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
+import { markedAsOwn } from "./organization-copy.sql.ts";
 
 /**
  * The tables a catch-up keeps beside a table on the target; the copy plan skips names starting
@@ -136,7 +137,10 @@ export function replaceStatements({
   return [
     ...marks.map((mark) => ({ query: `DROP TABLE IF EXISTS ${mark} SYNC` })),
     { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
-    { query: `ALTER TABLE ${base} DELETE WHERE ${where}`, sync: true },
+    {
+      query: `ALTER TABLE ${base} ${markedAsOwn({ command: `DELETE WHERE ${where}` })}`,
+      sync: true,
+    },
     {
       query: `INSERT INTO ${transport.into("base")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
       ...runsOnOf(transport),

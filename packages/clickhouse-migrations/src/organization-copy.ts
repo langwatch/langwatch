@@ -44,7 +44,7 @@ import {
 } from "./organization-copy.report.ts";
 import { type RepeatSettings, repeatSettingsOf } from "./organization-copy.servers.ts";
 import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
-import { literal, quoted } from "./organization-copy.sql.ts";
+import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
 
 /**
  * Long copies keep the HTTP connection alive with progress headers and never time out. A block
@@ -724,8 +724,9 @@ export class ClickHouseOrganizationCopy {
     tenantColumn: string;
   }): Promise<void> {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
+    const command = `DELETE WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
     await this.options.target.command({
-      query: `ALTER TABLE ${into} DELETE WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`,
+      query: `ALTER TABLE ${into} ${markedAsOwn({ command })}`,
       query_params: { tenants: [...this.options.tenantIds] },
       clickhouse_settings: { ...COPY_SETTINGS, mutations_sync: "2" },
     });
