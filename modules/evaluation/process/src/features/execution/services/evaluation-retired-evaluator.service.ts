@@ -8,7 +8,10 @@ import {
   type RetiredEvaluatorJudge,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import { defaultJudgeDecisionModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  defaultJudgeDecisionModelOf,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 

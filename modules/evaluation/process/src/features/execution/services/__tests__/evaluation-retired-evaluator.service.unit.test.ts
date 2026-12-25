@@ -32,6 +32,7 @@ const OWN_RESOLUTION = {
   wire: "openai_decisions",
   providerModel: "gpt-6-luna",
   endpoint: "https://api.openai.com/v1/decisions",
+  authHeader: "bearer",
   apiKey: "sk-test",
 } as const;
 const TEXTS = { input: "Waar is mijn bestelling?", output: "Your order ships tomorrow." };

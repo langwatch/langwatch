@@ -5,7 +5,10 @@
  */
 import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
 import type { EvaluatorDefinition } from "./evaluator.ts";
-import { LANGUAGE_DETECTION_FAIL_ON, languageDetectionPromptOf } from "./language-detection-question.ts";
+import {
+  LANGUAGE_DETECTION_FAIL_ON,
+  languageDetectionPromptOf,
+} from "./language-detection-question.ts";
 
 /** The id language detection had while a library answered it. */
 export const LANGUAGE_DETECTION = "lingua/language_detection";
@@ -64,7 +67,7 @@ export function readRetiredEvaluator({
   evaluatorType: string;
   settings: unknown;
 }): RetiredEvaluatorReading {
-  const retired = retiredOf(evaluatorType);
+  const [retired] = retiredRows(evaluatorType);
   if (!retired) return { kind: "current" };
   const { engine, promptOf } = retired;
   const prompt = promptOf(settings);
@@ -79,17 +82,17 @@ export function readRetiredEvaluator({
 }
 
 export function isRetiredEvaluatorType(evaluatorType: string): boolean {
-  return retiredOf(evaluatorType) !== undefined;
+  return retiredRows(evaluatorType).length > 0;
 }
 
 /** The definition a retired id had: one, or none for an id that is not retired. */
 export function retiredEvaluatorDefinitions(evaluatorType: string): EvaluatorDefinition[] {
-  const retired = retiredOf(evaluatorType);
-  return retired ? [retired.definition] : [];
+  return retiredRows(evaluatorType).map(({ definition }) => definition);
 }
 
-function retiredOf(evaluatorType: string): RetiredEvaluator | undefined {
-  return Object.hasOwn(RETIRED_EVALUATORS, evaluatorType)
-    ? RETIRED_EVALUATORS[evaluatorType]
-    : undefined;
+/** The table's row for an id: one, or none. */
+function retiredRows(evaluatorType: string): RetiredEvaluator[] {
+  return Object.entries(RETIRED_EVALUATORS)
+    .filter(([id]) => id === evaluatorType)
+    .map(([, row]) => row);
 }

@@ -9,10 +9,7 @@ import { Dialog } from "@langwatch/design-system/dialog";
  */
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { Box, HStack, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
-import {
-  findEvaluatorDefinitions,
-  type Evaluator,
-} from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, type Evaluator } from "@langwatch/evaluator-contract";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 

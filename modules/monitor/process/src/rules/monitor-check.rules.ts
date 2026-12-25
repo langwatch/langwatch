@@ -1,8 +1,7 @@
 /**
  * How a monitor save checks its check type: built-in evaluators against their settings schema, the
- * rest on their type alone, `langwatch/query` (ADR-247) and `langwatch/topic_clustering` (ADR-262)
- * included: their settings live on the evaluator, which validates them. A retired evaluator
- * (ADR-286) still runs as its judge, whatever its settings.
+ * rest on their type alone: query (ADR-247) and topic clustering (ADR-262), whose settings the
+ * evaluator validates, and a retired evaluator (ADR-286), which runs as its judge.
  */
 import {
   AVAILABLE_EVALUATORS,

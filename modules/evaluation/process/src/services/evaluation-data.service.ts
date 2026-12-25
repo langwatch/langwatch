@@ -19,10 +19,7 @@ import {
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
-import {
-  findEvaluatorDefinitions,
-  isLlmJudgeEvaluator,
-} from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 

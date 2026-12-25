@@ -32,11 +32,11 @@ Answer true if the message or the reply, or a whole sentence of either, is not i
 Answer false if the message and the reply are both in ${language}. ${NOT_COUNTED}`;
 }
 
-/** The English name of the ISO 639-1 code the settings carry; none when they name no language. */
-function expectedLanguageOf(value: unknown): string | undefined {
-  return typeof value === "string" && /^[a-z]{2}$/i.test(value)
-    ? languageNames.of(value.toLowerCase())
-    : undefined;
+/** The English name of the ISO 639-1 code the settings carry: one, or none for no language. */
+function expectedLanguages(value: unknown): string[] {
+  if (typeof value !== "string" || !/^[a-z]{2}$/i.test(value)) return [];
+  const name = languageNames.of(value.toLowerCase());
+  return name ? [name] : [];
 }
 
 /**
@@ -48,7 +48,7 @@ export function languageDetectionPromptOf(settings: unknown): string {
     string,
     unknown
   >;
-  const language = expectedLanguageOf(expected);
+  const [language] = expectedLanguages(expected);
   if (language === undefined) return RIGHT_LANGUAGE_PROMPT;
   return checkFor === "output_matches_language"
     ? expectedLanguagePrompt(language)

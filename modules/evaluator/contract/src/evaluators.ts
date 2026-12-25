@@ -49,8 +49,9 @@ export const AVAILABLE_EVALUATORS: Readonly<Record<string, EvaluatorDefinition>>
 
 /** The definition of a check type, a retired one's included: one, or none when it is unknown. */
 export const findEvaluatorDefinitions = (evaluatorType: string): EvaluatorDefinition[] => {
-  const definitions: Readonly<Record<string, EvaluatorDefinition>> = AVAILABLE_EVALUATORS;
-  const definition = definitions[evaluatorType];
+  const definition = Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+    ? AVAILABLE_EVALUATORS[evaluatorType]
+    : undefined;
 
   return definition ? [definition] : retiredEvaluatorDefinitions(evaluatorType);
 };

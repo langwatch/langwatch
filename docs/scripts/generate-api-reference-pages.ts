@@ -1220,11 +1220,7 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "context-precision",
     "context-recall",
   ],
-  "Quality Aspects": [
-    "valid-format-evaluator",
-    "off-topic-evaluator",
-    "query-resolution",
-  ],
+  "Quality Aspects": ["valid-format-evaluator", "off-topic-evaluator", "query-resolution"],
   Safety: [
     "azure-content-safety",
     "azure-jailbreak-detection",
