@@ -151,10 +151,9 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 
 # Source, after the install. The app imports the SDK and mcp/typescript as
 # workspace copies and builds them; the SDK's prebuild (copy-types.sh) reads
-# packages/, the langevals catalogue, feature-map.json and skills/.
+# packages/, modules/, feature-map.json and skills/.
 COPY mcp/typescript ./mcp/typescript
 COPY sdks/typescript ./sdks/typescript
-COPY services/langevals/ts-integration/evaluators.generated.ts ./services/langevals/ts-integration/evaluators.generated.ts
 COPY packages ./packages
 COPY modules ./modules
 COPY enterprise ./enterprise
@@ -213,7 +212,6 @@ RUN if echo "$LANGWATCH_BUILD_COMMIT" | grep -Eq '^[0-9a-f]{7,40}$'; then \
 # build's `!` filters skip the projects the first build already built.
 RUN pnpm run ensure:ai-gateway-secrets && pnpm run generate:modules \
  && pnpm --filter @langwatch/prisma-client run prisma:generate \
- && pnpm --filter @langwatch/evaluator-contract run generate:evaluators \
  && pnpm --filter @langwatch/langy-browser run generate:langy-skills \
  && pnpm --filter @langwatch/langy-browser run generate:feature-map \
  && pnpm --filter @langwatch/langy-process run generate:setup-skill-bodies \
@@ -282,7 +280,6 @@ COPY --from=builder /app/apps/backend ./apps/backend
 # The browser half is its built bundle only: the api serves files from apps/ui/dist/client
 # (packages/process/src/transport/config-owner.ts) and imports nothing from @langwatch/ui.
 COPY --from=builder /app/apps/ui/dist/client ./apps/ui/dist/client
-COPY --from=builder /app/services/langevals/ts-integration/evaluators.generated.ts ./services/langevals/ts-integration/evaluators.generated.ts
 COPY --from=builder /app/feature-map.json ./feature-map.json
 # The two halves of /app meet only here, so this is where a dangling link would first exist. The
 # script is mounted, not copied, so the image carries nothing new.

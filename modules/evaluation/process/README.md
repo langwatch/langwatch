@@ -374,14 +374,6 @@ One topic-clustering call to langevals, staging an oversized body; aborts with t
 requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
 ```
 
-#### `detectPii`
-
-One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call.
-
-```typescript
-detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
-```
-
 ## REST transport
 
 ### `evaluationsLegacyRest`
