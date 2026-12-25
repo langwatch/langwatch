@@ -197,7 +197,7 @@ describe("ClickHouseQueryClient spans", () => {
   });
 
   describe("given a project whose organization cannot be looked up", () => {
-    /** @scenario "A statement whose organization cannot be placed is still a span" */
+    /** @scenario "A statement whose organisation cannot be placed is still a span" */
     it("checks the read is refused, on a span that names no target", async () => {
       const refusal = new Error("no organization");
       const { client, spans, counts } = tracedClient({
