@@ -659,6 +659,13 @@ Feature: Team and private Langy conversations
       But after a move to another project of the same organisation, they do show as not sent
 
     @integration
+    Scenario: A follow-up refused after a person or organisation switch shows nowhere
+      Given a follow-up sent in a chat already open is still waiting for its ids
+      When the panel switches to another person or organisation, and then the server refuses it
+      And the panel then moves to another project there
+      Then its words never show as not sent there, and nothing of them stays queued
+
+    @integration
     Scenario: Words waiting in a new chat stay there when another chat is opened
       Given a team member's words wait in a new chat's queue behind its first message
       When they open a team conversation whose answer is still running

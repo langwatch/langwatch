@@ -402,8 +402,12 @@ function handBackLeftFirstSend({
   store.abandonLeftFirstSend();
 }
 
-/** What a send to an open conversation carried, kept for that send's own failure. */
-type ContinueWords = { text: string | null; images: readonly LangyDraftImage[] };
+/** What a send to an open conversation carried, and the scope it was sent from, for its failure. */
+type ContinueWords = {
+  text: string | null;
+  images: readonly LangyDraftImage[];
+  scope: LangyScope | null;
+};
 
 /** What a first send carried, and the scope it was sent from, kept for its own failure. */
 type FirstSendWords = { text: string | null; scope: LangyScope | null };
@@ -452,9 +456,10 @@ function takeSendFailure({
   const { conversationId, firstSendId, aborted } = sent;
   const destination = failureDestination({ store, firstSendId, sentTo: conversationId });
   // Another person or organisation since the send: its words never show here (privacy).
+  const kept = firstSend ?? continueWords;
   const scopeLeft =
-    firstSend !== null &&
-    !isSamePersonAndOrganization({ from: firstSend.scope, to: store.activeConversationScope });
+    kept !== null &&
+    !isSamePersonAndOrganization({ from: kept.scope, to: store.activeConversationScope });
   const ownFirstSend = firstSendId !== null && store.awaitingFirstSend?.id === firstSendId;
   // No ids will come for a Stop kept for it to name.
   if (firstSendId !== null) store.takeStoppedFirstSend(firstSendId);
@@ -466,7 +471,7 @@ function takeSendFailure({
   // A first send that failed, stopped here first or not, is no longer waiting for its ids.
   if (destination !== "left first send" && ownFirstSend) store.abandonLeftFirstSend();
   // A stopped send may still have landed, so its words are not offered again.
-  if (!aborted) {
+  if (!aborted && !scopeLeft) {
     giveContinueWordsBack({ destination, conversationId, words: continueWords, lastSentTextRef });
   }
   if (destination === "left first send") return true;
@@ -640,7 +645,8 @@ function sendStarted({
   const sentTo = turnContextRef.current?.conversationId ?? null;
   if (firstSendId === null && sentTo !== null) {
     const images = useLangyComposerImages.getState().lastSent;
-    continueWords.set(sendId, { text: lastSentTextRef.current, images });
+    const scope = sentScopeRef.current;
+    continueWords.set(sendId, { text: lastSentTextRef.current, images, scope });
   }
   return { firstSendId, sendId, onConversationNamed };
 }

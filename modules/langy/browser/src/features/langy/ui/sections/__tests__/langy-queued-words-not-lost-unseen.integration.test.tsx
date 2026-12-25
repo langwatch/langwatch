@@ -671,3 +671,54 @@ describe("given a new chat's first message waits for its id", () => {
     });
   });
 });
+
+describe("given a follow-up sent in a chat already open waits for its ids", () => {
+  describe.each<{ move: string; scope: typeof SUPPORT_SCOPE }>([
+    {
+      move: "another organisation",
+      scope: { userId: "user-1", organizationId: "org-2", projectId: "project-elsewhere" },
+    },
+    {
+      move: "another person",
+      scope: { userId: "user-2", organizationId: "org-1", projectId: "project-support" },
+    },
+  ])(
+    "when the panel moves to $move, the server refuses it, and the panel moves project",
+    ({ scope }) => {
+      /** @scenario "A follow-up refused after a person or organisation switch shows nowhere" */
+      it("never shows its words as not sent, nor keeps them queued", async () => {
+        // review P2 on use-langy-panel-transport.ts, follow-up words held under the old scope
+        const user = userEvent.setup();
+        useLangyStore.setState({ activeConversationScope: SUPPORT_SCOPE });
+        const before = await renderPanel();
+        server.listed = [listChat({ id: OTHER_CHAT, title: OTHER_CHAT_TITLE, running: false })];
+        await pickFromRecentChats({ user, title: OTHER_CHAT_TITLE });
+        await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+        const followUp = holdNext({ path: "continueConversation" });
+        await user.clear(await screen.findByRole("textbox"));
+        await typeAndSend({ user, text: QUEUED });
+        await waitFor(() => expect(requestsCarrying(QUEUED)).toHaveLength(1));
+
+        // As the project layout does: a new project key unmounts the panel, so nothing stops the
+        // send, and the scope moves. The panel mounted there has its own, idle, chat engine.
+        before.unmount();
+        hostProject.current = { id: scope.projectId, slug: "elsewhere", name: "elsewhere" };
+        act(() => useLangyStore.getState().resetForScope(scope));
+        await act(async () => followUp.fail());
+        await settle();
+        act(() => {
+          engine.set("ready");
+          engine.setMessages([]);
+          engine.setError(undefined);
+        });
+        const { rerender } = await renderPanel();
+        await moveToBillingProject({ rerender });
+        await settle();
+
+        expect(unsent()).toEqual([]);
+        expect(queued()).toEqual([]);
+        expect(screen.queryByText(/wasn't sent|weren't sent/)).not.toBeInTheDocument();
+      });
+    },
+  );
+});

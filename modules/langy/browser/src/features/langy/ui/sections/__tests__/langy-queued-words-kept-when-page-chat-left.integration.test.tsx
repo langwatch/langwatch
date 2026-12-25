@@ -10,7 +10,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ChatTransport, UIMessage } from "ai";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 if (typeof window !== "undefined" && !window.ResizeObserver) {
   Object.defineProperty(window, "ResizeObserver", {
@@ -543,7 +543,7 @@ async function teamSendLands(answerTeamSend: () => void) {
   );
 }
 
-beforeEach(() => {
+function resetWorld() {
   server.seq = 0;
   server.holdNextCreate = null;
   server.log = [];
@@ -578,7 +578,24 @@ beforeEach(() => {
     pendingKickoff: null,
     askOrigin: null,
   });
+}
+
+// The file's first render pays for styles, menus and popovers once; warmed here, outside any test.
+beforeAll(async () => {
+  resetWorld();
+  const user = userEvent.setup({ delay: null });
+  renderPanel();
+  await waitFor(() => {
+    if (useLangyStore.getState().awaitingOpeningChoice)
+      throw new Error("opening choice still pending");
+  });
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+  await user.click(screen.getByRole("button", { name: "Recent chats" }));
+  cleanup();
 });
+
+beforeEach(resetWorld);
 
 afterEach(() => {
   cleanup();
@@ -590,7 +607,7 @@ describe("given a page chat's first send waits for its ids, with words queued be
     ({ leave }) => {
       /** @scenario "Words queued in a page chat left while its first send waits stay with that chat" */
       it("keeps the words for the page chat alone, waiting there on return, and sends them once into it", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const sends = await pageChatWaitsWithWordsQueued({ user, outcome: "lands" });
         await leavePageChat({ user, leave });
 
@@ -636,7 +653,7 @@ describe("given a page chat's first send waits for its ids, with words queued be
 
       /** @scenario "Words queued in a left page chat whose first send fails are never sent by themselves" */
       it("shows the words as not sent, as text, and never sends them when the page chat's send fails", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const sends = await pageChatWaitsWithWordsQueued({ user, outcome: "fails" });
         await leavePageChat({ user, leave });
         expect(setAside()).toEqual([QUEUED]);
