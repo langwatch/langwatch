@@ -94,6 +94,7 @@ function nurturing({
       claims,
       users,
       channel,
+      holds: { findHeldSignUps },
       customerIoFor: (input) =>
         NurturingService.createAccepting({ ...input, holds: { findHeldSignUps } }),
       replay: { replay: async () => undefined },
@@ -163,6 +164,15 @@ const accepted = ({ screeningId = "s_1" } = {}) =>
   });
 
 const held = async () => ["user-1"];
+
+/** A hold organization settles once the accepted fact is out, as its Accept does. */
+function settling() {
+  let active = true;
+  return {
+    read: async () => (active ? ["user-1"] : []),
+    settle: () => void (active = false),
+  };
+}
 
 describe("given a sign-up waiting on review", () => {
   /** @scenario A held sign-up reaches Customer.io with nothing */
@@ -452,10 +462,12 @@ describe("given whether a person is held cannot be read", () => {
 
 describe("when staff accept a held sign-up", () => {
   /** @scenario An accepted held sign-up is identified with how long it waited */
-  it("identifies once and tracks signup_accepted once, though the hold is not settled", async () => {
-    const { deliverFact, sent } = nurturing({ findHeldSignUps: held });
+  it("identifies once and tracks signup_accepted once, once the hold is settled", async () => {
+    const hold = settling();
+    const { deliverFact, sent } = nurturing({ findHeldSignUps: hold.read });
 
     await deliverFact(created);
+    hold.settle();
     await deliverFact(accepted());
     await deliverFact(accepted({ screeningId: "s_2" }));
 
@@ -485,11 +497,13 @@ describe("when staff accept a held sign-up", () => {
   /** @scenario An accepted held sign-up is identified with how long it waited */
   it("fails a refused send and sends it on the retry", async () => {
     let answer = 400;
+    const hold = settling();
     const { customerIo, deliverFact, sent } = nurturing({
       status: () => answer,
-      findHeldSignUps: held,
+      findHeldSignUps: hold.read,
     });
     await customerIo.isHeld({ userId: "user-1", path: "test" });
+    hold.settle();
 
     await expect(deliverFact(accepted())).rejects.toThrow("HTTP 400");
     answer = 200;
@@ -513,11 +527,13 @@ describe("when staff accept an account that needs no greeting", () => {
 
   /** @scenario An Accept greets nobody who was not waiting, or who is switched off */
   it("sends nothing for a deactivated one", async () => {
+    const hold = settling();
     const { customerIo, deliverFact, fetchFn } = nurturing({
       users: jane({ deactivatedAt: new Date(2_000) }),
-      findHeldSignUps: held,
+      findHeldSignUps: hold.read,
     });
     await customerIo.isHeld({ userId: "user-1", path: "test" });
+    hold.settle();
 
     await deliverFact(accepted());
 

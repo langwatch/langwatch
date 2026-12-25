@@ -157,6 +157,7 @@ export class NurturingModule implements NurturingApi {
           claims: repositories.claims,
           users: dependencies.users,
           channel: channels.customerIo,
+          holds: dependencies.organizations,
           customerIoFor: acceptingGate(dependencies.organizations),
           replay: NurturingSignupReplayService.create({
             organizations: dependencies.organizations,

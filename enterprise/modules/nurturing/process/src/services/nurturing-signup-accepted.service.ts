@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { NurturingSignalOf } from "@langwatch/enterprise-nurturing-contract";
 import { createLogger } from "@langwatch/observability";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { CustomerIoChannel } from "../channels/customer-io.channel.ts";
@@ -21,6 +22,8 @@ type SignupAcceptedDependencies = Readonly<{
   users: Pick<UserApi, "findById" | "getProfiles">;
   channel: CustomerIoChannel;
   replay: Pick<NurturingSignupReplayService, "replay">;
+  /** The hold as organization reads it: the accepted fact goes out before it is settled. */
+  holds: Pick<OrganizationApi, "findHeldSignUps">;
   /** Treats this person as accepted: the Accept may still be settling the hold. */
   customerIoFor: (input: {
     userId: string;
@@ -41,8 +44,8 @@ export class NurturingSignupAcceptedService {
   private constructor(private readonly dependencies: SignupAcceptedDependencies) {}
 
   /**
-   * Everything is read before anything is sent. A failed read or a refused send gives back the
-   * signal's claim and fails the delivery, so this person's job alone retries.
+   * Everything is read before anything is sent. A failed read, a refused send or a hold not yet
+   * settled gives back the signal's claim and fails the delivery: only this person's job retries.
    */
   async deliver({
     signal,
@@ -75,6 +78,7 @@ export class NurturingSignupAcceptedService {
       read: () => NurturingHeldBackService.create(claims).wasPersonHeld({ userId }),
     });
     if (!held) return;
+    await this.throwWhileHeld({ userId });
     const user = await readFor({
       step: "the person",
       read: () => users.findById({ id: userId }),
@@ -111,5 +115,19 @@ export class NurturingSignupAcceptedService {
     } catch (error) {
       await stage.discard({ error });
     }
+  }
+
+  /**
+   * Organization publishes the fact before it settles the hold, and every other send for this
+   * person is still held meanwhile: the replay waits for the settlement, on the queue's retry.
+   */
+  private async throwWhileHeld({ userId }: Readonly<{ userId: string }>): Promise<void> {
+    const step = "the hold";
+    const heldIds = await readFor({
+      step,
+      read: () => this.dependencies.holds.findHeldSignUps({ userIds: [userId] }),
+    });
+    if (!heldIds.includes(userId)) return;
+    throw Object.assign(new Error("the sign-up hold is not settled yet"), { step });
   }
 }

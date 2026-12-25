@@ -809,6 +809,13 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And an account whose attempt the daily sweep removed still gets its accepted fact and is freed
 
   @unit
+  Scenario: An Accept whose settlement failed is pressed again and published again
+    Given SIGN_UP_SCREENING is "enforce"
+    And an operator accepted a held sign-up, and its accepted fact went out but the hold was not settled
+    When the operator accepts it again in Ops
+    Then the account is still offered for Accept, its accepted fact is recorded again and the hold is settled
+
+  @unit
   Scenario: The hold outlives the 90-day attempt sweep
     Given SIGN_UP_SCREENING is "enforce"
     And "xkqzvbtw@gmail.com" signed up, was put under review and was accepted 91 days ago

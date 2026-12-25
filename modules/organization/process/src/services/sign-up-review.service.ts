@@ -139,7 +139,8 @@ export class SignUpReviewService {
 
   /**
    * Each open review's screening, oldest first, and a waiting hold's whose attempt was swept or
-   * settled otherwise: a switched-off account still waits for Accept.
+   * settled otherwise: a switched-off account still waits for Accept. An Accept whose settlement
+   * failed after its fact went out publishes it again, so nurturing's replay runs again too.
    */
   async #openScreenings({
     userId,
@@ -161,7 +162,7 @@ export class SignUpReviewService {
       return { screenings, hold };
     }
     const attempt = await this.dependencies.attempts.findState({ screeningId: hold.screeningId });
-    if (attempt?.review === settling) return { screenings, hold };
+    if (settling === "switched_off" && attempt?.review === settling) return { screenings, hold };
     const held = { screeningId: hold.screeningId, decision: hold.decision };
     return { screenings: [...screenings, held], hold };
   }

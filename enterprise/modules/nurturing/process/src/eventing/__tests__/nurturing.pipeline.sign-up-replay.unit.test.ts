@@ -132,12 +132,15 @@ async function world({
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
       return body.batch ?? [body];
     });
-  const accept = async ({ screeningId = "s_1", occurredAt = 91_000 } = {}) => {
-    await deliver({
+  const acceptedFact = ({ screeningId = "s_1", occurredAt = 91_000 } = {}) =>
+    deliver({
       type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
       data: { screeningId, operatorId: "user_ops", occurredAt },
     });
+  /** Staff's Accept once organization settled it: the hold is lifted when the fact lands. */
+  const accept = async (input: Parameters<typeof acceptedFact>[0] = {}) => {
     hold.active = false;
+    await acceptedFact(input);
   };
   const onboard = () =>
     deliver({
@@ -150,7 +153,18 @@ async function world({
         primaryIntent: "LLM_OPS",
       },
     });
-  return { accept, deliver, fetchFn, hold, module, onboard, organizations, repositories, sent };
+  return {
+    accept,
+    acceptedFact,
+    deliver,
+    fetchFn,
+    hold,
+    module,
+    onboard,
+    organizations,
+    repositories,
+    sent,
+  };
 }
 
 /**
@@ -207,6 +221,48 @@ describe("given a held sign-up that onboarded", () => {
     await accept({ screeningId: "s_2" });
 
     expect(sent()).toHaveLength(first);
+  });
+});
+
+describe("given the accepted fact lands before organization settles the hold", () => {
+  /** @scenario An Accept that lands before its hold is settled waits for the settlement */
+  it("rejects and sends nothing while held, then sends everything once the hold is lifted", async () => {
+    const { acceptedFact, hold, onboard, sent } = await world({ memberships: [membership] });
+    await onboard();
+
+    await expect(acceptedFact()).rejects.toThrow("the sign-up hold is not settled yet");
+    expect(sent()).toEqual([]);
+
+    hold.active = false;
+    await acceptedFact();
+
+    expect(names(sent())).toEqual([
+      "identify",
+      "identify",
+      "identify",
+      "group",
+      "signed_up",
+      "identify",
+      "signup_accepted",
+    ]);
+  });
+
+  /** @scenario An Accept pressed again after its retries ran out sends the whole replay */
+  it("sends the whole replay on a second Accept once every retry of the first has failed", async () => {
+    const { acceptedFact, hold, onboard, sent } = await world({ memberships: [membership] });
+    await onboard();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(acceptedFact()).rejects.toThrow("the sign-up hold is not settled yet");
+    }
+    expect(sent()).toEqual([]);
+
+    // The second Accept settles the hold and publishes the fact again.
+    hold.active = false;
+    await acceptedFact({ occurredAt: 95_000 });
+
+    expect(names(sent()).filter((name) => name === "signed_up")).toHaveLength(1);
+    expect(names(sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
+    expect(names(sent()).at(-1)).toBe("signup_accepted");
   });
 });
 
@@ -462,8 +518,9 @@ describe("given a held sign-up that used the product while it waited", () => {
 describe("given an accepted fact as organization records it", () => {
   /** @scenario An accepted held sign-up is identified with how long it waited */
   it("greets a person something was held back from, with no more said on the fact", async () => {
-    const { deliver, onboard, sent } = await world({ memberships: [membership] });
+    const { deliver, hold, onboard, sent } = await world({ memberships: [membership] });
     await onboard();
+    hold.active = false;
 
     await deliver({
       type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,

@@ -406,6 +406,20 @@ Feature: Nurturing sends the signals its owners record
     And a send Customer.io refuses is retried
 
   @unit
+  Scenario: An Accept that lands before its hold is settled waits for the settlement
+    Given a held sign-up whose accepted fact arrives while organization still holds it
+    When the fact is delivered
+    Then Customer.io is sent nothing and the delivery fails, so its job retries
+    And the retry once the hold is settled sends everything once
+
+  # A job retries 25 times over about 1 to 2.5 hours, then blocks its group with the job kept.
+  @unit
+  Scenario: An Accept pressed again after its retries ran out sends the whole replay
+    Given an accepted fact whose every delivery failed while the person was still held
+    When staff accept it again and the hold is settled
+    Then the whole replay is sent once, ending with "signup_accepted"
+
+  @unit
   Scenario: An Accept sends what was held back about an onboarded sign-up, in order
     Given a held sign-up that created an organization during onboarding
     When staff accept it

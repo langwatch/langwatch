@@ -316,6 +316,28 @@ describe("SignUpReviewService", () => {
         expect.objectContaining({ underReview: false, review: "accepted" }),
       ]);
     });
+
+    /** @scenario "An Accept whose settlement failed is pressed again and published again" */
+    it("publishes the accepted fact again on a second Accept after the first failed to settle", async () => {
+      await screened({ screeningId: "s_1", userId: "user_sam", decision: "unsure" });
+      await held({ userId: "user_sam", screeningId: "s_1", decision: "unsure" });
+      const settle = holds.settle.bind(holds);
+      holds.settle = async () => {
+        holds.settle = settle;
+        throw new Error("the review store is unreachable");
+      };
+
+      await expect(service.accept({ userId: "user_sam", operatorId: "user_ops" })).rejects.toThrow(
+        "the review store is unreachable",
+      );
+      expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
+        expect.objectContaining({ screeningId: "s_1", underReview: true }),
+      ]);
+      await service.accept({ userId: "user_sam", operatorId: "user_ops" });
+
+      expect(accepted.map((fact) => fact.screeningId)).toEqual(["s_1", "s_1"]);
+      expect(await holds.find({ userId: "user_sam" })).toMatchObject({ underReview: false });
+    });
   });
 
   describe("switchedOff()", () => {
