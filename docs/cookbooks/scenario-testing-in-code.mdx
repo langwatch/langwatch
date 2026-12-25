@@ -6,7 +6,11 @@ description: Create Anna's customer and order in a pytest test or vitest hooks, 
 ---
 
 <Note>
-  **Not yet available:** `state=` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript) that is not published yet, so these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. To get the release, install the latest version with:
+  **Not yet available:** no release of `langwatch-scenario` (Python) or `@langwatch/scenario` (TypeScript) up to and including 2.0.0 has `state=`, the `scenario` marker or the setup and teardown reporting, so these examples do not run on 2.0.0 as written.
+
+  On 2.0.0, keep the setup and teardown, leave out `state`, and put the ids in the scenario description, which the judge and the simulated user read. Pass the set to `scenario.run` as `set_id` in Python or `setId` in TypeScript. LangWatch shows no setup or teardown on those runs.
+
+  Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version. The TypeScript reporting also needs vitest 4.1 or later. Once a release adds them, upgrade with:
 
   ```bash
   uv add langwatch-scenario                            # Python
