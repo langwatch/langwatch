@@ -401,16 +401,16 @@ Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:248`
 Answers at `/api/evaluators/:idOrSlug`, `/api/v1/evaluators/:idOrSlug`; also, undocumented, `/api/evaluators/2026-08-07/:idOrSlug`, `/api/v1/evaluators/2026-08-07/:idOrSlug`, `/api/evaluators/latest/:idOrSlug`, `/api/v1/evaluators/latest/:idOrSlug`.
 
 ```typescript
-// Params: evaluatorIdOrSlugParamsSchema, ../contract/src/evaluator-rest.schemas.ts:94
+// Params: evaluatorIdOrSlugParamsSchema, ../contract/src/evaluator-rest.schemas.ts:93
 interface Params {
   idOrSlug: string;
 }
-// Query: evaluatorRestGetQuerySchema, ../contract/src/evaluator-rest.schemas.ts:302
+// Query: evaluatorRestGetQuerySchema, ../contract/src/evaluator-rest.schemas.ts:301
 interface Query {
   label?: string;
   version?: number;
 }
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:79
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:78
 ```
 
 #### `POST /` · `postApiEvaluators`
@@ -422,8 +422,8 @@ Permission `evaluations:create`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
 ```typescript
-type Body = z.infer<typeof createEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:253
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:79
+type Body = z.infer<typeof createEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:252
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:78
 ```
 
 #### `PUT /:id` · `putApiEvaluatorsById`
@@ -435,12 +435,12 @@ Permission `evaluations:update`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
 ```typescript
-// Params: evaluatorIdParamsSchema, ../contract/src/evaluator-rest.schemas.ts:85
+// Params: evaluatorIdParamsSchema, ../contract/src/evaluator-rest.schemas.ts:84
 interface Params {
   id: string;
 }
-type Body = z.infer<typeof updateEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:277
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:79
+type Body = z.infer<typeof updateEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:276
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:78
 ```
 
 #### `DELETE /:id` · `deleteApiEvaluatorsById`
@@ -452,8 +452,8 @@ Permission `evaluations:delete`. Credential `project`. Declared at `src/transpor
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof evaluatorIdParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:85
-// Response: archivedEvaluatorResponseSchema, ../contract/src/evaluator-rest.schemas.ts:101
+type Params = z.infer<typeof evaluatorIdParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:84
+// Response: archivedEvaluatorResponseSchema, ../contract/src/evaluator-rest.schemas.ts:100
 interface Response {
   success: boolean;
 }
@@ -468,11 +468,11 @@ Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:353`
 Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluatorId/versions`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions`, `/api/evaluators/latest/:evaluatorId/versions`, `/api/v1/evaluators/latest/:evaluatorId/versions`.
 
 ```typescript
-// Params: evaluatorVersionsRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:311
+// Params: evaluatorVersionsRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:310
 interface Params {
   evaluatorId: string;
 }
-type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:341
+type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:340
 ```
 
 #### `PUT /:evaluatorId/labels/:label` · `putApiEvaluatorsLabel`
@@ -484,16 +484,16 @@ Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
 ```typescript
-// Params: evaluatorLabelRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:321
+// Params: evaluatorLabelRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:320
 interface Params {
   evaluatorId: string;
   label: string;
 }
-// Body: evaluatorLabelRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:330
+// Body: evaluatorLabelRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:329
 interface Body {
   version: number;
 }
-// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:352
+// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:351
 interface Response {
   label: string;
   version: number;
@@ -510,8 +510,8 @@ Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:397
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
 ```typescript
-type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:321
-// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:362
+type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:320
+// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:361
 interface Response {
   label: string;
   removed: true;
@@ -554,14 +554,14 @@ Contract `../contract/src/evaluator.trpc.ts:43`, router `src/transport/evaluator
 
 ```typescript
 // evaluators.getAll
-// Input: evaluatorApiProjectInputSchema, ../contract/src/evaluator.schemas.ts:27
+// Input: evaluatorApiProjectInputSchema, ../contract/src/evaluator.schemas.ts:26
 interface Input {
   projectId: string;
 }
 // Output: evaluatorWithFieldsSchema.array() (inline, ../contract/src/evaluator.trpc.ts:47)
 
 // evaluators.getById
-// Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:54
+// Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:53
 interface Input {
   id: string;
   projectId: string;
@@ -569,7 +569,7 @@ interface Input {
 // Output: evaluatorWithFieldsSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:52)
 
 // evaluators.getBySlug
-// Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:92
+// Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:91
 interface Input {
   slug: string;
   projectId: string;
@@ -577,7 +577,7 @@ interface Input {
 // Output: evaluatorSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:56)
 
 // evaluators.listTemplates
-type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:27
+type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:26
 // Output: evaluatorTemplateSchema.array() (inline, ../contract/src/evaluator.trpc.ts:61)
 
 // evaluators.proposeTemplate
@@ -589,8 +589,8 @@ interface Input {
 type Output = z.infer<typeof evaluatorProposalSchema>; // ../contract/src/evaluator-proposal.ts:38
 
 // evaluators.getCreationAllowance
-type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:27
-// Output: evaluatorCreationAllowanceSchema, ../contract/src/evaluator.schemas.ts:42
+type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:26
+// Output: evaluatorCreationAllowanceSchema, ../contract/src/evaluator.schemas.ts:41
 type Output =
   | {
       capped: false;
@@ -602,15 +602,15 @@ type Output =
     };
 
 // evaluators.create
-type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:149
+type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:148
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.update
-type Input = z.infer<typeof evaluatorApiUpdateInputSchema>; // ../contract/src/evaluator.schemas.ts:112
+type Input = z.infer<typeof evaluatorApiUpdateInputSchema>; // ../contract/src/evaluator.schemas.ts:111
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.useWorkflowVersion
-// Input: evaluatorApiUseWorkflowVersionInputSchema, ../contract/src/evaluator.schemas.ts:66
+// Input: evaluatorApiUseWorkflowVersionInputSchema, ../contract/src/evaluator.schemas.ts:65
 interface Input {
   id: string;
   projectId: string;
@@ -619,12 +619,12 @@ interface Input {
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.followLatestWorkflowVersion
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:54
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.getRelatedEntities
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:54
-// Output: evaluatorRelatedEntitiesSchema, ../contract/src/evaluator.schemas.ts:241
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
+// Output: evaluatorRelatedEntitiesSchema, ../contract/src/evaluator.schemas.ts:240
 interface Output {
   workflow: {
     id: string;
@@ -633,7 +633,7 @@ interface Output {
 }
 
 // evaluators.listByWorkflow
-// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:293
+// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:292
 interface Input {
   workflowId: string;
   projectId: string;
@@ -645,19 +645,19 @@ type Output = {
 }[];
 
 // evaluators.cascadeArchive
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:54
-type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:263
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
+type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:262
 
 // evaluators.delete
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:54
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.getWorkflowFields
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:54
-type Output = z.infer<typeof evaluatorWorkflowFieldsSchema>; // ../contract/src/evaluator.schemas.ts:231
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
+type Output = z.infer<typeof evaluatorWorkflowFieldsSchema>; // ../contract/src/evaluator.schemas.ts:230
 
 // evaluators.getCopies
-// Input: evaluatorApiEvaluatorInputSchema, ../contract/src/evaluator.schemas.ts:81
+// Input: evaluatorApiEvaluatorInputSchema, ../contract/src/evaluator.schemas.ts:80
 interface Input {
   projectId: string;
   evaluatorId: string;
@@ -671,7 +671,7 @@ type Output = {
 }[];
 
 // evaluators.copy
-// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:163
+// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:162
 interface Input {
   evaluatorId: string;
   projectId: string;
@@ -680,27 +680,27 @@ interface Input {
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.pushToCopies
-// Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:123
+// Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:122
 interface Input {
   projectId: string;
   evaluatorId: string;
   copyIds?: string[];
 }
-// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:274
+// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:273
 interface Output {
   pushedTo: number;
   selectedCopies: number;
 }
 
 // evaluators.syncFromSource
-type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:81
-// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:282
+type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:80
+// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:281
 interface Output {
   ok: true;
 }
 
 // evaluators.getHistory
-type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:81
+type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:80
 // Output: inline, ../contract/src/evaluator.trpc.ts:134
 type Output = {
   id: string;
@@ -715,21 +715,21 @@ type Output = {
 }[];
 
 // evaluators.disableAsEvaluator
-type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:293
-// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:313
+type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:292
+// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:312
 interface Output {
   success: boolean;
 }
 
 // evaluators.toggleSaveAsEvaluator
-// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:305
+// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:304
 interface Input {
   workflowId: string;
   projectId: string;
   isEvaluator: boolean;
   isComponent: boolean;
 }
-type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:313
+type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:312
 
 // evaluators.listVersions
 // Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:160
