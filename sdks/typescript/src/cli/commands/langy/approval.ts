@@ -160,18 +160,15 @@ export function approvalCardFor({
  * reaches (a bare pattern once covered every python command on the machine).
  */
 export function grantCoverageSentence(patterns: string[]): string | null {
-  const exact = patterns.some((pattern) => pattern.startsWith(EXACT_COMMAND));
+  // A line with a part granted only as written is named by that sentence alone.
+  if (patterns.some((pattern) => pattern.startsWith(EXACT_COMMAND))) {
+    return "The session grant covers only this exact command.";
+  }
   const covered = patterns
-    .filter((pattern) => !pattern.startsWith(EXACT_COMMAND))
     .map((pattern) => pattern.replace(/ \*$/, ""))
     .filter((pattern) => pattern !== "");
-  const sentences = [
-    covered.length > 0
-      ? `The session grant covers every command that starts with ${patternPhrase(covered)}.`
-      : null,
-    exact ? "The session grant covers only this exact command." : null,
-  ].filter((sentence) => sentence !== null);
-  return sentences.length === 0 ? null : sentences.join(" ");
+  if (covered.length === 0) return null;
+  return `The session grant covers every command that starts with ${patternPhrase(covered)}.`;
 }
 
 // ---------------------------------------------------------------------------

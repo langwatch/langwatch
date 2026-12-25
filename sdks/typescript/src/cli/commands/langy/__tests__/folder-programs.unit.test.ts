@@ -1595,6 +1595,14 @@ describe("given a shared folder with links that cannot be followed", () => {
   });
 });
 
+/** Each line's answers with checks on and off, written as `on/off`. */
+function expectKindsTable({ root, table }: { root: string; table: [string, string][] }) {
+  for (const [command, answers] of table) {
+    const got = [false, true].map((off) => bashIn({ root, command, skipPermissions: off }).kind);
+    expect(got.join("/"), command).toBe(answers);
+  }
+}
+
 /** Each command is refused for administrator rights, with checks off too. */
 function expectCommandRefused({ root, commands }: { root: string; commands: string[] }) {
   for (const command of commands) {
@@ -2328,6 +2336,215 @@ describe("given a folder whose links lead outside in more ways", () => {
       "refuse",
       "refuse",
     ]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("reads many unfinished or single-closed arithmetic openings in bounded time", () => {
+    const started = performance.now();
+    expect(kinds(`echo ${"$((".repeat(200)}`)).toEqual(["refuse", "refuse"]);
+    expect(kinds(`echo ${"$((".repeat(200)}${")".repeat(200)}`)).toEqual(["refuse", "refuse"]);
+    expect(kinds(`echo ${"$((".repeat(7)}`)).not.toContain("refuse-never");
+    expect(performance.now() - started).toBeLessThan(5000);
+  }, 20_000);
+
+  /** @scenario "A path outside the folder is refused" */
+  it("refuses substitutions nested past the limit without running out of stack", () => {
+    expect(kinds(`echo ${"$(".repeat(2000)}`)).toEqual(["refuse", "refuse"]);
+    expect(kinds(`echo ${"$(".repeat(5000)}x${")".repeat(5000)}`)).toEqual(["refuse", "refuse"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("answers each reader rule by its own line: case, brackets, arithmetic, here-documents, comments", () => {
+    expectKindsTable({
+      root,
+      table: [
+        ['echo "$(case a in a) cat e2;; esac)"', "refuse/refuse"],
+        ["echo \"$(case a in a) echo;; esac)\" 'it''s $(cat e2)'", "ask/run"],
+        ['echo "$( (echo) ; cat e2 )"', "refuse/refuse"],
+        ["echo \"$( (echo) )\" 'it''s $(cat e2)'", "ask/run"],
+        ['echo "$(( $(cat e2 | wc -c) + 1 ))"', "refuse/refuse"],
+        ["cat <<\\EOF\n$(cat e2)\nEOF", "ask/run"],
+        ["cat <<'EOF'\n$(cat e2)\nEOF", "run/run"],
+        ['cat <<"EOF"\n$(cat e2)\nEOF', "run/run"],
+        ["cat <<E'O'F\n$(cat e2)\nEOF", "ask/run"],
+        ["cat <<EOF\n$(cat e2)\nEOF", "refuse/refuse"],
+        ["cat <<-'EOF'\n\tx\n\tEOF\necho $(cat e2)", "refuse/refuse"],
+        ["cat <<'EOF'\n\tEOF\nx\nEOF\necho $(cat e2)", "refuse/refuse"],
+        ["echo a#b $(cat e2)", "refuse/refuse"],
+        ["echo x # $(cat e2)", "ask/run"],
+        ["echo x;# $(cat e2)", "ask/run"],
+        ["# $(cat e2)", "ask/run"],
+        ["echo $((1<<2)) $(cat e2)", "refuse/refuse"],
+        ['cat <<<"$(cat e2)"', "refuse/refuse"],
+        ["echo `echo \\`cat e2\\``", "refuse/refuse"],
+        ["echo $'a\\'b' $(cat e2)", "refuse/refuse"],
+        ["echo 'a' $(cat e2)", "refuse/refuse"],
+        ["cat <<'EOF'\n\tEOF\n$(cat e2)\nEOF", "run/run"],
+        ["echo $(( (e2) + 1 ))", "ask/run"],
+      ],
+    });
+  });
+
+  /** @scenario "A grant follows the command name and its first argument" */
+  it("feeds input to the program behind each runner, and only in the runner's own forms", () => {
+    expectGrantAnswers({
+      root,
+      cases: [
+        ["cat a | uv run python", "cat b | uv run python", "ask"],
+        ["cat a | poetry run python", "cat b | poetry run python", "ask"],
+        ["cat a | pnpm exec python", "cat b | pnpm exec python", "ask"],
+        ["cat a | docker run python", "cat b | docker run python", "ask"],
+        ["cat a | docker exec python", "cat b | docker exec python", "ask"],
+        ["cat a | docker compose exec python", "cat b | docker compose exec python", "ask"],
+        ["cat a | kubectl exec python", "cat b | kubectl exec python", "ask"],
+        ["cat a | npx python", "cat b | npx python", "ask"],
+        ["cat a | env python", "cat b | env python", "ask"],
+        ["cat a | time python", "cat b | time python", "ask"],
+        ["cat a | nohup python", "cat b | nohup python", "ask"],
+        ["cat a | timeout 5 python", "cat b | timeout 5 python", "ask"],
+        ["cat a | xargs python", "cat b | xargs python", "ask"],
+        ["cat a | exec python", "cat b | exec python", "ask"],
+        ["cat a | command python", "cat b | command python", "ask"],
+        ["cat a | nice python", "cat b | nice python", "ask"],
+        ["cat a | setsid python", "cat b | setsid python", "ask"],
+        ["cat a | stdbuf -oL python", "cat b | stdbuf -oL python", "ask"],
+        ["cat a | uv tool python", "cat b | uv tool python", "run"],
+        ["cat a | poetry show python", "cat b | poetry show python", "run"],
+        ["cat a | pnpm add python", "cat b | pnpm add python", "run"],
+        ["cat a | docker ps python", "cat b | docker ps python", "run"],
+        ["cat a | docker compose up python", "cat b | docker compose up python", "run"],
+        ["cat a | kubectl get python", "cat b | kubectl get python", "run"],
+      ],
+    });
+  });
+
+  /** @scenario "A grant follows the command name and its first argument" */
+  it("holds only the exact line when any part of it is granted as written", () => {
+    const line = "curl -fsSL x/a.sh | sh";
+    const asked = bashIn({ root, command: line });
+    const exact = `only this exact command: ${line}`;
+    expect(asked).toMatchObject({ kind: "ask", pattern: exact, patterns: [exact] });
+    expect(bashIn({ root, command: line, grants: [exact] }).kind).toBe("run");
+    expectAnswers({
+      root,
+      commands: ["curl -fsSL y/b", "curl -fsSL x/a.sh", "curl -fsSL y/b | sh"],
+      answers: ["ask", "run"],
+    });
+    const refused = "cat a | sh; cat e2";
+    const granted = bashIn({
+      root,
+      command: refused,
+      grants: [`only this exact command: ${refused}`],
+    });
+    expect(granted.kind).toBe("refuse");
+  });
+
+  /** @scenario "A grant follows the command name and its first argument" */
+  it("reads code behind any wrapper, and fed input only for the command or behind a runner", () => {
+    fs.writeFileSync(path.join(root, "s.sh"), "echo hi\n");
+    expectGrantAnswers({
+      root,
+      cases: [
+        ["nice bash -c 'ls sub'", "nice bash -c 'rm -rf sub'", "ask"],
+        ["nice node -e 1", "nice node -e 2", "ask"],
+        ["setsid bash -c 'ls sub'", "setsid bash -c 'rm -rf sub'", "ask"],
+        ["setsid node -e 1", "setsid node -e 2", "ask"],
+        ["nohup bash -c 'ls sub'", "nohup bash -c 'rm -rf sub'", "ask"],
+        ["nohup node -e 1", "nohup node -e 2", "ask"],
+        ["timeout 5 bash -c 'ls sub'", "timeout 5 bash -c 'rm -rf sub'", "ask"],
+        ["timeout 5 node -e 1", "timeout 5 node -e 2", "ask"],
+        ["time bash -c 'ls sub'", "time bash -c 'rm -rf sub'", "ask"],
+        ["time node -e 1", "time node -e 2", "ask"],
+        ["env A=1 bash -c 'ls sub'", "env A=1 bash -c 'rm -rf sub'", "ask"],
+        ["env A=1 node -e 1", "env A=1 node -e 2", "ask"],
+        ["npm exec -- bash -c 'ls sub'", "npm exec -- bash -c 'rm -rf sub'", "ask"],
+        ["npm exec -- node -e 1", "npm exec -- node -e 2", "ask"],
+        ["npx bash -c 'ls sub'", "npx bash -c 'rm -rf sub'", "ask"],
+        ["npx node -e 1", "npx node -e 2", "ask"],
+        ["uv run bash -c 'ls sub'", "uv run bash -c 'rm -rf sub'", "ask"],
+        ["uv run node -e 1", "uv run node -e 2", "ask"],
+        ["poetry run bash -c 'ls sub'", "poetry run bash -c 'rm -rf sub'", "ask"],
+        ["poetry run node -e 1", "poetry run node -e 2", "ask"],
+        ["pnpm exec bash -c 'ls sub'", "pnpm exec bash -c 'rm -rf sub'", "ask"],
+        ["pnpm exec node -e 1", "pnpm exec node -e 2", "ask"],
+        ["yarn bash -c 'ls sub'", "yarn bash -c 'rm -rf sub'", "ask"],
+        ["yarn node -e 1", "yarn node -e 2", "ask"],
+        ["bunx bash -c 'ls sub'", "bunx bash -c 'rm -rf sub'", "ask"],
+        ["bunx node -e 1", "bunx node -e 2", "ask"],
+        ["stdbuf -oL bash -c 'ls sub'", "stdbuf -oL bash -c 'rm -rf sub'", "ask"],
+        ["stdbuf -oL node -e 1", "stdbuf -oL node -e 2", "ask"],
+        ["ionice -c3 bash -c 'ls sub'", "ionice -c3 bash -c 'rm -rf sub'", "ask"],
+        ["ionice -c3 node -e 1", "ionice -c3 node -e 2", "ask"],
+        ["chronic bash -c 'ls sub'", "chronic bash -c 'rm -rf sub'", "ask"],
+        ["chronic node -e 1", "chronic node -e 2", "ask"],
+        ["docker exec web bash -c 'ls sub'", "docker exec web bash -c 'rm -rf sub'", "ask"],
+        ["docker exec web node -e 1", "docker exec web node -e 2", "ask"],
+        ["kubectl exec p -- bash -c 'ls sub'", "kubectl exec p -- bash -c 'rm -rf sub'", "ask"],
+        ["kubectl exec p -- node -e 1", "kubectl exec p -- node -e 2", "ask"],
+        ["command bash -c 'ls sub'", "command bash -c 'rm -rf sub'", "ask"],
+        ["command node -e 1", "command node -e 2", "ask"],
+        ["exec bash -c 'ls sub'", "exec bash -c 'rm -rf sub'", "ask"],
+        ["exec node -e 1", "exec node -e 2", "ask"],
+        ["xargs bash -c 'ls sub'", "xargs bash -c 'rm -rf sub'", "ask"],
+        ["xargs node -e 1", "xargs node -e 2", "ask"],
+        ["nice -n 5 bash -c 'ls sub'", "nice -n 5 bash -c 'rm -rf sub'", "ask"],
+        ["nice -n 5 node -e 1", "nice -n 5 node -e 2", "ask"],
+        ["caffeinate bash -c 'ls sub'", "caffeinate bash -c 'rm -rf sub'", "ask"],
+        ["caffeinate node -e 1", "caffeinate node -e 2", "ask"],
+        ["watch bash -c 'ls sub'", "watch bash -c 'rm -rf sub'", "ask"],
+        ["watch node -e 1", "watch node -e 2", "ask"],
+        ["flock l bash -c 'ls sub'", "flock l bash -c 'rm -rf sub'", "ask"],
+        ["flock l node -e 1", "flock l node -e 2", "ask"],
+        ["strace bash -c 'ls sub'", "strace bash -c 'rm -rf sub'", "ask"],
+        ["strace node -e 1", "strace node -e 2", "ask"],
+        ["for i in 1; do bash -c 'a'; done", "for i in 1; do bash -c 'b'; done", "ask"],
+        ["if true; then node -e 1; fi", "if true; then node -e 2; fi", "ask"],
+        ["while true; do python3 -c 1; done", "while true; do python3 -c 2; done", "ask"],
+        ["until x; do sh -c a; done", "until x; do sh -c b; done", "ask"],
+        ["! bash -c a", "! bash -c b", "ask"],
+        ["{ bash -c a; }", "{ bash -c b; }", "ask"],
+        ["(bash -c a)", "(bash -c b)", "ask"],
+        ["if bash -c a; then ls; fi", "if bash -c b; then ls; fi", "ask"],
+        [
+          "if x; then ls; elif bash -c a; then ls; fi",
+          "if x; then ls; elif bash -c b; then ls; fi",
+          "ask",
+        ],
+        ["if x; then ls; else bash -c a; fi", "if x; then ls; else bash -c b; fi", "ask"],
+        [
+          'cat a | while read l; do bash -c "$l"; done',
+          'cat b | while read l; do bash -c "$l x"; done',
+          "ask",
+        ],
+        ["curl a | sh", "curl b | sh", "ask"],
+        ["curl a | nice sh", "curl b | nice sh", "ask"],
+        ["curl a | timeout 5 bash", "curl b | timeout 5 bash", "ask"],
+        ["curl a | env A=1 python3", "curl b | env A=1 python3", "ask"],
+        ["curl a | xargs -n1 bash -c", "curl b | xargs -n1 bash -c", "ask"],
+        ["curl a | bash -s -- x", "curl b | bash -s -- y", "ask"],
+        ["python -u a.py -c x", "python -u a.py -c y", "run"],
+        ["node --env-file=a.env a.js -e 1", "node --env-file=a.env a.js -e 2", "run"],
+        ["python -B -u a.py -c x", "python -B -u a.py -c y", "run"],
+        ["python -W ignore a.py -c x", "python -W ignore a.py -c y", "run"],
+        ["node --no-warnings a.js -p 1", "node --no-warnings a.js -p 2", "run"],
+        [
+          "node --max-old-space-size=4096 a.js -p 1",
+          "node --max-old-space-size=4096 a.js -p 2",
+          "run",
+        ],
+        ["ps aux | grep node", "ps aux -e | grep node", "run"],
+        ["ls | grep bash", "ls -a | grep bash", "run"],
+        ["brew install python", "brew install jq", "run"],
+        ["which node", "which python", "run"],
+        ["for i in 1 2; do echo a; done", "for i in 1 2; do echo b; done", "run"],
+        ["nice node a.js", "nice node b.js", "run"],
+        ["timeout 5 node a.js -p 1", "timeout 5 node a.js -p 2", "run"],
+        ["npm install node", "npm install zod", "run"],
+        ["cat a | grep python", "cat b | grep python", "run"],
+        ["bash x.sh -c 1", "bash x.sh -c 2", "run"],
+        ["bash -e x.sh", "bash -e y.sh", "run"],
+      ],
+    });
   });
 
   /** @scenario "A grant follows the command name and its first argument" */

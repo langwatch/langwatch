@@ -15,7 +15,7 @@ import type {
 import { gitFindsWorkTree } from "./executor";
 import { folderAnswers, type FolderAnswers } from "./folder-programs";
 import { isPlainCommand, outputCopyAt } from "./plain-command";
-import { substitutionBodies } from "./substitutions";
+import { readSubstitutions, type Substitution } from "./substitutions";
 
 /** What the CLI does with one call. */
 export type PolicyDecision =
@@ -2202,19 +2202,32 @@ export const EXACT_COMMAND = "only this exact command: ";
 interface CodeOptions {
   code: RegExp;
   values: RegExp;
+  /** Options that take no value, skipped like any other. */
+  flags?: RegExp;
 }
 
 const SHELL: CodeOptions = {
   code: /^-[A-Za-z]*[cs]/,
   values: /^[-+][A-Za-z]*[oO]$|^--(?:rcfile|init-file)$/,
 };
-const SCRIPT = (code: RegExp, values = /^$/): CodeOptions => ({ code, values });
+const SCRIPT = (code: RegExp, values = /^$/, flags?: RegExp): CodeOptions => ({
+  code,
+  values,
+  ...(flags === undefined ? {} : { flags }),
+});
 
 /** Shells and interpreters by name, with the options that hand them code on the line. */
 const CODE_OPTIONS: ReadonlyMap<string, CodeOptions> = new Map([
   ...["bash", "sh", "zsh", "dash", "ksh"].map((name) => [name, SHELL] as const),
-  ["python", SCRIPT(/^-[A-Za-z]*c/, /^-[WX]$/)],
-  ["node", SCRIPT(/^(?:-[A-Za-z]*[ep]|--eval|--print)/, /^(?:-r|--require|--import|--loader)$/)],
+  ["python", SCRIPT(/^-[A-Za-z]*c/, /^-[WX]$/, /^-[bBdEhiIOqRsSuvVxP]+$/)],
+  [
+    "node",
+    SCRIPT(
+      /^(?:-[A-Za-z]*[ep]|--eval|--print)/,
+      /^(?:-r|--require|--import|--loader)$/,
+      /^--(?:no-|experimental-|trace-|enable-|expose-|inspect|watch|preserve-symlinks)/,
+    ),
+  ],
   ["perl", SCRIPT(/^-[A-Za-z]*[eE]/, /^-[IM]$/)],
   ["ruby", SCRIPT(/^-[A-Za-z]*e/, /^-[rI]$/)],
   ["php", SCRIPT(/^-r/)],
@@ -2226,23 +2239,26 @@ const CODE_OPTIONS: ReadonlyMap<string, CodeOptions> = new Map([
 const programName = (word: string): string =>
   grantName(path.basename(word).replace(/(?<=[a-z])[\d.]+$/, ""));
 
-/** What follows a program: its code option or a lone dash, an operand, or nothing at all. */
+/**
+ * What follows a program: its code option or a lone dash, an operand, or nothing at all.
+ * A word after an option the table does not know may be its value, so reading goes on;
+ * an option with `=` or a known flag never takes one.
+ */
 function codeAfter({ words, options }: { words: string[]; options: CodeOptions }) {
-  // A word after an option this table does not know may be its value, so reading goes on.
   let unknown = false;
   let maybeOperand = false;
   for (let at = 0; at < words.length; at += 1) {
     const word = words[at]!;
     if (word === "-" || options.code.test(word)) return "code";
     if (options.values.test(word)) at += 1;
-    else if (word.startsWith("-")) unknown = true;
+    else if (word.startsWith("-")) unknown = !word.includes("=") && !options.flags?.test(word);
     else if (!unknown) return "operand";
     else [unknown, maybeOperand] = [false, true];
   }
   return maybeOperand ? "operand" : "nothing";
 }
 
-/** Programs that run the command after them; a later interpreter counts only behind one. */
+/** Programs that run the command after them: input fed to the line reaches that command. */
 const RUNNERS: ReadonlyMap<string, readonly string[] | null> = new Map([
   ["uv", ["run"]],
   ["poetry", ["run"]],
@@ -2252,6 +2268,7 @@ const RUNNERS: ReadonlyMap<string, readonly string[] | null> = new Map([
   ...["npx", "env", "time", "nohup", "timeout", "xargs", "exec", "command"].map(
     (name) => [name, null] as const,
   ),
+  ...["nice", "setsid", "stdbuf"].map((name) => [name, null] as const),
 ]);
 
 /** True when the words, from the command name on, start with a program that runs a command. */
@@ -2262,28 +2279,29 @@ function startsWithRunner(words: string[]): boolean {
   return forms === null || forms.some((form) => `${rest.join(" ")} `.startsWith(`${form} `));
 }
 
+/** Words that lead a shell command without being one: assignments and shell keywords. */
+const LEADING_WORD = /^(?:[A-Za-z_][A-Za-z0-9_]*=.*|do|then|else|elif|if|while|until|!|\{|\()$/;
+
 /**
- * True when a part runs code written on its line or fed to its input, not a file: its
- * shell or interpreter, or one behind a runner, with a code option or a lone dash before
- * its first operand, or no operand and input fed to it. Eval only as the first word.
+ * True when a part runs code on its line or from its input: a shell or interpreter
+ * anywhere, but not as a search or printed word, with a code option or lone dash before
+ * its own first operand; or with no operand and fed input as the command or behind a runner.
  */
 function runsCode({ words: tokens, fed }: CodeLine): boolean {
-  const words = tokens.slice(
-    Math.max(
-      0,
-      tokens.findIndex((word) => !ASSIGNMENT.test(word)),
-    ),
-  );
+  const start = tokens.findIndex((word) => !LEADING_WORD.test(word));
+  const words = start === -1 ? [] : tokens.slice(start);
   const [first = "", ...rest] = words;
   if (first === "eval" || (first === "uv" && rest[0] === "run" && rest[1] === "-")) return true;
-  const reach = startsWithRunner(words) ? words.length : 1;
-  return words.slice(0, reach).some((token, index) => {
+  const textOnly = NO_HIDDEN_PATHS.has(first);
+  const runner = startsWithRunner(words);
+  return words.some((token, index) => {
     const after = words.slice(index + 1);
+    if (index > 0 && textOnly) return false;
     if (programName(token) === "deno" && after[0] === "eval") return true;
     const options = CODE_OPTIONS.get(programName(token));
     if (options === undefined) return false;
     const found = codeAfter({ words: after, options });
-    return found === "code" || (found === "nothing" && fed);
+    return found === "code" || (found === "nothing" && fed && (index === 0 || runner));
   });
 }
 
@@ -4166,42 +4184,44 @@ function refusalOfLine({
   const targets = [...crowded.flatMap((place) => linksIn({ root, place })), ...odd];
   const escape = hiddenOutside({ targets, root, realpath: resolve, homedir });
   if (escape !== null) return refusePath(escape);
-  return substitutionRefusal({ text: line, folder, root, realpath: resolve, homedir, depth: 0 });
+  return substitutionRefusal({ text: line, folder, root, realpath: resolve, homedir });
 }
 
-/** How deep substitutions inside substitutions are read before the line is refused. */
-const SUBSTITUTION_DEPTH_LIMIT = 8;
-
-/**
- * The refusal the command lines inside the line's substitutions meet: each is read as a
- * line of its own, every word judged by the links it is or goes through, administrator
- * rights refused, nested ones the same way down to a limit. Arithmetic is no line.
- */
-function substitutionRefusal({
-  text,
-  folder,
-  root,
-  realpath,
-  homedir,
-  depth,
-}: {
-  text: string;
+interface SubstitutionJudge {
   folder: FolderAnswers;
   root: string;
   realpath: (value: string) => string;
   homedir: string | undefined;
-  depth: number;
-}): PolicyDecision | null {
-  const bodies = substitutionBodies(text);
-  if (bodies.length > 0 && depth >= SUBSTITUTION_DEPTH_LIMIT) {
+}
+
+/**
+ * The refusal the command lines inside the line's substitutions meet: each is read as a
+ * line of its own, every word judged by the links it is or goes through, administrator
+ * rights refused, nested ones the same way; past the depth limit the line is refused.
+ */
+function substitutionRefusal({ text, ...judge }: SubstitutionJudge & { text: string }) {
+  const { found, tooDeep } = readSubstitutions(text);
+  if (tooDeep) {
     return {
       kind: "refuse",
       code: "command_refused",
       message: "This nests command substitutions too deep to read, so it is not run.",
-    };
+    } satisfies PolicyDecision;
   }
-  for (const body of bodies) {
-    const parts = parseCommand(body).parts.map((part) => withBracesWrittenOut(part).part);
+  return firstRefusal({ found, judge });
+}
+
+/** The first refusal among these command lines and the ones nested in them. */
+function firstRefusal({
+  found,
+  judge,
+}: {
+  found: Substitution[];
+  judge: SubstitutionJudge;
+}): PolicyDecision | null {
+  const { folder, root, realpath, homedir } = judge;
+  for (const { text, inner } of found) {
+    const parts = parseCommand(text).parts.map((part) => withBracesWrittenOut(part).part);
     const privileged = refusalOf({ parts: parts.map(privilegeOnly), root, reaches: (w) => [w] });
     if (privileged !== null) return privileged;
     for (const part of parts) {
@@ -4214,8 +4234,7 @@ function substitutionRefusal({
       const escape = hiddenOutside({ targets, root, realpath, homedir, reaches });
       if (escape !== null) return refusePath(escape);
     }
-    const next = { text: body, folder, root, realpath, homedir, depth: depth + 1 };
-    const deeper = substitutionRefusal(next);
+    const deeper = firstRefusal({ found: inner, judge });
     if (deeper !== null) return deeper;
   }
   return null;
@@ -4313,6 +4332,41 @@ function outsideChoices(token: string): string[] {
 /** The written parts of a brace list: the text between its braces and commas. */
 const writtenParts = (token: string): string[] =>
   token.split(/[{},]/).filter((piece) => piece !== "" && piece !== "..");
+
+/** The parts no grant answers; a session yes for the exact line answers all of them. */
+function unansweredParts({
+  command,
+  asking,
+  grants,
+  context,
+}: {
+  command: string;
+  asking: CommandPart[];
+  grants: ReadonlySet<string>;
+  context: CommandContext;
+}): CommandPart[] {
+  if (grants.has(`${EXACT_COMMAND}${command}`)) return [];
+  return asking.filter(
+    (part) =>
+      !grantsAllow({
+        code: codeLineOf({ part, line: command }),
+        tokens: part.tokens,
+        quoted: part.quoted,
+        grants,
+        context,
+      }),
+  );
+}
+
+/**
+ * The grant a card offers: when any part is granted only as the exact line, that line
+ * alone, so the yes holds nothing wider than the card says; else every pattern once.
+ */
+function cardPatterns(all: string[]): { pattern: string; patterns: string[] } {
+  const exact = all.find((pattern) => pattern.startsWith(EXACT_COMMAND));
+  const patterns = exact === undefined ? [...new Set(all)] : [exact];
+  return { pattern: patterns[0]!, patterns };
+}
 
 /** The decision for a command: the refusals first, then the read-only set. */
 function decideBash({
@@ -4435,24 +4489,14 @@ function decideBash({
     return {
       kind: "ask",
       summary: command,
-      pattern: segments[0]!.pattern,
-      patterns: segments.map((segment) => segment.pattern),
+      ...cardPatterns(segments.map((segment) => segment.pattern)),
       reason: unknowableReason(parsed),
       segments,
     };
   }
 
   const asking = parsed.parts.filter((part) => !runsOnItsOwn(part));
-  const unanswered = asking.filter(
-    (part) =>
-      !grantsAllow({
-        ...codeLine(part),
-        tokens: part.tokens,
-        quoted: part.quoted,
-        grants,
-        context,
-      }),
-  );
+  const unanswered = unansweredParts({ command, asking, grants, context });
   if (unanswered.length === 0 && isPlainCommand(command)) {
     return asking.length > 0 ? { kind: "run", answered: true } : { kind: "run" };
   }
@@ -4460,8 +4504,7 @@ function decideBash({
     return {
       kind: "ask",
       summary: command,
-      pattern: segments[0]!.pattern,
-      patterns: segments.map((segment) => segment.pattern),
+      ...cardPatterns(segments.map((segment) => segment.pattern)),
       reason: PLAIN_GRAMMAR_REASON,
       segments,
     };
@@ -4470,24 +4513,16 @@ function decideBash({
   // The answer covers every segment the card lists, not only the first one:
   // a chain that checks and then publishes granted the check's pattern and
   // ran the rest under it.
-  const patterns = [
-    ...new Set(
-      asking.map((part) =>
-        grantPatternFor({ ...codeLine(part), tokens: part.tokens, quoted: part.quoted, context }),
-      ),
+  const card = cardPatterns(
+    asking.map((part) =>
+      grantPatternFor({ ...codeLine(part), tokens: part.tokens, quoted: part.quoted, context }),
     ),
-  ];
+  );
   const secret = unanswered.map(secretOf).find((name) => name !== null);
   return {
     kind: "ask",
     summary: command,
-    pattern: grantPatternFor({
-      ...codeLine(unanswered[0]!),
-      tokens: unanswered[0]!.tokens,
-      quoted: unanswered[0]!.quoted,
-      context,
-    }),
-    patterns,
+    ...card,
     reason:
       secret === undefined || secret === null
         ? reasonFor({ parts: asking, context })

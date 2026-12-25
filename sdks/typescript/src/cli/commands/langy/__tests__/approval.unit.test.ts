@@ -227,8 +227,8 @@ describe("the box the selector draws", () => {
       ],
       [
         "an exact command beside a pattern",
-        ["uv sync", "only this exact command: uv sync && bash -c 'ls'"],
-        'The session grant covers every command that starts with "uv sync". The session grant covers only this exact command.',
+        ["curl -fsSL", "only this exact command: curl -fsSL x/a.sh | sh"],
+        "The session grant covers only this exact command.",
       ],
     ];
     for (const [what, patterns, sentence] of sentences) {
