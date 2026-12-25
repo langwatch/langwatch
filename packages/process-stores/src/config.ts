@@ -32,6 +32,8 @@ export interface ClickHousePrivateRoute {
   /** The variable's human label and its name, never its value. */
   readonly label?: string;
   readonly variable?: string;
+  /** A managed service runs it, as `CLICKHOUSE_SERVER_KIND__<label>__<orgId>` declares. */
+  readonly isManaged?: boolean;
 }
 
 /** A private route or S3 account variable present but unusable: its organization is refused. */

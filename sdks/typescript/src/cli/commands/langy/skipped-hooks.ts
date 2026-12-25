@@ -10,12 +10,14 @@ import * as path from "node:path";
 
 import type { BashOutput } from "../../../agent/local-control-protocol";
 import { commandEnvironment } from "./executor";
+import { pathOutsideFolder, programOutsideFolder } from "./folder-programs";
 import {
   envCommandStart,
   gitOptionsFor,
   parseCommand,
   readGitCommandLine,
   readGitOptions,
+  gitKeepsTheFiles,
 } from "./policy";
 
 const COMMIT_HOOKS = ["prepare-commit-msg", "commit-msg", "post-commit"];
@@ -84,8 +86,8 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
   [
     "merge",
     {
-      hooks: [...MERGE_HOOKS, REF_HOOK],
-      addedBy: { "--continue": ["pre-commit"] },
+      hooks: [...MERGE_HOOKS, INDEX_HOOK, REF_HOOK],
+      addedBy: { "--continue": ["pre-commit", "post-commit"] },
       leftOutBy: {
         "--no-verify": NO_COMMIT_CHECKS,
         "--ff-only": ["pre-merge-commit", "prepare-commit-msg", "commit-msg"],
@@ -95,25 +97,39 @@ export const GIT_HOOK_RULES: ReadonlyMap<string, HookRule> = new Map<string, Hoo
   [
     "pull",
     {
-      hooks: [...MERGE_HOOKS, ...REBASE_HOOKS, REF_HOOK],
-      leftOutBy: { "--no-verify": NO_COMMIT_CHECKS, "--dry-run": "all" },
+      hooks: [...MERGE_HOOKS, ...REBASE_HOOKS, "post-commit", INDEX_HOOK, REF_HOOK],
+      leftOutBy: {
+        "--no-verify": NO_COMMIT_CHECKS,
+        "--dry-run": "all",
+        "--no-rebase": ["post-commit"],
+      },
     },
   ],
   [
     "rebase",
     {
-      hooks: [...REBASE_HOOKS, ...COMMIT_HOOKS, REF_HOOK],
+      hooks: [...REBASE_HOOKS, ...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK],
       leftOutBy: { "--no-verify": ["pre-rebase"] },
     },
   ],
   [
     "cherry-pick",
-    { hooks: [...COMMIT_HOOKS, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
+    { hooks: [...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
   ],
-  ["revert", { hooks: [...COMMIT_HOOKS, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } }],
+  [
+    "revert",
+    { hooks: [...COMMIT_HOOKS, INDEX_HOOK, REF_HOOK], addedBy: { "--continue": ["pre-commit"] } },
+  ],
   ["checkout", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
   ["switch", { hooks: ["post-checkout", INDEX_HOOK, REF_HOOK] }],
-  ["worktree", { hooks: ["post-checkout", REF_HOOK], verbs: new Set(["add"]) }],
+  [
+    "worktree",
+    {
+      hooks: ["post-checkout", INDEX_HOOK, REF_HOOK],
+      verbs: new Set(["add"]),
+      leftOutBy: { "--no-checkout": ["post-checkout", INDEX_HOOK] },
+    },
+  ],
   [
     "push",
     {
@@ -219,20 +235,6 @@ interface GitRun {
   hooks: readonly string[];
 }
 
-/** Subcommands that change the working tree, and so can bring in hooks kept there. */
-const TREE_CHANGING: ReadonlySet<string> = new Set([
-  "checkout",
-  "switch",
-  "reset",
-  "merge",
-  "pull",
-  "rebase",
-  "stash",
-  "restore",
-  "cherry-pick",
-  "revert",
-]);
-
 /** Each git part of the command that can start a hook, with the folder git runs in. */
 function gitRunsWithHooks({ command, root }: { command: string; root: string }): GitRun[] {
   const runs: GitRun[] = [];
@@ -255,14 +257,25 @@ function isWrittenHook({ directory, name }: { directory: string; name: string })
 }
 
 /** The hooks folder git reads for `folder`, as the developer's own git does, and where it sits. */
-function hooksFolder(folder: string): { directory: string; inWorkingTree: boolean } | null {
+function hooksFolder({
+  folder,
+  root,
+}: {
+  folder: string;
+  root: string;
+}): { directory: string; inWorkingTree: boolean } | null {
+  const environment = commandEnvironment();
+  environment.PATH = pathOutsideFolder({ value: environment.PATH, root });
+  // The real file of the git a command finds, never a program of the folder.
+  const git = programOutsideFolder({ name: "git", root });
+  if (git === null) return null;
   try {
     const [hooksPath = "", gitDir = ""] = execFileSync(
-      "git",
+      git,
       ["rev-parse", "--git-path", "hooks", "--git-dir"],
       {
         cwd: folder,
-        env: commandEnvironment(),
+        env: environment,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 5_000,
@@ -310,13 +323,11 @@ export function skippedHooks({ command, root }: { command: string; root: string 
   let mayHaveMore = false;
   runs.forEach((run, index) => {
     if (run.hooks.length === 0) return;
-    const found = hooksFolder(run.folder);
+    const found = hooksFolder({ folder: run.folder, root });
     if (found === null) return;
     const installed = installedHooks(found.directory);
     for (const hook of run.hooks) if (installed.has(hook)) skipped.add(hook);
-    const checkoutBefore = runs
-      .slice(0, index)
-      .some((earlier) => TREE_CHANGING.has(earlier.subcommand));
+    const checkoutBefore = runs.slice(0, index).some((earlier) => !gitKeepsTheFiles(earlier));
     if (checkoutBefore && found.inWorkingTree) mayHaveMore = true;
   });
   const readsSettings = runs.some(
