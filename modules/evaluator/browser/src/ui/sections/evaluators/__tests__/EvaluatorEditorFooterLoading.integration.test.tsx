@@ -29,6 +29,7 @@ function FooterUnderTest({
     effectiveEvaluatorDef: undefined,
     isLoadingEvaluator,
     workflowCard: undefined,
+    isPage: false,
     isWorkflowEvaluator: false,
     workflowVersionNotice: { kind: "none" },
     projectId: "project-1",

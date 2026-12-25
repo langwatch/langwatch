@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EvaluatorsScreen from "../evaluators.screen.tsx";
-import { renderWithEvaluatorHost } from "./testing.tsx";
+import { FakeEvaluatorHost, renderWithEvaluatorHost } from "./testing.tsx";
 
 const { state } = vi.hoisted(() => ({
   state: {
@@ -138,6 +138,28 @@ describe("given a project with evaluators", () => {
 
       expect(screen.getByText("Answer relevancy")).toBeInTheDocument();
       expect(screen.getByText("Faithfulness")).toBeInTheDocument();
+    });
+  });
+
+  describe("when evaluators have pages of their own", () => {
+    /** @scenario "New Evaluator, Edit and History open the pages" */
+    it("goes to the pages and opens no drawer", async () => {
+      const user = userEvent.setup();
+      const { host } = renderWithEvaluatorHost(
+        <EvaluatorsScreen />,
+        new FakeEvaluatorHost({ hasEvaluatorPages: true }),
+      );
+      await user.click(screen.getByTestId("evaluator-new-open"));
+      for (const item of [/^edit/i, /history/i]) {
+        await user.click(screen.getByRole("button", { name: /Actions for Answer relevancy/i }));
+        await user.click(await screen.findByRole("menuitem", { name: item }));
+      }
+      expect(host.navigations).toEqual([
+        "/web-app/evaluators/new",
+        "/web-app/evaluators/eval_1",
+        "/web-app/evaluators/eval_1",
+      ]);
+      expect(host.overlays).toEqual([]);
     });
   });
 

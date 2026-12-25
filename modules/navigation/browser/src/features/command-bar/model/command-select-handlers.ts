@@ -55,6 +55,7 @@ export function handleCommandSelect({
   addRecentItem,
   openDrawer,
   openDrawerByToken,
+  hasEvaluatorPages = false,
 }: {
   cmd: Command;
   projectSlug: string;
@@ -62,6 +63,8 @@ export function handleCommandSelect({
   addRecentItem: AddRecentItem;
   openDrawer: OpenDrawer;
   openDrawerByToken: OpenDrawerByToken;
+  /** A new evaluator is made on its own page here, not in a drawer. */
+  hasEvaluatorPages?: boolean;
 }) {
   const navigate = createNavigate(ctx);
 
@@ -101,6 +104,10 @@ export function handleCommandSelect({
       openDrawer("agentTypeSelector");
       break;
     case "action-new-evaluation":
+      if (hasEvaluatorPages) {
+        navigate(`/${projectSlug}/evaluators/new`);
+        break;
+      }
       ctx.close();
       openDrawer("evaluatorCategorySelector");
       break;

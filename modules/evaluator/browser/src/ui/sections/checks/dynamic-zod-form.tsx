@@ -196,12 +196,22 @@ function selectOptionsFor(schema: ZodType): { value: string | number }[] {
   return allModelOptions.map((option) => ({ value: option }));
 }
 
+/** With room, a control sits under its label, so every field starts at the same place. */
+const ROOMY_ROW = {
+  direction: "vertical",
+  paddingY: 0,
+  borderBottomWidth: 0,
+  labelProps: { paddingLeft: 0 },
+} as const;
+
 function compositeLlmConfigField({
   variant,
+  hasRoom,
   prefix,
   evaluatorType,
 }: {
   variant: "default" | "studio";
+  hasRoom: boolean;
   prefix: string;
   evaluatorType: string;
 }) {
@@ -219,7 +229,11 @@ function compositeLlmConfigField({
   }
   return (
     <React.Fragment key="llm-config">
-      <HorizontalFormControl label="Model" tooltip="The model to use for evaluation">
+      <HorizontalFormControl
+        label="Model"
+        tooltip="The model to use for evaluation"
+        {...(hasRoom ? ROOMY_ROW : {})}
+      >
         <EvaluatorLLMConfigField prefix={prefix} evaluatorType={evaluatorType} />
       </HorizontalFormControl>
     </React.Fragment>
@@ -325,6 +339,7 @@ const DynamicZodForm = ({
   prefix,
   errors,
   variant = "default",
+  hasRoom = false,
   onlyFields,
   skipFields,
 }: {
@@ -333,6 +348,8 @@ const DynamicZodForm = ({
   prefix: string;
   errors: FieldErrors<CheckConfigFormData>["settings"];
   variant?: "default" | "studio";
+  /** On a page of its own: each control is under its label, and long texts grow with their text. */
+  hasRoom?: boolean;
   onlyFields?: string[];
   skipFields?: string[];
 }) => {
@@ -349,6 +366,7 @@ const DynamicZodForm = ({
     register,
     control,
     variant,
+    hasRoom,
     prefix,
     resolvedModels: {
       model: resolvedDefaultModel.data?.model ?? "",
@@ -379,7 +397,7 @@ const DynamicZodForm = ({
 
       // Render the composite LLM config field (if applicable)
       const compositeField = shouldUseCompositeField
-        ? compositeLlmConfigField({ variant, prefix, evaluatorType })
+        ? compositeLlmConfigField({ variant, hasRoom, prefix, evaluatorType })
         : null;
 
       // Render remaining fields
@@ -398,6 +416,7 @@ const DynamicZodForm = ({
             evaluatorDefinition={evaluatorDefinition}
             isInvalid={!!errors && key in errors && !!errors[key]}
             variant={variant}
+            hasRoom={hasRoom}
             renderField={renderField}
           />
         ));
@@ -422,6 +441,7 @@ type ZodFieldContext = {
   register: UseFormRegister<FieldValues>;
   control: Control<FieldValues>;
   variant: "default" | "studio";
+  hasRoom: boolean;
   prefix: string;
   resolvedModels: { model: string; embeddingsModel: string };
 };
@@ -613,13 +633,19 @@ function choiceField<T extends EvaluatorTypes>(
 }
 
 function stringField<T extends EvaluatorTypes>(ctx: ZodFieldContext, field: ZodFieldArgs<T>) {
-  const { register, variant } = ctx;
+  const { register, variant, hasRoom } = ctx;
   const fullPath = fullPathOf(ctx, field.fieldName);
   const fieldKey = field.fieldName.split(".").reverse()[0] ?? "";
   if (["topic", "name"].includes(fieldKey) || !isNaN(+fieldKey)) {
     return <Input size={variant === "studio" ? "sm" : "md"} {...register(fullPath)} />;
   }
-  return <Textarea size={variant === "studio" ? "sm" : "md"} {...register(fullPath)} />;
+  return (
+    <Textarea
+      size={variant === "studio" ? "sm" : "md"}
+      {...(hasRoom ? { fieldSizing: "content", minHeight: "72px", maxHeight: "420px" } : {})}
+      {...register(fullPath)}
+    />
+  );
 }
 
 function arrayField<T extends EvaluatorTypes>(
@@ -689,6 +715,7 @@ function SettingsFieldRow<T extends EvaluatorTypes>({
   evaluatorDefinition,
   isInvalid,
   variant,
+  hasRoom,
   renderField,
 }: {
   fieldKey: string;
@@ -697,6 +724,7 @@ function SettingsFieldRow<T extends EvaluatorTypes>({
   evaluatorDefinition: EvaluatorDefinition<T> | undefined;
   isInvalid: boolean;
   variant: "default" | "studio";
+  hasRoom: boolean;
   renderField: (field: ZodFieldArgs<T>) => React.JSX.Element | null;
 }) {
   const isOptional = field instanceof z.ZodOptional;
@@ -738,6 +766,7 @@ function SettingsFieldRow<T extends EvaluatorTypes>({
         helper={helperOverride?.helper}
         tooltip={helperOverride?.tooltip ?? helperText}
         invalid={isInvalid}
+        {...(hasRoom ? ROOMY_ROW : {})}
       >
         {renderField({
           fieldSchema: field,

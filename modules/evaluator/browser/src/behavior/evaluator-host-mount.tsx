@@ -10,9 +10,12 @@ import {
   useUiScope,
   type UiCopyTargets,
   type UiFeedback,
+  type UiNavigation,
   type UiRoute,
   type UiSession,
 } from "@langwatch/browser-host/capabilities";
+import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -30,28 +33,36 @@ class HostServiceEvaluatorHost extends EvaluatorHostApi {
   private readonly hostScope: EvaluatorScope;
   private readonly session: UiSession;
   private readonly lent: UiCopyTargets;
+  private readonly navigation: UiNavigation;
   private readonly uiRoute: UiRoute;
   private readonly feedback: UiFeedback;
+  private readonly flags: UiFlags;
 
   constructor({
     hostScope,
     session,
     lent,
+    navigation,
     uiRoute,
     feedback,
+    flags,
   }: {
     hostScope: EvaluatorScope;
     session: UiSession;
     lent: UiCopyTargets;
+    navigation: UiNavigation;
     uiRoute: UiRoute;
     feedback: UiFeedback;
+    flags: UiFlags;
   }) {
     super();
     this.hostScope = hostScope;
     this.session = session;
     this.lent = lent;
+    this.navigation = navigation;
     this.uiRoute = uiRoute;
     this.feedback = feedback;
+    this.flags = flags;
   }
 
   scope(): EvaluatorScope {
@@ -93,6 +104,14 @@ class HostServiceEvaluatorHost extends EvaluatorHostApi {
     this.uiRoute.setQuery(next);
   }
 
+  navigate(to: string): void {
+    this.navigation.navigate(to);
+  }
+
+  hasEvaluatorPages(): boolean | undefined {
+    return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
+  }
+
   succeeded(notice: EvaluatorSuccessNotice): void {
     this.feedback.succeeded(notice);
   }
@@ -108,7 +127,8 @@ class HostServiceEvaluatorHost extends EvaluatorHostApi {
  * is what `mounts.load` resolves.
  */
 export default function EvaluatorHostMount({ children }: { children?: ReactNode }) {
-  const { session, route, feedback } = useUiHostServices();
+  const { session, navigation, route, feedback } = useUiHostServices();
+  const flags = useUiFlags();
   const lent = useUiCopyTargets();
   const { projectId } = useUiScope().activeScope();
   const scopeHost = useUiScope().scopeHost();
@@ -119,8 +139,17 @@ export default function EvaluatorHostMount({ children }: { children?: ReactNode 
   );
 
   const host = useMemo(
-    () => new HostServiceEvaluatorHost({ hostScope, session, lent, uiRoute: route, feedback }),
-    [hostScope, session, lent, route, feedback],
+    () =>
+      new HostServiceEvaluatorHost({
+        hostScope,
+        session,
+        lent,
+        navigation,
+        uiRoute: route,
+        feedback,
+        flags,
+      }),
+    [hostScope, session, lent, navigation, route, feedback, flags],
   );
 
   return <EvaluatorHostProvider value={host}>{children}</EvaluatorHostProvider>;

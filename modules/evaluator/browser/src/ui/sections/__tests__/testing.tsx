@@ -26,6 +26,7 @@ const DEFAULT_TARGETS: EvaluatorCopyTarget[] = [
 export class FakeEvaluatorHost extends EvaluatorHostApi {
   readonly overlays: EvaluatorOverlayRequest[] = [];
   readonly queries: Record<string, string | undefined>[] = [];
+  readonly navigations: string[] = [];
   readonly successes: EvaluatorSuccessNotice[] = [];
   readonly failures: EvaluatorFailureNotice[] = [];
 
@@ -35,6 +36,8 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
       grants?: ReadonlySet<string>;
       copyTargets?: readonly EvaluatorCopyTarget[];
       query?: Readonly<Record<string, string | undefined>>;
+      params?: Readonly<Record<string, string | undefined>>;
+      hasEvaluatorPages?: boolean;
     } = {},
   ) {
     super();
@@ -55,7 +58,7 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
   }
 
   route(): EvaluatorRouteReading {
-    return { params: {}, query: this.options.query ?? {} };
+    return { params: this.options.params ?? {}, query: this.options.query ?? {} };
   }
 
   setQuery(next: Readonly<Record<string, string | undefined>>): void {
@@ -64,6 +67,14 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
 
   openOverlay(request: EvaluatorOverlayRequest): void {
     this.overlays.push(request);
+  }
+
+  navigate(to: string): void {
+    this.navigations.push(to);
+  }
+
+  hasEvaluatorPages(): boolean | undefined {
+    return this.options.hasEvaluatorPages ?? false;
   }
 
   succeeded(notice: EvaluatorSuccessNotice): void {

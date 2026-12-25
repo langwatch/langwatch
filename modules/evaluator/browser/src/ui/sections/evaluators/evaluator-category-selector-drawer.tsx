@@ -5,16 +5,17 @@ import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import {
-  EvaluatorCategoryPicker,
   type EvaluatorCategoryId,
-} from "../../blocks/evaluator-category-picker.tsx";
+  evaluatorCategoryNames,
+} from "../../../model/evaluator-category.ts";
+import { EvaluatorCategoryPicker } from "../../blocks/evaluator-category-picker.tsx";
 import {
   EvaluatorEditorBody,
   evaluatorEditorFooter,
   EvaluatorEditorHeading,
   useEvaluatorEditorController,
 } from "./evaluator-editor-shared.tsx";
-import { categoryNames, EvaluatorTypeSelectorContent } from "./evaluator-type-selector-content.tsx";
+import { EvaluatorTypeSelectorContent } from "./evaluator-type-selector-content.tsx";
 
 /** What a caller hands evaluator's category selector drawer. */
 export type EvaluatorCategorySelectorDrawerProps = {
@@ -213,7 +214,7 @@ export function EvaluatorCategorySelectorDrawer(props: EvaluatorCategorySelector
 }
 
 function drawerTitle({ view, editorTitle }: { view: View; editorTitle: string }) {
-  if (view.step === "type") return categoryNames[view.category];
+  if (view.step === "type") return evaluatorCategoryNames[view.category];
   if (view.step === "editor") return editorTitle;
   return "Choose Evaluator Category";
 }

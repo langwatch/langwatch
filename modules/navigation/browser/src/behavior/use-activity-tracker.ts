@@ -14,6 +14,15 @@ interface EntityMatch {
   typeLabel: string;
 }
 
+/** Null for a part no address could have written, such as a lone percent sign. */
+function decodedOf(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
 /** Parses URL to extract entity; exported so suite reads this table, not a test-local copy */
 export function parseEntityUrl(path: string, projectSlug: string): EntityMatch | null {
   // Remove query params and hash
@@ -81,8 +90,17 @@ export function parseEntityUrl(path: string, projectSlug: string): EntityMatch |
     };
   }
 
-  // Evaluator page: /[project]/evaluators with drawer open
-  // We handle this separately when we have access to full URL
+  // Evaluator page: /[project]/evaluators/[evaluatorId]. Its drawer addresses are read below.
+  const evaluatorMatch = relativePath.match(/^\/evaluators\/(?!new$)([^/]+)$/);
+  const evaluatorId = evaluatorMatch && decodedOf(evaluatorMatch[1]!);
+  if (evaluatorId) {
+    return {
+      type: "entity",
+      id: evaluatorId,
+      iconName: "evaluator",
+      typeLabel: "Evaluator",
+    };
+  }
 
   // Simulation run: /[project]/simulations/[scenarioSetId]/[batchRunId]/[scenarioRunId]
   const simRunMatch = relativePath.match(/^\/simulations\/([^/]+)\/([^/]+)\/([^/]+)$/);
