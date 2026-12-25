@@ -15,8 +15,7 @@ import {
   evaluatorVersionSelectorSchema,
 } from "./evaluator-version.ts";
 import { evaluatorPersonViewSchema, evaluatorTypeSchema } from "./evaluator.ts";
-import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
-import { refusedEvaluatorTypeMessage } from "./retired-evaluators.ts";
+import { AVAILABLE_EVALUATORS, refusedEvaluatorTypeMessage } from "./evaluators.ts";
 
 const evaluatorWireFieldSchema = z.object({
   identifier: z.string(),

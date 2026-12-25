@@ -15,8 +15,7 @@ import {
   newEvaluatorId,
 } from "./evaluator.ts";
 import type { Evaluator, EvaluatorWithFields } from "./evaluator.ts";
-import { evaluatorsSchema } from "./evaluators.ts";
-import { retiredEvaluatorSettingsSchemas } from "./retired-evaluators.ts";
+import { evaluatorsSchema, retiredEvaluatorSettingsSchemas } from "./evaluators.ts";
 
 /** One project. The list read names it and nothing else. */
 const evaluatorApiProjectInputSchemaDefinition = z.object({ projectId: z.string() });
