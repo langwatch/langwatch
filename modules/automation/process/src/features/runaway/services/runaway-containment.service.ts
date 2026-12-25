@@ -91,7 +91,7 @@ export class RunawayContainmentService {
         {
           projectId,
           triggerId: trigger.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Runaway containment failed; the automation was not contained",
       );

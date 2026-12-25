@@ -284,7 +284,7 @@ export class ScenarioPrefetchCompletionService {
           targetType: target.type,
           reason: adapter.value.reason,
         },
-        `Workflow LLM hydration failed: ${adapter.value.message}`,
+        "Workflow LLM hydration failed",
       );
 
       return {
@@ -434,7 +434,7 @@ export class ScenarioPrefetchCompletionService {
           model: check.model,
           reason: check.result.reason,
         },
-        `Failed to prepare model params: ${check.result.message}`,
+        "Failed to prepare model params",
       );
 
       return {

@@ -354,7 +354,7 @@ export class AutomationPublicApiService {
       return { ...trigger, actionParams: recordSchema.catch({}).parse(params) };
     } catch (error) {
       this.deps.logger.warn(
-        { error: error instanceof Error ? error.message : String(error), action: trigger.action },
+        { error, action: trigger.action },
         "trigger delivery configuration could not be read; returning it empty",
       );
       return { ...trigger, actionParams: {} };
