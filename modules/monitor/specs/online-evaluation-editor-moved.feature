@@ -39,6 +39,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     When its drafted query selects no variable
     Then How to judge says nothing reaches the judge yet
     And Save writes nothing and Test it stays blocked
+    And Test it lists no trace and says nothing failed to load
 
   @integration
   Scenario: Test it lists and judges what a moved evaluation reads

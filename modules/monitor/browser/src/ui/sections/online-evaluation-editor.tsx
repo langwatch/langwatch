@@ -229,6 +229,8 @@ function useEditorTest({
   const level = what.savedLevel;
   const schedule = what.isBatch ? what.schedule : undefined;
   const parses = what.isConfirmed && picks.issue === undefined;
+  // With nothing for the judge to read the listing is refused; How to judge says what is missing.
+  const isRead = form.ownInputs !== undefined || form.variables.length > 0;
   const preview = useOnlineEvaluationPreview({
     projectId,
     statement: what.sentStatement,
@@ -236,7 +238,7 @@ function useEditorTest({
     schedule,
     ownInputs: form.ownInputs,
     ...reads,
-    parses,
+    parses: parses && isRead,
   });
   const picked = pickedEvaluatorOf(form.judge);
   const savedCode = picked ? undefined : savedCodeOf(edit);
@@ -262,7 +264,7 @@ function useEditorTest({
     workflowId: picked?.workflowId ?? undefined,
   };
   const listed = previewOf({
-    parses,
+    parses: parses && isRead,
     traces: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
@@ -638,7 +640,8 @@ export function OnlineEvaluationEditor({
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const issues = form.hasAttempted ? form.issues : { judge: [] };
+  // A picked evaluator says at once what it lacks: its card shows no field to complete.
+  const issues = form.hasAttempted ? form.issues : { judge: picked ? form.issues.judge : [] };
   const formPane = useRef<HTMLDivElement>(null);
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 

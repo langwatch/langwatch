@@ -253,6 +253,10 @@ describe("given an evaluation that reads nothing", () => {
     expect(screen.getByTestId("how-to-judge")).toHaveTextContent(NOTHING);
     expect(wrote("preview").at(-1)).not.toHaveProperty("mapped");
     expect(screen.getByTestId("run-test")).toBeDisabled();
+    const unread = wrote("preview").filter(
+      (input) => input.query === MONITOR_MOVED_QUERY && !input.mapped,
+    );
+    expect(unread).toEqual([]);
     await save();
     expect(wrote("monitors.create")).toEqual([]);
     expect(wrote("monitors.update")).toEqual([]);

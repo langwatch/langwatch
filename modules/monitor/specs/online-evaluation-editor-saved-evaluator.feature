@@ -40,6 +40,12 @@ Feature: An online evaluation runs an evaluator the project already has
     And an optional field that is missing holds nothing back, while an evaluator given none of its fields is held
 
   @integration
+  Scenario: A picked evaluator says at once what the query does not give it
+    Given an evaluator that needs a field the query does not select
+    When the member picks it
+    Then How to judge names the missing field before any save, and Test it stays blocked
+
+  @integration
   Scenario: An evaluator created from the editor comes back picked
     Given Specialised model with no evaluator picked
     When the member picks Create an evaluator and saves one

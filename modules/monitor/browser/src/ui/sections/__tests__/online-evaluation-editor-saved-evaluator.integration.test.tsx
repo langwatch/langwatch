@@ -130,6 +130,19 @@ describe("given Specialised model on a new evaluation", () => {
     expect(wrote("monitors.create")).toEqual([]);
   });
 
+  /** @scenario "A picked evaluator says at once what the query does not give it" */
+  it("names the missing field as soon as the evaluator is picked", async () => {
+    const fields = [{ identifier: "question", type: "str" }];
+    store.evaluators = [SAFETY, { ...WORKFLOW, fields }];
+    await openNew();
+    await pick(WORKFLOW.id);
+    expect(screen.getByTestId("saved-evaluator-error")).toHaveTextContent(
+      "Refund policy reads question, which the query does not select.",
+    );
+    expect(screen.getByTestId("test-blocked")).toHaveTextContent("Finish How to judge to test it.");
+    expect(screen.queryByText("Fix the marked fields to save.")).toBeNull();
+  });
+
   /** @scenario "An evaluator created from the editor comes back picked" */
   it("shows the evaluator just created picked, and says when it cannot be read", async () => {
     const { host } = await openNew();
