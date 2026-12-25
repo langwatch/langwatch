@@ -11,6 +11,7 @@ import {
   clickHouseRunOptions,
   clickhouseTargets,
   heldAsFailure,
+  isHeldEarly,
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
   noClickHouseLine,
@@ -281,6 +282,34 @@ describe("clickHouseRunOptions()", () => {
     expect(config.privateEndpoints).toMatchObject([
       { url: admin, appUrl: "https://app:pw@managed:443/langwatch" },
     ]);
+  });
+
+  /** @scenario "A server only the upgrade can reach has the full wait" */
+  it("holds a private server early only where a worker can catch it up", async () => {
+    const environment = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+    };
+    const { targets } = clickhouseTargets({ environment });
+    const readTimeouts: Record<string, number | undefined> = {};
+
+    await readClickHouseTargets({
+      inputs: { environment },
+      connect: ({ url, requestTimeoutMs }) => {
+        readTimeouts[new URL(url).hostname] = requestTimeoutMs;
+        return { clickhouse: { queryRows: async () => [] }, close: async () => undefined };
+      },
+    });
+
+    expect(targets.map((target) => [target.name, isHeldEarly(target)])).toEqual([
+      ["shared", false],
+      ["private:org_1", false],
+      ["private:org_2", true],
+    ]);
+    expect(readTimeouts).toEqual({ shared: undefined, managed: undefined, own: 5_000 });
   });
 
   /** @scenario "The upgrade fails when it cannot migrate a server only it can reach" */
