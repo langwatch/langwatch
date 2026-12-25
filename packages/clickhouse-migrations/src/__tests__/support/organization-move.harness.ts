@@ -1,0 +1,256 @@
+/**
+ * One organization with two servers and the driver that moves it between them. Two migrated
+ * databases on one native server play the two servers; the move's record is kept in memory.
+ */
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { nowInstant } from "@langwatch/time";
+
+import { ClickHouseOrganizationCopy } from "../../organization-copy.ts";
+import { OrganizationMoveContents } from "../../organization-move.contents.ts";
+import { AliasFence } from "../../organization-move.fence.ts";
+import { OrganizationMoveServer, rowsOf } from "../../organization-move.server.ts";
+import {
+  type Follower,
+  type MoveCopy,
+  type MoveCopyRequest,
+  type MoveDirection,
+  type MoveLedger,
+  type MoveRecord,
+  type MoveStep,
+  type MoveTiming,
+  OrganizationMove,
+} from "../../organization-move.ts";
+import { startMigratedTestClickHouses } from "../../testing/migrated-test-clickhouse.ts";
+
+/** Where the suites that drive a move can run. */
+export const HAS_CLICKHOUSE = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
+
+const LABEL = "acme";
+const TENANTS = ["org_acme", "project_a"];
+
+/** The move's record. Every process follows each change at once, but for the ones in `behind`. */
+export class MemoryLedger implements MoveLedger {
+  behind: readonly Follower[] = [];
+  private record: MoveRecord = {
+    number: 0,
+    phase: "open",
+    writeDatabase: null,
+    writeRole: null,
+    direction: null,
+    recordedLabel: null,
+    copiedSince: null,
+    note: null,
+  };
+
+  private change(next: Partial<MoveRecord>): number {
+    this.record = { ...this.record, ...next, number: this.record.number + 1 };
+    return this.record.number;
+  }
+
+  read = async () => this.record;
+  now = async () => nowInstant();
+  prepare: MoveLedger["prepare"] = async ({ direction, way }) =>
+    this.change({ direction, writeDatabase: way.writeDatabase, writeRole: way.writeRole });
+  recordCopied: MoveLedger["recordCopied"] = async ({ direction, since }) => {
+    this.record = { ...this.record, direction, copiedSince: since };
+  };
+  hold: MoveLedger["hold"] = async () => this.change({ phase: "held" });
+  renew: MoveLedger["renew"] = async () => undefined;
+  flip: MoveLedger["flip"] = async ({ label }) => {
+    this.change({ phase: "open", writeDatabase: null, recordedLabel: label, copiedSince: null });
+    return { heldForMs: 1, notFollowing: [] };
+  };
+  undo: MoveLedger["undo"] = async ({ note }) => {
+    this.change({ phase: "open", writeDatabase: null, writeRole: null, note });
+    return true;
+  };
+  followers: MoveLedger["followers"] = async () => this.behind;
+}
+
+interface DriverOptions {
+  readonly direction: MoveDirection;
+  readonly afterStep?: ((step: MoveStep) => Promise<void>) | undefined;
+  readonly timing?: Partial<MoveTiming>;
+  /** Changes the copy a step runs. */
+  readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
+}
+
+export class MoveHarness {
+  readonly ledger = new MemoryLedger();
+  /** Every line the drivers said. */
+  readonly said: string[] = [];
+
+  private constructor(
+    readonly shared: ClickHouseClient,
+    readonly own: ClickHouseClient,
+    private readonly admin: ClickHouseClient,
+    private readonly databases: { readonly shared: string; readonly own: string },
+    private readonly access: { address: string; secure: boolean; user: string; password: string },
+  ) {}
+
+  static async open(): Promise<MoveHarness> {
+    const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const [shared, own] = await startMigratedTestClickHouses({
+      suite: "organization-move",
+      names: [`shared_${run}`, `own_${run}`],
+      environment: process.env,
+    });
+    if (!shared || !own) throw new Error("No migrated test databases");
+    const server = new URL(shared.url);
+    server.pathname = "/";
+    const admin = createClient({ url: server.toString() });
+    // remote() runs inside the server itself, so its own native port answers.
+    const [row] = await rowsOf<{ port: number }>({
+      client: admin,
+      query: "SELECT getServerPort('tcp_port') AS port",
+      params: {},
+    });
+    const access = {
+      address: `localhost:${row?.port ?? 9000}`,
+      secure: false,
+      user: decodeURIComponent(server.username) || "default",
+      password: decodeURIComponent(server.password),
+    };
+    const clients = [createClient({ url: shared.url }), createClient({ url: own.url })] as const;
+    const databases = { shared: shared.database, own: own.database };
+    return new MoveHarness(...clients, admin, databases, access);
+  }
+
+  async close(): Promise<void> {
+    const left = await this.moveDatabases();
+    for (const database of [...left, ...Object.values(this.databases)]) {
+      await this.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    }
+    await Promise.all([this.shared.close(), this.own.close(), this.admin.close()]);
+  }
+
+  /** The databases of aliases of this run's moves that are still on the server. */
+  async moveDatabases(): Promise<string[]> {
+    const rows = await rowsOf<{ name: string }>({
+      client: this.admin,
+      query: "SELECT name FROM system.databases WHERE startsWith(name, {prefix:String})",
+      params: { prefix: `langwatch_move_${this.label()}_` },
+    });
+    return rows.map(({ name }) => name);
+  }
+
+  /** A trace of two hours ago, as the app inserts it. */
+  async add({
+    into,
+    trace,
+    tenant = "project_a",
+  }: {
+    into: ClickHouseClient;
+    trace: string;
+    tenant?: string;
+  }): Promise<void> {
+    await into.command({
+      query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', '${trace}', at, at, at FROM (SELECT now64(3) - toIntervalHour(2) AS at)`,
+    });
+  }
+
+  /** A delete as the app sends it, which is a statement on the live table. */
+  async remove({ from, trace }: { from: ClickHouseClient; trace: string }): Promise<void> {
+    await from.command({
+      query: `ALTER TABLE trace_summaries DELETE WHERE TenantId = 'project_a' AND TraceId = '${trace}'`,
+    });
+  }
+
+  async tracesOn(client: ClickHouseClient): Promise<string[]> {
+    const rows = await rowsOf<{ trace: string }>({
+      client,
+      query: "SELECT TraceId AS trace FROM trace_summaries ORDER BY trace",
+      params: {},
+    });
+    return rows.map(({ trace }) => trace);
+  }
+
+  server(which: "shared" | "own"): Promise<OrganizationMoveServer> {
+    return OrganizationMoveServer.open({
+      client: this[which],
+      database: this.databases[which],
+      cluster: undefined,
+    });
+  }
+
+  fenceOf(server: OrganizationMoveServer): AliasFence {
+    return AliasFence.create({ server, label: this.label() });
+  }
+
+  /** A new run of the driver over the record earlier runs left. */
+  async driver({
+    direction,
+    afterStep,
+    timing,
+    copyOf = ({ copy }) => copy,
+  }: DriverOptions): Promise<OrganizationMove> {
+    const [shared, own] = [await this.server("shared"), await this.server("own")];
+    const [source, target] = direction === "out" ? [shared, own] : [own, shared];
+    return OrganizationMove.create({
+      ledger: this.ledger,
+      direction,
+      label: LABEL,
+      tenantIds: TENANTS,
+      source,
+      target,
+      fences: { source: this.fenceOf(source), target: this.fenceOf(target) },
+      contents: await OrganizationMoveContents.open({
+        source,
+        target,
+        tenantIds: TENANTS,
+        settings: {},
+        tablesAtOnce: 8,
+      }),
+      copyOf: (request) => copyOf({ request, copy: this.copyBetween({ source, target, request }) }),
+      say: (line) => void this.said.push(line),
+      timing: { watchLateMs: 0, ...timing },
+      ...(afterStep === undefined ? {} : { afterStep }),
+    });
+  }
+
+  /** Runs a driver that dies after a step: it does nothing more, and undoes nothing. */
+  async dieAfter({ direction, step }: { direction: MoveDirection; step: MoveStep }): Promise<void> {
+    let isReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => (isReached = resolve));
+    const driver = await this.driver({
+      direction,
+      afterStep: (ended) => {
+        if (ended !== step) return Promise.resolve();
+        isReached();
+        return new Promise(() => undefined);
+      },
+    });
+    await Promise.race([reached, driver.run()]);
+  }
+
+  /** The label of the fences, which no other run on this server has. */
+  private label(): string {
+    return this.databases.shared.replace("test_organization_move_shared_", "");
+  }
+
+  private copyBetween({
+    source,
+    target,
+    request: { kind, window, only, replaced },
+  }: {
+    source: OrganizationMoveServer;
+    target: OrganizationMoveServer;
+    request: MoveCopyRequest;
+  }): ClickHouseOrganizationCopy {
+    return ClickHouseOrganizationCopy.create({
+      source: source.client,
+      target: target.client,
+      sourceDatabase: source.database,
+      targetDatabase: target.database,
+      access: this.access,
+      tenantIds: TENANTS,
+      window,
+      targetTakesWrites: kind === "last",
+      replaceExisting: kind === "full",
+      targetMigrated: true,
+      tablesAtOnce: 8,
+      ...(only === undefined ? {} : { only }),
+      ...(replaced === undefined ? {} : { replaced }),
+    });
+  }
+}

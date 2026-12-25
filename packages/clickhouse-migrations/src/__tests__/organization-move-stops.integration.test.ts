@@ -1,0 +1,140 @@
+/** @vitest-environment node */
+
+/**
+ * What a move leaves when its driver stops or refuses at any step before the switch.
+ * Spec: specs/private-dataplane/clickhouse-live-switch.feature
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { describeEstimate, type MoveStep } from "../organization-move.ts";
+import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+
+const BEFORE_THE_SWITCH: readonly MoveStep[] = ["prepared", "held", "closed", "last copy"];
+const SERVED_AS_BEFORE = {
+  phase: "open",
+  writeDatabase: null,
+  writeRole: null,
+  recordedLabel: null,
+};
+
+describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
+  let harness: MoveHarness;
+
+  beforeEach(async () => {
+    harness = await MoveHarness.open();
+    await harness.add({ into: harness.shared, trace: "t1" });
+  }, 180_000);
+
+  afterEach(() => harness.close(), 60_000);
+
+  /** @scenario "A move that stopped can be continued" */
+  it("goes on from every step, and the new server has every row once", async () => {
+    for (const step of ["copied", ...BEFORE_THE_SWITCH] as const) {
+      await harness.dieAfter({ direction: "out", step });
+      await harness.add({ into: harness.shared, trace: `after ${step}` });
+    }
+    await harness.dieAfter({ direction: "out", step: "switched" });
+    const driver = await harness.driver({ direction: "out" });
+    const { late } = await driver.run();
+
+    expect(late).toEqual([]);
+    expect(await harness.tracesOn(harness.own)).toEqual([
+      "after closed",
+      "after copied",
+      "after held",
+      "after last copy",
+      "after prepared",
+      "t1",
+    ]);
+    expect(harness.said.filter((line) => line.startsWith("Full copy"))).toHaveLength(1);
+    expect(await harness.ledger.read()).toMatchObject({ phase: "open", recordedLabel: "acme" });
+    expect(await harness.moveDatabases()).toEqual([]);
+  }, 280_000);
+
+  /** @scenario "A move that stopped before the flip can be undone" */
+  it("is undone from every step before the switch, and leaves no database", async () => {
+    const found: unknown[] = [];
+    for (const step of BEFORE_THE_SWITCH) {
+      await harness.dieAfter({ direction: "out", step });
+      await (await harness.driver({ direction: "out" })).undo({ note: "undone" });
+      found.push([await harness.ledger.read(), await harness.moveDatabases()]);
+    }
+
+    const undone = [expect.objectContaining(SERVED_AS_BEFORE), []];
+    expect(found).toEqual(BEFORE_THE_SWITCH.map(() => undone));
+  }, 280_000);
+
+  /** @scenario "A driver that fails during the hold undoes it" */
+  it("opens the organization where it was when the last copy fails, and says why", async () => {
+    const driver = await harness.driver({
+      direction: "out",
+      copyOf: ({ request, copy }) => ({
+        plan: () => copy.plan(),
+        dropHelperTables: () => copy.dropHelperTables(),
+        copy: () =>
+          request.kind === "last" ? Promise.reject(new Error("the disk is full")) : copy.copy(),
+      }),
+    });
+
+    await expect(driver.run()).rejects.toThrow("the disk is full");
+    expect(await harness.ledger.read()).toMatchObject({
+      ...SERVED_AS_BEFORE,
+      note: "the disk is full",
+    });
+    expect(harness.said.at(-1)).toBe("Opened again on the server it was on");
+    expect(await harness.moveDatabases()).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A move is not prepared while a live process does not follow it" */
+  it("names a live process that does not follow, and prepares nothing", async () => {
+    harness.ledger.behind = [
+      { processId: "api-7", role: "api", image: "old", state: "behind", silentForMs: 0 },
+    ];
+    const driver = await harness.driver({ direction: "out", timing: { followWithinMs: 300 } });
+
+    await expect(driver.run()).rejects.toThrow("do not follow the move: api-7 (old, behind)");
+    expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE);
+    expect(await harness.moveDatabases()).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A move is refused while inserts are answered before their rows are stored" */
+  it("starts nothing while an insert does not wait for its rows to be stored", async () => {
+    await harness.shared.insert({
+      table: "trace_summaries",
+      values: [{ TenantId: "project_globex", TraceId: "g1", OccurredAt: 1_700_000_000_000 }],
+      format: "JSONEachRow",
+      clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
+    });
+    const driver = await harness.driver({ direction: "out" });
+
+    await expect(driver.run()).rejects.toThrow(
+      /trace_summaries are answered before they are stored/,
+    );
+    expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
+    expect(await harness.tracesOn(harness.own)).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A dry run says how long writes would wait" */
+  it("estimates the hold and writes nothing", async () => {
+    const estimate = await (await harness.driver({ direction: "out" })).estimate();
+
+    expect(describeEstimate(estimate)).toMatch(/^Writes are expected to wait .* of the 17\.5 s/);
+    expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
+    expect(await harness.moveDatabases()).toEqual([]);
+    expect(await harness.tracesOn(harness.own)).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A hold that is expected to take too long is refused" */
+  it("begins no hold that is expected to take longer than it may", async () => {
+    const steps: MoveStep[] = [];
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { maxHoldMs: 1_000 },
+      afterStep: async (step) => void steps.push(step),
+    });
+
+    await expect(driver.run()).rejects.toThrow(/the hold would take about .* over the 0\.7 s/);
+    expect(steps).toEqual(["copied", "prepared"]);
+    expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE);
+  }, 180_000);
+});

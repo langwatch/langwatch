@@ -102,9 +102,7 @@ describe.skipIf(!DB_URL)("given an organization whose writes go through a move",
     await execute(
       `DELETE FROM "ClickHouseServerMoveReport" WHERE "organizationId" LIKE 'org-move-%'`,
     );
-    await execute(
-      `DELETE FROM "ClickHouseServerMove" WHERE "organizationId" LIKE 'org-move-%'`,
-    );
+    await execute(`DELETE FROM "ClickHouseServerMove" WHERE "organizationId" LIKE 'org-move-%'`);
     await prisma.organization.deleteMany({ where: { id: organizations } });
     await prisma.$disconnect();
   });

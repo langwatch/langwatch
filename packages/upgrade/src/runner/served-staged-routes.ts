@@ -30,9 +30,8 @@ export async function withServedStagedRoutes({
   environment: Environment;
   postgres: UpgradePostgres;
 }): Promise<Environment> {
-  if (!Object.keys(environment).some((name) => name.startsWith(STAGED_ROUTE_ENV_PREFIX))) {
-    return environment;
-  }
+  const variables = Object.keys(environment);
+  if (!variables.some((name) => name.startsWith(STAGED_ROUTE_ENV_PREFIX))) return environment;
   const { routes: live } = parseRoutingTable({ ...environment });
   const { routes: all } = parseStagedRoutingTable({ ...environment });
   const staged = [...all].filter(([organizationId]) => !live.has(organizationId));
