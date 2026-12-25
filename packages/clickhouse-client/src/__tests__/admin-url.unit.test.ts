@@ -183,4 +183,18 @@ describe("given two organizations on one managed server", () => {
       expect(refusalOf({ env })).toEqual({ url: ADMIN, appUrl: ROUTE });
     }
   });
+
+  /** @scenario "Two organizations cannot share one user of a managed server" */
+  it.each([
+    [
+      "a route to another server",
+      { CLICKHOUSE_URL__beta__org_2: "https://app:other-secret@elsewhere/other" },
+    ],
+    ["a route that is not a URL", { CLICKHOUSE_URL__beta__org_2: "other" }],
+    ["a variable that is no route", { SOME_URL: "https://app:other-secret@managed/other" }],
+  ])("accepts its user beside %s", (_reason, beside) => {
+    const env = { ...MANAGED, [VARIABLE]: ADMIN, CLICKHOUSE_URL__acme__org_1: ROUTE, ...beside };
+
+    expect(refusalOf({ env })).toEqual({ url: ADMIN, appUrl: ROUTE });
+  });
 });

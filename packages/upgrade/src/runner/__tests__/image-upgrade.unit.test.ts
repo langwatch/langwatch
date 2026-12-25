@@ -17,6 +17,7 @@ import {
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
   noClickHouseLine,
+  oneReleaseApplier,
   readClickHouseTargets,
   sqlReader,
   upcastStepsOf,
@@ -25,10 +26,14 @@ import { upgradeOutcome } from "../upgrade-outcome.ts";
 
 const reconcileTTL = vi.hoisted(() => vi.fn());
 const provisionManagedAppUser = vi.hoisted(() => vi.fn());
+const runMigrations = vi.hoisted(() =>
+  vi.fn(async (_options: { connectionUrl: string; waitSeconds?: number }) => undefined),
+);
 vi.mock("@langwatch/clickhouse-migrations", async (importOriginal) => ({
   ...(await importOriginal<typeof ClickHouseMigrations>()),
   reconcileTTL,
   provisionManagedAppUser,
+  runMigrations,
 }));
 
 /** A ClickHouse client whose every query fails with the server error given. */
@@ -322,6 +327,36 @@ describe("clickHouseRunOptions()", () => {
     expect(readTimeouts).toEqual({ shared: undefined, managed: undefined, own: 5_000 });
   });
 
+  /** @scenario "A server only the upgrade can reach has the full wait" */
+  it("migrates the server only this run can reach with the wait of the shared one", async () => {
+    const environment = {
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@127.0.0.1:1/langwatch",
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@127.0.0.1:1/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://default:pw@127.0.0.1:1/own",
+      CLICKHOUSE_MIGRATE_WAIT_SECONDS: "180",
+    };
+    const applier = oneReleaseApplier({
+      inputs: {
+        environment,
+        databaseUrl: undefined,
+        postgres: { query: vi.fn() },
+        steps: [],
+        development: false,
+      },
+    });
+
+    await applier.catchUpClickHouse?.({
+      targets: new Set(["private:org_1", "private:org_2"]),
+      signal: new AbortController().signal,
+    });
+
+    expect(runMigrations.mock.calls.map(([{ waitSeconds }]) => waitSeconds)).toEqual([
+      180,
+      PRIVATE_TARGET_WAIT_SECONDS,
+    ]);
+  });
+
   /** @scenario "Tasks sign in to a managed server as its administrator" */
   it("makes the app's user on the managed server it administers and on no other", () => {
     const routes = {
@@ -345,6 +380,7 @@ describe("clickHouseRunOptions()", () => {
       "clickhouse-app-user:private:org_1",
     ]);
     expect(targetsOf({ environment: routes })).toEqual([...ttls, other]);
+    expect(targetsOf({ environment: { ...administered, BUILD_TIME: "1" } })).toEqual([]);
     expect(targetsOf({ environment: routes, readOnlyTargets: new Set(["private:org_1"]) })).toEqual(
       ["clickhouse-ttl:shared", other],
     );
@@ -376,6 +412,11 @@ describe("clickHouseRunOptions()", () => {
     const steps = reconcilers.filter(({ name }) => name.startsWith("clickhouse-app-user:"));
     for (const step of steps) await step.run({ signal: new AbortController().signal });
 
+    expect(reconcilers.map(({ name }) => name)).toEqual([
+      "clickhouse-ttl:private:org_1",
+      "clickhouse-app-user:private:org_1",
+      "clickhouse-app-user:private:org_3",
+    ]);
     expect(steps.map(({ target }) => target)).toEqual(["private:org_1", "private:org_3"]);
     expect(provisionManagedAppUser.mock.calls).toEqual([
       [{ adminUrl: admin, appUrl: route }],

@@ -159,7 +159,7 @@ function rightsStatements({
   return [`GRANT ${rights.join(", ")} TO ${holder} WITH REPLACE OPTION`];
 }
 
-/** What makes the write role the user's one default role, before any right of its own is taken. */
+/** What makes the write role a default role of the user, before any right of its own is taken. */
 function writeRoleStatements({
   user,
   role,
@@ -170,12 +170,10 @@ function writeRoleStatements({
   own: readonly HeldRole[];
 }): string[] {
   const write = own.find(({ name }) => name === role);
-  const isOnlyDefault =
-    write !== undefined && own.every(({ name, isDefault }) => isDefault === (name === role));
   return [
     ...(write === undefined ? [`GRANT ${role} TO ${user}`] : []),
     ...(write?.isGrantable ? [`REVOKE ADMIN OPTION FOR ${role} FROM ${user}`] : []),
-    ...(isOnlyDefault ? [] : [`ALTER USER ${user} DEFAULT ROLE ${role}`]),
+    ...(write?.isDefault ? [] : [`ALTER USER ${user} DEFAULT ROLE ${role}`]),
   ];
 }
 

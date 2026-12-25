@@ -278,13 +278,14 @@ describe("given the app's user the upgrade made on a managed server", () => {
 
     /** @scenario "The app's user is brought back to its rights" */
     it("takes another role from the user", async () => {
-      await admin.command({ query: `CREATE ROLE ${user}_other` });
-      await admin.command({ query: `GRANT ${user}_other TO ${user}` });
+      const other = `\`${user} odd \\\`role\``;
+      await admin.command({ query: `CREATE ROLE ${other}` });
+      await admin.command({ query: `GRANT ${other} TO ${user}` });
 
       await provision();
 
       expect(await accessOf()).toEqual(ownAccess());
-      await admin.command({ query: `DROP ROLE ${user}_other` });
+      await admin.command({ query: `DROP ROLE ${other}` });
     });
 
     /** @scenario "The app writes while its user is corrected" */

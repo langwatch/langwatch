@@ -7,6 +7,7 @@ import type * as ChildProcess from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { text } from "node:stream/consumers";
 
+import type * as Observability from "@langwatch/observability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readImageTree } from "../../gate/image-tree.ts";
@@ -21,6 +22,14 @@ import {
 import { upgradeOutcome } from "../upgrade-outcome.ts";
 import type * as UpgradeRunnerModule from "../upgrade-runner.ts";
 import { createUpgradeRunner } from "../upgrade-runner.ts";
+
+const warn = vi.hoisted(() => vi.fn((_fields: object, _message: string) => undefined));
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof Observability>();
+  const createLogger: typeof actual.createLogger = (...args) =>
+    Object.assign(actual.createLogger(...args), { warn });
+  return { ...actual, createLogger };
+});
 
 const spawned = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", async (importOriginal) => ({
@@ -41,14 +50,34 @@ describe("given a managed server whose route names the app's own user", () => {
   let route: string;
   let applied: number[] = [];
   let asked: string[] = [];
+  let isHistoryRefused = false;
+
+  /** One upgrade whose history read fails with "the history was read". */
+  const upgradeOver = (inputs: Pick<ImageUpgradeInputs, "environment" | "readOnlyTargets">) =>
+    runImageUpgrade({
+      inputs: {
+        ...inputs,
+        databaseUrl: "postgresql://127.0.0.1:1/langwatch",
+        postgres: { query: () => Promise.reject(new Error("the history was read")) },
+        steps: [],
+        development: false,
+      },
+      signal: new AbortController().signal,
+    });
 
   beforeEach(async () => {
     asked = [];
+    isHistoryRefused = false;
+    warn.mockClear();
     // The rights check answers 0, and goose's history holds the versions the test names.
     server = createServer(async (request, response) => {
       const query = await text(request);
       asked.push(query);
       if (query.startsWith("CHECK GRANT")) return response.end("0\n");
+      if (isHistoryRefused) {
+        response.writeHead(403, { "x-clickhouse-exception-code": "497" });
+        return response.end("Code: 497. DB::Exception: denied. (ACCESS_DENIED)");
+      }
       if (query.includes("system.tables")) return response.end('{"present":1}\n');
       return response.end(
         applied.map((version_id) => `${JSON.stringify({ version_id, is_applied: 1 })}\n`).join(""),
@@ -92,6 +121,35 @@ describe("given a managed server whose route names the app's own user", () => {
       });
       expect(query).not.toHaveBeenCalled();
     });
+
+    const managedAt = (url: string) => ({
+      CLICKHOUSE_URL__acme__org_1: url,
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+    });
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it("asks no server for its rights while an image is built", async () => {
+      const environment = { ...managedAt(route), BUILD_TIME: "1" };
+
+      await expect(upgradeOver({ environment })).rejects.toThrow("the history was read");
+      await currentManagedServers({ environment });
+
+      expect(asked).toEqual([]);
+    });
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it("leaves a server that does not answer to the migration, which waits for it", async () => {
+      const environment = managedAt("http://app:pw@127.0.0.1:1/langwatch");
+
+      await expect(upgradeOver({ environment })).rejects.toThrow("the history was read");
+    });
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it("does not take a route it cannot check for a missing administrator", async () => {
+      const environment = managedAt(new URL("/lang-watch", route).toString());
+
+      await expect(upgradeOver({ environment })).rejects.toThrow("lang-watch");
+    });
   });
 
   describe("when a worker without its administrator catches another server up", () => {
@@ -100,8 +158,15 @@ describe("given a managed server whose route names the app's own user", () => {
       CLICKHOUSE_URL: "http://shared:8123/langwatch",
       CLICKHOUSE_URL__acme__org_1: route,
       CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      LWQL_PRIVATE_KEY_MAP__acme__org_1: "pushed",
       CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
     });
+    /** Every variable but those that lead to the managed server. */
+    const withoutManaged = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      LWQL_PRIVATE_KEY_MAP__acme__org_1: "pushed",
+      CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+    };
 
     /** @scenario "A worker catches the other servers up without a managed server's administrator" */
     it("only reads the managed server when it is current, and keeps it when it is behind", async () => {
@@ -110,17 +175,18 @@ describe("given a managed server whose route names the app's own user", () => {
 
       await expect(currentManagedServers({ environment, gooseFiles })).resolves.toEqual({
         readOnlyTargets: new Set(["private:org_1"]),
-        environment: {
-          CLICKHOUSE_URL: "http://shared:8123/langwatch",
-          CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
-        },
+        environment: withoutManaged,
       });
+      expect(warn).toHaveBeenCalledOnce();
 
       applied = [1];
-      await expect(currentManagedServers({ environment, gooseFiles })).resolves.toEqual({
-        readOnlyTargets: new Set(),
-        environment,
-      });
+      const behind = await currentManagedServers({ environment, gooseFiles });
+      isHistoryRefused = true;
+      const unread = await currentManagedServers({ environment, gooseFiles });
+
+      const kept = { readOnlyTargets: new Set(), environment };
+      expect([behind, unread]).toEqual([kept, kept]);
+      expect(warn).toHaveBeenCalledOnce();
     });
 
     /** @scenario "A managed server a worker only reads is recorded as current" */
@@ -154,23 +220,11 @@ describe("given a managed server whose route names the app's own user", () => {
 
     /** @scenario "A worker catches the other servers up without a managed server's administrator" */
     it("goes on to the upgrade history for a server that is only read", async () => {
-      const query = vi.fn(async () => {
-        throw new Error("the history was read");
-      });
+      const readOnlyTargets = new Set(["private:org_1"]);
 
-      await expect(
-        runImageUpgrade({
-          inputs: {
-            environment: environmentOf(),
-            readOnlyTargets: new Set(["private:org_1"]),
-            databaseUrl: "postgresql://127.0.0.1:1/langwatch",
-            postgres: { query },
-            steps: [],
-            development: false,
-          },
-          signal: new AbortController().signal,
-        }),
-      ).rejects.toThrow("the history was read");
+      await expect(upgradeOver({ environment: environmentOf(), readOnlyTargets })).rejects.toThrow(
+        "the history was read",
+      );
     });
 
     /** @scenario "The upgrade fails when it cannot migrate a server only it can reach" */
@@ -240,10 +294,7 @@ describe("given a managed server whose route names the app's own user", () => {
       const provisioning = serving?.reconcilers?.find(({ name }) => name === "langwatchql");
       await provisioning?.run({ signal: new AbortController().signal });
 
-      expect(spawned.mock.lastCall?.[0]).toEqual({
-        CLICKHOUSE_URL: "http://shared:8123/langwatch",
-        CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
-      });
+      expect(spawned.mock.lastCall?.[0]).toEqual(withoutManaged);
     });
   });
 });
