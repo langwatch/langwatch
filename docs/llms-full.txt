@@ -89854,6 +89854,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **PII detection is switched off.** After an upgrade from 3.37 or earlier, a background step switches off every online evaluation and guardrail that runs PII detection, because it runs on a model that needs the Enterprise license. A switched-off guardrail lets text through. Switch the ones you want on again; the upgrade does not switch them off a second time.
+- **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
 ### ClickHouse is required

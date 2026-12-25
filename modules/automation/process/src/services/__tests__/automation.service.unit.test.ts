@@ -1,6 +1,5 @@
 import {
   TriggerNotFoundError,
-  triggerSchema,
   type EmailSuppression,
   type Trigger,
   type TriggerFire,
@@ -29,6 +28,8 @@ import { EmailSuppressionNameRepository } from "../../repositories/email-suppres
 import { EmailSuppressionRepository } from "../../repositories/email-suppression.repository.ts";
 import { GraphTriggerSentRepository } from "../../repositories/graph-trigger-sent.repository.ts";
 import { MemoryAutomationPersistCapRepository } from "../../repositories/memory/memory.automation-persist-cap.repository.ts";
+import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
+import { MemoryTriggerRepository } from "../../repositories/memory/memory.trigger.repository.ts";
 import { TriggerFireHistoryRepository } from "../../repositories/trigger-fire-history.repository.ts";
 import { TriggerRepository } from "../../repositories/trigger.repository.ts";
 import type {
@@ -274,7 +275,7 @@ class Fires extends TriggerFireHistoryRepository {
 }
 
 const makeService = (
-  triggers = new Triggers(),
+  triggers: TriggerRepository = new Triggers(),
   history = new Fires(),
   webhookDeliveries = new EmptyWebhookDeliveries(),
   reportSchedules = ReportScheduleService.create({
@@ -394,21 +395,15 @@ describe("AutomationService trigger and fire-history lifecycle", () => {
         pausedReason: "query_refused:output",
         pausedAt,
       });
-      const triggers = new Triggers();
-      triggers.rowsById.set(`${stored.projectId}:t`, stored);
-      const update = vi
-        .spyOn(triggers, "update")
-        .mockImplementation((command) =>
-          Promise.resolve(triggerSchema.parse({ ...stored, ...command })),
-        );
+      const store = MemoryAutomationStore.create();
+      store.triggers.set("t", stored);
 
-      const saved = await makeService(triggers).update({
+      const saved = await makeService(MemoryTriggerRepository.create(store)).update({
         id: "t",
         projectId: stored.projectId,
         ...save,
       });
 
-      expect(update).toHaveBeenCalledTimes(1);
       expect(saved).toMatchObject({
         active: false,
         pausedReason: clears ? null : "query_refused:output",

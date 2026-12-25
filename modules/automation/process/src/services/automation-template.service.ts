@@ -1,11 +1,13 @@
 import {
   type AutomationEmailPreview,
   defaultsForSourceKind,
+  deriveContextWithMessage,
   EXAMPLE_MATCHES,
   renderTriggerSlack,
   renderWebhookBody,
   TemplateValidationError,
   TestFireUnavailableError,
+  TRACE_DEFAULTS_WITH_MESSAGE,
   validateLiquid,
   buildExampleGraphAlertTemplateContext,
   buildExampleReportTemplateContext,
@@ -16,7 +18,6 @@ import {
   type ReportTemplateContext,
   type TemplateContext,
   type TemplateMatchInput,
-  type TemplateSourceKind,
   type TestFireInput,
   type TestFireResult,
   type TestFireTemplateDraft,
@@ -41,12 +42,14 @@ export type TemplatePreviewInput = Pick<
 > & {
   /** Real matches to render with; the example match when absent. */
   matches?: TemplateMatchInput[] | undefined;
+  /** The automation's configured message, drawn after the matches as a delivery does. */
+  message?: string | null | undefined;
 };
 
-type TestFireContext = {
-  sourceKind: TemplateSourceKind;
-  context: TemplateContext | GraphAlertTemplateContext | ReportTemplateContext;
-};
+type TestFireContext =
+  | { sourceKind: "trace"; context: TemplateContext }
+  | { sourceKind: "graphAlert"; context: GraphAlertTemplateContext }
+  | { sourceKind: "report"; context: ReportTemplateContext };
 
 export class AutomationTemplateService {
   private constructor(
@@ -96,12 +99,18 @@ export class AutomationTemplateService {
 
   async previewEmail(input: TemplatePreviewInput): Promise<AutomationEmailPreview> {
     const { sourceKind, context } = this.buildContext(input);
+    const content =
+      sourceKind === "trace"
+        ? {
+            context: deriveContextWithMessage({ context, message: input.message ?? null }),
+            defaults: TRACE_DEFAULTS_WITH_MESSAGE,
+          }
+        : { context, defaults: defaultsForSourceKind(sourceKind) };
 
     return renderTriggerEmail({
       subjectTemplate: input.draft.emailSubjectTemplate ?? null,
       bodyTemplate: input.draft.emailBodyTemplate ?? null,
-      context,
-      defaults: defaultsForSourceKind(sourceKind),
+      ...content,
     });
   }
 
