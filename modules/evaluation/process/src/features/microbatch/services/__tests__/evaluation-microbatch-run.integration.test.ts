@@ -225,7 +225,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
   /** Analytics answering the run's page pass from ClickHouse, as the page wrapper reads it. */
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "microbatch-key" }),
-    resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => {
       if (rateLimited > 0) {
         rateLimited -= 1;

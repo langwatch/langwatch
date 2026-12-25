@@ -140,7 +140,7 @@ async function refusedProject({
     }),
     analytics: createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => state.protections,
+      resolveSavedBackgroundQueryProtections: async () => state.protections,
       assertLangWatchQLWithinBounds: async () => undefined,
       validateLangWatchQL: ({ sql, protections }) => {
         if (state.refusesShape) throw refusalOf();

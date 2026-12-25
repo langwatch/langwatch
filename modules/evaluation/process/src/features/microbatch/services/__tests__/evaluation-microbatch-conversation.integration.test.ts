@@ -144,7 +144,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
   /** Analytics answering each page pass from ClickHouse, as the page wrapper reads it. */
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "microbatch-key" }),
-    resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     hydrateLangWatchQLTextPage: async ({ sql, traceIds, conversationIds }) => {
