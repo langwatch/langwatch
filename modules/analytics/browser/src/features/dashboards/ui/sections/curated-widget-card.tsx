@@ -15,11 +15,7 @@ import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
 import { useWidgetViewed } from "../../behavior/use-widget-viewed.ts";
 import { shownWidgetButtons } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
-import {
-  widgetCardFooter,
-  widgetCardSourcesLine,
-  widgetProjectsLine,
-} from "../../model/widget-sources.ts";
+import { widgetCardFooter, widgetCardSourcesLine } from "../../model/widget-sources.ts";
 import { AskLangyButton } from "../blocks/ask-langy-button.tsx";
 import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";
@@ -87,12 +83,8 @@ export function CuratedWidgetCard({
   const [isViewOpen, setViewOpen] = useState(false);
   const footer = widgetCardFooter({
     sourcesLine: widgetCardSourcesLine(definition.queries),
-    projectsLine: widgetProjectsLine({
-      queries: definition.queries,
-      reads: { projects: [projectId], isEverything: false },
-      known: inView ? [inView] : [],
-      readable: [],
-    }),
+    // Every customer shares these widgets, so none names a project: each reads the one in view.
+    projectsLine: inView ? `Project: ${inView.name}` : "",
     spanFloor,
     limits: "",
   });

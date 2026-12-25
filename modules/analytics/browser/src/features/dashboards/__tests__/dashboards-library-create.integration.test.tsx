@@ -67,7 +67,7 @@ const sharingOffered = (dialog: ReturnType<typeof within>) =>
   dialog
     .getAllByRole("radio")
     .map(
-      (radio) =>
+      (radio: HTMLElement) =>
         /Only me|Organization|Project/.exec(radio.closest("label")?.textContent ?? "")?.[0],
     );
 

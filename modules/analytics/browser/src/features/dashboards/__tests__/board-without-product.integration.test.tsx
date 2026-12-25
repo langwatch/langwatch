@@ -8,7 +8,11 @@
 
 import { CODING_PICKER_QUESTIONS, PICKER_QUESTIONS } from "@langwatch/analytics-catalogue";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
-import type { DashboardDataFrom, DashboardProduct } from "@langwatch/dashboard-contract";
+import type {
+  DashboardDataFrom,
+  DashboardProduct,
+  DashboardProject,
+} from "@langwatch/dashboard-contract";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,7 +29,11 @@ vi.mock(import("@langwatch/design-system/color-mode"), async (importOriginal) =>
   getRawColorValue: () => "#123456",
 }));
 
-const TEST_PROJECT = { id: HOME_BOARD.projectId, slug: "test-project", name: "Test Project" };
+const TEST_PROJECT: DashboardProject = {
+  id: HOME_BOARD.projectId,
+  slug: "test-project",
+  name: "Test Project",
+};
 /** Reads its member projects and holds no data of its own; only an admin is listed it. */
 const ALL_SHOPS = { id: "proj-all", slug: "all-shops", name: "All shops", kind: "aggregate" };
 const DOCS_HELPER = { id: "proj-docs", slug: "docs-helper", name: "Docs helper" };

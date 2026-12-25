@@ -177,6 +177,7 @@ Feature: A dashboard belongs where you make it
     Then the first says "Project: Support bot"
     And the second says "Projects: Support bot, Docs helper"
     And a widget of a From LangWatch dashboard says the project in view
+    And opened at the organization level, it says the project its widgets are read in
 
   @unit
   Scenario: A widget reading everything I can see says so

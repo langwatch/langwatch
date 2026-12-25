@@ -7,7 +7,7 @@
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import type { DashboardProduct } from "@langwatch/dashboard-contract";
+import type { DashboardProduct, DashboardProject } from "@langwatch/dashboard-contract";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -34,7 +34,11 @@ import DashboardBoardScreen from "../ui/sections/dashboard-board.screen.tsx";
 import { HOME_BOARD, NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 /** The project in view, which stores the dashboard. */
-const STORING = { id: HOME_BOARD.projectId, slug: "test-project", name: "Test Project" };
+const STORING: DashboardProject = {
+  id: HOME_BOARD.projectId,
+  slug: "test-project",
+  name: "Test Project",
+};
 const DOCS_HELPER = { id: "proj-docs", slug: "docs-helper", name: "Docs helper" };
 
 type Query = { name: string; sql: string; projects?: string[] | null };
