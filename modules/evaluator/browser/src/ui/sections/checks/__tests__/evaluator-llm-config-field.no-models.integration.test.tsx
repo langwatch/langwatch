@@ -342,9 +342,36 @@ describe("EvaluatorLLMConfigField", () => {
         expect(offeredLabels()).toEqual([OWN_DECISION_MODEL.label]);
       });
     });
+
+    describe("when the server does not release Instant Evals to a judge that runs on it", () => {
+      /** @scenario "A judge already on LangWatch's model keeps it in the picker when not released" */
+      it.each([
+        [false, "LangWatch Instant (preview)"],
+        [true, "LangWatch Evals (preview)"],
+      ])(
+        "names and offers its model, never Update needed (router flag on: %s)",
+        (isRouted, name) => {
+          state.judgeRouted = isRouted;
+          renderField({ model: "langwatch/instant-evals" });
+
+          expect(shownName()).toBe(name);
+          expect(offeredLabels()).toEqual([name]);
+        },
+      );
+    });
   });
 
   describe("given a project with no model provider", () => {
+    describe("when Instant Evals is not released to a judge that runs on it", () => {
+      /** @scenario "A judge already on LangWatch's model keeps it in the picker when not released" */
+      it("names its model instead of asking for a provider", () => {
+        renderField({ model: "langwatch/instant-evals" });
+
+        expect(screen.queryByText(/No models configured/i)).toBeNull();
+        expect(shownName()).toBe("LangWatch Instant (preview)");
+      });
+    });
+
     describe("when Instant Evals is not released", () => {
       it("shows that no models are configured", () => {
         renderField();
