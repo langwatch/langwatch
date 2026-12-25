@@ -1,10 +1,10 @@
-# ADR-286: Language detection asks a decision model
+# ADR-286: Language detection becomes a judge
 
 **Date:** 2026-12-25
 
 **Status:** Accepted. Supersedes [ADR-281](./281-language-detection-runs-in-nlpgo.md) and amends decision 2 of [ADR-274](./274-online-evaluations-move-to-engines-and-queries.md).
 
-> One line: `lingua/language_detection` keeps its id, inputs and settings, and asks the question of the "Replies in the right language" template instead of running a language detector.
+> One line: `lingua/language_detection` is no longer an evaluator. One table says which judge an old id means, the upgrade writes that judge for saved ones, and a call by the old id runs it.
 
 ## Context
 
@@ -15,30 +15,31 @@
 
 ## Decision
 
-1. **One question.** With no expected language, the evaluator asks the template's question. True means the wrong language, so the run passes on false.
-2. **An expected language is named in the question.** With `output_matches_language` only the output is read. With `input_matches_output` the input and the output both have to be in it, as before.
-3. **What the settings no longer do.** `min_words` and `threshold` are accepted and ignored: a question reads short texts, and the model gives one answer with its confidence in the details.
-4. **The result.** `passed`, a `score` of 1 or 0, the details and the cost. There is no `label`, because the question does not name a language.
-5. **Which model answers.** LangWatch Instant. Where it is not set up, is switched off for the organization or its allowance is used, the project's first own decision model, in the order the editor lists them. With neither, the result is an error that says what to set up.
-6. **Never a silent pass.** The evaluate API answers a language guardrail that was not judged with `passed: false`, as it does for PII detection.
-7. **It is paid like any other Instant question.** The free allowance first, then the customer's paid usage. An online evaluation with this check counts toward its daily cap and the budgets.
-8. **The upgrade's move turns a saved check into the template's evaluator.** The step `evaluator:move-to-engines` writes one new version: `langevals/llm_boolean` on the `decision` engine with the same question, failing on true. It names LangWatch Instant on the hosted product, and on a self-hosted install the project's first own decision model when it has one.
+1. **Out of the catalogue.** The pickers, the studio, the API reference, the CLI, MCP and Langy no longer list `lingua/language_detection`, and a new saved evaluator cannot name it. New checks use the "Replies in the right language" template, whose model and prompt can be read and edited.
+2. **One table: old id and settings to judge.** `RETIRED_EVALUATORS` in the evaluator contract holds, per retired id, the judge's type, its engine with the failing answers, and the question its settings ask. It also keeps the old name and fields, so a row or a result that still names the id can be read. Language detection is its first row.
+3. **The upgrade and a call read the same row.** The step `evaluator:move-to-engines` writes the judge as one new version of a saved evaluator. A call by the old id through the API, an SDK, an experiment, a workflow or a guardrail runs it on the normal judge path. The details start with the judge and the model that ran.
+4. **The question.** With no expected language it is the template's. With `output_matches_language` it names the language and reads the output only. With `input_matches_output` the input and the output both have to be in it. True means the wrong language, so the run passes on false. `min_words` and `threshold` are accepted and ignored.
+5. **The model.** LangWatch Instant on the hosted product. On a self-hosted install the project's first own decision model, or LangWatch Instant when there is none. With no model that can answer, or with the allowance used, the result is an error that says what to do. No other model is tried.
+6. **The result is the judge's.** `passed`, a `score` of 1 or 0, the answer `true` or `false` as the `label`, the details and the cost.
+7. **Never a silent pass.** The evaluate API answers a guardrail call by the old id that was not judged with `passed: false`, as it does for PII detection.
+8. **It is paid like any other question.** The free allowance first, then the customer's paid usage. An online evaluation with this check counts toward its daily cap and the budgets.
 9. **The detector is removed**: the vendored lingua-go, the nlpgo route, the langevals package, its Lambda image and `LANGWATCH_ENABLE_LINGUA`.
 
 ## Consequences
 
 - A check that cost nothing now costs what one question costs, and needs LangWatch Instant or a decision model.
-- A chart grouped by this check's label counts new results under "unknown", and an automation or a filter on a label matches no new result. Pass, fail and score read as before.
-- A moved check used as a guardrail behaves like any other judge guardrail when its model does not answer. Decision 6 holds for calls that name `lingua/language_detection`.
-- The move writes the same engine shape as the other judges it moves, with "fails on true" on it. A release that reads failing answers from the engine reports the same verdict, whether or not the online evaluations editor is on.
+- A chart grouped by this check's label shows `true` and `false` next to the old language codes. An automation or a filter on a language code matches no new result. Pass, fail and score read as before.
+- A moved check used as a guardrail behaves like any other judge guardrail when its model does not answer. Decision 7 holds for calls that name the old id.
+- The next retired evaluator is one more row, with its question and a test over labelled cases.
 - The deployment that lists the `langwatch-eval-lingua` image has to drop it before the first langevals release without it.
 
 ## Alternatives
 
+- **Keep the id in the catalogue and answer it with a decision model.** The name would say a detector while a model answers, and the question would not be visible.
+- **Refuse the old id.** Every caller would have to change code for a check that has one clear equivalent.
 - **Keep the detector for saved checks.** Two answers to one question in the product, and a library, a route and an image to keep for it.
-- **Ask the model to name each language, to keep the label.** Two questions, and the comparison has the same faults as the detector's.
 
 ## References
 
-- [`modules/evaluation/specs/language-detection.feature`](../../../modules/evaluation/specs/language-detection.feature)
+- [`modules/evaluator/specs/retired-evaluators.feature`](../../../modules/evaluator/specs/retired-evaluators.feature)
 - [`modules/evaluator/specs/evaluator-move-to-engines.feature`](../../../modules/evaluator/specs/evaluator-move-to-engines.feature)

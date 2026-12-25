@@ -26,20 +26,21 @@ The evaluators are grouped in the same five categories the platform shows:
 | **Expected Answer** | `langevals/exact_match`, `langevals/llm_answer_match`, `ragas/factual_correctness` | Compare the output with a known answer |
 | **LLM as Judge** | `langevals/llm_boolean`, `langevals/llm_score`, `langevals/llm_category` | Apply your own criteria with a model |
 | **RAG Quality** | `ragas/faithfulness`, `ragas/response_context_precision` | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | `langevals/valid_format`, `lingua/language_detection`, `langevals/sentiment` | Check format, language and tone |
+| **Quality Aspects** | `langevals/valid_format`, `langevals/sentiment` | Check format and tone |
 | **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `azure/jailbreak` | Detect PII, leaked credentials, jailbreaks, harmful content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-### Language Detection
+### Checking the language of a reply
 
-`lingua/language_detection` checks that the output is in the language of the input, or in a language you name. It asks [LangWatch Instant](/features/instant-evals/overview) one yes or no question, and works as a guardrail.
+Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-- **Another language on request:** when the person asks for a reply, a text or a translation in another language, that language is the right one. Names, titles, code, quotes and single words in another language do not count.
-- **Expected language:** name one in `expected_language`. With `check_for` set to `output_matches_language` only the output is checked. Otherwise the input and the output both have to be in it.
-- **Result:** `passed`, a `score` of 1 or 0, and how sure the model is in `details`. There is no `label`.
-- **Cost:** each check is charged as a [LangWatch Instant](/features/instant-evals/limits-and-cost) question, from the same free allowance.
-- **Without LangWatch Instant:** where it is not available or its allowance is used, the project's [own decision model](/features/instant-evals/own-model) answers. With neither, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. A call that still names it runs the same question:
+
+- **Model:** [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install, the project's first [own decision model](/features/instant-evals/own-model), or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read. Otherwise the input and the output both have to be in it.
+- **Result:** `passed`, a `score` of 1 or 0, the answer in `label` (`true` means the wrong language), and the judge and model that ran in `details`.
+- **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
 - **Settings with no effect:** `min_words` and `threshold` are accepted and do nothing.
 
 ### PII Detection

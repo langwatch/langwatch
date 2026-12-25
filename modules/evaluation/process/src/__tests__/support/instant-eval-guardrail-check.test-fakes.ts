@@ -31,6 +31,7 @@ export function instantEvalGuardrailCheckOver({
   costs?: EvaluationCostRecord[];
 }): Pick<EvaluationApi, "checkGuardrail"> {
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

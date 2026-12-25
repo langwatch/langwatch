@@ -29,6 +29,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: async ({ projectId }) => ownProof({ projectId }) },

@@ -98,6 +98,7 @@ function buildService({
   ]);
   const evaluate = vi.fn(async () => ({ status: "processed" as const, passed: true }));
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans,
       readThreadsTraces: async ({ protections }) => [

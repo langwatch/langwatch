@@ -15,7 +15,6 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
-  LANGUAGE_DETECTION,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
   isNativeEvaluatorType,
@@ -52,7 +51,6 @@ import {
   type EvaluationPlanReader,
 } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
-import { EvaluationLanguageDetectionService } from "./evaluation-language-detection.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -61,6 +59,7 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -85,6 +84,8 @@ export interface EvaluationExecutionDeps {
   privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The hosted product, where a retired evaluator's judge runs on LangWatch Instant. */
+  isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;
   /** A monitor's kept Instant Evals verdicts, behind `release_instant_eval_results` (ADR-189). */
@@ -196,7 +197,7 @@ export class EvaluationExecutionService {
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
-  private readonly languageDetection: EvaluationLanguageDetectionService;
+  private readonly retired: EvaluationRetiredEvaluatorService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
 
@@ -206,10 +207,7 @@ export class EvaluationExecutionService {
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
-    this.languageDetection = EvaluationLanguageDetectionService.create({
-      instantEvals: this.instantEvals,
-      decisionModels: deps.decisionModels,
-    });
+    this.retired = EvaluationRetiredEvaluatorService.create(deps);
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
@@ -392,7 +390,21 @@ export class EvaluationExecutionService {
     });
   }
 
+  /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
   private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const [judge] = await this.retired.judgesOf({
+      projectId: params.projectId,
+      evaluatorType: params.evaluatorType,
+      settings: params.settings,
+    });
+    if (!judge) return this.runEvaluator(params);
+    const { evaluatorType, settings, engine } = judge;
+    const monitor = params.monitor && { ...params.monitor, engine };
+    const result = await this.runEvaluator({ ...params, evaluatorType, settings, monitor });
+    return this.retired.resultOf({ judge, result });
+  }
+
+  private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
     const { projectId, evaluatorType, data, settings, trace, idempotencyKey, signal } = params;
 
     if (data.type === "custom") {
@@ -413,10 +425,6 @@ export class EvaluationExecutionService {
     const dispatch = instantEvalJudgeOf({ evaluatorType: builtInType, settings });
     if (dispatch.kind === "instant_eval") {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
-    }
-
-    if (builtInType === LANGUAGE_DETECTION) {
-      return this.languageDetection.run({ ...params, data: data.data, droppedCategories });
     }
 
     if (isNativeEvaluatorType(builtInType)) {

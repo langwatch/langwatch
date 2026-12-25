@@ -379,8 +379,8 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     expect(run.channel.checked).toEqual([]);
   });
 
-  /** @scenario "Language detection counts toward the caps and budgets" */
-  it("stops a language check a spent budget covers", async () => {
+  /** @scenario "An online evaluation naming a retired evaluator counts toward the caps and budgets" */
+  it("stops a retired evaluator a spent budget covers", async () => {
     const run = harness({ answer: budgetSpent() });
     const checkType = "lingua/language_detection";
     run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });

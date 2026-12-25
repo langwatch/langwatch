@@ -320,4 +320,5 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   azureContentSafetyEndpoint: undefined,
   enablePresidio: undefined,
   evaluatorRetryWindowMinutes: 120,
+  isSaas: true,
 };

@@ -728,6 +728,7 @@ export class EvaluationModule implements EvaluationApiContract {
       judges: dependencies.judges,
       privacy: dependencies.privacy,
       decisionModels: dependencies.modelProviders,
+      isSaas: config.isSaas,
       judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
       monitorJudgments: EvaluationMonitorJudgmentsService.create({
         results: channels.instantEvalResults,

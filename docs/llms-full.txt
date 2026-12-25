@@ -24135,14 +24135,6 @@ openapi: post /langevals/exact_match/evaluate
 
 ---
 
-# FILE: ./api-reference/evaluators/lingua-language-detection.mdx
-
----
-openapi: post /lingua/language_detection/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/llm-answer-match.mdx
 
 ---
@@ -24265,7 +24257,6 @@ For when you want to check the language, structure, style and other general qual
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| [Language Detection](/api-reference/evaluators/lingua-language-detection)  | Asks LangWatch Instant whether the output is in the language of the input, or in the language you expect. Works as a guardrail.                      |
 | Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
 | [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
@@ -38913,20 +38904,21 @@ The evaluators are grouped in the same five categories the platform shows:
 | **Expected Answer** | `langevals/exact_match`, `langevals/llm_answer_match`, `ragas/factual_correctness` | Compare the output with a known answer |
 | **LLM as Judge** | `langevals/llm_boolean`, `langevals/llm_score`, `langevals/llm_category` | Apply your own criteria with a model |
 | **RAG Quality** | `ragas/faithfulness`, `ragas/response_context_precision` | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | `langevals/valid_format`, `lingua/language_detection`, `langevals/sentiment` | Check format, language and tone |
+| **Quality Aspects** | `langevals/valid_format`, `langevals/sentiment` | Check format and tone |
 | **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `azure/jailbreak` | Detect PII, leaked credentials, jailbreaks, harmful content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-### Language Detection
+### Checking the language of a reply
 
-`lingua/language_detection` checks that the output is in the language of the input, or in a language you name. It asks [LangWatch Instant](/features/instant-evals/overview) one yes or no question, and works as a guardrail.
+Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-- **Another language on request:** when the person asks for a reply, a text or a translation in another language, that language is the right one. Names, titles, code, quotes and single words in another language do not count.
-- **Expected language:** name one in `expected_language`. With `check_for` set to `output_matches_language` only the output is checked. Otherwise the input and the output both have to be in it.
-- **Result:** `passed`, a `score` of 1 or 0, and how sure the model is in `details`. There is no `label`.
-- **Cost:** each check is charged as a [LangWatch Instant](/features/instant-evals/limits-and-cost) question, from the same free allowance.
-- **Without LangWatch Instant:** where it is not available or its allowance is used, the project's [own decision model](/features/instant-evals/own-model) answers. With neither, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. A call that still names it runs the same question:
+
+- **Model:** [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install, the project's first [own decision model](/features/instant-evals/own-model), or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read. Otherwise the input and the output both have to be in it.
+- **Result:** `passed`, a `score` of 1 or 0, the answer in `label` (`true` means the wrong language), and the judge and model that ran in `details`.
+- **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
 - **Settings with no effect:** `min_words` and `threshold` are accepted and do nothing.
 
 ### PII Detection
@@ -39731,7 +39723,6 @@ For when you want to check the language, structure, style and other general qual
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| [Language Detection](/api-reference/evaluators/lingua-language-detection)  | Asks LangWatch Instant whether the output is in the language of the input, or in the language you expect. Works as a guardrail.                      |
 | Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
 | [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
@@ -39937,7 +39928,7 @@ LangWatch provides a library of ready-to-use evaluators:
 | **Expected Answer** | Exact Match, LLM Answer Match, LLM Factual Match, BLEU, ROUGE | Compare the output with a known answer |
 | **LLM as Judge** | LLM-as-a-Judge Boolean, Score and Category, Rubrics Based Scoring | Apply your own criteria with a model |
 | **RAG Quality** | Ragas Faithfulness, Ragas Response Relevancy, Context F1 | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | Valid Format, Language Detection, Sentiment, Query Resolution, SQL Query Equivalence | Check format, language and tone |
+| **Quality Aspects** | Valid Format, Sentiment, Query Resolution, SQL Query Equivalence | Check format and tone |
 | **Safety** | PII Detection, Jailbreak Detection, Moderation, Off Topic, Competitor Blocklist | Detect harmful or unwanted content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)

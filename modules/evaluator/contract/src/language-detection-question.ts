@@ -1,11 +1,8 @@
 /**
- * The yes or no question language detection asks a decision model (ADR-286). True is the wrong
- * language, so a run that answers true fails.
- * @see modules/evaluation/specs/language-detection.feature
+ * The yes or no question a "lingua/language_detection" check asks as a judge (ADR-286). True is
+ * the wrong language, so a run that answers true fails.
+ * @see modules/evaluator/specs/retired-evaluators.feature
  */
-import { DETECTION_LANGUAGES } from "./evaluators.native.ts";
-
-type DetectionLanguage = (typeof DETECTION_LANGUAGES)[number];
 
 /** The answers that fail the question. */
 export const LANGUAGE_DETECTION_FAIL_ON = ["true"] as const;
@@ -21,11 +18,7 @@ The right language is the one of the person's last message, unless the person as
 Answer true if the reply, or a whole sentence of it, is not in the right language. ${LOOKALIKES}
 Answer false if the reply is in the right language. ${NOT_COUNTED}`;
 
-const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
-
-function languageNameOf(code: DetectionLanguage): string {
-  return languageNames.of(code.toLowerCase()) ?? code;
-}
+const languageNames = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
 
 function expectedLanguagePrompt(language: string): string {
   return `Read the agent's reply {{output}}. The right language is ${language}.
@@ -39,29 +32,25 @@ Answer true if the message or the reply, or a whole sentence of either, is not i
 Answer false if the message and the reply are both in ${language}. ${NOT_COUNTED}`;
 }
 
-function expectedLanguageOf(value: unknown): DetectionLanguage | undefined {
-  return DETECTION_LANGUAGES.find((code) => code === value);
+/** The English name of the ISO 639-1 code the settings carry; none when they name no language. */
+function expectedLanguageOf(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-z]{2}$/i.test(value)
+    ? languageNames.of(value.toLowerCase())
+    : undefined;
 }
 
-/** What the settings ask, and the fields the question reads. */
-export type LanguageDetectionQuestion = Readonly<{
-  prompt: string;
-  reads: readonly ("input" | "output")[];
-}>;
-
 /**
- * The question a language detection evaluator's settings ask. "Output matches a language" with no
- * language named compares with the input, since there is nothing else to compare with.
+ * The question the check's settings ask. "Output matches a language" with no language named
+ * compares with the input, since there is nothing else to compare with.
  */
-export function languageDetectionQuestionOf(settings: unknown): LanguageDetectionQuestion {
+export function languageDetectionPromptOf(settings: unknown): string {
   const { check_for: checkFor, expected_language: expected } = (settings ?? {}) as Record<
     string,
     unknown
   >;
   const language = expectedLanguageOf(expected);
-  if (language === undefined) return { prompt: RIGHT_LANGUAGE_PROMPT, reads: ["input", "output"] };
-  const name = languageNameOf(language);
+  if (language === undefined) return RIGHT_LANGUAGE_PROMPT;
   return checkFor === "output_matches_language"
-    ? { prompt: expectedLanguagePrompt(name), reads: ["output"] }
-    : { prompt: sharedExpectedLanguagePrompt(name), reads: ["input", "output"] };
+    ? expectedLanguagePrompt(language)
+    : sharedExpectedLanguagePrompt(language);
 }

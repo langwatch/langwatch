@@ -615,6 +615,22 @@ export function isOwnDecisionModelId(id: string): boolean {
   return isDecisionModelId(id) && !isLangWatchDecisionModelId(id);
 }
 
+/**
+ * The decision model of a judge nobody picked a model for (ADR-286): LangWatch Instant on the
+ * hosted product, else the first of the models the project's own keys run, else LangWatch Instant,
+ * whose error says what to set up.
+ */
+export function defaultJudgeDecisionModelOf({
+  isSaas,
+  available,
+}: {
+  isSaas: boolean;
+  available: readonly { value: string }[];
+}): string {
+  const own = isSaas ? undefined : available.find(({ value }) => isOwnDecisionModelId(value));
+  return own?.value ?? LANGWATCH_WRITTEN_MODEL_ID;
+}
+
 /** Whether an id names one of LangWatch's hosted decision models, under any of its ids. */
 export function isLangWatchDecisionModelId(id: string): boolean {
   return findDecisionModel(id)?.provider === "langwatch";

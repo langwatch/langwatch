@@ -6,6 +6,7 @@ import {
   evaluatorIdOrSlugInputSchema,
   evaluatorTypeSchema,
   fieldType,
+  findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
@@ -85,9 +86,7 @@ function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
     evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
       ? evaluatorConfig.data.evaluatorType
       : undefined;
-  const definition = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS]
-    : undefined;
+  const [definition] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
   const fields: EvaluatorField[] = definition
     ? [
         ...definition.requiredFields.map((identifier) => ({

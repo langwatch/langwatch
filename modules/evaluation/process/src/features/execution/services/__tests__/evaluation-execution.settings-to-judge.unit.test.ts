@@ -58,6 +58,7 @@ function buildService(
   const langevalsClient = { evaluate };
 
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     traces,
     runs: { findTraceEvaluations: async () => [] },
     authz: {

@@ -703,7 +703,6 @@
     "LangWatchQLVegaLoadBlockedError",
     "LangevalsClusteringError",
     "LangevalsPiiDetectionError",
-    "LanguageDetectionRouteMissingError",
     "LangwatchModelsPlaygroundNotEnabledError",
     "LangwatchModelsRunRefusedError",
     "LangyAgentAtCapacityError",

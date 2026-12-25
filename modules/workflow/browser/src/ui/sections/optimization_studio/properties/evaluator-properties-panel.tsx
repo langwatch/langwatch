@@ -4,8 +4,7 @@ import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { evaluatorClient } from "@langwatch/evaluator-client";
 import { type EvaluatorEditorValues, type EvaluatorOutputs } from "@langwatch/evaluator-client";
 import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
   evaluatorSettingsSchemaFor,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
@@ -127,9 +126,7 @@ function DbEvaluatorForm({
     [evaluatorType, config?.settings],
   );
 
-  const evaluatorDef = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes]
-    : undefined;
+  const [evaluatorDef] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
 
   const effectiveEvaluatorDef = useMemo(() => {
     const fields = evaluator?.fields;

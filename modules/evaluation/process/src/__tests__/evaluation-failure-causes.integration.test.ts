@@ -109,6 +109,7 @@ const TRACE: Trace = {
 /** The real execution service, whose engines fail the way each monitor's does in production. */
 function executionService(): EvaluationExecutionService {
   return EvaluationExecutionService.create({
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

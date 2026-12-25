@@ -23,9 +23,10 @@ import { WorkflowCardDisplay } from "@langwatch/design-system/workflow-card";
 import { evaluatorClient } from "@langwatch/evaluator-client";
 import { type EvaluatorOutputs } from "@langwatch/evaluator-client";
 import {
-  AVAILABLE_EVALUATORS,
+  type EvaluatorDefinition,
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
+  findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
@@ -149,7 +150,7 @@ export type EvaluatorEditorController = {
   form: UseFormReturn<EvaluatorFormValues>;
   evaluatorId: string | undefined;
   evaluatorType: string | undefined;
-  evaluatorDef: (typeof AVAILABLE_EVALUATORS)[keyof typeof AVAILABLE_EVALUATORS] | undefined;
+  evaluatorDef: EvaluatorDefinition | undefined;
   effectiveEvaluatorDef: { requiredFields?: string[]; optionalFields?: string[] } | undefined;
   isLoadingEvaluator: boolean;
   workflowCard:
@@ -318,9 +319,7 @@ export function useEvaluatorEditorController(
     (complexProps.evaluatorType as string | undefined) ??
     loadedEvaluatorType;
 
-  const evaluatorDef = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes]
-    : undefined;
+  const [evaluatorDef] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
 
   const effectiveEvaluatorDef = useMemo(
     () => effectiveFieldsOf(evaluatorQuery.data?.fields, evaluatorDef),

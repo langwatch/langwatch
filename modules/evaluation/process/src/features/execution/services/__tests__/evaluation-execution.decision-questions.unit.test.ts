@@ -89,6 +89,7 @@ function buildService({
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const results = MemoryEvaluationInstantEvalResultsChannel.create();
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([buildTrace()]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),

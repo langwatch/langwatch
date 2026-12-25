@@ -101,6 +101,7 @@ function projectWith({
     throw new Error("no such call in these cases");
   };
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
     traces: { readTracesWithSpans: unused, readThreadsTraces: unused },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused },

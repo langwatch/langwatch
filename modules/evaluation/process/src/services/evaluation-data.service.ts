@@ -20,9 +20,8 @@ import {
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
 import {
-  AVAILABLE_EVALUATORS,
+  findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
-  type EvaluatorTypes,
 } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
@@ -149,7 +148,7 @@ export class EvaluationDataService {
     const mappings = effectiveEvaluatorMappings({
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
-      isBuiltIn: evaluatorType in AVAILABLE_EVALUATORS,
+      isBuiltIn: findEvaluatorDefinitions(evaluatorType).length > 0,
       readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
     });
 
@@ -167,7 +166,7 @@ export class EvaluationDataService {
       return { type: "custom", data: { ...params.upstream, ...data } };
     }
 
-    const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
+    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }

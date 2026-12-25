@@ -42,7 +42,6 @@ const sortingOrder = [
   // quality,
   "ragas/response_relevancy",
   "ragas/summarization_score",
-  "lingua/language_detection",
   "langevals/valid_format",
   "ragas/factual_correctness",
 ];

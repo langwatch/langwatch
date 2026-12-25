@@ -1,17 +1,15 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
-  LANGUAGE_DETECTION_FAIL_ON,
-  languageDetectionQuestionOf,
   readEvaluatorEngine,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorEngine,
   type EvaluatorEngineMoveLeftReason,
+  type RetiredEvaluatorReading,
 } from "@langwatch/evaluator-contract";
 import {
+  defaultJudgeDecisionModelOf,
   isDecisionModelId,
-  isOwnDecisionModelId,
-  LANGWATCH_WRITTEN_MODEL_ID,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 
@@ -35,7 +33,7 @@ type Deps = Readonly<{
 export type ProjectReads = {
   /** Whether the project may run the PII model. */
   piiAccess: () => Promise<PiiEvaluationAccess["kind"]>;
-  /** The decision model a moved language check names. */
+  /** The decision model the judge of a retired evaluator names. */
   decisionModel: () => Promise<string>;
 };
 
@@ -57,7 +55,7 @@ export type MoveTarget =
 /**
  * What an evaluator moves to, and whether this install can run it: an LLM judge keeps its config
  * on its engine, PII detection moves only where the PII model runs (ADR-274 decision 2), and a
- * language check becomes the decision question its settings ask (ADR-286).
+ * retired evaluator becomes the judge its settings mean (ADR-286).
  */
 export class EvaluatorEngineMoveTargetService {
   static create(deps: Deps): EvaluatorEngineMoveTargetService {
@@ -92,7 +90,7 @@ export class EvaluatorEngineMoveTargetService {
     reads: ProjectReads;
   }): Promise<MoveTarget> {
     if (plan.kind === "left") return { kind: "left", reason: plan.reason };
-    if (plan.kind === "language") return this.#languageTarget({ evaluator, reads });
+    if (plan.kind === "retired") return this.#judgeTarget({ evaluator, plan, reads });
     const reading = readEvaluatorEngine({
       type: evaluator.type,
       config: evaluator.config,
@@ -123,40 +121,29 @@ export class EvaluatorEngineMoveTargetService {
     };
   }
 
-  /** The config a new evaluator of the "Replies in the right language" template is saved with. */
-  async #languageTarget({
+  /** The judge a retired evaluator's id and settings mean, saved as a new evaluator of it is. */
+  async #judgeTarget({
     evaluator,
+    plan,
     reads,
   }: {
     evaluator: Evaluator;
+    plan: Extract<RetiredEvaluatorReading, { kind: "retired" }>;
     reads: ProjectReads;
   }): Promise<MoveTarget> {
-    const config = (evaluator.config ?? {}) as EvaluatorConfig & { settings?: unknown };
-    const { prompt } = languageDetectionQuestionOf(config.settings);
-    const evaluatorType = "langevals/llm_boolean";
+    const { evaluatorType, settings, engine } = plan.judgeOn(await reads.decisionModel());
     return {
       kind: "write",
       evaluatorType,
-      config: {
-        ...config,
-        evaluatorType,
-        settings: { model: await reads.decisionModel(), prompt },
-      },
-      engine: {
-        kind: "decision",
-        resultType: "pass_fail",
-        failOn: [...LANGUAGE_DETECTION_FAIL_ON],
-      },
-      commitMessage: engineMoveCommitMessageOf({ kind: "language" }),
+      config: { ...((evaluator.config ?? {}) as EvaluatorConfig), evaluatorType, settings },
+      engine,
+      commitMessage: engineMoveCommitMessageOf({ kind: "retired" }),
     };
   }
 
-  /** LangWatch Instant, except on a self-hosted project whose own keys run a decision model. */
   async #decisionModelOf(projectId: string): Promise<string> {
-    if (this.deps.isSaas) return LANGWATCH_WRITTEN_MODEL_ID;
-    const models = await this.deps.models.listDecisionModelsForProject({ projectId });
-    return (
-      models.find(({ value }) => isOwnDecisionModelId(value))?.value ?? LANGWATCH_WRITTEN_MODEL_ID
-    );
+    const { isSaas, models } = this.deps;
+    const available = isSaas ? [] : await models.listDecisionModelsForProject({ projectId });
+    return defaultJudgeDecisionModelOf({ isSaas, available });
   }
 }

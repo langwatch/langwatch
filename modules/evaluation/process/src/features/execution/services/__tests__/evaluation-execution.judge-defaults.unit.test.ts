@@ -48,6 +48,7 @@ function buildService() {
     },
   };
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

@@ -100,6 +100,7 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

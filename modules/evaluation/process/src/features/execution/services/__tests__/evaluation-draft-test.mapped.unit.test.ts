@@ -52,6 +52,7 @@ const passed = async () => ({ status: "processed" as const, score: 1, passed: tr
 function executionOver(lost: string[] = []): EvaluationExecutionService {
   const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

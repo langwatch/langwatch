@@ -45,3 +45,4 @@ export * from "./evaluator-template.ts";
 export * from "./evaluator-proposal.ts";
 export * from "./language-detection-question.ts";
 export * from "./prompt-variables.ts";
+export * from "./retired-evaluators.ts";

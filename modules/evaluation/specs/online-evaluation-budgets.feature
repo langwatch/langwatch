@@ -157,9 +157,9 @@ Feature: Online evaluations spend within the gateway's budgets
     Then it runs without asking the gateway
 
   @unit
-  Scenario: Language detection counts toward the caps and budgets
+  Scenario: An online evaluation naming a retired evaluator counts toward the caps and budgets
     Given the organization's blocking budget is spent
-    When an online evaluation with the language detection check is evaluated
+    When an online evaluation that names "lingua/language_detection" is evaluated
     Then it is stopped like any other check that calls a model
 
   @unit

@@ -13,10 +13,10 @@ import {
 } from "./evaluators.generated.ts";
 import {
   API_KEYS_AND_SECRETS_DETECTION,
-  LANGUAGE_DETECTION,
   NATIVE_EVALUATOR_DEFINITIONS,
   nativeEvaluatorsSchemaShape,
 } from "./evaluators.native.ts";
+import { retiredEvaluatorDefinitions } from "./retired-evaluators.ts";
 
 const evaluatorsSchemaDefinition = z.object({
   ...generatedEvaluatorsSchema.shape,
@@ -40,12 +40,6 @@ const nativeEvaluatorDefinitions = {
     settings: { ...NATIVE_EVALUATOR_DEFINITIONS[API_KEYS_AND_SECRETS_DETECTION].settings },
     envVars: [...NATIVE_EVALUATOR_DEFINITIONS[API_KEYS_AND_SECRETS_DETECTION].envVars],
   },
-  [LANGUAGE_DETECTION]: {
-    ...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION],
-    requiredFields: [...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION].requiredFields],
-    optionalFields: [...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION].optionalFields],
-    envVars: [...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION].envVars],
-  },
 } satisfies Record<string, EvaluatorDefinition>;
 
 export const AVAILABLE_EVALUATORS: Readonly<Record<string, EvaluatorDefinition>> = {
@@ -53,12 +47,12 @@ export const AVAILABLE_EVALUATORS: Readonly<Record<string, EvaluatorDefinition>>
   ...nativeEvaluatorDefinitions,
 };
 
-/** The installed catalogue definition for a check type: one, or none when the type is unknown. */
+/** The definition of a check type, a retired one's included: one, or none when it is unknown. */
 export const findEvaluatorDefinitions = (evaluatorType: string): EvaluatorDefinition[] => {
   const definitions: Readonly<Record<string, EvaluatorDefinition>> = AVAILABLE_EVALUATORS;
   const definition = definitions[evaluatorType];
 
-  return definition ? [definition] : [];
+  return definition ? [definition] : retiredEvaluatorDefinitions(evaluatorType);
 };
 
 /**

@@ -98,6 +98,7 @@ export function buildInstantEvalMonitor({
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
     });
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

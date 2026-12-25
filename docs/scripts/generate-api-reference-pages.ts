@@ -1221,7 +1221,6 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "context-recall",
   ],
   "Quality Aspects": [
-    "lingua-language-detection",
     "valid-format-evaluator",
     "off-topic-evaluator",
     "query-resolution",

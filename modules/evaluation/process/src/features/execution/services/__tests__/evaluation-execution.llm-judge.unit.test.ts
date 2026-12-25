@@ -118,6 +118,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([trace]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),

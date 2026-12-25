@@ -1,6 +1,7 @@
 import {
   foldCacheTtlSeconds,
   Config,
+  isSaas,
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
   type ConfigOf,
@@ -40,6 +41,7 @@ export const { langevalsEndpoint } = Config.define((c) => ({
  * switches the catalogue reports on. Absence of the endpoint composes no runtime.
  */
 export const evaluationConfig = Config.define((c) => ({
+  isSaas,
   langevalsEndpoint,
   stagingThresholdBytes: langevalsStagingThresholdBytes,
   stagingTtlSeconds: langevalsStagingTtlSeconds,

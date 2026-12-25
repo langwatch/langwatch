@@ -49,6 +49,7 @@ async function executionOver({
   const langevalsCalls: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
   const augmented: EvaluatorResultAugmentationInput[] = [];
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused("authz.authorizeInternal") },
     traces: {

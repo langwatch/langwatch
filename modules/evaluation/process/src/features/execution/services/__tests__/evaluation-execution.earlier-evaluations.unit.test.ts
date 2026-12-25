@@ -52,6 +52,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [trace],
       readThreadsTraces: async () => [],

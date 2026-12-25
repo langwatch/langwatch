@@ -31,6 +31,7 @@ function unused(member: string) {
 
 function run() {
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

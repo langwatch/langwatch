@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * @see modules/evaluation/specs/language-detection.feature
+ * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
@@ -61,9 +61,18 @@ const allowanceUsed: Judge = async () => ({
   message: "The free Instant Evals allowance is used.",
 });
 
-function setup({ judge, own = [] }: { judge: Judge; own?: string[] }) {
+function setup({
+  judge,
+  own = [],
+  isSaas = true,
+}: {
+  judge: Judge;
+  own?: string[];
+  isSaas?: boolean;
+}) {
   const calls: InstantEvalJudgeCall[] = [];
   const service = EvaluationExecutionService.create({
+    isSaas,
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),
     traces: createApiFixture(),
@@ -71,7 +80,7 @@ function setup({ judge, own = [] }: { judge: Judge; own?: string[] }) {
     modelEnvResolver: createApiFixture(),
     langevalsClient: {
       evaluate: () => {
-        throw new Error("language detection never reaches the evaluator service");
+        throw new Error("a retired evaluator never reaches the evaluator service");
       },
     },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
@@ -113,84 +122,55 @@ function setup({ judge, own = [] }: { judge: Judge; own?: string[] }) {
   return { run, calls, instructions };
 }
 
-describe("Language detection", () => {
-  describe("given settings that name no expected language", () => {
-    /** @scenario "Language detection asks the question of the right language template" */
+describe("a run that names a retired evaluator", () => {
+  describe("given language detection with no expected language", () => {
+    /** @scenario "A call by the old id runs the judge the upgrade writes" */
     it.each([
-      { probability: 0.97, passed: false, score: 0, says: "not in the right language" },
-      { probability: 0.02, passed: true, score: 1, says: "is in the right language" },
-    ])("answers passed $passed at $probability", async ({ probability, says, ...verdict }) => {
+      { probability: 0.97, passed: false, score: 0, label: "true" },
+      { probability: 0.02, passed: true, score: 1, label: "false" },
+    ])("answers passed $passed at $probability", async ({ probability, ...verdict }) => {
       const { run, calls, instructions } = setup({ judge: answering(probability) });
 
       const result = await run({ settings: { check_for: "input_matches_output" } });
 
       expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT]);
+      expect(calls[0]?.decisionModel).toBeUndefined();
       expect(calls[0]?.text).toContain(TEXTS.input);
       expect(calls[0]?.text).toContain(TEXTS.output);
       expect(result).toMatchObject({
         status: "processed",
         ...verdict,
-        details: expect.stringContaining(says),
+        details: expect.stringMatching(
+          /^Ran as langevals\/llm_boolean on langwatch\/instant-evals\./,
+        ),
         cost: { currency: "USD", amount: PRICE_USD },
       });
-      expect(result).not.toHaveProperty("label");
-    });
-
-    /** @scenario "The settings no question reads are accepted" */
-    it("asks the same question with a word count and a threshold", async () => {
-      const { run, instructions } = setup({ judge: answering(0.1) });
-
-      await run({ settings: { min_words: 40, threshold: 0.9 }, data: { ...TEXTS, output: "Ja" } });
-
-      expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT]);
     });
   });
 
-  describe("given settings that name Dutch", () => {
-    /** @scenario "A named language is what the question asks for" */
-    it("reads the output alone when only the output must match", async () => {
-      const { run, calls, instructions } = setup({ judge: answering(0.9) });
-
-      await run({
-        settings: { check_for: "output_matches_language", expected_language: "NL" },
-      });
-
-      expect(instructions()[0]).toContain("The right language is Dutch.");
-      expect(calls[0]?.text).not.toContain(TEXTS.input);
-    });
-
-    /** @scenario "A named language is what the question asks for" */
-    it("reads both when the input must match too", async () => {
-      const { run, calls, instructions } = setup({ judge: answering(0.9) });
-
-      await run({ settings: { check_for: "input_matches_output", expected_language: "NL" } });
-
-      expect(instructions()[0]).toContain("The right language is Dutch, for both.");
-      expect(calls[0]?.text).toContain(TEXTS.input);
-    });
-  });
-
-  describe("given LangWatch Instant does not answer the project", () => {
-    /** @scenario "Where LangWatch Instant is not available the project's own decision model answers" */
-    it.each([
-      { why: "it is not set up", judge: notSetUp },
-      { why: "its allowance is used", judge: allowanceUsed },
-    ])("asks the project's first own decision model when $why", async ({ judge }) => {
+  describe("given a self-hosted install", () => {
+    /** @scenario "A self-hosted install asks its own decision model" */
+    it("asks the project's first own decision model", async () => {
       const { run, calls, instructions } = setup({
-        judge,
+        isSaas: false,
+        judge: notSetUp,
         own: ["langwatch/instant-evals", OWN_MODEL, "fireworks/decisions:rune"],
       });
 
       const result = await run();
 
-      expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
-      expect(calls.at(-1)?.decisionModel).toMatchObject({ model: OWN_MODEL });
-      expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT, RIGHT_LANGUAGE_PROMPT]);
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: false,
+        details: expect.stringContaining(`on ${OWN_MODEL}.`),
+      });
+      expect(calls.map((call) => call.decisionModel?.model)).toEqual([OWN_MODEL]);
+      expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT]);
     });
 
-    /** @scenario "With no decision model at all the result says what to set up" */
-    it("answers an error that says what to set up when there is no other model", async () => {
-      const { run } = setup({ judge: notSetUp });
+    /** @scenario "With no decision model the result says what to set up" */
+    it("answers an error that says what to set up when there is no model", async () => {
+      const { run } = setup({ isSaas: false, judge: notSetUp });
 
       const result = await run();
 
@@ -201,25 +181,27 @@ describe("Language detection", () => {
       });
       expect(result).not.toHaveProperty("passed");
     });
+  });
 
-    /** @scenario "A language guardrail that was not judged does not pass" */
-    it("does not pass a guardrail that was not judged", () => {
-      expect(guardrailPassesWhenUnrun({ evaluatorType: LANGUAGE_DETECTION })).toBe(false);
+  describe("given the organization's allowance is used", () => {
+    /** @scenario "A used-up allowance is an error, not a free answer" */
+    it("answers an error and asks no other model", async () => {
+      const { run, calls } = setup({ judge: allowanceUsed, own: [OWN_MODEL] });
+
+      const result = await run();
+
+      expect(result).toMatchObject({
+        status: "error",
+        details: expect.stringContaining("allowance is used"),
+      });
+      expect(calls).toHaveLength(1);
     });
   });
 
-  describe("given a blank text", () => {
-    /** @scenario "A text with nothing in it is skipped" */
-    it("is skipped without asking a model", async () => {
-      const { run, calls } = setup({ judge: answering(0.9) });
-
-      const result = await run({ data: { input: "Bonjour", output: "  " } });
-
-      expect(result).toMatchObject({
-        status: "skipped",
-        details: expect.stringContaining("output"),
-      });
-      expect(calls).toEqual([]);
+  describe("when a guardrail by the old id was not judged", () => {
+    /** @scenario "A guardrail by the old id that was not judged does not pass" */
+    it("does not pass", () => {
+      expect(guardrailPassesWhenUnrun({ evaluatorType: LANGUAGE_DETECTION })).toBe(false);
     });
   });
 });

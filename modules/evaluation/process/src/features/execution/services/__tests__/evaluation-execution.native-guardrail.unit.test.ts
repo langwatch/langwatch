@@ -47,6 +47,7 @@ function unused(member: string) {
 function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluate"]>) {
   const { api: evaluators, executeNative } = createFakeEvaluatorApi();
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {

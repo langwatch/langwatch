@@ -1,7 +1,7 @@
 /**
  * What the evaluate API's guardrail mode answers when its evaluator could not run.
  * @see modules/evaluation/specs/pii-evaluator-on-model.feature
- * @see modules/evaluation/specs/language-detection.feature
+ * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import { LANGUAGE_DETECTION, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 
