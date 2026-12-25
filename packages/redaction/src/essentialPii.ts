@@ -1213,10 +1213,11 @@ interface Slice {
 /** A reading of the part of the text as sent in `[start, end)`, still placed in the whole text. */
 function readingWithin(reading: JsonReading, range: ProtectedRange): JsonReading {
   const { start, end } = rangeInView(reading, range);
-  const starts =
-    reading.starts?.subarray(start, end + 1) ??
-    Int32Array.from({ length: end - start + 1 }, (_, index) => start + index);
-  return { ...reading, view: reading.view.slice(start, end), starts };
+  const view = reading.view.slice(start, end);
+  if (reading.starts) return { ...reading, view, starts: reading.starts.subarray(start, end + 1) };
+  const starts = new Int32Array(end - start + 1);
+  for (let index = 0; index < starts.length; index += 1) starts[index] = start + index;
+  return { ...reading, view, starts };
 }
 
 /**
