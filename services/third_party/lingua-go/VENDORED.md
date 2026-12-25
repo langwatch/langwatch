@@ -12,7 +12,7 @@ Changed, all in `detector.go`:
 
 - in `ComputeLanguageConfidenceValues`, high accuracy mode reads letter groups of one to three letters, not one to five
 - in `ComputeLanguageConfidenceValues`, in low accuracy mode, a text whose three-letter groups match no language is read once more in high accuracy mode
-- `computeExponent` calls `expTaylor`, a local copy of the steps of `ExpTaylor` from `github.com/shopspring/decimal` (MIT License, Copyright (c) 2015 Spring, Inc.). The original keeps its factorials in a package variable that it grows without a lock, in v1.3.1 and in v1.4.0, so two long texts scored at the same time could crash. The copy gives the same digits
+- `computeExponent` calls `expTaylor`, a local copy of the steps of `ExpTaylor` from `github.com/shopspring/decimal` (MIT License, [`LICENSE-shopspring-decimal`](./LICENSE-shopspring-decimal)). The original keeps its factorials in a package variable that it grows without a lock, in v1.3.1 and in v1.4.0, so two long texts scored at the same time could crash. The copy gives the same digits
 
 Go CI runs no tests in this directory. The tests of these changes are in `services/nlpgo/adapters/languagedetection`.
 
