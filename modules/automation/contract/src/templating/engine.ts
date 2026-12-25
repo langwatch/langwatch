@@ -56,8 +56,20 @@ export function getLiquidEngine(): Liquid {
     engine.registerFilter("mrkdwn_escape", (value: unknown): string =>
       filterText(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
     );
+    // The email body is Markdown, so text from a trace would become links, headings or lists.
+    engine.registerFilter("markdown_escape", (value: unknown): string =>
+      markdownLiteralOf(filterText(value)),
+    );
   }
   return engine;
+}
+
+/** Text Markdown shows as written: every mark as its character reference, every line kept. */
+function markdownLiteralOf(text: string): string {
+  return text
+    .trim()
+    .replace(/[!-/:-@[-`{-~]/g, (mark) => `&#${mark.charCodeAt(0)};`)
+    .replace(/[^\S\n]*\r?\n[^\S\n]*/g, "<br>");
 }
 
 /**
