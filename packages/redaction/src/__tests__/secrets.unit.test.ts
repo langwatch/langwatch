@@ -460,6 +460,36 @@ describe("redactSecretsInText", () => {
       expect(wrong).toEqual([]);
     });
 
+    /** @scenario "Code in a long text stays wherever a cut falls" */
+    it("keeps a word that a cut splits right before what looks like a key", () => {
+      // Without whitespace to end on, the first piece ends here.
+      const cut = SCAN_BUDGET + 4_096;
+      const filler = "a".repeat(cut - '{"a":"","b":"ta'.length);
+      const word = "task-abcdefghijklmnopqrstuvwxyzab";
+      const text = JSON.stringify({ a: filler, b: word, c: "a".repeat(9_000) });
+      expect(text.startsWith("sk-", cut)).toBe(true);
+      expect(redact(text).text === text).toBe(true);
+    });
+
+    /** @scenario "A value longer than the text read around a cut is judged whole" */
+    it.each([0, 1, 100, 600, 8_000, 16_000])(
+      "keeps the text right after a long key that starts %i characters before a cut",
+      (before) => {
+        const start = SCAN_BUDGET + 4_096 - before;
+        const filler = "a".repeat(start - '{"a":"","b":"'.length);
+        const key = `sk-${"aB3dEf7gHi".repeat(1_700)}`;
+        const c = "a".repeat(9_000);
+        const text = JSON.stringify({ a: filler, b: `${key}|city|Paris`, c });
+        expect(text.startsWith("sk-", start)).toBe(true);
+        const masked = JSON.stringify({ a: filler, b: "[SECRET]|city|Paris", c });
+        expect(redact(text).text === masked).toBe(true);
+        // Here the text ends its first piece on the space after the label.
+        const words = "word ".repeat((SCAN_BUDGET - before) / 5);
+        const bearer = `${words}Bearer ${key}|city|Paris ${words}`;
+        expect(redact(bearer).text === `${words}Bearer [SECRET]|city|Paris ${words}`).toBe(true);
+      },
+    );
+
     /** @scenario "A key block that is cut short does not hide the next one" */
     it("masks the text of a key block that is cut short right before a whole one", () => {
       const cut = `${pemArmour("BEGIN", "PRIVATE KEY")}\n${BODY}\n`;
