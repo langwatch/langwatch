@@ -195,8 +195,8 @@ def sync_detailed(
     or failed evaluator answers `passed: true`. PII detection is the exception: a check that failed
     answers `passed: false`. A PII check whose price was not accepted or cannot be charged is `skipped`
     with `passed: true`, and its text goes through unchecked, so read `status` as well; one refused
-    because the plan is free answers `passed: false`, except where PII redaction is included: there it is
-    `skipped` as well.
+    because the plan is free answers `passed: false`, except where PII redaction is included: there it
+    is `skipped` as well.
 
     Args:
         evaluator (str):
@@ -251,8 +251,8 @@ def sync(
     or failed evaluator answers `passed: true`. PII detection is the exception: a check that failed
     answers `passed: false`. A PII check whose price was not accepted or cannot be charged is `skipped`
     with `passed: true`, and its text goes through unchecked, so read `status` as well; one refused
-    because the plan is free answers `passed: false`, except where PII redaction is included: there it is
-    `skipped` as well.
+    because the plan is free answers `passed: false`, except where PII redaction is included: there it
+    is `skipped` as well.
 
     Args:
         evaluator (str):
@@ -301,8 +301,8 @@ async def asyncio_detailed(
     or failed evaluator answers `passed: true`. PII detection is the exception: a check that failed
     answers `passed: false`. A PII check whose price was not accepted or cannot be charged is `skipped`
     with `passed: true`, and its text goes through unchecked, so read `status` as well; one refused
-    because the plan is free answers `passed: false`, except where PII redaction is included: there it is
-    `skipped` as well.
+    because the plan is free answers `passed: false`, except where PII redaction is included: there it
+    is `skipped` as well.
 
     Args:
         evaluator (str):
@@ -355,8 +355,8 @@ async def asyncio(
     or failed evaluator answers `passed: true`. PII detection is the exception: a check that failed
     answers `passed: false`. A PII check whose price was not accepted or cannot be charged is `skipped`
     with `passed: true`, and its text goes through unchecked, so read `status` as well; one refused
-    because the plan is free answers `passed: false`, except where PII redaction is included: there it is
-    `skipped` as well.
+    because the plan is free answers `passed: false`, except where PII redaction is included: there it
+    is `skipped` as well.
 
     Args:
         evaluator (str):
