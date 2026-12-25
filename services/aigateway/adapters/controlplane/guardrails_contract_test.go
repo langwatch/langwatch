@@ -653,6 +653,15 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 			t.Errorf("decision block mapped to %v", verdict.Action)
 		}
 	}
+	for _, reason := range []string{"", "guardrail did not answer in time"} {
+		verdict, err := verdictFor(guardrailCheckResponse{Decision: "allow", Reason: reason})
+		if err != nil {
+			t.Fatalf("allow with reason %q: %v", reason, err)
+		}
+		if verdict.Action != domain.GuardrailAllow || verdict.FailedOpen != (reason != "") || verdict.FailOpenReason != reason {
+			t.Errorf("allow with reason %q mapped to %+v", reason, verdict)
+		}
+	}
 	if _, err := verdictFor(guardrailCheckResponse{Decision: "approve"}); err == nil {
 		t.Error("a decision the control plane cannot emit must be treated as drift, not allowed")
 	}

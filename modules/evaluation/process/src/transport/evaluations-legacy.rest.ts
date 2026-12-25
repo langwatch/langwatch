@@ -1585,7 +1585,7 @@ function publishedResult({
       hint,
       details: message,
       ...(isGuardrail
-        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType }) }
+        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType, kind }) }
         : {}),
     };
   }

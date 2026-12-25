@@ -43,6 +43,11 @@ function toEvaluationResult(responseData: EvaluateResponse): EvaluationResult {
  */
 const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set(["presidio/pii_detection"]);
 
+/** Whether LangWatch, or the edge in front of it, ran out of time: the text was never judged. */
+function isTimeout(error: unknown): boolean {
+  return error instanceof EvaluationsApiError && [504, 524].includes(error.statusCode);
+}
+
 function throwEvaluationFailure({
   error,
   slug,
@@ -62,7 +67,7 @@ function throwEvaluationFailure({
   };
 
   if (asGuardrail) {
-    errorResult.passed = !FAIL_CLOSED_GUARDRAILS.has(slug);
+    errorResult.passed = !FAIL_CLOSED_GUARDRAILS.has(slug) && !isTimeout(error);
   }
 
   langwatchSpan.setOutput({

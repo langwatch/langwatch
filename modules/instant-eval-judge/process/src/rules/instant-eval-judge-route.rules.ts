@@ -7,6 +7,7 @@
 
 import {
   estimateJudgedTextTokens,
+  GUARDRAIL_JUDGE_LIMITS,
   instantEvalQuestionTokens,
   INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT,
   INSTANT_EVAL_JUDGE_MODES,
@@ -59,6 +60,8 @@ export interface InstantEvalJudgeRoutePlan {
   readonly threshold?: number;
   /** Present when a gate picks between the primary and the escalation before either is asked. */
   readonly gate?: InstantEvalJudgeRouteGate;
+  /** The most a send may take while its backend has a fallback left; a guardrail check's. */
+  readonly firstSendLimitMs?: number;
   /** Each planned backend's enabled fallbacks, in order. */
   readonly fallbacks: Readonly<Record<string, readonly string[]>>;
 }
@@ -164,8 +167,7 @@ function planForView({
     bucket,
   });
   const usable = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
-  const { mode } = usable;
-  const entry = route.isGuardrail ? guardrailEntryOf({ entry: usable.entry, table }) : usable.entry;
+  const { mode, entry } = usable;
   return {
     job: route.job,
     kind,
@@ -184,6 +186,7 @@ function planForView({
     ...(entry.escalateTo ? { escalateTo: entry.escalateTo } : {}),
     ...(entry.threshold === undefined ? {} : { threshold: entry.threshold }),
     ...(entry.gate ? { gate: entry.gate } : {}),
+    ...(route.isGuardrail ? { firstSendLimitMs: GUARDRAIL_JUDGE_LIMITS.firstSendMs } : {}),
     fallbacks: fallbacksOf({ entry, table }),
   };
 }
@@ -276,22 +279,6 @@ export function usableEntryOf({
     if (entry && isInstantEvalJudgeEntryEnabled({ entry, table })) return { mode, entry };
   }
   return { mode: "instant", entry: slot.instant };
-}
-
-/** A guardrail check's entry: the table's guardrail backend, else the slot's primary, alone. */
-function guardrailEntryOf({
-  entry,
-  table,
-}: {
-  entry: InstantEvalJudgeRouteEntry;
-  table: InstantEvalJudgeRouteTable;
-}): InstantEvalJudgeRouteEntry {
-  return { primary: table.guardrail?.backend ?? entry.primary };
-}
-
-/** The table's guardrail backend when it is switched on, then its enabled fallbacks. */
-export function instantEvalJudgeGuardrailBackendsOf(table: InstantEvalJudgeRouteTable): string[] {
-  return enabledWithFallbacksOf({ backend: table.guardrail?.backend, table });
 }
 
 function enabledWithFallbacksOf({

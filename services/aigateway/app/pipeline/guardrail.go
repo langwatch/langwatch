@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -167,6 +168,11 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 	}
 	if in.verdict.Action == domain.GuardrailBlock {
 		return herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": in.verdict.Message})
+	}
+	if in.verdict.FailedOpen {
+		in.logger.Warn("guardrail_fail_open",
+			zap.String("direction", in.direction), zap.String("cause", in.verdict.FailOpenReason))
+		recordGuardrailDegradation(ctx, in.direction, errors.New(in.verdict.FailOpenReason))
 	}
 	return nil
 }

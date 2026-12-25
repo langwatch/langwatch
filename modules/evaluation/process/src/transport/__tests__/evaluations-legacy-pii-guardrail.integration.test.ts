@@ -101,6 +101,26 @@ describe("given a PII guardrail for an organization without the plan", () => {
 });
 
 describe("given another evaluator's guardrail that errors", () => {
+  /** @scenario "A guardrail whose evaluator ran out of time does not pass" */
+  it("answers a timeout with passed false", async () => {
+    const call = guardrailDoor({
+      runEvaluator: async () => ({
+        status: "error",
+        error_type: "classifier_timed_out",
+        details: "No model answered this guardrail check in time. Retry.",
+        traceback: [],
+      }),
+    });
+
+    const response = await call({
+      path: EXACT_MATCH_GUARDRAIL_PATH,
+      data: { output: "hi", expected_output: "hi" },
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ status: "error", passed: false });
+  });
+
   /** @scenario "Another evaluator's guardrail that errors still passes" */
   it("answers the error with passed true", async () => {
     const call = guardrailDoor({

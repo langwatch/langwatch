@@ -490,20 +490,34 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the answer is routed whatever the caller's flags say, and says it is the only answer there is
 
   @unit
-  Scenario: A routed guardrail asks one backend and never escalates
+  Scenario: A guardrail check is planned as the same check run directly
     Given a route table whose slots gate, pair or escalate
-    When a guardrail check of any kind is planned
-    Then it asks the table's guardrail backend, or the slot's primary where the table names none
-    And only that backend's own fallbacks follow it
-    And its ceiling counts only those sends
-    And with no hosted classifier it stays a guardrail when that backend is off, and fails by its own mode
+    When a guardrail check of any kind is planned on the search or the llm_judge job
+    Then its plan is the direct check's: the same models, gate, pair, escalation and fallbacks
+    And it differs only in the 5 seconds its first try may take
 
   @unit
-  Scenario: A table's guardrail backend is checked at start
-    Given a route table that names a guardrail backend
-    When the table is read
-    Then an unknown backend is refused, naming it
-    And a known one no slot asks is still checked for a price and a key
+  Scenario: A guardrail asks the model of the same check run directly
+    Given a route table with no hosted classifier
+    When the same check runs directly and as a guardrail
+    Then both ask the same model and give the same answer at the same cost
+
+  @unit
+  Scenario: A guardrail's first try has 5 seconds, then its fallback is asked once
+    Given a guardrail whose first model has a fallback and does not answer
+    When 5 seconds pass
+    Then the fallback is asked, with the time that is left of the 12 seconds
+    And its answer is the guardrail's answer
+    But a model with no fallback left keeps its own timeout within the 12 seconds
+
+  @unit
+  Scenario: A guardrail with no answer in 12 seconds is not judged
+    Given a guardrail whose first model and fallback both give no answer
+    When 12 seconds pass
+    Then the check is skipped as timed out, never passed, and what its sends paid is kept
+    And a first try that ran out of time before a failing fallback is a timeout too
+    But two models that fail at once say their provider is unavailable
+    And a stop by the caller is the caller's stop, not a timeout
 
   @unit
   Scenario: The deployed prices may set the rates of a routed run's maximum
@@ -719,21 +733,20 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own model reads no flag and asks the table nothing
 
   @unit
-  Scenario: A guardrail on LangWatch Instant sends no route
+  Scenario: The routed Instant flag alone moves no guardrail
     Given the routed Instant flag is on for the project's organization and the every-call flag is off
     And a request or response guardrail whose judge is LangWatch Instant (preview)
-    When the guardrail runs
+    When the guardrail runs where a hosted classifier can answer
     Then the judge call carries no route
-    And the routed flag is not read, because it never routes a guardrail
 
   @unit
-  Scenario: A guardrail sends the guardrail route with the every-call flag, or with no classifier
+  Scenario: A guardrail sends the route of the same check run directly, marked as a guardrail
     Given the every-call flag is on for the project's organization, or the table names no hosted classifier
     When a guardrail runs on LangWatch Instant (preview) or on LangWatch Evals (preview)
-    Then the judge call carries the search route marked as a guardrail
-    And its own 0.8 s or 5 s limit still ends it
-    And with no hosted classifier no flag is read
-    And a table read that fails still sends the guardrail route, so no second model is asked
+    Then the judge call carries the route the direct check sends: llm_judge where the judge router flag is on, else search
+    And the route is marked as a guardrail, which only sets its time limits
+    And with no hosted classifier it is sent whatever the flags say
+    And a flag read or a table read that fails sends no route, as for a direct check
 
   @unit
   Scenario: With the every-call flag a score or category judge sends the search route

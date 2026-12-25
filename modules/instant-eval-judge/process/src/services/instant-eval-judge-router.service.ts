@@ -6,6 +6,7 @@
  */
 
 import {
+  GUARDRAIL_JUDGE_LIMITS,
   INSTANT_EVAL_QUESTION_KINDS,
   InstantEvalJudgeStoppedError,
   instantEvalSkipped,
@@ -60,11 +61,36 @@ export class InstantEvalJudgeRouterService {
   }
 
   /**
+   * A guardrail check answers within its limit, or is a skip that says it ran out of time and
+   * carries what its sends paid. Any other call keeps each backend's own timeout alone.
+   */
+  async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
+    if (!input.route.isGuardrail) return this.routed(input);
+    const { totalMs, firstSendMs } = GUARDRAIL_JUDGE_LIMITS;
+    const startedAt = performance.now();
+    const limit = AbortSignal.timeout(totalMs);
+    const signal = input.signal ? AbortSignal.any([input.signal, limit]) : limit;
+    try {
+      const judgement = await this.routed({ ...input, signal });
+      const isSendTimedOut =
+        judgement.skippedReason === "classifier_provider_unavailable" &&
+        performance.now() - startedAt >= firstSendMs;
+      return isSendTimedOut ? { ...judgement, skippedReason: "classifier_timed_out" } : judgement;
+    } catch (error) {
+      if (!limit.aborted || input.signal?.aborted) throw error;
+      const skipped = instantEvalSkipped("classifier_timed_out");
+      if (!(error instanceof InstantEvalJudgeStoppedError)) return skipped;
+      const { inputTokens, outputTokens, costNanoUsd } = error;
+      return { ...skipped, inputTokens, outputTokens, costNanoUsd };
+    }
+  }
+
+  /**
    * Routed when the router can take every question (yes or no always, a score or category when
    * the table routes its kind); otherwise the whole call takes today's classifier call, priced as
    * a routed one so a run whose calls all carry a route never bills some tokens at zero.
    */
-  async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
+  private async routed(input: RoutedClassification): Promise<InstantEvalJudgement> {
     const { questions } = input;
     const groups = instantEvalJudgeKindGroupsOf({ questions, table: this.deps.table });
     if (groups.length === 0) return this.unrouted(input);

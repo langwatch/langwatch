@@ -1,10 +1,9 @@
 /**
- * Which route a judge call on LangWatch's hosted model sends: a guardrail's own, else the judge
- * router's, else the routed Instant one (ADR-190 decisions 8, 14 and 18).
+ * Which route a judge call on LangWatch's hosted model sends: the judge router's, else the routed
+ * Instant one (ADR-190 decisions 8, 14 and 18). A guardrail check sends the same, marked as one.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 import {
-  GUARDRAIL_ROUTE,
   SEARCH_ROUTE,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeRouteRequest,
@@ -21,6 +20,7 @@ type InstantRouteCall = Readonly<{
   organizationOf: () => Promise<string | undefined>;
   text: string;
   questions: readonly InstantEvalQuestion[];
+  isGuardrail: boolean;
 }>;
 
 export type EvaluationJudgeRouting = Readonly<{
@@ -66,7 +66,8 @@ export class EvaluationJudgeRouteService {
   /** The one route a judge call sends; none where the flags and the table leave it unrouted. */
   async routingOf(call: JudgeRouteCall): Promise<{ route?: InstantEvalJudgeRouteRequest }> {
     const route = await this.routeOf(call);
-    return route ? { route } : {};
+    if (!route) return {};
+    return { route: call.isGuardrail ? { ...route, isGuardrail: true } : route };
   }
 
   private async routeOf({
@@ -78,11 +79,6 @@ export class EvaluationJudgeRouteService {
     call,
   }: JudgeRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     if (!isHostedModel) return undefined;
-    // A guardrail has 0.8 s or 5 s to answer: it asks one backend, or keeps what it had.
-    const guardrail = isGuardrail
-      ? await this.guardrailRouteOf({ ...call, text, questions })
-      : undefined;
-    if (guardrail) return guardrail;
     if (
       isRoutable &&
       (await this.deps.judgeRouting.isRouted({
@@ -92,56 +88,20 @@ export class EvaluationJudgeRouteService {
     ) {
       return LLM_JUDGE_ROUTE;
     }
-    if (isGuardrail) return undefined;
-    return this.instantRouteOf({ ...call, text, questions });
-  }
-
-  /**
-   * The guardrail route behind the every-call flag, or with no flag read where no hosted
-   * classifier can answer. The leaf is asked first: it reads its own table, the flag is a store.
-   */
-  private async guardrailRouteOf({
-    projectId,
-    organizationOf,
-    text,
-    questions,
-  }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
-    const { judgeRouting, judges } = this.deps;
-    let isLeafRead = false;
-    try {
-      const routed = await judges.routedSearchCall({
-        text,
-        questions,
-        coverage: "every_call",
-        isGuardrail: true,
-      });
-      isLeafRead = true;
-      if (routed.outcome !== "routed") return undefined;
-      if (routed.isOnlyAnswer) return GUARDRAIL_ROUTE;
-      const organizationId = await organizationOf();
-      const isFlagged = await judgeRouting.isInstantRouted({
-        projectId,
-        organizationId,
-        isEveryCall: true,
-      });
-      return isFlagged ? GUARDRAIL_ROUTE : undefined;
-    } catch (error) {
-      logger.warn({ error, projectId, isLeafRead }, "routed guardrail read failed");
-      // Past the leaf's answer a hosted classifier is there to ask; before it none may be, and a
-      // call with no route would then take the search plan, which can ask a second model.
-      return isLeafRead ? undefined : GUARDRAIL_ROUTE;
-    }
+    return this.instantRouteOf({ ...call, text, questions, isGuardrail });
   }
 
   /**
    * A leaf read that throws leaves the call unrouted, as runs and the door do. A flag read that
-   * throws is off, and the leaf is still asked: it may have no classifier and route anyway.
+   * throws is off, and the leaf is still asked: it may have no classifier and route anyway. While
+   * a classifier is there, only the every-call flag moves a guardrail off it.
    */
   private async instantRouteOf({
     projectId,
     organizationOf,
     text,
     questions,
+    isGuardrail,
   }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     try {
       const { isEveryCall, isFlagged } = await this.instantFlagsOf({ projectId, organizationOf });
@@ -152,7 +112,8 @@ export class EvaluationJudgeRouteService {
       });
       if (routed.outcome !== "routed") return undefined;
       // With no hosted classifier here the call is routed anyway: recall it as one.
-      return isFlagged || routed.isOnlyAnswer ? SEARCH_ROUTE : undefined;
+      const isSwitchedOn = isGuardrail ? isEveryCall : isFlagged;
+      return isSwitchedOn || routed.isOnlyAnswer ? SEARCH_ROUTE : undefined;
     } catch (error) {
       logger.warn({ error, projectId }, "routed Instant read failed; unrouted");
       return undefined;

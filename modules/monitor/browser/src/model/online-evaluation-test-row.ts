@@ -101,6 +101,7 @@ const SKIP_WORDS: Readonly<Record<string, string>> = {
   guardrail_stream_chunk: "This was part of a streamed reply; it is judged once the reply ends.",
   classifier_not_configured: "The model is not set up for this project.",
   classifier_rate_limited: "The model was busy. Try again in a moment.",
+  classifier_timed_out: "The model did not answer in time. Try again in a moment.",
   classifier_failed: "The model did not answer. Try again in a moment.",
   classifier_provider_unavailable: "The model's provider did not answer. Try again later.",
   classifier_key_invalid: "The model's key is missing or was refused. Check Model providers.",

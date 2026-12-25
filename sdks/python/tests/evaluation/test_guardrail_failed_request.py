@@ -60,3 +60,27 @@ def test_pii_evaluation_outside_guardrail_mode_has_no_verdict():
 
     assert result.status == "error"
     assert result.passed is None
+
+
+# @scenario "A guardrail whose request timed out does not pass in the Python SDK"
+@pytest.mark.parametrize("fault", ["gateway_timeout", "read_timeout"])
+def test_timed_out_guardrail_does_not_pass(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    def _time_out(request: httpx.Request) -> httpx.Response:
+        if fault == "read_timeout":
+            raise httpx.ReadTimeout("no answer", request=request)
+        return httpx.Response(504, json={"error": "timed out"}, request=request)
+
+    transport = httpx.MockTransport(_time_out)
+    monkeypatch.setattr(
+        evaluation, "create_client", lambda **_: httpx.Client(transport=transport)
+    )
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda _: None)
+
+    result = evaluation.evaluate(
+        "langevals/exact_match", data={"input": "q"}, as_guardrail=True
+    )
+
+    assert result.status == "error"
+    assert result.passed is False

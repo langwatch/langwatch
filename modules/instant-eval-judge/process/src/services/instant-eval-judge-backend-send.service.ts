@@ -82,7 +82,7 @@ export class InstantEvalJudgeBackendSendService {
         wire: config.kind,
         model: config.model,
         questions,
-        timeoutMs: config.timeoutMs,
+        timeoutMs: this.timeoutOf({ backend, timeoutMs: config.timeoutMs }),
         reasoningEffort: config.reasoningEffort,
         maxOutputTokens: config.maxOutputTokens,
         paid,
@@ -101,8 +101,16 @@ export class InstantEvalJudgeBackendSendService {
       flag,
       paid,
     });
-    const { kind, model, timeoutMs } = config;
+    const { kind, model } = config;
+    const timeoutMs = this.timeoutOf({ backend, timeoutMs: config.timeoutMs });
     return leg.ask({ backend, kind, model, timeoutMs, questions, text });
+  }
+
+  /** The backend's own timeout, or the plan's shorter one while a fallback can still be asked. */
+  private timeoutOf({ backend, timeoutMs }: { backend: string; timeoutMs: number }): number {
+    const { firstSendLimitMs = timeoutMs, fallbacks } = this.input.plan;
+    const isFallbackLeft = (fallbacks[backend] ?? []).length > 0;
+    return isFallbackLeft ? Math.min(timeoutMs, firstSendLimitMs) : timeoutMs;
   }
 
   /** One LLM call per question, in parallel; its answer is taken as sure. */

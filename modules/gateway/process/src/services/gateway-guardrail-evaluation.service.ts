@@ -18,6 +18,7 @@ import type {
   GatewayGuardrailDirection,
   GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
+import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -47,15 +48,16 @@ const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailD
 };
 
 /**
- * How long a guardrail has (guardrails.feature, "latency budget"). PII detection takes seconds
- * (ADR-213). The data plane waits 16 s, so these limits decide; it cancels a chunk after 50 ms.
+ * How long a guardrail has (guardrails.feature, "latency budget"), its retry included. PII
+ * detection has longer (ADR-213). The data plane waits 16 s, so these limits decide; it cancels a
+ * chunk after 50 ms.
  */
 const GUARDRAIL_LIMITS_MS: Record<
   GuardrailWireDirection,
   Readonly<{ usual: number; pii: number }> | undefined
 > = {
-  request: { usual: 800, pii: 15_000 },
-  response: { usual: 5_000, pii: 15_000 },
+  request: { usual: GUARDRAIL_JUDGE_LIMITS.totalMs, pii: 15_000 },
+  response: { usual: GUARDRAIL_JUDGE_LIMITS.totalMs, pii: 15_000 },
   stream_chunk: undefined,
 };
 const DEADLINE_PASSED = Symbol("guardrail deadline passed");
@@ -277,18 +279,14 @@ export class GatewayGuardrailEvaluationService {
     if (blocked.length === 0) {
       return verdicts.length < outcomes.length
         ? { status: "deadline_exceeded" }
-        : { status: "evaluated", verdict: ALLOW };
+        : { status: "evaluated", verdict: { ...ALLOW, reason: joinedReasons(verdicts) || null } };
     }
 
     return {
       status: "evaluated",
       verdict: {
         decision: "block",
-        reason:
-          blocked
-            .map((verdict) => verdict.reason)
-            .filter(Boolean)
-            .join("; ") || null,
+        reason: joinedReasons(blocked) || null,
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
       },
@@ -386,7 +384,9 @@ export class GatewayGuardrailEvaluationService {
   }): GuardrailOutcome {
     if (signal.reason === SIBLING_BLOCKED) return ALLOW;
     if (by === "deadline" || signal.reason === DEADLINE_PASSED) {
-      return guardrail.failureMode === "FAIL_OPEN" ? ALLOW : "deadline_exceeded";
+      return guardrail.failureMode === "FAIL_OPEN"
+        ? guardrailFailureVerdict({ guardrail, reason: "guardrail did not answer in time" })
+        : "deadline_exceeded";
     }
 
     return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
@@ -406,6 +406,10 @@ export class GatewayGuardrailEvaluationService {
 
     return guardrailVerdictOf({ guardrail, result });
   }
+}
+
+function joinedReasons(verdicts: readonly GuardrailCheckVerdict[]): string {
+  return verdicts.flatMap(({ reason }) => (reason ? [reason] : [])).join("; ");
 }
 
 function startDeadline(afterMs: number): CheckDeadline {

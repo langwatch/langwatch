@@ -237,3 +237,38 @@ func TestGuardrailInterceptorFailsOpenWhenTheKeyOptedIn(t *testing.T) {
 		t.Errorf("expected a guardrail_fail_open event on the span, got %+v", spans[0].Events)
 	}
 }
+
+func TestGuardrailOutcomeMarksAnAllowWithNoVerdict(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		verdict  domain.GuardrailVerdict
+		failOpen bool
+	}{
+		{"a pass", domain.GuardrailVerdict{Action: domain.GuardrailAllow}, false},
+		{"a fail open", domain.GuardrailVerdict{
+			Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "guardrail did not answer in time",
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+			ctx, span := provider.Tracer("test").Start(context.Background(), "request")
+
+			err := guardrailOutcome(ctx, guardrailOutcomeInput{
+				direction: "request", verdict: test.verdict, logger: zap.NewNop(),
+			})
+			span.End()
+
+			if err != nil {
+				t.Fatalf("expected the request to proceed, got %v", err)
+			}
+			marked := false
+			for _, attr := range exporter.GetSpans()[0].Attributes {
+				marked = marked || (attr.Key == "langwatch.guardrail.fail_open" && attr.Value.AsBool())
+			}
+			if marked != test.failOpen {
+				t.Errorf("fail_open on the span = %v, want %v", marked, test.failOpen)
+			}
+		})
+	}
+}

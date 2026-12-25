@@ -12829,11 +12829,13 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 An evaluation has a time limit, after which the failure mode decides:
 
-| Direction    | Time limit       | Time limit of PII Detection |
-| ------------ | ---------------- | --------------------------- |
-| Request      | 800 milliseconds | 15 seconds                  |
-| Response     | 5 seconds        | 15 seconds                  |
-| Stream chunk | 50 milliseconds  | 50 milliseconds             |
+| Direction    | Time limit      | Time limit of PII Detection |
+| ------------ | --------------- | --------------------------- |
+| Request      | 12 seconds      | 15 seconds                  |
+| Response     | 12 seconds      | 15 seconds                  |
+| Stream chunk | 50 milliseconds | 50 milliseconds             |
+
+A guardrail on LangWatch Instant or LangWatch Evals is judged by the same model as the same evaluation run directly. When that model has not answered after 5 seconds, a second model is asked once, within the same limit.
 
 On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When it takes longer, the request is refused with the retryable `503` below.
 
@@ -38946,8 +38948,8 @@ The evaluators are grouped in the same five categories the platform shows:
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`. Other evaluators that error return `passed: true`.
-- **Guardrail requests that fail in an SDK:** on a timeout or a network error, the Python SDK returns `passed=False` for `presidio/pii_detection` and the TypeScript SDK throws. For the slug of a saved PII evaluator or monitor, the Python SDK returns `passed=True`, so check `status` there.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
+- **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **Disabled PII monitors:** a PII monitor you disabled skips the check and returns `status: "skipped"` with `passed: true`. Read `status` when you need a completed check.
 
 ### API Keys & Secrets Detection
