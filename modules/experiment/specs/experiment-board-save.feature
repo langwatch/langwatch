@@ -152,6 +152,14 @@ Feature: A board saved over a stored one keeps its complete results
     And each result is read only a few times
 
   @unit
+  Scenario: A complete save is accepted wherever its costs are
+    Given a stored board of many rows with few different outputs, all of them passed
+    And whose verdicts hold costs in some rows only, or inside what each of them used
+    When a save holds the whole results without the top row and without one evaluator
+    Or it holds other costs in the same places
+    Then the save is accepted and each result is read only a few times
+
+  @unit
   Scenario: An incomplete row among uneven ones refuses the save
     Given stored rows without trace ids, of which only some hold a cost, an explanation or a code
     When a save moves one of them without one of these, whatever else it still holds
@@ -163,6 +171,7 @@ Feature: A board saved over a stored one keeps its complete results
     Given a save under 100 KB with thousands of rows
     When it names thousands of evaluators without a verdict, or a very long field or evaluator
     Then it is settled without work for each row and evaluator, or for the long name in each value
+    And a column with one evaluator does not read all the verdicts of each stored row
     And an evaluator with a number as its name takes one entry in each row
     And a long text in many nested lists is read once, not once for each list
 
@@ -172,6 +181,7 @@ Feature: A board saved over a stored one keeps its complete results
     When a save deletes or reorders them, and its rows lack a text, a cost or an explanation
     Then the save is refused
     And so is one whose rows have more fields than are looked up, in any order
+    And so is one that holds such a row twice, with empty metadata and with none
 
   @unit
   Scenario: An incomplete column that is stored under another name refuses the save

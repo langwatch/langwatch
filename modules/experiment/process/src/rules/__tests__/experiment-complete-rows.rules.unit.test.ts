@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { acceptedBoard } from "../experiment-board-acceptance.rules.ts";
 import type { ComparisonLimit } from "../experiment-comparison-limit.rules.ts";
-import { rowsByColumn } from "../experiment-result-rows.rules.ts";
+import { type ResultRow, rowsByColumn } from "../experiment-result-rows.rules.ts";
 import { comparedColumns, saveContext } from "../experiment-save-context.rules.ts";
 import { holdsAmbiguousRow } from "../experiment-unidentified-rows.rules.ts";
 import {
@@ -179,6 +179,144 @@ describe("given rows of two outputs, told apart by pass or fail evaluators only"
     expect(asStored(savedOver({ stored, sent }))).toEqual(resultsIn(sent));
     // Each row looks like a few hundred others by any one evaluator.
     expect(valuesReadPerRow({ stored, sent })).toBeLessThan(100);
+  });
+});
+
+describe("given many rows of two outputs whose verdicts all pass", () => {
+  const ROWS = 200;
+  const EVALUATORS = Array.from({ length: 8 }, (_none, at) => `check-${at}`);
+  type Placed = { row: number; at: number };
+  /** The same number from 0 to 999 each time, and no pattern in them. */
+  const numberAt = ({ row, at }: Placed): number =>
+    Math.floor(Math.abs(Math.sin(row * 97 + at * 13)) * 1_000_000) % 1000;
+  const isMissing = (place: Placed): boolean => numberAt({ ...place, row: place.row + ROWS }) < 500;
+  const judged = (extraOf: (place: Placed) => Verdict): Columns => [
+    Array.from({ length: ROWS }, (_none, row) => ({
+      output: row % 2 === 0 ? "Yes" : "No",
+      verdicts: Object.fromEntries(
+        EVALUATORS.map((name, at) => [
+          name,
+          { status: "processed", passed: true, ...extraOf({ row, at }) },
+        ]),
+      ),
+    })),
+  ];
+  const uneven = judged((place) =>
+    isMissing(place) ? {} : { cost: { currency: "USD", amount: numberAt(place) / 1000 } },
+  );
+  const fewCosts = judged((place) => (isMissing(place) ? {} : { cost: numberAt(place) % 3 }));
+  const nested = (step: number) =>
+    judged(({ row, at }) => ({
+      usage: { tokens: 3, cost: at === 0 ? (row + step) / 1_000_000 : 0.001 },
+    }));
+  const withoutLast = eachCell(({ verdicts: { "check-7": _last, ...verdicts } = {}, ...cell }) => ({
+    ...cell,
+    verdicts,
+  }));
+  const movedWithoutLast: Change = (columns) => withoutTopRow(withoutLast(columns));
+
+  /** @scenario "A complete save is accepted wherever its costs are" */
+  it.each<{ change: string; stored: Columns; sent: Columns }>([
+    {
+      change: "rows with uneven costs move without an evaluator",
+      stored: uneven,
+      sent: movedWithoutLast(uneven),
+    },
+    {
+      change: "rows with few different costs move without an evaluator",
+      stored: fewCosts,
+      sent: movedWithoutLast(fewCosts),
+    },
+    {
+      change: "rows with nested costs move without an evaluator",
+      stored: nested(0),
+      sent: movedWithoutLast(nested(0)),
+    },
+    { change: "only nested costs change", stored: nested(0), sent: nested(ROWS) },
+  ])("saves it when $change, and reads each row a few times", ({ stored, sent }) => {
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsIn(sent));
+    expect(valuesReadPerRow({ stored, sent })).toBeLessThan(100);
+  });
+});
+
+describe("given stored rows of many evaluators, and columns of one evaluator each", () => {
+  const SIZE = 100;
+  let read = 0;
+  /** Verdicts that tell how many of them are read, each time they are. */
+  class CountedVerdicts extends Map<string, unknown> {
+    override get(name: string) {
+      read += 1;
+      return super.get(name);
+    }
+    override entries() {
+      read += this.size;
+      return super.entries();
+    }
+    override values() {
+      read += this.size;
+      return super.values();
+    }
+    override keys() {
+      read += this.size;
+      return super.keys();
+    }
+    override [Symbol.iterator]() {
+      return this.entries();
+    }
+  }
+  const evaluators = Array.from({ length: SIZE }, (_none, at) => `check-${at}`);
+  const rowWith = (verdicts: ResultRow["verdicts"]): ResultRow => ({
+    output: "Yes",
+    metadata: null,
+    error: null,
+    verdicts,
+    evaluators: new Set(verdicts.keys()),
+  });
+
+  /** @scenario "A small save cannot hold up the server" */
+  it("reads a few verdicts of each stored row for each column, and counts them", () => {
+    const displaced = Array.from({ length: SIZE }, (_none, row) =>
+      rowWith(
+        new CountedVerdicts(evaluators.map((name, at) => [name, at === 0 ? row : 1] as const)),
+      ),
+    );
+    const columns = evaluators.map((name) => ({
+      sent: [rowWith(new Map([[name, 2]]))],
+      stored: [],
+      isVerdict: false,
+      isCopied: [false],
+    }));
+    let counted = 0;
+    const count = (values: number): void => {
+      counted += values;
+    };
+    const limit: ComparisonLimit = { count, counterFor: () => count, isPassed: () => false };
+    read = 0;
+
+    // Only the first evaluator gave a 2: to one row, and it is stored whole there.
+    expect(holdsAmbiguousRow({ columns, displaced, limit })).toBe(false);
+    // Each one is read a few times for the save, never all of a row's for each column.
+    expect(read).toBeLessThan(10 * SIZE * SIZE);
+    expect(counted).toBeGreaterThan(SIZE * SIZE);
+  });
+});
+
+describe("given a row without its cost beside the same one without any metadata", () => {
+  const savedAs = ({ outputs, metadata }: { outputs: string[]; metadata: Cell["metadata"][] }) =>
+    boardWith({
+      ...EMPTY,
+      runId: "run-1",
+      targetOutputs: { "column-0": outputs },
+      targetMetadata: { "column-0": metadata },
+    });
+
+  /** @scenario "An incomplete row that is stored at another place refuses the save" */
+  it("refuses it at another place", () => {
+    const cost = 0.1;
+    const stored = savedAs({ outputs: ["Yes", "Yes", "No"], metadata: [{ cost }, { cost }, {}] });
+    const sent = savedAs({ outputs: ["No", "Yes", "Yes"], metadata: [{}, null, {}] });
+
+    expect(acceptedBoard({ sent, stored })).toEqual(REFUSED);
   });
 });
 

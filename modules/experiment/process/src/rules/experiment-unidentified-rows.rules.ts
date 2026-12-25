@@ -4,7 +4,7 @@
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
 import { type ComparisonLimit, valuesInText } from "./experiment-comparison-limit.rules.ts";
-import { completeRowLookup } from "./experiment-complete-rows.rules.ts";
+import { completeRowLookup, distinctRows } from "./experiment-complete-rows.rules.ts";
 import {
   type CountValues,
   isFields,
@@ -22,6 +22,7 @@ import {
   type ResultRow,
   rowLacksText,
 } from "./experiment-result-rows.rules.ts";
+import { rowTexts } from "./experiment-row-texts.rules.ts";
 import type { ComparedColumn } from "./experiment-save-context.rules.ts";
 
 /** The most stored rows one incomplete row is compared with. Past it, the save is in doubt. */
@@ -29,6 +30,8 @@ const MOST_COMPARED = 20;
 
 /** The most comparisons in one save, however small its rows. Large ones reach their own limit. */
 const MOST_COMPARED_IN_SAVE = 50_000;
+
+type Rows = readonly ResultRow[];
 
 /** What a verdict still says without its text and costs. */
 const VERDICT_FACTS = ["status", "passed", "score", "label"] as const;
@@ -38,9 +41,6 @@ const LONGEST_PLACE = 200;
 
 /** The most names looked up in one list, or in one group of fields. */
 const MOST_NAMES = 1000;
-
-type Named = readonly [name: string, value: unknown];
-const byName = ([one]: Named, [other]: Named): number => (one < other ? -1 : 1);
 
 /** Which values of a row are looked up. */
 type Look = Readonly<{
@@ -111,27 +111,7 @@ function rowKeys({ count }: Readonly<{ count: CountValues }>) {
   };
   const knownPlace = (place: string): string | undefined =>
     place.length <= LONGEST_PLACE ? place : digests.get(place);
-
-  // An output is in the text of its row and is looked up whole too, so its key is made once.
-  const outputKeys = new Map<ResultRow, string>();
-  const outputKeyOf = (row: ResultRow): string => {
-    const key = outputKeys.get(row) ?? lookupKey(asText({ value: row.output }));
-    outputKeys.set(row, key);
-    return key;
-  };
-
-  /** Not counted: it is made once for each row, which is reading the board once. */
-  const textOf = (row: ResultRow): string => {
-    const { metadata, error, verdicts } = row;
-    const judged = [...verdicts]
-      .filter(([, value]) => isPresent(value))
-      .map(([name, value]) => [shortened(name), value] as const)
-      .toSorted(byName);
-    const output = outputKeyOf(row);
-    return lookupKey(
-      asText({ value: { output, metadata: metadata ?? {}, error, verdicts: judged } }),
-    );
-  };
+  const texts = rowTexts({ shortened });
 
   // Every stored row still shows each value looked up, wherever it is among its own names. Fewer
   // look-ups only leave a row sent with more stored rows to be compared with.
@@ -181,7 +161,7 @@ function rowKeys({ count }: Readonly<{ count: CountValues }>) {
 
     const isWhole =
       isFields(output) && !isVerdict && !lacksText({ sent: output, stored: null, count });
-    if (isWhole) visit(`output=${outputKeyOf(row)}`);
+    if (isWhole) visit(`output=${texts.outputText(row)}`);
     const eachInOutput = isVerdict ? eachShownInVerdict : eachShownValue;
     eachInOutput({ place: "output", value: output, visit, ...look });
     eachShownValue({ place: "error", value: error, visit, ...look });
@@ -193,7 +173,7 @@ function rowKeys({ count }: Readonly<{ count: CountValues }>) {
   const evaluatorsText = (evaluators: ReadonlySet<string>): string =>
     shortened(JSON.stringify([...evaluators].map(shortened).toSorted()));
 
-  return { textOf, eachPart, evaluatorsText, outputKeyOf, shortened };
+  return { texts, eachPart, evaluatorsText };
 }
 
 const isWholeCopy = (row: ComparedRow): boolean => isRowCopy(row) && !isRowCutShort(row);
@@ -202,58 +182,60 @@ const isWholeCopy = (row: ComparedRow): boolean => isRowCopy(row) && !isRowCutSh
 type Search = Readonly<{
   sent: ResultRow;
   isVerdict: boolean;
+  /** Whether it has all of its texts, so that it may be a stored one that moved whole. */
+  isComplete: boolean;
   /** The row stored at each place it was sent at. */
   owns: ResultRow[];
-  /** Finds the stored rows it could be. Undefined for a row that lacks a text. */
-  findLikely?: () => readonly ResultRow[];
 }>;
 
-/** The rows to look up. Complete rows that say the same are one, wherever they were sent. */
-function searchesIn({
+/** Columns that hold the same evaluators, and their complete rows not stored whole in place. */
+type AlikeColumns = Readonly<{
+  isVerdict: boolean;
+  evaluators: ResultRow["evaluators"];
+  rows: { sent: ResultRow; own: ResultRow }[];
+}>;
+
+/** The rows to look up, those that lack a text apart from the others. */
+function rowsToLookUp({
   columns,
   evaluatorsText,
-  searchOf,
 }: Readonly<{
   columns: readonly ComparedColumn[];
   evaluatorsText: (evaluators: ReadonlySet<string>) => string;
-  searchOf: ReturnType<typeof completeRowLookup>;
-}>): Search[] {
-  const searches = new Map<ResultRow | string, Search>();
+}>) {
+  const lackingText: Search[] = [];
+  const complete = new Map<string, AlikeColumns>();
   for (const { sent, stored, isVerdict } of columns) {
-    const column = `${isVerdict} ${evaluatorsText((sent[0] ?? EMPTY_ROW).evaluators)}`;
+    const { evaluators } = sent[0] ?? EMPTY_ROW;
+    const key = `${isVerdict} ${evaluatorsText(evaluators)}`;
+    const alike: AlikeColumns = complete.get(key) ?? { isVerdict, evaluators, rows: [] };
+    complete.set(key, alike);
     for (const [index, row] of sent.entries()) {
       const own = stored[index] ?? EMPTY_ROW;
       if (row.metadata?.traceId || isEmptyRow(row)) continue;
       if (rowLacksText({ sent: row, stored: EMPTY_ROW })) {
-        searches.set(row, { sent: row, isVerdict, owns: [own] });
-        continue;
+        lackingText.push({ sent: row, isVerdict, isComplete: false, owns: [own] });
+      } else if (!isWholeCopy({ sent: row, stored: own, isVerdict })) {
+        alike.rows.push({ sent: row, own });
       }
-      if (isWholeCopy({ sent: row, stored: own, isVerdict })) continue;
-      const found = searchOf({ sent: row, isVerdict, column });
-      if (!found) continue;
-
-      const { key, findLikely } = found;
-      const search: Search = searches.get(key) ?? { sent: row, isVerdict, owns: [], findLikely };
-      search.owns.push(own);
-      searches.set(key, search);
     }
   }
-  return [...searches.values()];
+  return { lackingText, complete: [...complete.values()] };
 }
 
 /** The stored rows that share the part fewest of them have, or all when no part is shared. */
 const fewestSharing = ({
   sharing,
   all,
-}: Readonly<{ sharing: readonly ResultRow[][]; all: ResultRow[] }>): ResultRow[] =>
+}: Readonly<{ sharing: readonly Rows[]; all: Rows }>): Rows =>
   sharing.reduce((fewest, rows) => (rows.length < fewest.length ? rows : fewest), all);
 
 /** Whether a row sent is a copy of a likely row that says anything else than the one it is over. */
 function isCopyOfAnother({
-  search: { sent, isVerdict, owns, findLikely },
+  search: { sent, isVerdict, isComplete, owns },
   likely,
   limit,
-}: Readonly<{ search: Search; likely: readonly ResultRow[]; limit: ComparisonLimit }>): boolean {
+}: Readonly<{ search: Search; likely: Rows; limit: ComparisonLimit }>): boolean {
   type Pair = Pick<ComparedRow, "sent" | "stored">;
   const counted = (pair: Pair): ComparedRow => ({
     ...pair,
@@ -267,8 +249,7 @@ function isCopyOfAnother({
     if (limit.isPassed()) return true;
     const pair = counted({ sent, stored });
     if (!isRowCopy(pair)) continue;
-    // Only a row with all of its texts can be a stored one that moved whole.
-    if (findLikely && !isRowCutShort(pair)) return false;
+    if (isComplete && !isRowCutShort(pair)) return false;
     copied.push(stored);
   }
   if (limit.isPassed()) return true;
@@ -282,39 +263,50 @@ function isCopyOfAnother({
   );
 }
 
-/**
- * Whether a row sent without a trace id could be another stored row than the one at its place.
- * One with all of its texts is compared with the stored rows that hold all it does. Any other is
- * compared with those that share the part of it that fewest of them have.
- */
-export function holdsAmbiguousRow({
-  columns,
-  displaced,
+/** Whether a row with all of its texts is an incomplete copy of a stored row that moved. */
+function holdsRowCutShort({
+  columns: { isVerdict, evaluators, rows },
+  lookupFor,
   limit,
 }: Readonly<{
-  columns: readonly ComparedColumn[];
-  /** The stored rows without a trace id that the save does not hold at their place. */
-  displaced: readonly ResultRow[];
+  columns: AlikeColumns;
+  lookupFor: ReturnType<typeof completeRowLookup>;
   limit: ComparisonLimit;
 }>): boolean {
-  if (displaced.length === 0) return false;
-  const keys = rowKeys({ count: limit.count });
-  const searchOf = completeRowLookup({ stored: displaced, count: limit.count, ...keys });
-  const searches = searchesIn({ columns, evaluatorsText: keys.evaluatorsText, searchOf });
-  const isAnyCutShort = searches.some(
-    (search) =>
-      search.findLikely &&
-      (limit.isPassed() || isCopyOfAnother({ search, likely: search.findLikely(), limit })),
+  const lookUp = lookupFor({ isVerdict, evaluators });
+  // Rows that say the same are looked up once, wherever they were sent.
+  const searches = new Map<string, Search & Readonly<{ findLikely: () => Rows }>>();
+  for (const { sent, own } of rows) {
+    if (limit.isPassed()) return true;
+    const found = lookUp(sent);
+    if (!found) continue;
+    const { text, findLikely } = found;
+    const known = searches.get(text);
+    if (known) known.owns.push(own);
+    else searches.set(text, { sent, isVerdict, isComplete: true, owns: [own], findLikely });
+  }
+  return [...searches.values()].some(
+    ({ findLikely, ...search }) =>
+      limit.isPassed() || isCopyOfAnother({ search, likely: findLikely(), limit }),
   );
-  if (isAnyCutShort) return true;
-  const lackingText = searches.filter(({ findLikely }) => !findLikely);
-  if (lackingText.length === 0) return false;
+}
 
-  const distinct = [...new Map(displaced.map((row) => [keys.textOf(row), row])).values()];
+/** Whether a row that lacks a text could be a stored row that moved, or one of several. */
+function holdsUnclearRow({
+  searches,
+  stored,
+  keys,
+  limit,
+}: Readonly<{
+  searches: readonly Search[];
+  stored: Rows;
+  keys: ReturnType<typeof rowKeys>;
+  limit: ComparisonLimit;
+}>): boolean {
   // Only what a row sent shows is kept, so a large stored board takes little memory.
   const index = new Map<string, ResultRow[]>();
-  const lookups: (Search & Readonly<{ sharing: ResultRow[][] }>)[] = [];
-  for (const search of lackingText) {
+  const lookups: Readonly<{ search: Search; sharing: ResultRow[][] }>[] = [];
+  for (const search of searches) {
     if (limit.isPassed()) return true;
     const sharing: ResultRow[][] = [];
     const visit = (part: string): void => {
@@ -323,9 +315,9 @@ export function holdsAmbiguousRow({
       sharing.push(rows);
     };
     keys.eachPart({ row: search.sent, isVerdict: search.isVerdict, visit });
-    lookups.push({ ...search, sharing });
+    lookups.push({ search, sharing });
   }
-  for (const row of distinct) {
+  for (const row of stored) {
     if (limit.isPassed()) return true;
     // Read as a plain cell, an output shows all that it shows as a verdict, and more.
     const visit = (part: string): void => {
@@ -335,10 +327,37 @@ export function holdsAmbiguousRow({
   }
 
   let compared = 0;
-  return lookups.some(({ sharing, ...search }) => {
-    const likely = fewestSharing({ sharing, all: distinct });
+  return lookups.some(({ sharing, search }) => {
+    const likely = fewestSharing({ sharing, all: stored });
     if (likely.length > MOST_COMPARED) return true;
     compared += likely.length;
     return compared > MOST_COMPARED_IN_SAVE || isCopyOfAnother({ search, likely, limit });
   });
+}
+
+/**
+ * Whether a row sent without a trace id could be another stored row than the one at its place.
+ * One with all of its texts is compared with the stored rows that say all that it does. Any other
+ * is compared with those that share the part of it that fewest of them have.
+ */
+export function holdsAmbiguousRow({
+  columns,
+  displaced,
+  limit,
+}: Readonly<{
+  columns: readonly ComparedColumn[];
+  /** The stored rows without a trace id that the save does not hold at their place. */
+  displaced: Rows;
+  limit: ComparisonLimit;
+}>): boolean {
+  if (displaced.length === 0) return false;
+  const keys = rowKeys({ count: limit.count });
+  const { texts, evaluatorsText } = keys;
+  const { lackingText, complete } = rowsToLookUp({ columns, evaluatorsText });
+  const lookupFor = completeRowLookup({ stored: displaced, count: limit.count, texts });
+  if (complete.some((alike) => holdsRowCutShort({ columns: alike, lookupFor, limit }))) return true;
+  if (lackingText.length === 0) return false;
+
+  const stored = distinctRows({ rows: displaced, texts });
+  return holdsUnclearRow({ searches: lackingText, stored, keys, limit });
 }
