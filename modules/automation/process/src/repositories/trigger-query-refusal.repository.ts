@@ -23,8 +23,13 @@ export type RefusalPause =
  * while the trigger is on with that same query, so a save in between always wins.
  */
 export abstract class TriggerQueryRefusalRepository {
-  /** Keeps `at` as the first refusal unless one is kept already. */
-  abstract keepFirst(input: RefusedTriggerQuery & { at: number }): Promise<FirstRefusal>;
+  /**
+   * Keeps `at` as the first refusal unless one is kept already. A trigger saved after `readAt`,
+   * when the refused run began, is `edited`: that run is no part of its count.
+   */
+  abstract keepFirst(
+    input: RefusedTriggerQuery & { at: number; readAt: number },
+  ): Promise<FirstRefusal>;
   /** Pauses the trigger, but only while the refusal at `firstAt` still stands. */
   abstract pause(
     input: RefusedTriggerQuery & {

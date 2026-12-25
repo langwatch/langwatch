@@ -1,6 +1,7 @@
 import type { GatewayApi } from "@langwatch/gateway-contract";
 
 import type { EvaluationInstantEvalResults } from "./evaluation-instant-eval-results.channel.ts";
+import type { EvaluationMediaLinkChannel } from "./evaluation-media-link.channel.ts";
 import type { EvaluationTopics } from "./evaluation-topics.channel.ts";
 import type { LangevalsChannel } from "./langevals.channel.ts";
 import type { LanguageDetectionChannel } from "./language-detection.channel.ts";
@@ -24,4 +25,6 @@ export interface EvaluationChannels {
   readonly instantEvalResults: EvaluationInstantEvalResults;
   /** Topic clustering of a batch window's items (ADR-262). */
   readonly topics: EvaluationTopics;
+  /** The public address of an image or audio clip a judge is asked about (ADR-238 decision 9). */
+  readonly mediaLinks: EvaluationMediaLinkChannel;
 }

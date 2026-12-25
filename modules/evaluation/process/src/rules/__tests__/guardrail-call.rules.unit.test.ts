@@ -147,17 +147,17 @@ describe("what a judge is handed on a guardrail call", () => {
   });
 
   /** @scenario "A judge asked about an image still reads the named variables" */
-  it("adds a named variable to the contexts beside an image and leaves others out", () => {
+  it("hands it the named variable beside the image, and the contexts as they were sent", () => {
     const image = "https://files.example.com/receipt.png";
-    const { data } = guardrailDataOf({
+    const handed = guardrailDataOf({
       checkType: JUDGE,
-      sent: { output: image, contexts: ["the policy"], order: { id: 1 }, note: "unused" },
+      sent: { output: image, contexts: ["the policy"], order: { id: 1 } },
       settings,
     });
 
-    expect(data).toMatchObject({
-      output: image,
-      contexts: JSON.stringify(["the policy", '## order\n{"id":1}']),
+    expect(handed).toMatchObject({
+      data: { output: image, contexts: JSON.stringify(["the policy"]) },
+      placeholders: { order: { id: 1 } },
     });
   });
 

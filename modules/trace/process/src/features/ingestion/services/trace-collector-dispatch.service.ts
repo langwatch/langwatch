@@ -2,6 +2,7 @@
  * fan-out with rejection reporting. */
 import crypto from "node:crypto";
 
+import { timedInReportOrder } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import {
@@ -218,16 +219,16 @@ async function dispatchSpans(
   }
 }
 
-async function reportOneEvaluation(
+/** The report one evaluation of the body becomes. */
+function reportOf(
   evaluation: CollectorEvaluation,
   input: Readonly<{
     projectId: string;
     traceId: string;
     occurredAt: number;
     deriveEvaluatorId: (name: string) => string;
-    reportEvaluation: CollectorEvaluationReport;
   }>,
-): Promise<void> {
+): CollectorEvaluationReportInput {
   const { projectId, traceId } = input;
   const evaluationMD5 = crypto
     .createHash("md5")
@@ -243,7 +244,7 @@ async function reportOneEvaluation(
   // executeEvaluation command boundary.
   const hasVerdict = status === "processed";
 
-  await input.reportEvaluation({
+  return {
     tenantId: projectId,
     evaluationId,
     evaluatorId,
@@ -258,7 +259,7 @@ async function reportOneEvaluation(
     details: evaluation.details ?? null,
     error: evaluation.error?.message ?? null,
     occurredAt: input.occurredAt,
-  });
+  };
 }
 
 /** The evaluation fan-out itself; see the method of the same name. */
@@ -287,19 +288,22 @@ async function dispatchEvaluations(
   }
 
   const occurredAt = nowInstant().epochMilliseconds;
+  const reports = timedInReportOrder({
+    reports: evaluations.map((evaluation) => reportOf(evaluation, { ...input, occurredAt })),
+  });
   let rejectedEvaluations = 0;
   const evaluationErrors: string[] = [];
-  for (const evaluation of evaluations) {
+  for (const report of reports) {
     // try/catch per evaluation so one failing dispatch does not silently
     // drop the remaining evaluations; failures are surfaced to the client
     // via partialSuccess.rejectedEvaluations below.
     try {
-      await reportOneEvaluation(evaluation, { ...input, occurredAt, reportEvaluation });
+      await reportEvaluation(report);
     } catch (error) {
       rejectedEvaluations++;
       evaluationErrors.push(EVALUATION_INGESTION_FAILED);
       logger.error(
-        { error, projectId, traceId, evaluationName: evaluation.name },
+        { error, projectId, traceId, evaluationName: report.evaluatorName },
         "Error dispatching REST evaluation to event sourcing",
       );
     }

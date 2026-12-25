@@ -498,3 +498,33 @@ the application every line. Counters alone name no project and hold no past.
   reach a queue, hand-off lanes, dead-lettered jobs and blocked groups), so they count under `unset`
   in `platform.logs` and are missing from `org.logs`.
 - A deployment without a log reader, such as a self-hosted one, loses nothing else.
+
+## Amendment 2026-12-24: missed hand-offs and projection rebuilds in metric_rate
+
+**Status:** Accepted
+
+### Context
+
+One history read ran about a million times a day on the shared ClickHouse. Finding out which
+projection asked for it took traces, which are sampled and kept 72 hours: the counter of refused
+hand-offs named no lane, no counter covered rebuilds, and neither was on the allowlist.
+
+### Decision
+
+- **Three counters join the allowlist.** `es_handoff_total` by `pipeline_name`, `lane_name`,
+  `reason` and `outcome`; `es_projection_rebuild_total` by `projection_name` and `reason`;
+  `es_fold_refold_on_miss_total` by `projection_name` and `outcome`. None carries a tenant.
+- **A counter may have several labels**, in the one query shape and joined by `/` as a
+  histogram's are.
+- **A label may hold code names.** Projections, process managers and commands are named in camel
+  case, which the plain-word rule reads as `other`. A label the allowlist lists under
+  `codeNames` also answers letters and digits only, up to 60, with an optional `pm:` prefix;
+  after `pm:`, also lower-case words joined by `_`.
+
+### Consequences
+
+- `es_handoff_total` counts missed events and `es_projection_rebuild_total` counts rebuilds
+  started: one covers a backlog of missed events, so the second is usually far lower. A rebuild may
+  read its history in many pages, or again when it is incomplete, so it is no count of queries.
+- Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
+- The counters say which projection and why, not which project: that stays with `platform.traces`.

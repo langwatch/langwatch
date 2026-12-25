@@ -1,8 +1,6 @@
-import {
-  TRACE_TRIGGER_DEFAULTS,
-  type TemplateContext,
-  type TriggerSummary,
-} from "@langwatch/automation-contract";
+import type { TriggerSummary } from "../trigger.queries.ts";
+import { TRACE_TRIGGER_DEFAULTS } from "./defaults.ts";
+import type { TemplateContext } from "./template-context.ts";
 
 /**
  * Whether a delivery without its own template renders the default the editor previews and tests.
