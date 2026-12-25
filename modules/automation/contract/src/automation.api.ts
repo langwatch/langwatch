@@ -19,10 +19,11 @@ import type {
   SlackChannelListing,
 } from "./automation.responses.ts";
 import type {
+  AutomationApiPreviewQueryMatchesInput,
   AutomationApiCreateInput,
   AutomationApiFireHistoryInput,
   AutomationApiListSlackChannelsInput,
-  AutomationApiPreviewEmailInput,
+  AutomationApiPreviewMatchedEmailInput,
   AutomationApiTestFireInput,
   AutomationEmailPreview,
   AutomationApiToggleTriggerInput,
@@ -55,6 +56,7 @@ import type {
   ReportSchedule,
   TriggerFire,
   TriggerFireStats,
+  TriggerMatchPreview,
 } from "./trigger.queries.ts";
 import type { Trigger } from "./trigger.ts";
 import type { WebhookDeliveryRow } from "./webhook-delivery.ts";
@@ -144,6 +146,11 @@ export interface AutomationApi {
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
   /** Parse only: the plan a save of this query would store, or why it would be refused. */
   describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+  /** Runs the query as the member over the last 7 days: at most 5 trace ids, never their text. */
+  previewTriggerQueryMatches(
+    input: AutomationApiPreviewQueryMatchesInput,
+    member: AutomationAuthor,
+  ): Promise<TriggerMatchPreview>;
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */
@@ -240,7 +247,9 @@ export interface AutomationApi {
     author: AutomationTestFireAuthor,
   ): Promise<TestFireResult>;
   /** Renders the email an authoring draft would send, without delivering it. */
-  previewTriggerEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview>;
+  previewTriggerEmail(
+    input: AutomationApiPreviewMatchedEmailInput,
+  ): Promise<AutomationEmailPreview>;
   findUnsubscribeView(input: {
     token: string;
   }): Promise<{ projectName: string; triggerName: string | null; email: string } | null>;
