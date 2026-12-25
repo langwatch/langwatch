@@ -57,13 +57,16 @@ export class NurturingSignupAcceptedService {
   async deliver({
     signal,
     deliveredClaim,
+    deliveryAttempt,
   }: Readonly<{
     signal: NurturingSignalOf<"signup_accepted">;
     deliveredClaim: string;
+    /** The queue's 1-based delivery attempt. */
+    deliveryAttempt?: number;
   }>): Promise<void> {
     const { userId } = signal;
     try {
-      await this.greet(signal);
+      await this.greet({ signal, deliveryAttempt });
     } catch (error) {
       // The step and the error's class only: a store's message can carry a person's data.
       this.logger.error(
@@ -78,7 +81,14 @@ export class NurturingSignupAcceptedService {
     }
   }
 
-  private async greet({ userId, occurredAt }: NurturingSignalOf<"signup_accepted">): Promise<void> {
+  private async greet({
+    signal,
+    deliveryAttempt,
+  }: Readonly<{
+    signal: NurturingSignalOf<"signup_accepted">;
+    deliveryAttempt?: number;
+  }>): Promise<void> {
+    const { userId, occurredAt } = signal;
     const { claims, users, channel, replay, customerIoFor } = this.dependencies;
     const held = await readFor({
       step: "the held mark",
@@ -107,6 +117,7 @@ export class NurturingSignupAcceptedService {
         acceptedAt: occurredAt,
         customerIo,
         claims: stage.claims,
+        deliveryAttempt,
       });
       await customerIo.batchOrThrow([
         {

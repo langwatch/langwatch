@@ -133,3 +133,9 @@ Feature: The package-suites weights are refreshed by a command
       Given a measured part of a split script
       When the file is rendered
       Then the part follows the scripts as "<package>  <script>  <part>/<parts>  <seconds>"
+
+    @unit
+    Scenario: A part that rounds to zero seconds gets no line
+      Given a part of a split script whose seconds round to zero
+      When the file is rendered
+      Then that part has no line, since the split refuses a file with a zero in it
