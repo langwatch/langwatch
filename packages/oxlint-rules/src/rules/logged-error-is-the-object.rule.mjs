@@ -12,6 +12,7 @@ const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace)$/;
 const LOGGER_NAME = /(?:^|_)(?:log|logger|Log|Logger|LOG|LOGGER)$|[\da-z](?:Log|Logger)$/;
 const ERROR_NAME =
   /^(?:e|ex|err|error|cause|caught|exception|failure|raised|thrown)$|[\da-z](?:Err|Error|Exception|Failure)$/;
+const ERROR_LIST_NAME = /(?:^e|E)rrors$/;
 const TEXT_KEEPING_METHOD = /^(?:replace|replaceAll|slice|substring|trim)$/;
 const WRAPPERS = new Set([
   "ChainExpression",
@@ -89,6 +90,10 @@ function constantValue({ context, identifier }) {
 /** An error this code did not build itself: a catch binding, or a value named like one. */
 function isForeignError({ context, node }) {
   const inner = unwrap(node);
+  // `result.errors[0]`
+  if (inner?.type === "MemberExpression" && inner.computed) {
+    return ERROR_LIST_NAME.test(lastName(inner.object) ?? "");
+  }
   const name = lastName(inner);
   if (name === undefined) return false;
   if (inner.type !== "Identifier") return ERROR_NAME.test(name);
@@ -116,10 +121,11 @@ function callGivesErrorText({ context, depth, node }) {
   );
 }
 
+/** `error.message`, and `error.stack`, which starts with the message. */
 function isErrorMessage({ context, node }) {
   return (
     !node.computed &&
-    node.property.name === "message" &&
+    (node.property.name === "message" || node.property.name === "stack") &&
     isForeignError({ context, node: node.object })
   );
 }

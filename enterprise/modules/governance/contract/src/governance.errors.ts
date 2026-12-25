@@ -219,6 +219,8 @@ export class ProviderSignInError extends Error {
   ) {
     super(message);
     this.name = "ProviderSignInError";
+    // The log keeps the sentence of an error with a status only when it is marked as our own.
+    Object.defineProperty(this, Symbol.for("langwatch.own-sentence"), { value: true });
     this.reason = params.reason;
     this.status = params.status ?? null;
   }

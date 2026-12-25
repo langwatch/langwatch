@@ -12,21 +12,14 @@ export const REQUEST_FIELDS = [
   "options",
   "request",
   "response",
-  "rawResponse",
   "headers",
   "$response",
   "$metadata",
 ];
 /** The numbers that say another service answered; `httpStatus` is our own and is not one. */
-const STATUS_FIELDS = ["status", "statusCode", "responseCode"];
-/** Refusals that quote an address, a path or a recipient, by Node and by nodemailer. */
-const QUOTING_CODES: ReadonlySet<unknown> = new Set([
-  "ERR_INVALID_URL",
-  "EENVELOPE",
-  "EFETCH",
-  "EFILEACCESS",
-  "EURLACCESS",
-]);
+const STATUS_FIELDS = ["status", "statusCode"];
+/** Node's refusal of an address, which it quotes. */
+const INVALID_ADDRESS_CODE = "ERR_INVALID_URL";
 /** Errors whose sentence always holds the address they called or the other side's words. */
 const QUOTING_NAMES: ReadonlySet<string> = new Set([
   "FetchError",
@@ -40,8 +33,10 @@ const FETCH_REFUSAL = /is an invalid header value|URL that includes credentials/
 const PRISMA_OWN_CODE = /^P(?:1\d{3}|20(?:00|02|03|11|14|21|22|24|25|28|31|34|37))$/;
 /** Postgres's classes on a value, a constraint and a statement, whose sentences quote them. */
 const POSTGRES_INPUT_STATE = /^(?:22|23|42|P0)[A-Z\d]{3}$/;
+/** The classes whose sentence quotes a value also where Prisma's driver gives them a kind. */
+const POSTGRES_VALUE_STATE = /^(?:22|P0)[A-Z\d]{3}$/;
 
-/** An error of a client that holds the request it sent or the answer it got. */
+/** An error of a client that holds the request it sent or the answer it got, as nodemailer's text. */
 export function carriesRequest(error: ForeignError): boolean {
   if (typeof error.response === "string" && error.response.length > 0) return true;
   return REQUEST_FIELDS.some((field) => isObject(error[field]));
@@ -51,7 +46,7 @@ export function carriesRequest(error: ForeignError): boolean {
 export function quotesExchange(error: ForeignError): boolean {
   return (
     STATUS_FIELDS.some((field) => typeof error[field] === "number") ||
-    QUOTING_CODES.has(error.code) ||
+    error.code === INVALID_ADDRESS_CODE ||
     QUOTING_NAMES.has(error.name) ||
     isRpcError(error) ||
     isDatabaseRefusal(error) ||
@@ -68,7 +63,10 @@ function isDatabaseRefusal(error: ForeignError): boolean {
   if (error.name === "PrismaClientKnownRequestError") {
     return !PRISMA_OWN_CODE.test(String(error.code));
   }
-  if (error.name === "DriverAdapterError") return typeof recordOf(error.cause).message === "string";
+  if (error.name === "DriverAdapterError") {
+    const { message, originalCode } = recordOf(error.cause);
+    return typeof message === "string" || POSTGRES_VALUE_STATE.test(String(originalCode));
+  }
   return typeof error.severity === "string" && POSTGRES_INPUT_STATE.test(String(error.code));
 }
 
@@ -80,9 +78,16 @@ export function exchangeFactsOf(error: ForeignError): Record<string, unknown> {
     httpStatus: codeOf(status ?? statusCode ?? httpStatusCode),
     urlHost: hostOf(recordOf(error.config).url),
     providerErrorType: codeOf(error.type),
-    kind: codeOf(recordOf(error.cause).kind),
+    ...databaseFactsOf(error),
     requestId: codeOf(error.requestId ?? error.requestID ?? requestId),
   };
+}
+
+/** What Prisma's driver tells of a refusal: its own word for it and Postgres's code. */
+export function databaseFactsOf(error: ForeignError): Record<string, unknown> {
+  if (error.name !== "DriverAdapterError") return {};
+  const { kind, originalCode, code } = recordOf(error.cause);
+  return { kind: codeOf(kind), databaseCode: codeOf(originalCode ?? code) };
 }
 
 function isObject(value: unknown): value is object {

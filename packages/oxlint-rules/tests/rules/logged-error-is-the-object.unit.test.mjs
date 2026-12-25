@@ -28,12 +28,16 @@ describe("given production code", () => {
           'this.logger.error({ id, err: String(err) }, "failed");',
           "deps.appLogger.info({ error: error instanceof Error ? error.message : String(error) });",
           "log.debug({ cause: failure.cause?.message ?? null });",
+          'logger.error({ error, stack: (error as Error).stack }, "failed");',
+          'logger.warn({ firstError: result.errors[0]?.message }, "refused");',
         ]),
       ).toEqual([
         ["errorText", 1],
         ["errorText", 2],
         ["errorText", 3],
         ["errorText", 4],
+        ["errorText", 5],
+        ["errorText", 6],
       ]);
     });
   });

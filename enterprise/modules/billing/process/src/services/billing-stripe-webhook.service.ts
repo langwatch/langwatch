@@ -259,7 +259,6 @@ export class EEWebhookService implements WebhookService {
       logger.error(
         {
           error,
-          stack: (error as Error).stack,
           eventType: event.type,
           eventId: event.id,
         },

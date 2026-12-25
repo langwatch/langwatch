@@ -1,8 +1,4 @@
-import {
-  redactSecretFragments,
-  scrubbedErrorText,
-  type ExecuteEvaluationCommandData,
-} from "@langwatch/evaluation-contract";
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import {
   evaluatorFailureLogFieldsOf,
   type EvaluatorFailureLogFields,
@@ -14,10 +10,11 @@ export type EvaluationFailureLog = EvaluatorFailureLogFields & {
   tenantId: string;
   evaluationId: string;
   traceId: string | undefined;
-  error: string;
+  /** The error itself: the logger states one that can quote a customer by its facts. */
+  error: unknown;
 };
 
-/** The fields every failure line of one online evaluation logs, its message redacted. */
+/** The fields every failure line of one online evaluation logs. */
 export function evaluationFailureLogOf({
   data,
   error,
@@ -38,7 +35,7 @@ export function evaluationFailureLogOf({
     tenantId: data.tenantId,
     evaluationId: data.evaluationId,
     traceId: data.traceId,
-    error: redactSecretFragments(error instanceof Error ? error.message : String(error)),
+    error,
   };
 }
 
@@ -61,11 +58,6 @@ export function isSetupFailure(error: { code: string }): boolean {
 /** A refusal the customer clears by a change of their own; no later attempt would. */
 export function isCustomerFixable(error: unknown): error is HandledError {
   return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
-}
-
-/** The caught error's stack with secrets and internal addresses taken out, for the log line. */
-export function scrubbedStackOf(error: unknown): { stack?: string } {
-  return error instanceof Error && error.stack ? { stack: scrubbedErrorText(error.stack) } : {};
 }
 
 /**

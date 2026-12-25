@@ -77,7 +77,11 @@ export class GovernanceIngestCostService {
           {
             sourceId: source.id,
             errorCount: result.errors.length,
-            firstError: result.errors[0]?.message,
+            // The refusal quotes the statement, so the line says where it is and how long.
+            firstStatementIndex: result.errors[0]?.statementIndex,
+            firstLine: result.errors[0]?.line,
+            firstColumn: result.errors[0]?.col,
+            firstErrorLength: result.errors[0]?.message.length,
           },
           "OTTL transform rejected statements at receive — falling back to un-mutated extraction",
         );
