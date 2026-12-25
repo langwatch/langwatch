@@ -216,6 +216,11 @@ func (seeder *Seeder) Onboard(ctx context.Context) error {
 	if err := seeder.makeProject(ctx); err != nil {
 		return err
 	}
+	return seeder.mintKey(ctx)
+}
+
+// mintKey makes a service key with full access to the seed project.
+func (seeder *Seeder) mintKey(ctx context.Context) error {
 	var minted struct{ Token string }
 	binding := projectScope(seeder.Context)
 	binding["role"] = "ADMIN"
@@ -303,19 +308,30 @@ func projectIn(organizations []organization, slug string) string {
 	return projects[0].ID
 }
 
-func (seeder *Seeder) ingestTrace(ctx context.Context) error {
+// takeKey reads the project's own key, or mints one on a release that no longer shows it.
+func (seeder *Seeder) takeKey(ctx context.Context) error {
+	if seeder.PlainWire {
+		return seeder.mintKey(ctx)
+	}
 	var key struct{ APIKey string }
 	if err := seeder.trpc(ctx, trpcCall{path: "project.getProjectAPIKey", input: projectInput(seeder.Context), out: &key}); err != nil {
 		return err
 	}
 	seeder.Context.APIKey = key.APIKey
+	return nil
+}
+
+func (seeder *Seeder) ingestTrace(ctx context.Context) error {
+	if err := seeder.takeKey(ctx); err != nil {
+		return err
+	}
 	seeder.Context.TraceID = "rehearsal-" + randomHex()
 	now := time.Now().UnixMilli()
 	span := map[string]any{"type": "span", "span_id": "span-" + randomHex(), "name": "rehearsal seed",
 		"input":      map[string]string{"type": "text", "value": "seeded before the upgrade"},
 		"timestamps": map[string]int64{"started_at": now - 1000, "finished_at": now}}
 	body := map[string]any{"trace_id": seeder.Context.TraceID, "spans": []any{span}}
-	_, _, err := seeder.send(ctx, wireCall{what: "POST /api/collector", method: http.MethodPost, path: "/api/collector", body: body, header: http.Header{"X-Auth-Token": {key.APIKey}}})
+	_, _, err := seeder.send(ctx, wireCall{what: "POST /api/collector", method: http.MethodPost, path: "/api/collector", body: body, header: http.Header{"X-Auth-Token": {seeder.Context.APIKey}}})
 	return err
 }
 
