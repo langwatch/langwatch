@@ -22,8 +22,8 @@ It replaces `dev/scripts/upgrade-rehearsal/` as it covers more.
    `seed/env/<shape>.env` and its own stores. `tools/upgradelab/sync-head.sh` brings the head checkout up to this tree.
 3. **Haven's native Postgres and ClickHouse are running** (`haven db url` supplies the credentials). Each cell gets its own
    `upgradelab_<cell>` databases and its own `redis-server`; nothing touches the stack's data.
-4. **Built, not dev.** Both sides run built code under `NODE_ENV=production`; a build is skipped while
-   `node_modules/.upgradelab-build` records the checkout's commit.
+4. **Built, not dev.** Both sides run built code under `NODE_ENV=production`; a build is skipped while its stamp,
+   `node_modules/.upgradelab-build-<hash>` with one per build command, records the checkout's commit.
 
 ```bash
 go build -o .bin/upgradelab/upgradelab ./cmd/upgradelab        # from the repo root; binaries go in .bin

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// appsLayout: 3.37.0 and newer keep the api, the worker and the upgrade task under apps/; older ones run platform/app.
+// appsLayout: 3.21.0 and newer keep the api, the worker and the upgrade task under apps/; older ones run platform/app.
 func appsLayout(root string) bool {
 	_, err := os.Stat(filepath.Join(root, "apps", "tasks", "src", "main.ts"))
 	return err == nil

@@ -111,6 +111,7 @@ Feature: Every evaluator saved before the upgrade judges the same after it
     When both run at one commit, in either order
     Then each build runs once
     And at another commit both run again
+    And back at a commit whose output another build has replaced since, both run again
 
   @e2e @unimplemented
   Scenario: The previous release's evaluators are judged on both releases

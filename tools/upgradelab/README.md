@@ -44,10 +44,11 @@ old release stops, the via release runs its own startup (`start:prepare:db`, `ta
 the via release and at ready, and keeps head's `upgrade status` at ready. Exit 0 all pass, 1 an invariant failed, 2 a
 step stopped the cell (its databases are kept for inspection).
 
-Built code only, both sides: main runs `pnpm build` in `platform/app`, then `runtime:app` and
-`runtime:workers` (`dist/server/*.cjs`); head runs the release image's build step and its CMD
+Built code only, both sides: an old release up to 3.20.0 runs `pnpm build` in `platform/app`, then `runtime:app` and
+`runtime:workers` (`dist/server/*.cjs`); a newer one has the `apps/` layout and runs as head does; head runs the release image's build step and its CMD
 (`apps/api` and `apps/worker` `pnpm run start`), every process with `NODE_ENV=production`. A build
-is skipped while `node_modules/.upgradelab-build` records the checkout's HEAD and the output exists.
+is skipped while its stamp, `node_modules/.upgradelab-build-<hash>` with one per build command, records
+the checkout's HEAD and the output exists.
 The cell prints its public origin and seed account when main is up and at the switch.
 
 ```bash
@@ -94,7 +95,7 @@ langwatch/langwatch#10936 turns it on for the next version. With it off, `llm_bo
 
 Two runs with the same `-seed` use the same databases, as two cells do: give a run beside another one its own seed.
 
-The run needs `uv`, Go, about 9 GB of free memory, and a from-dir in the `apps/` layout (3.37.0 or newer).
+The run needs `uv`, Go, about 9 GB of free memory, and a from-dir in the `apps/` layout (3.21.0 or newer).
 
 ## Commands
 

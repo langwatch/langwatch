@@ -22,10 +22,10 @@ var (
 	quotedFieldName = regexp.MustCompile(`"([a-z_]+)"`)
 )
 
-// productEvaluators reads modules/evaluator/contract/src/evaluators.generated.ts, the list the product ships.
+// productEvaluators reads EvaluatorListFile, the list the product ships.
 func productEvaluators(t *testing.T) map[string]*productEvaluator {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", "modules", "evaluator", "contract", "src", "evaluators.generated.ts")
+	path := filepath.Join("..", "..", "..", filepath.FromSlash(EvaluatorListFile))
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		t.Fatal(err)

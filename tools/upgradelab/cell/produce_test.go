@@ -101,6 +101,19 @@ func TestEachBuildHasItsOwnStamp(t *testing.T) {
 	if got := built(part, whole); got != "part whole" {
 		t.Errorf("the next commit built %q, want both again", got)
 	}
+	if out, err := gitIn(root, "tag", "first"); err != nil {
+		t.Fatalf("tag: %v %s", err, out)
+	}
+	commit()
+	if got := built(part); got != "part" {
+		t.Errorf("a third commit built %q, want the part again", got)
+	}
+	if out, err := gitIn(root, "checkout", "-q", "first"); err != nil {
+		t.Fatalf("checkout: %v %s", err, out)
+	}
+	if got := built(whole, part); got != "whole part" {
+		t.Errorf("back at a commit whose output another build replaced it built %q, want both again", got)
+	}
 }
 
 // @scenario "produce skips a cached key unless forced"
