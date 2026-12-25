@@ -47,7 +47,7 @@ const evaluationResultColumnsSchemaDefinition = z.object({
   origin: evaluationOriginSchema.nullish(),
   engine: evaluationEngineSchema.nullish(),
   judgedOn: evaluationJudgedOnSchema.nullish(),
-  /** The reason code a judge gave for a fail. */
+  /** Why: a judge's reason code for a fail, an error's cause, or a skip's code. */
   reason: z.string().nullish(),
   /** The conversation (thread) the evaluated trace belongs to. */
   conversationId: z.string().nullish(),
@@ -138,6 +138,8 @@ const traceEvaluationDataSchemaDefinition = z.object({
   details: z.string().nullable(),
   error: z.string().nullable(),
   inputs: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** The evaluator version that judged the run; null or absent when none was recorded. */
+  evaluatorVersion: z.number().int().positive().nullable().optional(),
   timestamps: z.object({
     scheduledAt: z.number().nullable(),
     startedAt: z.number().nullable(),
@@ -177,7 +179,7 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   passed: z.boolean().optional(),
   label: z.string().optional(),
   details: z.string().optional(),
-  /** The reason code a decision model judge picked, recorded only when the run fails (ADR-240). */
+  /** A judge's reason code for a fail (ADR-240), an error's known cause, or a skip's code. */
   reason: z.string().optional(),
   error: z.string().optional(),
   errorDetails: z.string().optional(),

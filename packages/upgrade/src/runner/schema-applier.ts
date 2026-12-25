@@ -93,9 +93,12 @@ export interface UpgradeRunnerLog {
 /** The step ids goose records applied on one ClickHouse database, for a ClickHouse applier. */
 export async function gooseAppliedStepIds({
   clickhouse,
+  signal,
 }: {
   clickhouse: UpgradeClickHouse;
+  /** Abandons the read once the upgrade loses its lease. */
+  signal?: AbortSignal;
 }): Promise<Set<string>> {
-  const steps = gooseSteps({ rows: await readGooseVersions({ clickhouse }) });
+  const steps = gooseSteps({ rows: await readGooseVersions({ clickhouse, signal }) });
   return new Set(steps.filter((step) => step.status === "done").map((step) => step.id));
 }

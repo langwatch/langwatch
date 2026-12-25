@@ -1182,6 +1182,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "autoPausedAt",
     "autoPausedReason",
+    "autoPausedCause",
     "evaluatorLabel",
     "createdById",
     "updatedById",
@@ -1193,6 +1194,7 @@ export const prismaModelFieldCatalogue = {
     "matchPlan",
     "systemCreated",
     "batchStartsAt",
+    "evaluatorSince",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [

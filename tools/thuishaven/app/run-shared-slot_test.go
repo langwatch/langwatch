@@ -160,7 +160,7 @@ func (unavailableSemaphore) TryAcquire(string, int) (func(), int, bool, error) {
 
 func (unavailableSemaphore) Holders(string) []domain.SlotClaim { return nil }
 
-func (unavailableSemaphore) TryAcquireUnits(string, int, domain.SlotClaim) (func(), bool, error) {
+func (unavailableSemaphore) TryAcquireUnits(string, domain.UnitRoom, domain.SlotClaim) (func(), bool, error) {
 	return nil, false, errors.New("lock directory unavailable")
 }
 
@@ -179,7 +179,7 @@ func TestHookRunProceedsWhenSemaphoreStorageFails(t *testing.T) {
 func TestGateTakesTwoUnitsOfTheSlotRunBudget(t *testing.T) {
 	o, sem := sharedRunOrch(t)
 	o.cfg.CheckEnv = domain.CheckEnv{CheckSlots: "4"} // 8 units
-	slotRun, ok, err := sem.TryAcquireUnits("checks", 8, domain.SlotClaim{PID: 4242, Class: "test", Units: 6})
+	slotRun, ok, err := sem.TryAcquireUnits("checks", domain.UnitRoom{Budget: 8}, domain.SlotClaim{PID: 4242, Class: "test", Units: 6})
 	if err != nil || !ok {
 		t.Fatalf("slot run take: ok=%v err=%v", ok, err)
 	}
@@ -193,7 +193,7 @@ func TestGateTakesTwoUnitsOfTheSlotRunBudget(t *testing.T) {
 	if len(holders) != 2 || holders[1].Class != "check" || holders[1].Units != 2 {
 		t.Fatalf("holders = %+v, want the slot run's 6 and the gate's 2", holders)
 	}
-	if _, ok, _ := sem.TryAcquireUnits("checks", 8, domain.SlotClaim{PID: 4243, Units: 1}); ok {
+	if _, ok, _ := sem.TryAcquireUnits("checks", domain.UnitRoom{Budget: 8}, domain.SlotClaim{PID: 4243, Units: 1}); ok {
 		t.Fatal("a full budget must admit nothing more")
 	}
 	release()

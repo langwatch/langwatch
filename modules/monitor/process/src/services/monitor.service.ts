@@ -51,15 +51,7 @@ import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.ser
 import { MonitorParametersService } from "./monitor-parameters.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
-  Pick<
-    Parameters<MonitorRepository["update"]>[0],
-    | "matchPlan"
-    | "cappedUntil"
-    | "systemCreated"
-    | "preconditionsAfterQuery"
-    | "keepsCheckType"
-    | "read"
-  >;
+  Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -285,18 +277,17 @@ export class MonitorService {
     matchPlan,
     cappedUntil,
     systemCreated,
+    evaluatorSince,
     preconditionsAfterQuery,
     keepsCheckType,
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
-    if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-    if (parsed.evaluatorId !== undefined) {
-      await this.options.evaluators.getById({
-        id: parsed.evaluatorId,
-        projectId: parsed.projectId,
-      });
+    const { evaluatorId, projectId } = parsed;
+    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
+    if (evaluatorId !== undefined) {
+      await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
@@ -306,6 +297,7 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
+      ...(evaluatorSince === undefined ? {} : { evaluatorSince }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),

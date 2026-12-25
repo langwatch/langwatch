@@ -4,9 +4,13 @@
  * @see specs/lwql/isolation.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
+import {
+  LWQL_MANAGED_HIDDEN_SYSTEM_TABLES,
+  LWQL_RENAMED_SYSTEM_TABLES_SQL,
+} from "../../rules/lwql-managed-server.rules.ts";
 import type { LwqlKeyMapMode } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
@@ -61,13 +65,20 @@ function pushedServer({
   keyMapEngine?: string;
 }) {
   const statements: string[] = [];
+  const getThreadCap = vi.fn(async () => 2);
   const repository = createApiFixture<LangWatchQLProvisioningRepository>(
     {
       inventoryConfigStore: async () => [],
+      getThreadCap,
       queryRows: async (sql) => {
+        // The managed guard looking for the user or function it has just created.
+        if (sql.includes("hostName()")) return [{ hosts: String(hosts) }];
         if (sql.includes("system.clusters")) return [{ host_count: String(hosts) }];
         if (sql.includes("system.replicas")) return [{ max_total_replicas: String(hosts) }];
         if (sql.includes("system.databases")) return [{ engine: databaseEngine }];
+        if (sql === LWQL_RENAMED_SYSTEM_TABLES_SQL) {
+          return [{ name: "query_log_0" }, { name: "query_log_12" }, { name: "metric_log_0" }];
+        }
         if (sql.includes("system.tables")) {
           return keyMapEngine === undefined ? [] : [{ engine: keyMapEngine }];
         }
@@ -82,7 +93,7 @@ function pushedServer({
     },
     "PushedServer",
   );
-  return { repository, statements };
+  return { repository, statements, getThreadCap };
 }
 
 async function convergedStatements({
@@ -226,6 +237,59 @@ describe("given a pushed organisation's two-replica server on a Replicated datab
     expect(keyMapStatements(statements)).toEqual([
       `CREATE TABLE IF NOT EXISTS ${KEY_MAP} ${COLUMNS} ` +
         "ENGINE = ReplicatedMergeTree ORDER BY KeyHash",
+    ]);
+  });
+});
+
+describe("given a pushed organisation's server that is managed, and the same one self-run", () => {
+  const converged = async (serverKind: "managed" | "self-run") => {
+    const { repository, statements, getThreadCap } = pushedServer({
+      databaseEngine: "Replicated",
+    });
+    await convergeLwqlPrivateRepository({
+      repository,
+      plan: {
+        ...PLAN,
+        keyMapMode: "pushed",
+        serverKind,
+        settings: { LWQL_ACCESS_MODEL_MODE: "sql" },
+      },
+    });
+    return { statements, getThreadCap };
+  };
+  const profileOf = (statements: readonly string[]) =>
+    statements.find((statement) => statement.startsWith("CREATE SETTINGS PROFILE"));
+
+  /** @scenario "The reader's profile stays within a managed server's thread cap" */
+  it("caps the managed reader's threads alone and reads no cap on the self-run server", async () => {
+    const managed = await converged("managed");
+    const selfRun = await converged("self-run");
+
+    expect(profileOf(managed.statements)).toContain("max_threads = 2 CONST");
+    expect(profileOf(selfRun.statements)).toContain("max_threads = 4 CONST");
+    expect(selfRun.getThreadCap).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The reader on a managed server is given no row of other users' statements" */
+  it("hides each statement log from the managed reader before its grants", async () => {
+    const managed = (await converged("managed")).statements;
+    const selfRun = (await converged("self-run")).statements;
+
+    const reader = PLAN.names.restrictedUser;
+    const grants = managed.findIndex((statement) => statement.startsWith("GRANT "));
+    const hidden = [...LWQL_MANAGED_HIDDEN_SYSTEM_TABLES, "query_log_0", "query_log_12"];
+    for (const table of hidden) {
+      const at = managed.indexOf(
+        `CREATE ROW POLICY OR REPLACE ${reader}_hidden_${table} ON system.${table}\n` +
+          `  USING 0 AS RESTRICTIVE\n  TO ${reader}`,
+      );
+      expect(at, table).toBeGreaterThanOrEqual(0);
+      expect(at, table).toBeLessThan(grants);
+    }
+    expect(managed.join("\n")).not.toContain("metric_log_0");
+    expect(selfRun.join("\n")).not.toContain("RESTRICTIVE");
+    expect(selfRun.filter((statement) => statement.includes(" ON system."))).toEqual([
+      expect.stringContaining(" ON system.user_query_log\n"),
     ]);
   });
 });

@@ -69,8 +69,11 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import {
   OverloadedRefusal,
+  parseServerKinds,
   privateRouteNameOf,
+  serverKindOf,
   StatementBoundTelemetry,
+  storesOwner,
 } from "@langwatch/process-stores";
 import { isAggregateProjectKind, ProjectApi } from "@langwatch/project-contract";
 import {
@@ -130,6 +133,7 @@ import type {
   LangWatchQLRouter,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
+import type { ClickHouseAdminStatements } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import {
   filterFieldRequiresKey,
   filterFieldRequiresSubkey,
@@ -306,6 +310,8 @@ interface AnalyticsAppDependencies {
   attributeKeys: AnalyticsAttributeKeysRepository;
   /** The access model's owner probe and convergence; no-ops where LangWatchQL is unavailable. */
   lwqlProvisioning: LwqlProvisioningOperations;
+  /** The gate every LangWatchQL run passes; the worker stores the access model answer with it. */
+  lwqlPlacement: LangWatchQLPlacementGateService;
   /** A new project's key-map row, written on project's created event; no-op without LangWatchQL. */
   lwqlKeyMap: LwqlKeyMapService;
   /** Pushes a pushed-mode organisation's key map to its own ClickHouse (ADR-200). */
@@ -359,6 +365,12 @@ const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   fillProjectKeys: () => Promise.resolve({ inserted: 0, blankKeys: 0 }),
 };
 
+/** The admin seam with statements to send: what provisioning and the key map write through. */
+type LangWatchQlAdminWithStatements = Extract<
+  LangWatchQlSupply["admin"],
+  { statements: ClickHouseAdminStatements }
+>;
+
 /** The gate's provisioning read: who owns the access model on the admin target (ADR-200). */
 function lwqlAccessModelProbe({
   admin,
@@ -366,10 +378,12 @@ function lwqlAccessModelProbe({
 }: {
   admin: LangWatchQlSupply["admin"];
   connection: LangWatchQLConnection | null;
-}): { configured: boolean; probeOwner(): Promise<LwqlAccessModelOwner> } {
+}): { configured: boolean; probeOwner: (() => Promise<LwqlAccessModelOwner>) | null } {
   if (!admin.configured || !connection) {
     return { configured: false, probeOwner: () => Promise.resolve("none") };
   }
+  // A reader-only process holds no system credential: the worker's stored answer decides.
+  if (admin.statements === null) return { configured: true, probeOwner: null };
   const names = LangWatchQLProductionProvisioningService.create().names({ connection });
   const repository = ClickHouseLangWatchQLProvisioningRepository.create({
     statements: admin.statements,
@@ -413,7 +427,7 @@ function lwqlProvisioningOperations({
   settings,
   projectKeys,
 }: {
-  admin: Extract<LangWatchQlSupply["admin"], { configured: true }>;
+  admin: LangWatchQlAdminWithStatements;
   postgres: Extract<LangWatchQlSupply["postgres"], { configured: true }>;
   database: LangWatchQlSupply["database"];
   connection: LangWatchQLConnection;
@@ -685,6 +699,8 @@ export class AnalyticsModule
     lwqlPrivateReaderPasswords: Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX),
     /** `LWQL_PRIVATE_KEY_MAP__<label>__<orgId>`: `pushed` or `postgres`, never a secret. */
     lwqlPrivateKeyMap: Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX),
+    /** `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`: `managed` or `self-run`, never a secret. */
+    clickhouseServerKind: storesOwner.secrets.clickhouseServerKinds,
   } as const;
 
   static async create(setup: AnalyticsSetup): Promise<AnalyticsModule> {
@@ -750,7 +766,7 @@ export class AnalyticsModule
           }
         : null;
     const lwqlProvisioning =
-      admin.configured && postgres.configured && connection
+      admin.configured && admin.statements !== null && postgres.configured && connection
         ? lwqlProvisioningOperations({
             admin,
             postgres,
@@ -775,6 +791,10 @@ export class AnalyticsModule
     });
     const privateReader = await lwqlPrivateReaders(setup.secrets);
     const keyMapModes = await lwqlKeyMapModes(setup.secrets);
+    const serverKinds = await setup.secrets.into(
+      AnalyticsModule.secrets.clickhouseServerKind,
+      (family) => parseServerKinds(Object.fromEntries(family)),
+    );
     const keyMapModeOfOrganisation = ({ organizationId }: { organizationId: string }) =>
       keyMapModeOf({ organizationId, parsed: keyMapModes });
     const router = connection
@@ -784,23 +804,26 @@ export class AnalyticsModule
           createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
           privateReader,
           keyMapModeOf: keyMapModeOfOrganisation,
+          serverKindOf: ({ organizationId }) =>
+            serverKindOf({ organizationId, parsed: serverKinds }),
         })
       : null;
+    const lwqlPlacement = LangWatchQLPlacementGateService.create({
+      placement: setup.repositories.lwqlPlacement,
+      target: lwqlTargetOf({ connection }),
+      accessModel: lwqlAccessModelProbe({ admin, connection }),
+      privateAccessModel: lwqlPrivateAccessModelProbe({
+        router,
+        keyMapModeOf: keyMapModeOfOrganisation,
+        projects: setup.dependencies.projects,
+      }),
+      answers: setup.repositories.lwqlAccessModelAnswer,
+      conflicts: setup.repositories.lwqlKeyMapConflicts,
+      keyMapModeOf: keyMapModeOfOrganisation,
+    });
     const langWatchQL = LangWatchQLServiceClass.create({
       executor: router,
-      placement: LangWatchQLPlacementGateService.create({
-        placement: setup.repositories.lwqlPlacement,
-        target: lwqlTargetOf({ connection }),
-        accessModel: lwqlAccessModelProbe({ admin, connection }),
-        privateAccessModel: lwqlPrivateAccessModelProbe({
-          router,
-          keyMapModeOf: keyMapModeOfOrganisation,
-          projects: setup.dependencies.projects,
-        }),
-        answers: setup.repositories.lwqlAccessModelAnswer,
-        conflicts: setup.repositories.lwqlKeyMapConflicts,
-        keyMapModeOf: keyMapModeOfOrganisation,
-      }),
+      placement: lwqlPlacement,
       database: connection?.database ?? DEFAULT_LWQL_DATABASE,
       hydration,
       judging: setup.channels.judge,
@@ -834,9 +857,10 @@ export class AnalyticsModule
         recency: setup.repositories.recency,
         attributeKeys: setup.repositories.attributeKeys,
         lwqlProvisioning,
+        lwqlPlacement,
         lwqlKeyMap: LwqlKeyMapService.create({
           projects: setup.dependencies.projects,
-          ...(admin.configured && connection
+          ...(admin.configured && admin.statements !== null && connection
             ? {
                 target: {
                   connection,
@@ -944,6 +968,11 @@ export class AnalyticsModule
   /** Who owns the LangWatchQL access model now; the reconvergence watch probes this. */
   probeLwqlAccessModelOwner(): Promise<LwqlAccessModelOwner> {
     return this.#dependencies.lwqlProvisioning.probeOwner();
+  }
+
+  /** Stores the access model's answer for every gate in the fleet; the reconvergence check asks. */
+  refreshLwqlAccessModelAnswer(): Promise<void> {
+    return this.#dependencies.lwqlPlacement.refreshAccessModelAnswer();
   }
 
   /** Re-provisions the access model once a config store released it (SQL mode only). */

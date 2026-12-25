@@ -10,6 +10,7 @@ import {
   VariablesSectionToken,
   PromptEditorDrawerToken,
   PromptListDrawerToken,
+  PromptTextareaToken,
   StudioPromptEditorToken,
 } from "@langwatch/prompt-client";
 import { promptTagTrpc, promptTrpc } from "@langwatch/prompt-contract";
@@ -55,6 +56,11 @@ export const promptWeb = defineBrowserModule("prompt")
   .lends(OutputsSectionToken, {
     load: async () => ({
       default: (await import("./ui/sections/prompts/lent-prompt-fields.tsx")).LentOutputsSection,
+    }),
+  })
+  .lends(PromptTextareaToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/prompts/lent-prompt-fields.tsx")).LentPromptTextarea,
     }),
   })
   .lends(VariablesSectionToken, {

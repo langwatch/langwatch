@@ -37,6 +37,7 @@ import {
   type JudgePromptCache,
   judgeTemperatureOptionOf,
   judgeUsageOf,
+  isTemperatureRefused,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
@@ -90,15 +91,26 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
-/** What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). */
-function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>): {
+/**
+ * What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). The
+ * project's rules ride along, so the spend row is priced by the same lookup as the run (10986).
+ */
+function executionRequestOf({
+  input,
+  projectRates,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  projectRates: readonly ModelCostRate[] | undefined;
+}): {
   projectId: string;
   featureKey: string;
   model?: string;
   preferMessagesDialect?: boolean;
   onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  projectRates?: readonly ModelCostRate[];
 } {
   return {
+    ...(projectRates?.length ? { projectRates } : {}),
     projectId: input.projectId,
     featureKey: input.featureKey,
     ...(input.model === undefined ? {} : { model: input.model }),
@@ -253,9 +265,13 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const { handle, model, dialect } = await this.aiCallFailures.wrapAiCall(feature, () =>
-      this.execution.resolveWithModel(executionRequestOf(input)),
+    const rules = await this.projectRates(input.projectId);
+    const resolved = await this.aiCallFailures.wrapAiCall(feature, () =>
+      this.execution.resolveWithModel(
+        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
+      ),
     );
+    const { handle, model, dialect } = resolved;
     const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
       const cacheOption = cacheOptionOf({ input, dialect, model });
@@ -264,7 +280,13 @@ export class ModelProviderJudgeStructuredService {
       const system = systemFor({ system: input.system, wire });
       const call: JudgeCall = {
         model: handle,
-        ...judgePromptOf({ model, system, messages, ...cacheOption }),
+        ...judgePromptOf({
+          model,
+          system,
+          messages,
+          ...cacheOption,
+          reasoningEffort: input.reasoningEffort,
+        }),
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({
@@ -273,10 +295,7 @@ export class ModelProviderJudgeStructuredService {
           deterministic: input.deterministic,
         }),
       };
-      const answer =
-        wire === "json_schema"
-          ? await verdictByJson({ call, schema: input.schema })
-          : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
+      const answer = await this.verdictOf({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
@@ -298,18 +317,45 @@ export class ModelProviderJudgeStructuredService {
     const object = verdict.object as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
-    const projectRates = await this.projectRates(input.projectId);
-    const cost = projectRates.readable
+    // The handle hands back only the rules that may price this call: none on a managed provider.
+    const cost = rules.readable
       ? judgeCostOf({
           model,
           usage,
           cacheWrite1hTokens: answered.hourWrites,
-          projectRates: projectRates.rates,
+          projectRates: resolved.projectRates,
           catalogueRates: getStaticModelCostRates(),
         })
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
     return { object, model, usage, costUsd };
+  }
+
+  /** The verdict, asked once more at temperature 1 when the model takes no other. */
+  private async verdictOf(input: {
+    call: JudgeCall;
+    schema: z.ZodType;
+    wire: JudgeVerdictWire;
+    model: string;
+  }): Promise<JudgeAnswer> {
+    const answerTo = (call: JudgeCall) =>
+      input.wire === "json_schema"
+        ? verdictByJson({ call, schema: input.schema })
+        : this.verdictByToolElseJson({ ...input, call });
+    const { temperature } = input.call;
+    try {
+      return await answerTo(input.call);
+    } catch (error) {
+      if (temperature === undefined || temperature === 1 || !isTemperatureRefused(error)) {
+        throw error;
+      }
+      // The error itself carries the request, so the trace's text, and stays out of the log.
+      this.logger.info(
+        { model: input.model },
+        "The judge model takes only its default temperature; asking again with temperature 1",
+      );
+      return answerTo({ ...input.call, temperature: 1 });
+    }
   }
 
   /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */

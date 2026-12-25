@@ -234,6 +234,9 @@
       "path": "../../modules/trace/contract/tsconfig.build.json"
     },
     {
+      "path": "../../modules/topic/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/test-harness/tsconfig.build.json"
     },
     {
@@ -298,6 +301,9 @@
     },
     {
       "path": "../../modules/automation/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/account-suspension/contract/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

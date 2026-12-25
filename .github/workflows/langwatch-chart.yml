@@ -25,6 +25,12 @@ on:
       - "tools/chartdeps/**"
       - "cmd/chartdeps/**"
       - ".github/actions/helm-subchart-cache/**"
+      # The sizing and install pages quote each profile's rendered requests;
+      # the behavioral suite helm-langevals-memory checks them against the render.
+      - "docs/self-hosting/configuration/sizing-and-scaling.mdx"
+      - "docs/self-hosting/deployment/kubernetes-helm.mdx"
+      - "docs/self-hosting/overview.mdx"
+      - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
       # Where the processes declare what they read. The shutdown deadline must
       # agree with the pod's grace period (workers-shutdown.sh), and every
       # variable the chart sets must still be declared somewhere
@@ -72,6 +78,12 @@ on:
       - "tools/chartdeps/**"
       - "cmd/chartdeps/**"
       - ".github/actions/helm-subchart-cache/**"
+      # The sizing and install pages quote each profile's rendered requests;
+      # the behavioral suite helm-langevals-memory checks them against the render.
+      - "docs/self-hosting/configuration/sizing-and-scaling.mdx"
+      - "docs/self-hosting/deployment/kubernetes-helm.mdx"
+      - "docs/self-hosting/overview.mdx"
+      - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
       # Where the processes declare what they read. The shutdown deadline must
       # agree with the pod's grace period (workers-shutdown.sh), and every
       # variable the chart sets must still be declared somewhere
@@ -181,6 +193,14 @@ jobs:
             behavioral:
               - "charts/langwatch/**"
               - "charts/lib/**"
+              # Subchart defaults feed the sizes those pages quote.
+              - "charts/gateway/**"
+              - "charts/langyagent/**"
+              - "charts/clickhouse-serverless/**"
+              - "docs/self-hosting/configuration/sizing-and-scaling.mdx"
+              - "docs/self-hosting/deployment/kubernetes-helm.mdx"
+              - "docs/self-hosting/overview.mdx"
+              - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
               - ".github/workflows/langwatch-chart.yml"
               - "pnpm-lock.yaml"
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
@@ -338,6 +358,18 @@ jobs:
       - name: "assert Bedrock ambient credentials reach every component"
         if: "!cancelled()"
         run: ./tests/bedrock-ambient-credentials.sh
+
+      # The app reader is off by default and renders as before; on, a hook Secret holds
+      # its URL before the render Job runs. CLICKHOUSE_OPS_URL reaches the worker only.
+      - name: "assert the app reader wiring and the worker-only ops URL"
+        if: "!cancelled()"
+        run: ./tests/app-reader-env.sh
+
+      # ADR-272 Decided 12: the insert-only app writer, off by default, provisioned beside
+      # the reader; turned on without the reader the chart refuses to render.
+      - name: "assert the app writer wiring"
+        if: "!cancelled()"
+        run: ./tests/app-writer-env.sh
 
       - name: "assert ClickHouse pool sizing follows fleet capacity"
         if: "!cancelled()"

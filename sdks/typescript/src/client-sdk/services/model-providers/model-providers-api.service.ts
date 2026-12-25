@@ -24,6 +24,10 @@ export type UpdateOrganizationModelProviderBody = NonNullable<
   paths["/api/v1/model-providers/organization/{provider}"]["put"]["requestBody"]
 >["content"]["application/json"];
 
+export type CreateOrganizationModelProviderBody = NonNullable<
+  paths["/api/v1/model-providers/organization/{provider}"]["post"]["requestBody"]
+>["content"]["application/json"];
+
 export class ModelProvidersApiError extends Error {
   constructor(
     message: string,
@@ -116,6 +120,27 @@ export class ModelProvidersApiService {
     );
     return unwrapApiResult({
       operation: `set organization model provider "${provider}"`,
+      data,
+      error,
+      response,
+      onError: this.handleApiError.bind(this),
+    });
+  }
+
+  /** Adds a row of `provider` next to any the organization already holds, credentials masked. */
+  async createForOrganization(
+    provider: string,
+    params: CreateOrganizationModelProviderBody,
+  ): Promise<OrganizationModelProvider> {
+    const { data, error, response } = await this.apiClient.POST(
+      "/api/v1/model-providers/organization/{provider}",
+      {
+        params: { path: { provider } },
+        body: params,
+      },
+    );
+    return unwrapApiResult({
+      operation: `create organization model provider "${provider}"`,
       data,
       error,
       response,

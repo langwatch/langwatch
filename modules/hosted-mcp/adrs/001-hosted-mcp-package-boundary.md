@@ -70,8 +70,8 @@ No config slice. The module refuses to boot without `publicBaseUrl`.
 ## Errors
 
 OAuth refusals in the RFC 6749 shape; 401 with `WWW-Authenticate` for a
-bearer that must re-authorise; `api_key_scope_violation` when a person's
-session calls a governance ingestion template tool.
+bearer that must re-authorise. A person's session is not offered the governance
+ingestion template tools at all (ADR-280), so it meets no refusal for them.
 
 ## Contracts and validation
 

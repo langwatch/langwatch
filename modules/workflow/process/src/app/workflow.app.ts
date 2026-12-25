@@ -72,6 +72,7 @@ import {
   type WorkflowWithVersion,
   workflowConfig,
   type WorkflowServerConfig,
+  type WorkflowModelCount,
   type WorkflowUsageCount,
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -1476,6 +1477,13 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     since?: number;
   }): Promise<WorkflowUsageCount> {
     return this.#infrastructure.workflowRows.countUsage(input);
+  }
+
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]> {
+    return this.#infrastructure.workflowRows.countByModel(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

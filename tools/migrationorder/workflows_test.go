@@ -172,7 +172,7 @@ func TestCompatWorkflowFailsASuiteThatPassedNothing(t *testing.T) {
 func TestCompatWorkflowUnsetsCIForTheBaseSuites(t *testing.T) {
 	workflow, _ := loadWorkflow(t, "migration-compat.yml")
 	step := stepNamed(t, workflow.Jobs["n-minus-one"].Steps, "Base's live api suites on head's schema")
-	if !strings.Contains(step.Run, "env -u CI pnpm test") {
+	if !strings.Contains(step.Run, `env -u CI pnpm "$script"`) {
 		t.Errorf("the base suites run with CI set:\n%s", step.Run)
 	}
 	for _, key := range []string{"LANGWATCH_TEST_DATABASE_URL", "LANGWATCH_TEST_REDIS_URL", "LANGWATCH_TEST_CLICKHOUSE_URL"} {
