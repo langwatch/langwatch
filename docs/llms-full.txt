@@ -9725,7 +9725,8 @@ An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-bud
 
 - LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, topic clustering, workflows or code evaluators. Their calls to that provider still count toward it.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, workflows or code evaluators. Their calls to that provider still count toward it.
+- Topic clustering stops when a budget for the provider of the project's embeddings model or topic naming model is spent.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
 
@@ -72998,7 +72999,7 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 | Read what can show other files: `diff` of anything but two files (`diff src docs`), a wildcard that leads outside the folder, a file read on the same line as a git step that can change files (`git pull && cat README.md`), `git diff` with a wildcard, on two existing paths of which one is a folder, or where git finds no repository, the version of `pnpm`, `yarn` or `cargo`, or a program the folder provides | Yes |
 | Run a line longer than the rules read: over 4,000 characters, 50 parts, 50 wildcards, or 5,000 files its wildcards match together | Yes |
 | Move files with `git mv`, add a worktree, or run a git command that changes files with a wildcard (`git add *.ts`) | Yes |
-| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar) | Yes, even to read |
+| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar), also through a link that leads to one, a link that cannot be followed, a command that follows links while it walks a folder (`tree -l`, `du -L`), or a read that prints a file after a folder change other than one plain `cd` | Yes, even to read |
 | Reach a path outside the folder, or use `sudo` | Refused in every mode |
 
 A command that runs without a question runs git with the repository's hooks turned off. When the repository has a hook that command would have run, the terminal and Langy both get one sentence naming it, so you can run the command yourself or allow it on the card, which runs git the way your own git does.
@@ -82399,6 +82400,7 @@ Exit codes, outcome codes and the log lines are in [Upgrade Guide](/self-hosting
 | `DISABLE_USAGE_STATS` | Stop the daily usage report. See [Data and telemetry](/self-hosting/data-and-telemetry) for what it carries and the two smaller switches | `false` |
 | `OTEL_METRICS_EXPORTER` | `otlp` pushes metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`; `prometheus` serves a scrape listener on `OTEL_EXPORTER_PROMETHEUS_PORT` (default `9464`) instead. The Helm chart sets `prometheus` when `app.telemetry.metrics.enabled` is true | `otlp` |
 | `METRICS_API_KEY` | Bearer token a Prometheus scrape must send. The metrics endpoint is only mounted when it is set | -       |
+| `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` | Share of fast ClickHouse statements that get a trace span, from `0` to `1`. One that takes 1 to 10 seconds gets a span 1 time in 10, or at this share when it is higher. One that takes longer, or fails, always gets one | `0.01` |
 | `OTEL_NODE_ENABLED_INSTRUMENTATIONS` | Comma-separated library patches the app and worker load at start, replacing the default list. Known names: `aws-sdk`, `openai`, `ioredis`. Add `ioredis` to trace Redis commands (high volume next to a job queue) | `aws-sdk,openai` |
 | `OTEL_NODE_DISABLED_INSTRUMENTATIONS` | Comma-separated library patches to turn off, applied after the enabled list. Set `aws-sdk,openai` to load none | - |
 
@@ -82630,7 +82632,29 @@ max by (queue_name) (gq_oldest_backlog_age_milliseconds) / 1000
 
 # ClickHouse query p95 latency
 histogram_quantile(0.95, sum by (le) (rate(clickhouse_query_duration_seconds_bucket[5m])))
+
+# The same per ClickHouse server, when an organization has one of its own
+histogram_quantile(0.95, sum by (le, target) (rate(clickhouse_query_duration_seconds_bucket[5m])))
 ```
+
+`target` is `shared`, or the ID of an organization whose ClickHouse is separate. It is `unresolved` when LangWatch could not look up the organization.
+
+## Traces
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the app's and workers' own traces to an OpenTelemetry collector.
+
+Traces show every ClickHouse read, insert and command that failed or took ten seconds or more. Of those that took one to ten seconds, 1 in 10 gets a span. Of the faster ones, 1 in 100 does. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans. With `OTEL_TRACES_SAMPLER_ARG` set, this holds only for the traces that are kept.
+
+| Span attribute                                | Value                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `langwatch.clickhouse.target`                 | The same as the metric's `target`                                                  |
+| `server.address`                              | Host name of the ClickHouse endpoint                                               |
+| `db.sql.table`, `db.operation`                | `read`, `insert` or `command`, and the table where the code names it              |
+| `langwatch.tenant_id`                         | The project                                                                        |
+| `error.type`                                  | ClickHouse's error code, when the statement failed                                 |
+| `langwatch.clickhouse.span_share`             | On a statement kept at a share, that share. Divide a count by it for an estimate   |
+
+A span never holds the SQL, its parameters or your data.
 
 ## Health & Readiness Checks
 
