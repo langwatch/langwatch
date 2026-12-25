@@ -11,7 +11,7 @@ import {
   INSTANT_EVALS_ROUTED_FLAG,
 } from "@langwatch/instant-eval-judge-contract";
 
-import type { EvaluationJudgeRouting } from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeRouting } from "./evaluation-judge-route.service.ts";
 
 export class EvaluationJudgeRoutingService implements EvaluationJudgeRouting {
   static create(deps: { flags: Pick<FeatureFlagApi, "isEnabled"> }): EvaluationJudgeRoutingService {

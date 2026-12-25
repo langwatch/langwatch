@@ -26,6 +26,11 @@ interface SpendBatch extends Pending {
   occurredAt: Instant;
 }
 
+interface FlushTurn {
+  done: Promise<void>;
+  next?: Promise<void>;
+}
+
 interface ConnectSpendBufferCollaborators {
   recorder: HostedSpendRecorder;
   logger?: Pick<Logger, "error">;
@@ -48,6 +53,8 @@ export class ConnectSpendBufferService {
   readonly #pending = new Map<string, Pending>();
   /** Per key, batches whose write failed, retried as they are: one may still have landed. */
   readonly #unwritten = new Map<string, readonly SpendBatch[]>();
+  /** Per key, the write under way and the one follow-up that waits for it. */
+  readonly #turns = new Map<string, FlushTurn>();
   readonly #flushIntervalMs: number;
   readonly #maxRequestsPerKey: number;
   readonly #now: () => Instant;
@@ -73,8 +80,24 @@ export class ConnectSpendBufferService {
   /** Writes everything pending. Safe to call at any time, and on shutdown. */
   async flush(): Promise<void> {
     this.#disarmTimer();
-    const keys = new Set([...this.#unwritten.keys(), ...this.#pending.keys()]);
-    await Promise.all([...keys].map((key) => this.#flushKey(key)));
+    const keys = new Set([
+      ...this.#turns.keys(),
+      ...this.#unwritten.keys(),
+      ...this.#pending.keys(),
+    ]);
+    await Promise.all([...keys].map((key) => this.#takeTurn(key)));
+  }
+
+  /** One write per key at a time: a flush during one joins the single follow-up after it. */
+  #takeTurn(key: string): Promise<void> {
+    const current = this.#turns.get(key);
+    if (current) {
+      current.next ??= current.done.then(() => this.#takeTurn(key));
+      return current.next;
+    }
+    const done = this.#flushKey(key).finally(() => this.#turns.delete(key));
+    this.#turns.set(key, { done });
+    return done;
   }
 
   /**

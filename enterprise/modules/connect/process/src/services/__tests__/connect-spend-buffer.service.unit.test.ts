@@ -184,6 +184,37 @@ describe("ConnectSpendBufferService", () => {
     ]);
   });
 
+  /** @scenario "Spend that could not be written is kept and written later" */
+  it("writes a key one batch at a time, so overlapping flushes leave one failed batch", async () => {
+    const tried: Written[] = [];
+    const refusals: (() => void)[] = [];
+    let isRefusing = true;
+    const spend = buffer({
+      recordSpend: async (entry) => {
+        tried.push(entry);
+        if (!isRefusing) return;
+        await new Promise<void>((_resolve, reject) => {
+          refusals.push(() => reject(new Error("the spend pipeline is not accepting writes")));
+        });
+      },
+    });
+    const entry = { virtualKeyId: "vk", projectId: "p", inputTokens: 10, costUsd: 1, priceUsd: 2 };
+
+    spend.add(entry);
+    const first = spend.flush();
+    spend.add(entry);
+    const overlapping = [spend.flush(), spend.flush()];
+    expect(tried).toHaveLength(1);
+
+    isRefusing = false;
+    refusals[0]?.();
+    await Promise.all([first, ...overlapping]);
+
+    expect(tried).toMatchObject([{ requests: 1 }, { requests: 1 }, { requests: 1 }]);
+    expect(tried[1]?.batchId).toBe(tried[0]?.batchId);
+    expect(tried[2]?.batchId).not.toBe(tried[0]?.batchId);
+  });
+
   it("writes before the interval once one key has made enough calls", async () => {
     const recorder = new RecordingRecorder();
     const spend = ConnectSpendBufferService.create({

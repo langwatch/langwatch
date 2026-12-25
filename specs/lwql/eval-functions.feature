@@ -389,6 +389,13 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And it is when the flags cannot be read either
     And a run on the project's own decision model is not
 
+  @unit @regression
+  Scenario: A failed read keeps a run bounded where no hosted classifier can answer
+    Given the project's organization or its decision model cannot be read
+    When a run is created and the route table names no hosted classifier
+    Then it is routed, so it carries a cost ceiling
+    And where a hosted classifier can answer it is created unrouted rather than refused
+
   @unit
   Scenario: A routed query or run needs a search table, or it keeps today's call
     Given the routed Instant flag is on and the deployed route table sends no search slot to an LLM

@@ -28,6 +28,7 @@ function routingWith({
   isLeafRouted = true,
   isOnlyAnswer = false,
   isOwnModel = false,
+  failing,
 }: {
   on?: readonly string[];
   organizationId?: string | null;
@@ -35,6 +36,8 @@ function routingWith({
   /** The leaf holds no hosted classifier, so every call it can route is routed. */
   isOnlyAnswer?: boolean;
   isOwnModel?: boolean;
+  /** The one read that throws. */
+  failing?: "organization" | "own model";
 }) {
   const isEnabled = vi.fn(async (key: string) => on.includes(key));
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(
@@ -53,9 +56,19 @@ function routingWith({
   );
   const routing = InstantEvalSearchRoutingService.create({
     flags: { isEnabled },
-    projects: { findOrganizationId: async () => organizationId ?? undefined },
+    projects: {
+      findOrganizationId: async () => {
+        if (failing === "organization") throw new Error("project store down");
+        return organizationId ?? undefined;
+      },
+    },
     judges: { routedSearchCall },
-    ownModels: { isOwnDecisionModel: async () => isOwnModel },
+    ownModels: {
+      isOwnDecisionModel: async () => {
+        if (failing === "own model") throw new Error("model settings down");
+        return isOwnModel;
+      },
+    },
   });
   return { routing, isEnabled, routedSearchCall };
 }
@@ -136,6 +149,19 @@ describe("InstantEvalSearchRoutingService", () => {
     expect(await routing.isQueryRouted(ask)).toBe(true);
     expect(await routing.isRunRouted(ask)).toBe(true);
   });
+
+  /** @scenario "A failed read keeps a run bounded where no hosted classifier can answer" */
+  it.each(["organization", "own model"] as const)(
+    "keeps a run bounded when the %s cannot be read and no hosted classifier is there",
+    async (failing) => {
+      const { routing } = routingWith({ isOnlyAnswer: true, failing });
+      const hosted = routingWith({ on: [ROUTED_FLAG], failing });
+
+      expect(await routing.isRunRouted(ask)).toBe(true);
+      expect(await routing.isQueryRouted(ask)).toBe(true);
+      expect(await hosted.routing.isRunRouted(ask)).toBe(false);
+    },
+  );
 
   /** @scenario "A routed query or run needs a search table, or it keeps today's call" */
   it("leaves a query on the routed flag unrouted when the leaf says there is no search table", async () => {
