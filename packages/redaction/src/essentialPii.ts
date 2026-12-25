@@ -15,6 +15,7 @@ import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
 import { scanNationalIds } from "./nationalIdScan.ts";
 import { PhoneSearch } from "./phoneSearch.ts";
+import { inOneGo, type ScanSteps } from "./scanSteps.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -22,7 +23,11 @@ import { PhoneSearch } from "./phoneSearch.ts";
  * the external analysis service. Names and locations need ML NER and stay at "strict".
  */
 
-const MAX_SCAN_LENGTH = 250_000;
+/** A longer text is read in slices: the phone library needs seconds for a long list of numbers. */
+const LONG_TEXT_LENGTH = 250_000;
+const SLICE_LENGTH = 65_536;
+/** What a slice reads of the text on either side: far more than an identifier and its context. */
+const SLICE_REACH = 4_096;
 const CONTEXT_WINDOW = 50;
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
@@ -1165,15 +1170,16 @@ const COLUMNS = /[\t\r\n]/;
  * too, and cards and IBANs in groups. No address: it may be the end of a password.
  */
 function valuesBeforeMasks({
-  scan,
+  unmasked,
+  cuts,
   options,
 }: {
-  scan: TextScan;
+  unmasked: readonly JsonReading[];
+  cuts: readonly ProtectedRange[];
   options: DetectorOptions;
 }): Span[] {
   const { allowed, exceptPatterns } = options;
-  const cuts = mergeRanges([...scan.edits, ...scan.editsAsWritten]);
-  return scan.unmasked.flatMap((reading) => {
+  return unmasked.flatMap((reading) => {
     const { view } = reading;
     const cutsInView = cuts.map((cut) => rangeInView(reading, cut));
     const isCut = (span: Span): boolean => overlapsOneOf(span, cutsInView);
@@ -1194,11 +1200,109 @@ function valuesBeforeMasks({
 }
 
 /**
- * The spans to mask in the text as sent: those of every reading of it with the credentials masked,
- * the text as written included, and the values a credential cuts. An exception found in one
- * reading holds for the others, so excepted text is kept in all of them.
+ * One part of a text as the detectors read it: every reading of it, with what stands around the
+ * part, and the credentials masked there. `owns` says whether a range starts in the part itself.
  */
-function spansAsSent({
+interface Slice {
+  decoded: readonly JsonReading[];
+  written: readonly JsonReading[];
+  unmasked: readonly JsonReading[];
+  cuts: readonly ProtectedRange[];
+  owns: (range: ProtectedRange) => boolean;
+}
+
+/** A reading of the part of the text as sent in `[start, end)`, still placed in the whole text. */
+function readingWithin(reading: JsonReading, range: ProtectedRange): JsonReading {
+  const { start, end } = rangeInView(reading, range);
+  const starts =
+    reading.starts?.subarray(start, end + 1) ??
+    Int32Array.from({ length: end - start + 1 }, (_, index) => start + index);
+  return { ...reading, view: reading.view.slice(start, end), starts };
+}
+
+/**
+ * The text in slices, each with `SLICE_REACH` more on either side, so a value on a cut is read
+ * whole with the words around it. The slice it starts in reports it, once.
+ */
+function* slicesOf(scan: TextScan): Generator<Slice> {
+  const { decoded, written, unmasked, text } = scan;
+  const cuts = mergeRanges([...scan.edits, ...scan.editsAsWritten]);
+  if (text.length <= LONG_TEXT_LENGTH) {
+    yield { decoded, written, unmasked, cuts, owns: () => true };
+    return;
+  }
+  for (let from = 0; from < text.length; from += SLICE_LENGTH) {
+    const range = {
+      start: Math.max(0, from - SLICE_REACH),
+      end: Math.min(text.length, from + SLICE_LENGTH + SLICE_REACH),
+    };
+    const within = (reading: JsonReading) => readingWithin(reading, range);
+    yield {
+      decoded: decoded.map(within),
+      written: written.map(within),
+      unmasked: unmasked.map(within),
+      cuts: cuts.filter(({ start, end }) => start < range.end && end > range.start),
+      owns: ({ start }) => start >= from && start < from + SLICE_LENGTH,
+    };
+  }
+}
+
+/** What the detectors find in one slice, placed in the text as sent. */
+type SliceFindings = {
+  spans: Span[];
+  /** What the text as written shows, when it holds escapes. */
+  matches: Span[];
+  excepted: ProtectedRange[];
+};
+
+/**
+ * The spans of every reading of a slice with the credentials masked, the text as written included,
+ * and the values a credential cuts.
+ */
+function findingsIn({
+  slice,
+  options,
+}: {
+  slice: Slice;
+  options: Omit<DetectorOptions, "phones">;
+}): SliceFindings {
+  const { decoded, written, unmasked, cuts, owns } = slice;
+  const detectors: DetectorOptions = { ...options, phones: new PhoneSearch() };
+  const excepted: ProtectedRange[] = [];
+  const spansIn = (reading: JsonReading): Span[] => {
+    const protectedRanges: ProtectedRange[] = [];
+    const kept = keptSpansOf({ text: reading.view, ...detectors, protectedRanges });
+    excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
+    if (written.length === 0 || written.includes(reading)) {
+      return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
+    }
+    return kept.map((span) => ({
+      ...span,
+      ...sourceRange(reading, wholePhone({ view: reading.view, span, phones: detectors.phones })),
+    }));
+  };
+  const spans = decoded.flatMap(spansIn);
+  const matches = written.flatMap(spansIn);
+  if (written.length > 0) {
+    const kept = mergeRanges(excepted);
+    spans.push(
+      ...valuesBeforeMasks({ unmasked, cuts, options: detectors }).filter(
+        (span) => !overlapsOneOf(span, kept),
+      ),
+    );
+  }
+  return {
+    spans: spans.filter(owns),
+    matches: matches.filter(owns),
+    excepted: excepted.filter(owns),
+  };
+}
+
+/**
+ * The spans to mask in the text as sent, one step per slice of a long text. An exception found in
+ * one reading holds for the others, so excepted text is kept in all of them.
+ */
+function* spansAsSent({
   scan,
   allowed,
   exceptPatterns = [],
@@ -1208,35 +1312,23 @@ function spansAsSent({
   allowed: ReadonlySet<string> | null;
   exceptPatterns: readonly RegExp[] | undefined;
   isIdentifierShaped: boolean;
-}): Span[] {
-  const phones = new PhoneSearch();
-  const options: DetectorOptions = { allowed, exceptPatterns, isIdentifierShaped, phones };
-  const excepted: ProtectedRange[] = [];
-  const spansIn = (reading: JsonReading): Span[] => {
-    const protectedRanges: ProtectedRange[] = [];
-    const kept = keptSpansOf({ text: reading.view, ...options, protectedRanges });
-    excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
-    if (scan.written.length === 0 || scan.written.includes(reading)) {
-      return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
-    }
-    return kept.map((span) => ({
-      ...span,
-      ...sourceRange(reading, wholePhone({ view: reading.view, span, phones: options.phones })),
-    }));
-  };
-  const spans = scan.decoded.flatMap(spansIn);
-  const matches = scan.written.flatMap(spansIn);
-  if (scan.written.length > 0) {
-    const kept = mergeRanges(excepted);
-    spans.push(
-      ...valuesBeforeMasks({ scan, options }).filter((span) => !overlapsOneOf(span, kept)),
-    );
+}): ScanSteps<Span[]> {
+  const options = { allowed, exceptPatterns, isIdentifierShaped };
+  const findings: SliceFindings[] = [];
+  for (const slice of slicesOf(scan)) {
+    if (findings.length > 0) yield;
+    findings.push(findingsIn({ slice, options }));
   }
+  const spans = findings.flatMap((found) => found.spans);
+  const matches = findings.flatMap((found) => found.matches);
+  const excepted = findings.flatMap((found) => found.excepted);
   const found = [...scan.edits, ...spans, ...excepted];
-  spans.push(...beyondDecoded({ asWritten: scan.asWritten, matches, found }));
-  return mergeRanges(spans).flatMap((span) =>
-    subtractProtectedRanges(span, excepted).map((part) => ({ ...part, entity: span.entity })),
-  );
+  const all = [...spans, ...beyondDecoded({ asWritten: scan.asWritten, matches, found })];
+  const kept = mergeRanges(excepted);
+  return mergeRanges(all).flatMap((span) => {
+    if (!overlapsOneOf(span, kept)) return [span];
+    return subtractProtectedRanges(span, kept).map((part) => ({ ...part, entity: span.entity }));
+  });
 }
 
 /**
@@ -1296,13 +1388,15 @@ export function findEssentialPii({
   text: string;
   entities?: readonly string[];
 }): EssentialPiiFinding[] {
-  if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) return [];
-  return spansAsSent({
-    scan: new TextScan(text),
-    allowed: entities ? new Set(entities) : null,
-    exceptPatterns: undefined,
-    isIdentifierShaped: false,
-  });
+  if (typeof text !== "string" || text.length === 0) return [];
+  return inOneGo(
+    spansAsSent({
+      scan: new TextScan(text),
+      allowed: entities ? new Set(entities) : null,
+      exceptPatterns: undefined,
+      isIdentifierShaped: false,
+    }),
+  );
 }
 
 /**
@@ -1312,43 +1406,31 @@ export function findEssentialPii({
  */
 export function redactEssentialPiiInText({
   text,
-  entities,
-  exceptPatterns,
-  isAttributeValue = false,
-  shouldTreatAsIdentifier = false,
-}: {
-  text: string;
+  ...options
+}: { text: string } & EssentialPiiOptions): PiiRedactionResult {
+  if (typeof text !== "string" || text.length === 0) return { text, redactedCount: 0 };
+  const scan = new TextScan(text);
+  const redactedCount = inOneGo(maskEssentialPii({ scan, ...options }));
+  return { text: scan.redacted(), redactedCount };
+}
+
+export interface EssentialPiiOptions {
   entities?: readonly string[];
   exceptPatterns?: readonly RegExp[];
   isAttributeValue?: boolean;
   shouldTreatAsIdentifier?: boolean;
-}): PiiRedactionResult {
-  if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) {
-    return { text, redactedCount: 0 };
-  }
-  const scan = new TextScan(text);
-  const options = { entities, exceptPatterns, isAttributeValue, shouldTreatAsIdentifier };
-  const redactedCount = maskEssentialPii({ scan, ...options });
-  return { text: scan.redacted(), redactedCount };
 }
 
 /** `redactEssentialPiiInText` as the last pass of a scan; how many values it added. */
-export function maskEssentialPii({
+export function* maskEssentialPii({
   scan,
   entities,
   exceptPatterns,
   isAttributeValue = false,
   shouldTreatAsIdentifier = false,
-}: {
-  scan: TextScan;
-  entities?: readonly string[];
-  exceptPatterns?: readonly RegExp[];
-  isAttributeValue?: boolean;
-  shouldTreatAsIdentifier?: boolean;
-}): number {
+}: { scan: TextScan } & EssentialPiiOptions): ScanSteps<number> {
   const { view } = scan;
-  if (view.length > MAX_SCAN_LENGTH) return 0;
-  const spans = spansAsSent({
+  const spans = yield* spansAsSent({
     scan,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns,

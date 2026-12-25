@@ -61,9 +61,7 @@ describe("given the largest value redaction scans", () => {
         `${run.slice(0, 240_000)}@${run.slice(0, 9_000)}`,
       ];
       for (const text of shapes) {
-        expect(text.length, "a shape over the scan cap is never scanned").toBeLessThanOrEqual(
-          250_000,
-        );
+        expect(text.length, "a longer shape is read in slices").toBeLessThanOrEqual(250_000);
         const startedAt = performance.now();
         redactEmails(text);
         expect(performance.now() - startedAt, text.slice(0, 40)).toBeLessThan(1_000);
