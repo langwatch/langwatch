@@ -56,6 +56,10 @@ import {
   type EvaluationPlanReader,
 } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
+import {
+  EvaluationLanguageDetectionService,
+  LANGUAGE_DETECTION_EVALUATOR,
+} from "./evaluation-language-detection.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -89,6 +93,8 @@ export interface EvaluationExecutionDeps {
   spanDigest: Pick<EvaluationSpanDigestService, "format" | "formatThread">;
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   langevalsClient: Pick<LangevalsEvaluatorService, "evaluate">;
+  /** Language detection in nlpgo (ADR-281); absent, langevals runs it. */
+  languageDetectionClient?: Pick<LangevalsEvaluatorService, "evaluate">;
   evaluators: EvaluatorApi;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
@@ -232,6 +238,7 @@ export class EvaluationExecutionService {
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
+  private readonly languageDetection: EvaluationLanguageDetectionService;
   private readonly traceLoading: EvaluationTraceLoadingService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
@@ -240,6 +247,8 @@ export class EvaluationExecutionService {
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
+    const { langevalsRun } = this;
+    this.languageDetection = EvaluationLanguageDetectionService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
   }
 
@@ -463,6 +472,9 @@ export class EvaluationExecutionService {
     const check = { projectId, data: data.data, settings, idempotencyKey, signal };
     const run = { ...check, onlineEvaluation, droppedCategories };
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
+    if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
+      return this.languageDetection.run({ ...run, evaluator });
+    }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
 

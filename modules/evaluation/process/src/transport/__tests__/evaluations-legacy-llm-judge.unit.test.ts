@@ -508,7 +508,8 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       await on.runner.runEvaluation({ ...run, settings: {} });
       await on.runner.runEvaluation({ ...run, settings: { model: "openai/gpt-6" } });
 
-      const catalogue = AVAILABLE_EVALUATORS["langevals/llm_boolean"].settings.model.default;
+      const catalogue = AVAILABLE_EVALUATORS[BOOLEAN.type]?.settings.model?.default;
+      expect(catalogue).toMatch(/^openai\//);
       expect(on.judged.map(({ model }) => model)).toEqual([catalogue, "openai/gpt-6"]);
       expect(checked).toEqual([catalogue, "openai/gpt-6"]);
       await expect(refused.runner.runEvaluation({ ...run, settings: {} })).rejects.toMatchObject({

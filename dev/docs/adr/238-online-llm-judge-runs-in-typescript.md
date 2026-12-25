@@ -88,7 +88,8 @@
    reads `llm_judge`. `Reason` stays for reason codes (plan row 2.4). The verdict passes through the
    shared result augmenter like every other evaluator.
 8. **Failures.** `ai_call_failed` after the provider's retries records an error result with a
-   reference id; the provider's own text, which can echo a key, goes to the log under that id. A refusal the customer can fix (`model_not_configured`,
+   reference id. The log line under that id holds the cause and the model, never the provider's
+   text, which can echo a key or the judged content. A refusal the customer can fix (`model_not_configured`,
    `model_input_unsupported`) is thrown, and the online run reports it as skipped.
 
 9. **Media. Added 2026-12-24.** The judge gets the images and audio of the content it reads as
