@@ -171,6 +171,22 @@ describe("given a project that restricts only tool calls", () => {
   });
 });
 
+describe("given an automation's stored query that reads tool calls the project restricts", () => {
+  const saver = { userId: "user-1" };
+
+  /** @scenario "A statement described as a saved query's background run reads tool calls" */
+  it.each(READING_TOOLS)("accepts %s judged as its run, and refuses it as a save", async (sql) => {
+    const app = await appUnder(restricting("tools"));
+    const statement = { projectId: PROJECT_ID, sql, saver };
+
+    const saved = await app.describeLangWatchQLStatement(statement);
+    const run = await app.describeLangWatchQLStatement({ ...statement, isBackgroundRun: true });
+
+    expect(saved).toMatchObject({ valid: false });
+    expect(run).toMatchObject({ valid: true });
+  });
+});
+
 describe("given a project that restricts input or output as well as tool calls", () => {
   /** @scenario "A saved query's background run is not held back by the tools category" */
   it.each([

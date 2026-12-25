@@ -40209,6 +40209,8 @@ curl -X POST "https://app.langwatch.ai/api/evaluators" \
 
 ## Using Saved Evaluators
 
+If you self-host, the calls below need LangWatch 3.21.0 or later with version 2.0 or later of the Python and TypeScript SDKs.
+
 Saved evaluators are referenced using the `evaluators/{slug}` format, where `{slug}` is the unique identifier assigned when you create the evaluator.
 
 ### Finding Your Evaluator Slug
@@ -43280,6 +43282,8 @@ description: Add guardrails to your LLM application to block harmful content in 
 
 Guardrails run LangWatch evaluators synchronously from your code, through the LangWatch SDK, and return a result you can act on immediately.
 
+If you self-host, evaluation and guardrail calls from version 2.0 or later of the Python and TypeScript SDKs need LangWatch 3.21.0 or later.
+
 ## Basic Usage
 
 The key difference between guardrails and regular evaluations is the `as_guardrail=True` parameter, which tells LangWatch this evaluation should block if it fails.
@@ -43391,9 +43395,16 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 
 An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
 
-`thread_id` needs a Python SDK released after 25 December 2026. With an older one, call the REST route.
+<Warning>
+  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
+  evaluations editor on. Other servers ignore it, so a guardrail that sends only a thread can answer
+  `passed: true` without judging anything. Always send the newest message in `data`.
+</Warning>
 
-```python
+`thread_id` needs a Python SDK released after 25 December 2026, and `threadId` needs TypeScript SDK 3.5.0 or later. With an older one, call the REST route.
+
+<CodeGroup>
+```python Python
 import langwatch
 
 guardrail = langwatch.evaluation.evaluate(
@@ -43404,7 +43415,20 @@ guardrail = langwatch.evaluation.evaluate(
 )
 ```
 
-A turn is stored only after its trace is processed, so send the newest message in `data`. A very long thread is read from its latest turns.
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+
+const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topic", {
+  asGuardrail: true,
+  data: { input: userInput },
+  threadId: "th_41c9",
+});
+```
+</CodeGroup>
+
+A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
 
 An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
 
@@ -89852,6 +89876,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Short locks and retries.** PostgreSQL statements run with a 2 second `lock_timeout`. A statement that waits longer fails instead of blocking your traffic. The upgrade makes up to 3 attempts at a failed schema apply (waiting 2 seconds, then 4), then exits; the previous version keeps serving, and running it again resumes where it stopped.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
+- **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
 ### ClickHouse is required

@@ -185,12 +185,17 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Judges a stored statement under the project's own view, less the cost a `saver` may not see.
-   * Describes its view, its WHERE's top-level AND chain and its projection: parse only, no
-   * ClickHouse; a refusal is a `valid: false` answer, never a throw (ADR-235).
+   * Judges a stored statement under the project's own view, or as its own runs are judged
+   * (`isBackgroundRun`), less the cost a `saver` may not see. Describes its view, WHERE and
+   * projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
    */
   describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
+    input: Readonly<{
+      projectId: string;
+      sql: string;
+      saver?: LangWatchQLStatementSaver;
+      isBackgroundRun?: boolean;
+    }>,
   ): Promise<LangWatchQLStatementDescription>;
   /**
    * The attribute keys whose absence alone empties a statement's result, and that no row of the
