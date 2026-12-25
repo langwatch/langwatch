@@ -13,11 +13,31 @@ Feature: Scenario runs keep no key text in their errors
 
   @unit
   Scenario: A key the scenario child prints is logged redacted, even when split across output chunks
-    Given a scenario child whose output quotes a provider key, split across two output chunks
+    Given a scenario child whose own log line quotes a provider key, split across two output chunks
     When the supervisor logs the child's output by line
     Then the logged line holds "[redacted]" in place of the key
-    And a line longer than the cap is logged cut before its last word, and the rest of it is dropped
-    And cutting a line at the cap takes time in proportion to its length, so one long unbroken line does not stall the supervisor
+
+  @unit
+  Scenario: A line the scenario child did not write through our logger is logged by its length
+    Given a scenario child that prints prose, another program's JSON or half an answer
+    When the supervisor logs the child's output by line
+    Then the log holds the length of the line and none of its text
+    And a line longer than the cap is logged by its whole length
+    And reading a line takes time in proportion to its length, so one long unbroken line does not stall the supervisor
+
+  @unit
+  Scenario: A crash the scenario child prints keeps its type, its code and its call sites
+    Given a scenario child that prints an error with its stack
+    When the supervisor logs the child's output by line
+    Then the log holds the error's type, its code and the places in our files
+    And the error's sentence is not in the log
+
+  @unit
+  Scenario: A scenario child that exits with an error is logged without what it printed
+    Given a scenario child that prints text on both streams and exits with a code
+    When the supervisor logs the exit
+    Then the log holds the exit code and how much the child wrote
+    And the run's own error still holds what the child printed
 
   @integration
   Scenario: Scenario errors stored before the fix are redacted by a background step

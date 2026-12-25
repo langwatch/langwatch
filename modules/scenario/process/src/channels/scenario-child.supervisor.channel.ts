@@ -6,7 +6,6 @@
 import type { ChildProcess } from "node:child_process";
 import { clearTimeout, setTimeout } from "node:timers";
 
-import { redactSecretFragments } from "@langwatch/evaluation-contract";
 import {
   CHILD_PROCESS,
   ScenarioAgentInstanceSchema,
@@ -130,12 +129,12 @@ function observeChild(input: {
       pool.deregisterChild(input.jobData.scenarioRunId);
       if (settled) return;
       settled = true;
-      log("error", `Child process error: ${error.message}`);
+      log("error", "Child process error", { err: error });
       resolve({ success: false, error: `Child process error: ${error.message}` });
     });
 
     child.stdin?.on("error", (error) => {
-      log("warn", "Child stdin error", { error: error.message });
+      log("warn", "Child stdin error", { err: error });
     });
   });
 }
@@ -176,9 +175,7 @@ class NodeScenarioChildExecutionSession implements ScenarioChildExecutionSession
       this.options.child.stdin?.write(JSON.stringify(data));
       this.options.child.stdin?.end();
     } catch (error) {
-      this.options.log("warn", "Child stdin write failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.options.log("warn", "Child stdin write failed", { err: error });
     }
     return this.options.completion;
   }
@@ -232,9 +229,10 @@ function childExitResult({
     const error = childResult?.error?.trim()
       ? childResult.error
       : `Child process exited with code ${code}: ${stderr}`;
+    // Its lines are logged one by one: here only how much it wrote.
     log("error", `Child process exited with code ${code}`, {
       exitCode: code,
-      stderr: redactSecretFragments(stderr),
+      stderrLength: stderr.length,
     });
     // A failed run still ran its teardown, and its record matters most then.
     return { success: false, error, ...(childResult?.hooks ? { hooks: childResult.hooks } : {}) };

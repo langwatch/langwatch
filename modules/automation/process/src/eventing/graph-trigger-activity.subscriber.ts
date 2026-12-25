@@ -41,7 +41,7 @@ export async function handleGraphTriggerActivity(
       const fields = {
         projectId,
         triggerId: trigger.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       };
       // A transient refusal (ClickHouse busy, a store mid-restart) is retried by redelivery.
       if (isHandledTransientRefusal(error)) {
