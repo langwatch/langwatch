@@ -15,6 +15,7 @@ import type { AutomationClock } from "../../../repositories/automation.repositor
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
 import {
   deriveContextWithMessage,
+  rendersDefaultLayout,
   TRACE_DEFAULTS_WITH_MESSAGE,
 } from "../../../rules/trigger-default-message.rules.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
@@ -75,7 +76,7 @@ export class TriggerSettlementEmailService {
     const custom = templates.emailSubjectTemplate !== null || templates.emailBodyTemplate !== null;
     // The legacy email has no place for the ceiling notice, so such a digest renders the default
     // with the configured message the legacy email would have shown.
-    if (custom || context.digest.unlisted > 0) {
+    if (custom || rendersDefaultLayout(input.trigger) || context.digest.unlisted > 0) {
       const rendered = await renderTriggerEmail({
         subjectTemplate: templates.emailSubjectTemplate,
         bodyTemplate: templates.emailBodyTemplate,
