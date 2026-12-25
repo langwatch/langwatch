@@ -5,7 +5,6 @@ export * from "./evaluation-event.commands.ts";
 export * from "./evaluation-event.constants.ts";
 export * from "./evaluation-event.guards.ts";
 export * from "./evaluation-legacy.schemas.ts";
-export * from "./evaluation-report-order.ts";
 export * from "./evaluation.events.ts";
 export * from "./evaluation.errors.ts";
 export * from "./evaluation.performance.ts";
