@@ -203,7 +203,9 @@ def evaluate(
             )
         except Exception as e:
             return _handle_exception(e, span, as_guardrail, slug)
-        refusals = _GuardrailRefusals(asks_thread=thread_id is not None)
+        refusals = _GuardrailRefusals(
+            as_guardrail=as_guardrail, asks_thread=thread_id is not None
+        )
 
         @_retry_evaluator_call
         def _post() -> httpx.Response:
@@ -283,7 +285,9 @@ async def async_evaluate(
             )
         except Exception as e:
             return _handle_exception(e, span, as_guardrail, slug)
-        refusals = _GuardrailRefusals(asks_thread=thread_id is not None)
+        refusals = _GuardrailRefusals(
+            as_guardrail=as_guardrail, asks_thread=thread_id is not None
+        )
 
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
@@ -459,13 +463,16 @@ _FAIL_CLOSED_GUARDRAILS = frozenset({"presidio/pii_detection"})
 
 
 class _GuardrailRefusals:
-    """Whether any attempt of one call carried LangWatch's own answer that nothing passed."""
+    """Whether any attempt of one guardrail call carried LangWatch's own answer that nothing passed."""
 
-    def __init__(self, asks_thread: bool):
+    def __init__(self, as_guardrail: bool, asks_thread: bool):
+        self._as_guardrail = as_guardrail
         self._asks_thread = asks_thread
         self.received = False
 
     def note(self, response: httpx.Response) -> None:
+        if not self._as_guardrail:
+            return
         # A thread the API key may not read is refused before the guardrail runs.
         if self._asks_thread and response.status_code in (401, 403):
             self.received = True
