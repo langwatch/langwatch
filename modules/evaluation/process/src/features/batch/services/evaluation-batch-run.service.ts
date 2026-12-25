@@ -180,14 +180,13 @@ export class EvaluationBatchRunService {
       } catch (error) {
         if (error instanceof BatchWindowHaltedError) {
           logger.warn(
-            { ...key, error: error.message },
+            { ...key, error },
             "A batch window could not start reading; it runs again on the next tick",
           );
           await this.deps.windows.release(key);
           return;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        logger.error({ ...key, error: message }, "A batch window failed");
+        logger.error({ ...key, error }, "A batch window failed");
         await this.deps.windows.finish({
           ...key,
           status: "failed",

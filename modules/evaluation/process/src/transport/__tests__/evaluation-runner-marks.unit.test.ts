@@ -53,6 +53,7 @@ describe("evaluation runner marks", () => {
     expect(restRunsCode(evaluationsLegacyRest.router())).toEqual([
       "postApiEvaluationsByEvaluatorBySubpathEvaluate",
       "postApiEvaluationsByEvaluatorEvaluate",
+      "postApiGuardrailsByEvaluatorBySubpathEvaluate",
       "postApiGuardrailsByEvaluatorEvaluate",
     ]);
   });

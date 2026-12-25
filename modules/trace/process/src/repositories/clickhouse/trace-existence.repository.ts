@@ -112,7 +112,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
         {
           projectId,
           traceIdCount: traceIds.length,
-          error: error instanceof Error ? error.message : error,
+          error,
         },
         "Failed to check trace existence in ClickHouse",
       );

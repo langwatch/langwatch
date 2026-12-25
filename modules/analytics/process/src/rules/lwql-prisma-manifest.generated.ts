@@ -1199,6 +1199,7 @@ export interface LwqlPrismaRows {
     readonly active: "Boolean";
     readonly pausedReason: "String?";
     readonly pausedAt: "DateTime?";
+    readonly queryRefusedAt: "DateTime?";
     readonly savedById: "String?";
     readonly message: "String?";
     readonly deleted: "Boolean";

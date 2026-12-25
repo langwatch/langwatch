@@ -1,6 +1,7 @@
 import {
   isEvaluationAttemptFailedEvent,
   isEvaluationReportedEvent,
+  type EvaluationCost,
   type EvaluationProcessingEvent,
   type EvaluationReportedEvent,
   type ExecuteEvaluationCommandData,
@@ -21,6 +22,7 @@ import {
   BACKFILL_MAX_ERROR_STREAK,
   backfillInFlight,
 } from "../../../rules/evaluation-backfill.rules.ts";
+import { costUsdColumn } from "../../../rules/evaluation-result-columns.rules.ts";
 import { failureReasonTextOf } from "../../../rules/online-evaluation-results.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:backfill-progress");
@@ -39,7 +41,7 @@ function judgesWhatItSent(row: BackfillRecord | undefined): row is BackfillRecor
 }
 
 type EvaluationBackfillProgressDeps = Readonly<{
-  backfills: Pick<EvaluationBackfillRepository, "find" | "settle" | "end">;
+  backfills: Pick<EvaluationBackfillRepository, "find" | "settle" | "addSpend" | "end">;
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
 }>;
 
@@ -117,6 +119,30 @@ export class EvaluationBackfillProgressService {
         "A backfill's budgets could not be read; the trace is judged",
       );
       return { decision: "unreadable" };
+    }
+  }
+
+  /**
+   * Counts a paid judge call that left no result carrying its cost, so the amount still sees it.
+   * A spend that cannot be written is logged: the run goes on to say why it left no result.
+   */
+  async addUnrecordedSpend({
+    data,
+    cost,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    cost: EvaluationCost | undefined;
+  }): Promise<void> {
+    const { costUsd } = costUsdColumn(cost);
+    if (!data.backfill || !costUsd) return;
+    const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
+    try {
+      await this.deps.backfills.addSpend({ ...key, costUsd, nowMs: nowEpochMs() });
+    } catch (error) {
+      logger.error(
+        { ...key, costUsd, error: error instanceof Error ? error.message : String(error) },
+        "A judge call's cost could not be added to its backfill",
+      );
     }
   }
 

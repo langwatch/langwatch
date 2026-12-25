@@ -6,7 +6,7 @@ The server half of [automation](../README.md). Automations: triggers and their f
 
 ## Installation
 
-`defineProcessModule("automation").withRepositories(automationRepositories).withChannels(automationChannels).withApi(AutomationModule).withTransports(…, automationTrpcTransport, emailSuppressionTrpcTransport, slackAutomationRest, unsubscribeRest).provideMiddlewareContext(…).withTasks(…).withMigrations(…).withEventing(automationsEventing).withEventing(automationMicrobatchEventing).withEventing(automationTraceErasureEventing)`, `src/automation.module.ts:27`.
+`defineProcessModule("automation").withRepositories(automationRepositories).withChannels(automationChannels).withApi(AutomationModule).withTransports(…, automationTrpcTransport, emailSuppressionTrpcTransport, slackAutomationRest, unsubscribeRest).provideMiddlewareContext(…).withTasks(…).withMigrations(…).withEventing(automationsEventing).withEventing(automationMicrobatchEventing).withEventing(automationTraceErasureEventing)`, `src/automation.module.ts:31`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable automation capability shared by transports and process peers.
 
-Peers call these through the token, declared at `../contract/src/automation.api.ts:93`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/automation.api.ts:94`; nothing else in this package is public.
 
 #### `getAllForProject`
 
@@ -193,7 +193,7 @@ saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promi
 Parse only: the plan a save of this query would store, or why it would be refused.
 
 ```typescript
-describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+describeTriggerQuery(input: AutomationApiDescribeQueryInput, author: AutomationAuthor): Promise<TriggerQueryDescription>;
 ```
 
 #### `previewTriggerQueryMatches`
@@ -230,10 +230,10 @@ copyFollowUpActions(input: AutomationApiCopyFollowUpActionsInput): Promise<{ cop
 
 #### `setAutomationActive`
 
-Pausing and resuming, including the report's calendar entry.
+Pausing and resuming, a report's calendar entry included; a resume checks the query too.
 
 ```typescript
-setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+setAutomationActive(input: AutomationApiToggleTriggerInput, author: AutomationAuthor): Promise<Trigger>;
 ```
 
 #### `deactivateProjectTriggers`
@@ -271,7 +271,7 @@ getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<Publi
 Main's public-API create: held to the dashboard's rules, credentials never read back.
 
 ```typescript
-createPublicTrigger(input: { projectId: string; actorId: string; input: AutomationRestCreateInput; }): Promise<PublicTrigger>;
+createPublicTrigger(input: { projectId: string; actorId: string; /** The key the request came on: a query may read only what that key may. */ saver: LangWatchQLStatementSaver; input: AutomationRestCreateInput; }): Promise<PublicTrigger>;
 ```
 
 #### `updatePublicTrigger`
@@ -279,7 +279,7 @@ createPublicTrigger(input: { projectId: string; actorId: string; input: Automati
 Main's public-API update: channel and kind fixed, a sent-back placeholder keeps the secret.
 
 ```typescript
-updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: string; input: AutomationRestUpdateInput; }): Promise<PublicTrigger>;
+updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: string; /** The key the request came on: a query may read only what that key may. */ saver: LangWatchQLStatementSaver; input: AutomationRestUpdateInput; }): Promise<PublicTrigger>;
 ```
 
 #### `setPublicTriggerActive`
@@ -287,7 +287,7 @@ updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: stri
 Main's public-API pause/resume: `trigger_not_found` on a miss; a resumed report re-syncs.
 
 ```typescript
-setPublicTriggerActive(input: { projectId: string; triggerId: string; active: boolean; }): Promise<PublicTrigger>;
+setPublicTriggerActive(input: { projectId: string; triggerId: string; active: boolean; /** Who a stored query is checked for before it is switched on. */ saver: LangWatchQLStatementSaver; }): Promise<PublicTrigger>;
 ```
 
 #### `deletePublicTrigger`
@@ -544,7 +544,7 @@ findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<Aut
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/automation.rest.ts:158`   |
+| Declared at | `src/transport/automation.rest.ts:184`   |
 | Base URL    | `/api/triggers`, twin `/api/v1/triggers` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -554,19 +554,19 @@ findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<Aut
 
 List the project's automations, newest first. Paused automations are included.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:162`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:188`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:164)
+// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:190)
 ```
 
 #### `GET /:triggerId` · `getApiTriggersById`
 
 Get a trigger by its ID
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:183`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:209`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -581,7 +581,7 @@ interface Params {
 
 What this automation has done: its fires, newest first. Metadata only (no trace ids and no trace content). Send `nextCursor` back as `cursor` to read the page after this one.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:205`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:231`.
 
 Answers at `/api/triggers/:triggerId/fires`, `/api/v1/triggers/:triggerId/fires`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/fires`, `/api/v1/triggers/2026-08-07/:triggerId/fires`, `/api/triggers/latest/:triggerId/fires`, `/api/v1/triggers/latest/:triggerId/fires`.
 
@@ -598,7 +598,7 @@ interface Query {
 
 Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
-Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:230`.
+Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:256`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
@@ -611,7 +611,7 @@ type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src
 
 Update an automation. Every field is optional and what is left out is left alone, except `actionParams`, which replaces the delivery configuration as a whole. The delivery channel and an alert's graph cannot be changed.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:261`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:288`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -624,7 +624,7 @@ type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/
 
 Resume a paused automation. A report goes back on its schedule; the pause record is cleared.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:301`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:329`.
 
 Answers at `/api/triggers/:triggerId/enable`, `/api/v1/triggers/:triggerId/enable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/enable`, `/api/v1/triggers/2026-08-07/:triggerId/enable`, `/api/triggers/latest/:triggerId/enable`, `/api/v1/triggers/latest/:triggerId/enable`.
 
@@ -638,7 +638,7 @@ type Body = Record<string, unknown>;
 
 Pause an automation. A report stops claiming its schedule.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:327`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:356`.
 
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
@@ -651,7 +651,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Send this automation's message to the destination it is configured with, so you can confirm it arrives. Nothing is recorded as a fire.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:354`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:384`.
 
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
@@ -664,7 +664,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Delete (soft-delete) a trigger
 
-Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:378`.
+Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:408`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -881,7 +881,7 @@ type Output = {
 
 // automation.getNextFiring
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
-type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:513
+type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:515
 
 // automation.getRecentActivity
 // Input: automationApiRecentActivityInputSchema, ../contract/src/automation.trpc-schemas.ts:196
@@ -991,7 +991,7 @@ interface Input {
 type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:78
 
 // automation.previewQueryMatches
-// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:524
+// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:526
 interface Input {
   projectId: string;
   query: string;
@@ -1158,7 +1158,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:505`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:509`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |

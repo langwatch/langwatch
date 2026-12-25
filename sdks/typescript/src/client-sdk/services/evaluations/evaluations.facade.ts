@@ -107,7 +107,7 @@ export class EvaluationsFacade {
    * @param options - Evaluation options including data, name, settings, and asGuardrail flag
    */
   evaluate = async (slug: string, options: EvaluateOptions): Promise<EvaluationResult> => {
-    const { data, name, settings, asGuardrail } = options;
+    const { data, name, settings, asGuardrail, threadId } = options;
     const spanName = name ?? slug;
     const spanType = asGuardrail ? "guardrail" : "evaluation";
 
@@ -148,6 +148,7 @@ export class EvaluationsFacade {
         data,
         settings,
         as_guardrail: asGuardrail,
+        ...(threadId !== undefined && { thread_id: threadId }),
       };
 
       // Call the evaluation API

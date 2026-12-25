@@ -120,6 +120,7 @@ import { EvaluationExecutionMetricsService } from "../features/execution/service
 import { EvaluationExecutionReceiptService } from "../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationFilterMatchingService } from "../features/execution/services/evaluation-filter-matching.service.ts";
+import { EvaluationGuardrailCallService } from "../features/execution/services/evaluation-guardrail-call.service.ts";
 import { EvaluationGuardrailCheckService } from "../features/execution/services/evaluation-guardrail-check.service.ts";
 import { FlaggedEvaluationInputsOffloadService } from "../features/execution/services/evaluation-inputs-offload-switch.service.ts";
 import {
@@ -432,6 +433,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #runner: EvaluationRunner;
   readonly #draftTests: EvaluationDraftTests;
   readonly #guardrails: EvaluationGuardrailCheckService;
+  readonly #guardrailCalls: EvaluationGuardrailCallService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
   readonly #piiDetection: LangevalsPiiDetectionService;
@@ -533,6 +535,13 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#guardrails = EvaluationGuardrailCheckService.create({
       runner: members.runner,
       ledger: members.ledger,
+    });
+    this.#guardrailCalls = EvaluationGuardrailCallService.create({
+      flag: EvaluationEditorFlagService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+      }),
+      traces: dependencies.traces,
     });
     this.#commands = commands;
     this.#filterMatching = EvaluationFilterMatchingService.create();
@@ -1192,6 +1201,10 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#runner.runEvaluation(input);
   checkGuardrail: EvaluationApiContract["checkGuardrail"] = (input) =>
     this.#guardrails.check(input);
+  guardrailCallsFailClosed: EvaluationApiContract["guardrailCallsFailClosed"] = (input) =>
+    this.#guardrailCalls.failsClosed(input);
+  readGuardrailConversation: EvaluationApiContract["readGuardrailConversation"] = (input) =>
+    this.#guardrailCalls.readConversation(input);
   resolveSavedEvaluator: EvaluationApiContract["resolveSavedEvaluator"] = (input) =>
     this.#savedEvaluators.resolveForExecution(input);
   findMonitorBySlug: EvaluationApiContract["findMonitorBySlug"] = (input) =>

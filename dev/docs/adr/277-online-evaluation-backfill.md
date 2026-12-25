@@ -89,7 +89,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    traces sent; nothing read or settled for 45 minutes, counted from when the worker that runs it
    came up, so a rollback or an outage does not end it. Traces only checked have no limit, so the
    next backfill passes the ones judged before and reaches the older ones.
-   The spend counts every judge call that reports a cost, also one that gave no valid verdict.
+   The spend counts every judge call that reports a cost, also one that gave no valid verdict or
+   whose result could not be recorded: that cost is added at once, before the trace is tried again.
    Each sent trace asks the row before its judge call, so a stop drops what still waits. Up to 4
    calls may be in flight when the amount is reached. A dropped trace is not counted as skipped.
 8. **The judged trace.** It is sent as `executeEvaluation` with `backfill: { id, monitorRevision }`,
@@ -118,6 +119,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
   amount can only stop the job early. A trace still waiting when the job reads as done is judged and
   counted all the same, and the amount, a spent budget or 50 errors in a row still stop the rest. If that trace spent the amount, its redelivery is refused: the call is
   charged and counted, and its result is lost.
+- A cost is missing from the spend only when the row itself cannot be written after the judge
+  answered: the database is away, or the worker dies in between. A failed write is logged with its cost.
 - "Last ran" is the time a result was written, so a rebuild of the projection moves it. So does a
   topic move that fills in the results of past windows, as those carry the origin `backfill` too.
 - A backfill checks at most 5,000 traces a minute, so passing a million already judged ones takes

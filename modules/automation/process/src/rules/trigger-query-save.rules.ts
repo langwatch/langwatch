@@ -5,12 +5,14 @@
 import {
   AutomationDatasetRowSourceMissingError,
   AutomationLabelQueryRequiredError,
+  isQueryRefusedPauseReason,
   TriggerFiltersRequiredError,
   TriggerMonitorMismatchError,
   TriggerValueAlertRuleError,
   type AutomationApiUpsertInput,
   type Trigger,
   type TriggerAction,
+  type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
 
 /**
@@ -48,4 +50,26 @@ export function assertValueAlertKeepsACondition(
 ): void {
   const isValueAlert = stored.matchPlan?.shape === "value" && (stored.query ?? null) !== null;
   if (isValueAlert && stored.customGraphId === null) throw new TriggerFiltersRequiredError();
+}
+
+/** Whether a write starts the count of refused ticks over: another query, or a switch on or off. */
+export function startsRefusalsOver(command: UpdateTriggerCommand): boolean {
+  return command.query !== undefined || command.active !== undefined;
+}
+
+/**
+ * The pause record a changed query leaves behind: the old one's refusal says nothing about it. The
+ * trigger stays off until someone switches it on.
+ */
+export function refusalClearedByNewQuery({
+  before,
+  command,
+}: {
+  before: Trigger | null;
+  command: UpdateTriggerCommand;
+}): Pick<UpdateTriggerCommand, "pausedReason" | "pausedAt"> {
+  const isRewritten = command.query !== undefined && command.query !== (before?.query ?? null);
+  const isRefused = isQueryRefusedPauseReason(before?.pausedReason);
+  if (!isRewritten || !isRefused || command.pausedReason !== undefined) return {};
+  return { pausedReason: null, pausedAt: null };
 }

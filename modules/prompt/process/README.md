@@ -579,7 +579,7 @@ type Response = z.infer<typeof promptSyncResultSchema>; // ../contract/src/promp
 
 Update a prompt
 
-Permission `prompts:update`. Declared at `src/transport/prompt.rest.ts:411`.
+Permission `prompts:update`, and `prompts:manage` when `tags` is sent. Declared at `src/transport/prompt.rest.ts:411`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 

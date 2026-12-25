@@ -3157,9 +3157,12 @@ model Trigger {
   // Why the platform paused this automation, and when. NULL means it was not
   // paused by the platform: `active = false` alone cannot distinguish an
   // automation a customer switched off from one runaway containment stopped,
-  // and resuming must clear both. Today the only value is "runaway_volume".
+  // and resuming must clear both: "runaway_volume", or "query_refused:" and what is hidden.
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // The first of the refusals in a row of `query` by the privacy settings; the next tick's one
+  // pauses it. NULL = the query was last read, or changed, or the automation switched, since.
+  queryRefusedAt       DateTime?                 @db.Timestamptz(3)
   // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
   // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
   savedById            String?
