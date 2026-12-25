@@ -14,6 +14,7 @@ import {
   isPresent,
   lacksText,
 } from "./experiment-incomplete-cells.rules.ts";
+import { lookupKey } from "./experiment-lookup-key.rules.ts";
 import {
   type ComparedRow,
   EMPTY_ROW,
@@ -118,8 +119,16 @@ function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow
   const isResultCopied = isOutputCopied && isErrorCopied;
   const keepsMetadata = isSameRun && (isResultCopied || isPresent(sent.metadata?.traceId));
   const metadata = keepsMetadata ? stored.metadata : sent.metadata;
-  const value = { output: output.value, metadata, error: error.value, verdicts: verdicts.value };
-  return { kind: "settled", value };
+  return {
+    kind: "settled",
+    value: {
+      output: output.value,
+      metadata,
+      error: error.value,
+      verdicts: verdicts.value,
+      evaluators: sent.evaluators,
+    },
+  };
 }
 
 /** A row where nothing is stored that a placeholder could stand for. */
@@ -140,7 +149,7 @@ function rowWithoutPlaceholders({
       isLeftOut({ value, isVerdict: true }) ? null : value,
     ]),
   );
-  return { output, error, metadata: isLeftEmpty ? null : row.metadata, verdicts };
+  return { ...row, output, error, metadata: isLeftEmpty ? null : row.metadata, verdicts };
 }
 
 /** A row beside the stored one, with what tells whether it is stored elsewhere. */
@@ -157,9 +166,10 @@ function placedRow({
   const traceId = sent.metadata?.traceId;
   const elsewhere =
     traceId && traceId !== stored.metadata?.traceId
-      ? (inColumn.get(traceId) ?? save.byTraceId.get(traceId))
+      ? (inColumn.get(lookupKey(traceId)) ?? save.byTraceId.get(lookupKey(traceId)))
       : undefined;
   if (elsewhere) {
+    if (!save.mayCompare({ row: sent, others: [elsewhere] })) return REFUSED;
     const isIncomplete =
       isRowCutShort({ sent, stored: elsewhere, isVerdict }) ||
       rowLacksText({ sent, stored: elsewhere });
@@ -186,9 +196,6 @@ function settledColumn({
   save,
 }: ComparedColumn & Readonly<{ save: SaveContext }>): SettledColumn | Refused {
   const awaited = new Set<number>();
-  const { isOtherRun, displaced } = save;
-  // A save that names another run holds that run's changes, not moved rows.
-  if (!isOtherRun && holdsAmbiguousRow({ sent, stored, isVerdict, displaced })) return REFUSED;
   if (isCopied.every(Boolean)) return { kind: "settled", value: stored, awaited };
 
   const inColumn = rowsByTraceId(stored);
@@ -242,6 +249,11 @@ export function acceptedBoard({
   const plain = plainColumns([sent, stored]);
   const columns = comparedColumns({ sent: rowsByColumn(results), held, plain });
   const save = saveContext({ held, columns, isNamedRun, isOtherRun });
+  const { displaced, mayCompare } = save;
+  // A save that names another run holds that run's changes, not moved rows.
+  if (!isOtherRun && holdsAmbiguousRow({ columns: [...columns.values()], displaced, mayCompare })) {
+    return REFUSED;
+  }
 
   const rows = new Map<string, readonly ResultRow[]>();
   const wholeRows = new Map<string, ReadonlySet<number>>();

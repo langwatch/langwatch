@@ -11,6 +11,7 @@ import {
   EMPTY,
   FAILURE,
   FIRST,
+  manyEmptyEvaluators,
   NEW,
   PLACEHOLDER,
   REFUSED,
@@ -18,6 +19,7 @@ import {
   type Row,
   savedOver,
   SECOND,
+  timed,
 } from "./experiment-board-acceptance.fixture.ts";
 
 const STORED: PersistedResults = {
@@ -150,6 +152,13 @@ describe("given a stored board with results", () => {
     };
 
     expect(saved(sent)).toEqual(sent);
+  });
+
+  /** @scenario "A cell that differs is saved as sent" */
+  it("does not keep the cost of a row sent with another duration", () => {
+    const sent: Row[] = [{ ...FIRST, metadata: { duration: 121, traceId: "trace-1" } }];
+
+    expect(asStored(savedOver({ stored: [FIRST], sent }))).toEqual(resultsOf(sent));
   });
 
   /** @scenario "A cleared cell is saved as cleared" */
@@ -447,6 +456,18 @@ describe("given a large board", () => {
       ].some(([own, held]) => !held || held.some((cell, row) => cell !== own?.[row])),
     );
     expect(replaced).toEqual([]);
+  });
+});
+
+describe("given a small save with many rows and many evaluators that hold no verdict", () => {
+  /** @scenario "A small save cannot hold up the server" */
+  it("takes no time for each evaluator in each row", () => {
+    const sent = manyEmptyEvaluators();
+
+    const { answer, seconds } = timed(() => accepted(sent));
+
+    expect(asStored(answer)).toEqual(sent);
+    expect(seconds).toBeLessThan(5);
   });
 });
 

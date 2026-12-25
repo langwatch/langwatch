@@ -8,11 +8,13 @@ import {
   boardWith,
   EMPTY,
   FIRST,
+  manyEmptyEvaluators,
   NEW,
   PLACEHOLDER,
   resultsOf,
   type Row,
   SECOND,
+  timed,
 } from "./experiment-board-acceptance.fixture.ts";
 
 const READ = [FIRST, SECOND];
@@ -106,6 +108,52 @@ describe("given a save that changed the error of an incomplete result", () => {
     });
 
     expect(errors).toEqual({ agent: ["Edited", null] });
+  });
+});
+
+describe("given an evaluator without a verdict in one row when the board was read", () => {
+  const { verdict } = FIRST;
+  const judgedBy = (exact: unknown[]): PersistedResults => ({
+    ...resultsOf(READ),
+    evaluatorResults: { agent: { exact } },
+  });
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it.each([
+    { cell: "an empty cell", exact: [verdict, null] },
+    { cell: "no cell", exact: [verdict] },
+  ])("keeps the evaluator away once removed, though $cell was filled", ({ exact }) => {
+    const { evaluatorResults } = rebased({
+      sent: { ...resultsOf(READ), evaluatorResults: {} },
+      read: judgedBy(exact),
+      stored: judgedBy([verdict, SECOND.verdict]),
+    });
+
+    expect(evaluatorResults).toEqual({});
+  });
+
+  /** @scenario "A save over a board that moved reads the stored results again" */
+  it.each([
+    { cell: "an empty cell", exact: [verdict, null] },
+    { cell: "no cell", exact: [verdict] },
+  ])("takes the newer verdict where the save still holds $cell", ({ exact }) => {
+    const stored = judgedBy([verdict, SECOND.verdict]);
+
+    const result = rebased({ sent: judgedBy(exact), read: judgedBy(exact), stored });
+
+    expect(result.evaluatorResults).toEqual(stored.evaluatorResults);
+  });
+});
+
+describe("given a small save with many rows and many evaluators that hold no verdict", () => {
+  /** @scenario "A small save cannot hold up the server" */
+  it("takes no time for each evaluator in each row", () => {
+    const sent = manyEmptyEvaluators();
+
+    const { answer, seconds } = timed(() => rebased({ sent, read: sent, stored: sent }));
+
+    expect(answer).toEqual(sent);
+    expect(seconds).toBeLessThan(5);
   });
 });
 

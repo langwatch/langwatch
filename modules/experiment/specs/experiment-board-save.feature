@@ -126,6 +126,19 @@ Feature: A board saved over a stored one keeps its complete results
     Given a stored board without trace ids and with many columns
     When a save holds incomplete rows that each look like a few changed ones, too many in total
     Then the save is refused before all of them are compared
+    And so is one that compares large stored rows again and again, by a trace id or by their values
+
+  @unit
+  Scenario: A complete row is saved however many stored rows look like it
+    Given a stored board without trace ids, with few different outputs and a verdict in each row
+    When a save holds the whole results with one evaluator's verdicts cleared
+    Then the save is accepted, as long as the whole save stays within its limit of comparisons
+
+  @unit
+  Scenario: A small save cannot hold up the server
+    Given a save under 100 KB with thousands of rows
+    When it names thousands of evaluators without a verdict, or a very long field or evaluator
+    Then it is settled without work for each row and evaluator, or for the long name in each value
 
   @unit
   Scenario: An incomplete row that is stored at another place refuses the save

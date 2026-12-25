@@ -21,13 +21,21 @@ export type ResultRow = Readonly<{
   output: unknown;
   metadata: TargetRowMetadata | null | undefined;
   error: string | null | undefined;
+  /** Only those its evaluators have a place for in this row. */
   verdicts: Readonly<Record<string, unknown>>;
+  /** Every evaluator the column holds. One without a verdict here has an empty cell. */
+  evaluators: ReadonlySet<string>;
 }>;
 
 /** A row as it was sent, beside a stored one. Its output may be a verdict itself. */
 export type ComparedRow = Readonly<{ sent: ResultRow; stored: ResultRow; isVerdict: boolean }>;
 
-export const EMPTY_ROW: ResultRow = { output: null, metadata: null, error: null, verdicts: {} };
+export const NO_VERDICTS: Pick<ResultRow, "verdicts" | "evaluators"> = {
+  verdicts: {},
+  evaluators: new Set(),
+};
+
+export const EMPTY_ROW: ResultRow = { output: null, metadata: null, error: null, ...NO_VERDICTS };
 
 export const isEmptyRow = ({ output, metadata, error, verdicts }: ResultRow): boolean =>
   !isPresent(output) &&
@@ -48,7 +56,16 @@ export function plainColumns(
   return new Set(columns.map(({ id }) => id).filter((id) => !verdicts.has(id)));
 }
 
-/** Every column that holds results, by its id. A stored board may lack whole groups. */
+const longest = (lengths: Iterable<number>): number => {
+  let most = 0;
+  for (const length of lengths) most = Math.max(most, length);
+  return most;
+};
+
+/**
+ * Every column that holds results, by its id. A stored board may lack whole groups. Only the
+ * verdicts that were sent take a place: a save can name as many evaluators as it has rows.
+ */
 export function rowsByColumn({
   targetOutputs = {},
   targetMetadata = {},
@@ -60,16 +77,25 @@ export function rowsByColumn({
   );
   return new Map(
     [...ids].map((id) => {
-      const verdicts = Object.entries(evaluatorResults[id] ?? {});
+      const judged = Object.entries(evaluatorResults[id] ?? {});
+      const evaluators = new Set(judged.map(([name]) => name));
       const lists = [targetOutputs[id], targetMetadata[id], errors[id]];
-      const lengths = [...lists, ...verdicts.map(([, list]) => list)].map(
-        (list) => list?.length ?? 0,
+      const length = longest(
+        [...lists, ...judged.map(([, list]) => list)].map((list) => list?.length ?? 0),
       );
-      const rows = Array.from({ length: Math.max(...lengths) }, (_none, index) => ({
+      const verdicts = Array.from({ length }, (): Record<string, unknown> => ({}));
+      for (const [name, list] of judged) {
+        for (const [index, verdict] of list.entries()) {
+          const inRow = verdicts[index];
+          if (inRow) inRow[name] = verdict;
+        }
+      }
+      const rows = verdicts.map((inRow, index) => ({
         output: targetOutputs[id]?.[index],
         metadata: targetMetadata[id]?.[index],
         error: errors[id]?.[index],
-        verdicts: Object.fromEntries(verdicts.map(([name, list]) => [name, list[index]])),
+        verdicts: inRow,
+        evaluators,
       }));
       return [id, rows] as const;
     }),
@@ -121,7 +147,7 @@ export function resultsWithRows({
       const cell = pick(rowAt(id, index));
       return isPresent(cell) ? index + 1 : 0;
     });
-    return Array.from({ length: Math.max(length, ...ends) }, (_none, index) =>
+    return Array.from({ length: longest([length, ...ends]) }, (_none, index) =>
       index < length || whole.has(index) ? (pick(rowAt(id, index)) ?? null) : null,
     );
   };
@@ -134,15 +160,30 @@ export function resultsWithRows({
       names: wholeRows.keys(),
       cellsOf: ({ name, length }) => cellsOf({ id: name, length, pick }),
     });
-  const verdictsOf = (id: string): Record<string, unknown[]> =>
-    withLists({
-      lists: results.evaluatorResults[id] ?? {},
-      names: [...(wholeRows.get(id) ?? [])].flatMap((index) =>
-        Object.keys(rowAt(id, index).verdicts),
-      ),
-      cellsOf: ({ name, length }) =>
-        cellsOf({ id, length, pick: ({ verdicts }) => verdicts[name] }),
-    });
+  // Goes over the verdicts there are, never over every evaluator in every row.
+  const verdictsOf = (id: string): Record<string, unknown[]> => {
+    const lengths = new Map(
+      Object.entries(results.evaluatorResults[id] ?? {}).map(([name, { length }]) => [
+        name,
+        length,
+      ]),
+    );
+    const lists = new Map(
+      [...lengths].map(([name, length]) => [name, Array.from({ length }, (): unknown => null)]),
+    );
+    for (const [index, { verdicts }] of (rows.get(id) ?? []).entries()) {
+      const isWhole = wholeRows.get(id)?.has(index) ?? false;
+      for (const [name, verdict] of Object.entries(verdicts)) {
+        const hasPlace = isWhole || index < (lengths.get(name) ?? 0);
+        if (!hasPlace || !isPresent(verdict)) continue;
+        const list = lists.get(name) ?? [];
+        while (list.length < index) list.push(null);
+        list[index] = verdict;
+        lists.set(name, list);
+      }
+    }
+    return Object.fromEntries(lists);
+  };
 
   return {
     ...results,
@@ -172,6 +213,10 @@ export const isRowCopy = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
   isErrorCopy({ sent, stored }) &&
   Object.entries(sent.verdicts).every(([name, verdict]) =>
     isCellCopy({ sent: verdict, stored: stored.verdicts[name], isVerdict: true }),
+  ) &&
+  Object.entries(stored.verdicts).every(
+    ([name, verdict]) =>
+      Object.hasOwn(sent.verdicts, name) || !sent.evaluators.has(name) || !isPresent(verdict),
   );
 
 /** Whether any cell sent holds a placeholder where the stored row's holds none. */

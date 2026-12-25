@@ -55,6 +55,22 @@ export const asStored = (answer: Answer): PersistedResults => {
   return persistedResultsSchema.parse(JSON.parse(JSON.stringify(results)));
 };
 
+/** An answer and the time it took, for saves that once held up the server for many seconds. */
+export const timed = <Answered>(run: () => Answered): { answer: Answered; seconds: number } => {
+  const start = performance.now();
+  const answer = run();
+  return { answer, seconds: (performance.now() - start) / 1000 };
+};
+
+/** As many rows as evaluators, and not one verdict: under 100 KB as JSON. */
+export const manyEmptyEvaluators = (): PersistedResults => ({
+  ...EMPTY,
+  targetOutputs: { agent: Array.from({ length: 6000 }, () => null) },
+  evaluatorResults: {
+    agent: Object.fromEntries(Array.from({ length: 6000 }, (_none, at) => [`e${at}`, []])),
+  },
+});
+
 /** One row of the "agent" column, as a run leaves it. */
 export type Row = {
   output?: unknown;

@@ -10,6 +10,7 @@ import {
   EMPTY_ROW,
   isRowCopy,
   isRowCutShort,
+  NO_VERDICTS,
   plainColumns,
   type ResultRow,
   resultsWithRows,
@@ -23,8 +24,12 @@ type StoredBoard = Board | null | undefined;
 type Versions<Value> = Readonly<{ sent: Value; read: Value; stored: Value }>;
 
 /** What the save holds, and what was stored since it was read. */
-const heldNames = ({ sent, read, stored }: Versions<readonly string[]>): string[] => [
-  ...new Set([...sent, ...stored.filter((name) => !read.includes(name))]),
+const heldNames = ({
+  sent,
+  read,
+  stored,
+}: Versions<Iterable<string>> & Readonly<{ read: ReadonlySet<string> }>): string[] => [
+  ...new Set([...sent, ...[...stored].filter((name) => !read.has(name))]),
 ];
 
 /** The output with its details and error is one result, and each verdict is another. */
@@ -34,19 +39,21 @@ function rebasedRow({
   stored,
   isVerdict,
 }: Versions<ResultRow> & Readonly<{ isVerdict: boolean }>): ResultRow {
-  const own = { ...sent, verdicts: {} };
+  const own = { ...sent, ...NO_VERDICTS };
   const isUnchanged = isRowCopy({ sent: own, stored: read, isVerdict });
-  const isReplaced = !isRowCopy({ sent: { ...stored, verdicts: {} }, stored: read, isVerdict });
+  const isReplaced = !isRowCopy({ sent: { ...stored, ...NO_VERDICTS }, stored: read, isVerdict });
   // Without a trace id, metadata beside another output or error may be another run's.
   const metadata = sent.metadata?.traceId ? sent.metadata : read.metadata;
   const isIncomplete =
     isMetadataCopy({ sent: sent.metadata, stored: read.metadata }) &&
     isRowCutShort({ sent: { ...own, metadata }, stored: read, isVerdict });
   const keepsStored = isUnchanged || (isReplaced && isIncomplete);
+  // An evaluator that the save still holds has a verdict in this row only if either board does.
+  const inStored = Object.keys(stored.verdicts);
   const names = heldNames({
-    sent: Object.keys(sent.verdicts),
-    read: Object.keys(read.verdicts),
-    stored: Object.keys(stored.verdicts),
+    sent: [...Object.keys(sent.verdicts), ...inStored.filter((name) => sent.evaluators.has(name))],
+    read: read.evaluators,
+    stored: inStored,
   });
   const verdicts = names.map((name) => {
     const cell = { sent: sent.verdicts[name], stored: read.verdicts[name] };
@@ -72,7 +79,7 @@ export function rebasedBoard({
   const onBoard = new Set(sent.targets.map(({ id }) => id));
   const columns = heldNames({
     sent: [...rows.sent.keys()],
-    read: [...rows.read.keys()],
+    read: new Set(rows.read.keys()),
     stored: [...rows.stored.keys()].filter((id) => onBoard.has(id)),
   });
 

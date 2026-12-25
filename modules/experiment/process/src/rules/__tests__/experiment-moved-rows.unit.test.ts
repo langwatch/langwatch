@@ -16,6 +16,7 @@ import {
   type Row,
   savedOver,
   SECOND,
+  timed,
 } from "./experiment-board-acceptance.fixture.ts";
 
 const SECOND_COSTLESS: Row = { ...SECOND, metadata: { duration: 80, traceId: "trace-2" } };
@@ -217,6 +218,15 @@ describe("given rows with trace ids whose own text reads as a placeholder", () =
 
     expect(savedOver({ stored, sent })).toEqual(REFUSED);
   });
+
+  /** @scenario "An incomplete row that is stored at another place refuses the save" */
+  it("refuses a moved row that lacks a text beside a value that changed", () => {
+    const metadata = { cost: 0.01, duration: 6, traceId: "trace-5" };
+    const paris: Row = { output: { reply: "Paris", score: 1 }, metadata };
+    const cut: Row = { output: { reply: PLACEHOLDER, score: 2 }, metadata };
+
+    expect(savedOver({ stored: [FIRST, paris], sent: [cut, FIRST] })).toEqual(REFUSED);
+  });
 });
 
 describe("given a placeholder without a trace in a new row of the stored run", () => {
@@ -274,6 +284,38 @@ describe("given complete rows without trace ids that differ in their cost only",
     const result = savedOver({ stored: [answered, costly, { output: "No" }], sent });
 
     expect(asStored(result)).toEqual(resultsOf(sent));
+  });
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it("saves a row still at its place when the one with a cost is cleared", () => {
+    const sent = [answered, {}];
+
+    expect(asStored(savedOver({ stored: [answered, costly], sent }))).toEqual(resultsOf(sent));
+  });
+});
+
+describe("given complete rows without trace ids and an evaluator the save changes", () => {
+  const judgedRow = (row: number): Row => ({
+    output: row % 2 === 0 ? "Yes" : "No",
+    verdict: { status: "processed", passed: true, details: `About ${row}` },
+  });
+
+  /** @scenario "A complete row is saved however many stored rows look like it" */
+  it.each([45, 1000])("saves %i rows of few different outputs with it cleared", (length) => {
+    const stored = Array.from({ length }, (_none, row) => judgedRow(row));
+    const sent = stored.map(({ output }) => ({ output }));
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(sent));
+  });
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it("saves reordered rows with it removed", () => {
+    const stored = [judgedRow(0), judgedRow(1)];
+    const sent = { ...resultsOf([{ output: "No" }, { output: "Yes" }]), evaluatorResults: {} };
+
+    const answer = acceptedBoard({ sent: boardWith(sent), stored: boardWith(resultsOf(stored)) });
+
+    expect(asStored(answer)).toEqual(sent);
   });
 });
 
@@ -526,5 +568,65 @@ describe("given large columns whose incomplete rows each look like 20 changed on
     expect(answer).toEqual(REFUSED);
     // About 6 with the limit for the whole save, and 25 without it.
     expect(readsPerOutput).toBeLessThan(10);
+  });
+});
+
+describe("given a name of 17,000 characters over many values", () => {
+  const LONG = "n".repeat(17_000);
+  const numbers = Array.from({ length: 5000 }, (_none, at) => at);
+
+  /** @scenario "A small save cannot hold up the server" */
+  it("settles a moved result with such a field in little time", () => {
+    const rowOf = (reply: string): Row => ({ output: { [LONG]: numbers, reply } });
+
+    const { answer, seconds } = timed(() =>
+      savedOver({ stored: [rowOf("One"), {}], sent: [{}, rowOf(PLACEHOLDER)] }),
+    );
+
+    expect(answer).toEqual(REFUSED);
+    expect(seconds).toBeLessThan(5);
+  });
+
+  /** @scenario "A small save cannot hold up the server" */
+  it("settles the moved verdicts of such an evaluator in little time", () => {
+    const judgedBy = (verdicts: unknown[]) =>
+      boardWith({ ...EMPTY, runId: "run-1", evaluatorResults: { agent: { [LONG]: verdicts } } });
+    const stored = judgedBy(numbers.map((score) => ({ score, cost: COST })));
+    const sent = judgedBy(numbers.map((score) => ({ score })).toReversed());
+
+    const { answer, seconds } = timed(() => acceptedBoard({ sent, stored }));
+
+    expect(answer).toEqual(REFUSED);
+    expect(seconds).toBeLessThan(5);
+  });
+});
+
+describe("given a save that compares large stored rows again and again", () => {
+  /** @scenario "A save that needs too many comparisons is refused" */
+  it("refuses many rows that name the trace of one large row", () => {
+    const large = Array.from({ length: 20_000 }, (_none, at) => at);
+    const metadata = { traceId: "trace-1" };
+    const naming = (length: number): Row[] =>
+      Array.from({ length }, (_none, row) => ({ output: [row, "New"], metadata }));
+    const stored = [{ output: large, metadata }];
+
+    expect(savedOver({ stored, sent: naming(100) }).kind).toBe("accepted");
+    expect(savedOver({ stored, sent: naming(5000) })).toEqual(REFUSED);
+  });
+
+  /** @scenario "A save that needs too many comparisons is refused" */
+  it("refuses complete rows that each look like many large ones", () => {
+    const inJudge = (outputs: unknown[]) =>
+      boardWith({ ...EMPTY, runId: "run-1", targetOutputs: { judge: outputs } });
+    const savedWith = (valuesPerRow: number) => {
+      const list = Array.from({ length: valuesPerRow }, (_none, at) => at);
+      const looks = (row: number) => ({ list, across: row % 10, down: Math.floor(row / 10) % 10 });
+      const stored = Array.from({ length: 1000 }, (_none, row) => ({ ...looks(row), row }));
+      const sent = Array.from({ length: 100 }, (_none, row) => looks(row));
+      return acceptedBoard({ sent: inJudge(sent), stored: inJudge(stored) });
+    };
+
+    expect(savedWith(1).kind).toBe("accepted");
+    expect(savedWith(1000)).toEqual(REFUSED);
   });
 });

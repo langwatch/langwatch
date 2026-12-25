@@ -3,13 +3,14 @@
  * stored rows are not.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
+import { type ComparisonLimit, comparisonLimit } from "./experiment-comparison-limit.rules.ts";
+import { lookupKey } from "./experiment-lookup-key.rules.ts";
 import {
   EMPTY_ROW,
   isEmptyRow,
   isRowCopy,
   type ResultRow,
 } from "./experiment-result-rows.rules.ts";
-import { type DisplacedRows, displacedRows } from "./experiment-unidentified-rows.rules.ts";
 
 type Columns<Column> = ReadonlyMap<string, Column>;
 
@@ -27,12 +28,17 @@ export type SaveContext = Readonly<{
   isOtherRun: boolean;
   /** Whether a placeholder of the stored run may be the answer an empty row waits for. */
   mayAnswer: boolean;
-  displaced: DisplacedRows;
-  byTraceId: ReadonlyMap<string | undefined, ResultRow>;
+  /** The stored rows without a trace id that the save does not hold at their place. */
+  displaced: readonly ResultRow[];
+  /** By the lookup key of the trace id. */
+  byTraceId: ReadonlyMap<string, ResultRow>;
+  mayCompare: ComparisonLimit;
 }>;
 
+const traceKeyOf = ({ metadata }: ResultRow): string => lookupKey(metadata?.traceId ?? "");
+
 export const rowsByTraceId = (rows: readonly ResultRow[]): SaveContext["byTraceId"] =>
-  new Map(rows.map((row) => [row.metadata?.traceId, row] as const));
+  new Map(rows.map((row) => [traceKeyOf(row), row] as const));
 
 /** Each column sent beside the stored one of the same id. */
 export const comparedColumns = ({
@@ -74,17 +80,16 @@ export function saveContext({
       return !isKept && !isEmptyRow(row);
     });
   });
-  const sentTraceIds = new Set(
-    [...columns.values()].flatMap(({ sent }) => sent.map(({ metadata }) => metadata?.traceId)),
-  );
+  const sentTraceIds = new Set([...columns.values()].flatMap(({ sent }) => sent.map(traceKeyOf)));
   // A placeholder without a trace id may be a stored result whose trace the save holds nowhere.
   const isAnyGone = moved.some(
-    ({ metadata }) => !!metadata?.traceId && !sentTraceIds.has(metadata.traceId),
+    (row) => !!row.metadata?.traceId && !sentTraceIds.has(traceKeyOf(row)),
   );
   return {
     isOtherRun,
     mayAnswer: isNamedRun && !isAnyGone,
-    displaced: displacedRows(moved),
+    displaced: moved.filter(({ metadata }) => !metadata?.traceId),
     byTraceId: rowsByTraceId([...held.values()].flat()),
+    mayCompare: comparisonLimit(),
   };
 }
