@@ -31,7 +31,7 @@ import {
 import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
-import { type Instant, toDate } from "@langwatch/time";
+import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
@@ -494,7 +494,8 @@ export class PrismaMonitorRepository
   }): Promise<boolean> {
     const revision = toDate(input.revision);
     const { query, queryOnlyPreconditions } = input;
-    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
+    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor. A
+    // switch-off is one: a save that read the monitor on must not switch it on again.
     const { count } = await this.prisma.monitor.updateMany({
       where: {
         id: input.id,
@@ -506,7 +507,7 @@ export class PrismaMonitorRepository
       },
       data: {
         checkType: input.checkType,
-        updatedAt: revision,
+        updatedAt: input.switchOff ? toDate(nowInstant()) : revision,
         ...(input.switchOff ? { enabled: false, piiPriceConfirmedAt: null } : {}),
         ...(queryOnlyPreconditions
           ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }

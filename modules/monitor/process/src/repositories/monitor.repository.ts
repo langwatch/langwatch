@@ -87,7 +87,7 @@ export interface MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
-    /** True switches the monitor off, as the move does with paid PII detection. */
+    /** True switches the monitor off, as the move does with paid PII detection, at a new revision. */
     switchOff?: true;
   }): Promise<boolean>;
   /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */

@@ -2214,6 +2214,29 @@ describe("given Save on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
   });
 
+  /** @scenario "A save that waits stops when the judge becomes PII detection" */
+  it("writes nothing once the judge becomes PII detection, and asks its price on the next Save", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Personal data");
+    await pickEngine("llm_judge");
+    await save();
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+
+    await pickEngine("pii");
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
+    store.describePendingFor = undefined;
+    await name("Personal data, checked");
+    expect(store.writes).toEqual([]);
+
+    await save();
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
+  });
+
   /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
   it("saves nothing and names the issue once the check refuses the query", async () => {
     store.describePendingFor = "";

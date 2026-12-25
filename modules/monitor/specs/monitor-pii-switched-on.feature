@@ -29,7 +29,32 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the move runs
     Then its PII evaluation stays on and the report does not note it
 
+  @unit
+  Scenario: The move leaves a workflow evaluator with an old PII check type on
+    Given an evaluation that runs a workflow or code evaluator, whose check type still names PII detection
+    When the move runs
+    Then it stays on, because it does not run PII detection
+
+  @unit
+  Scenario: A save that read PII detection on does not undo the move's switch-off
+    Given a save that read PII detection while it was on
+    When the move switches it off before that save writes
+    Then the save is refused as out of date and starts again from the stored evaluation
+
   # --- Switching it on ---
+
+  @unit
+  Scenario: A save that names PII detection as the new judge switches it on
+    Given an evaluation that is on with an LLM judge
+    When the editor saves it with PII detection as its check type, and the evaluator's version after it
+    Then the save needs the paid plan and records that it was switched on
+    And a later move leaves it on
+
+  @unit
+  Scenario: PII detection at a label counts as PII detection
+    Given an evaluator whose latest version is an LLM judge and whose label points at PII detection, or the other way round
+    When a member creates an evaluation on that label, moves one to it or switches one on
+    Then the plan is asked for by the version the label points at
 
   @unit
   Scenario: PII detection cannot be switched on without the plan
@@ -103,6 +128,13 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given PII detection that is off and an organization without the paid plan
     When a member switches it on
     Then the dialog says it needs a paid plan and offers no button to switch it on
+
+  @integration
+  Scenario: The dialog waits until it knows PII detection can run
+    Given PII detection that is off
+    When a member switches it on and whether it can run is still being read, or cannot be read
+    Then the dialog switches nothing on until the read answers
+    And a read that failed is said so, with a button to try again
 
   @integration
   Scenario: Saving a new PII evaluation shows its price first

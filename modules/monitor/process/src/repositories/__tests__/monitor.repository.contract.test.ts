@@ -664,6 +664,33 @@ function contractCases(backend: Backend): void {
       expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
     });
 
+    /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
+    it("switches off at a new revision, which a save that read it on is refused by", async () => {
+      const input = creation();
+      const created = await backend.repository().create({ ...input, enabled: true });
+      const key = { id: created.id, projectId: backend.projectId() };
+      const revision = fromDate(created.updatedAt);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      const switchedOff = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: created.checkType,
+        checkType: created.checkType,
+        switchOff: true,
+      });
+
+      expect(switchedOff).toBe(true);
+      await expect(
+        backend.repository().update({
+          ...input,
+          enabled: true,
+          read: { query: created.query ?? null, revision },
+        }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      expect((await backend.repository().findById(key))?.enabled).toBe(false);
+    });
+
     /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
     it("refuses an update whose read row is no longer the stored one", async () => {
       const input = creation();

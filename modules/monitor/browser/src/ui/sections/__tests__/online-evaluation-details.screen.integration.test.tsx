@@ -31,6 +31,7 @@ const { state, calls } = vi.hoisted(() => ({
     toggleError: null as unknown,
     /** Why the PII model cannot run here; null when it can. */
     piiUnavailable: null as Record<string, unknown> | null,
+    piiRead: "ready" as "ready" | "loading" | "error",
     latest: null as { results: Record<string, unknown>[] } | null,
     latestError: null as unknown,
     /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
@@ -39,6 +40,7 @@ const { state, calls } = vi.hoisted(() => ({
   },
   calls: {
     latestRefetch: vi.fn(),
+    piiRefetch: vi.fn(),
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
     written: vi.fn(),
@@ -169,9 +171,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           },
           availableEvaluators: {
             useQuery: () => ({
-              data: {
-                "presidio/pii_detection": { unavailable: state.piiUnavailable ?? undefined },
-              },
+              data:
+                state.piiRead === "ready"
+                  ? { "presidio/pii_detection": { unavailable: state.piiUnavailable ?? undefined } }
+                  : undefined,
+              isError: state.piiRead === "error",
+              refetch: calls.piiRefetch,
             }),
           },
           listOnlineEvaluationLatestResults: {
@@ -803,6 +808,7 @@ describe("given PII detection that is switched off", () => {
       evaluator: null,
     });
     state.piiUnavailable = null;
+    state.piiRead = "ready";
   });
 
   const switchOn = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -861,6 +867,29 @@ describe("given PII detection that is switched off", () => {
       enabled: true,
       confirmsPiiPrice: true,
     });
+  });
+
+  /** @scenario "The dialog waits until it knows PII detection can run" */
+  it("keeps the button busy while the plan is read, so a click switches nothing on", async () => {
+    state.piiRead = "loading";
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    await user.click(within(dialog).getByTestId("pii-switch-on"));
+
+    expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog waits until it knows PII detection can run" */
+  it("says the read failed and offers to try again, with no button to switch it on", async () => {
+    state.piiRead = "error";
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    expect(dialog).toHaveTextContent("Couldn't check PII detection");
+    expect(within(dialog).queryByTestId("pii-switch-on")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(calls.piiRefetch).toHaveBeenCalledTimes(1);
   });
 
   /** @scenario "The dialog says why PII detection cannot be switched on" */

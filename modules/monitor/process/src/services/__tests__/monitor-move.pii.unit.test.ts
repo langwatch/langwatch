@@ -5,7 +5,16 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { harness, itemOf, JUDGE, monitorRow, PII, PROJECT } from "./monitor-move.fixture.ts";
+import { moveSwitchesOff } from "../../rules/monitor-pii.rules.ts";
+import {
+  CALLER,
+  harness,
+  itemOf,
+  JUDGE,
+  monitorRow,
+  PII,
+  PROJECT,
+} from "./monitor-move.fixture.ts";
 
 const evaluation = () =>
   monitorRow({ id: "pii-evaluation", evaluatorId: "pii", checkType: PII.evaluatorType });
@@ -82,6 +91,49 @@ describe("given PII detection that is on when the move runs", () => {
 
     expect((await stored("pii-evaluation"))?.enabled).toBe(true);
     expect(itemOf(report.items, "pii-evaluation")?.query.notes).toEqual([]);
+  });
+
+  /** @scenario "A save that names PII detection as the new judge switches it on" */
+  it("leaves on an evaluation the editor turned into it, whose judge it saved last", async () => {
+    const { app, real, stored, move } = await harness({
+      seed: [monitorRow({ id: "judge-evaluation", evaluatorId: "judge" })],
+      evaluators: { judge: JUDGE },
+    });
+    const saved = await stored("judge-evaluation");
+    await app.update({
+      id: "judge-evaluation",
+      projectId: PROJECT,
+      name: "Personal data",
+      checkType: PII.evaluatorType,
+      evaluatorId: "judge",
+      executionMode: "ON_MESSAGE",
+      preconditions: [],
+      parameters: {},
+      mappings: saved?.mappings ?? null,
+      sample: 1,
+      confirmsPiiPrice: true,
+    });
+    await real.update({ id: "judge", projectId: PROJECT, data: { config: PII }, caller: CALLER });
+
+    const report = await move();
+
+    expect((await stored("judge-evaluation"))?.enabled).toBe(true);
+    expect(itemOf(report.items, "judge-evaluation")?.query.notes).not.toContain("pii_switched_off");
+  });
+
+  /** @scenario "The move leaves a workflow evaluator with an old PII check type on" */
+  it("leaves on a workflow evaluator whose monitor still names the PII check type", () => {
+    const monitor = { checkType: PII.evaluatorType, enabled: true, piiEnabledAt: null };
+    const evaluator = {
+      id: "evaluator_1",
+      type: "workflow",
+      workflowId: "workflow_1",
+      config: {},
+      engine: null,
+    } as const;
+
+    expect(moveSwitchesOff({ ...monitor, evaluator })).toBe(false);
+    expect(moveSwitchesOff({ ...monitor, evaluator: null })).toBe(true);
   });
 
   /** @scenario "A project the move holds keeps its PII detection as it was" */

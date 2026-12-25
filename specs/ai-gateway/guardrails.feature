@@ -271,6 +271,18 @@ Feature: Guardrails wrap every gateway dispatch
       And a guardrail on another evaluator without an enabled monitor still follows its failure mode
 
     @unit
+    Scenario: a guardrail whose monitor cannot be read follows its failure mode
+      Given a guardrail without an enabled monitor, and a read of its switched-off monitors that fails
+      When the gateway checks a request
+      Then a fail-open guardrail allows the request and a fail-closed one blocks it
+
+    @unit
+    Scenario: a block wins over a guardrail whose monitor is still being read
+      Given a guardrail that blocks beside one whose switched-off monitors are still being read
+      When the gateway checks a request
+      Then the answer is the block, with its reason
+
+    @unit
     Scenario: the gateway hands the monitor's mappings to the guardrail check
       Given a guardrail whose monitor maps "question" from the trace input
       When the gateway checks a request

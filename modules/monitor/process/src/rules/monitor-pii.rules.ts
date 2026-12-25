@@ -2,8 +2,9 @@
  * Whether an online evaluation runs PII detection, which is paid.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
+import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import { PII_DETECTION_EVALUATOR, type Evaluator } from "@langwatch/evaluator-contract";
-import type { Monitor } from "@langwatch/monitor-contract";
+import type { Monitor, MonitorUpdateInput } from "@langwatch/monitor-contract";
 import { toDate, type Instant } from "@langwatch/time";
 
 /** What a write that switches PII detection on, or confirms its price, stores. */
@@ -33,16 +34,38 @@ export function evaluatorTypeOr({
   return typeof type === "string" && type.length > 0 ? type : fallback;
 }
 
-/** By its evaluator's type, else by the check type of a monitor without an evaluator row. */
+/** As a run resolves it: a code or workflow evaluator never is, whatever the check type says. */
 export function runsPiiDetection({
   checkType,
   evaluator,
 }: Pick<Monitor, "checkType"> & {
-  evaluator?: Pick<Evaluator, "config"> | null | undefined;
+  /** The version the monitor runs. */
+  evaluator?:
+    | Pick<Evaluator, "id" | "type" | "config" | "engine" | "workflowId">
+    | null
+    | undefined;
 }): boolean {
-  return (
-    evaluatorTypeOr({ config: evaluator?.config, fallback: checkType }) === PII_DETECTION_EVALUATOR
-  );
+  const type = resolveEvaluatorEngine({
+    config: evaluator?.config,
+    checkType,
+    evaluator: evaluator ?? null,
+  });
+  return type === PII_DETECTION_EVALUATOR;
+}
+
+/**
+ * Whether a save turns the evaluation into PII detection: the editor names the new check type here
+ * and saves the evaluator's version after it, so the version read now is still the old judge.
+ */
+export function savesPiiDetectionNext({
+  input,
+  existing,
+}: {
+  input: Pick<MonitorUpdateInput, "checkType" | "confirmsPiiPrice"> & { keepsCheckType?: true };
+  existing: Pick<Monitor, "checkType">;
+}): boolean {
+  if (input.keepsCheckType || input.checkType !== PII_DETECTION_EVALUATOR) return false;
+  return existing.checkType !== PII_DETECTION_EVALUATOR || input.confirmsPiiPrice === true;
 }
 
 /**

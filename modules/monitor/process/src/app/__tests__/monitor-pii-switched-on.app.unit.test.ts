@@ -7,7 +7,12 @@ import type { PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { MonitorCreateInput } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { createMonitorTestApp, FakeMonitorEvaluators } from "./monitor.fixture.ts";
+import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
+import {
+  createMonitorTestApp,
+  createMonitorTestRepositories,
+  FakeMonitorEvaluators,
+} from "./monitor.fixture.ts";
 
 const PROJECT_ID = "project-1";
 const PII_TYPE = "presidio/pii_detection";
@@ -43,6 +48,29 @@ function appWithPlan(access: PiiEvaluationAccess) {
   });
   const isOn = async (id: string) => (await app.getById({ id, projectId: PROJECT_ID })).enabled;
   return { app, plan, isOn };
+}
+
+/** Without the plan, and with each evaluator's production label at the other one's judge. */
+async function appWithLabels() {
+  const configs = {
+    pii: { evaluatorType: PII_TYPE, settings: {} },
+    judge: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Polite?" } },
+  };
+  const evaluators = new FakeMonitorEvaluators(["pii", "judge"], configs);
+  evaluators.labelled.judge = { production: configs.pii };
+  evaluators.labelled.pii = { production: configs.judge };
+  const joined = await Promise.all(
+    ["pii", "judge"].map((id) => evaluators.getById({ id, projectId: PROJECT_ID })),
+  );
+  const app = createMonitorTestApp({
+    evaluators,
+    repositories: createMonitorTestRepositories(
+      MemoryMonitorRepository.create({ evaluators: joined }),
+    ),
+    piiAccess: () => NOT_PAID,
+  });
+  const isOn = async (id: string) => (await app.getById({ id, projectId: PROJECT_ID })).enabled;
+  return { app, isOn };
 }
 
 describe("given an organization without the plan PII detection needs", () => {
@@ -83,6 +111,43 @@ describe("given an organization without the plan PII detection needs", () => {
       PLAN_REQUIRED,
     );
     expect((await app.getById({ id, projectId: PROJECT_ID })).evaluatorId).toBe("judge");
+  });
+
+  /** @scenario "A save that names PII detection as the new judge switches it on" */
+  it("refuses a save whose new judge is saved after it", async () => {
+    const { app } = appWithPlan(NOT_PAID);
+    const { id } = await app.create(judge());
+
+    await expect(
+      app.update({ ...judge(), checkType: PII_TYPE, mappings: {}, id }),
+    ).rejects.toMatchObject(PLAN_REQUIRED);
+    expect((await app.getById({ id, projectId: PROJECT_ID })).checkType).not.toBe(PII_TYPE);
+  });
+
+  /** @scenario "PII detection at a label counts as PII detection" */
+  it("reads the version the label points at, on every write that switches on", async () => {
+    const { app } = await appWithLabels();
+    const pinned = { ...judge(), evaluatorLabel: "production" };
+
+    await expect(app.create(pinned)).rejects.toMatchObject(PLAN_REQUIRED);
+    const off = await app.create({ ...pinned, enabled: false });
+    await expect(
+      app.toggle({ id: off.id, projectId: PROJECT_ID, enabled: true }),
+    ).rejects.toMatchObject(PLAN_REQUIRED);
+    const latest = await app.create(judge());
+    await expect(app.update({ ...pinned, mappings: {}, id: latest.id })).rejects.toMatchObject(
+      PLAN_REQUIRED,
+    );
+  });
+
+  /** @scenario "PII detection at a label counts as PII detection" */
+  it("switches on an evaluator whose label points at an LLM judge", async () => {
+    const { app, isOn } = await appWithLabels();
+    const { id } = await app.create(creation({ evaluatorLabel: "production", enabled: false }));
+
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+    expect(await isOn(id)).toBe(true);
   });
 
   /** @scenario "Everything else about PII detection needs no plan" */

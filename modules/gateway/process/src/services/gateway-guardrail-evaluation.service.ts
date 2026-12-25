@@ -315,23 +315,34 @@ export class GatewayGuardrailEvaluationService {
     return byEvaluator;
   }
 
-  /** Switched-off PII detection allows; any other lost monitor fails by its failure mode. */
+  /** Switched-off PII detection allows; a lost monitor, or a failed read, fails by its mode. */
   private async withoutMonitor({
     projectId,
     guardrail,
     signal,
   }: {
     projectId: string;
-    guardrail: Parameters<typeof guardrailFailureVerdict>[0]["guardrail"] & { evaluatorId: string };
+    guardrail: { id: string; failureMode: string; evaluatorId: string };
     signal: AbortSignal;
-  }): Promise<GuardrailCheckVerdict> {
-    const isSwitchedOff = await untilAborted({
-      signal,
-      work: this.evaluations.isPiiGuardrailSwitchedOff({
-        projectId,
-        evaluatorId: guardrail.evaluatorId,
-      }),
-    });
+  }): Promise<GuardrailOutcome> {
+    let isSwitchedOff: boolean;
+    try {
+      isSwitchedOff = await untilAborted({
+        signal,
+        work: this.evaluations.isPiiGuardrailSwitchedOff({
+          projectId,
+          evaluatorId: guardrail.evaluatorId,
+        }),
+      });
+    } catch (error) {
+      if (signal.aborted) return this.onStopped({ guardrail, signal, by: "cancelled" });
+      logger.warn(
+        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        "guardrail monitor lookup threw",
+      );
+
+      return guardrailFailureVerdict({ guardrail, reason: "guardrail monitor could not be read" });
+    }
     if (isSwitchedOff) return ALLOW;
     return guardrailFailureVerdict({
       guardrail,

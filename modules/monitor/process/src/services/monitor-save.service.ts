@@ -169,7 +169,9 @@ export class MonitorSaveService {
     const resumed = isFullSave && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
-    const read = existing && keepsMarkedSettings({ input, columns }) && monitorReadOf(existing);
+    // So does a save that says on: the upgrade may have switched PII detection off meanwhile.
+    const holdsToRow = keepsMarkedSettings({ input, columns }) || input.enabled === true;
+    const read = existing && holdsToRow && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
         await this.options.monitors.update({

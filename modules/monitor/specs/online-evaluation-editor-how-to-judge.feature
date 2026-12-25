@@ -825,6 +825,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the evaluation saves by itself once the check accepts the query
 
   @integration
+  Scenario: A save that waits stops when the judge becomes PII detection
+    Given Save is waiting for the query's check, with an LLM judge
+    When the member changes the judge to PII detection
+    Then the save stops and nothing is written
+    And the next Save shows the price of PII detection first
+
+  @integration
   Scenario: Save while the query is still being checked shows the issue if the check refuses it
     Given the query's check has not answered yet
     When the member presses Save and the check then refuses the query

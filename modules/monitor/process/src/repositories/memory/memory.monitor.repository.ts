@@ -372,7 +372,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.query && row.query != null) return false;
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
-    if (input.switchOff) Object.assign(row, { enabled: false, piiPriceConfirmedAt: null });
+    if (input.switchOff) {
+      const updatedAt = toDate(nowInstant());
+      Object.assign(row, { enabled: false, piiPriceConfirmedAt: null, updatedAt });
+    }
     if (input.queryOnlyPreconditions) {
       row.preconditions = structuredClone(input.queryOnlyPreconditions);
     }
