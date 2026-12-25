@@ -158,6 +158,13 @@ function fileOfPart(media: MediaPartData | null): FileReading {
   };
 }
 
+/** An address's last segment without its `;` parameters, which are no part of the file's name. */
+function fileNameOf(pathname: string): string {
+  const segment = pathname.slice(pathname.lastIndexOf("/") + 1);
+  const parameters = segment.indexOf(";");
+  return parameters === -1 ? segment : segment.slice(0, parameters);
+}
+
 /** A value that is one file and nothing else: langevals' rule for an image, and audio's twin. */
 function fileOfWholeText(value: string): FileReading {
   const text = value.trim();
@@ -165,8 +172,7 @@ function fileOfWholeText(value: string): FileReading {
   const read = sourceOf(address);
   if (read.kind === "none") return { kind: "text" };
   if (read.source.type === "url") {
-    // The last segment's `;` parameters are no part of the file's name.
-    const pathname = new URL(read.source.url).pathname.replace(/;[^/]*$/, "");
+    const pathname = fileNameOf(new URL(read.source.url).pathname);
     const { source } = read;
     if (IMAGE_PATH.test(pathname)) return { kind: "file", file: { kind: "image", source } };
     if (AUDIO_PATH.test(pathname)) return { kind: "file", file: { kind: "audio", source } };
@@ -196,6 +202,28 @@ type Walk = Readonly<{
   onMessage: (role: MediaPartRole) => number;
 }>;
 
+/** The value of a text that is one JSON object or list. */
+function jsonOf(text: string): { kind: "json"; value: unknown } | { kind: "text" } {
+  if (!/^\s*[[{]/.test(text)) return { kind: "text" };
+  try {
+    return { kind: "json", value: JSON.parse(text.trim()) };
+  } catch {
+    return { kind: "text" };
+  }
+}
+
+/** JSON text with its files taken out, or the text as it was sent when it holds none. */
+function walkJson({ walk, text, value }: { walk: Walk; text: string; value: unknown }): string {
+  let hasFile = false;
+  const visit: Visit = (file, at) => {
+    hasFile = true;
+    return walk.visit(file, at);
+  };
+  const read = walkValue({ walk: { ...walk, visit, depth: walk.depth + 1 }, value });
+  // Written again, a long number or a repeated key would not read as it was sent.
+  return hasFile ? JSON.stringify(read) : text;
+}
+
 function walkText({ walk, text }: { walk: Walk; text: string }): string {
   const at = { ...(walk.role ? { role: walk.role } : {}), message: walk.message };
   const read = sourceOf(text);
@@ -206,15 +234,8 @@ function walkText({ walk, text }: { walk: Walk; text: string }): string {
     walk.onText(text);
     return text;
   }
-  const trimmed = text.trim();
-  if (/^[[{]/.test(trimmed)) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      return JSON.stringify(walkValue({ walk: { ...walk, depth: walk.depth + 1 }, value: parsed }));
-    } catch {
-      // Not one JSON value: read as text below.
-    }
-  }
+  const json = jsonOf(text);
+  if (json.kind === "json") return walkJson({ walk, text, value: json.value });
   const replaced = text.replace(EMBEDDED, (match: string, ...rest: unknown[]) => {
     const found = sourceOf(match);
     if (found.kind === "none") return match;
@@ -283,21 +304,31 @@ function tokenOf({
   return `${TOKEN_OPEN}${index}${TOKEN_CLOSE}`;
 }
 
-/** Marks the files of a text that holds nothing else. */
-function markAlone({ files: { found }, text }: { files: FoundFiles; text: string }): void {
+/** Marks the files of a field that holds nothing else; a file met before is named by it. */
+function markAlone({
+  files: { found },
+  field,
+  scanned,
+}: {
+  files: FoundFiles;
+  field: string;
+  scanned: unknown;
+}): void {
+  const text = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");
   for (const [, index] of text.matchAll(TOKEN)) {
     const entry = found[Number(index)];
-    if (entry) found[Number(index)] = { ...entry, isAlone: true };
+    if (entry && !entry.isAlone) found[Number(index)] = { ...entry, field, isAlone: true };
   }
 }
 
-function scanField({ files, field, value }: { files: FoundFiles; field: string; value: unknown }) {
+type FieldValue = { files: FoundFiles; field: string; value: unknown };
+
+/** A value with its files taken out, and whether any text is left beside them. */
+function scanValue({ files, field, value }: FieldValue): { scanned: unknown; hasText: boolean } {
   if (typeof value === "string") {
     const whole = fileOfWholeText(value);
     if (whole.kind === "file") {
-      const token = tokenOf({ files, file: whole.file, field });
-      markAlone({ files, text: token });
-      return token;
+      return { scanned: tokenOf({ files, file: whole.file, field }), hasText: false };
     }
   }
   let hasText = false;
@@ -313,27 +344,49 @@ function scanField({ files, field, value }: { files: FoundFiles; field: string; 
       onMessage: NO_MESSAGES,
     },
   });
-  if (!hasText) {
-    const text = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");
-    markAlone({ files, text });
-  }
+  return { scanned, hasText };
+}
+
+function scanField({ files, field, value }: FieldValue): unknown {
+  const { scanned, hasText } = scanValue({ files, field, value });
+  if (!hasText) markAlone({ files, field, scanned });
   return scanned;
 }
 
 /** The contexts as the judge lists them, with the parts of a chunk read before its text is. */
-function scanContexts({
-  files,
-  field,
-  value,
-}: {
-  files: FoundFiles;
-  field: string;
-  value: unknown;
-}) {
+function scanContexts({ files, field, value }: FieldValue): unknown {
   const decoded = convertTo(value, "array");
   if (!Array.isArray(decoded)) return value;
-  const items = decoded.map((item: unknown) => scanField({ files, field, value: item }));
-  return (toLangevalsContexts(items) ?? []).map((text) => scanField({ files, field, value: text }));
+  const items = decoded.map((item: unknown) => scanValue({ files, field, value: item }).scanned);
+  const read = (toLangevalsContexts(items) ?? []).map((text) =>
+    scanValue({ files, field, value: text }),
+  );
+  const scanned = read.map((context) => context.scanned);
+  if (!read.some(({ hasText }) => hasText)) markAlone({ files, field, scanned });
+  return scanned;
+}
+
+/**
+ * The files of the side a field's text was captured from. An `input` or `output` that holds its
+ * own side's text has that side's files, though both sides may say the same.
+ */
+function capturedFilesOf({
+  field,
+  text,
+  traceMedia,
+}: {
+  field: string;
+  text: string;
+  traceMedia: JudgeTraceMedia;
+}): readonly JudgeMediaFile[] {
+  if (field === "input" || field === "output") {
+    const own = traceMedia[field];
+    if (own?.text === text) return own.files;
+  }
+  if (text === "") return [];
+  return [traceMedia.input, traceMedia.output].flatMap((side) =>
+    side?.text === text ? side.files : [],
+  );
 }
 
 /** The captured text with the trace's own files after it, for a field that is that text. */
@@ -350,20 +403,18 @@ function withTraceFiles({
   scanned: unknown;
   traceMedia: JudgeTraceMedia | undefined;
 }): unknown {
+  if (!traceMedia) return scanned;
   const text = typeof value === "string" ? value : "";
-  for (const side of ["input", "output"] as const) {
-    const captured = traceMedia?.[side];
-    if (!captured || captured.text !== text || (text === "" && field !== side)) continue;
-    const missing = captured.files.filter((file) => !files.indexOf.has(keyOf(file)));
-    if (missing.length === 0) return scanned;
-    const tokens = missing.map((file) => tokenOf({ files, file, field })).join("\n");
-    if (text.trim() === "") {
-      markAlone({ files, text: tokens });
-      return tokens;
-    }
-    return typeof scanned === "string" ? `${scanned}\n${tokens}` : tokens;
+  const missing = capturedFilesOf({ field, text, traceMedia }).filter(
+    (file) => !files.indexOf.has(keyOf(file)),
+  );
+  if (missing.length === 0) return scanned;
+  const tokens = [...new Set(missing.map((file) => tokenOf({ files, file, field })))].join("\n");
+  if (text.trim() === "") {
+    markAlone({ files, field, scanned: tokens });
+    return tokens;
   }
-  return scanned;
+  return typeof scanned === "string" ? `${scanned}\n${tokens}` : tokens;
 }
 
 /** The named fields with their files taken out, in the order they are named. */
@@ -452,8 +503,9 @@ export function judgeTraceMediaOf(
   const answered = [...roots, ...models.toReversed()]
     .map((span) => answeredFilesOf(span.output?.value))
     .find((files) => files.length > 0);
+  if (!asked && !answered) return {};
   return {
-    ...(asked ? { input: { text: trace.input?.value ?? "", files: asked } } : {}),
-    ...(answered ? { output: { text: trace.output?.value ?? "", files: answered } } : {}),
+    input: { text: trace.input?.value ?? "", files: asked ?? [] },
+    output: { text: trace.output?.value ?? "", files: answered ?? [] },
   };
 }

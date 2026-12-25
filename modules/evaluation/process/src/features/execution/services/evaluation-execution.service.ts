@@ -50,10 +50,10 @@ import type { WorkflowEvaluationService } from "../../evaluators/services/workfl
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
+import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
 import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
-  type EvaluationPlanReader,
 } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import {
@@ -66,6 +66,7 @@ import type {
   EvaluationMonitorReference,
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import {
@@ -237,6 +238,7 @@ export class EvaluationExecutionService {
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
+  private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly languageDetection: EvaluationLanguageDetectionService;
   private readonly traceLoading: EvaluationTraceLoadingService;
@@ -246,6 +248,7 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
+    this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     const { langevalsRun } = this;
     this.languageDetection = EvaluationLanguageDetectionService.create({ ...deps, langevalsRun });
@@ -301,6 +304,15 @@ export class EvaluationExecutionService {
     const systemInstructions = traceSystemInstructionsOf(built.trace.spans);
     const { data, traceMedia } = built;
     return { kind: "built", data, droppedCategories, systemInstructions, traceMedia };
+  }
+
+  /** The files of a trace's input and output, for a caller that holds the rest of its content. */
+  async readTraceMedia(
+    params: Readonly<{ projectId: string; traceId: string; protections: ReadProtections }>,
+  ): Promise<JudgeTraceMedia> {
+    return judgeTraceMediaOf(
+      await this.traceLoading.loadTraceForEvaluation({ ...params, mappings: null }),
+    );
   }
 
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
@@ -465,7 +477,7 @@ export class EvaluationExecutionService {
 
     if (isNativeEvaluatorType(builtInType)) {
       const native = { builtInType, data: data.data, settings };
-      return this.runNativeEvaluation({ ...native, droppedCategories });
+      return this.nativeRun.run({ ...native, droppedCategories });
     }
 
     const { onlineEvaluation } = params;
@@ -476,40 +488,5 @@ export class EvaluationExecutionService {
       return this.languageDetection.run({ ...run, evaluator });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
-  }
-
-  /**
-   * Native evaluators skip the analysis service; both they and the remote ones run through the
-   * shared augmenter, so redaction or drop at ingestion never hides a leak from the result.
-   */
-  private async runNativeEvaluation({
-    builtInType,
-    data,
-    settings,
-    droppedCategories,
-  }: {
-    builtInType: EvaluatorTypes;
-    data: Record<string, unknown>;
-    settings: Record<string, unknown> | undefined;
-    droppedCategories: string[];
-  }): Promise<SingleEvaluationResult> {
-    const nativeStart = performance.now();
-    const nativeResult = await this.deps.evaluators.executeNative({
-      evaluatorType: builtInType,
-      data,
-    });
-    this.deps.telemetry?.record({
-      evaluatorType: builtInType,
-      status: nativeResult.status,
-      durationMs: performance.now() - nativeStart,
-    });
-
-    return this.deps.evaluators.augmentResult({
-      evaluatorType: builtInType,
-      mappedData: data,
-      settings,
-      droppedCategories,
-      result: nativeResult,
-    });
   }
 }

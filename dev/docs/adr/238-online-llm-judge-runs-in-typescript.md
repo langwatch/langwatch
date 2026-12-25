@@ -34,7 +34,7 @@
    is sent wherever the model takes one, and `reasoning_effort` where an OpenAI model always
    reasons; the other generation parameters are not sent. A model the catalogue does not know that
    refuses the saved temperature is asked once more with temperature 1, and at 1 from then on for
-   that project and model, for as long as the process runs. A run with no monitor and no model
+   that project and model, until the process restarts or 1,000 newer refusals push it out. A run with no monitor and no model
    named uses the evaluator catalogue's default model, as langevals does. A run with no monitor is
    refused when the project did not enable its model, and skipped when input, output and contexts
    are all empty, both as langevals does.
@@ -100,10 +100,11 @@
      when the address names an image or audio type. Files the captured input and output leave out
      are added from the trace's own messages, to those two only.
    - **Limits.** 8 files a call, 20 MB together, 10 MB an image (3.75 MB for Claude), 15 MB a clip.
-     PNG, JPEG, GIF and WebP images; WAV and MP3 audio.
-   - **A file that cannot be read.** When it is a whole field, the run is skipped, naming the field
-     and the reason. Beside other content it is left out, the text says so where it was and the
-     details count it.
+     PNG, JPEG, GIF and WebP images; WAV and MP3 audio. A call opens at most 16 files, read or not,
+     and spends at most 30 seconds on them; the rest are not opened.
+   - **A file that cannot be read.** When a field holds nothing else that can be read, the run is
+     skipped, naming the field and the reason. Beside other content it is left out, the text says
+     so where it was and the details count it.
    - **A model that cannot read a kind.** The call is refused with `model_input_unsupported`, which
      names the model. One exception: audio with its text beside it is judged on the text, the judge
      is told the clip was not sent, and the details name the model.
@@ -111,7 +112,8 @@
      sent; audio wins over an image.
    - **Decision models** read text only. A field that is one file is skipped by name, and a file
      beside text is counted in the details. Gemini Decision takes images and audio as input parts.
-   - **Tokens and cost.** Images and audio take room from the judge's token budget. Audio tokens the
+   - **Tokens and cost.** Images and audio take room from the model's window, so less of the text
+     fits beside them. `max_tokens` bounds the text only. Audio tokens the
      provider reports are priced at the model's audio rate, on the run and on the spend row.
 
 ## Rationale / Trade-offs
@@ -127,8 +129,8 @@ model, so no new row appears in the Default models settings.
 ## Consequences
 
 - langevals is not called for these runs; its LLM judges stay for flag-off projects.
-- A draft test whose query selects its own variables reads no files from the trace, only the ones
-  the selected text names.
+- A draft test at trace level reads each trace again for its files, as an online run does; a preview
+  does not.
 
 ## References
 

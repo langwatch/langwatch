@@ -586,6 +586,21 @@ describe("OnlineEvaluationEstimateService", () => {
       });
 
       /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("counts less text where the files fill the model's window", () => {
+        const engine = { kind: "llm_judge" as const, model: "openai/gpt-audio" };
+        const priceOf = (clips: number) =>
+          priceEstimateCall({
+            engine,
+            textBytes: 10_000_000,
+            media: { images: 0, clips },
+            priceModelCall: () => 1,
+          });
+
+        expect(priceOf(8).tokensPerCall).toBe(priceOf(0).tokensPerCall);
+        expect(priceOf(0).tokensPerCall).toBeLessThan(128_000);
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
       it("counts no more files than one judge call carries", () => {
         const engine = { kind: "llm_judge" as const, model: "gemini/gemini-3.8-flash" };
         const media = { images: 30, clips: 10 };

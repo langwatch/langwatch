@@ -18,6 +18,7 @@ import {
   judgeMediaViewOf,
 } from "../../../rules/evaluation-judge-media.rules.ts";
 import { llmJudgeFieldNamesOf } from "../../../rules/evaluation-llm-judge.rules.ts";
+import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 
 type EvaluationDecisionMediaDeps = Readonly<{
@@ -59,7 +60,10 @@ export class EvaluationDecisionMediaService {
     resolve: () => Promise<DecisionModelResolution>;
     signal: AbortSignal | undefined;
   }): Promise<EvaluationDecisionMedia> {
-    const scan = judgeMediaScanOf({ data, names: llmJudgeFieldNamesOf({ prompt }), traceMedia });
+    // What the judge reads beside the usual fields: a conversation too, though no prompt names it.
+    const named = instantEvalJudgeInputsOf({ data, prompt }).named ?? [];
+    const names = [...llmJudgeFieldNamesOf({ prompt }), ...named.map(({ name }) => name)];
+    const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
     if (found.length === 0 || !(await isOn())) return { kind: "read", view: NO_FILES };
     const resolved = await resolve();

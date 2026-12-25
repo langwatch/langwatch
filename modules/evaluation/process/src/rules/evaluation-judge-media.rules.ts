@@ -33,6 +33,11 @@ export const JUDGE_AUDIO_MAX_BYTES = 15 * MEGABYTE;
 /** Every file of one call: 27 MB as base64, inside the AI gateway's 32 MiB request limit. */
 export const JUDGE_MEDIA_MAX_TOTAL_BYTES = 20 * MEGABYTE;
 
+/** Files one judge call opens from storage or an address, read or not: each one costs time. */
+export const JUDGE_MEDIA_MAX_OPENED = 16;
+/** How long one judge call reads files for, all of them together. */
+export const JUDGE_MEDIA_READ_TIMEOUT_MS = 30_000;
+
 /** The image types every judge provider reads. */
 export const JUDGE_IMAGE_MEDIA_TYPES: readonly string[] = [
   "image/png",
@@ -57,7 +62,7 @@ export function judgeImageMaxBytesOf(model: string | undefined): number {
 
 /** Why a file did not reach the judge. */
 export type JudgeMediaLeftOut =
-  | Readonly<{ why: "not_available" | "too_many" | "cut" }>
+  | Readonly<{ why: "not_available" | "too_many" | "not_opened" | "cut" }>
   | Readonly<{ why: "too_large"; limitBytes: number }>
   | Readonly<{ why: "unreadable_type"; mediaType: string }>
   /** The judge reads text only, so the file was not opened. */
@@ -127,6 +132,9 @@ function megabytesOf(bytes: number): string {
   return `${Number((bytes / MEGABYTE).toFixed(2))} MB`;
 }
 
+/** A type as a file's sender names it, short enough and plain enough to print. */
+const PRINTABLE_TYPE = /^[a-z]{1,20}\/[\w.+-]{1,60}$/;
+
 /** Why a file was left out, to end "the file is ...". */
 function reasonOf(left: JudgeMediaLeftOut): string {
   switch (left.why) {
@@ -134,12 +142,16 @@ function reasonOf(left: JudgeMediaLeftOut): string {
       return "not available";
     case "too_many":
       return `over the limit of ${JUDGE_MEDIA_MAX_FILES} files or ${megabytesOf(JUDGE_MEDIA_MAX_TOTAL_BYTES)} a call`;
+    case "not_opened":
+      return `not opened: a judge opens up to ${JUDGE_MEDIA_MAX_OPENED} files a call, for up to ${JUDGE_MEDIA_READ_TIMEOUT_MS / 1_000} seconds`;
     case "cut":
       return "cut short in the trace";
     case "too_large":
       return `larger than the ${megabytesOf(left.limitBytes)} limit`;
     case "unreadable_type":
-      return `of type ${left.mediaType}, which a judge cannot read`;
+      return PRINTABLE_TYPE.test(left.mediaType)
+        ? `of type ${left.mediaType}, which a judge cannot read`
+        : "of a type a judge cannot read";
     case "text_only":
       return `not read by ${left.model}, which reads text only`;
   }
@@ -149,7 +161,20 @@ function nounOf(kind: string): string {
   return kind === "image" || kind === "audio" ? kind : "file";
 }
 
-/** The skip of a run whose field is one file that could not be read. */
+/** The fields that hold files alone and had at least one of them sent. */
+function readFieldsOf({
+  found,
+  outcomes,
+}: {
+  found: readonly FoundJudgeMedia[];
+  outcomes: readonly JudgeMediaOutcome[];
+}): ReadonlySet<string> {
+  return new Set(
+    found.flatMap(({ field }, index) => (outcomes[index]?.kind === "sent" ? [field] : [])),
+  );
+}
+
+/** The skip of a run with a field that holds files alone, none of which could be read. */
 export function judgeMediaSkipOf({
   found,
   outcomes,
@@ -157,9 +182,11 @@ export function judgeMediaSkipOf({
   found: readonly FoundJudgeMedia[];
   outcomes: readonly JudgeMediaOutcome[];
 }): { kind: "skip"; details: string; reason: EvaluatorFailureCause } | { kind: "readable" } {
+  const read = readFieldsOf({ found, outcomes });
   for (const [index, file] of found.entries()) {
     const outcome = outcomes[index];
-    if (!file.isAlone || outcome?.kind !== "left_out" || outcome.why === "too_many") continue;
+    if (!file.isAlone || read.has(file.field)) continue;
+    if (outcome?.kind !== "left_out" || outcome.why === "too_many") continue;
     return {
       kind: "skip",
       details: `The ${file.field} cannot be judged: its ${nounOf(file.kind)} is ${reasonOf(outcome)}`,

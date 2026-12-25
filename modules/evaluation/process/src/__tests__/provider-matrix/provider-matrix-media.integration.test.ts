@@ -14,6 +14,17 @@ import { matrixModelsOf, MatrixSession } from "./provider-matrix.session.ts";
 const env = process.env;
 const enabled = env.EVALUATION_PROVIDER_MATRIX === "1" && Boolean(env.MATRIX_SPEECH_FILE);
 const MODELS = matrixModelsOf(env);
+/** What each measured model reads; a refusal passes only for a kind that is not listed. */
+const READS: readonly (readonly [name: RegExp, kinds: readonly ("image" | "audio")[]])[] = [
+  [/gpt-audio/, ["audio"]],
+  [/gpt-6-luna|claude/, ["image"]],
+  [/gemini/, ["image", "audio"]],
+];
+const reads = (model: string, kind: "image" | "audio"): boolean => {
+  const listed = READS.find(([name]) => name.test(model));
+  if (!listed) throw new Error(`List what ${model} reads in READS`);
+  return listed[1].includes(kind);
+};
 const REPOSITORY = new URL("../../../../../../", import.meta.url);
 
 const dataUriOf = ({ path, mediaType }: { path: string | URL; mediaType: string }) =>
@@ -106,12 +117,12 @@ describe.skipIf(!enabled)("a judge over real pictures and a voice clip", () => {
     for (const model of MODELS) {
       for (const wanted of IMAGES) {
         const sample = await judgeCase(wanted, model);
-        // A model that reads audio only says so before the provider is asked.
-        if (sample.errorCode === "model_input_unsupported") continue;
-        expect({ model, cell: wanted.cell, verdict: sample.verdict }).toEqual({
+        const isRefused = sample.errorCode === "model_input_unsupported";
+        expect({ model, cell: wanted.cell, isRefused, verdict: sample.verdict }).toMatchObject({
           model,
           cell: wanted.cell,
-          verdict: wanted.expected,
+          isRefused: !reads(model, "image"),
+          ...(reads(model, "image") ? { verdict: wanted.expected } : {}),
         });
       }
     }
@@ -129,7 +140,7 @@ describe.skipIf(!enabled)("a judge over real pictures and a voice clip", () => {
         }).toEqual({
           model,
           cell: wanted.cell,
-          answer: isRefused ? `"${model}" does not read audio input.` : wanted.expected,
+          answer: reads(model, "audio") ? wanted.expected : `"${model}" does not read audio input.`,
         });
       }
     }

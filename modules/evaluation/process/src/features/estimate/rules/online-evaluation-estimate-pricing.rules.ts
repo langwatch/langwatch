@@ -148,8 +148,12 @@ function priceJudgeCall({
   media: EstimateMedia;
   priceModelCall: PriceModelCall;
 }): EstimateCallPrice {
-  const budget = llmJudgeTokenBudgetOf({ maxTokens: undefined, model: engine.model });
   const { imageTokens, audioTokens } = mediaTokensOf({ model: engine.model, media });
+  const budget = llmJudgeTokenBudgetOf({
+    maxTokens: undefined,
+    model: engine.model,
+    mediaTokens: imageTokens + audioTokens,
+  });
   const textTokens = Math.min(Math.ceil(textBytes / BYTES_PER_TOKEN), budget);
   const promptTokens = textTokens + LLM_JUDGE_FRAMING_TOKENS + imageTokens;
   const tokensPerCall = promptTokens + audioTokens;

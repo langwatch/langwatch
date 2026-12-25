@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import {
   createSsrfUrlValidator,
   type EgressTlsPolicy,
@@ -31,17 +33,24 @@ export class HttpEvaluationMediaLinkChannel implements EvaluationMediaLinkChanne
   private constructor(
     private readonly validate: SsrfUrlValidator,
     private readonly tls: EgressTlsPolicy,
+    private readonly timeoutMs: number,
   ) {}
 
   static create({
     policy,
+    validate,
+    timeoutMs = MEDIA_LINK_TIMEOUT_MS,
   }: {
     policy: EvaluationMediaEgressPolicy;
+    /** Checks each address and hop; the policy's own fence unless a test stands in for it. */
+    validate?: SsrfUrlValidator;
+    timeoutMs?: number;
   }): HttpEvaluationMediaLinkChannel {
     const { blockLocal, allowedHosts, verifyTls } = policy;
     return new HttpEvaluationMediaLinkChannel(
-      createSsrfUrlValidator({ blockLocal, allowedHosts: [...allowedHosts] }),
+      validate ?? createSsrfUrlValidator({ blockLocal, allowedHosts: [...allowedHosts] }),
       { rejectUnauthorized: verifyTls },
+      timeoutMs,
     );
   }
 
@@ -56,15 +65,19 @@ export class HttpEvaluationMediaLinkChannel implements EvaluationMediaLinkChanne
   }): Promise<EvaluationMediaLinkRead> {
     signal?.throwIfAborted();
     const finished = new AbortController();
-    const stops = [finished.signal, AbortSignal.timeout(MEDIA_LINK_TIMEOUT_MS)];
+    const stops = [finished.signal, AbortSignal.timeout(this.timeoutMs)];
+    const stop = AbortSignal.any(signal ? [...stops, signal] : stops);
+    // The address lookup takes no signal, so a slow one is left behind once the time is up.
+    const validate: SsrfUrlValidator = (address, options) =>
+      beforeStop({ work: () => this.validate(address, options), stop });
     try {
       const response = await fetchValidatedDestination(
-        await this.validate(url),
+        await validate(url),
         {
           method: "GET",
-          signal: AbortSignal.any(signal ? [...stops, signal] : stops),
+          signal: stop,
           followRedirects: true,
-          revalidate: this.validate,
+          revalidate: validate,
         },
         this.tls,
       );
@@ -86,6 +99,15 @@ export class HttpEvaluationMediaLinkChannel implements EvaluationMediaLinkChanne
       finished.abort();
     }
   }
+}
+
+/** The work's answer, or the signal's own reason once it aborts, whichever is first. */
+function beforeStop<T>({ work, stop }: { work: () => Promise<T>; stop: AbortSignal }): Promise<T> {
+  stop.throwIfAborted();
+  const stopped = once(stop, "abort").then((): never => {
+    throw stop.reason;
+  });
+  return Promise.race([work(), stopped]);
 }
 
 async function readUpTo({

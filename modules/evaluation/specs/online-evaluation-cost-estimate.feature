@@ -151,6 +151,7 @@ Feature: Cost strip for a draft online evaluation
       And a clip is counted as 60 seconds of audio at the model's audio rate
       And no more files are counted than one judge call carries
       And a kind of file the model does not read costs nothing
+      And the files leave less of the model's window for the text
 
     @unit
     Scenario: An LLM judge on an unknown model is not priced

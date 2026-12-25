@@ -1,4 +1,7 @@
-/** A public file as read, or why it was not; an address's own answer is never put in a result. */
+/**
+ * A public file as read, or why it was not. `mediaType` is what the address answered, so only a
+ * plain type name of it is ever put in a result.
+ */
 export type EvaluationMediaLinkRead =
   | Readonly<{ kind: "read"; mediaType: string; bytes: Uint8Array }>
   | Readonly<{ kind: "not_available" }>

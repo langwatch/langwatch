@@ -218,6 +218,7 @@ function harness({
         const lost = { droppedCategories: [], systemInstructions: "", traceMedia: {} };
         return { kind: "built", data, ...lost };
       },
+      readTraceMedia: async () => ({}),
     },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),

@@ -48,6 +48,19 @@ Feature: An LLM judge reads the images and audio it is asked about
     When an online evaluation judges the captured input and output
     Then the image is sent with the input and the audio with the output
     And a variable that is not the captured text gets no file added
+    And an input and an output with the same text each get their own files only
+
+  @unit
+  Scenario: JSON text with no file in it is sent as it was written
+    Given an output that is JSON text and holds no file
+    When a judge reads it
+    Then a long number, a trailing zero and the spacing reach the judge unchanged
+
+  @unit
+  Scenario: The search for files stays fast on any text
+    Given a judged text of 200 KB, such as an address of semicolons
+    When its files are looked for
+    Then the search reads the text in one pass
 
   # --- Where media is read from ---
 
@@ -65,7 +78,38 @@ Feature: An LLM judge reads the images and audio it is asked about
     Then the run is skipped, naming the output and the reason
     And a public image is read up to the size limit
 
+  @unit
+  Scenario: The type an address answers is printed only when it is a plain type name
+    Given an output that is a public address
+    When the address answers with a type that is not a plain type name
+    Then the run is skipped as a type a judge cannot read, and the answer is not repeated
+
+  @unit
+  Scenario: A file that was cut short in the trace is never sent
+    Given base64 that the trace holds only the start of
+    When a judge reads it
+    Then no file is sent, and an output that is that file is skipped, naming the reason
+    And beside text the result details count it
+
+  @unit
+  Scenario: A field that also holds something readable is judged without its unread file
+    Given contexts that hold a file that is not available, and a text or an image that is
+    When a judge reads them
+    Then the run is judged and the result details count the file it did not get
+
+  @unit
+  Scenario: The skip names the field that is the unread file
+    Given an input that mentions a file in a sentence and an output that is that file
+    When the file is not available
+    Then the run is skipped, naming the output
+
   # --- Refusals ---
+
+  @unit
+  Scenario: Audio of a type no judge reads is skipped by name
+    Given an output that is a voice clip that is neither WAV nor MP3
+    When a judge reads it
+    Then the run is skipped, naming the type, and no model is called
 
   @unit
   Scenario: A model that cannot read an image refuses by name
@@ -103,6 +147,33 @@ Feature: An LLM judge reads the images and audio it is asked about
     When a judge reads it
     Then the files over the limit are not sent and the text says so where each one was
     And the result details count the files the judge did not get
+    And the files sent are never more than 20 MB together
+
+  @unit
+  Scenario: Files take room from the text a judge reads
+    Given a text that fits the judge's model on its own
+    When the call also carries a voice clip that takes most of the model's window
+    Then the text is cut to what is left and the clip is sent
+
+  @unit
+  Scenario: A call opens a small number of files, read or not
+    Given a readable trace that names more than 16 stored files, none of them available
+    When a judge reads it
+    Then 16 files are asked for and no more
+    And the result details count the rest as not opened
+
+  @unit
+  Scenario: The files of a call are read within one time limit
+    Given a file whose bytes never arrive, or an address whose check never ends
+    When a judge reads it
+    Then the reading stops at the time limit and the files left are not opened
+    And the judge is asked about the rest of the content
+
+  @unit
+  Scenario: A caller who stops ends the reading of files
+    Given a judge call that is reading a file
+    When the caller stops
+    Then the file is closed and no other is opened
 
   # --- What is recorded ---
 
@@ -128,6 +199,25 @@ Feature: An LLM judge reads the images and audio it is asked about
     When the content holds text and an image
     Then the text is judged as before
     And the result details say the model did not read one image
+
+  @unit
+  Scenario: A conversation the prompt does not name is read for files too
+    Given a decision judge whose prompt names no variable, and content that is a conversation only
+    When the conversation holds an image
+    Then the image is handled like one in any other field
+
+  @unit
+  Scenario: With the flag off a decision judge reads the text as before
+    Given a project with release_online_evaluations_editor off
+    When a decision judge reads an output that is an image
+    Then the text is judged as it is and the result details say nothing of files
+
+  @unit
+  Scenario: A kept verdict is never reused for a call with files
+    Given a monitor whose decision verdicts are kept
+    When it judges a text with an image twice
+    Then the model is asked both times
+    And a text with no file is asked about once
 
   @unit
   Scenario: Gemini Decision reads the media

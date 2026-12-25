@@ -148,6 +148,8 @@ export type DraftTestTraceInput = Readonly<{
   variables: Record<string, unknown>;
   /** The input the draft's own mappings built, or the answer of a trace they build none for. */
   mapped?: MappedDraftInput;
+  /** The files of the trace's input and output, for a draft that judges its query's variables. */
+  traceMedia?: JudgeTraceMedia;
 }>;
 
 /** What the mappings of a draft whose query selects no variable give for one trace (ADR-274). */

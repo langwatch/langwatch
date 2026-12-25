@@ -38,7 +38,7 @@ export async function judgeDraftTrace({
   const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
   if (callFree.kind === "answered") return callFree.result;
   const { evaluatorType } = draft;
-  const { droppedCategories, systemInstructions, traceMedia } = mapped ?? {};
+  const { droppedCategories, systemInstructions, traceMedia = input.traceMedia } = mapped ?? {};
   const run = Promise.resolve()
     .then(() =>
       deps.runner.runDraft({

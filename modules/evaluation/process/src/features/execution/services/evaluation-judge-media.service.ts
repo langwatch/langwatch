@@ -4,7 +4,8 @@
  * @see modules/evaluation/specs/judge-media.feature
  */
 import { HandledError } from "@langwatch/handled-error";
-import type { StoredObjectApi } from "@langwatch/stored-object-contract";
+import { JUDGE_AUDIO_MEDIA_TYPES } from "@langwatch/model-provider-contract";
+import type { StoredObjectApi, StoredObjectByteStream } from "@langwatch/stored-object-contract";
 
 import type { EvaluationMediaLinkChannel } from "../../../channels/evaluation-media-link.channel.ts";
 import type {
@@ -15,22 +16,28 @@ import {
   JUDGE_AUDIO_MAX_BYTES,
   JUDGE_IMAGE_MEDIA_TYPES,
   JUDGE_MEDIA_MAX_FILES,
+  JUDGE_MEDIA_MAX_OPENED,
   JUDGE_MEDIA_MAX_TOTAL_BYTES,
+  JUDGE_MEDIA_READ_TIMEOUT_MS,
   judgeImageMaxBytesOf,
   type JudgeMediaOutcome,
   judgeMediaTypeOf,
 } from "../../../rules/evaluation-judge-media.rules.ts";
+import { untilAborted } from "./evaluation-until-aborted.service.ts";
 
 /** A file's bytes as its source gave them, before its type is checked. */
 type JudgeFileRead =
   | { kind: "read"; mediaType: string; bytes: Uint8Array }
   | { kind: "not_available" }
+  | { kind: "not_opened" }
   | { kind: "too_large" }
   | { kind: "cut" };
 
 type EvaluationJudgeMediaDeps = Readonly<{
   storedObjects: Pick<StoredObjectApi, "readById">;
   links: EvaluationMediaLinkChannel;
+  /** How long one call reads files for, all of them together. */
+  readTimeoutMs?: number;
 }>;
 
 type ReadCall = Readonly<{
@@ -39,6 +46,9 @@ type ReadCall = Readonly<{
   model: string | undefined;
   signal?: AbortSignal | undefined;
 }>;
+
+/** One file's read: `deadline` ends the reads of the whole call. */
+type FileCall = ReadCall & Readonly<{ file: JudgeMediaFile; deadline: AbortSignal }>;
 
 export class EvaluationJudgeMediaService {
   static create(deps: EvaluationJudgeMediaDeps): EvaluationJudgeMediaService {
@@ -52,15 +62,25 @@ export class EvaluationJudgeMediaService {
     found,
     ...call
   }: ReadCall & { found: readonly FoundJudgeMedia[] }): Promise<JudgeMediaOutcome[]> {
+    const deadline = AbortSignal.timeout(this.deps.readTimeoutMs ?? JUDGE_MEDIA_READ_TIMEOUT_MS);
     const outcomes: JudgeMediaOutcome[] = [];
+    let opened = 0;
     let files = 0;
     let bytes = 0;
     for (const file of found) {
+      call.signal?.throwIfAborted();
       if (files >= JUDGE_MEDIA_MAX_FILES || bytes >= JUDGE_MEDIA_MAX_TOTAL_BYTES) {
         outcomes.push({ kind: "left_out", why: "too_many" });
         continue;
       }
-      const outcome = await this.readOne({ ...call, file });
+      if (file.source.type === "stored" || file.source.type === "url") {
+        if (opened >= JUDGE_MEDIA_MAX_OPENED || deadline.aborted) {
+          outcomes.push({ kind: "left_out", why: "not_opened" });
+          continue;
+        }
+        opened += 1;
+      }
+      const outcome = await this.readOne({ ...call, deadline, file });
       if (outcome.kind !== "sent") {
         outcomes.push(outcome);
       } else if (bytes + outcome.bytes.byteLength > JUDGE_MEDIA_MAX_TOTAL_BYTES) {
@@ -74,10 +94,7 @@ export class EvaluationJudgeMediaService {
     return outcomes;
   }
 
-  private async readOne({
-    file,
-    ...call
-  }: ReadCall & { file: JudgeMediaFile }): Promise<JudgeMediaOutcome> {
+  private async readOne({ file, ...call }: FileCall): Promise<JudgeMediaOutcome> {
     const imageLimit = judgeImageMaxBytesOf(call.model);
     // A stored file's kind is known once it is read, so it is read up to the larger limit.
     const readLimit = file.kind === "image" ? imageLimit : JUDGE_AUDIO_MAX_BYTES;
@@ -88,7 +105,9 @@ export class EvaluationJudgeMediaService {
     if (read.kind !== "read") return { kind: "left_out", why: read.kind };
     const { bytes } = read;
     const mediaType = judgeMediaTypeOf({ bytes, declared: read.mediaType });
-    if (mediaType.startsWith("audio/")) return { kind: "sent", type: "audio", mediaType, bytes };
+    if (JUDGE_AUDIO_MEDIA_TYPES.includes(mediaType)) {
+      return { kind: "sent", type: "audio", mediaType, bytes };
+    }
     if (!JUDGE_IMAGE_MEDIA_TYPES.includes(mediaType)) {
       return { kind: "left_out", why: "unreadable_type", mediaType };
     }
@@ -103,17 +122,26 @@ export class EvaluationJudgeMediaService {
     projectId,
     maxBytes,
     signal,
-  }: ReadCall & { file: JudgeMediaFile; maxBytes: number }): Promise<JudgeFileRead> {
+    deadline,
+  }: FileCall & { maxBytes: number }): Promise<JudgeFileRead> {
+    const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    /** A file the call's own time ran out on is left out; a caller who stopped ends the call. */
+    const orNotOpened = (error: unknown): JudgeFileRead => {
+      if (signal?.aborted || !deadline.aborted) throw error;
+      return { kind: "not_opened" };
+    };
     switch (source.type) {
       case "cut":
         return { kind: "cut" };
       case "url":
-        return this.deps.links.read({ url: source.url, maxBytes, signal });
+        return this.deps.links.read({ url: source.url, maxBytes, signal: stop }).catch(orNotOpened);
       case "stored":
         // A run reads its own project's files only; a reference is text anyone could write.
         return source.projectId !== undefined && source.projectId !== projectId
           ? { kind: "not_available" }
-          : this.storedBytesOf({ projectId, id: source.id, maxBytes });
+          : this.storedBytesOf({ projectId, id: source.id, maxBytes, signal: stop }).catch(
+              orNotOpened,
+            );
       case "data": {
         if ((source.base64.length * 3) / 4 > maxBytes + 2) return { kind: "too_large" };
         const bytes = Buffer.from(source.base64, "base64");
@@ -127,14 +155,19 @@ export class EvaluationJudgeMediaService {
     projectId,
     id,
     maxBytes,
+    signal,
   }: {
     projectId: string;
     id: string;
     maxBytes: number;
+    signal: AbortSignal;
   }): Promise<JudgeFileRead> {
     let stored: Awaited<ReturnType<StoredObjectApi["readById"]>>;
     try {
-      stored = await this.deps.storedObjects.readById({ projectId, id });
+      stored = await untilAborted({
+        work: this.deps.storedObjects.readById({ projectId, id }),
+        signal,
+      });
     } catch (error) {
       if (HandledError.isHandled(error) && error.code === "stored_object_not_found") {
         return { kind: "not_available" };
@@ -142,14 +175,38 @@ export class EvaluationJudgeMediaService {
       throw error;
     }
     if (!("stream" in stored)) return { kind: "not_available" };
-    const chunks: Uint8Array[] = [];
-    let size = stored.row.size_bytes > maxBytes ? stored.row.size_bytes : 0;
-    for await (const chunk of stored.stream) {
+    const { row, stream } = stored;
+    const read = await readUpTo({ stream, declared: row.size_bytes, maxBytes, signal });
+    return read.kind === "read" ? { ...read, mediaType: row.media_type } : read;
+  }
+}
+
+/** The stream's bytes up to a limit; past it, or once the signal aborts, the stream is closed. */
+async function readUpTo({
+  stream,
+  declared,
+  maxBytes,
+  signal,
+}: {
+  stream: StoredObjectByteStream;
+  declared: number;
+  maxBytes: number;
+  signal: AbortSignal;
+}): Promise<{ kind: "read"; bytes: Uint8Array } | { kind: "too_large" }> {
+  const iterator = stream[Symbol.asyncIterator]();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (declared <= maxBytes) {
+      const next = await untilAborted({ work: iterator.next(), signal });
+      if (next.done) return { kind: "read", bytes: Buffer.concat(chunks) };
+      size += next.value.byteLength;
       if (size > maxBytes) break;
-      size += chunk.byteLength;
-      chunks.push(chunk);
+      chunks.push(next.value);
     }
-    if (size > maxBytes) return { kind: "too_large" };
-    return { kind: "read", mediaType: stored.row.media_type, bytes: Buffer.concat(chunks) };
+    return { kind: "too_large" };
+  } finally {
+    // Not awaited: a stream that stalled answers this only once its pending chunk arrives.
+    iterator.return?.().catch(() => undefined);
   }
 }
