@@ -35,6 +35,7 @@ export const reads = {
     "modules/suite/browser/src/**/*",
   ],
   "@langwatch/analytics-process": [
+    "apps/tasks/src/storage-seed/dashboards-demo-langy.ts",
     "dev/docs/**/*",
     "docs/api-reference/query/**/*",
     "docs/features/langwatchql/**/*",

@@ -102,3 +102,16 @@ func TestASchemaImportFailureStopsTheRun(t *testing.T) {
 		t.Fatalf("a failed schema import wrote pages without their contracts (exit %d):\n%s", code, stderr.String())
 	}
 }
+
+func TestGateNamesThePermissionAskedOnlyWithAField(t *testing.T) {
+	gate := Gate{
+		Kind:        "permission",
+		Detail:      "evaluations:create",
+		Resolved:    true,
+		WhenPresent: []FieldPermission{{Field: "thread_id", Permission: "traces:view"}},
+	}
+	want := "Permission `evaluations:create`, and `traces:view` when `thread_id` is sent."
+	if got := gateText(gate); got != want {
+		t.Fatalf("gateText = %q, want %q", got, want)
+	}
+}

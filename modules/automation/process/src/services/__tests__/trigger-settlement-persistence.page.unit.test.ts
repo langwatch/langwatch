@@ -155,8 +155,10 @@ describe("given a page of settled matches dispatching together", () => {
 
       expect(warn).toHaveBeenCalledWith(
         expect.objectContaining({
-          errorType: "DispatchError",
-          errorMessage: "dataset write timed out",
+          error: expect.objectContaining({
+            name: "DispatchError",
+            message: "dataset write timed out",
+          }) as unknown,
           failed: 1,
         }),
         expect.stringContaining("Retrying the page"),

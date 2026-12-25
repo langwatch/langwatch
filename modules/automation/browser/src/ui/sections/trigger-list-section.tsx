@@ -224,7 +224,11 @@ function TriggerListSection({
                     </ListTable.Cell>
                     <ListTable.Cell>
                       <VStack align="start" gap={1} minWidth={0}>
-                        <Text textStyle="sm" data-testid="automation-condition">
+                        <Text
+                          textStyle="sm"
+                          overflowWrap="anywhere"
+                          data-testid="automation-condition"
+                        >
                           {condition}
                         </Text>
                         <NeverMatchesChip filters={trigger.filters} />

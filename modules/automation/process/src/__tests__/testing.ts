@@ -10,6 +10,7 @@ import { AutomationTestFire } from "../channels/automation-test-fire.channel.ts"
 import { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
 import { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
 import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
+import type { AutomationQueryRefusals } from "../features/query-refusal/services/automation-query-refusal-late.service.ts";
 import { AutomationEmailCapService } from "../features/runaway/services/email-cap.service.ts";
 import type { AutomationRunawaySignals } from "../features/runaway/services/runaway-containment.service.ts";
 import { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
@@ -40,6 +41,12 @@ export function createTestSlackDestinations(): SlackDestinationService {
     triggers: PLAIN_SECRETS,
   });
 }
+
+/** Refusals that pause nothing, for a run no privacy setting refuses. */
+export const NO_QUERY_REFUSALS: AutomationQueryRefusals = {
+  record: async () => "waiting",
+  clear: async () => {},
+};
 
 /** Saves that name no connection and claims that land nowhere. */
 export function createTestSlackConnections(): AutomationSlackConnectionService {

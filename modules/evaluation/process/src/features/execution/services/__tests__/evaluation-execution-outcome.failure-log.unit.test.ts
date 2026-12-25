@@ -19,6 +19,7 @@ import {
 import type { EvaluationCommandDispatcherService } from "../../../../services/evaluation-command-dispatcher.service.ts";
 import type { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
 import type { EvaluationReportedEventService } from "../../../../services/evaluation-reported-event.service.ts";
+import { EvaluationExecutionFailureService } from "../evaluation-execution-failure.service.ts";
 import { EvaluationExecutionOutcomeService } from "../evaluation-execution-outcome.service.ts";
 import type { PreparedEvaluation } from "../evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "../evaluation-execution-receipt.service.ts";
@@ -26,13 +27,11 @@ import type { EvaluationExecutionReceiptService } from "../evaluation-execution-
 function serviceFailingWith(error: unknown) {
   const { logger, lines } = createTestLogger();
   const retried: unknown[] = [];
-  const service = EvaluationExecutionOutcomeService.create({
-    executionReceipt: createApiFixture<EvaluationExecutionReceiptService>({
-      execute: () => Promise.reject(error),
-    }),
-    reportedEvents: createApiFixture<EvaluationReportedEventService>({
-      emit: () => Promise.resolve([]),
-    }),
+  const reportedEvents = createApiFixture<EvaluationReportedEventService>({
+    emit: () => Promise.resolve([]),
+  });
+  const failures = EvaluationExecutionFailureService.create({
+    reportedEvents,
     erasedTraces: createApiFixture<EvaluationErasedTraceService>({
       isErased: () => Promise.resolve(false),
     }),
@@ -44,6 +43,13 @@ function serviceFailingWith(error: unknown) {
     }),
     retryWindowMs: Number.MAX_SAFE_INTEGER,
     logger,
+  });
+  const service = EvaluationExecutionOutcomeService.create({
+    executionReceipt: createApiFixture<EvaluationExecutionReceiptService>({
+      execute: () => Promise.reject(error),
+    }),
+    reportedEvents,
+    failures,
   });
   return { service, lines, retried };
 }
