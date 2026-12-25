@@ -161,8 +161,9 @@ export class TriggerQueryService implements TriggerQueryPlanner {
   }
 
   /**
-   * Refuses to switch on a stored query that whoever switches it on could not save. One already on
-   * is left alone, and so is one the platform wrote for a filter, which no saver is checked for.
+   * Refuses to switch on a stored query its own runs would be refused, or one that reads cost
+   * whoever switches it on may not see. One already on is left alone, and so is one the platform
+   * wrote for a filter, which no saver is checked for.
    */
   async assertMaySwitchOn({
     projectId,
@@ -177,6 +178,7 @@ export class TriggerQueryService implements TriggerQueryPlanner {
       projectId,
       sql: stored.query,
       saver,
+      isBackgroundRun: true,
     });
     if (!description.valid) throw invalidFor(description.issues);
     return { checked };

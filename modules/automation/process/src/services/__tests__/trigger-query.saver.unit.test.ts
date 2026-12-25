@@ -3,7 +3,11 @@
  * The person who saves a query is refused the cost they may not see, though the project's own
  * runs read it. @see specs/trigger-query.feature
  */
-import type { AnalyticsApi, LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLStatementDescription,
+  LangWatchQLStatementSaver,
+} from "@langwatch/analytics-contract";
 import type { Trigger } from "@langwatch/automation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -20,33 +24,49 @@ const COST_REFUSED = {
   missingGates: ["cost:view"],
 };
 
+const TOOLS_QUERY = "SELECT TraceId, llm_messages(TraceId) AS m FROM traces WHERE TotalCost > 1";
+const TOOLS_REFUSED = {
+  code: "APP_FUNCTION_GATED",
+  message: "llm_messages reads tool calls",
+  missingGates: ["tools"],
+};
+
+const DESCRIBED: LangWatchQLStatementDescription = {
+  valid: true,
+  view: "traces",
+  conditions: [
+    {
+      text: "TotalCost > 1",
+      expression: {
+        kind: "call",
+        name: "greater",
+        arguments: [
+          { kind: "column", name: "TotalCost" },
+          { kind: "literal", value: 1 },
+        ],
+      },
+    },
+  ],
+  selections: [{ text: "TraceId", alias: null, appFunction: null }],
+  parameters: [],
+  hasLimit: false,
+};
+
 /** Analytics hides cost from everyone but `costReader`, as it does for a saver. */
 function queriesWithCostFor(costReader: string, stored: Partial<Trigger> = {}) {
-  const describeLangWatchQLStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
-    saver,
-  }) =>
-    saver && "userId" in saver && saver.userId !== costReader
-      ? { valid: false, issues: [COST_REFUSED] }
-      : {
-          valid: true,
-          view: "traces",
-          conditions: [
-            {
-              text: "TotalCost > 1",
-              expression: {
-                kind: "call",
-                name: "greater",
-                arguments: [
-                  { kind: "column", name: "TotalCost" },
-                  { kind: "literal", value: 1 },
-                ],
-              },
-            },
-          ],
-          selections: [{ text: "TraceId", alias: null, appFunction: null }],
-          parameters: [],
-          hasLimit: false,
-        };
+  return queriesOver({
+    stored,
+    describeLangWatchQLStatement: async ({ saver }) =>
+      saver && "userId" in saver && saver.userId !== costReader
+        ? { valid: false, issues: [COST_REFUSED] }
+        : DESCRIBED,
+  });
+}
+
+function queriesOver({
+  describeLangWatchQLStatement,
+  stored,
+}: Pick<AnalyticsApi, "describeLangWatchQLStatement"> & { stored: Partial<Trigger> }) {
   return TriggerQueryService.create({
     analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement }),
     monitors: createApiFixture<MonitorApi>({}),
@@ -95,5 +115,24 @@ describe("given a query that reads trace cost", () => {
 
   it("plans a copy the platform makes without asking about a person", async () => {
     await expect(planFor(null)).resolves.toMatchObject({ query: COST_QUERY });
+  });
+});
+
+describe("given a stored query that reads tool calls, in a project that restricts them", () => {
+  /** @scenario "A stored query that reads tool calls is switched on again in a project that restricts them" */
+  it("switches it on, as its runs read them, and still refuses to save it", async () => {
+    const queries = queriesOver({
+      stored: { query: TOOLS_QUERY },
+      describeLangWatchQLStatement: async ({ isBackgroundRun }) =>
+        isBackgroundRun ? DESCRIBED : { valid: false, issues: [TOOLS_REFUSED] },
+    });
+    const saver = { userId: "user-1" };
+
+    await expect(
+      queries.assertMaySwitchOn({ projectId: PROJECT, triggerId: "trigger-1", saver }),
+    ).resolves.toEqual({ checked: { query: TOOLS_QUERY } });
+    await expect(
+      queries.planFor({ projectId: PROJECT, query: TOOLS_QUERY, monitorId: null, saver }),
+    ).rejects.toMatchObject({ code: "trigger_query_invalid" });
   });
 });
