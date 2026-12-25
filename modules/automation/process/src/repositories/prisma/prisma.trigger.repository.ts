@@ -14,6 +14,7 @@ import { toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
+import { startsRefusalsOver } from "../../rules/trigger-query-save.rules.ts";
 import type { AutomationClock } from "../automation.repositories.ts";
 import {
   TriggerRepository,
@@ -440,7 +441,8 @@ export class PrismaTriggerRepository extends TriggerRepository {
 			UPDATE "Trigger"
 			SET "query" = ${write.query}::text,
 			    "matchPlan" = ${plan}::jsonb,
-			    "queryMigration" = ${JSON.stringify(write.queryMigration)}::jsonb
+			    "queryMigration" = ${JSON.stringify(write.queryMigration)}::jsonb,
+			    "queryRefusedAt" = NULL
 			WHERE "id" = ${triggerId} AND "projectId" = ${projectId}
 			  AND "filterQuery" IS NOT DISTINCT FROM ${expected.filterQuery}::text
 			  AND "filters" = ${JSON.stringify(expected.filters)}::jsonb
@@ -506,6 +508,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
       where: { id, projectId },
       data: {
         ...data,
+        ...(startsRefusalsOver(input) ? { queryRefusedAt: null } : {}),
         ...(matchPlan !== undefined ? { matchPlan: toPrismaMatchPlan(matchPlan) } : {}),
         ...(queryMigration !== undefined
           ? { queryMigration: toPrismaQueryMigration(queryMigration) }

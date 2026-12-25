@@ -1,14 +1,10 @@
 /** The authoring drawer's save: refuse a bad draft, persist its secrets, write its row. */
 import {
   AutomationTraceFilterInvalidError,
-  GraphAlertChannelUnsupportedError,
-  GraphAlertSeverityRequiredError,
-  GraphAlertThresholdRequiredError,
   hasActionableTriggerFilters,
   InvalidActionParamsError,
   MissingAnnotatorError,
   NotificationDeliveryError,
-  NOTIFY_TRIGGER_ACTIONS,
   ReportChannelUnsupportedError,
   TriggerAction,
   TriggerFiltersRequiredError,
@@ -105,7 +101,7 @@ export class AutomationUpsertService {
     const { input, author } = args;
     const query = normaliseStatedQuery(input.query);
     if (query) {
-      const planned = await this.planQuerySave({ input, query });
+      const planned = await this.planQuerySave({ input, query, author });
       return this.writeQuerySave({ planned, author });
     }
     assertNoFollowUpWithoutQuery(input);
@@ -179,11 +175,13 @@ export class AutomationUpsertService {
   async planQuerySave({
     input,
     query,
+    author,
     batch,
     replacedActionParams,
   }: {
     input: AutomationApiUpsertInput;
     query: string;
+    author: AutomationAuthor;
     batch?: TriggerQueryBatch;
     replacedActionParams?: unknown;
   }): Promise<PlannedQuerySave> {
@@ -204,6 +202,7 @@ export class AutomationUpsertService {
       projectId: input.projectId,
       query,
       monitorId: input.monitorId ?? null,
+      saver: { userId: author.id },
       triggerId: input.triggerId ?? null,
       batch,
     });
@@ -347,7 +346,7 @@ export class AutomationUpsertService {
       this.collaborators.automation.validateTemplateDraft(input.templates);
 
       if (isGraphAlert) {
-        await assertGraphAlertDraft({ input, rules: this.collaborators.rules });
+        await this.collaborators.rules.assertGraphAlertDraft(input);
       }
 
       // A report sends a rendered notification on a schedule - notify channels
@@ -478,22 +477,4 @@ export class AutomationUpsertService {
 
     throw err;
   }
-}
-
-/** A graph alert notifies only, and names its threshold, severity and a graph of its project. */
-async function assertGraphAlertDraft({
-  input,
-  rules,
-}: {
-  input: AutomationApiUpsertInput;
-  rules: AutomationRulesService;
-}): Promise<void> {
-  if (!NOTIFY_TRIGGER_ACTIONS.has(input.action)) throw new GraphAlertChannelUnsupportedError();
-  if (!input.graphAlert) throw new GraphAlertThresholdRequiredError();
-  if (!input.alertType) throw new GraphAlertSeverityRequiredError();
-
-  await rules.assertCustomGraphInProject({
-    customGraphId: input.customGraphId ?? "",
-    projectId: input.projectId,
-  });
 }

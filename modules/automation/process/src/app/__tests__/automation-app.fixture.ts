@@ -68,6 +68,7 @@ export function createCanonicalAutomationApp(): {
     traceDebounceMs: 0,
     customGraphId: null,
     savedById: null,
+    queryRefusedAt: null,
   } satisfies PrismaTrigger);
   const verifier: UnsubscribeTokenVerifier = {
     findVerifiedPayload: vi.fn(() => null),

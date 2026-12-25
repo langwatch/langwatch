@@ -15,7 +15,7 @@ import {
   type TriggerQueryDescription,
 } from "@langwatch/automation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import { microbatchPlan } from "../../__tests__/testing.ts";
@@ -112,8 +112,9 @@ describe("TriggerMatchPreviewService", () => {
   describe("given a query on traces that matches more than the preview lists", () => {
     /** @scenario "A query on traces previews at most 5 matched traces" */
     it("answers five ids, says there are more and runs as the member over a week", async () => {
+      const describeQuery = vi.fn(describedAs());
       const { preview, passes, calls } = rig({
-        describe: describedAs(),
+        describe: describeQuery,
         rows: ["t1", "t2", "t3", "t4", "t5", "t6"],
       });
 
@@ -124,6 +125,9 @@ describe("TriggerMatchPreviewService", () => {
         hasMore: true,
         hidesText: false,
       });
+      expect(describeQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ saver: { userId: "user-1" } }),
+      );
       expect(calls).toEqual(["caller:user-1", "bounds", "pass"]);
       expect(passes[0]).toMatchObject({
         ...MEMBER,

@@ -1,8 +1,8 @@
 import type { WireOf } from "@langwatch/api/web";
 import {
   OWNER_HOLD_EXPLANATION,
-  RUNAWAY_PAUSE_EXPLANATION,
-  RUNAWAY_PAUSE_REASON,
+  explainAutomationPause,
+  isAutomationPauseReason,
   type TriggerAction,
 } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
@@ -195,12 +195,12 @@ function applyChecks(checks: Monitor[]) {
 
 function deliveryBadge({
   heldForOwner,
-  pausedForVolume,
+  pausedReason,
   skipped,
   cap,
 }: {
   heldForOwner: boolean;
-  pausedForVolume: boolean;
+  pausedReason: string | null;
   skipped: number;
   cap: number;
 }) {
@@ -213,9 +213,9 @@ function deliveryBadge({
       </Tooltip>
     );
   }
-  if (pausedForVolume) {
+  if (isAutomationPauseReason(pausedReason)) {
     return (
-      <Tooltip content={RUNAWAY_PAUSE_EXPLANATION}>
+      <Tooltip content={explainAutomationPause(pausedReason)}>
         <Badge colorPalette="red" size="sm" tabIndex={0}>
           Paused
         </Badge>
@@ -467,7 +467,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         {/* A running automation silently dropping matches is the confusing case. */}
         {deliveryBadge({
           heldForOwner: trigger.heldForOwner,
-          pausedForVolume: trigger.pausedReason === RUNAWAY_PAUSE_REASON,
+          pausedReason: trigger.pausedReason,
           skipped: capStatus.data?.counts[trigger.id]?.skipped ?? 0,
           cap: capStatus.data?.cap ?? 0,
         })}
