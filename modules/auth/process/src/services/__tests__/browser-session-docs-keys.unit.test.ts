@@ -8,6 +8,7 @@ import { Temporal, toDate, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { TestUserApi } from "../../app/__tests__/support/test-user-api.ts";
+import type { AuthSessionCacheRepository } from "../../repositories/auth-session-cache.repository.ts";
 import { MemoryAuthSessionRepository } from "../../repositories/memory/memory.auth-session.repository.ts";
 import { MemoryAuthDatabase } from "../../repositories/memory/memory.auth.database.ts";
 import { BrowserSessionService } from "../browser-session.service.ts";
@@ -15,7 +16,26 @@ import { signInSecurityFixture } from "./sign-in-security.fixture.ts";
 
 const NOW = Temporal.Instant.from("2026-10-26T09:00:00.000Z");
 
-function world({ docsKeysDown = false }: { docsKeysDown?: boolean } = {}) {
+const SAMS_INDEX = "better-auth:active-sessions-sam";
+
+/** The shared cache, with sam's index naming a token that is now alex's session. */
+function cacheNamingAlex() {
+  const expiresAt = toDate(NOW).getTime() + 3_600_000;
+  const values = new Map([
+    [SAMS_INDEX, JSON.stringify([{ token: "token-session-alex", expiresAt }])],
+  ]);
+  const cache: AuthSessionCacheRepository = {
+    findValues: async ({ key }) => [values.get(key)].filter((value) => value !== undefined),
+    set: async ({ key, value }) => void values.set(key, value),
+    delete: async ({ key }) => void values.delete(key),
+  };
+  return { cache, values };
+}
+
+function world({
+  docsKeysDown = false,
+  cache = null,
+}: { docsKeysDown?: boolean; cache?: AuthSessionCacheRepository | null } = {}) {
   const now = (): Instant => NOW;
   const memory = MemoryAuthDatabase.create();
   const revoked: RevokeDocsSessionKeysInput[] = [];
@@ -41,7 +61,7 @@ function world({ docsKeysDown = false }: { docsKeysDown?: boolean } = {}) {
       },
     },
     sessions: MemoryAuthSessionRepository.create({ memory }),
-    cache: null,
+    cache,
     identityEmails: void 0,
     users: new TestUserApi({}),
     sessionBound: signInSecurityFixture({ now }).sessionBound,
@@ -84,6 +104,51 @@ describe("given docs session keys minted by a browser session", () => {
     expect(
       "browserSessionIds" in revoked[0]! ? [...revoked[0].browserSessionIds].toSorted() : [],
     ).toEqual(["session-1", "session-2", "session-3"]);
+  });
+
+  it("keeps one excepted session with its docs keys", async () => {
+    const kept = world();
+    await kept.service.revokeAllBrowserSessions({ userId: "sam", exceptSessionId: "session-2" });
+
+    expect(kept.memory.db.Session.map(({ id }) => id)).toEqual(["session-2"]);
+    const revokedIds = kept.revoked.map((input) =>
+      "browserSessionIds" in input ? [...input.browserSessionIds].toSorted() : [],
+    );
+    expect(revokedIds).toEqual([["session-1", "session-3"]]);
+  });
+
+  /** @scenario "The limit passing while the sessions are being ended spares the sign-in's own" */
+  it("keeps a session created after the time it is given, with its docs keys", async () => {
+    const { service, memory, revoked } = world();
+    const later = memory.db.Session.find(({ id }) => id === "session-3");
+    later!.createdAt = toDate(NOW.add({ milliseconds: 1 }));
+
+    await service.revokeAllBrowserSessions({ userId: "sam", createdUntil: NOW });
+
+    expect(memory.db.Session.map(({ id }) => id)).toEqual(["session-3"]);
+    expect(revoked).toEqual([{ userId: "sam", browserSessionIds: ["session-1", "session-2"] }]);
+  });
+
+  it("keeps nothing of the member's when the excepted session is another person's", async () => {
+    const { cache, values } = cacheNamingAlex();
+    const foreign = world({ cache });
+    const [sams] = foreign.memory.db.Session;
+    foreign.memory.db.Session.push({
+      ...sams!,
+      id: "session-alex",
+      userId: "alex",
+      sessionToken: "token-session-alex",
+    });
+    await foreign.service.revokeAllBrowserSessions({
+      userId: "sam",
+      exceptSessionId: "session-alex",
+    });
+
+    expect(foreign.memory.db.Session.map(({ id }) => id)).toEqual(["session-alex"]);
+    expect(foreign.revoked).toEqual([
+      { userId: "sam", browserSessionIds: ["session-1", "session-2", "session-3"] },
+    ]);
+    expect(values.has(SAMS_INDEX)).toBe(false);
   });
 
   it("still ends every session when the docs keys cannot be revoked, then reports the failure", async () => {

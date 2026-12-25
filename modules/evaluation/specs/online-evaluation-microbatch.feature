@@ -55,6 +55,12 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And executeEvaluation is sent for the trace, carrying "question" with the trace's input
     And the trace leaves the queue
 
+  @unit
+  Scenario: A saved evaluation keeps matching in a project that restricts tool calls
+    Given an evaluation whose query selects tool calls, in a project that restricts them
+    When the project's micro-batch runs over a trace the query matches
+    Then executeEvaluation is sent for the trace, as it is without the restriction
+
   @integration
   Scenario: A trace that exists but does not match leaves the queue without a run
     Given a queued trace that is projected but the statement does not match
@@ -111,6 +117,22 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     When the project's micro-batch runs
     Then nothing is judged and the queued traces are kept until the queue expires
     And once they have expired the project leaves the list
+
+  @integration
+  Scenario: A suspended organization's micro-batch judges nothing until the suspension is lifted
+    Given nobody in the organization of a project with queued traces stands
+    When the project's micro-batch runs
+    Then nothing is judged and the queued traces are kept until the queue expires
+    When the suspension is lifted before then and the micro-batch runs
+    Then the queued traces are judged
+
+  @unit
+  Scenario: A micro-batch waits a tick when the organization's standing cannot be read
+    Given the standing of the organization of a project with queued traces cannot be read
+    When the project's micro-batch runs
+    Then the run ends without failing, nothing is judged and the queued traces are kept
+    When the standing can be read on the next tick
+    Then the queued traces are judged
 
   @integration
   Scenario: A pass reads at most 1,000 traces and a run drains up to 10 passes

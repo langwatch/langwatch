@@ -65,6 +65,30 @@ describe("Pre-compiled Scenario Child Process", () => {
       expect(boot.stdout?.toString() ?? "").toContain("Failed to parse job data");
     }, 70_000);
 
+    /** @scenario "A scenario run that fails logs its error without its text" */
+    it("logs a failed run by its facts and answers with its whole text", () => {
+      const boot = spawnSync("node", [BUNDLE_PATH], {
+        cwd: path.dirname(BUNDLE_PATH),
+        input: "zq7marka",
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          LANGWATCH_API_KEY: "test-key",
+          LANGWATCH_ENDPOINT: "http://localhost:9999",
+        },
+        timeout: 60_000,
+      });
+      const written = `${boot.stdout.toString()}${boot.stderr.toString()}`.trim().split("\n");
+      const logged = written.filter((line) => !line.startsWith('{"success"')).join("\n");
+
+      expect(written.find((line) => line.startsWith('{"success"'))).toContain("zq7marka");
+      expect(logged).toContain("scenario execution failed");
+      expect(logged).toContain("scenario-child-process.mjs:");
+      expect(logged).not.toContain("zq7marka");
+    }, 70_000);
+
     /** @scenario 'A simulation still reports its spans' */
     it("keeps OpenTelemetry external so exactly one API instance exists", () => {
       const content = fs.readFileSync(BUNDLE_PATH, "utf8");

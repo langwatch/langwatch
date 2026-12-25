@@ -147,9 +147,29 @@ export function withConditionField({
     : { ...condition, field, rule };
 }
 
-/** What stops the kept conditions from saving: a value, or a key the field reads, left empty. */
+/** Whether a kept condition reads a field the API no longer accepts, so it must go to save. */
+export function isRetiredConditionField(field: string): boolean {
+  return !(PRECONDITION_OFFERED_FIELDS as readonly string[]).includes(field);
+}
+
+/**
+ * What stops the kept conditions from saving: a field no longer offered, named, or a value or a
+ * key the field reads left empty.
+ */
 export function keptConditionsIssueOf(kept: KeptConditions): string | undefined {
   if (kept.kind !== "list") return undefined;
+  const retired = [
+    ...new Set(
+      kept.conditions
+        .filter((condition) => isRetiredConditionField(condition.field))
+        .map((condition) => conditionFieldLabel(condition.field)),
+    ),
+  ];
+  if (retired.length > 0) {
+    const fields = retired.join(", ");
+    const those = retired.length > 1 ? "those conditions" : "that condition";
+    return `${fields} can no longer be used under Only when. Remove ${those} to save.`;
+  }
   const isIncomplete = kept.conditions.some(
     (condition) =>
       // The runtime reads the value and the key as written, so a single space is either.

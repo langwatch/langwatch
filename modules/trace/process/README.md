@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:227`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:232`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -499,6 +499,14 @@ The redactions for a system reader standing in for the project's Admins: a scena
 resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
 ```
 
+#### `hideRestrictedContent`
+
+Trace text for a message whose reader is unknown (an alert, a scheduled report): what the project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged. A limit on any content category hides input, output, custom metadata and event details whole.
+
+```typescript
+hideRestrictedContent(input: { projectId: string; contents: readonly Content[]; marker: TraceOutgoingMarker; }): Promise<Content[]>;
+```
+
 #### `setTraceLabels`
 
 Adds and removes platform labels on one trace for one source; idempotent.
@@ -959,8 +967,10 @@ readDiscover(params: { authorization: Authorization; timeRange: { from: number; 
 
 #### `readFacetValues`
 
+With `protections`, a facet the viewer may not list answers no values.
+
 ```typescript
-readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; }): Promise<FacetValuesResult>;
+readFacetValues(params: { authorization: Authorization; timeRange: { from: number; to: number }; facetKey: string; prefix?: string; limit: number; offset: number; protections?: Protections; }): Promise<FacetValuesResult>;
 ```
 
 #### `aiQuery`
@@ -968,7 +978,7 @@ readFacetValues(params: { authorization: Authorization; timeRange: { from: numbe
 A sentence to a trace query, on the project's `traces.ai_search` model.
 
 ```typescript
-aiQuery(input: { projectId: string; authorization: Authorization; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
+aiQuery(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
 ```
 
 #### `aiAction`
@@ -976,7 +986,7 @@ aiQuery(input: { projectId: string; authorization: Authorization; prompt: string
 A sentence to an applied query or a new lens.
 
 ```typescript
-aiAction(input: { projectId: string; authorization: Authorization; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
+aiAction(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
 ```
 
 #### `routeSearch`
@@ -984,7 +994,7 @@ aiAction(input: { projectId: string; authorization: Authorization; prompt: strin
 Enter on a sentence: a filter, a judgement, a phrase or the assistant.
 
 ```typescript
-routeSearch(input: RouteSearchInput & { authorization: Authorization }): Promise<RouteSearchResult>;
+routeSearch(input: RouteSearchInput & { authorization: Authorization; protections: Protections }): Promise<RouteSearchResult>;
 ```
 
 #### `authorizationForTrace`

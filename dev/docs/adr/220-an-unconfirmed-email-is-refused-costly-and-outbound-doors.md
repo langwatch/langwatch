@@ -74,8 +74,14 @@
    competing arrival's adoption already removed it, user deletes nothing (`link_gone`) and the
    arrival admits nobody. Sessions end before the adoption commits too: a reset; an SSO link the
    domain proof vouches for, before the link is written; an SSO arrival that would remove a way
-   in (`countFederatedAdoptionDrops`). An arrival runs in the library's link hook, before the
-   sign-in's own session is created, so its second ending never ends that session. A failed
+   in (`countFederatedAdoptionDrops`). An arrival runs in the library's link hook. The SSO engine
+   has committed the sign-in's own session by then and names it, so both endings keep it (v16); any
+   other sign-in creates its session after the arrival, and an ending spares sessions made after it
+   began. The sign-in waits 8 seconds for the arrival, then goes on without it (v17). The late
+   arrival finishes the retirement. If it knows its own session it also ends the earlier ones,
+   confirms the address and admits the person. It stops, confirming and admitting nobody, when it
+   does not know its own session and has not begun the ending, or when its own session is gone: a
+   newer sign-in ended it, and that sign-in's session must stay. A failed
    ending or adoption fails the reset, refuses the link or admits nobody. An arrival whose
    account stops holding the asserted address after the check admits nobody. A session minted
    from a password or passkey an adoption removed between the session guard's check and the
@@ -176,8 +182,12 @@ None. `User.emailVerified` already exists.
 - Negative: a legitimate unconfirmed person who confirms through a reset loses their passkeys,
   provider links and two-step enrolment, and one who confirms through SSO loses their password,
   passkeys, other links and two-step enrolment; their sessions end; each adds them again. An SSO
-  arrival that adopts ends every earlier session; it runs in the library's link hook, before the
-  sign-in's own session is written, so that one survives.
+  arrival that adopts ends every earlier session and keeps the sign-in's own.
+- Negative: past 8 seconds the person is signed in while the arrival still runs. Until it is done
+  the address is unconfirmed, earlier sessions may be live, and a newcomer with no membership yet is
+  sent to the page that creates an organization. An arrival that stopped is finished by the next
+  sign-in through the connection. Two sign-ins at once can still end each other's session when one
+  ending starts before the other; the person signs in once more.
 - Negative: the reset's password is written before the adoption runs, so a failed adoption leaves
   the new password set and the account unconfirmed, other ways in included, until a retry
   succeeds. Only a session a dropped way opens in the moment between the first ending and the
@@ -216,6 +226,16 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v17 (2026-12-25): decision 6: an arrival has 8 seconds, after which the sign-in goes on without
+  it. States what a late arrival still ends and confirms, and when it stops: its own session is
+  unknown and no ending began, or its own session is gone because a newer sign-in ended it. An
+  ending that does not know the sign-in's own session spares sessions made after it began.
+  Proposed in review, for the captain's ruling.
+- v16 (2026-12-24): decision 6: an SSO arrival's session endings keep the one session its own
+  sign-in minted. The SSO engine runs the account hooks after its transaction, session included,
+  has committed, so ending every session signed a new SAML or Entra ID person out of the sign-in
+  they had just completed. Every earlier session still ends, twice. Accepted by a maintainer on
+  24 December 2026.
 - v15 (2026-12-14): decision 11: a deployment-secret route reads the tenant its signed body names,
   so the gateway's LangWatch models and hosted classify calls are judged by the customer's
   organization instead of refused (langwatch/langwatch#10598). Proposed in the fix, for the

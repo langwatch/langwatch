@@ -6,6 +6,7 @@ import type {
 import { moduleApi, type Named } from "@langwatch/module";
 import type { FirstTouch } from "@langwatch/onboarding-contract";
 import type { InviteLanding } from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
 import type {
   UpdateUserEmailInput,
   UserCaller,
@@ -126,6 +127,16 @@ export type BlockedSignUp = Readonly<{
   door: BlockedSignUpDoor;
   country: string | null;
   occurredAt: number;
+}>;
+
+/**
+ * Whose browser sessions end. `exceptSessionId` keeps one: the session the sign-in that asks
+ * minted. A sign-in that does not know it names `createdUntil`: sessions made after it stay.
+ */
+export type BrowserSessionsEnding = Readonly<{
+  userId: string;
+  exceptSessionId?: string;
+  createdUntil?: Instant;
 }>;
 
 /**
@@ -294,7 +305,7 @@ export interface AuthApi {
     userId: string;
     identifierId: string;
   }): Promise<{ ended: number }>;
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+  revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void>;
   revokeBrowserSession(input: { sessionId: string }): Promise<void>;
   revokeOtherBrowserSessions(input: { userId: string; keepSessionId: string }): Promise<void>;
 

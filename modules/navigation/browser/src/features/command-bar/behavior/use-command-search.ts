@@ -17,6 +17,7 @@ import {
   isTraceId,
   traceIcon,
 } from "../model/command-entity-registry.ts";
+import { useDashboardSearch } from "./use-dashboard-search.ts";
 
 /**
  * Detects whether the query is an entity ID and returns navigation info.
@@ -76,7 +77,7 @@ export function detectEntityId({
 }
 
 /**
- * Hook for searching entities (prompts, agents, datasets, workflows, evaluators).
+ * Hook for searching entities (prompts, agents, datasets, workflows, evaluators, dashboards).
  * Uses debounced query to prevent excessive API calls.
  */
 export function useCommandSearch(query: string, isOpen: boolean) {
@@ -91,6 +92,13 @@ export function useCommandSearch(query: string, isOpen: boolean) {
   // Only fetch entities when the command bar is open, and never of a project closed to the reader
   const isWithheld = useIsProjectWithheld();
   const canFetch = isOpen && !!projectId && !isWithheld;
+
+  // Dashboards are the organization's, so no project need be in view. `analytics:view` is then
+  // asked of the organization, which its admins hold and a member of single projects does not.
+  const { results: dashboardResults, isLoading: dashboardsLoading } = useDashboardSearch({
+    query: shouldSearch ? debouncedQuery : "",
+    canFetch: isOpen && !isWithheld,
+  });
 
   const { data: prompts, isLoading: promptsLoading } =
     promptClient.prompts.getAllPromptsForProject.useQuery({ projectId }, { enabled: canFetch });
@@ -114,7 +122,12 @@ export function useCommandSearch(query: string, isOpen: boolean) {
     evaluatorClient.evaluators.getAll.useQuery({ projectId }, { enabled: canFetch });
 
   const isLoading =
-    promptsLoading || agentsLoading || datasetsLoading || workflowsLoading || evaluatorsLoading;
+    promptsLoading ||
+    agentsLoading ||
+    datasetsLoading ||
+    workflowsLoading ||
+    evaluatorsLoading ||
+    dashboardsLoading;
 
   // Detect ID-based navigation (immediate, no debounce needed)
   const idResult = useMemo<SearchResult | null>(() => {
@@ -199,8 +212,18 @@ export function useCommandSearch(query: string, isOpen: boolean) {
         });
       });
 
-    return results;
-  }, [shouldSearch, debouncedQuery, prompts, agents, datasets, workflows, evaluators, projectSlug]);
+    return [...results, ...dashboardResults];
+  }, [
+    shouldSearch,
+    debouncedQuery,
+    prompts,
+    agents,
+    datasets,
+    workflows,
+    evaluators,
+    projectSlug,
+    dashboardResults,
+  ]);
 
   return {
     idResult,

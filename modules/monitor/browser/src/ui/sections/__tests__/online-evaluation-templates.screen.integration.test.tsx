@@ -129,6 +129,7 @@ const store = vi.hoisted(() => ({
   spanNames: [] as { name: string; count: number }[],
   spanNamesRead: 0,
   listReads: [] as { input: unknown; filters: unknown }[],
+  allowanceReads: [] as unknown[],
   applyRefusal: undefined as unknown,
 }));
 
@@ -196,7 +197,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
           },
         },
-        evaluators: { listVersions: invalidate },
+        evaluators: {
+          listVersions: invalidate,
+          getCreationAllowance: {
+            invalidate: async (input: unknown) => {
+              store.allowanceReads.push(input);
+            },
+          },
+        },
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered([]) },
@@ -228,6 +236,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
         assignLabel: mutation("evaluators.assignLabel", () => ({})),
+        getCreationAllowance: { useQuery: () => answered(undefined) },
         listVersions: { useQuery: () => answered(undefined) },
       },
       evaluations: {
@@ -237,7 +246,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
-      modelProvider: { listDecisionModelsForProject: { useQuery: () => answered([]) } },
+      modelProvider: {
+        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        getResolvedDefault: { useQuery: () => answered(null) },
+        listAllForProjectForFrontend: {
+          useQuery: () => answered([{ provider: "openai", enabled: true }]),
+        },
+      },
       instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
       traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
@@ -248,6 +263,7 @@ beforeEach(() => {
   store.writes = [];
   store.spanNames = [];
   store.spanNamesRead = 0;
+  store.allowanceReads = [];
   store.listReads = [];
   store.applyRefusal = undefined;
 });
@@ -338,6 +354,7 @@ describe("given a project with the online evaluation editor on", () => {
   });
 
   describe("when a member ticks templates and presses Turn on", () => {
+    /** @scenario "Creating an evaluation counts it against the evaluators left" */
     /** @scenario "Ticking templates and pressing Turn on turns them all on" */
     it("turns both on in one request and opens the list with a notice naming how many", async () => {
       const { host } = renderGallery();
@@ -349,6 +366,8 @@ describe("given a project with the online evaluation editor on", () => {
       await user().click(screen.getByTestId("templates-turn-on"));
 
       await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+      // Every project's count is read again, as they share the organization's.
+      expect(store.allowanceReads).toEqual([undefined]);
       expect(wrote("monitors.applyTemplates")).toEqual([
         {
           projectId: "proj-1",
@@ -478,8 +497,8 @@ describe("given a project with the online evaluation editor on", () => {
         "From template: Prompt injection",
       );
       expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
-      expect(screen.getByRole("combobox", { name: "Decision model" })).toHaveValue(
-        LANGWATCH_WRITTEN_MODEL_ID,
+      expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
+        "LangWatch Instant (preview)",
       );
       expect(store.writes).toEqual([]);
 

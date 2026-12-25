@@ -135,7 +135,7 @@ export type LangWatchQLQueryResult = z.infer<typeof langWatchQLQueryResultSchema
  * published beside `cost:view` so a reader of main's schema keeps its meaning.
  */
 const langWatchQLGateSchemaDefinition = z.union([
-  z.enum(["input", "output", "costs"]),
+  z.enum(["input", "output", "tools", "costs"]),
   authzPermissionSchema,
 ]);
 export interface LangWatchQLGateSchema extends Named<typeof langWatchQLGateSchemaDefinition> {}
@@ -276,7 +276,17 @@ export type LangWatchQLProtections = Readonly<{
   canSeeCosts?: boolean | null;
   canSeeCapturedInput?: boolean | null;
   canSeeCapturedOutput?: boolean | null;
+  /**
+   * Per data-privacy category beyond input and output. An absent `tools` entry reads as visible,
+   * as on span reads, so a producer must name `tools` with `canSee: false` to restrict it.
+   */
+  contentCategories?: LangWatchQLContentCategories | null;
   catalogue: LangWatchQLCatalogueAccess;
+}>;
+
+/** Whether the caller may see the tool calls (arguments and results) a project captured. */
+export type LangWatchQLContentCategories = Readonly<{
+  tools?: Readonly<{ canSee: boolean }> | null;
 }>;
 
 /**
@@ -387,6 +397,13 @@ export function isLangWatchQLPassKeyColumn(name: string): name is LangWatchQLPas
 export const LWQL_PASS_AFTER_TRACE_PARAMETER = "instant_eval_after_trace_id";
 export const LWQL_PASS_AFTER_SPAN_PARAMETER = "instant_eval_after_span_id";
 export const LWQL_PASS_SAMPLE_BUCKET_PARAMETER = "instant_eval_buckets";
+export const LWQL_PASS_NEWEST_SINCE_PARAMETER = "lwql_pass_newest_since_ms";
+
+/** The parameter a newest-first pass ends its window at. */
+export const LWQL_PASS_NEWEST_UNTIL_PARAMETER = "lwql_pass_newest_until_ms";
+
+/** The column a statement outputs its rows' time under, for a `newest` pass to order by. */
+export const LWQL_PASS_ROW_TIME_COLUMN = "lwql_row_time";
 
 const passRowCountSchema = z.number().int().positive();
 const passKeyColumnsSchema = z.array(langWatchQLPassKeyColumnSchema).readonly();
@@ -407,6 +424,20 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       after: z.object({ traceId: z.string(), spanId: z.string().nullable() }).strict().optional(),
       /** "spread" pages in the row ids' hash order: any prefix is an even, stable sample. */
       order: z.literal("spread").optional(),
+      /**
+       * The newest traces first, one row each, of those since this time (epoch milliseconds) by
+       * the trace's own time. One page: it takes no cursor.
+       */
+      newestSinceMs: z.number().int().nonnegative().optional(),
+      /** With `newestSinceMs`: only the traces before this time. */
+      newestUntilMs: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** The newest traces, each once, by the time the statement outputs as `lwql_row_time`. */
+      kind: z.literal("newest"),
+      limit: passRowCountSchema,
     })
     .strict(),
   z

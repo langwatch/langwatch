@@ -21,6 +21,10 @@
       "types": "./dist/identifierHoldout.d.ts",
       "default": "./src/identifierHoldout.ts"
     },
+    "./markers": {
+      "types": "./dist/markers.d.ts",
+      "default": "./src/markers.ts"
+    },
     "./pii": {
       "types": "./dist/pii.d.ts",
       "default": "./src/pii.ts"

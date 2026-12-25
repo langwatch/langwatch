@@ -348,6 +348,8 @@
 /api-reference/gateway-cache-rules/list-cache-control-rules
 /api-reference/gateway-cache-rules/overview
 /api-reference/gateway-cache-rules/update-a-cache-rule
+/api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices
+/api-reference/gateway-langwatch-models/overview
 /api-reference/gateway-spend
 /api-reference/gateway-spend/list-spend-events
 /api-reference/gateway-spend/list-spend-summaries
@@ -447,6 +449,7 @@
 /api-reference/members/remove-member
 /api-reference/members/update-member
 /api-reference/model-providers
+/api-reference/model-providers/create-organization
 /api-reference/model-providers/list-model-providers
 /api-reference/model-providers/list-organization
 /api-reference/model-providers/overview

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:136`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:147`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -243,7 +243,7 @@ endBrowserSessionsForIdentifier(input: { userId: string; identifierId: string; }
 #### `revokeAllBrowserSessions`
 
 ```typescript
-revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void>;
 ```
 
 #### `revokeBrowserSession`
@@ -773,7 +773,7 @@ Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:9
 
 ```typescript
 // auth.signUpEnrollment
-// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:93
+// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:94
 interface Input {
   email: string;
   addressProof: string;
@@ -781,7 +781,7 @@ interface Input {
 type Output = z.infer<typeof signUpEnrollmentSchema>; // ../contract/src/front-door.responses.ts:110
 
 // auth.route
-// Input: frontDoorRouteInputSchema, ../contract/src/front-door.schemas.ts:25
+// Input: frontDoorRouteInputSchema, ../contract/src/front-door.schemas.ts:26
 interface Input {
   identifier: string | null;
   breakGlass?: boolean;
@@ -789,7 +789,7 @@ interface Input {
 type Output = z.infer<typeof routingDecisionSchema>; // ../../identity/contract/src/features/signin/signin-routing.ts:155
 
 // auth.requestSignUpVerification
-type Input = z.infer<typeof signUpVerificationInputSchema>; // ../contract/src/front-door.schemas.ts:50
+type Input = z.infer<typeof signUpVerificationInputSchema>; // ../contract/src/front-door.schemas.ts:51
 // Output: signUpVerificationRequestSchema, ../contract/src/front-door.responses.ts:25
 type Output =
   | {
@@ -801,7 +801,7 @@ type Output =
     };
 
 // auth.inviteLanding
-// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:81
+// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:82
 interface Input {
   inviteCode: string;
 }
@@ -813,7 +813,7 @@ interface Output {
 }
 
 // auth.requestFreshInvite
-type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:81
+type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:82
 // Output: frontDoorAskedSchema, ../contract/src/front-door.responses.ts:42
 interface Output {
   asked: boolean;
@@ -830,7 +830,7 @@ interface Output {
 }
 
 // auth.sendMyAddressConfirmation
-// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:63
+// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:64
 interface Input {
   codeChallenge: string;
 }
@@ -1027,7 +1027,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                      | Declared at                                           |
 | ------ | --------------------------- | ----------------------------------------- | ----------------------------------------------------- |
-| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:303`                             |
+| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:304`                             |
 | secret | `googleClientSecret`        | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:92`  |
 | secret | `githubClientSecret`        | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:93`  |
 | secret | `gitlabClientSecret`        | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:94`  |
@@ -1038,7 +1038,7 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:99`  |
 | secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:100` |
 | secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:101` |
-| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:306`                             |
+| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:307`                             |
 | config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:49`                   |
 | config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:51`                   |
 | config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:52`                   |

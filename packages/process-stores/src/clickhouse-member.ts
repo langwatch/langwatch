@@ -8,7 +8,7 @@ import {
 } from "@clickhouse/client";
 import {
   ClickHouseClientFactory,
-  ClickHouseConfigService,
+  type ClickHouseConfiguration,
   ClickHouseConnectionService,
   ClickHouseManagedClientTelemetry,
   ClickHouseOverloadErrorFactory,
@@ -16,13 +16,23 @@ import {
   ClickHouseShutdownService,
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
+  DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
+  DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
+  MANAGED_SERVER_QUERY_SETTINGS,
+  MANAGED_SERVER_STARTING_STATEMENTS,
+  managedStatementShare,
+  QUERY_LIMIT_QUERY,
+  queryLimitOf,
   RetryPolicy,
   routingDriver,
+  SERVER_QUERY_LIMIT_QUERY,
   setIdIndexMissLogger,
   setWindowedReadMetrics,
   SHARED_CLICKHOUSE_TARGET,
+  ShadowSampler,
   StatementReporter,
+  SystemIdentityAbsentErrorFactory,
   TenantGuard,
   vendorLoggerClassFor,
   type StatementMetrics,
@@ -31,6 +41,7 @@ import {
   type ClickHouseClientCreationInput,
   type ClickHouseLaneStats,
   type ClickHouseStatementOperation,
+  type IdentityOperation,
   type TenantDirectory,
 } from "@langwatch/clickhouse-client";
 import { CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS } from "@langwatch/eventing";
@@ -40,12 +51,22 @@ import { createLogger } from "@langwatch/observability";
 import { counter, histogram, observableGauge } from "@langwatch/observability/metrics";
 
 import {
+  clickhouseIdentitiesOf,
+  enforcingReaderIdentityOf,
+  systemVariablesBesideReaderAndWriter,
+} from "./clickhouse-identities.ts";
+import {
   authenticatedFromFile,
   ClickHousePasswordFile,
   usernameOf,
 } from "./clickhouse-password-file.ts";
 import { privateRoutesOnTheSharedServer } from "./clickhouse-routes.ts";
-import type { ClickHouseConfig, ClickHousePrivateRoute } from "./config.ts";
+import type {
+  ClickHouseConfig,
+  ClickHousePrivateRoute,
+  MalformedPrivateVariable,
+  ProcessConfig,
+} from "./config.ts";
 import type { BuiltMember } from "./datastore-members.ts";
 import { PrivateDataplaneRefusals } from "./private-dataplane-refusal.ts";
 
@@ -102,9 +123,28 @@ export function vendorClickHouseClientOptions({
     // connection without closing it: a fresh one per statement is never such a socket (ADR-114).
     ...(input.instance === SHARED_CLICKHOUSE_TARGET ? {} : { keep_alive: { enabled: false } }),
     ...(config.requestTimeoutMs === undefined ? {} : { request_timeout: config.requestTimeoutMs }),
-    clickhouse_settings: vendorClickHouseSettings(config.settings),
+    clickhouse_settings: {
+      ...vendorClickHouseSettings(config.settings),
+      ...(isManagedServer({ config, instance: input.instance })
+        ? MANAGED_SERVER_QUERY_SETTINGS
+        : {}),
+    },
     log: { LoggerClass: vendorLoggerClassFor(logSink) },
   };
+}
+
+function isManagedServer({
+  config,
+  instance,
+}: {
+  config: ClickHouseConfig;
+  instance: string;
+}): boolean {
+  if (instance === SHARED_CLICKHOUSE_TARGET) return false;
+  const identities = [config.privateRoutes, config.readerPrivateRoutes, config.writerPrivateRoutes];
+  return identities.some((routes) =>
+    routes?.some((route) => route.organizationId === instance && route.isManaged === true),
+  );
 }
 
 /** JS Dates travel as ISO strings, which ClickHouse parses only best-effort, as main always set. */
@@ -210,6 +250,87 @@ export class UnavailableRefusal extends ClickHouseUnavailableErrorFactory {
   }
 }
 
+/** A reader-only process asked for a statement only the system identity sends (ADR-272). */
+class ClickHouseSystemIdentityAbsentError extends HandledError {
+  declare readonly code: "clickhouse_system_identity_absent";
+
+  constructor(
+    readonly operation: IdentityOperation,
+    readonly table: string | undefined,
+  ) {
+    super("clickhouse_system_identity_absent", "This process cannot run this analytics statement", {
+      httpStatus: 500,
+      fault: "platform",
+      // Read by the operator in the logged error: which statement was refused, and where.
+      meta: { operation, ...(table === undefined ? {} : { table }) },
+      ...remediation("clickhouse_system_identity_absent"),
+    });
+    this.name = "ClickHouseSystemIdentityAbsentError";
+  }
+}
+
+export class SystemIdentityAbsentRefusal extends SystemIdentityAbsentErrorFactory {
+  create({
+    operation,
+    table,
+  }: {
+    operation: IdentityOperation;
+    table: string | undefined;
+  }): unknown {
+    return new ClickHouseSystemIdentityAbsentError(operation, table);
+  }
+}
+
+/**
+ * ADR-272 Rollout 3: sampled reader reads re-run on the enforcing identity, counted by table when
+ * the policy would hide rows; a count above the rows and an aggregate read are counted apart. A
+ * private organisation is never sampled: its refusal is no failure.
+ */
+function shadowSamplerOf({
+  driver,
+  rate,
+}: {
+  driver: ReturnType<typeof routingDriver>;
+  rate: number;
+}): ShadowSampler {
+  const diverged = counter({
+    name: "clickhouse_shadow_divergence_total",
+    description: "Sampled ClickHouse reads whose enforced count is below the rows returned",
+  });
+  const failed = counter({
+    name: "clickhouse_shadow_rerun_failed_total",
+    description: "Sampled ClickHouse reads whose enforcing re-run failed",
+  });
+  const grown = counter({
+    name: "clickhouse_shadow_grown_total",
+    description: "Sampled ClickHouse reads whose enforced count exceeds the rows returned",
+  });
+  const notComparable = counter({
+    name: "clickhouse_shadow_not_comparable_total",
+    description: "Sampled ClickHouse aggregate reads, which a row count cannot compare",
+  });
+  const logger = createLogger("langwatch:clickhouse:shadow");
+  return new ShadowSampler({
+    driver,
+    rate,
+    onDivergence: ({ table, returned, enforced, direction }) => {
+      if (direction === "grown") {
+        grown.inc({ table });
+        logger.info({ table, returned, enforced }, "rows were written between the two reads");
+        return;
+      }
+      diverged.inc({ table });
+      logger.warn({ table, returned, enforced }, "the reader's policy would hide rows");
+    },
+    onNotComparable: ({ table }) => notComparable.inc({ table }),
+    onFailure: ({ table, error }) => {
+      if (HandledError.isHandled(error) && error.code === "private_dataplane_unavailable") return;
+      failed.inc({ table });
+      logger.warn({ table, error }, "the enforcing re-run failed");
+    },
+  });
+}
+
 /** One entry per lane, so a saturated insert lane cannot hide behind an idle read lane. */
 const limiterProbes = new Map<string, () => readonly ClickHouseLaneStats[]>();
 
@@ -304,6 +425,187 @@ function warnOfPrivateRoutesOnTheSharedServer({
   }
 }
 
+/** How long a failed read of a managed server's limit waits before it is tried again. */
+const QUERY_LIMIT_RETRY_MS = 30_000;
+
+/** The lowest limit a managed server sets on its users or on itself. */
+async function readStatementLimit(
+  client: Pick<ClickHouseClient, "query">,
+): Promise<number | undefined> {
+  const rowsOf = async (query: string) =>
+    (await client.query({ query, format: "JSONEachRow" })).json();
+  const [users, server] = await Promise.all([
+    rowsOf(QUERY_LIMIT_QUERY),
+    rowsOf(SERVER_QUERY_LIMIT_QUERY).catch(() => []),
+  ]);
+  return queryLimitOf([...users, ...server]);
+}
+
+/**
+ * Reads how many statements a managed server runs at once and raises the organisation's bound to
+ * this process's share. Until it answers the bound stays small, so no statement waits for it.
+ * Returns what ends the retries.
+ */
+function raiseToManagedLimit({
+  instance,
+  readLimit,
+  raise,
+}: {
+  instance: string;
+  readLimit: () => Promise<number | undefined>;
+  raise: (limit: number | undefined) => void;
+}): () => void {
+  let isClosed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = async (): Promise<void> => {
+    try {
+      const limit = await readLimit();
+      if (!isClosed) raise(limit);
+    } catch (error) {
+      if (isClosed) return;
+      createLogger("langwatch:clickhouse:statement-limit").warn(
+        { instance, error, retryInMs: QUERY_LIMIT_RETRY_MS },
+        "A managed ClickHouse did not answer its statement limit: one read and one insert at a time until it does",
+      );
+      timer = setTimeout(() => void attempt(), QUERY_LIMIT_RETRY_MS);
+      timer.unref();
+    }
+  };
+  void attempt();
+  return () => {
+    isClosed = true;
+    clearTimeout(timer);
+  };
+}
+
+/** Raises a managed organisation's bound to this process's share of its server's limit. */
+function raiseToShare({
+  instance,
+  bound,
+  limit,
+  configured,
+  fleet,
+}: {
+  instance: string;
+  bound: ClickHouseStatementAdmission;
+  limit: number | undefined;
+  configured: number;
+  fleet: ClickHouseConfig["poolSizing"];
+}): void {
+  const maxConcurrent = managedStatementShare({ configured, limit, fleet });
+  bound.raiseTo(maxConcurrent);
+  createLogger("langwatch:clickhouse:statement-limit").info(
+    { instance, serverLimit: limit, maxConcurrent },
+    "ClickHouse statement concurrency set from a managed server's limit",
+  );
+}
+
+/** What makes the shared endpoint ready; one organisation's own route never makes it unready. */
+function sharedAnswerOf({ connection }: { connection: { shared(): ClickHouseClient } }) {
+  return async () => {
+    const result = await connection.shared().ping();
+    if (!result.success) throw result.error;
+  };
+}
+
+/** Shadow posture (ADR-272 Decided 4): the api still boots, and says which variables to unset. */
+function warnOfSystemCredential({
+  config,
+  role,
+}: {
+  config: ClickHouseConfig;
+  role: ProcessConfig["role"] | undefined;
+}): void {
+  if (role !== "api") return;
+  const variables = systemVariablesBesideReaderAndWriter({ config });
+  if (variables.length === 0) return;
+  createLogger("langwatch:clickhouse:identities").warn(
+    { variables },
+    "the api holds the system ClickHouse credential beside the reader and the writer; ADR-272 gives it to the worker and the tasks only",
+  );
+}
+
+/** One connection per identity this process holds (ADR-272); the system's comes first. */
+function connectIdentities({
+  config,
+  directory,
+}: {
+  config: ClickHouseConfig;
+  directory: TenantDirectory;
+}) {
+  const identities = clickhouseIdentitiesOf({ config });
+  // Read before anything opens, so an unreadable file stops the boot by name.
+  const sharedPasswordFile =
+    identities.system?.shared !== undefined && config.passwordFile
+      ? ClickHousePasswordFile.open({ path: config.passwordFile })
+      : undefined;
+  const connect = (
+    configuration: ClickHouseConfiguration,
+    passwordFile: ClickHousePasswordFile | undefined,
+  ) =>
+    ClickHouseConnectionService.create({
+      directory,
+      clientFactory: new VendorClickHouseClientFactory({
+        config,
+        sharedPasswordFile: passwordFile,
+      }),
+      refusal: PrivateDataplaneRefusals.create().forClickHouse(),
+      ...(config.maxTenantCacheEntries === undefined
+        ? {}
+        : { maxTenantCacheEntries: config.maxTenantCacheEntries }),
+    }).connect(configuration);
+  // The password file is the system user's; the reader's credential is in its URL.
+  const system = identities.system && connect(identities.system, sharedPasswordFile);
+  const reader = identities.reader && connect(identities.reader, undefined);
+  // The writer only where the system is absent: beside it, every insert goes as the system.
+  const writer =
+    identities.system === undefined && identities.writer
+      ? connect(identities.writer, undefined)
+      : undefined;
+  const enforcingIdentity = enforcingReaderIdentityOf({ config });
+  const enforcing = enforcingIdentity && connect(enforcingIdentity, undefined);
+  const connections = [system, reader, writer, enforcing].filter((each) => each !== undefined);
+  const [connection] = connections;
+  const configuration = identities.system ?? identities.reader;
+  if (connection === undefined || configuration === undefined) {
+    throw new Error("ClickHouse names no endpoint for the system or the reader identity.");
+  }
+  return { system, reader, writer, enforcing, connections, connection, configuration };
+}
+
+/** The routes the client names: the system's, or the reader's in a process holding no system. */
+function clientRoutesOf({
+  config,
+  holdsSystem,
+}: {
+  config: ClickHouseConfig;
+  holdsSystem: boolean;
+}) {
+  return {
+    sharedUrl: (holdsSystem ? config.url : config.readerUrl)?.trim(),
+    routes: (holdsSystem ? config.privateRoutes : config.readerPrivateRoutes) ?? [],
+    malformedRoutes: (holdsSystem ? config.malformedRoutes : config.malformedReaderRoutes) ?? [],
+  };
+}
+
+/** Each present route's variable and each malformed one's, as refusals name them. */
+function routeVariablesOf({
+  routes,
+  malformedRoutes,
+}: {
+  routes: readonly ClickHousePrivateRoute[];
+  malformedRoutes: readonly MalformedPrivateVariable[];
+}) {
+  return [
+    ...routes.flatMap(({ organizationId, label, variable }) =>
+      variable === undefined
+        ? []
+        : [{ organizationId, label: label ?? "", variable, state: "present" as const }],
+    ),
+    ...malformedRoutes.map((route) => ({ ...route, state: "malformed" as const })),
+  ];
+}
+
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
@@ -312,38 +614,17 @@ function warnOfPrivateRoutesOnTheSharedServer({
 export function buildClickHouse(options: {
   config: ClickHouseConfig;
   directory: TenantDirectory;
+  role?: ProcessConfig["role"] | undefined;
 }): BuiltMember<ClickHouseQueryClient> {
   const { config } = options;
-  const sharedUrl = config.url?.trim();
-  // Read before anything opens, so an unreadable file stops the boot by name.
-  const sharedPasswordFile =
-    sharedUrl && config.passwordFile
-      ? ClickHousePasswordFile.open({ path: config.passwordFile })
-      : undefined;
-  const configuration = ClickHouseConfigService.create().resolve({
-    ...(sharedUrl ? { shared: { url: sharedUrl, cluster: "shared" } } : {}),
-    privateRoutes: (config.privateRoutes ?? []).map((route) => ({
-      organizationId: route.organizationId,
-      url: route.url,
-      // A credential-free operator label. The organization's own id is the
-      // only name this process knows that is safe to print.
-      cluster: route.organizationId,
-    })),
-    malformedPrivateRoutes: config.malformedRoutes ?? [],
-    retiredPrivateRoutes: config.retiredRoutes ?? [],
-    ...(config.poolSizing === undefined ? {} : { poolSizing: config.poolSizing }),
+  const { system, reader, writer, enforcing, connections, connection, configuration } =
+    connectIdentities(options);
+  warnOfSystemCredential({ config, role: options.role });
+  const { sharedUrl, routes, malformedRoutes } = clientRoutesOf({
+    config,
+    holdsSystem: system !== undefined,
   });
-
-  warnOfPrivateRoutesOnTheSharedServer({ sharedUrl, routes: config.privateRoutes ?? [] });
-
-  const connection = ClickHouseConnectionService.create({
-    directory: options.directory,
-    clientFactory: new VendorClickHouseClientFactory({ config, sharedPasswordFile }),
-    refusal: PrivateDataplaneRefusals.create().forClickHouse(),
-    ...(config.maxTenantCacheEntries === undefined
-      ? {}
-      : { maxTenantCacheEntries: config.maxTenantCacheEntries }),
-  }).connect(configuration);
+  warnOfPrivateRoutesOnTheSharedServer({ sharedUrl, routes });
 
   setWindowedReadMetrics(clickHouseWindowedReadMetrics());
   setIdIndexMissLogger(createLogger("langwatch:clickhouse:id-index"));
@@ -357,10 +638,22 @@ export function buildClickHouse(options: {
   const telemetry = new StatementBoundTelemetry();
   const boundInstances: string[] = [];
   // Each private organisation gets a bound of its own: one that hangs never fills the shared one.
-  const statementBound = ({ instance }: { instance: string }) => {
+  const configuredStatements = config.maxConcurrentStatements ?? configuration.poolSizing.size;
+  const statementBound = ({
+    instance,
+    maxConcurrent = configuredStatements,
+  }: {
+    instance: string;
+    maxConcurrent?: number;
+  }) => {
     const admission = new ClickHouseStatementAdmission({
       instance,
-      maxConcurrent: config.maxConcurrentStatements ?? configuration.poolSizing.size,
+      maxConcurrent,
+      // A bound that starts small queues as many as the configured one does.
+      minimumStatementQueueDepth: Math.max(
+        DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
+        configuredStatements * DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
+      ),
       telemetry,
       overloadErrorFactory: new OverloadedRefusal(),
       logger: createLogger("langwatch:clickhouse:statement-limit"),
@@ -376,8 +669,34 @@ export function buildClickHouse(options: {
   };
   const admission = statementBound({ instance: STATEMENT_BOUND_INSTANCE });
 
+  const limitReads: (() => void)[] = [];
+  const privateStatementBound = ({ target }: { target: string }) => {
+    if (!isManagedServer({ config, instance: target })) return statementBound({ instance: target });
+    const bound = statementBound({
+      instance: target,
+      maxConcurrent: Math.min(MANAGED_SERVER_STARTING_STATEMENTS, configuredStatements),
+    });
+    limitReads.push(
+      raiseToManagedLimit({
+        instance: target,
+        readLimit: () => readStatementLimit(connection.resolveOrganization(target)),
+        raise: (limit) =>
+          raiseToShare({
+            instance: target,
+            bound,
+            limit,
+            configured: configuredStatements,
+            fleet: config.poolSizing,
+          }),
+      }),
+    );
+    return bound;
+  };
+
   const client = new ClickHouseQueryClient({
-    driver: routingDriver(connection),
+    driver: system && routingDriver(system),
+    readerDriver: reader && routingDriver(reader),
+    writerDriver: writer && routingDriver(writer),
     tenantGuard: skippedTenantChecks(),
     retries: new RetryPolicy({
       transientMessageFragments: CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS,
@@ -393,23 +712,20 @@ export function buildClickHouse(options: {
     }),
     reporter,
     limiter: admission,
-    privateTargetLimiter: ({ target }) => statementBound({ instance: target }),
+    privateTargetLimiter: privateStatementBound,
     unavailableErrorFactory: new UnavailableRefusal(),
     overloadErrorFactory: new OverloadedRefusal(),
-    privateRoutes: new Map(
-      (config.privateRoutes ?? []).map((route) => [route.organizationId, route.url]),
-    ),
-    privateRouteVariables: [
-      ...(config.privateRoutes ?? []).flatMap(({ organizationId, label, variable }) =>
-        variable === undefined
-          ? []
-          : [{ organizationId, label: label ?? "", variable, state: "present" as const }],
-      ),
-      ...(config.malformedRoutes ?? []).map((route) => ({
-        ...route,
-        state: "malformed" as const,
-      })),
-    ],
+    systemIdentityAbsentErrorFactory: new SystemIdentityAbsentRefusal(),
+    ...(enforcing === undefined || reader === undefined
+      ? {}
+      : {
+          shadowSampler: shadowSamplerOf({
+            driver: routingDriver(enforcing),
+            rate: config.shadowSampleRate ?? 0,
+          }),
+        }),
+    privateRoutes: new Map(routes.map((route) => [route.organizationId, route.url])),
+    privateRouteVariables: routeVariablesOf({ routes, malformedRoutes }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
@@ -419,17 +735,12 @@ export function buildClickHouse(options: {
   return {
     value: client,
     close: () => {
+      for (const endRead of limitReads) endRead();
       for (const instance of boundInstances) telemetry.unregisterLimiter(instance);
-      return ClickHouseShutdownService.create().shutdown(connection);
+      return Promise.all(
+        connections.map((each) => ClickHouseShutdownService.create().shutdown(each)),
+      ).then(() => undefined);
     },
-    // The shared endpoint only: one organisation's private route never makes the process unready.
-    ...(configuration.shared === undefined
-      ? {}
-      : {
-          answer: async () => {
-            const result = await connection.shared().ping();
-            if (!result.success) throw result.error;
-          },
-        }),
+    ...(configuration.shared === undefined ? {} : { answer: sharedAnswerOf({ connection }) }),
   };
 }

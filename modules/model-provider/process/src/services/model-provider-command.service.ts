@@ -18,6 +18,7 @@ import {
   modelProviderWriteInputSchema,
   type ModelDefaultScope,
   type ModelProvider,
+  type ModelProviderCreateRequest,
   type ModelProviderSave,
   type ModelProviderApiKeyValidation,
   type ModelProviderApiKeyValidationInput,
@@ -141,6 +142,14 @@ export class ModelProviderCommandService {
   /** A key's write that names a provider by string, landed on the row its scope already holds. */
   async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
     return this.upsert(await this.keyTargets.resolve(input));
+  }
+
+  /** A key's new row: always added, whatever rows of that provider its scopes already hold. */
+  async createForKey(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    const target = this.keyTargets.resolveNew(input);
+    await this.options.writeAuthorization.assertRequesterCanWrite(target);
+
+    return this.upsert(target);
   }
 
   async delete(input: ModelProviderDeleteInput): Promise<void> {

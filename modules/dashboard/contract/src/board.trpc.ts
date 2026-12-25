@@ -93,9 +93,9 @@ export const boardTrpc = defineTrpcContract("boards")
   .withOutput(boardTrpcRowSchema)
 
   /**
-   * A new board made at `scope` in one write. It asks what `create` and `setScope` ask
-   * together, so a seat refused the scope is refused at the door and nothing is written.
-   * `scope` Project outside LLM Ops is `dashboard_home_needs_org_scope`.
+   * A new board at `scope`, reading `dataFrom`, in one write. It asks what `create`, `setScope` and
+   * `setDataFrom` ask together (`create` asks less, so it takes no `dataFrom`). Refused before the
+   * write: `dashboard_home_needs_org_scope`, and `dashboard_data_from_refused` as `setDataFrom`.
    */
   .mutation("createAtScope")
   .withInput(
@@ -103,6 +103,7 @@ export const boardTrpc = defineTrpcContract("boards")
       ...projectScopeSchema.shape,
       name: z.string(),
       scope: dashboardScopeSchema,
+      dataFrom: dashboardDataFromSchema.optional(),
       homeProduct: dashboardHomeProductSchema.optional(),
       starred: z.boolean().optional(),
     }),

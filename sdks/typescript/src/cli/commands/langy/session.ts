@@ -23,6 +23,7 @@ import {
   type ApprovalPrompt,
   type TerminalApproval,
 } from "./approval";
+import { CARD_LIMITS, fitForCard, patternsForCard, segmentsForCard } from "./card-fit";
 import { failureCode, failureMessage, LocalCallFailure } from "./errors";
 import { startCommand, timeoutSecondsFor, type RunningCommand } from "./executor";
 import {
@@ -36,6 +37,7 @@ import {
 } from "./fs-ops";
 import { decide } from "./policy";
 import { RelayClient } from "./relay-client";
+import { hooksNotice, mergeSkippedHooks, skippedHooks, withNotice } from "./skipped-hooks";
 import { conversationLink, createUi, settledLine, type LangyUi } from "./ui";
 
 /** How long a Ctrl-C waits for the running work to end before it exits anyway. */
@@ -275,10 +277,29 @@ class SharedFolderSession {
     });
   }
 
+  /** A command that stopped early still says which hooks it left out. */
+  private failCommand({
+    call,
+    error,
+    notice,
+  }: {
+    call: LocalCall;
+    error: unknown;
+    notice: string | null;
+  }): void {
+    const message = notice === null ? failureMessage(error) : `${failureMessage(error)} ${notice}`;
+    this.ui.callFailed({ call, message: failureMessage(error) });
+    if (notice !== null) this.ui.note(notice);
+    this.sendFailure({ callId: call.callId, code: failureCode(error), message });
+  }
+
   /** Runs one call that the policy already allowed. */
-  private async execute(call: LocalCall): Promise<void> {
+  private async execute(
+    call: LocalCall,
+    { answered = false }: { answered?: boolean } = {},
+  ): Promise<void> {
     if (call.tool === "local_bash") {
-      await this.executeCommand(call);
+      await this.executeCommand(call, { answered });
       return;
     }
     try {
@@ -317,9 +338,17 @@ class SharedFolderSession {
     });
   }
 
-  private async executeCommand(call: LocalCall): Promise<void> {
+  private async executeCommand(
+    call: LocalCall,
+    { answered }: { answered: boolean },
+  ): Promise<void> {
     if (call.tool !== "local_bash") return;
     let command: RunningCommand;
+    const readHooks = () => skippedHooks({ command: call.params.command, root: this.root });
+    const hooksBefore = answered ? null : readHooks();
+    // A checkout earlier in the chain can bring a hook in, so the hooks are read again after it.
+    const noticeAfterRun = (): string | null =>
+      hooksBefore === null ? null : hooksNotice(mergeSkippedHooks(hooksBefore, readHooks()));
     try {
       command = startCommand({
         command: call.params.command,
@@ -327,6 +356,7 @@ class SharedFolderSession {
         callId: call.callId,
         ...(call.params.timeout === undefined ? {} : { timeout: call.params.timeout }),
         ...(call.params.background === true ? { background: true } : {}),
+        answered,
       });
     } catch (error) {
       this.failCall(call, error);
@@ -340,11 +370,13 @@ class SharedFolderSession {
         this.background.push({ pid: output.pid, logPath: output.logPath ?? "" });
       }
       stopSpinner();
+      const notice = noticeAfterRun();
       this.ui.callOutcome({ call, output });
-      this.sendResult({ callId: call.callId, output });
+      if (notice !== null) this.ui.note(notice);
+      this.sendResult({ callId: call.callId, output: withNotice({ output, notice }) });
     } catch (error) {
       stopSpinner();
-      this.failCall(call, error);
+      this.failCommand({ call, error, notice: noticeAfterRun() });
     } finally {
       this.running.delete(call.callId);
     }
@@ -376,7 +408,7 @@ class SharedFolderSession {
       this.askPermission({ call, decision });
       return;
     }
-    void this.execute(call);
+    void this.execute(call, { answered: decision.answered === true });
   }
 
   private askPermission({
@@ -397,11 +429,11 @@ class SharedFolderSession {
       type: "permission_required",
       protocol: LOCAL_CONTROL_PROTOCOL_VERSION,
       callId: call.callId,
-      summary: decision.summary,
-      pattern: decision.pattern,
-      reason: decision.reason,
+      summary: fitForCard({ text: decision.summary, limit: CARD_LIMITS.text }),
+      pattern: fitForCard({ text: decision.pattern, limit: CARD_LIMITS.label }),
+      reason: fitForCard({ text: decision.reason, limit: CARD_LIMITS.label }),
       skipOffered: true,
-      ...(decision.segments === undefined ? {} : { segments: decision.segments }),
+      ...(decision.segments === undefined ? {} : { segments: segmentsForCard(decision.segments) }),
       // Only a command runs under a time limit, so only a command carries one.
       ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
     });
@@ -477,7 +509,7 @@ class SharedFolderSession {
       protocol: LOCAL_CONTROL_PROTOCOL_VERSION,
       callId,
       decision,
-      ...(decision === "allow_pattern" ? { patterns: waiting.patterns } : {}),
+      ...(decision === "allow_pattern" ? { patterns: patternsForCard(waiting.patterns) } : {}),
     });
     this.ui.permissionSettled({
       call: waiting.call,
@@ -538,7 +570,7 @@ class SharedFolderSession {
       for (const pattern of waiting.patterns) this.grants.add(pattern);
     }
     if (decision !== "allow_once" && decision !== "allow_pattern") return false;
-    void this.execute(waiting.call);
+    void this.execute(waiting.call, { answered: true });
     return true;
   }
 

@@ -3,6 +3,7 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import {
   readsConversationsView,
@@ -10,6 +11,7 @@ import {
   type MonitorApi,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type {
@@ -45,10 +47,13 @@ type EvaluationMicrobatchRunDeps = Readonly<{
   queue: EvaluationMicrobatchQueueRepository;
   flag: Pick<EvaluationMicrobatchFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
+  /** Asked as the project's run fires, so a suspended organization's checks stop (ADR-209). */
+  authz: Pick<AuthzApi, "getStanding">;
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
-    | "resolveProjectProtections"
+    | "resolveSavedBackgroundQueryProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "hydrateLangWatchQLTextPage"
@@ -102,9 +107,9 @@ export class EvaluationMicrobatchRunService {
     const startedAt = this.now();
     const monitorIds = await this.deps.queue.findMonitors({ projectId });
     // Off and unreadable look alike from a cached flag store, so neither clears the queues: they
-    // expire with the queue TTL, and the project leaves the list once they have.
-    const isOn = monitorIds.length > 0 && (await this.flagOf(projectId)) === true;
-    if (!isOn) {
+    // expire with the queue TTL, and the project leaves the list once they have. A suspended
+    // organization's queues wait the same way, so a lift within their TTL runs them.
+    if (monitorIds.length === 0 || !(await this.projectRuns(projectId))) {
       await this.deps.queue.settleProject({ projectId, now: this.now() });
       return;
     }
@@ -137,16 +142,23 @@ export class EvaluationMicrobatchRunService {
     await this.deps.queue.settleProject({ projectId, now: this.now() });
   }
 
-  /** The flag, or undefined when it cannot be read: the traces then wait, never cleared. */
-  private async flagOf(projectId: string): Promise<boolean | undefined> {
+  /**
+   * Whether the flag is on and the project's organization, looked up once, stands. One that cannot
+   * be read answers no: the traces wait for the next tick, never cleared.
+   */
+  private async projectRuns(projectId: string): Promise<boolean> {
     try {
-      return await this.deps.flag.isOnStrictly(projectId);
+      const organizationId = await this.deps.projects.findOrganizationId(projectId);
+      if (!organizationId) return false;
+      if (!(await this.deps.flag.isOnStrictly(projectId, async () => organizationId))) return false;
+      const standing = await this.deps.authz.getStanding({ organizationId, userId: null });
+      return standing.organization;
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },
         "Could not read whether the project runs the micro-batch; its traces stay queued",
       );
-      return undefined;
+      return false;
     }
   }
 
@@ -183,7 +195,7 @@ export class EvaluationMicrobatchRunService {
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveProjectProtections({ projectId }),
+      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
     ]);
     return { project, protections };
   }

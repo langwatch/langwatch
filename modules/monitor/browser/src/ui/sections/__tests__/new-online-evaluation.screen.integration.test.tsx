@@ -222,10 +222,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
     // How to judge and Save sit on the same screen; nothing here picks an engine or saves.
     useUtils: () => ({}),
+    modelProvider: {
+      getResolvedDefault: { useQuery: () => ({ data: null, isError: false }) },
+      listAllForProjectForFrontend: { useQuery: () => ({ data: [], isError: false }) },
+    },
     evaluators: {
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       assignLabel: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      getCreationAllowance: { useQuery: () => ({ data: undefined }) },
       listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
     },
     monitors: {

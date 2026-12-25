@@ -70,6 +70,9 @@
       "path": "../../../packages/group-queue/tsconfig.build.json"
     },
     {
+      "path": "../../gateway/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
@@ -115,6 +118,7 @@
       "ignoredDependencies": [
         "@langwatch/module",
         "@langwatch/process-stores",
+        "@langwatch/span-normalisation",
         "@langwatch/test-harness",
         "@langwatch/vitest-config"
       ]

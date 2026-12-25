@@ -5,6 +5,7 @@ import {
   type MonitorSchedule,
   type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
+import { LangWatchApiError } from "../langwatch-api.ts";
 import {
   isConversationLevel,
   monitorToolError,
@@ -53,11 +54,35 @@ function clearedFields(
   };
 }
 
+const PERMISSION_CODES = ["permission_denied", "project_permission_denied", "forbidden"];
+
+/** Whether the key may not read the monitor, which is its own permission beside updating. */
+function isReadRefused(error: unknown): boolean {
+  if (!(error instanceof LangWatchApiError) || error.status !== 403) return false;
+  if (error.keyDropped) return false;
+  return error.code === undefined || PERMISSION_CODES.includes(error.code);
+}
+
+/** The saved monitor, or why it cannot be read; any other failure is thrown. */
+async function readSaved(id: string): Promise<{ saved?: MonitorSummary; refused?: string }> {
+  try {
+    return { saved: await getMonitor(id) };
+  } catch (error) {
+    if (!isReadRefused(error)) throw error;
+    return {
+      refused:
+        "A change of level or query reads the saved monitor first, so the API key needs " +
+        "evaluations:view as well as evaluations:update. Nothing was changed.",
+    };
+  }
+}
+
 /** Handles the platform_update_monitor MCP tool: only what is sent changes. */
 export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<MonitorToolResult> {
   const { evaluatorId, level, query } = params;
-  const saved =
-    level !== undefined || query !== undefined ? await getMonitor(params.id) : undefined;
+  const read = level !== undefined || query !== undefined ? await readSaved(params.id) : {};
+  if (read.refused) return monitorToolError(read.refused);
+  const { saved } = read;
   const needsEnd = saved !== undefined && needsEndRule(params, saved);
   const defaults =
     evaluatorId !== undefined || needsEnd

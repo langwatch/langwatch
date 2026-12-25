@@ -3,6 +3,7 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import {
@@ -14,6 +15,7 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { TOPIC_WINDOW_MAX_ITEMS } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
@@ -49,6 +51,7 @@ import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.t
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
 import { EvaluationBatchPageService, type PassCaller } from "./evaluation-batch-page.service.ts";
 import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
@@ -78,10 +81,13 @@ type EvaluationBatchRunDeps = Readonly<{
   windows: EvaluationBatchWindowRepository;
   flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
+  /** Asked as a window comes due, so a suspended organization's evaluations stop (ADR-209). */
+  authz: Pick<AuthzApi, "getStanding">;
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
-    | "resolveProjectProtections"
+    | "resolveSavedBackgroundQueryProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
@@ -95,6 +101,8 @@ type EvaluationBatchRunDeps = Readonly<{
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   /** Groups a topic clustering window's texts (ADR-262). */
   topics: EvaluationTopics;
+  /** The models a topic clustering window calls, whose providers' budgets are asked. */
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
@@ -134,7 +142,7 @@ export class EvaluationBatchRunService {
   }): Promise<void> {
     const batch = await this.runnableMonitor({ projectId, monitorId });
     if (!batch) return;
-    if (!(await this.deps.flag.isOnStrictly(projectId))) return;
+    if (!(await this.projectRuns(projectId))) return;
     const nowMs = this.now();
     await this.deps.windows.failStale({
       monitorIds: [monitorId],
@@ -189,6 +197,15 @@ export class EvaluationBatchRunService {
     }
   }
 
+  /** Whether the project has the editor on and its organization, looked up once, stands. */
+  private async projectRuns(projectId: string): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    if (!(await this.deps.flag.isOnStrictly(projectId, async () => organizationId))) return false;
+    const standing = await this.deps.authz.getStanding({ organizationId, userId: null });
+    return standing.organization;
+  }
+
   /** Claims the window; owed time a crash left unread is claimed again, so it is read once. */
   private async claimWindow({
     key,
@@ -228,7 +245,7 @@ export class EvaluationBatchRunService {
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveProjectProtections({ projectId }),
+      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
     ]);
     return { project, protections };
   }

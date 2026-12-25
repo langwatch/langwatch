@@ -371,8 +371,9 @@ export const DrawerHeader = memo(function DrawerHeader({
   const traceHost = useTraceHost();
   // Sharing a trace is how a reviewer hands it to someone without an account,
   // which is frequent enough that it earns a button rather than a click into
-  // the overflow menu. Gated on the same permission the menu item used.
-  const canShare = traceHost.hasPermission("traces:share");
+  // the overflow menu. Gated on the two permissions the share procedures ask.
+  const canShare =
+    traceHost.hasPermission("traces:share") && traceHost.hasPermission("traces:view");
   const dejaView = useDejaViewLink({
     aggregateId: trace.traceId,
     tenantId: project?.id,

@@ -1,10 +1,11 @@
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 /**
  * @vitest-environment node
  * Traces uploaded hours or a day after they happened: the trigger, the micro-batch and the
  * conversation end over the Redis queue, with page passes on ClickHouse cut at the pass window.
  */
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   EvaluatorExecutionError,
   type ExecuteEvaluationCommandData,
@@ -17,6 +18,7 @@ import type {
   MonitorSummary,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
@@ -317,9 +319,13 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
       queue,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       analytics: createApiFixture<AnalyticsApi>({
         resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-        resolveProjectProtections: async () => PROTECTIONS,
+        resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
         assertLangWatchQLWithinBounds: async () => undefined,
         validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
         // LangWatchQL cuts each view at the pass window on its time column, as `traces` is here.

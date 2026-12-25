@@ -64,6 +64,20 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the clock ticks or a run for it arrives
     Then no run is sent, no window is read and nothing is recorded
 
+  @unit
+  Scenario: A suspended organization's batch evaluations judge no window
+    Given nobody in the project's organization stands, since its only member is suspended
+    When a run for its batch evaluation arrives
+    Then no window is read, nothing is judged and nothing is recorded
+    When the suspension is lifted and a run arrives
+    Then the windows due by then are judged, as windows the clock missed are
+
+  @unit
+  Scenario: A batch evaluation judges no window when the organization's standing cannot be read
+    Given the standing of the project's organization cannot be read
+    When a run for its batch evaluation arrives
+    Then the run fails so its queue retries it, and no window is claimed or judged
+
   # --- One window ---
 
   @integration
@@ -260,6 +274,19 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then the evaluation's statement is read again for that item inside its window
     And the inputs are the variables that read selects, in full
     And over conversations the read is bound to the item's conversation
+
+  @unit
+  Scenario: A saved batch evaluation keeps running in a project that restricts tool calls
+    Given a batch evaluation whose query selects tool calls, in a project that restricts them
+    When a window is due
+    Then its items are sent, as they are without the restriction
+
+  @unit
+  Scenario: Only a background job reads a batch item's tool calls again under a tools restriction
+    Given a batch item whose query selects tool calls, in a project that restricts them
+    When an automation's dataset row reads its inputs
+    Then the inputs are read again in full
+    And when a person opens the item, the preview is answered instead
 
   @integration
   Scenario: A window's items store previews and read their full inputs back over ClickHouse
