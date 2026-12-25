@@ -1,6 +1,6 @@
 /** The device code the CLI printed, looked up once the reader has a session. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   ApiKeyHostApi,
@@ -67,12 +67,19 @@ export function useDeviceCodeLookup({
   host,
   sessionStatus,
   userCode,
+  isApproved,
 }: {
   host: ApiKeyHostApi;
   sessionStatus: ApiKeySessionStatus;
   userCode: string;
+  /** This page has approved the code. */
+  isApproved: boolean;
 }): DeviceCodeLookupState {
   const [lookup, setLookup] = useState<DeviceCodeLookupState>({ kind: "loading" });
+
+  // A ref, so that approving does not itself trigger another lookup.
+  const approved = useRef(isApproved);
+  approved.current = isApproved;
 
   useEffect(() => {
     setLookup({ kind: "loading" });
@@ -84,12 +91,15 @@ export function useDeviceCodeLookup({
     void (async () => {
       const result = await host.lookupDeviceCode(userCode);
       if (cancelled) return;
-      // The CLI's exchange deletes the code, so "unknown" after "found" means it was used.
-      setLookup((previous) =>
-        result.outcome === "unknown" && previous.kind === "ready" && previous.userCode === userCode
-          ? previous
-          : lookupStateFrom({ result, userCode }),
-      );
+      // The CLI's exchange deletes the code, so "unknown" after our approval means it was used.
+      setLookup((previous) => {
+        const isUsedUp =
+          result.outcome === "unknown" &&
+          approved.current &&
+          previous.kind === "ready" &&
+          previous.userCode === userCode;
+        return isUsedUp ? previous : lookupStateFrom({ result, userCode });
+      });
     })();
     return () => {
       cancelled = true;

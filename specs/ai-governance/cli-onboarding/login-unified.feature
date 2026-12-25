@@ -451,6 +451,13 @@ Feature: Unified `langwatch login` UX — endpoint + auth-mode + storage discipl
     And it does not say the code was not recognised
 
   @bdd @cli @login @integration
+  Scenario: a code lost before approval is still reported
+    Given a reader whose device code was found but not yet approved
+    And the code is then no longer recognised
+    When the authorize page checks the code again
+    Then it says the code was not recognised
+
+  @bdd @cli @login @integration
   Scenario: an unrecognised code explains itself
     Given a device code nothing recognises
     When the authorize page looks it up
