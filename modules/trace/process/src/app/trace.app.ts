@@ -175,6 +175,10 @@ import {
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
   type LateTraceCountInput,
+  type TraceCandidate,
+  type TraceCandidatePageInput,
+  type TraceCandidateRange,
+  type TraceCandidateSampleInput,
   type TraceCost,
   type TraceHeadline,
   type TraceHeadlinesInput,
@@ -450,6 +454,7 @@ import {
 } from "../features/removal/eventing/trace-removal.pipeline.ts";
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
+import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
 import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
@@ -478,6 +483,7 @@ import type {
 import type { TraceAgentTrafficRepository } from "../repositories/trace-agent-traffic.repository.ts";
 import type { TraceAttributeSpendRepository } from "../repositories/trace-attribute-spend.repository.ts";
 import type { TraceAttributedRollupRepository } from "../repositories/trace-attributed-rollup.repository.ts";
+import type { TraceCandidateRepository } from "../repositories/trace-candidate.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "../repositories/trace-evaluation-runs.repository.ts";
 import type { TraceExistenceRepository } from "../repositories/trace-existence.repository.ts";
 import type { TraceModelSpendRepository } from "../repositories/trace-model-spend.repository.ts";
@@ -873,7 +879,10 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
-    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds" | "confirmedErasedTraceIds">;
+    erasedIngest: Pick<
+      TraceErasedIngestService,
+      "currentErasedTraceIds" | "confirmedErasedTraceIds"
+    >;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -1106,6 +1115,7 @@ type TraceRemovalComposition = {
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
   notifications: TraceErasureNotificationService;
+  erasedWrites: TraceErasedWriteService;
 };
 
 /** Trace implements its public API and the collector's internal transport seam. */
@@ -1194,6 +1204,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     app.#attributeSpend = setup.repositories.attributeSpend;
     app.#attributedRollup = setup.repositories.attributedRollup;
     app.#usageCount = setup.repositories.usageCount;
+    app.#candidates = setup.repositories.candidates;
     app.#ingestionCounts = TraceIngestionCountService.create({
       existence: setup.repositories.existence,
       refusals: setup.repositories.planLimitRefusals,
@@ -1624,6 +1635,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #attributeSpend: TraceAttributeSpendRepository | null = null;
   #attributedRollup: TraceAttributedRollupRepository | null = null;
   #usageCount: TraceUsageCountRepository | null = null;
+  #candidates: TraceCandidateRepository | undefined;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
   #labels: TraceLabelService | null = null;
@@ -1699,6 +1711,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       }),
       job: TraceErasureJobService.create({
         storage: repositories.erasureStorage,
+        removals: repositories.removals,
         requests: repositories.erasureRequests,
         commands,
         storedObjects: dependencies.storedObjects,
@@ -1715,6 +1728,10 @@ export class TraceModule implements TraceApi, CollectorApp {
         mail: dependencies.notifications,
         renderer: ReactEmailMailRenderer.create(),
         publicBaseUrl: setup.config.publicBaseUrl,
+      }),
+      erasedWrites: TraceErasedWriteService.create({
+        removals: repositories.removals,
+        storage: repositories.erasureStorage,
       }),
     };
   }
@@ -1828,7 +1845,10 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /** trace_collector_evaluations: the same in every role; evaluation reports from its side (§9). */
   collectorEvaluationsPipeline(): TraceCollectorEvaluationsDefinition {
-    return buildTraceCollectorEvaluationsPipeline(this.#retention ?? undefined);
+    return buildTraceCollectorEvaluationsPipeline({
+      erasedWrites: this.#removalComposition().erasedWrites,
+      retention: this.#retention ?? undefined,
+    });
   }
 
   /** Binds the sender the collector door records each body's evaluations through. */
@@ -3086,6 +3106,25 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
   }
 
+  async listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]> {
+    return this.#candidateRead().findPage(input);
+  }
+
+  async countTraceCandidates(input: TraceCandidateRange): Promise<number> {
+    return this.#candidateRead().count(input);
+  }
+
+  async findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]> {
+    return this.#candidateRead().findSample(input);
+  }
+
+  #candidateRead(): TraceCandidateRepository {
+    if (!this.#candidates) {
+      throw new TraceCapabilityUnavailableError("this process", "the stored trace listing");
+    }
+    return this.#candidates;
+  }
+
   countLateTraces(input: LateTraceCountInput): Promise<number[]> {
     return this.#dependencies.traces.existence.countLateTraces(input);
   }
@@ -3103,7 +3142,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     const lookup = { tenantId: projectId, traceIds };
     const erased = strict
       ? await erasedIngest.confirmedErasedTraceIds(lookup)
-      : await erasedIngest.erasedTraceIds(lookup);
+      : await erasedIngest.currentErasedTraceIds(lookup);
     return [...erased];
   }
 

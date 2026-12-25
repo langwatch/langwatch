@@ -13,6 +13,7 @@ import {
   LWQL_PASS_AFTER_TRACE_PARAMETER,
   LWQL_PASS_NEWEST_SINCE_PARAMETER,
   LWQL_PASS_NEWEST_UNTIL_PARAMETER,
+  LWQL_PASS_ROW_TIME_COLUMN,
   LWQL_PASS_SAMPLE_BUCKET_PARAMETER,
   type LangWatchQLPass,
   type LangWatchQLPassKeyColumn,
@@ -377,6 +378,18 @@ function pageSql({
 }
 
 /**
+ * The newest traces once each: two small columns are sorted, never a trace's text. A result with
+ * no trace has nothing to list. @see modules/automation/specs/trigger-match-preview.feature
+ */
+function newestSql({ sql, limit }: { sql: string; limit: number }): string {
+  const trace = `q.${LWQL_PASS_TRACE_COLUMN}`;
+  return (
+    `SELECT ${trace} AS ${LWQL_PASS_TRACE_COLUMN}\nFROM (\n${sql}\n) AS q\nWHERE ${trace} != ''` +
+    `\nORDER BY q.${LWQL_PASS_ROW_TIME_COLUMN} DESC, ${trace}\nLIMIT 1 BY ${trace}\nLIMIT ${limit}`
+  );
+}
+
+/**
  * The wrapper a pass names, around the statement. A page restricts by the trace alone even for
  * a selection keyed by the pair, since a tuple parameter does not serialise.
  */
@@ -408,6 +421,8 @@ export function langWatchQLPassSql({
           });
     case "sample":
       return boundedKeys({ sql, pass });
+    case "newest":
+      return { sql: newestSql({ sql, limit: pass.limit }), parameters: {} };
     case "page":
       return pageSql({ sql, pass });
   }

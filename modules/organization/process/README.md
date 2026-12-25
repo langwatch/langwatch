@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:324`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:333`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -78,10 +78,18 @@ acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Pro
 
 #### `isUnderReview`
 
-Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with the runner gate on; never with a paid seat, whose release enforce accepts; an unscreened one is screened now. Never throws: a failed read is reported, `failClosed` holding in enforce only.
 
 ```typescript
 isUnderReview(input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+```
+
+#### `findHeldSignUps`
+
+Which of these accounts wait on sign-up review now (enforce only). Nobody is screened; a paid seat that frees a waiting review records its accept. A failed read, a paid seat's too, is reported and rejects, so the caller retries.
+
+```typescript
+findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
 ```
 
 #### `isOrganizationUnderReview`
@@ -462,6 +470,14 @@ Organizations founded in [fromMs, toMs], each with its founder and the founder's
 
 ```typescript
 findFoundedBetween(input: { fromMs: number; toMs: number; followUntilMs: number; }): Promise<OrganizationFounding[]>;
+```
+
+#### `findSignUpMemberships`
+
+The person's active memberships, oldest organization first: nurturing's accept replay.
+
+```typescript
+findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]>;
 ```
 
 #### `findRepresentatives`
@@ -2961,7 +2977,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:236`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2970,11 +2986,11 @@ Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:223
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:226
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:236
+// Output: inline, ../contract/src/sign-up-screening.ts:239
 type Output = {
   userId: string;
   screeningId: string;
@@ -2984,11 +3000,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:230
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:233
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:239
+// Output: inline, ../contract/src/sign-up-screening.ts:242
 interface Output {
   accepted: number;
 }
@@ -3215,10 +3231,10 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScr
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                  |
 | ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:443`            |
-| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:444`            |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:445`            |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:446`            |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:446`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:447`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:448`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:449`            |
 | config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |
