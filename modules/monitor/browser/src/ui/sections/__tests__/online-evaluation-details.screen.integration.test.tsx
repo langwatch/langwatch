@@ -24,6 +24,8 @@ const { state, calls } = vi.hoisted(() => ({
     monitorError: null as unknown,
     weekLastRunAt: null as number | null,
     results: null as Record<string, unknown> | null,
+    /** What the last year answers; null answers it as any other window. */
+    yearResults: null as Record<string, unknown> | null,
     resultsError: null as unknown,
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
     experimentsPending: false,
@@ -163,8 +165,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           getOnlineEvaluationResults: {
             useQuery: (input, options) => {
               if (options.enabled) calls.resultsQuery(input);
+              const { start, end } = input as { start: number; end: number };
+              const isYear = end - start === 365 * 24 * 60 * 60 * 1000;
+              const results = (isYear ? state.yearResults : null) ?? state.results;
               return {
-                data: options.enabled && !state.resultsError ? state.results : undefined,
+                data: options.enabled && !state.resultsError ? results : undefined,
                 error: options.enabled ? state.resultsError : null,
                 isError: options.enabled && !!state.resultsError,
                 isLoading: false,
@@ -277,7 +282,8 @@ afterAll(() => vi.restoreAllMocks());
 beforeEach(() => {
   state.monitor = monitor();
   state.monitorError = null;
-  state.weekLastRunAt = null;
+  state.weekLastRunAt = Date.now();
+  state.yearResults = null;
   state.results = versionedResults();
   state.resultsError = null;
   state.experiments = [];
@@ -358,50 +364,49 @@ describe("given an online evaluation with results", () => {
       expect(screen.queryByRole("navigation", { name: "Online evaluation pages" })).toBeNull();
     });
 
-    /** @scenario An evaluation whose traces stopped coming says since when */
-    it("says since when it judged nothing, and nothing while it still runs", () => {
-      const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
-      expect(screen.queryByTestId("results-quiet")).toBeNull();
-      unmount();
-
-      const results = versionedResults();
-      state.results = { ...results, versions: results.versions.slice(0, 1) };
-      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
-      expect(screen.getByTestId("results-quiet")).toHaveTextContent(/^No results since \d+ Dec$/);
-    });
-
-    /** @scenario An evaluation whose traces stopped coming says since when */
-    it("says it over a window that holds no run too, by the week's last run", () => {
-      state.results = { ...versionedResults(), totals: totals({ skipped: 4 }), versions: [] };
-      state.weekLastRunAt = DAY_ONE + 3 * DAY;
-      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
-      expect(screen.getByTestId("results-empty")).toBeInTheDocument();
-      expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 11 Dec");
-    });
-
-    describe("when a link names the window", () => {
-      const query = { startDate: "2026-12-07T23:00:00Z", endDate: "2026-12-14T23:00:00Z" };
-      const openOn = (day: string) => {
+    describe("when its traces stopped coming", () => {
+      const openOn = (day: string, options: Parameters<typeof host>[0] = {}) => {
         vi.useFakeTimers({ toFake: ["Date"], now: new Date(day) });
-        renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ query }));
+        return renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host(options));
       };
       afterEach(() => vi.useRealTimers());
 
       /** @scenario An evaluation whose traces stopped coming says since when */
-      it("says it over a window that reaches this week", () => {
+      it("says since when it judged nothing, and nothing while it still runs", () => {
+        state.weekLastRunAt = Date.parse("2026-12-14T10:00:00Z");
+        const { unmount } = openOn("2026-12-14T12:00:00Z");
+        expect(screen.queryByTestId("results-quiet")).toBeNull();
+        unmount();
+
         openOn("2026-12-18T10:00:00Z");
         expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 14 Dec");
       });
 
       /** @scenario An evaluation whose traces stopped coming says since when */
-      it("goes by this week's last run over an older window, not by the window's", () => {
-        state.weekLastRunAt = Date.parse("2026-12-26T10:00:00Z");
+      it("says the same in every window when it last ran before this week", async () => {
+        state.weekLastRunAt = null;
+        state.yearResults = versionedResults();
+        state.results = { ...versionedResults(), totals: totals({ skipped: 4 }), versions: [] };
         openOn("2026-12-30T10:00:00Z");
+        expect(screen.getByTestId("results-empty")).toBeInTheDocument();
+        for (const window of ["24 hours", "30 days", "7 days"]) {
+          await userEvent.click(screen.getByText(window));
+          expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 14 Dec");
+        }
+      });
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("goes by its last run over an older window from a link, not by the window's", () => {
+        state.weekLastRunAt = Date.parse("2026-12-26T10:00:00Z");
+        const query = { startDate: "2026-12-07T23:00:00Z", endDate: "2026-12-14T23:00:00Z" };
+        openOn("2026-12-30T10:00:00Z", { query });
         expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 26 Dec");
       });
 
       /** @scenario An evaluation whose traces stopped coming says since when */
-      it("names no day when the last run may lie between an older window and this week", () => {
+      it("names no day when it never ran in the last year", () => {
+        state.weekLastRunAt = null;
+        state.yearResults = { ...versionedResults(), versions: [] };
         openOn("2026-12-30T10:00:00Z");
         expect(screen.queryByTestId("results-quiet")).toBeNull();
       });

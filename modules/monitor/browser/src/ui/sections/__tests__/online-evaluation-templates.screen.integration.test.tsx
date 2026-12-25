@@ -415,6 +415,7 @@ describe("given a project with the online evaluation editor on", () => {
       ]);
     });
 
+    /** @scenario "Creating an evaluation counts it against the evaluators left" */
     /** @scenario "A failed Turn on keeps the selection and says why" */
     it("keeps the selection ticked and shows the reason when Turn on is refused", async () => {
       store.applyRefusal = { code: "evaluator_template_not_found", httpStatus: 404, meta: {} };
@@ -432,6 +433,7 @@ describe("given a project with the online evaluation editor on", () => {
       expect(screen.getByTestId("templates-selected")).toHaveTextContent("2 selected");
       expect(host.navigations).toEqual([]);
       expect(host.successes).toEqual([]);
+      expect(store.allowanceReads).toEqual([undefined]);
     });
 
     /** @scenario "A ticked template that needs an ambiguous span opens in the editor" */

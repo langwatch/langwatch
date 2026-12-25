@@ -95,6 +95,15 @@ export function useTurnOnTemplates({
     host.navigate(href);
   };
 
+  // A refused Turn on may have created some of its evaluators, so the count is read again too.
+  const applyPicks = async (picks: Awaited<ReturnType<typeof planOf>>["picks"]) => {
+    try {
+      return await apply.mutateAsync({ projectId, templates: [...picks] });
+    } finally {
+      refreshEvaluatorsLeft({ allowance: utils.evaluators.getCreationAllowance });
+    }
+  };
+
   const turnOn = async (ticked: readonly EvaluatorTemplate[]): Promise<void> => {
     if (ticked.length === 0 || state.status === "turning_on") return;
     setState({ status: "turning_on" });
@@ -105,8 +114,7 @@ export function useTurnOnTemplates({
         goTo(templateEditorHrefOf({ listHref, templateId: first.id }));
         return;
       }
-      const result = await apply.mutateAsync({ projectId, templates: [...plan.picks] });
-      refreshEvaluatorsLeft({ allowance: utils.evaluators.getCreationAllowance });
+      const result = await applyPicks(plan.picks);
       await refreshOnlineEvaluationList({ list: utils.monitors.getAllForProject, projectId });
       const description = needsSpanLineOf(plan.needsSpan);
       host.succeeded({

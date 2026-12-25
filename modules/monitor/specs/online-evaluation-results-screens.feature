@@ -127,7 +127,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then the day of its last run reads under its week as "No results since"
       And its Results tab says the same, whatever window is shown and when it only skipped traces
-      And over an older window from a link it goes by the last run of this week, and names no day without one
+      And it goes by its last run of the last year, never by the window a viewer or a link picked
       But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration

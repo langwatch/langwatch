@@ -20,7 +20,6 @@ import {
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { nowEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
@@ -29,12 +28,12 @@ import { LuPencil } from "react-icons/lu";
 
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useLastRunAt } from "../../behavior/use-last-run-at.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
-import { useWeekSummary } from "../../behavior/use-week-summary.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
@@ -427,36 +426,6 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Since when an evaluation that is on judged nothing, by the last run of this week or of the
- * window shown, so a shorter window says the same. A link may name a past window: it says how quiet
- * the evaluation is today, by a last run from this week or a window that reaches it.
- */
-function quietWordsOf({
-  monitor,
-  results,
-  weekLastRunAt,
-  isLinked,
-  timeZone,
-}: {
-  monitor: Readonly<{ enabled: boolean; level: string }> | undefined;
-  results: OnlineEvaluationResults;
-  weekLastRunAt: number | null | undefined;
-  isLinked: boolean;
-  timeZone: string;
-}): string | null {
-  // Before the week is read, a linked window cannot tell whether a later run followed it.
-  if (!monitor || (isLinked && weekLastRunAt === undefined)) return null;
-  const { end } = results.window;
-  const now = isLinked ? nowEpochMs() : end;
-  const isWindowRecent = now - end <= WEEK_MS;
-  const shown = isWindowRecent ? results.versions.map((version) => version.lastRunAt) : [];
-  const lastRunAt = Math.max(weekLastRunAt ?? 0, ...shown);
-  return quietSinceWordsOf({ ...monitor, lastRunAt, now, timeZone });
-}
-
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -474,7 +443,13 @@ export default function OnlineEvaluationDetailsScreen() {
     linked: linkedWindowOf(host.route().query),
   });
 
-  const week = useWeekSummary({ projectId, monitorId, enabled: editor === true });
+  const isJudgingArrivals = monitor.data?.enabled === true && monitor.data.level !== "batch";
+  const lastRunAt = useLastRunAt({
+    projectId,
+    monitorId,
+    timeZone,
+    enabled: editor === true && isJudgingArrivals,
+  });
 
   const toggle = useToggleMonitor({
     projectId,
@@ -627,13 +602,17 @@ export default function OnlineEvaluationDetailsScreen() {
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
-              quiet={quietWordsOf({
-                monitor: data,
-                results: results.data,
-                weekLastRunAt: week?.lastRunAt,
-                isLinked: window === null,
-                timeZone,
-              })}
+              quiet={
+                data
+                  ? quietSinceWordsOf({
+                      lastRunAt,
+                      enabled: data.enabled,
+                      level: data.level,
+                      now: nowEpochMs(),
+                      timeZone,
+                    })
+                  : null
+              }
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
               afterChart={
