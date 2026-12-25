@@ -1,4 +1,5 @@
 import {
+  administeredRouteOf,
   ClickHouseSchemaLock,
   type ClickHouseServerKind,
   MANAGED_SERVER_CLUSTER,
@@ -18,13 +19,17 @@ import {
   runMigrations,
   waitForClickHouse,
 } from "./goose.migration-runner.ts";
+import { provisionManagedAppUser } from "./managed-server.app-user.ts";
 import { HOT_DAYS_VARIABLES, reconcileTTL } from "./ttl.reconciler.ts";
 
 const logger = createLogger("langwatch:task:clickhouse-migrate");
 
 export type ClickHouseMigrationEndpoint = {
   organizationId?: string;
+  /** What the task signs in with: the server's administrator where one is set, else the route. */
   url: string;
+  /** The app's own URL on a server with an administrator, whose user the task makes. */
+  appUrl?: string;
   /** From `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`; absent is a self-run server. */
   serverKind?: ClickHouseServerKind;
 };
@@ -103,6 +108,11 @@ export class GooseClickHouseMigrationExecutor {
       managedTables,
       verbose: true,
     });
+  }
+
+  /** The app's own user of a managed server, which can only read and write rows. */
+  async provisionAppUser({ url, appUrl }: { url: string; appUrl: string }): Promise<void> {
+    await provisionManagedAppUser({ adminUrl: url, appUrl });
   }
 
   async waitFor({
@@ -213,6 +223,8 @@ export class ClickHouseMigrateTask extends Task {
       }
       for (const endpoint of this.config.privateEndpoints) {
         await this.migrateEndpoint(endpoint, migratedUrls);
+        const { url, appUrl } = endpoint;
+        if (appUrl !== undefined) await this.executor.provisionAppUser({ url, appUrl });
       }
     } finally {
       release();
@@ -311,12 +323,15 @@ export function resolveStagedClickHouseEndpoints(
  */
 export async function migrateClickHouseEndpoint({
   url,
+  appUrl,
   source,
   serverKind,
   executor = new GooseClickHouseMigrationExecutor(),
   lock = ClickHouseSchemaLock.create(),
 }: {
   url: string;
+  /** The app's own URL where `url` signs in as the server's administrator. */
+  appUrl?: string;
   source: Record<string, string | undefined>;
   serverKind?: ClickHouseServerKind;
   executor?: GooseClickHouseMigrationExecutor;
@@ -329,6 +344,7 @@ export async function migrateClickHouseEndpoint({
   const release = await lock.acquire();
   try {
     await executor.migrate({ url, settings, managedTables: [] });
+    if (appUrl !== undefined) await executor.provisionAppUser({ url, appUrl });
   } finally {
     release();
   }
@@ -336,7 +352,7 @@ export async function migrateClickHouseEndpoint({
 
 /**
  * A family's usable endpoints, warning by name of each variable that was skipped or guessed.
- * Throws where an endpoint's server kind is unreadable, before any server is touched.
+ * Throws where an endpoint's server kind or administrator is unusable, before any is touched.
  */
 function endpointsOf({
   table,
@@ -358,9 +374,10 @@ function endpointsOf({
     );
   }
   const parsed = parseServerKinds(source);
-  return [...table.routes].map(([organizationId, url]) => {
+  return [...table.routes].map(([organizationId, route]) => {
     const serverKind = serverKindOf({ organizationId, parsed });
-    return { organizationId, url, ...(serverKind === "managed" ? { serverKind } : {}) };
+    const administered = administeredRouteOf({ organizationId, route, env: source });
+    return { organizationId, ...administered, ...(serverKind === "managed" ? { serverKind } : {}) };
   });
 }
 

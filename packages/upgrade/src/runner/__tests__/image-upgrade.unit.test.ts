@@ -264,6 +264,24 @@ describe("clickHouseRunOptions()", () => {
     ]);
   });
 
+  /** @scenario "Tasks sign in to a managed server as its administrator" */
+  it("migrates a managed server as the administrator set for it", () => {
+    const admin = "https://admin:pw@managed:443/langwatch";
+    const { targets, config } = clickhouseTargets({
+      environment: {
+        CLICKHOUSE_URL: "http://shared:8123/langwatch",
+        CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+        CLICKHOUSE_ADMIN_URL__acme__org_1: admin,
+        CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      },
+    });
+
+    expect(targets.map(({ url }) => url)).toEqual(["http://shared:8123/langwatch", admin]);
+    expect(config.privateEndpoints).toMatchObject([
+      { url: admin, appUrl: "https://app:pw@managed:443/langwatch" },
+    ]);
+  });
+
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */
   it("waits the full connect wait only for the shared target", () => {
     const url = "http://clickhouse:8123/langwatch";

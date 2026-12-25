@@ -67,6 +67,59 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it fails naming the variable, before any server is migrated
 
   # ---------------------------------------------------------------------------
+  # Who signs in: tasks as the server's administrator, the app as a user of its own.
+  # CLICKHOUSE_ADMIN_URL__<label>__<orgId> is set for the tasks alone. Without it, tasks sign in
+  # with the organization's route, as on every other server.
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: Tasks sign in to a managed server as its administrator
+    Given CLICKHOUSE_ADMIN_URL__acme__org_1 names the server of "org_1" with another user
+    When the migrate task, the upgrade and the organization copy resolve that server
+    Then each signs in as the administrator
+    And the app's user is made after the migrations of that server and on no other server
+
+  @unit
+  Scenario: Without an administrator every task signs in with the route
+    Given no administrator is set
+    When the tasks resolve every server
+    Then each is reached with its own route and no user is made
+
+  @unit
+  Scenario: An administrator that does not fit the route is refused
+    Given an administrator for a self-run server, for another server or database, or with the app's own user
+    When the tasks resolve that server
+    Then they stop with the name of the variable and without its value
+    And no server is touched
+
+  @integration
+  Scenario: The app's user of a managed server reads and writes rows and nothing more
+    Given the upgrade made the app's user on a managed server
+    When the app inserts, updates, deletes and reads rows
+    Then each is accepted, and a view fed by the insert is filled
+    And a change of the schema, of a user or of a right is refused
+    And so is a read of another database, and an export to another server
+
+  @integration
+  Scenario: The app's user is left alone when it is right
+    Given the app's user has its rights and its password
+    When the upgrade runs again
+    Then no statement is sent
+
+  @integration
+  Scenario: The app's user is brought back to its rights
+    Given the app's user was given more, lost some, or has another password than the route
+    When the upgrade runs again
+    Then it has exactly its own rights and signs in with the route's password
+
+  # The rights to write are on one role, so taking them from it stops every write at once.
+  @integration
+  Scenario: The app's user can write only through its one role
+    Given the app's user on a managed server
+    When the write rights are taken from its role
+    Then its next insert, update and delete are refused and it still reads
+
+  # ---------------------------------------------------------------------------
   # Threads: a managed plan refuses a statement or profile that names more than it allows
   # ---------------------------------------------------------------------------
 
