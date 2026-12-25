@@ -320,10 +320,9 @@ const KICKOFF_BRIEF = "Guided onboarding kickoff. Path: llmops";
 /** Where a board's questions are asked from, as `board-langy.ts` keys them. */
 const ASKED_FROM = "dashboard:board-costs";
 /**
- * How the board question's held first send ends: the one setup line the two copies differ on.
- * Main opens late ids in the open chat, so there only a failure leaves the kickoff its own chat.
+ * How the board question's held first send ends: each ending must leave the kickoff its own chat.
  */
-const FIRST_SEND_ENDS = "with its ids" as "with its ids" | "in a failure";
+type FirstSendEnding = "with its ids" | "in a failure";
 
 /** The fake server: every create mints its own id; a held create answers when told to. */
 const server = {
@@ -422,16 +421,20 @@ function renderPanel() {
   });
 }
 
-/** The held first send ends as `FIRST_SEND_ENDS` says, and the engine is idle again. */
-async function endHeldFirstSend({ held }: { held: { answer: () => void; fail: () => void } }) {
-  if (FIRST_SEND_ENDS === "in a failure") {
-    // The failed engine is idle at once, so the kickoff may already be out when this returns.
-    await act(async () => held.fail());
-    return;
-  }
-  await act(async () => held.answer());
+/** The held first send ends as `ending` says, and the engine is idle again. */
+async function endHeldFirstSend({
+  held,
+  ending,
+}: {
+  held: { answer: () => void; fail: () => void };
+  ending: FirstSendEnding;
+}) {
+  await act(async () => (ending === "with its ids" ? held.answer() : held.fail()));
+  // Left for the kickoff, the send's ids or failure both come back as an empty stream, never a
+  // throw. useChat then goes "ready" (ai 6.0.217 dist/index.mjs: "streaming" is set only in a
+  // chunk's write at 13801, "ready" once the stream is read at 13831); this fake only marks a
+  // returned stream "streaming", so the empty stream's end is played here.
   await waitFor(() => expect(engine.read()).toBe("streaming"));
-  // Not adopted here, its stream ends at once.
   await finishTurn();
 }
 
@@ -528,23 +531,27 @@ function kickoffHeldWhileBusy() {
 /** What each order leaves to check: the kickoff, the board's first create and its follow-up. */
 type Asked = { kickoff: LoggedRequest; boardStart: LoggedRequest; followUp: LoggedRequest };
 
-describe.each([
-  {
-    order: "a board question waiting for its ids, then a kickoff",
-    followUpPath: "createConversation",
-    run: async (board: BoardAsk): Promise<Asked> => {
-      const firstSend = holdNextCreate();
-      act(() => board.ask({ question: BOARD_QUESTION, askedFrom: ASKED_FROM }));
-      await questionSent({ question: BOARD_QUESTION });
-      queueKickoff();
-      kickoffHeldWhileBusy();
-      await endHeldFirstSend({ held: firstSend });
-      const kickoff = await kickoffSent();
-      // The held question never opened a chat, so the follow-up is the board's first.
-      const followUp = await askFromBoard({ board, question: FOLLOW_UP });
-      return { kickoff, boardStart: followUp, followUp };
-    },
+/** The board asks while its first create is held, a kickoff queues, then the create ends. */
+const heldBoardQuestionThenKickoff = (ending: FirstSendEnding) => ({
+  order: `a board question waiting for its ids, then a kickoff, then its start ends ${ending}`,
+  followUpPath: "createConversation",
+  run: async (board: BoardAsk): Promise<Asked> => {
+    const firstSend = holdNextCreate();
+    act(() => board.ask({ question: BOARD_QUESTION, askedFrom: ASKED_FROM }));
+    await questionSent({ question: BOARD_QUESTION });
+    queueKickoff();
+    kickoffHeldWhileBusy();
+    await endHeldFirstSend({ held: firstSend, ending });
+    const kickoff = await kickoffSent();
+    // The held question never opened a chat, so the follow-up is the board's first.
+    const followUp = await askFromBoard({ board, question: FOLLOW_UP });
+    return { kickoff, boardStart: followUp, followUp };
   },
+});
+
+describe.each([
+  heldBoardQuestionThenKickoff("with its ids"),
+  heldBoardQuestionThenKickoff("in a failure"),
   {
     order: "a kickoff, then a board question",
     followUpPath: "continueConversation",
