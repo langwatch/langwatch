@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import { createHash } from "node:crypto";
+
 import type {
   CioBatchCall,
   NurturingSignal,
@@ -27,6 +29,11 @@ type CodingOrAppSignal = NurturingSignalOf<(typeof CODING_AND_APP_KINDS)[number]
 
 export function isCodingOrAppSignal(signal: NurturingSignal): signal is CodingOrAppSignal {
   return (CODING_AND_APP_KINDS as readonly string[]).includes(signal.kind);
+}
+
+/** Hashed to stay under Customer.io's 191 characters; a longer messageId drops the event. */
+function onceMessageId(subject: string): string {
+  return createHash("sha256").update(`nurturing-once:${subject}`).digest("hex");
 }
 
 /**
@@ -62,6 +69,8 @@ export function fireCodingOrApp(signal: CodingOrAppSignal): CioBatchCall[] {
           userId,
           event: "coding_agent_first_session",
           properties: { agent_type: signal.agentType, project_id: signal.projectId },
+          // Per organization too: a person's second organization is a second event.
+          messageId: onceMessageId(`${signal.kind}:${signal.sourceEventId}:${userId}`),
         },
       ];
     case "app_opened":
@@ -86,7 +95,14 @@ export function fireCodingOrApp(signal: CodingOrAppSignal): CioBatchCall[] {
       ];
     case "usage_page_viewed":
       return [
-        { type: "track", userId, event: "usage_page_viewed", properties: { page: signal.page } },
+        {
+          type: "track",
+          userId,
+          event: "usage_page_viewed",
+          properties: { page: signal.page },
+          // A send with a lost reply is retried; Customer.io drops a repeated messageId.
+          messageId: onceMessageId(`${signal.kind}:${userId}`),
+        },
       ];
     case "langy_first_message_seen":
       return [{ type: "identify", userId, traits: { saw_langy_first_message: true } }];

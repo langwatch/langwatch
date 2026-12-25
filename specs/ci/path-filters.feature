@@ -177,6 +177,14 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     And it does not ask the files API
 
   @unit
+  Scenario: App CI narrows its suites and lint from the main the merge commit is built on
+    Given a pull request whose event base commit is older than the main its merge commit is built on
+    When app CI's affected job decides what the pull request reaches
+    Then it diffs from the first parent of the merge commit, not the event's base commit
+    And it runs everything when that parent cannot be read
+    And the lint scope diffs from the same parent, linting everything without one
+
+  @unit
   Scenario: Git lists every changed path in the gate's lean checkout
     Given a sparse, blobless, depth-one checkout of a pull request's merge commit
     And the pull request changes more than 3,000 files, one of them renamed
