@@ -21,6 +21,32 @@ var otherGlobs = []string{"coverage", "typecheck", "optimizeDeps", "deps", "serv
 // package's test:repo script runs instead.
 var knownLists = []string{"configDefaults", "exclude", "repoScans"}
 
+// The shared config of the browser lane collects browserGlob unless the config names its own
+// include (packages/vitest-config/src/vitest-browser-config.ts).
+const (
+	browserBuilder = "defineBrowserVitestConfig"
+	browserGlob    = "**/*.browser.test.{ts,tsx}"
+)
+
+// openBuilders add no include of their own, so vitest's default holds.
+var openBuilders = []string{"defineConfig", "defineModuleVitestConfig"}
+
+var configBuilder = regexp.MustCompile(`^define\w*Config$`)
+
+// addBuilders reads what the config's builder collects by itself: an unknown one is unread.
+func addBuilders(g *fileGlobs, tokens []string) {
+	for _, token := range tokens {
+		switch {
+		case token == browserBuilder:
+			if len(g.include) == 0 {
+				g.include = []string{browserGlob}
+			}
+		case configBuilder.MatchString(token) && !slices.Contains(openBuilders, token):
+			g.unread = true
+		}
+	}
+}
+
 // globsOf reads the include and exclude arrays of a vitest config's source.
 func globsOf(source string) fileGlobs {
 	var globs fileGlobs
@@ -38,6 +64,7 @@ func globsOf(source string) fileGlobs {
 			globs.unread = true
 		}
 	}
+	addBuilders(&globs, tokens)
 	return globs
 }
 
