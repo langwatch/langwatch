@@ -22,6 +22,7 @@ import {
   type ReviewExampleRow,
   type ReviewItem,
   reviewWordsOf,
+  smallBatchWordsOf,
 } from "../../model/online-evaluation-review.ts";
 
 export function AnswerBadge({ answer }: { answer: ReviewedAnswer }) {
@@ -75,7 +76,7 @@ export function ReviewBatchCard({
             Review batch
           </Text>
           <Text textStyle="sm" color="fg.muted" data-testid="review-progress">
-            {progressWordsOf(batch)}
+            {[progressWordsOf(batch), smallBatchWordsOf(batch)].filter(Boolean).join(" ")}
           </Text>
         </VStack>
         <Spacer />

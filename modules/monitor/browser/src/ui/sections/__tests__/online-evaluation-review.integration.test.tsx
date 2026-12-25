@@ -289,6 +289,20 @@ describe("given an open batch", () => {
     expect(screen.getByRole("button", { name: "Finish batch" })).toBeDisabled();
   });
 
+  /** @scenario A small batch says why it is small */
+  it("says its version had few results, and nothing when it had enough", () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 3 }) });
+    const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("review-progress")).toHaveTextContent(
+      "Version 3 of the judge had only 3 results to review.",
+    );
+    unmount();
+
+    held.reviews = reviews({ openBatch: openBatch({ size: 20 }) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("review-progress")).not.toHaveTextContent("of the judge had only");
+  });
+
   /** @scenario A person reviews a batch result by result */
   it("opens the result's trace", async () => {
     held.reviews = reviews({ openBatch: openBatch({ size: 25 }) });

@@ -26,6 +26,12 @@ Feature: Reviewing an online evaluation's results on its page
     And the batch says how many are left before it can finish
 
   @integration
+  Scenario: A small batch says why it is small
+    Given a judge changed a moment ago, so its version has 3 results
+    When a person reviews a batch of them
+    Then it says that version of the judge had only 3 results to review
+
+  @integration
   Scenario: A finished batch shows the agreement number
     Given a finished batch with 36 agreed of 40 reviewed
     When a person opens Review

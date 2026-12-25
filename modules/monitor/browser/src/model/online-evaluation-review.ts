@@ -8,6 +8,7 @@ import {
   evaluationInputsPreviewSchema,
   type EvaluationReviews,
   readStoredEvaluationInputs,
+  REVIEW_BATCH_REQUIRED,
   type ReviewBatch,
   type ReviewBatchSummary,
   type ReviewCounts,
@@ -32,6 +33,16 @@ export function progressWordsOf({ reviewed, size, required }: ReviewCounts): str
   const left = required - reviewed;
   const done = `${reviewed} of ${size} reviewed.`;
   return left > 0 ? `${done} ${left} more before you can finish.` : `${done} You can finish now.`;
+}
+
+/** Why a batch holds few results: it samples one version, and that one judged little so far. */
+export function smallBatchWordsOf({
+  size,
+  evaluatorVersion,
+}: Pick<ReviewBatch, "size" | "evaluatorVersion">): string {
+  if (evaluatorVersion === null || size >= REVIEW_BATCH_REQUIRED) return "";
+  const results = size === 1 ? "1 result" : `${size} results`;
+  return `Version ${evaluatorVersion} of the judge had only ${results} to review.`;
 }
 
 /** Which version it reviewed and who did: "Version 3, by Ann and Ben". */
