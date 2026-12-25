@@ -4,14 +4,14 @@
  * the evaluator's failing answers decide `passed` there as they do online (ADR-238).
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
-import { createRestRuntime } from "@langwatch/api/rest";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import type { EvaluationApi, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const FAILS_ON_TRUE: EvaluatorEngine = {
@@ -24,6 +24,7 @@ function doorOver(app: EvaluationApi) {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -31,6 +32,9 @@ function doorOver(app: EvaluationApi) {
     },
   });
   const mounted = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
@@ -47,6 +51,7 @@ function doorOver(app: EvaluationApi) {
 function appRecordingRuns(overrides: Partial<EvaluationApi>) {
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
+    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     reportEvaluation: async () => undefined,

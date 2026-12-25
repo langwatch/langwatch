@@ -186,9 +186,13 @@ def sync_detailed(
     """Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection.
 
     Args:
         evaluator (str):
@@ -234,9 +238,13 @@ def sync(
     """Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection.
 
     Args:
         evaluator (str):
@@ -276,9 +284,13 @@ async def asyncio_detailed(
     """Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection.
 
     Args:
         evaluator (str):
@@ -322,9 +334,13 @@ async def asyncio(
     """Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection.
 
     Args:
         evaluator (str):

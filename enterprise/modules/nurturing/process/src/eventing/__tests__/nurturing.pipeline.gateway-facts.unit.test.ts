@@ -589,6 +589,65 @@ describe("gateway's key facts in nurturing", () => {
 
       expect(thresholdProperties(facts.sent)).toHaveLength(2);
     });
+
+    describe("when the previous release claimed a warning under its key without the limit", () => {
+      let claims: MemoryNurturingClaimRepository;
+
+      /** The claim v3.37.0 took for vk_1's warn line in a period, held its 7 days from now. */
+      const warnedBeforeRelease = (periodStartedAtMs: number) =>
+        claims.claim(
+          `nurturing:key_budget_threshold:budget-hidden-1:threshold_crossed:${periodStartedAtMs}:vk_1`,
+          (7 * DAY_MS) / 1000,
+        );
+
+      beforeEach(async () => {
+        claims = MemoryNurturingClaimRepository.create();
+        facts = await gatewayFactsOver({ claims });
+        await facts.joined("user-holder");
+        await facts.deliverFact(created());
+      });
+
+      /** @scenario "A key warned under the previous release's claim is not warned again while it holds" */
+      it("sends nothing on the next debit, and one once that claim has lapsed", async () => {
+        await warnedBeforeRelease(START);
+
+        await crossedOnDay(1);
+        expect(thresholdProperties(facts.sent)).toHaveLength(0);
+
+        await crossedOnDay(8);
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+
+      /** @scenario "A key the previous release never warned is warned once" */
+      it("sends one warning for the period", async () => {
+        await crossedOnDay(1);
+        await crossedOnDay(2);
+
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+
+      /** @scenario "A previous release's warning for an earlier period does not hold back the new one" */
+      it("sends the new period's warning while the earlier period's claim still holds", async () => {
+        await warnedBeforeRelease(Temporal.Instant.from("2027-02-01T00:00:00Z").epochMilliseconds);
+
+        await crossedOnDay(1);
+
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+
+      /** @scenario "A raised limit crossed while the previous release's warning holds is warned once it lapses" */
+      it("sends nothing for the raised limit until that claim lapses, then one", async () => {
+        const raised = { limit_usd: "200.000000", spent_usd: "170.000000" };
+        await warnedBeforeRelease(START);
+
+        await crossedOnDay(2, raised);
+        expect(thresholdProperties(facts.sent)).toHaveLength(0);
+
+        await crossedOnDay(8, raised);
+        await crossedOnDay(9, raised);
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+    });
   });
 
   describe("when an organization, project or team budget crosses", () => {
