@@ -21,6 +21,7 @@ import {
   type BlockedSignUpRefusal,
   type BrowserSessionInventoryEntry,
   type BrowserSessionResolution,
+  type BrowserSessionsEnding,
   type BrowserSessionVerification,
   type CliAccessSession,
   type CliSessionTokens,
@@ -1223,7 +1224,7 @@ export class AuthModule implements AuthApiContract {
     return this.#sessions.endBrowserSessionsForIdentifier(input);
   }
 
-  revokeAllBrowserSessions(input: { userId: string; exceptSessionId?: string }): Promise<void> {
+  revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void> {
     return this.#sessions.revokeAllBrowserSessions(input);
   }
 
