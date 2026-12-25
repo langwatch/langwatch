@@ -17,7 +17,6 @@ import {
 import { STAFF_ACCESS_ACTIVITY_FUNCTIONS } from "./staff-access-functions-activity.ts";
 import { STAFF_ACCESS_BILLING_FUNCTIONS } from "./staff-access-functions-billing.ts";
 import { STAFF_ACCESS_DIGEST_FUNCTIONS } from "./staff-access-functions-digest.ts";
-import { STAFF_ACCESS_ERASURE_FUNCTIONS } from "./staff-access-functions-erasures.ts";
 import {
   STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
@@ -31,7 +30,10 @@ import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.t
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
-import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
+import {
+  STAFF_ACCESS_ERASURE_FUNCTIONS,
+  STAFF_ACCESS_TRACE_FUNCTIONS,
+} from "./staff-access-functions-traces.ts";
 
 export {
   STAFF_ACCESS_LOG_FUNCTIONS,
