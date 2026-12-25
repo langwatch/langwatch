@@ -20,6 +20,9 @@ type HoldLogger = Readonly<{
   error(payload: Readonly<Record<string, unknown>>, message: string): void;
 }>;
 
+/** Who is held among some people, and whose hold could not be read, with the read's failure. */
+type HoldRead = Readonly<{ held: Set<string>; unread: Set<string>; failure: unknown }>;
+
 /** A person a send is about, with their organization where the send names one. */
 type Recipient = Readonly<{ userId: string; organizationId?: string; groupId?: string }>;
 
@@ -69,7 +72,8 @@ type TrackInput = Readonly<{
 /**
  * Every person call passes here: one waiting on sign-up review is dropped (ADR-223), the rest
  * gain the person's email or are dropped (withPersonEmails). A failed hold or address read sends
- * nothing: OrThrow variants reject so the job retries, the rest drop the call. Identifies go first.
+ * nothing: OrThrow variants reject so the job retries; the rest drop the call, a failed hold read
+ * only for the people whose own read fails. Identifies go first.
  */
 export class NurturingService {
   private readonly channel: CustomerIoChannel;
@@ -152,7 +156,7 @@ export class NurturingService {
     return (await this.withoutHeld({ calls: [{ userId, organizationId }], path })).length === 0;
   }
 
-  /** Which of these people are not held; nobody when the hold cannot be read. */
+  /** Which of these people are not held; never one whose hold cannot be read. */
   async openUserIds({
     userIds,
     path,
@@ -282,7 +286,7 @@ export class NurturingService {
 
   /** As withEmails, but a failed read sends nothing; a failed hold read is already logged. */
   private withEmailsOrNone(calls: readonly CioBatchCall[]): Promise<CioBatchCall[]> {
-    return this.withEmails(calls).catch((error: unknown) => {
+    return this.withEmails(calls, { isolating: true }).catch((error: unknown) => {
       if (!(error instanceof NurturingHoldUnreadError)) reportFailure(error);
       return [];
     });
@@ -292,7 +296,7 @@ export class NurturingService {
   private withoutHeldOrNone<Call extends Recipient>(
     input: Readonly<{ calls: readonly Call[]; path: string }>,
   ): Promise<Call[]> {
-    return this.withoutHeld(input).catch((error: unknown) => {
+    return this.withoutHeld({ ...input, isolating: true }).catch((error: unknown) => {
       if (error instanceof NurturingHoldUnreadError) return [];
       throw error;
     });
@@ -301,27 +305,51 @@ export class NurturingService {
   /**
    * Fails closed: a lost call beats a held person being emailed. A failed hold read is logged
    * once, by `path`, and rejects with NurturingHoldUnreadError; the caller drops or retries.
+   * `isolating`, for a call that is dropped rather than retried: a failed read of several people
+   * is asked again per person, so only those whose own read fails lose the call.
    */
   private async withoutHeld<Call extends Recipient>({
     calls,
     path,
-  }: Readonly<{ calls: readonly Call[]; path: string }>): Promise<Call[]> {
+    isolating = false,
+  }: Readonly<{ calls: readonly Call[]; path: string; isolating?: boolean }>): Promise<Call[]> {
     if (!this.holds || calls.length === 0) return [...calls];
-    let held: Set<string>;
-    try {
-      held = await this.heldAmong([...new Set(calls.map((call) => call.userId))]);
-    } catch (error) {
+    const userIds = [...new Set(calls.map((call) => call.userId))];
+    const { held, unread, failure } = await this.heldAmong({ userIds, isolating });
+    if (unread.size > 0) {
       this.logger.error(
-        { path, ...idsOf(calls), errorName: errorNameOf(error) },
+        {
+          path,
+          ...idsOf(calls.filter((call) => unread.has(call.userId))),
+          errorName: errorNameOf(failure),
+        },
         "the sign-up hold could not be read: nothing is sent for this call",
       );
-      throw new NurturingHoldUnreadError({ path });
+      if (unread.size === userIds.length) throw new NurturingHoldUnreadError({ path });
     }
-    return calls.filter((call) => !held.has(call.userId));
+    return calls.filter((call) => !held.has(call.userId) && !unread.has(call.userId));
+  }
+
+  /** The held, marked for the Accept, and whose hold could not be read: never marked. */
+  private async heldAmong({
+    userIds,
+    isolating,
+  }: Readonly<{ userIds: readonly string[]; isolating: boolean }>): Promise<HoldRead> {
+    try {
+      return { held: await this.readHeld(userIds), unread: new Set(), failure: undefined };
+    } catch (failure) {
+      if (!isolating || userIds.length === 1) {
+        return { held: new Set(), unread: new Set(userIds), failure };
+      }
+      const reads = await Promise.allSettled(userIds.map((userId) => this.readHeld([userId])));
+      const unread = new Set(userIds.filter((_, index) => reads[index]?.status === "rejected"));
+      const held = reads.flatMap((read) => (read.status === "fulfilled" ? [...read.value] : []));
+      return { held: new Set(held), unread, failure };
+    }
   }
 
   /** Rejects when the hold cannot be read; the held are marked for the Accept. */
-  private async heldAmong(userIds: readonly string[]): Promise<Set<string>> {
+  private async readHeld(userIds: readonly string[]): Promise<Set<string>> {
     if (!this.holds) return new Set();
     const held = new Set(await this.holds.findHeldSignUps({ userIds: [...userIds] }));
     await this.markHeld([...held]);
@@ -341,10 +369,13 @@ export class NurturingService {
     );
   }
 
-  private async withEmails(all: readonly CioBatchCall[]): Promise<CioBatchCall[]> {
+  private async withEmails(
+    all: readonly CioBatchCall[],
+    { isolating = false }: Readonly<{ isolating?: boolean }> = {},
+  ): Promise<CioBatchCall[]> {
     // A channel without a key sends nothing, so nothing is read for it.
     if (!this.channel.isEnabled()) return [...all];
-    const calls = await this.withoutHeld({ calls: all, path: pathOf(all) });
+    const calls = await this.withoutHeld({ calls: all, path: pathOf(all), isolating });
     const userIds = personUserIdsOf(calls);
     if (userIds.length === 0) return calls;
     const profiles = await this.users.getProfiles({ userIds });

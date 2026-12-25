@@ -77,6 +77,7 @@ export class SignUpReviewHoldService {
   /**
    * The accounts among these that enforce holds now. Unlike `isUnderReview` it screens nobody;
    * a failed read is reported and rejects, so a caller retries rather than reading "nobody".
+   * A paid seat that cannot be read rejects too: read as held, the person's mail is set aside.
    */
   async findHeld({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
     if (this.dependencies.mode !== "enforce" || userIds.length === 0) return [];
@@ -91,7 +92,9 @@ export class SignUpReviewHoldService {
           const review = reviewOf.get(userId);
           if (review?.settledAt) return [];
           const waits = review ? review.underReview : awaiting.has(userId);
-          return waits && !(await this.#paid({ userId })) ? [userId] : [];
+          if (!waits) return [];
+          const paid = await this.dependencies.screening.holdsPaidMembership({ userId });
+          return paid ? [] : [userId];
         }),
       );
       return held.flat();
@@ -181,7 +184,7 @@ export class SignUpReviewHoldService {
     return null;
   }
 
-  /** Asked only of a review that holds; a paid seat that cannot be read keeps the hold. */
+  /** The doors' read, of a review that holds: a paid seat that cannot be read keeps the hold. */
   #paid({ userId }: { userId: string }): Promise<boolean> {
     return this.dependencies.screening.holdsPaidMembership({ userId }).catch((failure: unknown) => {
       this.#report(failure);

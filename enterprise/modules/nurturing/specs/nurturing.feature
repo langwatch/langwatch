@@ -368,6 +368,7 @@ Feature: Nurturing sends the signals its owners record
     Then nothing is sent to Customer.io for that call, and it is not retried
     And one error is logged naming the call, the person's id, the organization's id when known and the error's class, with no email, name, trait value or error message
     And the delivery does not fail because of it
+    And in a call about several people, only those whose own hold cannot be read are left out
 
   @unit
   Scenario: A one-time send dropped on a failed hold read is sent by a later fact

@@ -1171,7 +1171,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: A failed read of who waits on review fails for its caller to retry
     Given SIGN_UP_SCREENING "enforce"
-    When the accounts waiting on review cannot be read
+    When the accounts waiting on review cannot be read, or a waiting account's paid seat cannot
     Then the read fails rather than naming nobody, and the failure is reported once
 
   @unit

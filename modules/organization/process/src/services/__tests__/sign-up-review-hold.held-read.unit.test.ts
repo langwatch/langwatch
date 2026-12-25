@@ -52,6 +52,22 @@ describe("SignUpReviewHoldService.findHeld()", () => {
       await expect(hold.findHeld({ userIds: ["user_held"] })).rejects.toThrow("unreachable");
       expect(w.reported).toHaveLength(1);
     });
+
+    /** @scenario "A failed read of who waits on review fails for its caller to retry" */
+    it("fails, reported once, when a waiting account's paid seat cannot be read", async () => {
+      await w.signUp({ email: HELD, userId: "user_held" });
+      w.member({ userId: "user_held", organizationId: "org_paid" });
+      w.paidOrganizations = new (class extends Set<string> {
+        override has(): boolean {
+          throw new Error("plans are unreachable");
+        }
+      })();
+
+      await expect(w.hold().findHeld({ userIds: ["user_held"] })).rejects.toThrow(
+        "plans are unreachable",
+      );
+      expect(w.reported).toHaveLength(1);
+    });
   });
 
   describe("given watch or off", () => {

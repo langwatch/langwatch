@@ -400,7 +400,7 @@ export interface OrganizationApi {
   ): Promise<boolean>;
   /**
    * Which of these accounts wait on sign-up review now (enforce only). Reads only, so nobody is
-   * screened; a failed read is reported and names nobody.
+   * screened; a failed read, a paid seat's too, is reported and rejects, so the caller retries.
    */
   findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
   /**
