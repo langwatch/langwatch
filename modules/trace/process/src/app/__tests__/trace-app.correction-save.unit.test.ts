@@ -47,6 +47,11 @@ const MEMBER: Protections = {
   ...ADMIN,
   hiddenAttributes: [{ pattern: "app.tier", visibleTo: "admins" }],
 };
+function categoriesHiding(category: "tools" | "system"): Protections["contentCategories"] {
+  const visible = { canSee: true, restrictVisibleTo: null };
+  const shown = { input: visible, output: visible, system: visible, tools: visible };
+  return { ...shown, [category]: { canSee: false, restrictVisibleTo: "admins" } };
+}
 const PROTECTIONS: Record<string, Protections> = {
   admin: ADMIN,
   member: MEMBER,
@@ -55,15 +60,13 @@ const PROTECTIONS: Record<string, Protections> = {
   costsHidden: { ...ADMIN, canSeeCosts: false },
   echoOutHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.echo_out", visibleTo: "admins" }] },
   echoInHidden: { ...ADMIN, hiddenAttributes: [{ pattern: "app.echo_in", visibleTo: "admins" }] },
-  toolsHidden: {
+  toolsHidden: { ...ADMIN, contentCategories: categoriesHiding("tools") },
+  toolsAndTierHidden: {
     ...ADMIN,
-    contentCategories: {
-      input: { canSee: true, restrictVisibleTo: null },
-      output: { canSee: true, restrictVisibleTo: null },
-      system: { canSee: true, restrictVisibleTo: null },
-      tools: { canSee: false, restrictVisibleTo: "admins" },
-    },
+    contentCategories: categoriesHiding("tools"),
+    hiddenAttributes: MEMBER.hiddenAttributes,
   },
+  systemHidden: { ...ADMIN, contentCategories: categoriesHiding("system") },
   metadataHidden: {
     ...ADMIN,
     hiddenAttributes: [{ pattern: "metadata.customer_tier", visibleTo: "admins" }],
@@ -386,7 +389,7 @@ describe("given a member is shown a placeholder for app.tier", () => {
       expect(refusal).toMatchObject({
         code: UNCLEAR,
         message:
-          "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it.",
+          "This change would replace a hidden value in the attributes, so nothing was saved. Ask someone who can see every value on this span to make it.",
       });
       expect(JSON.stringify({ refusal, message: (refusal as Error).message })).not.toContain(
         REAL_TIER,
@@ -558,7 +561,11 @@ describe("given a stored correction holding a content placeholder", () => {
     const { app, editOverlay } = appWithSpan(CONTENT);
     await seedCorrection({ editOverlay, params: { app: { echo_in: "[REDACTED]" } } });
 
-    await saveAs({ app, viewer: "inputBarred", params: { "gen_ai.request.top_p": 0.9 } });
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "inputBarred",
+      patch: { version: 1, spans: [{ spanId: SPAN_ID, name: "renamed" }], deletedSpanIds: [] },
+    });
 
     expect(await storedParams(app)).toEqual({ app: { echo_in: "[REDACTED]" } });
   });
@@ -586,19 +593,90 @@ describe("given a member shown a placeholder for a hidden attribute beside conte
   });
 });
 
-describe.each<[Viewer, string]>([
-  ["inputBarred", "drops"],
-  ["outputBarred", "keeps"],
-])("given a %s reader's second edit on a corrected span", (viewer, outcome) => {
+describe("given a second edit on a corrected span", () => {
   /** @scenario "The saver reads only the placeholder of a value they saved over" */
-  it(`${outcome} the edit as before`, async () => {
+  it("keeps an output-barred reader's edit", async () => {
     const { app } = appWithSpan(CONTENT);
     await saveAs({ app, viewer: "admin", params: { "gen_ai.request.temperature": 0.7 } });
 
-    await saveAs({ app, viewer, params: { "gen_ai.request.top_p": 0.9 } });
+    await saveAs({ app, viewer: "outputBarred", params: { "gen_ai.request.top_p": 0.9 } });
 
     const topP = (await storedParams(app))?.gen_ai as { request?: { top_p?: number } };
-    expect(topP?.request?.top_p).toBe(outcome === "keeps" ? 0.9 : undefined);
+    expect(topP?.request?.top_p).toBe(0.9);
+  });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("refuses an input-barred reader's params, leaving the correction and naming no value", async () => {
+    const { app } = appWithSpan(CONTENT);
+    await saveAs({ app, viewer: "admin", params: { "gen_ai.request.temperature": 0.7 } });
+    const before = JSON.stringify(await storedParams(app));
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "inputBarred", params: { "gen_ai.request.top_p": 0.9 } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "params" } });
+    expect(JSON.stringify(refusal)).not.toMatch(/gold|secret/);
+    expect(JSON.stringify(await storedParams(app))).toBe(before);
+  });
+});
+
+describe.each<[Viewer, string]>([
+  ["metadataHidden", "customer_tier"],
+  ["toolsHidden", "plan"],
+])("given a stored metadata correction a %s saver reads as a placeholder", (viewer, key) => {
+  const CORRECTED = "private corrected value";
+  async function correctedWorld() {
+    const world = appWithSpan({}, { [`metadata.${key}`]: "captured" });
+    await world.editOverlay.upsert({
+      ...TARGET,
+      userId: "admin",
+      patch: {
+        version: 1,
+        trace: { metadata: { [key]: CORRECTED } },
+        spans: [],
+        deletedSpanIds: [],
+      },
+    });
+    return world;
+  }
+  async function saveMetadata({ app, value }: { app: TraceModule; value?: string }) {
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: viewer,
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    const shown = overlay?.patch.trace?.metadata ?? {};
+    const metadata = { ...shown, labels: ["mine"], ...(value ? { [key]: value } : {}) };
+    return app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: viewer,
+      patch: { version: 1, trace: { metadata }, spans: [], deletedSpanIds: [] },
+    });
+  }
+  const storedMetadata = async (editOverlay: TraceEditOverlayService) =>
+    (await editOverlay.findByTraceId(TARGET))?.patch.trace?.metadata;
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("keeps the stored value behind a placeholder sent back unchanged", async () => {
+    const { app, editOverlay } = await correctedWorld();
+
+    const answer = await saveMetadata({ app });
+
+    expect(await storedMetadata(editOverlay)).toEqual({ [key]: CORRECTED, labels: ["mine"] });
+    expect(JSON.stringify(answer)).not.toContain(CORRECTED);
+  });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("stores the value typed over the placeholder, each time", async () => {
+    const { app, editOverlay } = await correctedWorld();
+
+    const answer = await saveMetadata({ app, value: "basic" });
+    expect(await storedMetadata(editOverlay)).toEqual({ [key]: "basic", labels: ["mine"] });
+    await saveMetadata({ app, value: "standard" });
+
+    expect(await storedMetadata(editOverlay)).toEqual({ [key]: "standard", labels: ["mine"] });
+    expect(JSON.stringify(answer)).not.toContain(CORRECTED);
   });
 });
 
@@ -807,6 +885,182 @@ describe("given a saver who may not read costs", () => {
     expect(await storedParams(app)).toMatchObject({ gen_ai: { usage: { cost: 0.5 } } });
     expect(answer.patch.spans[0]?.params).toMatchObject({
       gen_ai: { usage: { cost: "[REDACTED]" } },
+    });
+  });
+});
+
+describe("given a stored correction holding a cost under its flat and its nested key", () => {
+  const COSTS = { "gen_ai.usage.cost": 0.9, gen_ai: { usage: { cost: 0.8 } } };
+  const PLACEHOLDERS = {
+    "gen_ai.usage.cost": "[REDACTED]",
+    gen_ai: { usage: { cost: "[REDACTED]" } },
+  };
+  const readAlone = async ({ app, viewer }: { app: TraceModule; viewer: Viewer }) =>
+    (
+      await app.readTraceEditOverlayForViewer({
+        ...TARGET,
+        viewerUserId: viewer,
+        authorization: ownProof({ projectId: TARGET.projectId }),
+      })
+    ).overlay?.patch.spans[0]?.params;
+  const corrected = async ({ app, viewer }: { app: TraceModule; viewer: Viewer }) =>
+    (
+      await app.getTraceForViewer({ ...TARGET, viewerUserId: viewer, withEditOverlay: true })
+    ).spans.find((span) => span.span_id === SPAN_ID)?.params;
+  const saveAgain = async ({
+    app,
+    params,
+  }: {
+    app: TraceModule;
+    params: Record<string, unknown>;
+  }) =>
+    app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "costsHidden",
+      patch: { version: 1, spans: [{ spanId: SPAN_ID, params }], deletedSpanIds: [] },
+    });
+
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("shows a saver who may not read costs the placeholder at both keys in the correction alone", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: COSTS });
+
+    expect(await readAlone({ app, viewer: "costsHidden" })).toEqual(PLACEHOLDERS);
+  });
+
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("shows them the placeholder at both keys in the corrected trace", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: COSTS });
+
+    expect(await corrected({ app, viewer: "costsHidden" })).toMatchObject(PLACEHOLDERS);
+  });
+
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("shows someone who may read costs the amounts in both reads", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: COSTS });
+
+    expect(await readAlone({ app, viewer: "admin" })).toEqual(COSTS);
+    expect(await corrected({ app, viewer: "admin" })).toMatchObject(COSTS);
+  });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("keeps the stored costs when they save again from exactly what they read plus one edit", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: COSTS });
+    const shown = await readAlone({ app, viewer: "costsHidden" });
+
+    await saveAgain({ app, params: { ...shown, extra: "mine" } });
+
+    expect(await storedParams(app)).toEqual({ ...COSTS, extra: "mine" });
+  });
+
+  /** @scenario "A placeholder anywhere else is kept as typed" */
+  it("stores a cost they typed over and leaves out one they removed", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: COSTS });
+
+    await saveAgain({ app, params: { gen_ai: { usage: { cost: 0.1 } } } });
+
+    expect(await storedParams(app)).toEqual({ gen_ai: { usage: { cost: 0.1 } } });
+  });
+});
+
+describe("given a stored correction of several fields, partly hidden from the saver", () => {
+  const text = (value: string) => ({ type: "text" as const, value });
+  const STORED: TraceEditOverlayPatch = {
+    version: 1,
+    trace: {
+      input: { value: "stored trace input" },
+      output: { value: "stored trace output" },
+      metadata: { customer_tier: "vip", plan: "pro", empty: "" },
+    },
+    spans: [
+      {
+        spanId: SPAN_ID,
+        name: "stored name",
+        type: "llm",
+        input: text("stored input"),
+        output: text("stored output"),
+        params: {
+          app: { tier: "platinum", note: "stored note", empty: "", none: null, list: [], box: {} },
+          "gen_ai.usage.cost": 0.9,
+          gen_ai: {
+            usage: { cost: 0.8 },
+            system_instructions: "stored system prompt",
+            input: {
+              messages: [
+                { role: "user", content: "hi" },
+                "a message with no role",
+                { role: "user", content: [{ type: "image_url", image_url: { url: "u" } }] },
+              ],
+            },
+          },
+          "langwatch.input": { type: "custom", value: { a: 1 }, extra: "x" },
+          "langwatch.reserved.value_types": ["json"],
+        },
+      },
+      { spanId: OTHER_SPAN_ID, input: text("other stored input") },
+    ],
+    deletedSpanIds: ["span-gone"],
+  };
+  const bySpanId = (patch: TraceEditOverlayPatch) => ({
+    ...patch,
+    spans: patch.spans.toSorted((a, b) => a.spanId.localeCompare(b.spanId)),
+  });
+
+  describe.each<[Viewer]>([
+    ["member"],
+    ["inputBarred"],
+    ["outputBarred"],
+    ["costsHidden"],
+    ["toolsHidden"],
+    ["toolsAndTierHidden"],
+    ["systemHidden"],
+    ["metadataHidden"],
+  ])("when %s saves exactly what they read plus one edit", (viewer) => {
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("keeps every stored key and value", async () => {
+      const { app, editOverlay } = appWithSpan();
+      await editOverlay.upsert({ ...TARGET, userId: "admin", patch: STORED });
+      const stored = (await editOverlay.findByTraceId(TARGET))!.patch;
+      const { overlay } = await app.readTraceEditOverlayForViewer({
+        ...TARGET,
+        viewerUserId: viewer,
+        authorization: ownProof({ projectId: TARGET.projectId }),
+      });
+      const edited = (spanPatch: TraceEditSpanPatch) =>
+        spanPatch.spanId !== SPAN_ID
+          ? spanPatch
+          : {
+              ...spanPatch,
+              name: "renamed",
+              ...(spanPatch.params ? { params: { ...spanPatch.params, extra: "mine" } } : {}),
+            };
+      const shown = overlay!.patch;
+      const isParamsShown = !!shown.spans.find((s) => s.spanId === SPAN_ID)?.params;
+
+      await app.saveTraceEditOverlayAsViewer({
+        ...TARGET,
+        viewerUserId: viewer,
+        patch: { ...shown, spans: shown.spans.map(edited) },
+      });
+
+      const expected = {
+        ...stored,
+        spans: stored.spans.map((spanPatch) =>
+          spanPatch.spanId !== SPAN_ID
+            ? spanPatch
+            : {
+                ...spanPatch,
+                name: "renamed",
+                ...(isParamsShown ? { params: { ...spanPatch.params, extra: "mine" } } : {}),
+              },
+        ),
+      };
+      const saved = (await editOverlay.findByTraceId(TARGET))!.patch;
+      expect(bySpanId(saved)).toEqual(bySpanId(expected));
     });
   });
 });
@@ -1042,5 +1296,193 @@ describe("given a reader who may read input and output but not tool calls", () =
     const stored = (await editOverlay.findByTraceId(TARGET))?.patch.spans;
     expect(stored?.map((span) => span.spanId)).toEqual([OTHER_SPAN_ID]);
     expect(stored?.[0]?.params).toMatchObject({ gen_ai: { request: { temperature: 0.7 } } });
+  });
+});
+
+describe("given a stored correction holding a value a tools-barred saver is shown as a placeholder", () => {
+  const NOTE = "private stored note";
+  const seedNote = ({ editOverlay }: { editOverlay: TraceEditOverlayService }) =>
+    seedCorrection({ editOverlay, params: { app: { note: NOTE } } });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("stores the saver's attribute edit and keeps the stored value behind its placeholder", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedNote({ editOverlay });
+
+    const answer = await saveAs({
+      app,
+      viewer: "toolsHidden",
+      params: { "gen_ai.request.temperature": 0.7 },
+    });
+
+    expect(await storedParams(app)).toEqual({
+      app: { note: NOTE },
+      gen_ai: { request: { temperature: 0.7 } },
+    });
+    expect(JSON.stringify(answer)).not.toContain(NOTE);
+  });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("stores what the saver typed over the placeholder", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedNote({ editOverlay });
+
+    await saveAs({ app, viewer: "toolsHidden", params: { "app.note": "mine" } });
+
+    expect(await storedParams(app)).toEqual({ app: { note: "mine" } });
+  });
+
+  /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+  it("stores the input and output a saver also barred by an attribute rule sent", async () => {
+    const { app, editOverlay } = appWithSpan();
+    const stored = (value: string) => ({ type: "text" as const, value });
+    await editOverlay.upsert({
+      ...TARGET,
+      userId: "admin",
+      patch: {
+        version: 1,
+        spans: [
+          {
+            spanId: SPAN_ID,
+            name: "stored name",
+            input: stored("stored input"),
+            output: stored("stored output"),
+            params: { app: { note: NOTE } },
+          },
+        ],
+        deletedSpanIds: [],
+      },
+    });
+    const { overlay } = await app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: "toolsAndTierHidden",
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+    const shown = overlay!.patch.spans[0]!;
+
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "toolsAndTierHidden",
+      patch: {
+        version: 1,
+        spans: [{ ...shown, input: stored("my input"), output: stored("my output") }],
+        deletedSpanIds: [],
+      },
+    });
+
+    const saved = (await editOverlay.findByTraceId(TARGET))?.patch.spans[0];
+    expect(saved).toMatchObject({ input: stored("my input"), output: stored("my output") });
+    expect(saved?.params).toEqual({ app: { note: NOTE } });
+  });
+});
+
+describe("given a saver who may not read costs, beside a cost stored under its flat key", () => {
+  /** @scenario "The saver reads only the placeholder of a value they saved over" */
+  it("answers with the placeholder at that key", async () => {
+    const { app, editOverlay } = appWithSpan();
+    await seedCorrection({ editOverlay, params: { "gen_ai.usage.cost": 0.9 } });
+    const params = { "gen_ai.usage.cost": "[REDACTED]" };
+
+    const answer = await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "costsHidden",
+      patch: { version: 1, spans: [{ spanId: SPAN_ID, params }], deletedSpanIds: [] },
+    });
+
+    expect(await storedParams(app)).toEqual({ "gen_ai.usage.cost": 0.9 });
+    expect(answer.patch.spans[0]?.params).toEqual(params);
+  });
+});
+
+describe("given a hidden attribute quoting captured output inside JSON text", () => {
+  /** @scenario "A save is refused when a placeholder stands for a value the correction doesn't hold" */
+  it("refuses the placeholder and stores nothing", async () => {
+    const quoted = 'the "secret" answer';
+    const { app } = appWithSpan({
+      ...CONTENT,
+      "langwatch.output": quoted,
+      "app.echo_out": JSON.stringify({ text: quoted }),
+    });
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "echoOutHidden", params: { "app.x": "1" } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(refusal)).not.toContain("secret");
+    expect(await storedParams(app)).toBeUndefined();
+  });
+});
+
+describe("given a stored correction of one metadata key", () => {
+  /** @scenario "A save keeps a value shown as a placeholder" */
+  it("puts back another key's captured value behind its placeholder", async () => {
+    const { app, editOverlay } = appWithSpan({}, { "metadata.customer_tier": "vip" });
+    const trace = (metadata: Record<string, unknown>) => ({ trace: { metadata } });
+    const patchWith = (metadata: Record<string, unknown>) => ({
+      version: 1 as const,
+      ...trace(metadata),
+      spans: [],
+      deletedSpanIds: [],
+    });
+    await editOverlay.upsert({ ...TARGET, userId: "admin", patch: patchWith({ plan: "pro" }) });
+
+    await app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: "metadataHidden",
+      patch: patchWith({ customer_tier: SHOWN, plan: "pro" }),
+    });
+
+    const stored = await editOverlay.findByTraceId(TARGET);
+    expect(stored?.patch.trace?.metadata).toEqual({ customer_tier: "vip", plan: "pro" });
+  });
+});
+
+describe("given a reader who may not read the system prompt", () => {
+  const SYSTEM = { "gen_ai.system_instructions": "You are the private helper" };
+
+  /** @scenario "A placeholder with no value to put back refuses the save" */
+  it("refuses an edit beside the system prompt's placeholder and stores nothing", async () => {
+    const { app } = appWithSpan(SYSTEM);
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "systemHidden", params: { "gen_ai.request.temperature": 0.7 } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
+    expect(JSON.stringify(refusal)).not.toContain("private helper");
+    expect(await storedParams(app)).toBeUndefined();
+  });
+
+  /** @scenario "A placeholder anywhere else is kept as typed" */
+  it("stores the edit when they type over the system prompt's placeholder", async () => {
+    const { app } = appWithSpan(SYSTEM);
+
+    await saveAs({
+      app,
+      viewer: "systemHidden",
+      params: { "gen_ai.system_instructions": "Be brief", "gen_ai.request.temperature": 0.7 },
+    });
+
+    expect(await storedParams(app)).toMatchObject({
+      gen_ai: { system_instructions: "Be brief", request: { temperature: 0.7 } },
+    });
+  });
+});
+
+describe("given a hidden attribute that holds a short word of the captured output", () => {
+  /** @scenario "A save is refused when a placeholder stands for a value the correction doesn't hold" */
+  it("refuses an edit beside its placeholder", async () => {
+    const { app } = appWithSpan({
+      ...CONTENT,
+      "langwatch.output": REAL_TIER,
+      "app.echo_out": `${REAL_TIER} member`,
+    });
+
+    const refusal = await refusalOf(
+      saveAs({ app, viewer: "echoOutHidden", params: { "app.x": "1" } }),
+    );
+
+    expect(refusal).toMatchObject({ code: UNCLEAR });
   });
 });

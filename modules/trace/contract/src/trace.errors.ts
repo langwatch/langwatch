@@ -1,5 +1,9 @@
 import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
+import type {
+  TraceEditSpanField,
+  TraceEditTraceField,
+} from "./features/edit-overlay/trace-edit-overlay.contract.ts";
 import type { AiActionErrorDetails } from "./features/query/trace-ai-query.ts";
 import { FILTER_TOO_COMPLEX_MESSAGE } from "./features/query/trace-query-analysis.ts";
 
@@ -323,15 +327,22 @@ export class TraceAttributeValuesWithheldError extends HandledError {
   }
 }
 
-/** A saved placeholder with no value known at its place to put back; the refusal names none. */
+/** A correction field a refused save names; never a value, never an attribute key. */
+export type TraceEditHiddenValueField = TraceEditSpanField | TraceEditTraceField;
+
+/** Span params read as "Attributes" in the trace drawer; every other field by its own name. */
+const fieldLabel = (field: TraceEditHiddenValueField) =>
+  field === "params" ? "attributes" : field;
+
+/** A saved placeholder, or a value sent over a hidden one, with no value known to keep. */
 export class TraceEditHiddenValueUnclearError extends HandledError {
   declare readonly code: "trace_edit_hidden_value_unclear";
 
-  constructor() {
+  constructor({ field }: { readonly field: TraceEditHiddenValueField }) {
     super(
       "trace_edit_hidden_value_unclear",
-      "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it.",
-      { httpStatus: 422, fault: "customer" },
+      `This change would replace a hidden value in the ${fieldLabel(field)}, so nothing was saved. Ask someone who can see every value on this span to make it.`,
+      { httpStatus: 422, fault: "customer", meta: { field } },
     );
     this.name = "TraceEditHiddenValueUnclearError";
   }

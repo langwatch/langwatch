@@ -13,6 +13,7 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     When "dave" saves a correction to another attribute of the span, then a second one
     Then the stored correction holds "gold" for "app.tier"
     And each value he typed is stored as he typed it
+    And a metadata key the stored correction doesn't name keeps its captured value
 
   @unit
   Scenario: A save keeps the latest corrected value behind a placeholder
@@ -37,14 +38,16 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
   @unit
   Scenario: A placeholder with no value to put back refuses the save
     Given no value is known at the placeholder's path, a list there changed length,
-      or the value there is one the saver may read or is content they may not read
+      or the value there is one the saver may read or is content they may not read,
+      such as a system prompt hidden with its content category
     When the saver saves the placeholder at that path
-    Then the save is refused with "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it."
+    Then the save is refused with "This change would replace a hidden value in the attributes, so nothing was saved. Ask someone who can see every value on this span to make it."
     And the refusal holds no hidden value, and the stored correction is unchanged
 
   @unit
   Scenario: A save is refused when a placeholder stands for a value the correction doesn't hold
-    Given a span attribute shown as its placeholder, whose value is captured input or output
+    Given a span attribute shown as its placeholder, whose value holds captured input or output:
+      a long text of it anywhere, a short one as a whole word, also inside JSON text
     And the stored correction doesn't hold that value
     When the span's params are saved with the placeholder left as it is
     Then the save is refused with the same wording, and the stored correction is unchanged
@@ -70,7 +73,8 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
   Scenario: The saver reads only the placeholder of a value they saved over
     When "dave" saves a correction of the span
     Then the answer to his save and his next read show only the placeholder
-    And where a cost was put back for a saver shown only placeholders for costs, the answer shows the placeholder
+    And where a cost was put back for a saver shown only placeholders for costs, the answer shows the placeholder at its key, flat or nested
+    And their next read of the correction, alone or laid over the trace, shows the placeholder too
 
   @unit
   Scenario: A save without placeholders is stored as sent
@@ -85,3 +89,24 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     Then the save is refused with the same wording, and the stored correction is unchanged
     And the refusal holds no tool call text
     And a correction typed over every placeholder is stored as sent, its answer holding no tool call text
+
+  @unit
+  Scenario: A second save keeps every edit sent beside a hidden stored value
+    Given a stored correction holding a value the saver is shown as a placeholder, by a rule or as a tool call,
+      or a field withheld from them whole
+    When the saver edits another attribute, the input or the output of the span, or types over the placeholder
+    Then every value they sent is stored, and the stored value stays where they left its placeholder
+    And a value they type over again is stored each time, never the old one
+    And a withheld field they send, or clear, as anything but what they were shown
+      refuses the save, naming only the field, and the stored correction is unchanged
+    And a withheld field sent as its hidden value refuses exactly as a wrong guess does
+    And a field they leave out, or send back as shown, keeps the stored value
+    And a part they send back as shown keeps its stored value whole, even where the read reshaped it,
+      such as a hidden message read as one with no role
+    And neither the answer nor a refusal holds the hidden value
+
+  @unit
+  Scenario: A save does work in step with the size of the correction
+    Given a correction of many spans, or a span with many hidden attributes
+    When it is saved beside a stored correction
+    Then each span is looked up once and each source is hidden once, so the work grows with the size

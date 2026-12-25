@@ -38,6 +38,17 @@ const trace = (spans: Span[]): Trace =>
     spans,
   }) as Trace;
 
+const UNCLEAR = "trace_edit_hidden_value_unclear";
+
+function refusalOf(save: () => unknown): unknown {
+  try {
+    save();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
 const patchOf = (overrides: Partial<TraceEditOverlayPatch>): TraceEditOverlayPatch => ({
   version: 1,
   spans: [],
@@ -311,6 +322,8 @@ describe("saving over a correction whose metadata was read redacted", () => {
     hiddenAttributes: [{ pattern: "metadata.ticket", visibleTo: "Admins" }],
   };
 
+  const inputBarred: Protections = { ...openProtections, canSeeCapturedInput: false };
+
   const storedMetadataPatch = patchOf({
     trace: {
       metadata: { environment: "production", ticket: "SUP-42" },
@@ -354,6 +367,56 @@ describe("saving over a correction whose metadata was read redacted", () => {
         ticket: "SUP-42",
       });
       expect(merged.spans[0]?.name).toBe("mine");
+    });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("stores the value they typed over the withheld key", () => {
+      const merged = restoreWithheldEdits({
+        incoming: patchOf({
+          trace: { metadata: { environment: "production", ticket: "SUP-99" } },
+        }),
+        stored: storedMetadataPatch,
+        protections: hiddenTicket,
+      });
+
+      expect(merged.trace?.metadata).toEqual({ environment: "production", ticket: "SUP-99" });
+    });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it.each([
+      ["edited while the whole map was withheld", { environment: "staging" }, inputBarred],
+      ["sent as null while the whole map was withheld", null, inputBarred],
+      ["sent as null while one key was withheld", null, hiddenTicket],
+    ])("refuses metadata %s, naming only the field", (_case, metadata, protections) => {
+      const refusal = refusalOf(() =>
+        restoreWithheldEdits({
+          incoming: patchOf({ trace: { metadata } }),
+          stored: storedMetadataPatch,
+          protections,
+        }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "metadata" } });
+      expect(JSON.stringify(refusal)).not.toContain("SUP-42");
+    });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("refuses the withheld map sent as stored exactly as a wrong guess", () => {
+      const refusalFor = (metadata: Record<string, string>) =>
+        refusalOf(() =>
+          restoreWithheldEdits({
+            incoming: patchOf({ trace: { metadata } }),
+            stored: storedMetadataPatch,
+            protections: inputBarred,
+          }),
+        );
+
+      const right = refusalFor({ ticket: "SUP-42", environment: "production" });
+      const wrong = refusalFor({ ticket: "SUP-41", environment: "production" });
+
+      expect(right).toMatchObject({ code: UNCLEAR, meta: { field: "metadata" } });
+      expect(JSON.stringify(right)).toBe(JSON.stringify(wrong));
+      expect((right as Error).message).toBe((wrong as Error).message);
     });
   });
 
@@ -471,6 +534,67 @@ describe("saving over a correction that was read redacted", () => {
       expect(merged.spans[0]?.name).toBe("renamed by me");
       expect(merged.trace?.output).toEqual({ value: "corrected trace output" });
     });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it.each<[string, TraceEditOverlayPatch]>([
+      [
+        "span output",
+        patchOf({ spans: [{ spanId: "span-1", output: { type: "text", value: "mine" } }] }),
+      ],
+      ["cleared span output", patchOf({ spans: [{ spanId: "span-1", output: null }] })],
+      ["trace output", patchOf({ trace: { output: { value: "mine" } } })],
+    ])("refuses a %s sent over one withheld, naming only the field", (_case, incoming) => {
+      const refusal = refusalOf(() =>
+        restoreWithheldEdits({ incoming, stored: storedPatch, protections: restrictedProtections }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "output" } });
+      expect(JSON.stringify(refusal)).not.toContain("corrected");
+    });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("refuses params sent as null over params withheld whole", () => {
+      const refusal = refusalOf(() =>
+        restoreWithheldEdits({
+          incoming: patchOf({ spans: [{ spanId: "span-1", params: null }] }),
+          stored: storedPatch,
+          protections: { ...openProtections, canSeeCapturedInput: false },
+        }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "params" } });
+      expect(JSON.stringify(refusal)).not.toContain("secret");
+    });
+
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it.each<[string, Protections, string, (guess: string) => TraceEditOverlayPatch]>([
+      [
+        "span output",
+        restrictedProtections,
+        "corrected span output",
+        (value) => patchOf({ spans: [{ spanId: "span-1", output: { type: "text", value } }] }),
+      ],
+      [
+        "trace input",
+        { ...openProtections, canSeeCapturedInput: false },
+        "corrected trace input",
+        (value) => patchOf({ trace: { input: { value } } }),
+      ],
+    ])(
+      "refuses a withheld %s guessed right exactly as one guessed wrong",
+      (_case, protections, stored, guess) => {
+        const refusalFor = (value: string) =>
+          refusalOf(() =>
+            restoreWithheldEdits({ incoming: guess(value), stored: storedPatch, protections }),
+          );
+        const right = refusalFor(stored);
+        const wrong = refusalFor("a wrong guess");
+
+        expect(right).toMatchObject({ code: UNCLEAR });
+        expect(JSON.stringify(right)).toBe(JSON.stringify(wrong));
+        expect((right as Error).message).toBe((wrong as Error).message);
+      },
+    );
 
     it("takes the structural side of the save as given", () => {
       const merged = restoreWithheldEdits({

@@ -955,9 +955,28 @@ export function capturedContentOf(trace: Pick<Trace, "input" | "output" | "spans
 
 /** Whether any string in a value, at any depth, carries hidden content as the read matches it. */
 export function carriesRedactionAnywhere(value: unknown, redactions: Set<string>): boolean {
-  if (typeof value === "string") return carriesRedaction(value, redactions);
+  if (typeof value === "string") {
+    if (carriesRedaction(value, redactions)) return true;
+    // The read matches JSON and Python-repr text by its decoded strings too.
+    const decoded = decodedText(value);
+    return decoded !== value && carriesRedactionAnywhere(decoded, redactions);
+  }
   if (typeof value !== "object" || value === null) return false;
   return Object.values(value).some((child) => carriesRedactionAnywhere(child, redactions));
+}
+
+/** A text as the read parses it: JSON, else an object in Python repr, else the text itself. */
+function decodedText(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    try {
+      const parsed = parsePythonInsideJson({ value }).value;
+      return typeof parsed === "object" && parsed !== null ? parsed : value;
+    } catch {
+      return value;
+    }
+  }
 }
 
 /** Every text a viewer still reads in protected span content; JSON and bare numbers are none. */

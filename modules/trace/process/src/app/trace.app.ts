@@ -309,7 +309,6 @@ import { TraceIOExtractionService } from "../features/derivation/services/trace-
 import { TraceModelCostService } from "../features/derivation/services/trace-model-cost.service.ts";
 import {
   holdsPlaceholder,
-  withCostsHidden,
   withPlaceholdersResolved,
 } from "../features/edit-overlay/rules/trace-edit-overlay-placeholder.rules.ts";
 import { redactPatchForViewer } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
@@ -2759,6 +2758,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         patch: withPlaceholdersResolved({
           patch,
           stored: stored?.patch,
+          shown: stored ? redactPatchForViewer({ patch: stored.patch, ...view }) : null,
           original,
           hiddenAttributes: view.protections.hiddenAttributes,
           toolsHidden: view.toolCalls !== undefined,
@@ -2766,8 +2766,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       },
       { id: input.viewerUserId },
     );
-    const answer = redactPatchForViewer({ patch: saved.patch, ...view });
-    return { ...saved, patch: view.protections.canSeeCosts ? answer : withCostsHidden(answer) };
+    return { ...saved, patch: redactPatchForViewer({ patch: saved.patch, ...view }) };
   }
 
   async readTracesWithSpans(input: TraceReadTracesWithSpansInput): Promise<Trace[]> {

@@ -127,6 +127,17 @@ const str = (error: HandledErrorShape, key: string, fallback: string): string =>
   return typeof value === "string" && value.length > 0 ? value : fallback;
 };
 
+/** What a `trace_edit_hidden_value_unclear` calls each field it may name in `meta.field`. */
+const TRACE_EDIT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  name: "name",
+  type: "type",
+  input: "input",
+  output: "output",
+  params: "attributes",
+  error: "error",
+  metadata: "metadata",
+};
+
 /** Whose limit a `budget_exceeded` names, by the gateway's `budget_scope`. */
 const BUDGET_SCOPE_OWNERS: Readonly<Record<string, string>> = {
   organization: "Your organization's",
@@ -561,8 +572,12 @@ const presentations = {
   },
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
-    describe: () =>
-      "This change would replace a value with its placeholder, so nothing was saved. Ask someone who can see every value on this span to make it.",
+    describe: (error) => {
+      const field = str(error, "field", "");
+      const known = Object.hasOwn(TRACE_EDIT_FIELD_LABELS, field);
+      const where = known ? ` in the ${TRACE_EDIT_FIELD_LABELS[field]}` : "";
+      return `This change would replace a hidden value${where}, so nothing was saved. Ask someone who can see every value on this span to make it.`;
+    },
   },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",
