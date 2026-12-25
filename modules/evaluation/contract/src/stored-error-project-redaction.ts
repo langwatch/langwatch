@@ -27,6 +27,13 @@ export interface StoredErrorProjectOutcome {
   uncheckedTraceIds?: string[];
 }
 
+/** The traces of the erasure checks a sweep left: the page's own, and those no route reached. */
+const owedTraceIds = (report: StoredErrorRedactionReport): string[] => {
+  const pending = report.pendingErasureCheck ? [report.pendingErasureCheck] : [];
+  const checks = [...pending, ...report.unroutableErasureChecks];
+  return [...new Set(checks.flatMap(({ rows }) => rows.flatMap(({ traceIds }) => traceIds)))];
+};
+
 /** Waits before each new try of an erasure check: about four minutes in all. */
 const ERASURE_CHECK_WAITS_MS = [1_000, 5_000, 15_000, 30_000, 60_000, 60_000, 60_000];
 
@@ -81,6 +88,30 @@ export async function redactStoredErrorsOfProjects({
   if (failed.length > 0) throw new Error(`Failed for ${failed.join(", ")}; see their lines`);
 }
 
+/** Tries the checks a failed sweep left until none is owed, or the operator stops the task. */
+async function runOwedErasureChecks({
+  saved,
+  projectId,
+  finish,
+  signal,
+  wait,
+}: {
+  /** The sweep's last saved report, replaced as `finish` saves its own. */
+  saved: readonly StoredErrorRedactionReport[];
+  projectId: string;
+  finish: (resumeFrom: StoredErrorRedactionReport) => Promise<unknown>;
+  signal: AbortSignal;
+  wait: typeof pause;
+}): Promise<void> {
+  for (const ms of [0, ...ERASURE_CHECK_WAITS_MS]) {
+    const left = saved[0];
+    if (!left || owedTraceIds(left).length === 0) return;
+    if (ms > 0) await wait(ms, signal);
+    await finish({ ...left, afterTenantId: projectId, position: null }).catch(() => undefined);
+    if (signal.aborted) return;
+  }
+}
+
 /**
  * One project's sweep. A later run finds no key in a row this one rewrote, so it would not check
  * that row's trace again: a check left over is tried here until it runs, or its traces are named.
@@ -113,18 +144,11 @@ async function redactProject({
     if (report.tenantsSkipped === 0) return outcomeOf(report);
     return { ...outcomeOf(report), failure: "no_clickhouse_route" };
   } catch (error) {
-    for (const ms of [0, ...ERASURE_CHECK_WAITS_MS]) {
-      const left = saved[0];
-      if (!left?.pendingErasureCheck) break;
-      if (ms > 0) await wait(ms, signal);
-      const resumeFrom = { ...left, afterTenantId: projectId, position: null };
-      const unstopped = new AbortController().signal;
-      await redaction.redact({ ...sweep, signal: unstopped, resumeFrom }).catch(() => undefined);
-      if (signal.aborted) break;
-    }
-    const unchecked = saved[0]?.pendingErasureCheck?.rows.flatMap(({ traceIds }) => traceIds) ?? [];
-    if (unchecked.length === 0) return { ...outcomeOf(saved[0]), failure: codeOf(error) };
-    const uncheckedTraceIds = [...new Set(unchecked)];
+    const finish = (resumeFrom: StoredErrorRedactionReport) =>
+      redaction.redact({ ...sweep, signal: new AbortController().signal, resumeFrom });
+    await runOwedErasureChecks({ saved, projectId, finish, signal, wait });
+    const uncheckedTraceIds = saved[0] ? owedTraceIds(saved[0]) : [];
+    if (uncheckedTraceIds.length === 0) return { ...outcomeOf(saved[0]), failure: codeOf(error) };
     return { ...outcomeOf(saved[0]), failure: "erasure_check_failed", uncheckedTraceIds };
   }
 }

@@ -16,7 +16,8 @@ function world({
   failing,
   erased = [],
   failedLookups = 0,
-}: { failing?: string; erased?: string[]; failedLookups?: number } = {}) {
+  refusal = "Error",
+}: { failing?: string; erased?: string[]; failedLookups?: number; refusal?: string } = {}) {
   const tables: Record<string, Row[]> = {
     project_a: [leaked("a1"), leaked("a2")],
     project_b: [leaked("b1")],
@@ -44,7 +45,11 @@ function world({
             redact: (row) => ({ ...row, text: "redacted" }),
             findErasedTraceIds: async ({ traceIds }) => {
               lookups += 1;
-              if (lookups <= failedLookups) throw new Error(`no answer for ${traceIds.join()}`);
+              if (lookups <= failedLookups) {
+                const error = new Error(`no answer for ${traceIds.join()}`);
+                error.name = refusal;
+                throw error;
+              }
               return traceIds.filter((id) => erased.includes(id));
             },
             rows: {
@@ -132,14 +137,17 @@ describe("redactStoredErrorsOfProjects", () => {
   });
 
   /** @scenario "The stored-error task names the traces of an erasure check it could not run" */
-  it("gives up after the last try and names the traces, not the rows", async () => {
-    const { run, outcomes, waits } = world({ failedLookups: Infinity });
+  it.each(["Error", "UnknownTenantError"])(
+    "names the traces when every try ends in %s",
+    async (refusal) => {
+      const { run, outcomes, waits } = world({ failedLookups: Infinity, refusal });
 
-    await expect(run("--apply", "project_a")).rejects.toThrow(/^Failed for project_a/);
+      await expect(run("--apply", "project_a")).rejects.toThrow(/^Failed for project_a/);
 
-    expect(waits).toHaveLength(7);
-    expect(outcomes).toMatchObject([
-      { failure: "erasure_check_failed", uncheckedTraceIds: ["trace_a1", "trace_a2"] },
-    ]);
-  });
+      expect(waits).toHaveLength(7);
+      expect(outcomes).toMatchObject([
+        { failure: "erasure_check_failed", uncheckedTraceIds: ["trace_a1", "trace_a2"] },
+      ]);
+    },
+  );
 });
