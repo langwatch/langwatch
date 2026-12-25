@@ -23,7 +23,7 @@ import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
 type QueryRowsAnalytics = Pick<
   AnalyticsApi,
   | "resolveApiKeyRunCaller"
-  | "resolveProjectProtections"
+  | "resolveSavedBackgroundQueryProtections"
   | "assertLangWatchQLWithinBounds"
   | "validateLangWatchQL"
   | "hydrateLangWatchQLTextPage"
@@ -109,7 +109,7 @@ export class TriggerQueryRowsService {
     const { analytics } = this.deps;
     const [project, protections] = await Promise.all([
       analytics.resolveApiKeyRunCaller({ projectId: input.tenantId }),
-      analytics.resolveProjectProtections({ projectId: input.tenantId }),
+      analytics.resolveSavedBackgroundQueryProtections({ projectId: input.tenantId }),
     ]);
     try {
       await analytics.assertLangWatchQLWithinBounds({ projectId: project.id });
