@@ -126,7 +126,7 @@ export class SpanAnalyticsClickHouseRepository extends SpanAnalyticsRepository {
         {
           tenantId,
           count: rows.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to insert span_analytics rows into ClickHouse",
       );
@@ -175,7 +175,7 @@ export class SpanAnalyticsClickHouseRepository extends SpanAnalyticsRepository {
         {
           tenantId,
           count: keys.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to look up existing span_analytics keys in ClickHouse",
       );

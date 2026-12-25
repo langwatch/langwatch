@@ -43,6 +43,8 @@ export type EvaluateOptions = {
   settings?: Record<string, unknown>;
   /** Whether to run as a guardrail (affects error handling) */
   asGuardrail?: boolean;
+  /** Gives a guardrail that reads the conversation this thread's stored turns (traces:view) */
+  threadId?: string;
 };
 
 /**
@@ -55,6 +57,7 @@ export type EvaluateRequest = {
   data: Record<string, unknown>;
   settings?: Record<string, unknown>;
   as_guardrail?: boolean;
+  thread_id?: string;
 };
 
 /**

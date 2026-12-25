@@ -175,6 +175,8 @@ type LlmJudgeRunData = {
   data: Record<string, unknown>;
   /** Names the prompt may read beyond the canonical fields, which win on a shared name. */
   placeholders?: Record<string, unknown>;
+  /** Whether those names are content on their own, as on a guardrail that fails closed. */
+  judgesPlaceholders?: true;
 };
 
 export class EvaluationLlmJudgeService {
@@ -244,7 +246,7 @@ export class EvaluationLlmJudgeService {
     if (!monitor && sendsImage(data.data)) return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
     if (!monitor) {
-      const refused = await this.callRefusalOf({ projectId, settings, data: data.data });
+      const refused = await this.callRefusalOf({ projectId, settings, data });
       if (refused) return { kind: "judged", result: refused };
     }
     const stable = judgeStableContextOf({
@@ -278,6 +280,7 @@ export class EvaluationLlmJudgeService {
   /**
    * What langevals answers a call before asking a model: the thrown refusal of a model the project
    * did not enable, or a skip when input, output and contexts are empty, whatever else was sent.
+   * With judgesPlaceholders the other fields are content too.
    */
   private async callRefusalOf({
     projectId,
@@ -286,13 +289,13 @@ export class EvaluationLlmJudgeService {
   }: {
     projectId: string;
     settings: Record<string, unknown> | undefined;
-    data: Record<string, unknown>;
+    data: LlmJudgeRunData;
   }): Promise<CausedEvaluationResult | undefined> {
     const model = settings?.model;
     if (typeof model === "string" && model) {
       await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
     }
-    if (hasJudgeContent(data)) return undefined;
+    if (data.judgesPlaceholders || hasJudgeContent(data.data)) return undefined;
     return {
       status: "skipped",
       details: "No content to evaluate",
