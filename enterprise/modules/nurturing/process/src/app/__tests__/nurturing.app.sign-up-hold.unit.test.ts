@@ -31,7 +31,7 @@ async function tracedOrganization({
   const channel = HttpCustomerIoChannel.create({
     config: { customerIoApiKey: "key", customerIoRegion: "us" },
     fetchFn: vi.fn<typeof fetch>(async (_url, init) => {
-      bodies.push(String(init?.body));
+      if (typeof init?.body === "string") bodies.push(init.body);
       return new Response(null, { status: 200 });
     }),
   });

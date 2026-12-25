@@ -58,7 +58,8 @@ export class NurturingSignupAcceptedService {
       const step = failedStepOf(error);
       logger.error(
         { error, step, userId },
-        "an accepted sign-up was not sent to Customer.io; it is retried, and after its final attempt its group is blocked: resend it from /ops/queues with Unblock",
+        "an accepted sign-up was not sent to Customer.io; it is retried, and after its final " +
+          "attempt its group is blocked: resend it from /ops/queues with Unblock",
       );
       await NurturingClaimReleaseService.create(this.dependencies.claims).rethrowAfterReleasing({
         error,

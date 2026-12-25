@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type {
   CioBatchCall,
-  CioPersonTraits,
   NurturingSignal,
   NurturingSignalOf,
 } from "@langwatch/enterprise-nurturing-contract";
@@ -15,7 +14,7 @@ import type { NurturingClaimRepository } from "../repositories/nurturing-claim.r
 import type { NurturingErasedUserRepository } from "../repositories/nurturing-erased-user.repository.ts";
 import type { NurturingOrganizationMemberRepository } from "../repositories/nurturing-organization-member.repository.ts";
 import { isClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
-import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
+import { selfHostedTraits } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import {
   DELIVERED_WINDOW_SECONDS,
   deliveredWindowSecondsOf,
@@ -36,7 +35,6 @@ import {
   postHogUuidFor,
 } from "../rules/nurturing-guided-onboarding-service.rules.ts";
 import {
-  firstSessionMemberTraits,
   isMemberFact,
   type KnownTraces,
   memberFactTraits,
@@ -55,7 +53,6 @@ import {
 } from "../rules/nurturing-milestone-calls.rules.ts";
 import {
   fireIntegrationMethod,
-  fireUsesCodingAgent,
   integrationMethodFor,
 } from "../rules/nurturing-product-interest-service.rules.ts";
 import { firePromptCreated } from "../rules/nurturing-prompt-creation-service.rules.ts";
@@ -73,19 +70,17 @@ import type { NurturingGuidedOnboardingBackfillService } from "./nurturing-guide
 import { NurturingHeldBackService } from "./nurturing-held-back.service.ts";
 import { NurturingJoinedOrganizationService } from "./nurturing-joined-organization.service.ts";
 import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
+import {
+  type MemberBatch,
+  NurturingMemberIdentifyService,
+} from "./nurturing-member-identify.service.ts";
 import { NurturingOwnCodingDeliveryService } from "./nurturing-own-coding-delivery.service.ts";
 import { NurturingPlanSyncService } from "./nurturing-plan-sync.service.ts";
 import { NurturingPostHogDeliveryService } from "./nurturing-posthog-delivery.service.ts";
 import type { NurturingSignupAcceptedService } from "./nurturing-signup-accepted.service.ts";
-import { NurturingHoldUnreadError, type NurturingService } from "./nurturing.service.ts";
+import type { NurturingService } from "./nurturing.service.ts";
 
 const { reportFailure } = NurturingFailureReportService;
-
-/** Well under Customer.io's 500KB per batch: one member's identify is a few hundred bytes. */
-const MEMBER_BATCH_SIZE = 100;
-
-/** The same traits for each of these people. */
-type MemberBatch = Readonly<{ userIds: readonly string[]; traits: Partial<CioPersonTraits> }>;
 
 /**
  * Sends each recorded signal once, as main sent it: Customer.io through the
@@ -121,6 +116,7 @@ export class NurturingDeliveryService {
       planSync: NurturingPlanSyncService;
       erasedPeople: NurturingErasedPeopleService;
       customerIoSender: NurturingCustomerIoSenderService | undefined;
+      memberIdentify: NurturingMemberIdentifyService | undefined;
     }>,
   ) {}
 
@@ -141,6 +137,7 @@ export class NurturingDeliveryService {
       }),
       erasedPeople: NurturingErasedPeopleService.create(deps.erasedUsers),
       customerIoSender: customerIo && NurturingCustomerIoSenderService.create(customerIo),
+      memberIdentify: customerIo && NurturingMemberIdentifyService.create({ claims, customerIo }),
     });
   }
 
@@ -173,10 +170,10 @@ export class NurturingDeliveryService {
     // Unconfirmed when nothing went, so the claim lapses in an hour and a later debit retries.
     if (confirms && sent) await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
     this.toPostHogSafely(signal);
-    await this.identifyCodingAgentMembers(signal);
+    await this.parts.memberIdentify?.codingAgentMembers(signal);
     await this.parts.ownCodingDelivery?.deliver(signal);
     await this.deps.guidedBackfill?.deliver(signal);
-    if (memberBatch) this.identifyInBatches(memberBatch);
+    if (memberBatch) this.parts.memberIdentify?.inBatches(memberBatch);
   }
 
   /**
@@ -196,9 +193,9 @@ export class NurturingDeliveryService {
     if (!(await this.deps.claims.claim(deliveredClaim, DELIVERED_WINDOW_SECONDS))) return;
     if (await this.withinCustomerIoDebounce(signal)) return;
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
-    await this.identifyCodingAgentMembers(signal);
+    await this.parts.memberIdentify?.codingAgentMembers(signal);
     if (!memberBatch) return;
-    this.identifyInBatches({
+    this.parts.memberIdentify?.inBatches({
       ...memberBatch,
       userIds: memberBatch.userIds.filter((userId) => userId !== subject),
     });
@@ -224,62 +221,11 @@ export class NurturingDeliveryService {
       };
     } catch (error) {
       reportFailure(error);
-      return this.releaseAndRethrow({ error, signal, deliveredClaim });
-    }
-  }
-
-  /** A failed send gives back this delivery's claims, so the queue's retry acts. */
-  private releaseAndRethrow({
-    error,
-    signal,
-    deliveredClaim,
-  }: {
-    error: unknown;
-    signal: NurturingSignal;
-    deliveredClaim: string;
-  }): Promise<never> {
-    const debounce = pickCustomerIoDebounce(signal);
-    return NurturingClaimReleaseService.create(this.deps.claims).rethrowAfterReleasing({
-      error,
-      keys: debounce ? [deliveredClaim, debounce.claimKey] : [deliveredClaim],
-    });
-  }
-
-  /** One request per batch, one after the other, so a large organization never opens a burst. */
-  private identifyInBatches({ userIds, traits }: MemberBatch): void {
-    const nurturing = this.deps.customerIo;
-    if (!nurturing) return;
-    void (async () => {
-      for (let start = 0; start < userIds.length; start += MEMBER_BATCH_SIZE) {
-        const batch = userIds.slice(start, start + MEMBER_BATCH_SIZE);
-        await nurturing.batch(batch.map((userId) => ({ type: "identify", userId, traits })));
-      }
-    })().catch(reportFailure);
-  }
-
-  /**
-   * A coding-agent organization's members each get uses_coding_agent once, claimed per person
-   * so a redelivery or a second organization of theirs does not send it again in the window.
-   * The first session's own traits go first: a member's claim that throws must not strand them.
-   */
-  private async identifyCodingAgentMembers(signal: NurturingSignal): Promise<void> {
-    if (signal.kind !== "coding_agent_first_session" || !this.deps.customerIo) return;
-    const members = new Set(signal.memberUserIds);
-    this.identifyInBatches({
-      // The admin's first session is already in fireCodingOrApp.
-      userIds: [...members].filter((userId) => userId !== signal.userId),
-      traits: firstSessionMemberTraits(signal),
-    });
-    // A held member is skipped: the Accept reads uses_coding_agent from the coding milestones.
-    const open = await this.deps.customerIo.openUserIds({
-      userIds: [...members],
-      path: "identify uses_coding_agent",
-    });
-    for (const userId of open) {
-      const claimKey = `nurturing:uses_coding_agent:${userId}`;
-      if (!(await this.deps.claims.claim(claimKey, DELIVERED_WINDOW_SECONDS))) continue;
-      // Sent at once, so a later member's claim failing never strands one already claimed.
-      this.sendOnce({ calls: fireUsesCodingAgent({ userId }), claimKey });
+      return NurturingClaimReleaseService.create(this.deps.claims).rethrowAfterFailedSend({
+        error,
+        signal,
+        deliveredClaim,
+      });
     }
   }
 
@@ -351,17 +297,6 @@ export class NurturingDeliveryService {
     this.parts.customerIoSender?.send(calls);
   }
 
-  /** A one-time send dropped by an unread hold gives its claim back, so a later fact sends it. */
-  private sendOnce({ calls, claimKey }: { calls: CioBatchCall[]; claimKey: string }): void {
-    void this.deps.customerIo
-      ?.batchOrThrow(calls)
-      .catch(async (error: unknown) => {
-        if (!(error instanceof NurturingHoldUnreadError)) return reportFailure(error);
-        await NurturingClaimReleaseService.create(this.deps.claims).releasedAll([claimKey]);
-      })
-      .catch(reportFailure);
-  }
-
   /** True when the signal's calls went: a claimed call only once Customer.io took it. */
   private async toCustomerIo({
     signal,
@@ -377,7 +312,7 @@ export class NurturingDeliveryService {
     if (route.kind === "direct") {
       const debounce = pickCustomerIoDebounce(signal);
       if (debounce?.onceForUserId)
-        this.sendOnce({ calls: route.calls, claimKey: debounce.claimKey });
+        this.parts.memberIdentify?.sendOnce({ calls: route.calls, claimKey: debounce.claimKey });
       else this.sendCustomerIoCalls(route.calls);
       return true;
     }
@@ -412,7 +347,11 @@ export class NurturingDeliveryService {
         return this.sendCustomerIoCalls(firePromptCreated(signal));
       case "signed_up":
         return this.sendSignupUnlessHeld(signal).catch((error: unknown) =>
-          this.releaseAndRethrow({ error, signal, deliveredClaim }),
+          NurturingClaimReleaseService.create(this.deps.claims).rethrowAfterFailedSend({
+            error,
+            signal,
+            deliveredClaim,
+          }),
         );
       case "user_created":
         return this.identifyCreated(signal);
