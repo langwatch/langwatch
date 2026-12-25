@@ -980,7 +980,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     return this.classifications.getJudgeLimits();
   }
 
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number } {
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  } {
     return this.classifications.priceOf(input);
   }
 

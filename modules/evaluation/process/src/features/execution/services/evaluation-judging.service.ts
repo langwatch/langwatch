@@ -10,6 +10,7 @@ import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
   instantEvalOwnDecisionModelOf,
+  GUARDRAIL_ROUTE,
   SEARCH_ROUTE,
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
@@ -55,7 +56,7 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 
 type EvaluationJudgingDeps = Readonly<{
-  /** `routedSearchCall` is read only with the routed Instant flag on. */
+  /** `routedSearchCall` is read only with a routed Instant flag on. */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
@@ -83,14 +84,22 @@ type DecisionResolution = Awaited<
 /** The project and its organization, which every organization-ruled flag is read for. */
 type EvaluationFlagTarget = { projectId: string; organizationId: string | undefined };
 
+/** One Instant judge call, asking which route it sends. */
+type InstantRouteCall = Readonly<{
+  projectId: string;
+  organizationOf: () => Promise<string | undefined>;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+}>;
+
 export type EvaluationJudgeRouting = Readonly<{
   /** The judge router flag (ADR-190 decision 8). */
   isRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
   /**
    * The routed Instant flag (ADR-190 decision 14): yes or no questions on LangWatch Instant
-   * (preview) send the search route.
+   * (preview). With `isEveryCall`, the flag that routes the rest too (decision 18).
    */
-  isInstantRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
+  isInstantRouted: (input: EvaluationFlagTarget & { isEveryCall?: true }) => Promise<boolean>;
   /** Whether LangWatch switched its hosted model off for the organization, whatever its plan. */
   isHostedOff: (input: EvaluationFlagTarget) => Promise<boolean>;
 }>;
@@ -387,8 +396,7 @@ export class EvaluationJudgingService {
 
   /**
    * Decides routing first, then recalls, so a verdict is recalled only from the judge used.
-   * One route at most: `llm_judge`, else `search` for yes or no questions (ADR-190 decision 14),
-   * else none.
+   * One route at most: a guardrail's own, else `llm_judge`, else `search` (ADR-190 decision 18).
    */
   private async recalled({
     resolved,
@@ -432,6 +440,11 @@ export class EvaluationJudgingService {
   }): Promise<InstantEvalJudgeRouteRequest | undefined> {
     // Never an own decision model: only LangWatch's hosted model is routed.
     if (resolved.kind !== "langwatch") return undefined;
+    // A guardrail has 0.8 s or 5 s to answer: it asks one backend, or keeps what it had.
+    const guardrail = isGuardrail
+      ? await this.guardrailRouteOf({ ...call, text, questions })
+      : undefined;
+    if (guardrail) return guardrail;
     if (
       isRoutable &&
       (await this.deps.judgeRouting.isRouted({
@@ -441,9 +454,41 @@ export class EvaluationJudgingService {
     ) {
       return LLM_JUDGE_ROUTE;
     }
-    // A guardrail has 0.8 s or 5 s to answer: it keeps the single call (ADR-190 decision 14).
     if (isGuardrail) return undefined;
     return this.instantRouteOf({ ...call, text, questions });
+  }
+
+  /**
+   * The guardrail route behind the every-call flag, or with no flag read where no hosted
+   * classifier can answer. The leaf is asked first: it reads its own table, the flag is a store.
+   */
+  private async guardrailRouteOf({
+    projectId,
+    organizationOf,
+    text,
+    questions,
+  }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
+    const { judgeRouting, judges } = this.deps;
+    try {
+      const routed = await judges.routedSearchCall({
+        text,
+        questions,
+        coverage: "every_call",
+        isGuardrail: true,
+      });
+      if (routed.outcome !== "routed") return undefined;
+      if (routed.isOnlyAnswer) return GUARDRAIL_ROUTE;
+      const organizationId = await organizationOf();
+      const isFlagged = await judgeRouting.isInstantRouted({
+        projectId,
+        organizationId,
+        isEveryCall: true,
+      });
+      return isFlagged ? GUARDRAIL_ROUTE : undefined;
+    } catch (error) {
+      logger.warn({ error, projectId }, "routed guardrail read failed; unrouted");
+      return undefined;
+    }
   }
 
   /** A flag or leaf read that throws leaves the call unrouted, as runs and the door do. */
@@ -452,19 +497,22 @@ export class EvaluationJudgingService {
     organizationOf,
     text,
     questions,
-  }: {
-    projectId: string;
-    organizationOf: () => Promise<string | undefined>;
-    text: string;
-    questions: readonly InstantEvalQuestion[];
-  }): Promise<InstantEvalJudgeRouteRequest | undefined> {
+  }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     const { judgeRouting, judges } = this.deps;
     try {
       // The lookup is inside the try: with the flag off a failing one must not fail the judge.
       const organizationId = await organizationOf();
-      if (!(await judgeRouting.isInstantRouted({ projectId, organizationId }))) return undefined;
-      const routed = await judges.routedSearchCall({ text, questions });
-      return routed.outcome === "routed" ? SEARCH_ROUTE : undefined;
+      const target = { projectId, organizationId };
+      const isEveryCall = await judgeRouting.isInstantRouted({ ...target, isEveryCall: true });
+      const isFlagged = isEveryCall || (await judgeRouting.isInstantRouted(target));
+      const routed = await judges.routedSearchCall({
+        text,
+        questions,
+        ...(isEveryCall ? { coverage: "every_call" } : {}),
+      });
+      if (routed.outcome !== "routed") return undefined;
+      // With no hosted classifier here the call is routed anyway: recall it as one.
+      return isFlagged || routed.isOnlyAnswer ? SEARCH_ROUTE : undefined;
     } catch (error) {
       logger.warn({ error, projectId }, "routed Instant read failed; unrouted");
       return undefined;

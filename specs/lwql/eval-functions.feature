@@ -376,6 +376,19 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And the search router flag alone still routes the query whatever its questions, as before
 
   @unit
+  Scenario: The every-call flag routes a judged query or a run whatever its questions
+    Given the every-call routed Instant flag is on for the project's organization
+    When a statement or a run asks a score or a category
+    Then it is routed, held and charged as a yes or no one is
+
+  @unit
+  Scenario: A judged query or run is routed where no hosted classifier can answer
+    Given every routed Instant flag is off and the route table names no hosted classifier
+    When a statement with an eval function is executed or a run is created
+    Then it is routed, so it is priced and bounded as the routed call it becomes
+    And a run on the project's own decision model is not
+
+  @unit
   Scenario: A routed query or run needs a search table, or it keeps today's call
     Given the routed Instant flag is on and the deployed route table sends no search slot to an LLM
     When a statement with an eval function is executed or a run is created

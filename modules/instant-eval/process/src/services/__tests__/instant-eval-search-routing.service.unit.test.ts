@@ -1,15 +1,19 @@
 /**
  * Whether a project's judged queries and runs send the search route: the queries-only flag, and
- * the routed flag where the leaf says the questions route (ADR-190 decisions 13 and 14).
+ * the routed flags where the leaf says the questions route (ADR-190 decisions 13, 14 and 18).
  * @see specs/lwql/eval-functions.feature
  */
-import type { InstantEvalQuestion } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalQuestion,
+} from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { InstantEvalSearchRoutingService } from "../instant-eval-search-routing.service.ts";
 
 const SEARCH_FLAG = "release_instant_evals_search_router";
 const ROUTED_FLAG = "release_instant_evals_routed";
+const EVERY_CALL_FLAG = "release_instant_evals_routed_every_call";
 const YES_NO: InstantEvalQuestion = { id: "q", kind: "boolean", instructions: "is it rude" };
 const SCORE: InstantEvalQuestion = {
   id: "s",
@@ -22,19 +26,30 @@ function routingWith({
   on = [],
   organizationId = "org-1" as string | null,
   isLeafRouted = true,
+  isOnlyAnswer = false,
   isOwnModel = false,
 }: {
   on?: readonly string[];
   organizationId?: string | null;
   isLeafRouted?: boolean;
+  /** The leaf holds no hosted classifier, so every call it can route is routed. */
+  isOnlyAnswer?: boolean;
   isOwnModel?: boolean;
 }) {
   const isEnabled = vi.fn(async (key: string) => on.includes(key));
-  const routedSearchCall = vi.fn(
-    async ({ questions }: { questions: readonly InstantEvalQuestion[] }) =>
-      isLeafRouted && questions.every((question) => question.kind === "boolean")
-        ? ({ outcome: "routed", ceilingNanoUsd: 1_000 } as const)
-        : ({ outcome: "unrouted" } as const),
+  const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(
+    async ({ questions, coverage }) => {
+      const isCovered =
+        isOnlyAnswer ||
+        coverage === "every_call" ||
+        questions.every((question) => question.kind === "boolean");
+      if (!isLeafRouted || !isCovered) return { outcome: "unrouted" };
+      return {
+        outcome: "routed",
+        ceilingNanoUsd: 1_000,
+        ...(isOnlyAnswer ? { isOnlyAnswer } : {}),
+      };
+    },
   );
   const routing = InstantEvalSearchRoutingService.create({
     flags: { isEnabled },
@@ -91,6 +106,26 @@ describe("InstantEvalSearchRoutingService", () => {
     expect(await routing.isQueryRouted(ask)).toBe(true);
     expect(await routing.isQueryRouted({ ...ask, questions: [SCORE] })).toBe(false);
     expect(await routing.isQueryRouted({ ...ask, questions: [YES_NO, SCORE] })).toBe(false);
+  });
+
+  /** @scenario "The every-call flag routes a judged query or a run whatever its questions" */
+  it("routes a score query and a score run on the every-call flag alone", async () => {
+    const { routing } = routingWith({ on: [EVERY_CALL_FLAG] });
+    const score = { ...ask, questions: [YES_NO, SCORE] };
+
+    expect(await routing.isQueryRouted(score)).toBe(true);
+    expect(await routing.isRunRouted(score)).toBe(true);
+  });
+
+  /** @scenario "A judged query or run is routed where no hosted classifier can answer" */
+  it("routes with every flag off where the leaf holds no hosted classifier", async () => {
+    const { routing } = routingWith({ isOnlyAnswer: true });
+    const own = routingWith({ isOnlyAnswer: true, isOwnModel: true });
+    const score = { ...ask, questions: [SCORE] };
+
+    expect(await routing.isQueryRouted(score)).toBe(true);
+    expect(await routing.isRunRouted(score)).toBe(true);
+    expect(await own.routing.isRunRouted(score)).toBe(false);
   });
 
   /** @scenario "A routed query or run needs a search table, or it keeps today's call" */
