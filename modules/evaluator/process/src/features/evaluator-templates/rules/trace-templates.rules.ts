@@ -5,6 +5,8 @@
 import {
   applicationTrafficConditionOf,
   EVALUATOR_TEMPLATE_SPAN_SLOT,
+  LANGUAGE_DETECTION_FAIL_ON,
+  RIGHT_LANGUAGE_PROMPT,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
 
@@ -151,11 +153,8 @@ export const rightLanguageTemplate: EvaluatorTemplate = {
   judge: {
     engine: "decision",
     resultType: "pass_fail",
-    prompt: `Read the person's message {{input}} and the agent's reply {{output}}.
-The right language is the one of the person's last message, unless the person asks for a reply, a text or a translation in another language: then that one is right.
-Answer true if the reply, or a whole sentence of it, is not in the right language. Danish and Norwegian, or Spanish and Portuguese, look alike but are different languages.
-Answer false if the reply is in the right language. Names, titles, code, quotes and single words in another language do not count.`,
-    failOn: ["true"],
+    prompt: RIGHT_LANGUAGE_PROMPT,
+    failOn: [...LANGUAGE_DETECTION_FAIL_ON],
   },
 };
 

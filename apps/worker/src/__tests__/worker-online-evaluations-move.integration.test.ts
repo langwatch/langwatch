@@ -91,12 +91,10 @@ describe.skipIf(!liveStoresConfigured)(
         const unexplained = first.report.items.filter((item) => {
           const engine = item.engine;
           const engineExplained =
-            item.checkTypeBefore === LANGUAGE_DETECTION_TYPE
-              ? engine === null
-              : engine !== null &&
-                (engine.outcome === "left"
-                  ? engineLeftReasons.includes(engine.reason ?? "")
-                  : Boolean(engine.after?.engineKind));
+            engine !== null &&
+            (engine.outcome === "left"
+              ? engineLeftReasons.includes(engine.reason ?? "")
+              : Boolean(engine.after?.engineKind));
           const queryExplained =
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
@@ -107,7 +105,12 @@ describe.skipIf(!liveStoresConfigured)(
         expect(
           first.report.items.filter((item) => item.checkTypeBefore === LANGUAGE_DETECTION_TYPE),
         ).toMatchObject([
-          { checkTypeAfter: LANGUAGE_DETECTION_TYPE, enabled: true, query: { outcome: "mapped" } },
+          {
+            checkTypeAfter: "langevals/llm_boolean",
+            enabled: true,
+            engine: { outcome: "moved", after: { engineKind: "decision" } },
+            query: { outcome: "mapped" },
+          },
         ]);
         const judges = first.report.items.filter(
           (item) => item.checkTypeBefore === "langevals/llm_boolean",

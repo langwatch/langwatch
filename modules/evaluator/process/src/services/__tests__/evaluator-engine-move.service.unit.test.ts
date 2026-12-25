@@ -3,8 +3,11 @@
  * judges, PII detection and types without an exact engine.
  * @see modules/evaluator/specs/evaluator-move-to-engines.feature
  */
+import { LANGUAGE_DETECTION, templateEvaluatorWriteOf } from "@langwatch/evaluator-contract";
+import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
+import { rightLanguageTemplate } from "../../features/evaluator-templates/rules/trace-templates.rules.ts";
 import { projectId, setup, judge } from "./evaluator-engine-move.fixture.ts";
 
 const OWN_MODEL = "fireworks/decisions:rune";
@@ -58,6 +61,75 @@ describe("EvaluatorEngineMoveService", () => {
     });
   });
 
+  describe("when a language detection evaluator runs", () => {
+    const language = (settings?: Record<string, unknown>) => ({
+      evaluatorType: LANGUAGE_DETECTION,
+      ...(settings ? { settings } : {}),
+    });
+
+    /** @scenario "A language detection evaluator becomes the right language question" */
+    it("is saved as a new evaluator of the right language template is", async () => {
+      const { repository, service, create } = setup({ isSaas: true });
+      await create({ id: "plain", config: language({ min_words: 7, threshold: 0.25 }) });
+
+      const report = await service.moveToEngines({ projectId, dryRun: false });
+
+      const { config, failOn } = templateEvaluatorWriteOf({
+        template: rightLanguageTemplate,
+        models: { decision: LANGWATCH_WRITTEN_MODEL_ID, llmJudge: "openai/gpt-6-luna" },
+      });
+      const [latest] = await repository.findVersions({ projectId, evaluatorId: "plain" });
+      expect(latest).toMatchObject({
+        config,
+        engine: { kind: "decision", resultType: "pass_fail", failOn },
+        authorKind: "system",
+        commitMessage: "Moved to a decision model question by the upgrade",
+      });
+      expect(report.items[0]).toMatchObject({
+        outcome: "moved",
+        before: { evaluatorType: LANGUAGE_DETECTION },
+        after: { evaluatorType: "langevals/llm_boolean", engineKind: "decision", version: 2 },
+      });
+
+      const second = await service.moveToEngines({ projectId, dryRun: false });
+      expect(second.items[0]).toMatchObject({ outcome: "already_moved" });
+      expect(await repository.findVersions({ projectId, evaluatorId: "plain" })).toHaveLength(2);
+    });
+
+    /** @scenario "A language detection evaluator becomes the right language question" */
+    it("asks for the language its settings name", async () => {
+      const { repository, service, create } = setup({ isSaas: true });
+      const settings = { check_for: "output_matches_language", expected_language: "FR" };
+      await create({ id: "french", config: language(settings) });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "french", projectId });
+      expect(row?.config).toMatchObject({
+        settings: { prompt: expect.stringContaining("The right language is French.") },
+      });
+    });
+
+    /** @scenario "A moved language check names a model the install can run" */
+    it.each([
+      { isSaas: true, decisionModels: [OWN_MODEL], model: LANGWATCH_WRITTEN_MODEL_ID },
+      {
+        isSaas: false,
+        decisionModels: [LANGWATCH_WRITTEN_MODEL_ID, OWN_MODEL],
+        model: OWN_MODEL,
+      },
+      { isSaas: false, decisionModels: [], model: LANGWATCH_WRITTEN_MODEL_ID },
+    ])("names $model with $decisionModels, hosted: $isSaas", async ({ model, ...install }) => {
+      const { repository, service, create } = setup(install);
+      await create({ id: "plain", config: language() });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "plain", projectId });
+      expect(row?.config).toMatchObject({ settings: { model } });
+    });
+  });
+
   describe("when a PII detection evaluator runs", () => {
     /** @scenario "PII detection moves to the specialised engine with the same entities" */
     it("keeps the entity selection and stores the specialised engine", async () => {
@@ -106,7 +178,6 @@ describe("EvaluatorEngineMoveService", () => {
         config: { evaluatorType: "langwatch/api_keys_and_secrets_detection" },
       });
       await create({ id: "query", config: { evaluatorType: "langwatch/query" } });
-      await create({ id: "language", config: { evaluatorType: "lingua/language_detection" } });
       await create({ id: "code", type: "code", config: { code: "x" } });
 
       const report = await service.moveToEngines({ projectId, dryRun: false });

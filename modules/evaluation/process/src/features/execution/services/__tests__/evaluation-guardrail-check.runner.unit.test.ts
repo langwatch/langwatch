@@ -76,7 +76,6 @@ function guardrailsOver({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
   };
   const runner = EvaluationExecutionService.create(deps);
   const guardrails = EvaluationGuardrailCheckService.create({

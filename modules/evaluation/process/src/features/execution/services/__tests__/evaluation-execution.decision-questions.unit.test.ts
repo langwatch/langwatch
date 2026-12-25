@@ -113,7 +113,10 @@ function buildService({
       },
     },
     judges: { judge: judgeSpy, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -121,7 +124,6 @@ function buildService({
     },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({ results, flags }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>(),

@@ -47,9 +47,8 @@ COPY services/go.* services/
 COPY tools/go.* tools/
 COPY sdks/go/go.* sdks/go/
 COPY infra/clickhouse-serverless/go.* infra/clickhouse-serverless/
-# services/go.mod replaces these modules with vendored copies.
+# services/go.mod replaces this module with a vendored copy.
 COPY services/third_party/scenario-go/ services/third_party/scenario-go/
-COPY services/third_party/lingua-go/ services/third_party/lingua-go/
 RUN --mount=type=cache,target=/go/pkg/mod,id=go-mod-${TARGETARCH} \
     go mod download && go mod verify
 

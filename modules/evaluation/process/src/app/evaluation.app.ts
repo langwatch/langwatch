@@ -58,13 +58,12 @@ import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
+import { openAiApiKey, Secret } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
-import { languageDetectionEndpointOf } from "../channels/language-detection.channel.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
@@ -150,7 +149,6 @@ import type { EvaluationRepositories } from "../repositories/evaluation.reposito
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
 import { resultReasonFieldOf } from "../rules/evaluation-failure-cause.rules.ts";
-import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
@@ -409,7 +407,6 @@ export class EvaluationModule implements EvaluationApiContract {
   };
   static readonly secrets = {
     openAi: openAiApiKey,
-    nlpInternal: nlpInternalSecret,
     azureContentSafety: Secret.load("AZURE_CONTENT_SAFETY_KEY", { optional: true }),
   } as const;
 
@@ -726,18 +723,6 @@ export class EvaluationModule implements EvaluationApiContract {
         telemetry,
         spend: providerSpend,
       }),
-      languageDetectionClient: LangevalsEvaluatorService.create({
-        langevals: channels.languageDetection,
-        staging,
-        config: {
-          endpoint:
-            config.nlpServiceUrl &&
-            languageDetectionEndpointOf({ nlpServiceUrl: config.nlpServiceUrl }),
-          maxRetries: LANGEVALS_MAX_RETRIES,
-          timeoutMs: LANGEVALS_TIMEOUT_MS,
-        },
-        telemetry,
-      }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
@@ -750,7 +735,6 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       projects: dependencies.projects,
       plans: dependencies.plans,
-      installEnvironment: environment.read(),
       telemetry,
       llmJudge: EvaluationLlmJudgeService.create({
         models: dependencies.modelProviders,
@@ -1227,7 +1211,7 @@ export class EvaluationModule implements EvaluationApiContract {
       const unavailable =
         key === PII_DETECTION_EVALUATOR
           ? piiEvaluatorAvailabilityOf(piiAccess).unavailable
-          : findUnavailability({ evaluatorType: key, environment });
+          : undefined;
 
       catalogue[key] = {
         ...evaluator,

@@ -2530,8 +2530,8 @@
     },
     "/lingua/language_detection/evaluate": {
       "post": {
-        "summary": "Lingua Language Detection",
-        "description": "This evaluator detects the language of the input and output text to check for example if the generated answer is in the same language as the prompt,\nor if it's in a specific expected language.",
+        "summary": "Language Detection",
+        "description": "Checks that the output is in the language of the input, or in a language you name. It asks LangWatch Instant, or your own decision model where Instant is not available.",
         "operationId": "lingua_language_detection_evaluate",
         "requestBody": {
           "content": {
@@ -2606,7 +2606,7 @@
           {
             "lang": "python",
             "label": "Online Evaluation",
-            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"lingua/language_detection\",\n        name=\"My Lingua Language Detection Check\",\n        data={\n            \"output\": \"\",\n            \"input\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
+            "source": "import langwatch\n\n@langwatch.span()\ndef my_llm_step():\n    ... # your existing code\n    result = langwatch.evaluation.evaluate(\n        \"lingua/language_detection\",\n        name=\"My Language Detection Check\",\n        data={\n            \"output\": \"\",\n            \"input\": \"\",\n        },\n        settings={},\n    )\n    print(result)"
           },
           {
             "lang": "typescript",
@@ -4321,18 +4321,8 @@
             "default": "input_matches_output"
           },
           "expected_language": {
-            "description": "The specific language that the output is expected to be",
+            "description": "The language the output is expected to be in",
             "type": "string"
-          },
-          "min_words": {
-            "description": "Minimum number of words to check, as the language detection can be unreliable for very short texts. Inputs shorter than the minimum will be skipped.",
-            "type": "number",
-            "default": 7
-          },
-          "threshold": {
-            "description": "Minimum confidence threshold for the language detection. If the confidence is lower than this, the evaluation will be skipped.",
-            "type": "number",
-            "default": 0.25
           }
         }
       },

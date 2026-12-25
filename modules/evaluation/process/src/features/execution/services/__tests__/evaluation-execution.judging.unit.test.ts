@@ -133,7 +133,6 @@ function buildService({
     },
     monitorJudgments,
     projects: createApiFixture<ProjectApi>({ findOrganizationId }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
 

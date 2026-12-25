@@ -368,18 +368,27 @@ describe("an online evaluation under a blocking budget that is spent", () => {
   });
 
   /** @scenario "A check that calls no model is never stopped" */
-  it.each(["langevals/valid_format", "lingua/language_detection"])(
-    "runs %s without asking",
-    async (checkType) => {
-      const run = harness({ answer: budgetSpent() });
-      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+  it("runs a format check without asking", async () => {
+    const run = harness({ answer: budgetSpent() });
+    const checkType = "langevals/valid_format";
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
 
-      await run.evaluate();
+    await run.evaluate();
 
-      expect(run.judge).toHaveBeenCalledTimes(1);
-      expect(run.channel.checked).toEqual([]);
-    },
-  );
+    expect(run.judge).toHaveBeenCalledTimes(1);
+    expect(run.channel.checked).toEqual([]);
+  });
+
+  /** @scenario "Language detection counts toward the caps and budgets" */
+  it("stops a language check a spent budget covers", async () => {
+    const run = harness({ answer: budgetSpent() });
+    const checkType = "lingua/language_detection";
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+
+    await run.evaluate();
+
+    expect(run.judge).not.toHaveBeenCalled();
+  });
 
   /** @scenario "A guardrail is charged but never stopped" */
   it("judges a guardrail without asking", async () => {

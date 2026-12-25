@@ -115,7 +115,10 @@ function projectWith({
     evaluators,
     workflowExecutor: { run: unused },
     judges: { judge: unused, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -123,7 +126,6 @@ function projectWith({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>({

@@ -17,7 +17,7 @@ import type { TenantMigrationRecord } from "@langwatch/system-migrations";
 import type { LiveWorker } from "./worker-live.fixture.ts";
 
 export const LANGEVALS_RUN = /^(langevals|ragas|azure|openai|presidio|lingua)\//;
-/** Runs in nlpgo under its own type (ADR-281), so the engine step reports nothing for it. */
+/** Becomes a yes or no question on a decision model (ADR-286). */
 export const LANGUAGE_DETECTION_TYPE = "lingua/language_detection";
 export const EVALUATOR_STEP = "evaluator:move-to-engines";
 export const MONITOR_STEP = "monitor:move-to-queries";

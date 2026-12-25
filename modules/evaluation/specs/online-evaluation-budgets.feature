@@ -157,6 +157,12 @@ Feature: Online evaluations spend within the gateway's budgets
     Then it runs without asking the gateway
 
   @unit
+  Scenario: Language detection counts toward the caps and budgets
+    Given the organization's blocking budget is spent
+    When an online evaluation with the language detection check is evaluated
+    Then it is stopped like any other check that calls a model
+
+  @unit
   Scenario: A guardrail's call names the online evaluation it is made for
     When a guardrail runs through the gateway or the evaluate route
     Then its run names the online evaluation, whose day it is charged to

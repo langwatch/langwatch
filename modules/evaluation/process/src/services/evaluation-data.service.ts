@@ -44,10 +44,6 @@ import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
 } from "../rules/evaluation-thread-mapping-service.rules.ts";
-import {
-  findUnavailability,
-  unavailableEvaluatorMessage,
-} from "../rules/evaluator-availability-service.rules.ts";
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
@@ -176,8 +172,6 @@ export class EvaluationDataService {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    this.assertInstalled(evaluatorType);
-
     const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
     // A required field nothing maps fails every trace alike: a setup error the user can see.
@@ -209,25 +203,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     variables: Record<string, unknown>;
   }): DataForEvaluation {
-    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
     const built = evaluatorDataOfVariables({ evaluatorType, variables });
     return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
-  }
-
-  /**
-   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
-   * rather than letting the request reach an evaluator service with no route and a bare 404.
-   */
-  private assertInstalled(evaluatorType: string): void {
-    const unavailable = findUnavailability({
-      evaluatorType,
-      environment: this.deps.installEnvironment,
-    });
-    if (unavailable) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability: unavailable }), {
-        meta: { evaluatorType },
-      });
-    }
   }
 
   private async buildTraceData({

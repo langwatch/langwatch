@@ -1,15 +1,20 @@
 /**
  * What the evaluate API's guardrail mode answers when its evaluator could not run.
- * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
+ * @see modules/evaluation/specs/pii-evaluator-on-model.feature
+ * @see modules/evaluation/specs/language-detection.feature
  */
-import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+import { LANGUAGE_DETECTION, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 
-/** Privacy checks the API never passes unchecked: an unread PII text is not let through. */
-const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set([PII_DETECTION_EVALUATOR]);
+/** Checks the API never passes unread: a PII text, or a reply whose language was not judged. */
+const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set([
+  PII_DETECTION_EVALUATOR,
+  LANGUAGE_DETECTION,
+]);
 
 /**
  * Whether a guardrail whose evaluator errored answers `passed: true`. Most do, so a judge outage
- * does not block the caller's traffic; PII detection answers false (ADR-213, v4).
+ * does not block the caller's traffic; PII detection (ADR-213) and language detection (ADR-286)
+ * answer false.
  */
 export function guardrailPassesWhenUnrun({ evaluatorType }: { evaluatorType: string }): boolean {
   return !FAIL_CLOSED_GUARDRAILS.has(evaluatorType);

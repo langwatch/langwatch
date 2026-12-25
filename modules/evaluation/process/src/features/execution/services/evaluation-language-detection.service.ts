@@ -1,115 +1,132 @@
-import type {
-  EvaluatorApi,
-  EvaluatorDefinition,
-  EvaluatorTypes,
-  SingleEvaluationResult,
+/**
+ * Language detection keeps its type and settings and asks a decision model (ADR-286): LangWatch
+ * Instant, else the project's own decision model, else an error naming what to set up.
+ * @see modules/evaluation/specs/language-detection.feature
+ */
+import {
+  INSTANT_EVAL_LIMIT_REACHED_CODE,
+  type GuardrailCheckDirection,
+} from "@langwatch/evaluation-contract";
+import {
+  LANGUAGE_DETECTION_FAIL_ON,
+  languageDetectionQuestionOf,
+  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
-import { createLogger, type Logger } from "@langwatch/observability";
-
 import {
-  LanguageDetectionRouteMissingError,
-  NLPGO_VERSION_HEADER,
-} from "../../../channels/language-detection.channel.ts";
-import {
-  type EvaluatorInstallEnvironment,
-  findLangevalsLanguageDetectionUnavailability,
-  unavailableEvaluatorMessage,
-} from "../../../rules/evaluator-availability-service.rules.ts";
-import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
-import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
+  isOwnDecisionModelId,
+  LANGWATCH_WRITTEN_MODEL_ID,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
+import type { Trace } from "@langwatch/trace-contract";
 
-export const LANGUAGE_DETECTION_EVALUATOR = "lingua/language_detection";
+import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
+import type { EvaluationJudgingService } from "./evaluation-judging.service.ts";
+import type { EvaluationMonitorRun } from "./evaluation-monitor-judgments.service.ts";
 
 type LanguageDetectionRun = {
-  evaluator: EvaluatorDefinition<EvaluatorTypes>;
   projectId: string;
-  data: Record<string, unknown>;
-  settings: Record<string, unknown> | undefined;
-  idempotencyKey: string | undefined;
-  signal: AbortSignal | undefined;
+  data: Readonly<Record<string, unknown>>;
+  settings?: Record<string, unknown> | undefined;
   droppedCategories: string[];
-  onlineEvaluation: OnlineEvaluationSpendReference | undefined;
+  idempotencyKey?: string | undefined;
+  guardrailDirection?: GuardrailCheckDirection | undefined;
+  isGuardrail?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+  monitor?: EvaluationMonitorRun | undefined;
+  trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
-type EvaluationLanguageDetectionDeps = {
-  /** The evaluator client at nlpgo's address; absent, langevals answers. */
-  languageDetectionClient?: Pick<LangevalsEvaluatorService, "evaluate"> | undefined;
-  langevalsRun: Pick<EvaluationLangevalsRunService, "run">;
-  evaluators: Pick<EvaluatorApi, "augmentResult">;
-  installEnvironment: EvaluatorInstallEnvironment;
-  logger?: Pick<Logger, "info">;
-};
+type EvaluationLanguageDetectionDeps = Readonly<{
+  instantEvals: Pick<EvaluationJudgingService, "answer">;
+  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+}>;
 
-/**
- * Language detection, in nlpgo (ADR-281). langevals answers only where nlpgo has no route for it;
- * any other failure keeps the retry rules evaluations have. Only the log says which one ran.
- */
+/** LangWatch Instant did not answer because this project cannot use it, so its own model may. */
+const INSTANT_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
+  "classifier_not_configured",
+  "instant_eval_free_budget_exhausted",
+  INSTANT_EVAL_LIMIT_REACHED_CODE,
+]);
+
 export class EvaluationLanguageDetectionService {
   static create(deps: EvaluationLanguageDetectionDeps): EvaluationLanguageDetectionService {
     return new EvaluationLanguageDetectionService(deps);
   }
 
-  private readonly logger: Pick<Logger, "info">;
-
-  private constructor(private readonly deps: EvaluationLanguageDetectionDeps) {
-    this.logger = deps.logger ?? createLogger("langwatch:evaluation:language-detection");
-  }
+  private constructor(private readonly deps: EvaluationLanguageDetectionDeps) {}
 
   async run(run: LanguageDetectionRun): Promise<SingleEvaluationResult> {
-    const { projectId, data, settings, droppedCategories } = run;
-    const client = this.deps.languageDetectionClient;
-    if (!client) return this.#runOnLangevals({ run, nlpgoVersion: null });
-    let nlpgoVersion: string | null = null;
-    let result: SingleEvaluationResult;
-    try {
-      result = await client.evaluate({
-        evaluatorType: LANGUAGE_DETECTION_EVALUATOR,
-        data: { input: data.input, output: data.output },
-        settings: settings ?? {},
-        env: {},
-        signal: run.signal,
-        onResponse: ({ headers }) => (nlpgoVersion = headers.get(NLPGO_VERSION_HEADER)),
-      });
-    } catch (error) {
-      if (!(error instanceof LanguageDetectionRouteMissingError)) throw error;
-      return this.#runOnLangevals({ run, nlpgoVersion: error.nlpgoVersion });
+    const question = languageDetectionQuestionOf(run.settings);
+    const read: Record<string, unknown> = {};
+    for (const field of question.reads) {
+      if (isBlank(run.data[field])) {
+        return { status: "skipped", details: `There is no ${field} to check the language of` };
+      }
+      read[field] = run.data[field];
     }
-    this.logger.info({ projectId, engine: "nlpgo", nlpgoVersion }, "language detection answered");
-    return this.deps.evaluators.augmentResult({
-      evaluatorType: LANGUAGE_DETECTION_EVALUATOR,
-      mappedData: data,
-      settings,
-      droppedCategories,
-      result,
-    });
+    const ask = { run, data: read, prompt: question.prompt };
+    const answer = await this.#ask({ ...ask, model: LANGWATCH_WRITTEN_MODEL_ID });
+    if (answer.status !== "error" || !INSTANT_UNAVAILABLE_CODES.has(answer.error_type)) {
+      return verdictOf(answer);
+    }
+    const [model] = await this.#ownModels(run.projectId);
+    return model === undefined ? answer : verdictOf(await this.#ask({ ...ask, model }));
   }
 
-  async #runOnLangevals({
+  async #ask({
     run,
-    nlpgoVersion,
+    data,
+    prompt,
+    model,
   }: {
     run: LanguageDetectionRun;
-    nlpgoVersion: string | null;
+    data: Record<string, unknown>;
+    prompt: string;
+    model: string;
   }): Promise<SingleEvaluationResult> {
-    const unavailability = findLangevalsLanguageDetectionUnavailability({
-      environment: this.deps.installEnvironment,
-    });
-    if (unavailability) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability }), {
-        meta: { evaluatorType: LANGUAGE_DETECTION_EVALUATOR },
-      });
+    const settings = { model, prompt };
+    const dispatch = instantEvalJudgeOf({ evaluatorType: "langevals/llm_boolean", settings });
+    if (dispatch.kind !== "instant_eval") {
+      throw new Error(`Language detection was asked of ${model}, which is no decision model`);
     }
-    const result = await this.deps.langevalsRun.run({
-      ...run,
-      evaluatorType: LANGUAGE_DETECTION_EVALUATOR,
-    });
-    const { projectId } = run;
-    this.logger.info(
-      { projectId, engine: "langevals", nlpgoVersion },
-      "language detection answered",
-    );
-    return result;
+    const { kind: _kind, ...judge } = dispatch;
+    return this.deps.instantEvals.answer({ ...run, ...judge, data: { data }, settings });
   }
+
+  /** The project's own decision models, in the order the editor offers them. */
+  async #ownModels(projectId: string): Promise<string[]> {
+    // A project already on its own model was just asked on it, so its error stands.
+    const resolved = await this.deps.decisionModels.resolveDecisionModel({ projectId });
+    if (resolved.kind !== "langwatch") return [];
+    const models = await this.deps.decisionModels.listDecisionModelsForProject({ projectId });
+    return models.map(({ value }) => value).filter(isOwnDecisionModelId);
+  }
+}
+
+function isBlank(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && !value.trim());
+}
+
+/** The question answers true for the wrong language; the check passes on the right one. */
+function verdictOf(answer: SingleEvaluationResult): SingleEvaluationResult {
+  if (answer.status !== "processed") return answer;
+  const passed = !LANGUAGE_DETECTION_FAIL_ON.some((failing) => failing === String(answer.passed));
+  return { ...answer, passed, score: passed ? 1 : 0, details: detailsOf({ answer, passed }) };
+}
+
+function detailsOf({
+  answer,
+  passed,
+}: {
+  answer: Extract<SingleEvaluationResult, { status: "processed" }>;
+  passed: boolean;
+}): string {
+  const verdict = passed
+    ? "The text is in the right language"
+    : "The text is not in the right language";
+  // The judge's line reads "Instant Evals: true, 97% confident"; its answer is said above.
+  const judged = answer.details?.replace(/: (true|false), /, ": ");
+  return judged ? `${verdict}. ${judged}` : `${verdict}.`;
 }

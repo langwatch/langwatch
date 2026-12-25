@@ -8,6 +8,7 @@ import {
   type EvaluatorEngineMoveReport,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate } from "@langwatch/time";
 
@@ -36,6 +37,8 @@ type Deps = Readonly<{
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  /** The decision model a moved language check names. */
+  models: Pick<ModelProviderApi, "listDecisionModelsForProject">;
   /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;
 }>;

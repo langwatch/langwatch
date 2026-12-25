@@ -240,13 +240,13 @@ describe("Feature: An online evaluation run records its result columns", () => {
       /** @scenario An evaluator that answers skipped records a skipped run with its result columns */
       it("reports a skipped run with the evaluator's details and the result columns", async () => {
         const reported = await run({
-          checkType: "lingua/language_detection",
-          executionResult: { status: "skipped", details: "Input has less than 7 words" },
+          checkType: "openai/moderation",
+          executionResult: { status: "skipped", details: "Input is too short" },
         });
 
         expect(reported).toMatchObject({
           status: "skipped",
-          details: "Input has less than 7 words",
+          details: "Input is too short",
           origin: "online",
           engine: "specialised",
           judgedOn: null,

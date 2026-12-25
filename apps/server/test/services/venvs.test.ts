@@ -45,7 +45,7 @@ function extrasFrom(args: string[]): string[] {
 }
 
 describe("evaluator environment", () => {
-  const TOGGLE_KEYS = ["LANGWATCH_ENABLE_PRESIDIO", "LANGWATCH_ENABLE_LINGUA"];
+  const TOGGLE_KEYS = ["LANGWATCH_ENABLE_PRESIDIO"];
 
   beforeEach(() => {
     execCalls.length = 0;
@@ -60,8 +60,8 @@ describe("evaluator environment", () => {
     for (const key of TOGGLE_KEYS) delete process.env[key];
   });
 
-  describe("when none of the heavyweight evaluators were asked for", () => {
-    it("installs the base set and skips PII and language detection", async () => {
+  describe("when the PII evaluator was not asked for", () => {
+    it("installs the base set and skips PII detection", async () => {
       await syncVenvs(ctxWith("ENVIRONMENT=local\n"), bus);
 
       const extras = extrasFrom(execCalls[0]!.args);
@@ -74,32 +74,14 @@ describe("evaluator environment", () => {
     });
   });
 
-  describe("when a heavyweight evaluator has been asked for", () => {
-    it("adds exactly the one asked for", async () => {
+  describe("when the PII evaluator has been asked for", () => {
+    it("adds it to the base set", async () => {
       await syncVenvs(ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\n"), bus);
-      const extras = extrasFrom(execCalls[0]!.args);
-      expect(extras).toContain("presidio");
-      expect(extras).not.toContain("lingua");
-    });
-
-    it("installs both extras when both toggles are enabled", async () => {
-      await syncVenvs(
-        ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\nLANGWATCH_ENABLE_LINGUA=true\n"),
-        bus,
-      );
       const extras = extrasFrom(execCalls[0]!.args);
       // Exact set rather than a containment check: this pins the whole extras
       // list, so an extra nobody asked for cannot slip in unnoticed.
       expect([...extras].toSorted()).toEqual(
-        [
-          "azure",
-          "langevals",
-          "lingua",
-          "openai",
-          "presidio",
-          "ragas",
-          "topic_clustering",
-        ].toSorted(),
+        ["azure", "langevals", "openai", "presidio", "ragas", "topic_clustering"].toSorted(),
       );
     });
   });

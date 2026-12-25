@@ -57,7 +57,7 @@ Feature: An online evaluation run records its result columns
   @unit
   Scenario: An evaluator that answers skipped records a skipped run with its result columns
     Given a project with release_online_evaluations_editor on
-    And a monitor on the built-in check "lingua/language_detection"
+    And a monitor on the built-in check "openai/moderation"
     When the evaluator answers skipped because the text is too short
     Then a reported result with status "skipped" is emitted with the evaluator's details
     And it records origin "online" and engine "specialised"

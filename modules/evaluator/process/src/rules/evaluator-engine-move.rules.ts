@@ -5,6 +5,7 @@
 import {
   AVAILABLE_EVALUATORS,
   isNativeEvaluatorType,
+  LANGUAGE_DETECTION,
   type EvaluatorEngine,
   type EvaluatorEngineMoveLeftReason,
 } from "@langwatch/evaluator-contract";
@@ -15,8 +16,6 @@ const JUDGE_EVALUATOR_TYPES: ReadonlySet<string> = new Set([
   "langevals/llm_score",
   "langevals/llm_category",
 ]);
-/** Runs in nlpgo under its own type and settings (ADR-281), so there is nothing to move. */
-const LANGUAGE_DETECTION_TYPE = "lingua/language_detection";
 /** A parser or a string check: a model question in its place would judge differently. */
 const NO_EXACT_ENGINE_TYPES: ReadonlySet<string> = new Set([
   "langevals/exact_match",
@@ -30,12 +29,14 @@ const NO_EXACT_ENGINE_TYPES: ReadonlySet<string> = new Set([
 type EngineMoveAction =
   | Readonly<{ kind: "judge" }>
   | Readonly<{ kind: "pii" }>
+  /** Becomes a decision question on the language, the one its type asks (ADR-286). */
+  | Readonly<{ kind: "language" }>
   | Readonly<{ kind: "left"; reason: EvaluatorEngineMoveLeftReason }>;
 
 /** The move's plan for one evaluator: an action on the type its config names, or none. */
 export type EngineMovePlan =
   | (EngineMoveAction & Readonly<{ evaluatorType: string }>)
-  /** Not run by langevals (native, code, workflow, query, language detection, unknown). */
+  /** Nothing to move (native, code, workflow, query, unknown). */
   | Readonly<{ kind: "not_candidate" }>;
 
 const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
@@ -43,17 +44,18 @@ const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
   reason,
 });
 
-/** Whether langevals runs this type today: a generated catalogue entry LangWatch does not run. */
-function isLangevalsType(evaluatorType: string): boolean {
-  if (evaluatorType === LANGUAGE_DETECTION_TYPE || isNativeEvaluatorType(evaluatorType)) {
-    return false;
-  }
-  return Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType);
+/** Whether the move has something to say on this type: what langevals runs, and language checks. */
+function isCandidateType(evaluatorType: string): boolean {
+  if (evaluatorType === LANGUAGE_DETECTION) return true;
+  return (
+    !isNativeEvaluatorType(evaluatorType) && Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+  );
 }
 
 function actionOf(evaluatorType: string): EngineMoveAction {
   if (JUDGE_EVALUATOR_TYPES.has(evaluatorType)) return { kind: "judge" };
   if (evaluatorType === PII_EVALUATOR_TYPE) return { kind: "pii" };
+  if (evaluatorType === LANGUAGE_DETECTION) return { kind: "language" };
   if (NO_EXACT_ENGINE_TYPES.has(evaluatorType)) return left("no_exact_engine");
   if (evaluatorType.startsWith("ragas/")) return left("ragas_port_pending");
   if (evaluatorType.startsWith("azure/") || evaluatorType === "openai/moderation") {
@@ -71,7 +73,7 @@ export function engineMovePlanOf({
 }): EngineMovePlan {
   const evaluatorType = recordOf(config).evaluatorType;
   if (type !== "evaluator" || typeof evaluatorType !== "string") return { kind: "not_candidate" };
-  if (!isLangevalsType(evaluatorType)) return { kind: "not_candidate" };
+  if (!isCandidateType(evaluatorType)) return { kind: "not_candidate" };
   return { ...actionOf(evaluatorType), evaluatorType };
 }
 
@@ -83,9 +85,10 @@ function recordOf(value: unknown): Record<string, unknown> {
 
 /** The history line a moved version carries. */
 export function engineMoveCommitMessageOf(
-  move: { kind: "judge"; engine: EvaluatorEngine } | { kind: "pii" },
+  move: { kind: "judge"; engine: EvaluatorEngine } | { kind: "pii" } | { kind: "language" },
 ): string {
   if (move.kind === "pii") return "Moved to the LangWatch PII model by the upgrade";
+  if (move.kind === "language") return "Moved to a decision model question by the upgrade";
   return move.engine.kind === "decision"
     ? "Moved to the decision model judge by the upgrade"
     : "Moved to LangWatch's LLM judge by the upgrade";

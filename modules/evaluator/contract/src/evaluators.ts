@@ -13,6 +13,7 @@ import {
 } from "./evaluators.generated.ts";
 import {
   API_KEYS_AND_SECRETS_DETECTION,
+  LANGUAGE_DETECTION,
   NATIVE_EVALUATOR_DEFINITIONS,
   nativeEvaluatorsSchemaShape,
 } from "./evaluators.native.ts";
@@ -38,6 +39,12 @@ const nativeEvaluatorDefinitions = {
     ],
     settings: { ...NATIVE_EVALUATOR_DEFINITIONS[API_KEYS_AND_SECRETS_DETECTION].settings },
     envVars: [...NATIVE_EVALUATOR_DEFINITIONS[API_KEYS_AND_SECRETS_DETECTION].envVars],
+  },
+  [LANGUAGE_DETECTION]: {
+    ...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION],
+    requiredFields: [...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION].requiredFields],
+    optionalFields: [...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION].optionalFields],
+    envVars: [...NATIVE_EVALUATOR_DEFINITIONS[LANGUAGE_DETECTION].envVars],
   },
 } satisfies Record<string, EvaluatorDefinition>;
 

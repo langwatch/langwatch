@@ -43,4 +43,5 @@ export * from "./evaluator-engine-move.ts";
 export * from "./evaluator-failure-log.ts";
 export * from "./evaluator-template.ts";
 export * from "./evaluator-proposal.ts";
+export * from "./language-detection-question.ts";
 export * from "./prompt-variables.ts";

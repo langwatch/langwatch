@@ -1,253 +1,225 @@
 /**
  * @vitest-environment node
- * Language detection in nlpgo, and when langevals answers instead (ADR-281).
- * @see modules/evaluation/specs/language-detection-in-nlpgo.feature
+ * @see modules/evaluation/specs/language-detection.feature
  */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
-  AVAILABLE_EVALUATORS,
+  LANGUAGE_DETECTION,
+  RIGHT_LANGUAGE_PROMPT,
   type EvaluatorApi,
-  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import { HandledError } from "@langwatch/handled-error";
-import { createTestLogger } from "@langwatch/test-harness";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-import { HttpLanguageDetectionChannel } from "../../../../channels/http/http.language-detection.channel.ts";
-import type { LangevalsPayloadStaging } from "../../../../channels/langevals.channel.ts";
 import {
-  type LanguageDetectionChannel,
-  languageDetectionEndpointOf,
-} from "../../../../channels/language-detection.channel.ts";
-import { NullLanguageDetectionChannel } from "../../../../channels/null.language-detection.channel.ts";
-import { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
-import type { EvaluationLangevalsRunService } from "../evaluation-langevals-run.service.ts";
-import { EvaluationLanguageDetectionService } from "../evaluation-language-detection.service.ts";
+  instantEvalSkipped,
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgeCall,
+} from "@langwatch/instant-eval-judge-contract";
+import type { BuiltInModel, ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
 
-const NLPGO = "http://nlpgo.example";
-const DETECTION_URL = `${NLPGO}/go/evaluators/lingua/language_detection/evaluate`;
-const SETTINGS = { check_for: "output_matches_language", expected_language: "FR" };
-const DATA = { input: "a private question", output: "a private answer", contexts: ["a document"] };
-const DETECTED: SingleEvaluationResult = {
-  status: "processed",
-  score: 1,
-  passed: true,
-  label: "FR",
-  details: "Languages detected: FR",
-  raw_response: { input: null, output: { FR: 0.9 } },
-};
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { guardrailPassesWhenUnrun } from "../../../../rules/evaluation-guardrail.rules.ts";
+import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
-const unknownRoute = () =>
-  new Response(
-    "nlpgo serves only /go/* paths (studio execution + the playground proxy) and the health endpoints.\n",
-    { status: 502, headers: { "X-LangWatch-NLPGO-Version": "3.35.0" } },
-  );
-const detected = () =>
-  Response.json([DETECTED], { headers: { "X-LangWatch-NLPGO-Version": "3.40.0" } });
+type Judge = InstantEvalJudgeApi["judge"];
 
-function httpChannel() {
-  return HttpLanguageDetectionChannel.create({
-    config: {
-      stagingThresholdBytes: 1,
-      stagingTtlSeconds: 60,
-      evaluationMaxPayloadBytes: 1_000_000,
-      topicClusteringMaxPayloadBytes: 1_000_000,
+const PRICE_USD = 0.0002;
+const OWN_MODEL = "openai/decisions:gpt-6-luna";
+const OWN_RESOLUTION = {
+  kind: "own",
+  model: OWN_MODEL,
+  wire: "openai_decisions",
+  providerModel: "gpt-6-luna",
+  endpoint: "https://api.openai.com/v1/decisions",
+  apiKey: "sk-test",
+} as const;
+const TEXTS = { input: "Waar is mijn bestelling?", output: "Your order ships tomorrow." };
+
+/** The probability that the reply is in the wrong language. */
+const answering =
+  (probability: number): Judge =>
+  async () => ({
+    outcome: "judged",
+    judgement: {
+      verdicts: [{ questionId: "judge", probability }],
+      inputTokens: 80,
+      isTextTruncated: false,
     },
-    nlpInternalSecret: "engine-secret",
+    priceUsd: PRICE_USD,
   });
-}
 
-function bodyOf({ body }: RequestInit): Promise<string> {
-  return new Response(body).text();
-}
+const notSetUp: Judge = async () => ({
+  outcome: "judged",
+  judgement: instantEvalSkipped("classifier_not_configured"),
+  priceUsd: 0,
+});
 
-function nlpgoAnswers(answer: () => Response | Promise<Response>) {
-  const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve().then(answer));
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
-}
+const allowanceUsed: Judge = async () => ({
+  outcome: "refused",
+  code: "instant_eval_free_budget_exhausted",
+  message: "The free Instant Evals allowance is used.",
+});
 
-function detection({
-  channel = httpChannel(),
-  installEnvironment = {},
-}: {
-  channel?: LanguageDetectionChannel;
-  installEnvironment?: Record<string, string>;
-} = {}) {
-  const { logger, lines } = createTestLogger();
-  const langevalsRuns: Parameters<EvaluationLangevalsRunService["run"]>[0][] = [];
-  const service = EvaluationLanguageDetectionService.create({
-    languageDetectionClient: LangevalsEvaluatorService.create({
-      config: {
-        endpoint: languageDetectionEndpointOf({ nlpServiceUrl: `${NLPGO}/` }),
-        maxRetries: 1,
-        timeoutMs: 20,
-      },
-      langevals: channel,
-      staging: createApiFixture<LangevalsPayloadStaging>(),
-    }),
-    langevalsRun: {
-      run: async (input) => {
-        langevalsRuns.push(input);
-        return DETECTED;
+function setup({ judge, own = [] }: { judge: Judge; own?: string[] }) {
+  const calls: InstantEvalJudgeCall[] = [];
+  const service = EvaluationExecutionService.create({
+    runs: { findTraceEvaluations: async () => [] },
+    authz: createApiFixture(),
+    traces: createApiFixture(),
+    spanDigest: createApiFixture(),
+    modelEnvResolver: createApiFixture(),
+    langevalsClient: {
+      evaluate: () => {
+        throw new Error("language detection never reaches the evaluator service");
       },
     },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
-    installEnvironment,
-    logger,
+    workflowExecutor: createApiFixture(),
+    judges: {
+      judge: async (call) => {
+        calls.push(call);
+        // Only LangWatch's own model is unavailable in these cases.
+        return call.decisionModel ? answering(0.9)(call) : judge(call);
+      },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
+    },
+    decisionModels: createApiFixture<ModelProviderApi>({
+      resolveDecisionModel: async ({ model }) =>
+        model === undefined ? { kind: "langwatch" } : OWN_RESOLUTION,
+      listDecisionModelsForProject: async () =>
+        own.map((value): BuiltInModel => ({ value, label: value })),
+    }),
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
-  const run = () =>
-    service.run({
-      evaluator: AVAILABLE_EVALUATORS["lingua/language_detection"]!,
+  const run = ({
+    settings = {},
+    data = TEXTS,
+  }: { settings?: Record<string, unknown>; data?: Record<string, unknown> } = {}) =>
+    service.executeForData({
       projectId: "project-1",
-      data: DATA,
-      settings: SETTINGS,
-      idempotencyKey: "key-1",
-      signal: undefined,
-      droppedCategories: [],
-      onlineEvaluation: undefined,
+      evaluatorType: LANGUAGE_DETECTION,
+      data: { type: "default", data },
+      settings,
     });
-  return { run, langevalsRuns, lines };
+  const instructions = () => calls.map((call) => call.questions[0]?.instructions);
+  return { run, calls, instructions };
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-describe("given an nlpgo with the language detection route", () => {
-  describe("when language detection runs", () => {
-    /** @scenario "Language detection runs in nlpgo with no model provider" */
-    it("sends nlpgo the texts, the settings and the secret, and never calls langevals", async () => {
-      const fetchMock = nlpgoAnswers(detected);
-      const { run, langevalsRuns } = detection();
-
-      expect(await run()).toEqual(DETECTED);
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [url, init] = fetchMock.mock.calls[0]!;
-      expect(url).toBe(DETECTION_URL);
-      expect(init.headers).toMatchObject({ "X-LangWatch-NLP-Secret": "engine-secret" });
-      expect(JSON.parse(await bodyOf(init))).toMatchObject({
-        data: [{ input: DATA.input, output: DATA.output }],
-        settings: SETTINGS,
-        env: {},
-      });
-      expect(await bodyOf(init)).not.toContain("a document");
-      expect(langevalsRuns).toEqual([]);
-    });
-  });
-});
-
-describe("given the two services that can answer", () => {
-  describe("when each of them answers", () => {
-    /** @scenario "The result does not say which service ran it" */
-    it("names the service in the log only, without the texts", async () => {
-      nlpgoAnswers(detected);
-      const onNlpgo = detection();
-      const fromNlpgo = await onNlpgo.run();
-      nlpgoAnswers(unknownRoute);
-      const onLangevals = detection();
-      const fromLangevals = await onLangevals.run();
-
-      expect(fromNlpgo).toEqual(fromLangevals);
-      expect(onNlpgo.lines).toHaveLength(1);
-      expect(onNlpgo.lines[0]).toMatchObject({
-        projectId: "project-1",
-        engine: "nlpgo",
-        nlpgoVersion: "3.40.0",
-      });
-      expect(onLangevals.lines).toHaveLength(1);
-      expect(onLangevals.lines[0]).toMatchObject({
-        projectId: "project-1",
-        engine: "langevals",
-        nlpgoVersion: "3.35.0",
-      });
-      expect(JSON.stringify([...onNlpgo.lines, ...onLangevals.lines])).not.toContain("private");
-    });
-  });
-});
-
-describe("given an nlpgo older than the route", () => {
-  describe("when language detection runs", () => {
-    /** @scenario "An nlpgo without the route hands the check to langevals" */
-    it("asks nlpgo once and runs langevals with the evaluator's own data and settings", async () => {
-      const fetchMock = nlpgoAnswers(unknownRoute);
-      const { run, langevalsRuns } = detection();
-
-      expect(await run()).toEqual(DETECTED);
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(langevalsRuns).toEqual([
-        expect.objectContaining({
-          evaluatorType: "lingua/language_detection",
-          data: DATA,
-          settings: SETTINGS,
-          idempotencyKey: "key-1",
-        }),
-      ]);
-    });
-
-    /** @scenario "Running language detection where it is not installed fails with the explanation" */
-    it("fails with how to turn it on where langevals has no package for it either", async () => {
-      nlpgoAnswers(unknownRoute);
-      const { run, langevalsRuns } = detection({
-        installEnvironment: {
-          LANGWATCH_ENABLE_LINGUA: "false",
-          LANGWATCH_NLP_SERVICE: NLPGO,
-        },
-      });
-
-      const error = await run().catch((thrown: unknown) => thrown);
-
-      expect(HandledError.isHandled(error)).toBe(true);
-      expect(error).toMatchObject({ code: "evaluator_config_error" });
-      expect(langevalsRuns).toEqual([]);
-    });
-  });
-});
-
-describe("given a server with no NLP service", () => {
-  describe("when language detection runs", () => {
-    /** @scenario "A server with no NLP service uses langevals" */
-    it("runs langevals", async () => {
-      const { run, langevalsRuns } = detection({ channel: NullLanguageDetectionChannel.create() });
-
-      expect(await run()).toEqual(DETECTED);
-
-      expect(langevalsRuns).toHaveLength(1);
-    });
-  });
-});
-
-describe("given an nlpgo that fails", () => {
-  const refused = () => Response.json({ code: "unauthorized" }, { status: 401 });
-  const timesOut = () =>
-    Promise.reject(Object.assign(new Error("This operation was aborted"), { name: "AbortError" }));
-  const unreachable = () => Promise.reject(new TypeError("fetch failed"));
-  const proxyFailure = () => new Response("<html>Bad Gateway</html>", { status: 502 });
-
-  describe("when the failure is not a missing route", () => {
-    /** @scenario "Another failure of nlpgo does not move the check to langevals" */
+describe("Language detection", () => {
+  describe("given settings that name no expected language", () => {
+    /** @scenario "Language detection asks the question of the right language template" */
     it.each([
-      { failure: "a refused secret", answer: refused, asks: 1, meta: { httpStatus: 401 } },
-      { failure: "a timeout", answer: timesOut, asks: 1, meta: { timeoutMs: 20 } },
-      { failure: "no connection", answer: unreachable, asks: 1, meta: { retryAfterMs: 5_000 } },
-      { failure: "a proxy's 502", answer: proxyFailure, asks: 2, meta: { httpStatus: 502 } },
-    ])("fails as a langevals failure does on $failure", async ({ answer, asks, meta }) => {
-      const fetchMock = nlpgoAnswers(answer);
-      const { run, langevalsRuns, lines } = detection();
+      { probability: 0.97, passed: false, score: 0, says: "not in the right language" },
+      { probability: 0.02, passed: true, score: 1, says: "is in the right language" },
+    ])("answers passed $passed at $probability", async ({ probability, says, ...verdict }) => {
+      const { run, calls, instructions } = setup({ judge: answering(probability) });
 
-      const error = await run().catch((thrown: unknown) => thrown);
+      const result = await run({ settings: { check_for: "input_matches_output" } });
 
-      expect(HandledError.isHandled(error)).toBe(true);
-      expect((error as HandledError).meta).toMatchObject({
-        evaluatorType: "lingua/language_detection",
-        ...meta,
+      expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT]);
+      expect(calls[0]?.text).toContain(TEXTS.input);
+      expect(calls[0]?.text).toContain(TEXTS.output);
+      expect(result).toMatchObject({
+        status: "processed",
+        ...verdict,
+        details: expect.stringContaining(says),
+        cost: { currency: "USD", amount: PRICE_USD },
       });
-      expect(JSON.stringify((error as HandledError).meta)).not.toContain("nlpgo");
-      expect(fetchMock).toHaveBeenCalledTimes(asks);
-      expect(langevalsRuns).toEqual([]);
-      expect([...lines]).toEqual([]);
+      expect(result).not.toHaveProperty("label");
+    });
+
+    /** @scenario "The settings no question reads are accepted" */
+    it("asks the same question with a word count and a threshold", async () => {
+      const { run, instructions } = setup({ judge: answering(0.1) });
+
+      await run({ settings: { min_words: 40, threshold: 0.9 }, data: { ...TEXTS, output: "Ja" } });
+
+      expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT]);
+    });
+  });
+
+  describe("given settings that name Dutch", () => {
+    /** @scenario "A named language is what the question asks for" */
+    it("reads the output alone when only the output must match", async () => {
+      const { run, calls, instructions } = setup({ judge: answering(0.9) });
+
+      await run({
+        settings: { check_for: "output_matches_language", expected_language: "NL" },
+      });
+
+      expect(instructions()[0]).toContain("The right language is Dutch.");
+      expect(calls[0]?.text).not.toContain(TEXTS.input);
+    });
+
+    /** @scenario "A named language is what the question asks for" */
+    it("reads both when the input must match too", async () => {
+      const { run, calls, instructions } = setup({ judge: answering(0.9) });
+
+      await run({ settings: { check_for: "input_matches_output", expected_language: "NL" } });
+
+      expect(instructions()[0]).toContain("The right language is Dutch, for both.");
+      expect(calls[0]?.text).toContain(TEXTS.input);
+    });
+  });
+
+  describe("given LangWatch Instant does not answer the project", () => {
+    /** @scenario "Where LangWatch Instant is not available the project's own decision model answers" */
+    it.each([
+      { why: "it is not set up", judge: notSetUp },
+      { why: "its allowance is used", judge: allowanceUsed },
+    ])("asks the project's first own decision model when $why", async ({ judge }) => {
+      const { run, calls, instructions } = setup({
+        judge,
+        own: ["langwatch/instant-evals", OWN_MODEL, "fireworks/decisions:rune"],
+      });
+
+      const result = await run();
+
+      expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
+      expect(calls.at(-1)?.decisionModel).toMatchObject({ model: OWN_MODEL });
+      expect(instructions()).toEqual([RIGHT_LANGUAGE_PROMPT, RIGHT_LANGUAGE_PROMPT]);
+    });
+
+    /** @scenario "With no decision model at all the result says what to set up" */
+    it("answers an error that says what to set up when there is no other model", async () => {
+      const { run } = setup({ judge: notSetUp });
+
+      const result = await run();
+
+      expect(result).toMatchObject({
+        status: "error",
+        error_type: "classifier_not_configured",
+        details: expect.stringContaining("Settings > Model Providers"),
+      });
+      expect(result).not.toHaveProperty("passed");
+    });
+
+    /** @scenario "A language guardrail that was not judged does not pass" */
+    it("does not pass a guardrail that was not judged", () => {
+      expect(guardrailPassesWhenUnrun({ evaluatorType: LANGUAGE_DETECTION })).toBe(false);
+    });
+  });
+
+  describe("given a blank text", () => {
+    /** @scenario "A text with nothing in it is skipped" */
+    it("is skipped without asking a model", async () => {
+      const { run, calls } = setup({ judge: answering(0.9) });
+
+      const result = await run({ data: { input: "Bonjour", output: "  " } });
+
+      expect(result).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining("output"),
+      });
+      expect(calls).toEqual([]);
     });
   });
 });

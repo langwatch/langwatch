@@ -246,6 +246,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         projects: dependencies.projects,
         flags: dependencies.flags,
         privacy: dependencies.privacy,
+        models: dependencies.modelProviders,
         isSaas: config.isSaas,
       }),
     });
