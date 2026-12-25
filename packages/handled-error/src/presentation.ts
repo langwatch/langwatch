@@ -3789,13 +3789,17 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_busy: {
+    title: "This store is busy",
+    describe: () => "It is at its limit of reads at once: one in a session, a few in all.",
+  },
   staff_observability_not_configured: {
     title: "This store is not configured",
     describe: () => "This deployment names no address for the store.",
   },
   staff_observability_store_unavailable: {
     title: "The store did not answer",
-    describe: () => "Prometheus failed, refused the read or took too long.",
+    describe: () => "The store failed, refused the read or took too long.",
   },
   staff_trace_busy: {
     title: "Another trace query is running",
