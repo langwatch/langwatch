@@ -13,7 +13,7 @@ import { validateLangWatchQL } from "./lwql-validate.ts";
 const POLICY = {
   allowedTables: ["analytics.traces", "analytics.spans", "analytics.trace_metrics"],
   gatedColumns: [] as readonly string[],
-  heldPermissions: ["input", "output", "costs"] as readonly string[],
+  heldPermissions: ["input", "output", "tools", "costs"] as readonly string[],
   isInstantEvalsEnabled: true,
   defaultDatabase: "analytics",
 };
@@ -139,10 +139,32 @@ describe("given a statement projecting max_tool_repeats", () => {
     /** @scenario "max_tool_repeats needs the captured input permission" */
     it("refuses it", () => {
       const result = validate("max_tool_repeats(TraceId) AS repeats", {
-        heldPermissions: ["output"],
+        heldPermissions: ["output", "tools"],
       });
 
       expect(codesOf(result)).toEqual(["APP_FUNCTION_GATED"]);
+    });
+  });
+
+  describe("when the caller may read captured input but not tool calls", () => {
+    /** @scenario "max_tool_repeats needs the tool calls permission" */
+    it("refuses it", () => {
+      const result = validate("max_tool_repeats(TraceId) AS repeats", {
+        heldPermissions: ["input"],
+      });
+
+      expect(codesOf(result)).toEqual(["APP_FUNCTION_GATED"]);
+    });
+  });
+
+  describe("when the caller may read captured input and tool calls", () => {
+    /** @scenario "max_tool_repeats needs the tool calls permission" */
+    it("accepts it", () => {
+      const result = validate("max_tool_repeats(TraceId) AS repeats", {
+        heldPermissions: ["input", "tools"],
+      });
+
+      expect(codesOf(result)).toEqual([]);
     });
   });
 

@@ -319,6 +319,61 @@ describe("given a run refused on its scan or time limit", () => {
   });
 });
 
+describe("given a timed-out read of a view no filter makes cheaper", () => {
+  const timeout = () => new QueryTimeoutError(10_000, { reasons: [new Error(SERVER_TEXT)] });
+  const NO_EFFECT = "A time range or a filter on prompt_versions does not make this read shorter: ";
+
+  /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
+  it.each([
+    [
+      "with no condition",
+      "SELECT ConfigData FROM prompt_versions LIMIT 10",
+      `${NO_EFFECT}read fewer columns, and leave out ConfigData if you can.`,
+    ],
+    [
+      "with a lower bound",
+      "SELECT ConfigData FROM prompt_versions WHERE CreatedAt >= now() - INTERVAL 30 DAY LIMIT 10",
+      `${NO_EFFECT}read fewer columns, and leave out ConfigData if you can.`,
+    ],
+    [
+      "of no wide column",
+      "SELECT count() AS n FROM prompt_versions",
+      `${NO_EFFECT}choose only the columns you need.`,
+    ],
+  ])("gives the one step that helps a read %s, and no other tip", async (_case, sql, hint) => {
+    const error = await refusalOf({ sql, refusal: timeout });
+
+    expect(error.code).toBe("query_timeout");
+    expect(error.meta.hint).toBe(hint);
+    expect(error.meta.ignoresTimeRange).toBe(true);
+    expect(error.tips).toEqual([hint]);
+  });
+
+  /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
+  it("gives it alone on a scan refusal too", async () => {
+    const error = await refusalOf({
+      sql: "SELECT count() AS n FROM prompt_versions",
+      refusal: () => new QueryScanLimitExceededError(),
+    });
+
+    expect(error.code).toBe("query_scan_limit_exceeded");
+    expect(error.tips).toEqual([`${NO_EFFECT}choose only the columns you need.`]);
+  });
+
+  /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
+  it("leads the registry's tips with it on a memory refusal, which a filter can help", async () => {
+    const error = await refusalOf({ sql: "SELECT count() AS n FROM prompt_versions" });
+
+    expect(error.code).toBe("query_memory_exceeded");
+    expect(error.meta.ignoresTimeRange).toBe(true);
+    expect(error.tips).toEqual([
+      `${NO_EFFECT}choose only the columns you need.`,
+      ...new QueryMemoryExceededError().tips,
+    ]);
+    expect(error.tips).toContainEqual(expect.stringContaining("add a filter"));
+  });
+});
+
 describe("given any other refusal", () => {
   /** @scenario "A memory refusal names the views it read and leads with the hint for their window" */
   it("passes it through untouched", async () => {
