@@ -71,8 +71,10 @@ export function pageOfEvaluatorDrawer({
   params: AddressParams;
   projectSlug: string;
 }): string {
-  if (params.evaluatorId) return evaluatorPageHref({ projectSlug, evaluatorId: params.evaluatorId });
-  if (drawer === "codeEvaluatorEditor") return newEvaluatorHref({ projectSlug, at: { step: "code" } });
+  if (params.evaluatorId)
+    return evaluatorPageHref({ projectSlug, evaluatorId: params.evaluatorId });
+  if (drawer === "codeEvaluatorEditor")
+    return newEvaluatorHref({ projectSlug, at: { step: "code" } });
   if (drawer === "workflowSelectorForEvaluator") {
     return newEvaluatorHref({ projectSlug, at: { step: "workflow" } });
   }
@@ -81,7 +83,13 @@ export function pageOfEvaluatorDrawer({
 }
 
 /** Pages that show or link an evaluator without waiting for one: a drawer there stands alone. */
-const PAGES_WITHOUT_A_FLOW = new Set(["", "evaluators", "traces", "messages", "online-evaluations"]);
+const PAGES_WITHOUT_A_FLOW = new Set([
+  "",
+  "evaluators",
+  "traces",
+  "messages",
+  "online-evaluations",
+]);
 
 /** Whether the path is such a page, by its whole address after the project. */
 export function isPageWithoutAFlow(pathname: string): boolean {

@@ -61,7 +61,13 @@ function HistorySide({ projectId, evaluator }: Omit<SavedProps, "listHref">) {
 }
 
 /** A save adds a version and an activity row, so both are read again. */
-function useReadHistoryAgain({ projectId, evaluatorId }: { projectId: string; evaluatorId: string }) {
+function useReadHistoryAgain({
+  projectId,
+  evaluatorId,
+}: {
+  projectId: string;
+  evaluatorId: string;
+}) {
   const utils = evaluatorClient.useUtils();
   return () => {
     void utils.evaluators.listVersions.invalidate({ projectId, evaluatorId });

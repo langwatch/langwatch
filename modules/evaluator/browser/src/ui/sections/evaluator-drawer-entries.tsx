@@ -3,11 +3,7 @@
  * stands on its own; the drawer, when another screen opened it over its work and waits for it.
  * @see modules/evaluator/specs/evaluator-pages.feature
  */
-import {
-  getDrawerStack,
-  getFlowCallbacks,
-  useDrawerParams,
-} from "@langwatch/browser-host/drawer";
+import { getDrawerStack, getFlowCallbacks, useDrawerParams } from "@langwatch/browser-host/drawer";
 import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { useRouter } from "@langwatch/browser-host/use-router";
@@ -19,7 +15,10 @@ import {
   type PagedEvaluatorDrawer,
   pageOfEvaluatorDrawer,
 } from "../../model/evaluator-page-address.ts";
-import { EvaluatorHistoryPanel, type EvaluatorHistoryPanelProps } from "./evaluator-history-panel.tsx";
+import {
+  EvaluatorHistoryPanel,
+  type EvaluatorHistoryPanelProps,
+} from "./evaluator-history-panel.tsx";
 import {
   CodeEvaluatorEditorDrawer,
   type CodeEvaluatorEditorDrawerProps,

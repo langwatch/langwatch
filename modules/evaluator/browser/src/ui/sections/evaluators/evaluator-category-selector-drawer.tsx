@@ -4,7 +4,10 @@ import { Box } from "@langwatch/design-system/primitives";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-import { type EvaluatorCategoryId, evaluatorCategoryNames } from "../../../model/evaluator-category.ts";
+import {
+  type EvaluatorCategoryId,
+  evaluatorCategoryNames,
+} from "../../../model/evaluator-category.ts";
 import { EvaluatorCategoryPicker } from "../../blocks/evaluator-category-picker.tsx";
 import {
   EvaluatorEditorBody,
