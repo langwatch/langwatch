@@ -34,13 +34,13 @@ import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
   traceLeadMsOf,
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
+import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
 import {
   engineBadgeOf,

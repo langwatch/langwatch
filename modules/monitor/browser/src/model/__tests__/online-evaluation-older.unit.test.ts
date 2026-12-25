@@ -9,7 +9,9 @@ import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 
 const CONDITIONS = [{ field: "metadata.labels", rule: "contains", value: "vip" }];
 
-function originOf(overrides: Partial<Omit<SavedMonitor, "preconditions">> & { preconditions?: unknown }) {
+function originOf(
+  overrides: Partial<Omit<SavedMonitor, "preconditions">> & { preconditions?: unknown },
+) {
   const monitor = {
     id: "monitor_1",
     name: "Polite",
