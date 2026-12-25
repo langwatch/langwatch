@@ -395,13 +395,13 @@ Declared at `src/eventing/coding-agent-project-milestones.pipeline.ts:18`. Event
 
 ### Pipeline `coding_agent_trace_erasure` (aggregate `coding_agent_trace_erasure`)
 
-Declared at `src/eventing/coding-agent-trace-erasure.pipeline.ts:171`. Events: `codingAgentTraceRowsErasedEventSchema`, `codingAgentTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/coding-agent-trace-erasure.pipeline.ts:206`. Events: `codingAgentTraceSessionsFoundEventSchema`, `codingAgentTraceRowsErasedEventSchema`, `codingAgentTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                               |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:176` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:177` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/coding-agent-trace-erasure.pipeline.ts:178` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:215` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:216` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/coding-agent-trace-erasure.pipeline.ts:217` |
 
 ## Configuration
 

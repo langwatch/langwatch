@@ -1480,13 +1480,13 @@ Declared at `src/eventing/scenario-lifecycle.pipeline.ts:34`. Events: `scenarioC
 
 ### Pipeline `scenario_trace_erasure` (aggregate `scenario_trace_erasure`)
 
-Declared at `src/eventing/scenario-trace-erasure.pipeline.ts:164`. Events: `scenarioTraceRowsErasedEventSchema`, `scenarioTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/scenario-trace-erasure.pipeline.ts:199`. Events: `scenarioTraceRunsFoundEventSchema`, `scenarioTraceRowsErasedEventSchema`, `scenarioTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                           |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:169` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:170` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/scenario-trace-erasure.pipeline.ts:171` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:208` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:209` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/scenario-trace-erasure.pipeline.ts:210` |
 
 ### Pipeline `simulation_processing` (aggregate `simulation_run`)
 
