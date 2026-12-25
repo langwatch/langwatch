@@ -77,6 +77,9 @@ export abstract class MonitorHostApi {
 
   abstract openOverlay(request: MonitorOverlayRequest): void;
 
+  /** Opens the create-an-evaluator steps over the page and closes them once one is saved. */
+  abstract createEvaluator(request: { onCreated: (evaluatorId: string) => void }): void;
+
   abstract succeeded(notice: MonitorSuccessNotice): void;
   abstract failed(failure: MonitorFailureNotice): void;
 }

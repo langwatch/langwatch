@@ -35,6 +35,8 @@ const DEFAULT_TARGETS: MonitorCopyTarget[] = [
 export class FakeMonitorHost extends MonitorHostApi {
   readonly overlays: MonitorOverlayRequest[] = [];
   readonly navigations: string[] = [];
+  /** Finishes the last create-an-evaluator steps the screen opened, as saving one does. */
+  finishCreatingEvaluator: ((evaluatorId: string) => void) | undefined = undefined;
   readonly successes: MonitorSuccessNotice[] = [];
   readonly failures: MonitorFailureNotice[] = [];
 
@@ -85,6 +87,10 @@ export class FakeMonitorHost extends MonitorHostApi {
 
   openOverlay(request: MonitorOverlayRequest): void {
     this.overlays.push(request);
+  }
+
+  createEvaluator({ onCreated }: { onCreated: (evaluatorId: string) => void }): void {
+    this.finishCreatingEvaluator = onCreated;
   }
 
   succeeded(notice: MonitorSuccessNotice): void {

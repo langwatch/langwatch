@@ -607,7 +607,7 @@ describe("given a project with the online evaluation editor on", () => {
       return rendered.host;
     }
 
-    /** @scenario "With the editor on, an evaluation the editor writes in full opens in the editor" */
+    /** @scenario "With the editor on, every evaluation opens in the editor" */
     it("opens a trace-level evaluation with a code judge in the editor", async () => {
       state.monitors = [monitor(editable)];
       const host = await edit();
@@ -616,7 +616,7 @@ describe("given a project with the online evaluation editor on", () => {
       expect(host.overlays).toEqual([]);
     });
 
-    /** @scenario "With the editor on, an evaluation the editor cannot write opens in the drawer" */
+    /** @scenario "With the editor on, every evaluation opens in the editor" */
     it.each([
       ["a conversation-level one set up before queries", { level: "thread", query: null }],
       ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
@@ -631,14 +631,12 @@ describe("given a project with the online evaluation editor on", () => {
         },
       ],
       ["one set up before queries", { query: null }],
-    ])("opens %s in the drawer", async (_, overrides) => {
+    ])("opens %s in the editor", async (_, overrides) => {
       state.monitors = [monitor({ ...editable, ...overrides })];
       const host = await edit();
 
-      expect(host.overlays).toEqual([
-        { drawer: "onlineEvaluation", params: { monitorId: "mon_1" } },
-      ]);
-      expect(host.navigations).toEqual([]);
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
+      expect(host.overlays).toEqual([]);
     });
   });
 });

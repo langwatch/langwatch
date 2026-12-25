@@ -750,8 +750,8 @@ describe("given an evaluation not published from an experiment", () => {
     expect(screen.getByRole("checkbox", { name: "Pause Refund within policy" })).toBeDisabled();
   });
 
-  /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
-  it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
+  /** @scenario Edit on the details page opens an evaluation set up before the editor there too */
+  it("opens one set up before queries in the editor, not the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = monitor({ ...editable, level: "thread", query: null });
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
@@ -759,10 +759,8 @@ describe("given an evaluation not published from an experiment", () => {
 
     await user.click(screen.getByTestId("monitor-details-edit"));
 
-    expect(fake.overlays).toEqual([
-      { drawer: "onlineEvaluation", params: { monitorId: "mon_judge" } },
-    ]);
-    expect(fake.navigations).toEqual([]);
+    expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
+    expect(fake.overlays).toEqual([]);
   });
 });
 

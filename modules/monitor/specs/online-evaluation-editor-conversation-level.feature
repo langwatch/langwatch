@@ -49,7 +49,7 @@ Feature: Conversation level in the online evaluation editor
   Scenario: A conversation-level evaluation with a query is edited in the editor
     When a member edits a conversation-level evaluation with a query
     Then the editor accepts it
-    And one without a query stays in the drawer
+    And one without a query opens too, on every conversation
 
   @unit
   Scenario: A conversation's untouched prompt follows a new result type

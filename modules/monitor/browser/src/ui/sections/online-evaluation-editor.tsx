@@ -6,6 +6,7 @@
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import {
+  Alert,
   Box,
   Field,
   Flex,
@@ -46,10 +47,11 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
-import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
+import type { EditContext } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
   estimateEngineOf,
+  judgeRunOf,
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
@@ -61,7 +63,10 @@ import {
 } from "../../model/online-evaluation-preconditions.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
-import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
+import {
+  testBlockedReason,
+  versionBlockedReason,
+} from "../../model/online-evaluation-test-gate.ts";
 import {
   testCutNoteOf,
   type TestEstimate,
@@ -113,6 +118,22 @@ function failureNoticeOf(
 /** The notice a save ends on: the version it wrote, if it wrote one. */
 function savedTitleOf({ version }: { version: number | null }): string {
   return version === null ? "Online evaluation saved" : `Saved as v${version}`;
+}
+
+/** The version of a picked evaluator that runs, and what picks another one. */
+function usesVersionOf({
+  form,
+  versions,
+}: {
+  form: OnlineEvaluationForm;
+  versions: ReturnType<typeof useVersions>;
+}): UsesVersion {
+  return {
+    value: form.label,
+    onChange: form.setLabel,
+    labels: versions.labels,
+    latestVersion: versions.latest,
+  };
 }
 
 /** The code a saved code evaluator runs; Test it runs that version, never unsaved code. */
@@ -180,6 +201,11 @@ function readingOf(judge: OnlineEvaluationForm["judge"]) {
   };
 }
 
+/** The project's evaluator Specialised model runs, once one is picked. */
+function pickedEvaluatorOf({ engine, saved }: OnlineEvaluationForm["judge"]) {
+  return engine === "specialised" ? saved : null;
+}
+
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
 function useEditorTest({
   projectId,
@@ -187,12 +213,15 @@ function useEditorTest({
   what,
   form,
   estimate,
+  uses,
 }: {
   projectId: string;
   edit: EditContext | undefined;
   what: WhatToEvaluate;
   form: OnlineEvaluationForm;
   estimate: TestEstimate;
+  /** The version of the evaluator picked that a save runs. */
+  uses: UsesVersion;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
   const picks = useTestReads({ isBatch: what.isBatch });
@@ -209,18 +238,19 @@ function useEditorTest({
     ...reads,
     parses,
   });
-  const savedCode = savedCodeOf(edit);
-  const savedCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
-  const blockedReason = edit?.judgeReadOnlyReason
-    ? "Test it runs on judges this editor can read."
-    : testBlockedReason({
-        isQueryConfirmed: what.isConfirmed,
-        hasJudgeIssues: form.issues.judge.length > 0,
-        write: form.write,
-        savedCodeEvaluatorId,
-        isCodeChanged: savedCode !== undefined && savedCode !== form.judge.code,
-      });
-  const savedCodeVersion = edit?.origin.monitor.evaluator?.version ?? undefined;
+  const picked = pickedEvaluatorOf(form.judge);
+  const savedCode = picked ? undefined : savedCodeOf(edit);
+  const ownCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
+  const savedCodeEvaluatorId = picked ? picked.id : ownCodeEvaluatorId;
+  const blockedReason =
+    testBlockedReason({
+      isQueryConfirmed: what.isConfirmed,
+      hasJudgeIssues: form.issues.judge.length > 0,
+      write: form.write,
+      savedCodeEvaluatorId,
+      isCodeChanged: savedCode !== undefined && savedCode !== form.judge.code,
+    }) ?? (picked ? versionBlockedReason({ version: picked.version, uses }) : undefined);
+  const savedCodeVersion = (picked ?? edit?.origin.monitor.evaluator)?.version ?? undefined;
   const draft = {
     statement: what.sentStatement,
     write: form.write,
@@ -229,6 +259,7 @@ function useEditorTest({
     mappings: form.ownInputs?.mappings,
     savedCodeEvaluatorId,
     savedCodeVersion,
+    workflowId: picked?.workflowId ?? undefined,
   };
   const listed = previewOf({
     parses,
@@ -355,6 +386,7 @@ function EditorHeader({
   listHref,
   form,
   isEdit,
+  hasHistory,
   nameError,
   onHistory,
   onSave,
@@ -362,6 +394,8 @@ function EditorHeader({
   listHref: string;
   form: OnlineEvaluationForm;
   isEdit: boolean;
+  /** Whether it still runs the evaluator it was saved with, whose versions History lists. */
+  hasHistory: boolean;
   nameError: string | undefined;
   onHistory: () => void;
   onSave: () => void;
@@ -388,7 +422,7 @@ function EditorHeader({
         <EditableName form={form} nameError={nameError} />
       </HStack>
       <HStack gap={1}>
-        {isEdit && (
+        {hasHistory && (
           <PageLayout.HeaderButton onClick={onHistory} data-testid="open-history">
             <History size={14} /> History
           </PageLayout.HeaderButton>
@@ -410,7 +444,7 @@ function EditorHeader({
 
 function VersionDialogs({
   projectId,
-  origin,
+  evaluatorId,
   form,
   nextVersion,
   isVersionOpen,
@@ -420,7 +454,7 @@ function VersionDialogs({
   uses,
 }: {
   projectId: string;
-  origin: EditOrigin;
+  evaluatorId: string;
   uses: UsesVersion;
   form: OnlineEvaluationForm;
   nextVersion: number | null;
@@ -449,7 +483,7 @@ function VersionDialogs({
         open={isHistoryOpen}
         onClose={onHistoryClose}
         projectId={projectId}
-        evaluatorId={origin.evaluatorId}
+        evaluatorId={evaluatorId}
         uses={uses}
       />
     </>
@@ -512,6 +546,24 @@ function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm>
   );
 }
 
+/** What to know before saving an evaluation set up before this editor. */
+function SaveNotes({ notes }: { notes: readonly string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <Box marginX={3} marginBottom={3} maxWidth="736px">
+      <Alert.Root status="warning" size="sm" data-testid="save-notes">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>Before you save</Alert.Title>
+          {notes.map((note) => (
+            <Alert.Description key={note}>{note}</Alert.Description>
+          ))}
+        </Alert.Content>
+      </Alert.Root>
+    </Box>
+  );
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -566,11 +618,23 @@ export function OnlineEvaluationEditor({
     statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
-    engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
+    engine: estimateEngineOf(form.judge),
     sample: judgedShareOf({ what, sample: form.sample }),
   });
-  const testEstimate = testEstimateOf({ estimate, engine: form.judge.engine });
-  const test = useEditorTest({ projectId, edit, what, form, estimate: testEstimate });
+  // What the judge is once it runs: a picked evaluator this editor can read is that judge.
+  const running = judgeRunOf(form.judge);
+  const picked = pickedEvaluatorOf(form.judge);
+  const pickedVersions = useVersions({ projectId, evaluatorId: picked?.id });
+  const pickedUses = usesVersionOf({ form, versions: pickedVersions });
+  const testEstimate = testEstimateOf({ estimate, engine: running.engine });
+  const test = useEditorTest({
+    projectId,
+    edit,
+    what,
+    form,
+    estimate: testEstimate,
+    uses: pickedUses,
+  });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -594,6 +658,7 @@ export function OnlineEvaluationEditor({
         listHref={listHref}
         form={form}
         isEdit={!!origin}
+        hasHistory={form.keepsEvaluator}
         nameError={issues.name}
         onHistory={() => setIsHistoryOpen(true)}
         onSave={onSave}
@@ -617,6 +682,7 @@ export function OnlineEvaluationEditor({
             paddingBottom={24}
           >
             <SaveIssues form={form} />
+            {origin && <SaveNotes notes={origin.notes} />}
             <VStack align="stretch" gap={1.5} maxWidth="760px">
               {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
               <WhatToEvaluateSection
@@ -642,11 +708,12 @@ export function OnlineEvaluationEditor({
                 variables={form.variables}
                 ownInputs={form.ownInputs}
                 issues={issues.judge}
-                readOnlyReason={edit?.judgeReadOnlyReason}
+                savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
+                uses={pickedUses}
                 isBatch={what.isBatch}
                 modelPrice={
                   estimate.status === "estimated" &&
-                  estimate.engine === form.judge.engine &&
+                  estimate.engine === running.engine &&
                   estimate.engine !== "code"
                     ? pricePerThousand(estimate.estimate.costPerCallUsd)
                     : undefined
@@ -673,7 +740,7 @@ export function OnlineEvaluationEditor({
                       showIssues={form.hasAttempted}
                       onBlockedChange={followUps.setBlocked}
                       isBatch={what.isBatch}
-                      scoreRange={scoreRangeOf(form.judge)}
+                      scoreRange={scoreRangeOf(running)}
                     />
                   ) : undefined
                 }
@@ -688,8 +755,8 @@ export function OnlineEvaluationEditor({
               reads={test.reads}
               canViewCost={canViewCost}
               blockedReason={test.runBlockedReason}
-              reading={readingOf(form.judge)}
-              judgedOn={judgedOnOf({ judge: form.judge, statement: what.statement })}
+              reading={readingOf(running)}
+              judgedOn={judgedOnOf({ judge: running, statement: what.statement })}
               statement={what.statement}
               onRun={test.onRun}
               onRunOne={test.onRunOne}
@@ -716,18 +783,18 @@ export function OnlineEvaluationEditor({
           promptCacheShare={promptCacheShare}
           dailyCap={
             // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
-            form.judge.engine === "query"
+            running.engine === "query"
               ? undefined
               : {
                   value: form.dailyCap,
                   onChange: form.setDailyCap,
                   error: issues.dailyCap,
-                  isWorkflow: origin?.monitor.evaluator?.type === "workflow",
+                  isWorkflow: picked?.type === "workflow",
                   // A sized judge call no cost rule or catalogue entry prices.
                   isUnpriced:
                     estimate.status === "estimated" &&
                     estimate.engine === "llm_judge" &&
-                    form.judge.engine === "llm_judge" &&
+                    running.engine === "llm_judge" &&
                     estimate.estimate.pricing.basis === "unpriced" &&
                     estimate.estimate.pricing.tokensPerCall !== null,
                 }
@@ -735,22 +802,17 @@ export function OnlineEvaluationEditor({
         />
       </Flex>
 
-      {origin && (
+      {form.keepsEvaluator && origin?.evaluatorId && (
         <VersionDialogs
           projectId={projectId}
-          origin={origin}
+          evaluatorId={origin.evaluatorId}
           form={form}
           nextVersion={versions.latest === null ? null : versions.latest + 1}
           isVersionOpen={isVersionOpen}
           onVersionClose={() => setIsVersionOpen(false)}
           isHistoryOpen={isHistoryOpen}
           onHistoryClose={() => setIsHistoryOpen(false)}
-          uses={{
-            value: form.label,
-            onChange: form.setLabel,
-            labels: versions.labels,
-            latestVersion: versions.latest,
-          }}
+          uses={usesVersionOf({ form, versions })}
         />
       )}
     </UpstreamEvaluationsProvider>

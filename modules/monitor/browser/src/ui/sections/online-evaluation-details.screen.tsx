@@ -34,13 +34,13 @@ import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
   traceLeadMsOf,
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
-import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
 import {
   engineBadgeOf,
@@ -90,31 +90,24 @@ function Refused({
   );
 }
 
-/**
- * A legacy experiment-backed evaluation is edited in its workbench, one the editor writes in full
- * in the editor, and any other in the drawer.
- */
+/** A legacy experiment-backed evaluation is edited in its workbench, any other in the editor. */
 function editMonitor({
   host,
   projectSlug,
   target,
-  monitor,
+  monitorId,
 }: {
   host: ReturnType<typeof useMonitorHost>;
   projectSlug: string;
   target: EditTarget;
-  monitor: SavedMonitor;
+  monitorId: string;
 }): void {
   if (target.kind === "workbench") {
     host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
   if (target.kind !== "editor") return;
-  if (isEditableInEditor(monitor)) {
-    host.navigate(`/${projectSlug}/online-evaluations/${monitor.id}/edit`);
-  } else {
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
-  }
+  host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
 }
 
 /** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
@@ -517,7 +510,7 @@ export default function OnlineEvaluationDetailsScreen() {
                 <EditAction
                   target={editTarget}
                   onEdit={() =>
-                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                    editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
                   }
                 />
               )}

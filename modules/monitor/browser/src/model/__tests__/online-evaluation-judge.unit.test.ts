@@ -272,7 +272,7 @@ describe("given a saved evaluator", () => {
     ]);
   });
 
-  /** @scenario "A decision judge whose reasons carry descriptions shows How to judge as read only" */
+  /** @scenario "A decision judge whose reasons carry descriptions is kept as it is" */
   it("shows a decision judge with described reasons read only", () => {
     const reading = judgeOfEvaluator({
       id: "evaluator_1",

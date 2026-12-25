@@ -44,13 +44,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a tile that is switched off says why instead
 
   @integration
-  Scenario: Specialised model opens the form for ready-made evaluators
+  Scenario: Specialised model lists the project's evaluators
     When the editor opens
     Then hovering Specialised model says it holds ready-made evaluators such as RAG checks and content safety
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
-    Then the online evaluation drawer opens for a new evaluation
-    And the picked engine does not change
+    Then the project's evaluators are listed to pick from, and no drawer opens
 
   @integration
   Scenario: The editor offers Deterministic
@@ -905,24 +904,17 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the screen says it does not exist anymore
 
   @integration
-  Scenario: An evaluation the editor cannot write back whole is not edited here
-    Given a saved evaluation without a query, and a guardrail
-    When the member opens each edit address
-    Then the screen says why it cannot be edited here and offers the drawer
+  Scenario: An evaluation at a level the editor does not know is not edited here
+    Given a saved evaluation without a query at an unknown level
+    When the member opens its edit address
+    Then the screen says why it cannot be edited here
     And the form is not shown
 
-  @integration
-  Scenario: A judge the editor cannot read shows How to judge as read only
-    Given a saved evaluation whose evaluator is a workflow
-    When the member opens its edit address
-    Then How to judge says it cannot be edited here
-    And saving writes the query and leaves the evaluator alone
-
   @unit
-  Scenario: A decision judge whose reasons carry descriptions shows How to judge as read only
+  Scenario: A decision judge whose reasons carry descriptions is kept as it is
     Given a saved decision judge whose reasons on fail have descriptions
     When the member opens its edit address
-    Then How to judge says it cannot be edited here, so a save cannot drop the descriptions
+    Then Specialised model shows it picked and says why, so a save cannot drop the descriptions
 
   @unit
   Scenario: Compare shows what a deterministic version changed

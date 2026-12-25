@@ -278,7 +278,7 @@ describe("given a saved topic clustering evaluation", () => {
 
     expect(screen.getByTestId("engine-topics")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("topics-body")).toBeInTheDocument();
-    expect(screen.queryByTestId("judge-read-only")).toBeNull();
+    expect(screen.queryByTestId("saved-evaluator-body")).toBeNull();
   });
 
   /** @scenario "A topic clustering evaluation the move created shows its time and saves it unchanged" */

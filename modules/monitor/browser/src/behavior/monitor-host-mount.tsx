@@ -14,6 +14,7 @@ import {
   type UiRoute,
   type UiSession,
 } from "@langwatch/browser-host/capabilities";
+import { setFlowCallbacks, useDrawer } from "@langwatch/browser-host/drawer";
 import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { useMemo, type ReactNode } from "react";
@@ -29,6 +30,13 @@ import {
   type MonitorSuccessNotice,
 } from "../model/monitor-host.ts";
 
+/** The drawers a new evaluator is saved in, whichever kind the member picks. */
+const EVALUATOR_CREATE_DRAWERS = [
+  "evaluatorEditor",
+  "codeEvaluatorEditor",
+  "workflowSelectorForEvaluator",
+];
+
 class HostServiceMonitorHost extends MonitorHostApi {
   private readonly hostScope: MonitorScope;
   private readonly session: UiSession;
@@ -37,6 +45,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
   private readonly uiRoute: UiRoute;
   private readonly feedback: UiFeedback;
   private readonly flags: UiFlags;
+  private readonly drawer: ReturnType<typeof useDrawer>;
 
   constructor({
     hostScope,
@@ -46,6 +55,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     uiRoute,
     feedback,
     flags,
+    drawer,
   }: {
     hostScope: MonitorScope;
     session: UiSession;
@@ -54,6 +64,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     uiRoute: UiRoute;
     feedback: UiFeedback;
     flags: UiFlags;
+    drawer: ReturnType<typeof useDrawer>;
   }) {
     super();
     this.hostScope = hostScope;
@@ -63,6 +74,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.uiRoute = uiRoute;
     this.feedback = feedback;
     this.flags = flags;
+    this.drawer = drawer;
   }
 
   scope(): MonitorScope {
@@ -109,6 +121,17 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.uiRoute.setQuery(next);
   }
 
+  createEvaluator({ onCreated }: { onCreated: (evaluatorId: string) => void }): void {
+    const onSave = (evaluator: { id: string }) => {
+      this.drawer.closeDrawer();
+      onCreated(evaluator.id);
+      // Tells the editor drawer this flow has moved on, so it does not go back a step.
+      return true;
+    };
+    this.drawer.openDrawer("evaluatorCategorySelector", undefined, { resetStack: true });
+    for (const drawer of EVALUATOR_CREATE_DRAWERS) setFlowCallbacks(drawer, { onSave });
+  }
+
   succeeded(notice: MonitorSuccessNotice): void {
     this.feedback.succeeded(notice);
   }
@@ -128,6 +151,7 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const lent = useUiCopyTargets();
   const scopeHost = useUiScope().scopeHost();
   const flags = useUiFlags();
+  const drawer = useDrawer();
 
   const hostScope = useMemo<MonitorScope>(
     () => ({
@@ -148,8 +172,9 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
         uiRoute: route,
         feedback,
         flags,
+        drawer,
       }),
-    [hostScope, session, lent, navigation, route, feedback, flags],
+    [hostScope, session, lent, navigation, route, feedback, flags, drawer],
   );
 
   return <MonitorHostProvider value={host}>{children}</MonitorHostProvider>;

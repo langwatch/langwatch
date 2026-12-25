@@ -491,12 +491,13 @@ describe("editReadingOf at batch level", () => {
       level: "batch",
       executionMode: "ON_MESSAGE",
       evaluatorId: "evaluator_1",
-      evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+      evaluator: { id: "evaluator_1", name: "Daily", type: "code", config: { code: "x = 1" } },
       preconditions: [],
       mappings: null,
       sample: 1,
       dailyCapUsd: null,
       evaluatorLabel: null,
+      threadIdleTimeout: null,
       parameters: {},
     } as SavedMonitor;
     expect(editReadingOf(saved).kind).toBe("editable");
