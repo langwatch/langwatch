@@ -133,6 +133,8 @@ interface Sweep<Row extends StoredErrorRow> {
   dryRun: boolean;
   signal: AbortSignal;
   save: (report: StoredErrorRedactionReport) => Promise<void>;
+  /** Sweeps this tenant alone; every tenant holding a key-shaped text when absent. */
+  onlyTenantId?: string;
   /** The rows kept of every tenant, for the log: the checkpoint names `MAX_KEPT_TENANTS` only. */
   keptRowCounts: Map<string, number>;
 }
@@ -707,6 +709,18 @@ export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
   }
 }
 
+/** The tenants left to sweep: the table's own, or the only one asked for until it is done. */
+async function findTenantsAfter<Row extends StoredErrorRow>({
+  sweep: { rows, onlyTenantId },
+  afterTenantId,
+}: {
+  sweep: Sweep<Row>;
+  afterTenantId: string;
+}): Promise<string[]> {
+  if (onlyTenantId !== undefined) return afterTenantId === onlyTenantId ? [] : [onlyTenantId];
+  return rows.findTenantsWithSecretShapedErrors({ afterTenantId, limit: TENANT_PAGE });
+}
+
 /** Runs the erasure checks left owed, then sweeps every tenant from where `from` stopped. */
 async function sweepAllTenants<Row extends StoredErrorRow>({
   sweep,
@@ -726,10 +740,7 @@ async function sweepAllTenants<Row extends StoredErrorRow>({
     if (!sweep.dryRun) await sweep.save(report);
   }
   for (;;) {
-    const tenants = await sweep.rows.findTenantsWithSecretShapedErrors({
-      afterTenantId: report.afterTenantId,
-      limit: TENANT_PAGE,
-    });
+    const tenants = await findTenantsAfter({ sweep, afterTenantId: report.afterTenantId });
     if (tenants.length === 0) return finished({ report, dryRun: sweep.dryRun });
     for (const tenantId of tenants) {
       const position = { tenantId, week: BEFORE_FIRST_WEEK, afterKey: null };

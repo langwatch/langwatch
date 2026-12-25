@@ -11,7 +11,7 @@ import {
   TRACE_COLLECTOR_EVALUATIONS_EVENT_VERSION,
 } from "./trace-collector-evaluations.events.ts";
 
-/** Records one evaluation a collector body carried; one event per evaluation and request. */
+/** Records one evaluation a collector body carried; one event per report. */
 export class RecordCollectorEvaluationCommand implements CommandHandler<
   Command<RecordCollectorEvaluationCommandData>,
   CollectorEvaluationReceivedEvent
