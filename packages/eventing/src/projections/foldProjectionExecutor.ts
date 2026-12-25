@@ -174,6 +174,16 @@ function uniqueByAppliedToken<E extends Event>(events: readonly E[]): E[] {
   });
 }
 
+/** A batch in arrival order, one copy per key: the first, or the newest where the fold says so. */
+function batchCopies<State, E extends Event>(
+  projection: FoldProjectionDefinition<State, E>,
+  events: readonly E[],
+): E[] {
+  const byArrival = events.toSorted(compareArrival);
+  if (!projection.options?.lastCopyWins) return uniqueByAppliedToken(byArrival);
+  return uniqueByAppliedToken(byArrival.toReversed()).toReversed();
+}
+
 /** Every token an applied set may hold for an event: its id and its key. */
 function appliedTokensOf(event: Event): string[] {
   const token = appliedTokenOf(event);
@@ -483,19 +493,20 @@ export class FoldProjectionExecutor {
   }
 
   // Drops events already folded (queue is at-least-once; re-apply would
-  // double-count in accumulators).
-  private dropAlreadyApplied<E extends Event>({
-    projectionName,
+  // double-count in accumulators). A `lastCopyWins` fold keeps them all.
+  private dropAlreadyApplied<State, E extends Event>({
+    projection,
     events,
     appliedEventIds,
     context,
   }: {
-    projectionName: string;
+    projection: FoldProjectionDefinition<State, E>;
     events: E[];
     appliedEventIds: readonly string[];
     context: ProjectionStoreContext;
   }): E[] {
-    if (events.length === 0) return events;
+    if (events.length === 0 || projection.options?.lastCopyWins) return events;
+    const projectionName = projection.name;
 
     if (appliedEventIds.length === 0) {
       // A retry with no record of what an earlier attempt applied cannot tell a
@@ -584,7 +595,7 @@ export class FoldProjectionExecutor {
     // is already correct, so there is nothing to apply and nothing to write.
     if (
       this.dropAlreadyApplied({
-        projectionName: projection.name,
+        projection,
         events: [event],
         appliedEventIds,
         context,
@@ -898,9 +909,8 @@ export class FoldProjectionExecutor {
 
     // Most folds follow business time. Lifecycle folds may instead select the
     // canonical accepted cursor so a backdated transition cannot jump ahead of
-    // an event the log accepted first. Duplicates under one key collapse in
-    // arrival order first, so the batch keeps the copy the event log kept.
-    const ordered = uniqueByAppliedToken(matching.toSorted(compareArrival)).toSorted((a, b) =>
+    // an event the log accepted first. Duplicates under one key collapse first.
+    const ordered = batchCopies(projection, matching).toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
 
@@ -934,7 +944,7 @@ export class FoldProjectionExecutor {
     if (refoldedOnMiss.length > 0) return refoldedOnMiss[0]!;
 
     const fresh = this.dropAlreadyApplied({
-      projectionName: projection.name,
+      projection,
       events: ordered,
       appliedEventIds,
       context,
