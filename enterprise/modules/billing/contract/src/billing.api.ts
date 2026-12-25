@@ -195,8 +195,9 @@ export interface BillingApi {
    */
   noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
   /**
-   * LangWatch stopped paying for the organization's PII model this month: tells operators on the
-   * plan-limit Slack channel. False when nothing was sent; it never throws for a failed send.
+   * What LangWatch pays for the organization's PII model nears or passed the month's cap: tells
+   * operators on the plan-limit Slack channel. False when nothing was sent; a failed send never
+   * throws.
    */
   noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
   /**
@@ -222,6 +223,10 @@ export type PiiChargeability = "chargeable" | "not_chargeable" | "unknown";
 /** What LangWatch paid for an organization's PII model in a UTC month, and the most it pays. */
 export type PiiFinancingCapNotice = Readonly<{
   organizationId: string;
+  /** `warning`: the cost nears the cap. `cap`: it passed it, and the check stopped. */
+  alert: "warning" | "cap";
+  /** When, to the minute in UTC, as `2026-12-25T16:30Z`: for `cap`, when the check stopped. */
+  at: string;
   /** The UTC month, as `2026-12`. */
   month: string;
   spentNanoUsd: number;

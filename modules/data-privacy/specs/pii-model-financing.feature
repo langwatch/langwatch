@@ -9,11 +9,16 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
   Financing has a monthly cap of 30 USD, compared with what the organization's
   unpriced model calls cost LangWatch that calendar month (UTC), not with their
   published price: short calls cost more than their characters are worth. Past
-  it, Strict traces go to the rule-based check for the rest of the month, as an
-  organization that accepted no price does, so nothing is stored unredacted.
-  Operators hear of it once that month. LangWatch pays for traces only: PII
-  evaluators, guardrails and API calls need an accepted price from the start
-  (pii-checks-need-a-payer.feature).
+  it the Strict check stops for the rest of the month: neither the model nor the
+  rule-based check reads the text, so names and places are stored as they came,
+  after the Essential redaction. Each such span is marked, so it can be found and
+  redacted later. A rule that reads around patterns masks likely names itself, as
+  past its daily limit. Operators hear at 20 USD and at the cap, once each a month,
+  and release_pii_financing_cap_lifted starts one organization's check again.
+
+  PII evaluators, guardrails and API calls of a financed organization run free
+  too, and count towards the cap, until release_pii_checks_need_payer asks for
+  an accepted price (pii-checks-need-a-payer.feature). The cap never stops them.
 
   Staff can keep an organization free for good (PiiModelFinancing.keptFree), by
   ops function only: its admins are never asked, and the cap still applies.
@@ -135,7 +140,7 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
     Scenario: The monthly cap still applies to an organization kept free
       Given an organization kept free whose model calls cost over 30 USD this month
       When a Strict trace is redacted
-      Then Presidio redacts it and the model is not called
+      Then neither the model nor Presidio is called and the span is marked
       And operators are told once
 
     @integration
@@ -193,6 +198,19 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Given a financed organization on the free plan
       When its admin reads the note and the question to accept the price
       Then both say the price turns on the PII API, and that evaluators and guardrails also need a paid plan
+
+    @integration
+    Scenario: The page is told whether the checks need a payer
+      Given a financed organization, or one staff keep free
+      When an admin opens the Data privacy page
+      Then its checks are said to need a payer only with release_pii_checks_need_payer on
+      And never with release_pii_checks_unpaid on
+
+    @integration
+    Scenario: The page has no note while the checks run without a payer
+      Given a financed organization, or one staff keep free, whose checks need no payer
+      When an admin opens the Data privacy page
+      Then no note says that PII evaluators, guardrails and the PII API are paid
 
     @integration
     Scenario: The page is told when the checks also need a paid plan
@@ -267,24 +285,51 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Then the model redacts it, unpriced
 
     @integration
-    Scenario: Past the cap Strict traces go to the rule-based check
+    Scenario: Past the cap the Strict check stops and marks the span
       Given a financed organization whose model calls cost over 30 USD this month
       When a Strict trace is redacted
-      Then Presidio redacts it and the model is not called
+      Then neither the model nor Presidio is called
+      And its names and places are stored as they came, after the Essential redaction
+      And the span carries langwatch.privacy.pii_incomplete
       And the batch is counted with the reason financing_capped
       And one too long for the model is counted as too_long, as it is under the cap
+
+    @integration
+    Scenario: Past the cap logs and metrics are stored with the Essential redaction
+      Given a financed organization past the cap
+      When a log and a metric are redacted under a Strict rule
+      Then neither the model nor Presidio is called and neither write fails
+
+    @integration
+    Scenario: An operator starts a stopped check again
+      Given a financed organization past the cap
+      When an operator turns on release_pii_financing_cap_lifted for it
+      Then within a minute its Strict traces go to the model again, unpriced and unmarked
+
+    @unit
+    Scenario: Operators hear at 20 USD that an organization nears the cap
+      Given a financed organization whose model calls cost 20 USD this month
+      When its traces are redacted
+      Then billing is asked for one early notice and the check still runs
+      And passing the cap later asks for the cap's own notice
+
+    @unit
+    Scenario: With the cap lifted operators still hear at 20 USD each month
+      Given a financed organization past the cap with release_pii_financing_cap_lifted on
+      When its traces are redacted
+      Then billing is asked for the early notice, never for one that says the check stopped
 
     @integration
     Scenario: Operators hear once a month that an organization passed the cap
       Given a financed organization past the cap
       When its traces are redacted for the rest of the month
-      Then billing is asked for one notice, naming the organization, the month, the cost and the cap
+      Then billing is asked for one notice, naming the organization, when the check stopped, the month, the cost and the cap
 
     @unit
     Scenario: A notice that was not sent is tried again and never fails a trace
       Given a financed organization past the cap and a notice that hangs or fails to send
       When its traces keep being routed
-      Then each goes to the rule-based check without waiting for the notice
+      Then each is answered without waiting for the notice
       And the notice is asked for again until it is sent
 
     @unit
@@ -337,5 +382,11 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
     @unit
     Scenario: The cap notice tells operators who to contact
       When billing posts the PII financing cap notice
-      Then the plan-limit channel gets the organization id, the month, the cost and the cap
+      Then the plan-limit channel gets the organization id, when the check stopped, the month, the cost and the cap
+      And how to start the check again and find the spans stored meanwhile
       And without that channel billing answers that nothing was sent
+
+    @unit
+    Scenario: The early notice says the check still runs and how to keep it running
+      When billing posts the PII financing notice before the cap
+      Then the plan-limit channel gets the cost, and the flag that keeps the check running

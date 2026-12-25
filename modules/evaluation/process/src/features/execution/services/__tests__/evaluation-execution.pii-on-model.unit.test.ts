@@ -91,6 +91,9 @@ async function executionOver({
   return { service, modelCalls, priced, langevalsCalls, augmented, usage };
 }
 
+/** LangWatch pays for its traces only, and its PII checks need a payer. */
+const UNPAID = { freeListed: true, flags: ["release_pii_checks_need_payer"] };
+
 const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
 
 describe("given the PII evaluator on the PII model", () => {
@@ -436,7 +439,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when the check has no payer", () => {
     /** @scenario "A check with no payer is skipped with the reason" */
     it("skips it with how to turn it on, never an error and never a pass", async () => {
-      const run = await executionOver({ freeListed: true });
+      const run = await executionOver(UNPAID);
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -455,7 +458,7 @@ describe("given the PII evaluator on the PII model", () => {
 
     /** @scenario "A guardrail check with no payer is a skip, counted as a guardrail" */
     it("hands the guardrail a skip, which allows the traffic", async () => {
-      const run = await executionOver({ freeListed: true });
+      const run = await executionOver(UNPAID);
       const check = EvaluationGuardrailCheckService.create({
         runner: { runEvaluation: (input) => run.service.executeForData(input) },
         ledger: { recordCost: async (input) => ({ id: input.id }) },
@@ -478,7 +481,7 @@ describe("given the PII evaluator on the PII model", () => {
     /** @scenario "A check with no payer stays skipped on text that was already redacted" */
     it("keeps the skip where the augmenter would re-fail an already redacted text", async () => {
       const run = await executionOver({
-        freeListed: true,
+        ...UNPAID,
         augment: () => ({ status: "processed", score: 1, passed: false }),
       });
 
@@ -510,6 +513,28 @@ describe("given the PII evaluator on the PII model", () => {
           settings: {},
         }),
       ).rejects.toMatchObject({ code: "pii_model_plan_required" });
+      expect(run.langevalsCalls).toEqual([]);
+    });
+
+    /** @scenario "A PII guardrail that is not paid for lets text through" */
+    it.each([
+      { door: "the guardrails API", as: { isGuardrail: true } },
+      { door: "the gateway", as: { guardrailDirection: "request" as const } },
+    ])("skips a guardrail called through $door, with the reason", async ({ as }) => {
+      const run = await executionOver({ paid: false });
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+        ...as,
+      });
+
+      expect(result).toEqual({
+        status: "skipped",
+        details: expect.stringContaining("PII detection runs on the LangWatch PII model"),
+      });
       expect(run.langevalsCalls).toEqual([]);
     });
   });

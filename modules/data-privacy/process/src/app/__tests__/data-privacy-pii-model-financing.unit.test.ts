@@ -5,7 +5,11 @@
  * Spec: modules/data-privacy/specs/pii-model-financing.feature
  */
 import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
-import type { DataPrivacyConfig, DataPrivacyScope } from "@langwatch/data-privacy-contract";
+import {
+  PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
+  type DataPrivacyConfig,
+  type DataPrivacyScope,
+} from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type {
   BillingApi,
@@ -26,6 +30,9 @@ import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
 import { utcMonthStartOf } from "../../rules/pii-model-financing.rules.ts";
 import {
+  PII_CHECKS_NEED_PAYER_FLAG,
+  PII_CHECKS_UNPAID_FLAG,
+  PII_FINANCING_CAP_LIFTED_FLAG,
   PII_REDACTION_MODEL_FLAG,
   PII_REDACTION_MODEL_FREE_FLAG,
 } from "../../rules/pii-redaction-model.rules.ts";
@@ -73,6 +80,8 @@ async function organization({
   costUsd = 0,
   characters = 0,
   chargeability = "chargeable",
+  capLifted = false,
+  payerFlags = [],
   readPlan = async () => ({ free: false }),
 }: {
   freeListed?: boolean;
@@ -83,6 +92,10 @@ async function organization({
   characters?: number;
   /** Billing's answer to whether an acceptance could be charged. */
   chargeability?: PiiChargeability;
+  /** Whether an operator let its check run past the cap. */
+  capLifted?: boolean;
+  /** The release flags on for its PII evaluators, guardrails and API calls. */
+  payerFlags?: string[];
   readPlan?: () => Promise<{ free: boolean }>;
 } = {}) {
   const model = channelAnswering("<redacted by the model>");
@@ -125,7 +138,10 @@ async function organization({
       permissions,
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key) =>
-          key === PII_REDACTION_MODEL_FLAG || (freeListed && key === PII_REDACTION_MODEL_FREE_FLAG),
+          key === PII_REDACTION_MODEL_FLAG ||
+          (freeListed && key === PII_REDACTION_MODEL_FREE_FLAG) ||
+          (capLifted && key === PII_FINANCING_CAP_LIFTED_FLAG) ||
+          payerFlags.includes(key),
       }),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async () => (await readPlan()) as never,
@@ -193,7 +209,7 @@ async function organization({
     )?.config.pii;
   const financing = async () =>
     (await app.getOrganizationSnapshot({ organizationId, userId: ADMIN })).piiModelFinancing;
-  const sendTrace = async (spanId: string, text = "Maria asked about it.") => {
+  const sendSpan = async (spanId: string, text = "Maria asked about it.") => {
     const span: OtlpSpan = {
       traceId: "trace-1",
       spanId,
@@ -215,13 +231,18 @@ async function organization({
       piiRedactionLevel: "ESSENTIAL",
       tenantId: projectId,
     });
-    return span.attributes[0]?.value.stringValue;
+    return {
+      text: span.attributes[0]?.value.stringValue,
+      marked: span.attributes.some(({ key }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR),
+    };
   };
+  const sendTrace = async (spanId: string, text?: string) => (await sendSpan(spanId, text)).text;
   return {
     app,
     save,
     storedPii,
     financing,
+    sendSpan,
     sendTrace,
     model,
     presidio,
@@ -491,6 +512,28 @@ describe("given an organization LangWatch pays the PII model for", () => {
 
       await expect(acme.financing()).resolves.toMatchObject({ kind: "financed", checksNeedPlan });
     });
+
+    /** @scenario "The page is told whether the checks need a payer" */
+    it.each([
+      { flags: "no flag", payerFlags: [], checksNeedPayer: false },
+      {
+        flags: "the release flag",
+        payerFlags: [PII_CHECKS_NEED_PAYER_FLAG],
+        checksNeedPayer: true,
+      },
+      {
+        flags: "the release flag and the exemption",
+        payerFlags: [PII_CHECKS_NEED_PAYER_FLAG, PII_CHECKS_UNPAID_FLAG],
+        checksNeedPayer: false,
+      },
+    ])("answers whether the checks need a payer with $flags", async (given) => {
+      const acme = await organization({ payerFlags: given.payerFlags });
+      const { checksNeedPayer } = given;
+
+      await expect(acme.financing()).resolves.toMatchObject({ kind: "financed", checksNeedPayer });
+      await acme.app.setPiiModelKeptFree({ organizationId, keptFree: true });
+      await expect(acme.financing()).resolves.toEqual({ kind: "kept_free", checksNeedPayer });
+    });
   });
 });
 
@@ -522,20 +565,26 @@ describe("given an organization staff keep free", () => {
     });
     await acme.sendTrace("span-1");
 
-    await expect(acme.financing()).resolves.toEqual({ kind: "kept_free" });
+    await expect(acme.financing()).resolves.toEqual({
+      kind: "kept_free",
+      checksNeedPayer: false,
+    });
     expect(acme.acceptances).toEqual([]);
     expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
   });
 
   /** @scenario "The monthly cap still applies to an organization kept free" */
-  it("goes to Presidio past the cap and tells operators once", async () => {
+  it("stops past the cap, marks the span and tells operators once", async () => {
     const acme = await organization({ costUsd: 31 });
     await acme.app.setPiiModelKeptFree({ organizationId, keptFree: true });
 
-    await expect(acme.sendTrace("span-1")).resolves.toBe("<redacted by Presidio>");
+    await expect(acme.sendSpan("span-1")).resolves.toEqual({
+      text: "Maria asked about it.",
+      marked: true,
+    });
     await acme.sendTrace("span-2");
 
-    expect(acme.model.calls()).toBe(0);
+    expect(acme.model.calls() + acme.presidio.calls()).toBe(0);
     expect(acme.notices).toHaveLength(1);
   });
 
@@ -564,18 +613,21 @@ describe("given the monthly cap of 30 USD", () => {
     await expect(acme.sendTrace("span-1")).resolves.toBe("<redacted by the model>");
 
     expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
-    expect(acme.notices).toEqual([]);
+    expect(acme.notices.filter(({ alert }) => alert === "cap")).toEqual([]);
   });
 
-  /** @scenario "Past the cap Strict traces go to the rule-based check" */
+  /** @scenario "Past the cap the Strict check stops and marks the span" */
   /** @scenario "Operators hear once a month that an organization passed the cap" */
-  it("redacts past it through Presidio, counts why and tells operators once", async () => {
+  it("stops past it, marks the spans, counts why and tells operators once", async () => {
     const acme = await organization({ costUsd: 31 });
 
-    await expect(acme.sendTrace("span-1")).resolves.toBe("<redacted by Presidio>");
-    await expect(acme.sendTrace("span-2")).resolves.toBe("<redacted by Presidio>");
+    await expect(acme.sendSpan("span-1", "Maria, maria@acme.test")).resolves.toEqual({
+      text: "Maria, [EMAIL_ADDRESS]",
+      marked: true,
+    });
+    await expect(acme.sendSpan("span-2")).resolves.toMatchObject({ marked: true });
 
-    expect(acme.model.calls()).toBe(0);
+    expect(acme.model.calls() + acme.presidio.calls()).toBe(0);
     const now = nowInstant().epochMilliseconds;
     const outcomes = await acme.app.countPiiRedactionOutcomes({ since: now, until: now + 1 });
     expect(outcomes).toEqual([
@@ -584,6 +636,8 @@ describe("given the monthly cap of 30 USD", () => {
     expect(acme.notices).toEqual([
       {
         organizationId,
+        alert: "cap",
+        at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/),
         month: new Date(acme.monthStart).toISOString().slice(0, 7),
         spentNanoUsd: 31 * USD,
         capNanoUsd: 30 * USD,
@@ -591,14 +645,39 @@ describe("given the monthly cap of 30 USD", () => {
     ]);
   });
 
-  /** @scenario "Past the cap Strict traces go to the rule-based check" */
+  /** @scenario "Past the cap logs and metrics are stored with the Essential redaction" */
+  it("stores a log and a metric past it without calling anything", async () => {
+    const acme = await organization({ costUsd: 31 });
+    const log = { body: "Maria, maria@acme.test", attributes: {}, resourceAttributes: {} };
+    const metric = { attributes: { note: "Maria" }, resourceAttributes: {} };
+
+    await acme.app.redactLog(log, "ESSENTIAL", projectId);
+    await acme.app.redactMetricAttributes(metric, "ESSENTIAL", projectId);
+
+    expect(log.body).toBe("Maria, [EMAIL_ADDRESS]");
+    expect(metric.attributes.note).toBe("Maria");
+    expect(acme.model.calls() + acme.presidio.calls()).toBe(0);
+  });
+
+  /** @scenario "An operator starts a stopped check again" */
+  it("keeps the model past it, unpriced and unmarked, once an operator lifted the cap", async () => {
+    const acme = await organization({ costUsd: 31, capLifted: true });
+
+    await expect(acme.sendSpan("span-1")).resolves.toEqual({
+      text: "<redacted by the model>",
+      marked: false,
+    });
+
+    expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
+  });
+
+  /** @scenario "Past the cap the Strict check stops and marks the span" */
   /** @scenario "What the cap kept from the model is part of the estimate" */
   it("counts a trace too long for the model as too long, not as kept from it", async () => {
     const acme = await organization({ costUsd: 31 });
 
-    await expect(acme.sendTrace("span-1", "word ".repeat(2_000))).resolves.toBe(
-      "<redacted by Presidio>",
-    );
+    const text = "word ".repeat(2_000);
+    await expect(acme.sendSpan("span-1", text)).resolves.toEqual({ text, marked: true });
 
     const now = nowInstant().epochMilliseconds;
     const outcomes = await acme.app.countPiiRedactionOutcomes({ since: now, until: now + 1 });

@@ -23,12 +23,20 @@ import type { PiiModelFinancingRepository } from "../repositories/pii-model-fina
 import type { PiiRedactionOutcomeRepository } from "../repositories/pii-redaction-outcome.repository.ts";
 import {
   absorbedCostNanoUsd,
+  alertDayOf,
   estimatedMonthlyPriceNanoUsd,
+  financingAlertOf,
   type FinancingState,
   monthNameOf,
+  utcMinuteOf,
   utcMonthStartOf,
 } from "../rules/pii-model-financing.rules.ts";
-import { PII_REDACTION_MODEL_FREE_FLAG } from "../rules/pii-redaction-model.rules.ts";
+import {
+  PII_CHECKS_NEED_PAYER_FLAG,
+  PII_CHECKS_UNPAID_FLAG,
+  PII_FINANCING_CAP_LIFTED_FLAG,
+  PII_REDACTION_MODEL_FREE_FLAG,
+} from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
 import type { DataPrivacyService } from "./data-privacy.service.ts";
 import {
@@ -53,6 +61,13 @@ type RuleTarget = Readonly<{
 
 /** A rule's PII settings after a write, given its config before. */
 type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
+
+type FinancingAlert = Readonly<{
+  organizationId: string;
+  monthStart: number;
+  spentNanoUsd: number;
+  alert: "warning" | "cap";
+}>;
 
 type FinancingDependencies = {
   repository: PiiModelFinancingRepository;
@@ -80,7 +95,7 @@ export class PiiModelFinancingService {
 
   readonly #states: ProjectLookupCacheService<FinancingState>;
   readonly #charge: PiiAcceptanceChargeService;
-  /** Organizations whose unsent notice could not be given back yet, by the month it was for. */
+  /** Organizations whose unsent notice could not be given back yet, by the day it is kept under. */
   readonly #unreleased = new Map<string, number>();
 
   private constructor(private readonly deps: FinancingDependencies) {
@@ -113,10 +128,21 @@ export class PiiModelFinancingService {
       until: now + 1,
     });
     const spentNanoUsd = absorbedCostNanoUsd(days);
-    if (spentNanoUsd <= PII_FINANCING_MONTHLY_CAP_NANO_USD) return "financed";
+    const reached = financingAlertOf(spentNanoUsd);
+    if (reached === "none") return "financed";
+    const lifted = reached === "cap" && (await this.#isCapLifted({ organizationId }));
+    const alert = lifted ? "warning" : reached;
     // Never throws, and nothing waits for Slack: the state is asked for on every trace and check.
-    void this.#tellOperators({ organizationId, monthStart, spentNanoUsd });
-    return "capped";
+    void this.#tellOperators({ organizationId, monthStart, spentNanoUsd, alert });
+    return alert === "cap" ? "capped" : "financed";
+  }
+
+  /** Operators let one organization's check run past the cap; read again every minute. */
+  #isCapLifted({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.deps.featureFlags.isEnabled(PII_FINANCING_CAP_LIFTED_FLAG, {
+      kind: "organization",
+      organizationId,
+    });
   }
 
   /**
@@ -152,23 +178,21 @@ export class PiiModelFinancingService {
     return ended ? "ended" : "financed";
   }
 
-  /** Operators hear once a month; a notice that did not go out is given back and tried again. */
+  /** Each alert goes out once a month; one that did not is given back and tried again. */
   async #tellOperators({
     organizationId,
     monthStart,
     spentNanoUsd,
-  }: {
-    organizationId: string;
-    monthStart: number;
-    spentNanoUsd: number;
-  }): Promise<void> {
+    alert,
+  }: FinancingAlert): Promise<void> {
+    const noticeDay = alertDayOf({ monthStart, alert });
     try {
       await this.#releaseUnsent({ organizationId });
-      const claimed = await this.deps.repository.claimCapNotice({ organizationId, monthStart });
+      const claimed = await this.deps.repository.claimCapNotice({ organizationId, noticeDay });
       if (!claimed) return;
-      const sent = await this.#sendNotice({ organizationId, monthStart, spentNanoUsd });
+      const sent = await this.#sendNotice({ organizationId, monthStart, spentNanoUsd, alert });
       if (sent) return;
-      this.#unreleased.set(organizationId, monthStart);
+      this.#unreleased.set(organizationId, noticeDay);
       await this.#releaseUnsent({ organizationId });
     } catch (error) {
       logger.error({ organizationId, error }, "could not record the PII financing cap notice");
@@ -176,9 +200,9 @@ export class PiiModelFinancingService {
   }
 
   async #releaseUnsent({ organizationId }: { organizationId: string }): Promise<void> {
-    const monthStart = this.#unreleased.get(organizationId);
-    if (monthStart === undefined) return;
-    await this.deps.repository.releaseCapNotice({ organizationId, monthStart });
+    const noticeDay = this.#unreleased.get(organizationId);
+    if (noticeDay === undefined) return;
+    await this.deps.repository.releaseCapNotice({ organizationId, noticeDay });
     this.#unreleased.delete(organizationId);
   }
 
@@ -186,14 +210,13 @@ export class PiiModelFinancingService {
     organizationId,
     monthStart,
     spentNanoUsd,
-  }: {
-    organizationId: string;
-    monthStart: number;
-    spentNanoUsd: number;
-  }): Promise<boolean> {
+    alert,
+  }: FinancingAlert): Promise<boolean> {
     try {
       return await this.deps.billing.noticePiiFinancingCapReached({
         organizationId,
+        alert,
+        at: utcMinuteOf(this.deps.now()),
         month: monthNameOf(monthStart),
         spentNanoUsd,
         capNanoUsd: PII_FINANCING_MONTHLY_CAP_NANO_USD,
@@ -213,7 +236,9 @@ export class PiiModelFinancingService {
     canAccept: boolean;
   }): Promise<PiiModelFinancing> {
     const kind = await this.#listedState({ organizationId });
-    if (kind !== "financed") return { kind };
+    if (kind === "none" || kind === "ended") return { kind };
+    const checksNeedPayer = await this.#checksNeedPayer({ organizationId });
+    if (kind === "kept_free") return { kind, checksNeedPayer };
     const now = this.deps.now();
     const [days, checksNeedPlan] = await Promise.all([
       this.deps.usage.findModelDays({
@@ -228,8 +253,19 @@ export class PiiModelFinancingService {
       kind,
       estimatedMonthlyNanoUsd: estimate > 0 ? estimate : null,
       canAccept,
+      checksNeedPayer,
       checksNeedPlan,
     };
+  }
+
+  /** Whether its evaluators, guardrails and API calls are refused while LangWatch pays. */
+  async #checksNeedPayer({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const organization = { kind: "organization", organizationId } as const;
+    const [needed, exempt] = await Promise.all([
+      this.deps.featureFlags.isEnabled(PII_CHECKS_NEED_PAYER_FLAG, organization),
+      this.deps.featureFlags.isEnabled(PII_CHECKS_UNPAID_FLAG, organization),
+    ]);
+    return needed && !exempt;
   }
 
   /** A plan that cannot be read counts as paid: the page still opens. */

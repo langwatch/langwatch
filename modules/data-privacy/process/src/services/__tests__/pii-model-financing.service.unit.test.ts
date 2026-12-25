@@ -8,7 +8,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MemoryPiiModelFinancingRepository } from "../../repositories/memory/memory.pii-model-financing.repository.ts";
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
-import { PII_REDACTION_MODEL_FREE_FLAG } from "../../rules/pii-redaction-model.rules.ts";
+import {
+  PII_FINANCING_CAP_LIFTED_FLAG,
+  PII_REDACTION_MODEL_FREE_FLAG,
+} from "../../rules/pii-redaction-model.rules.ts";
 import { financingOverMemory, freeCalls } from "./pii-model-financing.fixture.ts";
 
 const ACME = "organization-acme";
@@ -17,10 +20,6 @@ const MINUTE_MS = 60_000;
 const DECEMBER_30 = Date.UTC(2026, 11, 30);
 const JANUARY_1 = Date.UTC(2027, 0, 1);
 const USD = 1_000_000_000;
-
-const freeListed = createApiFixture<FeatureFlagApi>({
-  isEnabled: async (key) => key === PII_REDACTION_MODEL_FREE_FLAG,
-});
 
 async function financedOrganization({
   days,
@@ -34,6 +33,7 @@ async function financedOrganization({
   repository?: MemoryPiiModelFinancingRepository;
 }) {
   const clock = { now };
+  const operator = { liftedCap: false };
   const usage = MemoryPiiRedactionOutcomeRepository.create();
   await usage.addTallies(
     days.flatMap(({ day, characters = 0, costUsd = 0, cappedCharacters = 0 }) => {
@@ -47,7 +47,11 @@ async function financedOrganization({
     }),
   );
   const { financing, notices } = financingOverMemory({
-    featureFlags: freeListed,
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) =>
+        key === PII_REDACTION_MODEL_FREE_FLAG ||
+        (operator.liftedCap && key === PII_FINANCING_CAP_LIFTED_FLAG),
+    }),
     usage,
     sendNotice,
     ...(repository ? { repository } : {}),
@@ -57,7 +61,16 @@ async function financedOrganization({
     clock.now += ms;
     return (await financing.stateOf({ organizationId: ACME })).state;
   };
-  return { financing, notices, stateIn };
+  const spend = (costUsd: number) =>
+    usage.addTallies([
+      freeCalls({
+        organizationId: ACME,
+        day: days[0]?.day ?? now,
+        characters: 0,
+        costNanoUsd: costUsd * USD,
+      }),
+    ]);
+  return { financing, notices, operator, spend, stateIn };
 }
 
 describe("given a financed organization past the cap", () => {
@@ -147,6 +160,55 @@ describe("given a financed organization past the cap", () => {
   });
 });
 
+describe("given a financed organization near the cap", () => {
+  const nearCap = (costUsd: number) =>
+    financedOrganization({ days: [{ day: DECEMBER_30, costUsd }], now: DECEMBER_30 + MINUTE_MS });
+
+  it("tells nobody below 20 USD", async () => {
+    const { notices, stateIn } = await nearCap(19);
+
+    await expect(stateIn(0)).resolves.toBe("financed");
+    expect(notices).toEqual([]);
+  });
+
+  /** @scenario "Operators hear at 20 USD that an organization nears the cap" */
+  it("alerts once at 20 USD while the check runs, and again when the cap stops it", async () => {
+    const { notices, spend, stateIn } = await nearCap(20);
+
+    await expect(stateIn(0)).resolves.toBe("financed");
+    await expect(stateIn(MINUTE_MS)).resolves.toBe("financed");
+    await vi.waitFor(() => expect(notices.map(({ alert }) => alert)).toEqual(["warning"]));
+
+    await spend(11);
+    await expect(stateIn(MINUTE_MS)).resolves.toBe("capped");
+    await stateIn(MINUTE_MS);
+    await vi.waitFor(() => expect(notices.map(({ alert }) => alert)).toEqual(["warning", "cap"]));
+    expect(notices[1]).toMatchObject({ at: "2026-12-30T00:03Z", spentNanoUsd: 31 * USD });
+  });
+
+  /** @scenario "An operator starts a stopped check again" */
+  it("pays again within a minute of the cap being lifted, and says nothing more", async () => {
+    const { notices, operator, stateIn } = await nearCap(31);
+    await expect(stateIn(0)).resolves.toBe("capped");
+
+    operator.liftedCap = true;
+
+    await expect(stateIn(MINUTE_MS)).resolves.toBe("financed");
+    await stateIn(MINUTE_MS);
+    expect(notices.map(({ alert }) => alert)).toEqual(["cap"]);
+  });
+
+  /** @scenario "With the cap lifted operators still hear at 20 USD each month" */
+  it("sends the early alert alone where the cap was lifted before", async () => {
+    const { notices, operator, stateIn } = await nearCap(31);
+    operator.liftedCap = true;
+
+    await expect(stateIn(0)).resolves.toBe("financed");
+    await stateIn(MINUTE_MS);
+    await vi.waitFor(() => expect(notices.map(({ alert }) => alert)).toEqual(["warning"]));
+  });
+});
+
 describe("given an accepted change that was stored while its record failed", () => {
   /** @scenario "An acceptance whose record failed is finished by saving again" */
   it("ends the financing once the same rule is saved again with the acceptance", async () => {
@@ -217,12 +279,14 @@ describe("given the monthly price an admin is shown", () => {
       kind: "financed",
       estimatedMonthlyNanoUsd: 5 * USD,
       canAccept: true,
+      checksNeedPayer: false,
       checksNeedPlan: false,
     });
     await expect(unused.financing.describe(read)).resolves.toEqual({
       kind: "financed",
       estimatedMonthlyNanoUsd: null,
       canAccept: true,
+      checksNeedPayer: false,
       checksNeedPlan: false,
     });
   });

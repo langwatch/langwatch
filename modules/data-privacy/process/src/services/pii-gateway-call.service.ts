@@ -148,12 +148,12 @@ export class PiiGatewayCallService {
   }
 
   /**
-   * Self-hosted has no payer to look for; LangWatch paying for the traces never covers a call. A
+   * Self-hosted has no payer to look for; on Cloud the payer rules say who pays for the call. A
    * paid-only call (ADR-276) names its payer itself, so neither LangWatch nor the rules stand in.
    */
   async #coverOf({ organizationId, paidOnly }: Payer): Promise<PiiCheckCover> {
     if (paidOnly) return { kind: "organization" };
-    if (this.deps.selfHosted) return { kind: "langwatch" };
+    if (this.deps.selfHosted) return { kind: "langwatch", exempt: false };
     return this.deps.checkPayers.coverOf({ organizationId, use: "gateway" });
   }
 
@@ -228,9 +228,9 @@ export class PiiGatewayCallService {
       const reason = cover.kind === "unpaid" ? cover.reason : "price_not_accepted";
       return this.#refuseUncovered({ input, reason });
     }
-    // An operator's exemption asks for no price: accepting one would end what LangWatch pays.
     const free = cover.kind === "langwatch";
-    const isExempt = free && !this.deps.selfHosted;
+    // An operator's exemption asks for no price: accepting one would end what LangWatch pays.
+    const isExempt = cover.kind === "langwatch" && cover.exempt;
     if (!isExempt && !(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
     }

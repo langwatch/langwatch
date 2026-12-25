@@ -59,7 +59,7 @@ Feature: Strict PII checks are routed by who pays for them
       When a trace with Strict is redacted
       Then it goes to the model at a price of zero
       And billing is not asked who pays
-      And a call to /v1/pii is refused, since the free list covers traces only
+      And so does a call to /v1/pii, unless release_pii_checks_need_payer is on
 
     @unit
     Scenario: A paid-only PII call always has a payer, never the free list

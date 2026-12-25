@@ -42,7 +42,7 @@
 
 - A name that no pattern stands near, and no stretch names, stays visible. The settings page must say so.
 - A day past its limit masks more ordinary words than the model would.
-- The monthly financing cap sends other organizations to Presidio at 30 USD. One with `readAround` masks locally until the month ends; what each use does past the cap is decided in one table in `pii-model-financing.rules.ts`.
+- The monthly financing cap stops the Strict check of other organizations at 30 USD: no model, no Presidio, each span marked. One with `readAround` masks locally until the month ends; what each use does past the cap is decided in one table in `pii-model-financing.rules.ts`.
 - While a project's policy cannot be read its patterns are not known, so that batch goes to Presidio as any other.
 
 ## Before a project leaves Presidio

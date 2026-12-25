@@ -26,6 +26,7 @@ import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 import type { PiiAnalysisService } from "./pii-analysis.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
+import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 
 /** The options one analysis-service call is made with. */
 export type PIICheckOptions = {
@@ -180,7 +181,8 @@ const batchClearPII = async ({
       recordKey,
       recordKeys,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof PiiCheckStoppedError) throw error;
     // The DLP fallback redacts by level, not by the custom entity subset; the
     // native pass already handled the pattern-based selections. Exceptions and
     // the name flag carry over. A call of several records retries each alone,

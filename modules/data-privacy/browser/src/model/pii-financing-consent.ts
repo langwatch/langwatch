@@ -98,7 +98,7 @@ export function refusedPiiAcceptance(error: unknown): PiiFinancingQuestion | nul
     : null;
 }
 
-/** What the page says while LangWatch pays for the organization's traces, and what to do. */
+/** What the page says while LangWatch pays for the organization's traces only, and what to do. */
 export type PiiFinancingNotice = Readonly<{
   text: string;
   /** `accept` opens the price; a link contacts us; null when the reader can do neither. */
@@ -112,13 +112,14 @@ const CHECKS_NEED_PLAN = "PII evaluators and guardrails also need a paid plan.";
 export function piiFinancingNotice(
   financing: PiiModelFinancing | undefined,
 ): PiiFinancingNotice | null {
-  if (financing?.kind === "kept_free") {
+  if (financing?.kind !== "financed" && financing?.kind !== "kept_free") return null;
+  if (!financing.checksNeedPayer) return null;
+  if (financing.kind === "kept_free") {
     return {
       text: `${LANGWATCH_PAYS} Contact us to use them.`,
       action: contactLinkFor("Use PII evaluators, guardrails and the PII API"),
     };
   }
-  if (financing?.kind !== "financed") return null;
   const who = financing.canAccept ? "Accept" : "An organization admin can accept";
   const use = financing.checksNeedPlan ? `use the PII API. ${CHECKS_NEED_PLAN}` : "use them.";
   return {

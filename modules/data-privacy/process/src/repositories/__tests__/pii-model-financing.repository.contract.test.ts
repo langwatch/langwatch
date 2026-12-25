@@ -34,22 +34,22 @@ function contractCases(backend: Backend): void {
     it("gives the month's notice to one of them, and the next month's again", async () => {
       const repository = backend.repository();
       const organizationId = backend.organization("acme");
-      const december = { organizationId, monthStart: DECEMBER };
+      const december = { organizationId, noticeDay: DECEMBER };
 
       const claims = await Promise.all(
         Array.from({ length: 8 }, () => repository.claimCapNotice(december)),
       );
 
       expect(claims.filter(Boolean)).toHaveLength(1);
-      await expect(
-        repository.claimCapNotice({ organizationId, monthStart: JANUARY }),
-      ).resolves.toBe(true);
+      await expect(repository.claimCapNotice({ organizationId, noticeDay: JANUARY })).resolves.toBe(
+        true,
+      );
       await expect(repository.claimCapNotice(december)).resolves.toBe(false);
     });
 
     it("lets a notice that was given back be taken again", async () => {
       const repository = backend.repository();
-      const december = { organizationId: backend.organization("acme"), monthStart: DECEMBER };
+      const december = { organizationId: backend.organization("acme"), noticeDay: DECEMBER };
       await repository.claimCapNotice(december);
 
       await repository.releaseCapNotice(december);
@@ -63,8 +63,8 @@ function contractCases(backend: Backend): void {
     it("ends that organization's financing alone, noticed before or not", async () => {
       const repository = backend.repository();
       const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
-      await repository.claimCapNotice({ organizationId: acme, monthStart: DECEMBER });
-      await repository.claimCapNotice({ organizationId: globex, monthStart: DECEMBER });
+      await repository.claimCapNotice({ organizationId: acme, noticeDay: DECEMBER });
+      await repository.claimCapNotice({ organizationId: globex, noticeDay: DECEMBER });
 
       await repository.recordEnded({ organizationId: acme, userId: "user-1", endedAt: DECEMBER });
       await repository.recordEnded({ organizationId: acme, userId: "user-2", endedAt: JANUARY });

@@ -54,7 +54,7 @@ describe("PiiGatewayCallService", () => {
     /** @scenario "A model answer that could not be used still counts towards the cap" */
     it("counts the cost of an answer it cannot read, once, as an unpriced call", async () => {
       const { service, unused, outcomes } = gatewayOver({
-        cover: { kind: "langwatch" },
+        cover: { kind: "langwatch", exempt: true },
         answer: "not a list",
       });
 

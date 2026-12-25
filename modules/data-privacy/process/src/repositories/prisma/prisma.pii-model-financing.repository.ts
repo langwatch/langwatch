@@ -63,17 +63,17 @@ export class PrismaPiiModelFinancingRepository extends PiiModelFinancingReposito
       WHERE "PiiModelFinancing"."endedAt" IS NULL`;
   }
 
-  /** One statement, so of many processes that see the cap passed exactly one writes the month. */
+  /** One statement, so of many processes that see the cap passed exactly one writes the day. */
   async claimCapNotice({
     organizationId,
-    monthStart,
+    noticeDay,
   }: {
     organizationId: string;
-    monthStart: number;
+    noticeDay: number;
   }): Promise<boolean> {
     const claimed = await this.database.$executeRaw`
       INSERT INTO "PiiModelFinancing" ("organizationId", "capNoticedMonth", "updatedAt")
-      VALUES (${organizationId}, ${new Date(monthStart)}::date, now())
+      VALUES (${organizationId}, ${new Date(noticeDay)}::date, now())
       ON CONFLICT ("organizationId") DO UPDATE SET
         "capNoticedMonth" = EXCLUDED."capNoticedMonth",
         "updatedAt" = now()
@@ -84,15 +84,15 @@ export class PrismaPiiModelFinancingRepository extends PiiModelFinancingReposito
 
   async releaseCapNotice({
     organizationId,
-    monthStart,
+    noticeDay,
   }: {
     organizationId: string;
-    monthStart: number;
+    noticeDay: number;
   }): Promise<void> {
     await this.database.$executeRaw`
       UPDATE "PiiModelFinancing"
       SET "capNoticedMonth" = NULL, "updatedAt" = now()
       WHERE "organizationId" = ${organizationId}
-        AND "capNoticedMonth" = ${new Date(monthStart)}::date`;
+        AND "capNoticedMonth" = ${new Date(noticeDay)}::date`;
   }
 }

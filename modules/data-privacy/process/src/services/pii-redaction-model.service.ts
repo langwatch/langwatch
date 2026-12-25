@@ -66,6 +66,14 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 /** A batch that went to Presidio, as its count and usage line name it. */
 type Fallback = Parameters<PiiRedactionModelUsageService["fellBack"]>[0];
 
+/** A batch kept off the model for a reason that is counted. */
+type Refusal = Parameters<PiiRedactionModelUsageService["countRefused"]>[0];
+
+/** Strict is stopped for the organization: its texts stay as they are, with no other analysis. */
+export class PiiCheckStoppedError extends Error {
+  override readonly name = "PiiCheckStoppedError";
+}
+
 /** A batch's pieces as the model answered them, and the usage line of their calls. */
 type SentPieces = Readonly<{
   answers: readonly PieceAnswer[];
@@ -176,7 +184,10 @@ export class PiiRedactionModelService {
     });
   }
 
-  /** The model's clearing of one batch, or null when the batch stays on Presidio. */
+  /**
+   * The model's clearing of one batch, or null when the batch stays on Presidio. Throws
+   * `PiiCheckStoppedError` past the cap of what LangWatch pays: then nothing analyses the batch.
+   */
   async findClearing(input: ModelClearInput): Promise<(string | null)[] | null> {
     // A custom level, or a policy that could not be resolved, stays on Presidio exactly as
     // today: the request's own level says STRICT for both, so only the effective one counts.
@@ -201,14 +212,11 @@ export class PiiRedactionModelService {
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
       (await this.#isSplitting({ organizationId, projectId }));
+    if (routing.kind === "financing_capped") return this.#stop({ routing, call, splitting });
     // An unread flag is a routing failure, not a length the model refused.
     if (splitting === "unread") return this.#fellBack({ call, outcome: "routing_error" });
     if (isTooLongForModel({ characters, splitting })) {
       return this.#fellBack({ call, outcome: "too_long" });
-    }
-    // Past the cap only what the model would have read counts as kept from it, for the estimate.
-    if (routing.kind !== "model") {
-      return this.#refused({ routing, projectId, texts, characters });
     }
     const { priced } = routing;
     // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
@@ -217,6 +225,25 @@ export class PiiRedactionModelService {
       return input.texts.map(() => null);
     }
     return this.#clearByLines({ input, organizationId, projectId, priced, splitting, call });
+  }
+
+  /** Counts what the model would have read, for the estimate, then stops the batch. */
+  #stop({
+    routing,
+    call,
+    splitting,
+  }: {
+    routing: Refusal["routing"];
+    call: UsageCall;
+    splitting: boolean | "unread";
+  }): never {
+    const { projectId, texts, characters } = call;
+    if (splitting !== "unread" && isTooLongForModel({ characters, splitting })) {
+      this.#fellBack({ call, outcome: "too_long" });
+    } else {
+      this.#refused({ routing, projectId, texts, characters });
+    }
+    throw new PiiCheckStoppedError("LangWatch stopped paying for this check this month");
   }
 
   /**
@@ -438,7 +465,7 @@ export class PiiRedactionModelService {
     return { answers: result.answers, callDurationsMs: result.callDurationsMs, durationMs, line };
   }
 
-  #refused(refusal: Parameters<PiiRedactionModelUsageService["countRefused"]>[0]): null {
+  #refused(refusal: Refusal): null {
     this.usage.countRefused(refusal);
     return null;
   }

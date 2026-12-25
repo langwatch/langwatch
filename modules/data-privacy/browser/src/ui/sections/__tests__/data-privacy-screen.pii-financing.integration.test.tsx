@@ -34,6 +34,7 @@ const FINANCED: Extract<Financing, { kind: "financed" }> = {
   kind: "financed",
   estimatedMonthlyNanoUsd: 12_400_000_000,
   canAccept: true,
+  checksNeedPayer: true,
   checksNeedPlan: false,
 };
 const QUESTION = "Start paying for PII redaction?";
@@ -377,7 +378,7 @@ describe("given the note that LangWatch pays for traces only", () => {
 
   /** @scenario "The page says who can turn on the paid PII checks" */
   it("links an organization kept free to us, and shows nothing where LangWatch does not pay", () => {
-    pageOf({ financing: { kind: "kept_free" } });
+    pageOf({ financing: { kind: "kept_free", checksNeedPayer: true } });
     expect(within(note()).getByRole("link", { name: "Contact us" })).toHaveAttribute(
       "href",
       expect.stringContaining("mailto:support@langwatch.ai"),
@@ -385,6 +386,22 @@ describe("given the note that LangWatch pays for traces only", () => {
     cleanup();
 
     pageOf({ financing: { kind: "ended" } });
+    expect(screen.queryByTestId("pii-financing-banner")).toBeNull();
+  });
+});
+
+describe("given an organization LangWatch pays for whose PII checks need no payer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /** @scenario "The page has no note while the checks run without a payer" */
+  it.each([
+    { name: "financed", financing: { ...FINANCED, checksNeedPayer: false } },
+    { name: "kept free", financing: { kind: "kept_free", checksNeedPayer: false } as const },
+  ])("does not call the checks paid where it is $name", ({ financing }) => {
+    pageOf({ financing });
+
     expect(screen.queryByTestId("pii-financing-banner")).toBeNull();
   });
 });

@@ -63,26 +63,30 @@ organization.
   LangWatch pays the model until one of its admins changes a PII setting. That change is refused
   with `pii_financing_acceptance_required` until an organization admin accepts the price, which
   ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
-  `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`). Once its unpriced calls cost LangWatch over 30 USD in a UTC month
-  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict traces go to Presidio until the 1st, counted as
-  `financing_capped`, and billing posts at most one notice to the plan-limit Slack channel: the month is claimed before
-  it is sent, so a crash in between loses it. A rule that
-  reads around patterns never asks Presidio: past the cap it masks likely names in those stretches
-  locally, which can miss one (ADR-278 decision 9). The cap counts the calls the model answered;
-  a call that timed out, failed or came back malformed is not counted, so the cost can run a
-  little over it. LangWatch pays for traces only: `WHILE_LANGWATCH_PAYS` in
-  `pii-model-financing.rules.ts` decides what each use does (`specs/pii-model-financing.feature`).
+  `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`).
+  Once its unpriced calls cost LangWatch over 30 USD in a UTC month
+  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict check stops until the 1st: neither the model
+  nor Presidio reads a trace, each span is marked, and the texts are counted as `financing_capped`.
+  `release_pii_financing_cap_lifted` starts one organization's check again. Billing posts at most
+  one notice at 20 USD and one at the cap to the plan-limit Slack channel: each is claimed before it
+  is sent, so a crash in between loses it. Past the cap a rule that reads around patterns masks
+  likely names in those stretches locally, which can miss one (ADR-278 decision 9). The cap counts
+  the calls the model answered; a call that timed out, failed or came back malformed is not counted,
+  so the cost can run a little over it. Unpriced evaluators, guardrails and API calls count too, but
+  the cap never stops them. `WHILE_LANGWATCH_PAYS` in `pii-model-financing.rules.ts` decides what
+  each use does (`specs/pii-model-financing.feature`).
   An acceptance no bill can charge is refused with `pii_financing_not_chargeable`, saves nothing and
   tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.
 
-- **Checks need a payer.** A financed organization's PII evaluators and guardrails are skipped with
-  a reason, so a guardrail lets the text through unchecked (it does not pass where `release_online_evaluations_editor`
-  is on, ADR-282), and `/v1/pii` answers 402 `pii_checks_not_paid`, until an admin accepts the price. On the free plan its evaluators and guardrails stay skipped after that too
-  (`plan_required`), so accepting changes nothing for a guardrail, while `/v1/pii` runs and is billed.
-  `release_pii_checks_need_payer` (off by default) asks every other Cloud
-  organization for an accepted price that can be charged; `release_pii_checks_unpaid` exempts one
-  organization from both rules: a financed one runs its checks and `/v1/pii` free with no accepted price, any other is priced and checked
-  as if neither rule existed. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
+- **Checks need a payer.** `release_pii_checks_need_payer` (off by default) is the one switch. Off,
+  PII evaluators, guardrails and `/v1/pii` run free for a financed organization and priced for any
+  other. On, LangWatch pays for a financed organization's traces only, and every Cloud organization
+  needs an accepted price that can be charged. Without one an evaluator or guardrail is skipped with
+  a reason, so the guardrail lets the text through unchecked, and `/v1/pii` answers 402
+  `pii_checks_not_paid`. On the free plan a financed organization's evaluators and guardrails stay
+  skipped after an acceptance too (`plan_required`), while `/v1/pii` runs and is billed.
+  `release_pii_checks_unpaid` exempts one organization: a financed one also runs `/v1/pii` with no
+  accepted price. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed

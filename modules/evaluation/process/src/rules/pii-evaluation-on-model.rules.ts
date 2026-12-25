@@ -93,9 +93,9 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
   };
 }
 
-/** A check with no payer: skipped with the reason; a guardrail lets the text through unchecked. */
-export function piiEvaluationSkippedOf(reason: PiiCheckRefusal): SingleEvaluationResult {
-  return { status: "skipped", details: PII_CHECK_REFUSAL_TEXTS[reason] };
+/** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
+export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
+  return { status: "skipped", details: message };
 }
 
 /** The evaluation result of any answer, or of why there is none. */
@@ -108,7 +108,7 @@ export function piiEvaluationResultOfAnswer({
 }): SingleEvaluationResult {
   if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
   return answer.kind === "not_paid"
-    ? piiEvaluationSkippedOf(answer.reason)
+    ? piiNotPaidResultOf({ message: PII_CHECK_REFUSAL_TEXTS[answer.reason] })
     : piiEvaluationErrorOf(answer.reason);
 }
 

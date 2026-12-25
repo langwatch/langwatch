@@ -45,24 +45,24 @@ export class MemoryPiiModelFinancingRepository extends PiiModelFinancingReposito
 
   async claimCapNotice({
     organizationId,
-    monthStart,
+    noticeDay,
   }: {
     organizationId: string;
-    monthStart: number;
+    noticeDay: number;
   }): Promise<boolean> {
-    if ((this.noticedMonths.get(organizationId) ?? -Infinity) >= monthStart) return false;
-    this.noticedMonths.set(organizationId, monthStart);
+    if ((this.noticedMonths.get(organizationId) ?? -Infinity) >= noticeDay) return false;
+    this.noticedMonths.set(organizationId, noticeDay);
     return true;
   }
 
   async releaseCapNotice({
     organizationId,
-    monthStart,
+    noticeDay,
   }: {
     organizationId: string;
-    monthStart: number;
+    noticeDay: number;
   }): Promise<void> {
-    if (this.noticedMonths.get(organizationId) === monthStart) {
+    if (this.noticedMonths.get(organizationId) === noticeDay) {
       this.noticedMonths.delete(organizationId);
     }
   }

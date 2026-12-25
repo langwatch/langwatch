@@ -1,4 +1,4 @@
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { PiiModelPlanRequiredError, type DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   type EvaluatorApi,
   PII_DETECTION_EVALUATOR,
@@ -11,6 +11,7 @@ import {
   piiEvaluationResultOfAnswer,
   piiEvaluationSettingsOf,
   piiEvaluationTextOf,
+  piiNotPaidResultOf,
 } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 
@@ -22,7 +23,8 @@ type EvaluationPiiModelDeps = {
 
 /**
  * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a check
- * with no payer is skipped, a free organization's refusal is thrown as the plan error.
+ * with no payer is skipped. A free organization's refusal is thrown as the plan error, or skips a
+ * guardrail, which passes it.
  */
 export class EvaluationPiiModelService {
   static create(deps: EvaluationPiiModelDeps): EvaluationPiiModelService {
@@ -31,10 +33,7 @@ export class EvaluationPiiModelService {
 
   private constructor(private readonly deps: EvaluationPiiModelDeps) {}
 
-  /**
-   * The check's result, augmented as every built-in evaluator's is. One with no payer stays the
-   * skip it is: augmenting could turn it into a failure that blocks a guardrail's traffic.
-   */
+  /** The check's result, augmented as every built-in evaluator's is unless it was skipped. */
   async run({
     projectId,
     data,
@@ -50,15 +49,19 @@ export class EvaluationPiiModelService {
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
-    /** The check runs as a guardrail: staff count it apart from evaluators. */
+    /** The check runs as a guardrail: one that is not paid for never blocks the text. */
     guardrail: boolean;
     droppedCategories: readonly string[];
     /** The online evaluation the check's spend row names (ADR-275). */
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const call = { projectId, data, settings, idempotencyKey, signal, guardrail, onlineEvaluation };
-    const { result, refused } = await this.#check(call);
-    if (refused) return result;
+    const result = await this.#check(call).catch((error: unknown) => {
+      if (guardrail && error instanceof PiiModelPlanRequiredError) return piiNotPaidResultOf(error);
+      throw error;
+    });
+    // Augmenting could turn the skip into a failure, which blocks a guardrail's traffic.
+    if (result.status === "skipped") return result;
     return this.deps.evaluators.augmentResult({
       evaluatorType: PII_DETECTION_EVALUATOR,
       mappedData: data,
@@ -85,9 +88,9 @@ export class EvaluationPiiModelService {
     /** The check runs as a guardrail: staff count it apart from evaluators. */
     guardrail: boolean;
     onlineEvaluation: OnlineEvaluationSpendReference | undefined;
-  }): Promise<{ result: SingleEvaluationResult; refused: boolean }> {
+  }): Promise<SingleEvaluationResult> {
     const text = piiEvaluationTextOf(data);
-    if (!text) return { result: PII_EVALUATION_EMPTY_RESULT, refused: false };
+    if (!text) return PII_EVALUATION_EMPTY_RESULT;
     const { entities, minThreshold } = piiEvaluationSettingsOf(settings);
     const startedAt = performance.now();
     const answer = await this.deps.privacy.evaluatePiiOnModel({
@@ -106,6 +109,6 @@ export class EvaluationPiiModelService {
       status: result.status,
       durationMs: performance.now() - startedAt,
     });
-    return { result, refused: answer.kind === "not_paid" };
+    return result;
   }
 }

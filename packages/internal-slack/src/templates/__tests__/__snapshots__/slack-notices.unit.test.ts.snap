@@ -528,13 +528,13 @@ morgan@acme.example",
 }
 `;
 
-exports[`given the Slack notice registry > when pii-financing-cap / past the monthly cap is rendered > matches its stored rendering 1`] = `
+exports[`given the Slack notice registry > when pii-financing-cap / past the early alert is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [
     {
       "text": {
         "emoji": true,
-        "text": "⚠️ PII redaction we pay for passed its cap",
+        "text": "⚠️ PII redaction we pay for nears its cap",
         "type": "plain_text",
       },
       "type": "header",
@@ -547,13 +547,18 @@ exports[`given the Slack notice registry > when pii-financing-cap / past the mon
           "type": "mrkdwn",
         },
         {
+          "text": "*Noticed at*
+2026-12-18T09:05Z",
+          "type": "mrkdwn",
+        },
+        {
           "text": "*Month*
 2026-12",
           "type": "mrkdwn",
         },
         {
           "text": "*Our cost*
-$30.42",
+$20.13",
           "type": "mrkdwn",
         },
         {
@@ -566,7 +571,7 @@ $30.00",
     },
     {
       "text": {
-        "text": ">Its Strict traces use the rule-based check until the 1st (UTC). Contact the organization about paying for the PII model.",
+        "text": ">The Strict check still runs. At the cap it turns off for this organization until the 1st (UTC). To keep it running, turn on release_pii_financing_cap_lifted for the organization, or contact it about paying for the PII model.",
         "type": "mrkdwn",
       },
       "type": "section",
@@ -596,7 +601,84 @@ $30.00",
       "type": "context",
     },
   ],
-  "text": "⚠️ PII redaction we pay for passed its cap · Organization id: organization_KAXYxPR8MU · Month: 2026-12 · Our cost: $30.42 · Cap: $30.00",
+  "text": "⚠️ PII redaction we pay for nears its cap · Organization id: organization_KAXYxPR8MU · Noticed at: 2026-12-18T09:05Z · Month: 2026-12 · Our cost: $20.13 · Cap: $30.00",
+}
+`;
+
+exports[`given the Slack notice registry > when pii-financing-cap / past the monthly cap is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ PII redaction we pay for stopped at its cap",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Stopped at*
+2026-12-25T16:30Z",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Month*
+2026-12",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Our cost*
+$30.42",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Cap*
+$30.00",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">The Strict check is off for this organization until the 1st (UTC): names and places are stored as they came, with the Essential redaction only. To start it again within a minute, turn on release_pii_financing_cap_lifted for the organization. Spans stored meanwhile carry langwatch.privacy.pii_incomplete; logs and metrics carry no mark, so use the time above.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "pii-financing-cap_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/admin#/organizations/organization_KAXYxPR8MU",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ PII redaction we pay for stopped at its cap · Organization id: organization_KAXYxPR8MU · Stopped at: 2026-12-25T16:30Z · Month: 2026-12 · Our cost: $30.42 · Cap: $30.00",
 }
 `;
 

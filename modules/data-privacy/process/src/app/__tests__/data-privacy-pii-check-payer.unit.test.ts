@@ -20,6 +20,9 @@ const PROJECT = { projectId: "project-1" };
 const CHECK = { ...PROJECT, text: TEXT, entities: ["email_address"], minThreshold: 0.5 };
 const CALL = { ...ORGANIZATION, ...PROJECT, text: TEXT };
 
+/** The flags of an organization whose checks need a payer. */
+const NEEDS_PAYER = [PII_CHECKS_NEED_PAYER_FLAG, PII_REDACTION_MODEL_FLAG];
+
 type Organization = Awaited<ReturnType<typeof dataPrivacyOverMemory>>;
 
 const usageOf = (org: Organization) =>
@@ -34,14 +37,14 @@ const countsOf = async (org: Organization) =>
     characters,
   }));
 
-describe("given an organization whose traces LangWatch pays for", () => {
+describe("given an organization whose traces LangWatch pays for, asked for a payer", () => {
   describe.each([
     { plan: "a paid plan", paid: true, reason: "price_not_accepted" },
     { plan: "the free plan", paid: false, reason: "plan_required" },
   ])("when it runs a PII evaluator and a guardrail on $plan", ({ paid, reason }) => {
     /** @scenario "A financed organization's evaluator and guardrail do not run" */
     it("answers that the check has no payer, calls no model and prices nothing", async () => {
-      const org = await dataPrivacyOverMemory({ freeListed: true, paid });
+      const org = await dataPrivacyOverMemory({ freeListed: true, paid, flags: NEEDS_PAYER });
 
       const refused = { kind: "not_paid", reason };
       await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toEqual(refused);
@@ -61,7 +64,7 @@ describe("given an organization whose traces LangWatch pays for", () => {
       const org = await dataPrivacyOverMemory({
         freeListed: true,
         accepted: true,
-        flags: [PII_REDACTION_MODEL_FLAG],
+        flags: NEEDS_PAYER,
       });
 
       await expect(org.app.detectPii({ ...CALL, requestKey: "1" })).rejects.toMatchObject({
@@ -78,10 +81,7 @@ describe("given an organization whose traces LangWatch pays for", () => {
   describe("when an admin accepts the price", () => {
     /** @scenario "After an admin accepts the price every PII check runs and is billed" */
     it("runs the evaluator, the guardrail and the API call, each at its price", async () => {
-      const org = await dataPrivacyOverMemory({
-        freeListed: true,
-        flags: [PII_REDACTION_MODEL_FLAG],
-      });
+      const org = await dataPrivacyOverMemory({ freeListed: true, flags: NEEDS_PAYER });
 
       await org.app.acceptPiiRedactionModel({ ...ORGANIZATION, userId: "user-admin" });
       await org.app.evaluatePiiOnModel(CHECK);
@@ -100,7 +100,7 @@ describe("given an organization whose traces LangWatch pays for", () => {
       const org = await dataPrivacyOverMemory({
         freeListed: true,
         paid: false,
-        flags: [PII_REDACTION_MODEL_FLAG],
+        flags: NEEDS_PAYER,
       });
       await org.app.acceptPiiRedactionModel({ ...ORGANIZATION, userId: "user-admin" });
 
@@ -121,6 +121,7 @@ describe("given an organization whose traces LangWatch pays for", () => {
     it("skips the guardrail as unpaid instead of failing it", async () => {
       const org = await dataPrivacyOverMemory({
         freeListed: true,
+        flags: NEEDS_PAYER,
         planRead: () => Promise.reject(new Error("the plan store is down")),
       });
 
@@ -138,7 +139,7 @@ describe("given an organization whose traces LangWatch pays for", () => {
       const org = await dataPrivacyOverMemory({
         freeListed: true,
         accepted: true,
-        flags: [PII_REDACTION_MODEL_FLAG],
+        flags: NEEDS_PAYER,
       });
       await org.app.setPiiModelKeptFree({ ...ORGANIZATION, keptFree: true });
 
@@ -146,6 +147,54 @@ describe("given an organization whose traces LangWatch pays for", () => {
       await expect(org.app.detectPii({ ...CALL, requestKey: "1" })).rejects.toMatchObject({
         code: "pii_checks_not_paid",
       });
+    });
+  });
+});
+
+describe("given an organization LangWatch pays for that no flag asks for a payer", () => {
+  /** @scenario "Without the release flag a financed organization's checks keep running" */
+  it.each([
+    { plan: "a paid plan", paid: true, keptFree: false },
+    { plan: "the free plan", paid: false, keptFree: false },
+    { plan: "a paid plan, kept free by staff", paid: true, keptFree: true },
+  ])("runs the evaluator and the guardrail free on $plan", async ({ paid, keptFree }) => {
+    const org = await dataPrivacyOverMemory({ freeListed: true, paid });
+    await org.app.setPiiModelKeptFree({ ...ORGANIZATION, keptFree });
+
+    const answered = { kind: "answered", priceUsd: 0 };
+    await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toMatchObject(answered);
+    await expect(
+      org.app.evaluatePiiOnModel({ ...CHECK, text: GUARDED_TEXT, guardrail: true }),
+    ).resolves.toMatchObject(answered);
+
+    await expect(org.app.getPiiEvaluationAccess(PROJECT)).resolves.toEqual({ kind: "available" });
+    expect((await org.priced()).map((fact) => fact.priceNanoUsd)).toEqual([0, 0]);
+  });
+
+  /** @scenario "Without the release flag a financed organization's API calls keep running" */
+  it("answers /v1/pii free once the price is accepted, as before", async () => {
+    const org = await dataPrivacyOverMemory({
+      freeListed: true,
+      accepted: true,
+      flags: [PII_REDACTION_MODEL_FLAG],
+    });
+
+    await expect(org.app.detectPii({ ...CALL, requestKey: "1" })).resolves.toMatchObject({
+      usage: { characters: 40, costUsd: 0 },
+    });
+    expect((await org.priced())[0]).toMatchObject({ priceNanoUsd: 0 });
+  });
+
+  /** @scenario "Without the release flag a financed organization's API calls keep running" */
+  it("answers /v1/pii with 403 where the price was never accepted, as before", async () => {
+    const org = await dataPrivacyOverMemory({
+      freeListed: true,
+      flags: [PII_REDACTION_MODEL_FLAG],
+    });
+
+    await expect(org.app.detectPii({ ...CALL, requestKey: "1" })).rejects.toMatchObject({
+      code: "pii_price_not_accepted",
+      httpStatus: 403,
     });
   });
 });
@@ -163,7 +212,7 @@ describe("given an organization LangWatch does not pay for", () => {
   });
 
   describe("when the release flag asks for a payer", () => {
-    const flags = [PII_CHECKS_NEED_PAYER_FLAG, PII_REDACTION_MODEL_FLAG];
+    const flags = NEEDS_PAYER;
 
     /** @scenario "With the release flag a check needs an accepted price that can be charged" */
     it.each([
@@ -291,7 +340,7 @@ describe("given the usage staff read", () => {
     await paying.app.evaluatePiiOnModel(CHECK);
     await paying.app.evaluatePiiOnModel({ ...CHECK, text: GUARDED_TEXT, guardrail: true });
     await paying.app.detectPii({ ...CALL, requestKey: "1" });
-    const financed = await dataPrivacyOverMemory({ freeListed: true });
+    const financed = await dataPrivacyOverMemory({ freeListed: true, flags: NEEDS_PAYER });
     await financed.app.evaluatePiiOnModel({ ...CHECK, guardrail: true });
     await financed.app.detectPii({ ...CALL, requestKey: "2" }).catch(() => undefined);
 

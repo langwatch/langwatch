@@ -15,6 +15,9 @@ export const PII_CHECKS_NEED_PAYER_FLAG = "release_pii_checks_need_payer";
 /** The organizations whose PII evaluators, guardrails and /v1/pii calls skip the payer rules. */
 export const PII_CHECKS_UNPAID_FLAG = "release_pii_checks_unpaid";
 
+/** The financed organizations whose Strict check runs past the month's cap. */
+export const PII_FINANCING_CAP_LIFTED_FLAG = "release_pii_financing_cap_lifted";
+
 /** The organizations whose long strict spans are split across model calls (ADR-207 v3). */
 export const PII_REDACTION_MODEL_SPLIT_FLAG = "release_pii_redaction_model_split_enabled";
 

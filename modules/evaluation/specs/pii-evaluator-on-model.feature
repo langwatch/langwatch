@@ -50,21 +50,21 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: A check with no payer is skipped with the reason
-      Given an organization whose traces LangWatch pays for and nothing else
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
       When the PII evaluator checks a text
       Then the evaluation is skipped, neither an error nor a pass
       And its details say an admin can accept the price in Settings, Data privacy
 
     @unit
     Scenario: A guardrail check with no payer is a skip, counted as a guardrail
-      Given an organization whose traces LangWatch pays for and nothing else
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
       When its PII guardrail checks a request
       Then the guardrail gets a skipped result, which lets the text through unchecked
       And staff see it counted as a guardrail
 
     @unit
     Scenario: A check with no payer stays skipped on text that was already redacted
-      Given an organization whose traces LangWatch pays for and nothing else
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
       When its PII check reads a text that holds a redaction marker
       Then the evaluation is still skipped with the reason, not failed for the marker
 
@@ -276,13 +276,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API does not pass a text its check failed on
+  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it is unpaid
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
     judge outage does not block the caller's traffic. A PII check that did not run has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop.
-    A check with no payer is the exception, by design: it is skipped and the text goes through
-    unchecked, so a missing payer does not stop the traffic.
+    text, so letting it through would leak exactly what the guardrail is there to stop. One that is not
+    paid for is skipped instead: a price that was never accepted must not stop the caller's traffic.
 
     @integration
     Scenario: A PII guardrail on a deployment without the model does not pass
@@ -292,26 +291,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the details say the deployment has no PII model configured
 
     @integration
-    Scenario: A PII guardrail refused for its plan does not pass
-      Given a self-hosted organization without an Enterprise licence
-      When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false
-      And the details say PII detection needs an Enterprise licence
-
-    @integration
-    Scenario: A PII guardrail with no payer is skipped and passes
-      Given an organization whose PII checks have no payer
-      When the guardrails API checks a text with PII detection
-      Then the answer has the skipped status and passed is true
-      And the details say an admin can accept the price in Settings, Data privacy
-
-    @integration
-    Scenario: A PII guardrail with no payer does not pass where guardrails pass only what they judged
-      Given a project with release_online_evaluations_editor on
-      And an organization whose PII checks have no payer
-      When the guardrails API checks a text with PII detection
-      Then the answer has passed false with a code
-      And the details say an admin can accept the price in Settings, Data privacy
+    Scenario: A PII guardrail that is not paid for lets text through
+      Given an organization without the paid plan or the licence, or whose PII checks have no payer
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true, with the editor flag on or off
+      And the details say what PII detection needs
+      And an evaluation outside a guardrail still fails with pii_model_plan_required
 
     @integration
     Scenario: Another evaluator's guardrail that errors still passes

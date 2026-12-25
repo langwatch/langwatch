@@ -1,26 +1,52 @@
-Feature: PII evaluators, guardrails and API calls run for organizations that pay for them
+Feature: PII evaluators, guardrails and API calls can be asked for a payer
 
   Three checks use the PII redaction model besides trace redaction: the PII
-  evaluator, the PII guardrail and POST /v1/pii. LangWatch pays for the traces
-  of a financed organization (pii-model-financing.feature) and for none of
-  these three, from the first check and not only past the monthly cap.
+  evaluator, the PII guardrail and POST /v1/pii. release_pii_checks_need_payer
+  is the one switch that asks for somebody to pay for them, and it is off by
+  default. Off, every check runs as before: free for a financed organization
+  (pii-model-financing.feature), priced for any other. What the free ones cost
+  LangWatch counts towards the monthly cap, which stops only the traces.
+
+  On, LangWatch pays for a financed organization's traces and for none of the
+  three checks, and every other Cloud organization needs an accepted price its
+  bill or credits can carry.
 
   A refused evaluator or guardrail is a skipped evaluation, never an error or
   a pass. A skipped guardrail lets the text through unchecked: a design choice,
-  so a missing payer does not stop the traffic. Calls to the guardrails API of
-  a project with release_online_evaluations_editor on follow ADR-282 instead:
-  a skipped guardrail judged nothing and does not pass. A refused API call answers
+  so a missing payer does not stop the traffic. That holds with
+  release_online_evaluations_editor on too, where every other guardrail that
+  judged nothing does not pass (ADR-282). A refused API call answers
   402 pii_checks_not_paid. Both say that an organization admin can accept the
   price in Settings, Data privacy.
 
-  release_pii_checks_need_payer asks every other Cloud organization for an
-  accepted price its bill or credits can carry. It is off by default.
   release_pii_checks_unpaid lets a named organization run the checks without
   one, for LangWatch's own: a financed one runs free, any other is priced as if
   the payer rule did not exist. Both are read once a minute per organization.
   Self-hosted reads neither: the model comes with the Enterprise licence.
 
-  Rule: LangWatch pays for a financed organization's traces only
+  Rule: Without the release flag every check runs as before
+
+    @integration
+    Scenario: Without the release flag a financed organization's checks keep running
+      Given a financed organization, on a paid plan or on the free one, or kept free by staff
+      When it runs a PII evaluator and a PII guardrail
+      Then each is answered by the model at price zero
+      And the evaluator picker offers the PII evaluator
+
+    @integration
+    Scenario: Without the release flag a financed organization's API calls keep running
+      Given a financed organization
+      When it calls POST /v1/pii
+      Then the model answers it at price zero if the organization accepted the price
+      And otherwise the call answers 403 pii_price_not_accepted
+
+    @integration
+    Scenario: Without the release flag nothing changes for other organizations
+      Given an organization on a paid plan with no accepted price
+      When it runs a PII evaluator
+      Then the model answers it, priced
+
+  Rule: With release_pii_checks_need_payer on, LangWatch pays for a financed organization's traces only
 
     @integration
     Scenario: A financed organization's evaluator and guardrail do not run
@@ -64,12 +90,6 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Then neither runs
 
   Rule: A release flag asks every other Cloud organization for a payer
-
-    @integration
-    Scenario: Without the release flag nothing changes for other organizations
-      Given an organization on a paid plan with no accepted price
-      When it runs a PII evaluator
-      Then the model answers it, priced
 
     @integration
     Scenario: With the release flag a check needs an accepted price that can be charged

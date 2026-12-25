@@ -290,7 +290,7 @@ export class NotificationService {
     });
   }
 
-  /** Operators hear LangWatch stopped paying for an organization's PII model; false if unsent. */
+  /** Operators hear that the PII model we pay for nears or passed its cap; false if unsent. */
   async sendSlackPiiFinancingCap(input: PiiFinancingCapNotice): Promise<boolean> {
     return this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -298,6 +298,8 @@ export class NotificationService {
         piiFinancingCapNotice.render({
           props: {
             organizationId: input.organizationId,
+            alert: input.alert,
+            at: input.at,
             month: input.month,
             spentUsd: input.spentNanoUsd / NANO_USD_PER_USD,
             capUsd: input.capNanoUsd / NANO_USD_PER_USD,

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-23: LangWatch pays for traces only, so a check with no payer is skipped)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -28,12 +28,12 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    findings and the masked text, or `failed` with a reason, and throws `PiiModelPlanRequiredError`
    (`pii_model_plan_required`, 402) for an organization without a plan.
    `getPiiEvaluationAccess` tells the evaluator picker the same routing without a call.
-2. **Routing is by the payer, then the plan.** On Cloud, LangWatch pays for the traces of an
-   organization on `release_pii_redaction_model_free` (ADR-201) and for nothing else: its checks answer
-   `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the text through
-   unchecked.
-   With `release_pii_checks_need_payer` on, any other organization needs an accepted price that can be
-   charged; `release_pii_checks_unpaid` exempts one. Otherwise an organization whose active plan is not
+2. **Routing is by the payer, then the plan.** On Cloud, the checks of an organization on
+   `release_pii_redaction_model_free` (ADR-201) run unpriced, like its traces. With
+   `release_pii_checks_need_payer` on, LangWatch pays for its traces only, and every organization needs
+   an accepted price that can be charged; `release_pii_checks_unpaid` exempts one. A check without one
+   answers `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the text
+   through unchecked. Otherwise an organization whose active plan is not
    free is routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
    redaction. The model flag is not read for a check: it gates the trace
    redaction rollout, and a check without Presidio behind it has nowhere else to go.
@@ -43,10 +43,10 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
    billed for a failed check. The evaluate API's guardrail mode has no policy of its own and
    answers `passed: true` for an evaluator that errors; for PII detection it answers
-   `passed: false` (v4), as does a plan refusal there. A PII monitor the project disabled still
-   answers `skipped` with `passed: true`: that is the project's choice, not a failure. A check with no payer is `skipped` too, so it
-   passes there and the text goes through unchecked (v5). That is a design choice: LangWatch not
-   paying for the check should not stop the organization's own traffic. A self-hosted install with no model or no licence used to pass every PII guardrail.
+   `passed: false` (v4). A guardrail that is not paid for is skipped with `passed: true` there and at
+   the gateway (v5): a price that was never accepted must not stop the caller's traffic. A PII monitor the
+   project disabled still answers `skipped` with `passed: true`: that is the project's choice, not a
+   failure. A self-hosted install with no model used to pass every PII guardrail.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a

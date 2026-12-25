@@ -1,6 +1,7 @@
 /**
- * Who stands behind a PII evaluator, guardrail or /v1/pii call on LangWatch Cloud: LangWatch pays
- * for traces only. Spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature
+ * Who stands behind a PII evaluator, guardrail or /v1/pii call on LangWatch Cloud. No payer is
+ * asked for until release_pii_checks_need_payer is on.
+ * Spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature
  */
 import type { PiiCheckRefusal } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
@@ -23,15 +24,17 @@ const logger = createLogger("langwatch:data-privacy:pii-check-payer");
 const COVER_TTL_MS = 60_000;
 
 /**
- * `organization`: priced as before. `langwatch`: ours to pay, by the operator's exemption.
- * `traces_only`: LangWatch pays for its traces and for nothing else. `unpaid`: no accepted price
- * or no bill behind it, once the release flag asks for one.
+ * `organization`: priced as before. `langwatch`: ours to pay; `exempt` by an operator, so /v1/pii
+ * asks for no accepted price either. `traces_only` and `unpaid` (no accepted price, or no bill
+ * behind it) are refusals, given only once the release flag asks for a payer.
  */
 export type PiiCheckCover =
   | Readonly<{ kind: "organization" }>
-  | Readonly<{ kind: "langwatch" }>
+  | Readonly<{ kind: "langwatch"; exempt: boolean }>
   | Readonly<{ kind: "traces_only" }>
   | Readonly<{ kind: "unpaid"; reason: PiiCheckRefusal }>;
+
+type PayerRules = Readonly<{ needed: boolean; exempt: boolean }>;
 
 type CheckPayerDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
@@ -46,13 +49,13 @@ export class PiiCheckPayerService {
     return new PiiCheckPayerService(input);
   }
 
-  /** Organizations exempt from the payer rules: a financed one runs free, any other is priced. */
-  readonly #exempt: ProjectLookupCacheService<boolean>;
+  /** Whether the organization's checks need a payer, and whether an operator exempts it. */
+  readonly #rules: ProjectLookupCacheService<PayerRules>;
   /** Why an organization outside the financed ones is refused, or `none`. */
   readonly #refusals: ProjectLookupCacheService<PiiCheckRefusal | "none">;
 
   private constructor(private readonly deps: CheckPayerDependencies) {
-    this.#exempt = ProjectLookupCacheService.create({ ttlMs: COVER_TTL_MS, now: deps.now });
+    this.#rules = ProjectLookupCacheService.create({ ttlMs: COVER_TTL_MS, now: deps.now });
     this.#refusals = ProjectLookupCacheService.create({ ttlMs: COVER_TTL_MS, now: deps.now });
   }
 
@@ -64,16 +67,25 @@ export class PiiCheckPayerService {
     use: "evaluations" | "gateway";
   }): Promise<PiiCheckCover> {
     const { state } = await this.deps.financing.stateOf({ organizationId });
-    const financed = financedRouteOf({ state, use }) === "refused";
-    const exempt = await this.#exempt.get(organizationId, () =>
-      this.#isOn({ flag: PII_CHECKS_UNPAID_FLAG, organizationId }),
+    const financed = financedRouteOf({ state, use }) === "payer_rule";
+    const { needed, exempt } = await this.#rules.get(organizationId, () =>
+      this.#rulesOf({ organizationId }),
     );
-    if (financed) return { kind: exempt ? "langwatch" : "traces_only" };
-    if (exempt) return { kind: "organization" };
+    const refusable = needed && !exempt;
+    if (financed) return refusable ? { kind: "traces_only" } : { kind: "langwatch", exempt };
+    if (!refusable) return { kind: "organization" };
     const refusal = await this.#refusals.get(organizationId, () =>
       this.#refusalOf({ organizationId }),
     );
     return refusal === "none" ? { kind: "organization" } : { kind: "unpaid", reason: refusal };
+  }
+
+  async #rulesOf({ organizationId }: { organizationId: string }): Promise<PayerRules> {
+    const [needed, exempt] = await Promise.all([
+      this.#isOn({ flag: PII_CHECKS_NEED_PAYER_FLAG, organizationId }),
+      this.#isOn({ flag: PII_CHECKS_UNPAID_FLAG, organizationId }),
+    ]);
+    return { needed, exempt };
   }
 
   async #refusalOf({
@@ -81,7 +93,6 @@ export class PiiCheckPayerService {
   }: {
     organizationId: string;
   }): Promise<PiiCheckRefusal | "none"> {
-    if (!(await this.#isOn({ flag: PII_CHECKS_NEED_PAYER_FLAG, organizationId }))) return "none";
     if (!(await this.deps.acceptance.isAccepted({ organizationId }))) return "price_not_accepted";
     return (await this.#cannotBeCharged({ organizationId })) ? "not_chargeable" : "none";
   }

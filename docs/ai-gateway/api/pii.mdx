@@ -28,7 +28,7 @@ Call them with a project API key, the same `sk-lw-` key that sends your traces. 
 
 An organization admin must accept the PII Redaction 1 price first, the same acceptance [Strict PII redaction](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) asks for. Until then every call is refused and not charged, with `403 pii_price_not_accepted` or, where PII checks are a paid feature on your plan, `402 pii_checks_not_paid`.
 
-An organization with PII redaction included has it included for its traces only. Its calls answer `402 pii_checks_not_paid` until an organization admin accepts the price in Settings, Data privacy. If that page shows **Contact us** instead of a price, write to support@langwatch.ai to turn these calls on.
+An organization with PII redaction included needs an accepted price for these calls as well. An organization admin accepts it in Settings, Data privacy. If that page has no price to accept, write to support@langwatch.ai to turn these calls on.
 
 ## Request
 

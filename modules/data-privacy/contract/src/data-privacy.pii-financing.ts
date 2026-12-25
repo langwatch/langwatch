@@ -7,8 +7,11 @@ import { z } from "zod";
 
 import type { DataPrivacyConfig } from "./data-privacy.ts";
 
-/** Our cost of one financed organization's model use in a UTC month before Strict leaves it. */
+/** Our cost of one financed organization's model use in a UTC month before its check stops. */
 export const PII_FINANCING_MONTHLY_CAP_NANO_USD = 30_000_000_000;
+
+/** The month's cost at which operators hear early, while the check still runs. */
+export const PII_FINANCING_WARNING_NANO_USD = 20_000_000_000;
 
 /** The days a monthly estimate covers, and the most it is read from. */
 export const PII_FINANCING_ESTIMATE_DAYS = 30;
@@ -20,7 +23,7 @@ export const PII_FINANCING_ESTIMATE_DAYS = 30;
 const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
   z.object({ kind: z.literal("ended") }).strict(),
-  z.object({ kind: z.literal("kept_free") }).strict(),
+  z.object({ kind: z.literal("kept_free"), checksNeedPayer: z.boolean() }).strict(),
   z
     .object({
       kind: z.literal("financed"),
@@ -28,6 +31,8 @@ const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
       estimatedMonthlyNanoUsd: z.number().int().nonnegative().nullable(),
       /** Only an organization admin may accept paying for the whole organization. */
       canAccept: z.boolean(),
+      /** Whether PII evaluators, guardrails and /v1/pii wait for the acceptance; else they run. */
+      checksNeedPayer: z.boolean(),
       /** On the free plan: accepting starts /v1/pii only, evaluators and guardrails need a plan. */
       checksNeedPlan: z.boolean(),
     })

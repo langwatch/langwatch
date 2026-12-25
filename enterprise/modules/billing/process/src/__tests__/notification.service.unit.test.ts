@@ -119,6 +119,8 @@ describe("NotificationService", () => {
   describe("sendSlackPiiFinancingCap()", () => {
     const passedCap = {
       organizationId: "organization_acme",
+      alert: "cap" as const,
+      at: "2026-12-25T16:30Z",
       month: "2026-12",
       spentNanoUsd: 30_420_000_000,
       capNanoUsd: 30_000_000_000,
@@ -131,13 +133,32 @@ describe("NotificationService", () => {
       });
 
     /** @scenario "The cap notice tells operators who to contact" */
-    it("posts the organization, the month, the cost and the cap to the plan-limit channel", async () => {
+    it("posts the organization, the time, the cost and what to do to the plan-limit channel", async () => {
       await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(true);
 
       expect(mockSlackSend).toHaveBeenCalledTimes(1);
-      for (const told of ["organization_acme", "2026-12", "$30.42", "$30.00"]) {
+      for (const told of [
+        "organization_acme",
+        "2026-12-25T16:30Z",
+        "$30.42",
+        "$30.00",
+        "release_pii_financing_cap_lifted",
+        "langwatch.privacy.pii_incomplete",
+      ]) {
         expect(sentJson()).toContain(told);
       }
+    });
+
+    /** @scenario "The early notice says the check still runs and how to keep it running" */
+    it("says before the cap that the check still runs, and which flag keeps it running", async () => {
+      const early = { ...passedCap, alert: "warning" as const, spentNanoUsd: 20_100_000_000 };
+
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(early)).resolves.toBe(true);
+
+      for (const told of ["$20.10", "nears its cap", "release_pii_financing_cap_lifted"]) {
+        expect(sentJson()).toContain(told);
+      }
+      expect(sentJson()).not.toContain("Stopped at");
     });
 
     /** @scenario "The cap notice tells operators who to contact" */

@@ -2,7 +2,11 @@
  * What an organization's days on the PII model come to: the month's cost LangWatch absorbed, and
  * the monthly price of its use. Spec: modules/data-privacy/specs/pii-model-financing.feature
  */
-import { PII_FINANCING_ESTIMATE_DAYS } from "@langwatch/data-privacy-contract";
+import {
+  PII_FINANCING_ESTIMATE_DAYS,
+  PII_FINANCING_MONTHLY_CAP_NANO_USD,
+  PII_FINANCING_WARNING_NANO_USD,
+} from "@langwatch/data-privacy-contract";
 import { Temporal } from "@langwatch/time";
 
 import { piiRedactionPriceNanoUsd } from "./pii-redaction-spend.rules.ts";
@@ -11,30 +15,30 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * `none`: never on the free list, or self-hosted. `financed`: LangWatch pays. `capped`: it stopped
- * paying for this month. `ended`: an admin accepted paying, so the organization is priced.
+ * paying, and the check, for this month. `ended`: an admin accepted paying, so it is priced.
  */
 export type FinancingState = "none" | "financed" | "capped" | "ended";
 
 type FinancedUse = "traces" | "traces_read_around" | "evaluations" | "gateway";
-type FinancedRoute = "model" | "rule_based" | "local_masks" | "refused";
+type FinancedRoute = "model" | "stopped" | "local_masks" | "payer_rule";
 
 /**
  * What each use does while LangWatch pays and past its cap: the only place that decides it.
- * `rule_based` is Presidio, counted as financing_capped. `refused`: LangWatch pays for traces only.
- * `local_masks`: likely names masked with no model or Presidio, where patterns are read around.
+ * `stopped`: no model, no Presidio. `payer_rule`: free, or refused once
+ * release_pii_checks_need_payer is on. `local_masks`: likely names masked in-process.
  */
 const WHILE_LANGWATCH_PAYS = {
   financed: {
     traces: "model",
     traces_read_around: "model",
-    evaluations: "refused",
-    gateway: "refused",
+    evaluations: "payer_rule",
+    gateway: "payer_rule",
   },
   capped: {
-    traces: "rule_based",
+    traces: "stopped",
     traces_read_around: "local_masks",
-    evaluations: "refused",
-    gateway: "refused",
+    evaluations: "payer_rule",
+    gateway: "payer_rule",
   },
 } as const satisfies Readonly<
   Record<"financed" | "capped", Readonly<Record<FinancedUse, FinancedRoute>>>
@@ -77,6 +81,28 @@ export function utcMonthStartOf(now: number): number {
 /** The month a start names, as `2026-12`. */
 export function monthNameOf(monthStart: number): string {
   return utcClock(monthStart).toPlainDate().toPlainYearMonth().toString();
+}
+
+/** The alert a month's cost calls for. */
+export function financingAlertOf(spentNanoUsd: number): "none" | "warning" | "cap" {
+  if (spentNanoUsd > PII_FINANCING_MONTHLY_CAP_NANO_USD) return "cap";
+  return spentNanoUsd >= PII_FINANCING_WARNING_NANO_USD ? "warning" : "none";
+}
+
+/** The day an alert is recorded under: the month's 1st for the early one, its 2nd for the cap. */
+export function alertDayOf({
+  monthStart,
+  alert,
+}: {
+  monthStart: number;
+  alert: "warning" | "cap";
+}): number {
+  return alert === "cap" ? monthStart + DAY_MS : monthStart;
+}
+
+/** A time to the minute, as `2026-12-25T16:30Z`. */
+export function utcMinuteOf(ms: number): string {
+  return Temporal.Instant.fromEpochMilliseconds(ms).toString({ smallestUnit: "minute" });
 }
 
 export function absorbedCostNanoUsd(days: readonly PiiModelDay[]): number {

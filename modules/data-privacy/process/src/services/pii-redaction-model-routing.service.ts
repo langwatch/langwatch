@@ -28,7 +28,7 @@ const ORGANIZATION_TTL_MS = 60_000;
 /**
  * Where a batch goes: the model, priced or not, Presidio, or Presidio for a reason it counts:
  * self-hosted without the licence, Cloud at a price no organization admin accepted, Cloud with
- * credits released and nobody paying (ADR-250), or past the month's cap of what LangWatch pays.
+ * credits released and nobody paying (ADR-250). `financing_capped`, past our cap, goes nowhere.
  */
 type Refused = Readonly<{ organizationId: string; firstInAMinute: boolean }>;
 export type PiiRedactionModelRouting =
@@ -197,8 +197,8 @@ export class PiiRedactionModelRoutingService {
 
   /**
    * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a licensed
-   * organization self-hosted, priced for a paid one on Cloud. Without a paid plan it is refused by
-   * plan; one whose traces only LangWatch pays for is not paid. A failed read is `routing_error`.
+   * organization self-hosted or one LangWatch pays for, priced for a paid one on Cloud. No paid
+   * plan is refused by plan, no payer is not paid, a failed read is `routing_error`.
    */
   async evaluationRoutingOf({ projectId }: { projectId: string }): Promise<EvaluationRouting> {
     try {
