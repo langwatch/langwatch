@@ -27,7 +27,6 @@ function renderPicker({ isBatch = true, disabled = false } = {}) {
     <EnginePicker
       value={null}
       onChange={vi.fn()}
-      onOpenDrawer={vi.fn()}
       isMicrobatchEnabled
       isBatch={isBatch}
       disabled={disabled}

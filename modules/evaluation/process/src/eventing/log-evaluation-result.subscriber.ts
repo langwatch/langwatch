@@ -26,6 +26,7 @@ export const logEvaluationResultSchema = canonicalLogRecordSchema.pick({
   wireSpanId: true,
   attributesFlatJson: true,
   acceptedAt: true,
+  repeatInRequest: true,
 });
 
 type LogEvaluationResult = z.output<typeof logEvaluationResultSchema>;
@@ -47,8 +48,9 @@ export function isLogEvaluationResult(record: LogEvaluationResult): boolean {
 }
 
 /**
- * Timed, like an SDK evaluation, by when it was received. The record id is the same on every
- * delivery, so the evaluation's is too; a stale record from a resync reports nothing.
+ * Timed, like an SDK evaluation, by when it was received, and a millisecond later for each result
+ * before it in its request, so the order they were sent in stands. The record id is the same on
+ * every delivery, so the evaluation's is too; a stale record from a resync reports nothing.
  */
 export function createLogEvaluationResultReport(
   deps: LogEvaluationResultDeps,
@@ -62,7 +64,7 @@ export function createLogEvaluationResultReport(
       spanId: record.wireSpanId,
       identity: record.recordId,
       attributes: flatAttributesSchema.parse(JSON.parse(record.attributesFlatJson)),
-      occurredAt: record.acceptedAt,
+      occurredAt: record.acceptedAt + (record.repeatInRequest ?? 0),
       deriveEvaluatorId: deps.deriveEvaluatorId,
     });
     for (const report of reports) await deps.reportEvaluation(report);

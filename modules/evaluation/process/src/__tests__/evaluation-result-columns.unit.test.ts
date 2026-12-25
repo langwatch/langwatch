@@ -321,7 +321,7 @@ describe("Feature: An online evaluation run records its result columns", () => {
     };
     const projection = EvaluationRunFoldProjection.create({ store });
     const columns = {
-      origin: "audit",
+      origin: "backfill",
       engine: "decision",
       judgedOn: "audio",
       reason: "refund_promised",

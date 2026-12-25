@@ -37,6 +37,7 @@ const ENGINE_LABELS = {
   query: "Deterministic",
   pii: "PII detection",
   topics: "Topic clustering",
+  specialised: "Specialised model",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */

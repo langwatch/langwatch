@@ -212,9 +212,9 @@ Feature: Fold projections read back their own state
   # For a fold to treat a missing row as proof that nothing was committed, the
   # store must never decline to write a state it was handed. Otherwise absence
   # means either "new" or "declined" and proves neither. So a state with only a
-  # dimension, or with no identity of its own, still gets a row; readers that
-  # want only aggregates carrying real signal filter on what the row records
-  # rather than on whether it exists.
+  # dimension still gets a row; readers that want only aggregates carrying real
+  # signal filter on what the row records rather than on whether it exists. A
+  # state no event reached is the initial state, so its missing row loses nothing.
   #
   # This binds the folds whose row is the only durable home of their working
   # state, which is what makes a declined write a lost classification. A fold
@@ -230,12 +230,12 @@ Feature: Fold projections read back their own state
     And a reader asking for aggregates with real signal does not see it
     And a missing row therefore proves the aggregate was never committed
 
-  Scenario: no state is unwritable, identity falls back to the aggregate id
-    Given a fold whose row is the only durable home of its working state
-    And a committed state that carries no identity of its own
-    When the fold commits it
-    Then the row is written under the aggregate's id
-    And no state is ever dropped for lacking an identity
+  Scenario: an evaluation fold writes no row for a state no event reached
+    Given an evaluation fold, whose events each name the evaluation
+    And an aggregate whose only events are ones the fold does not apply
+    When a replay commits its state
+    Then no row is written, since the state is still the initial one
+    And a missing row still proves that nothing was committed for the aggregate
 
   Scenario: the redelivery watermark survives the write path
     Given a fold that persists its applied-event set durably next to its state
