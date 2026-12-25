@@ -50,6 +50,13 @@ Feature: Experiment runs keep no key text in their errors
     And the other result reads "[redacted]" in place of the key
 
   @integration
+  Scenario: The stored-error cleanup deletes an expired result whose trace was erased
+    Given a leaked experiment result past its retention that ClickHouse has not deleted yet
+    And its trace deleted forever
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then no row of that result is left
+
+  @integration
   Scenario: The stored-error cleanup finishes from a checkpoint stopped at an expired result
     Given a cleanup that an earlier release stopped at an expired result, with its checkpoint saved just before that result
     When the background step "experiment:redact-stored-evaluator-errors" runs again from that checkpoint

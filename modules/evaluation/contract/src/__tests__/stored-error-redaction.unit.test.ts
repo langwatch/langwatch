@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { redactSecretFragments, SECRET_SHAPED_TEXT_RE2 } from "../evaluator-failure.ts";
 import {
   redactStoredErrorTexts,
+  type StoredErrorKeptCounts,
   type StoredErrorRedactionReport,
   type StoredErrorRows,
 } from "../stored-error-redaction.ts";
@@ -88,9 +89,14 @@ const seed = {
 function sweep(
   rows: StoredErrorRows<Row>,
   { dryRun = false, resumeFrom = null as unknown } = {},
-): Promise<StoredErrorRedactionReport> & { saved: StoredErrorRedactionReport[] } {
+): Promise<StoredErrorRedactionReport> & {
+  saved: StoredErrorRedactionReport[];
+  logged: StoredErrorKeptCounts[];
+} {
   const saved: StoredErrorRedactionReport[] = [];
+  const logged: StoredErrorKeptCounts[] = [];
   const result = redactStoredErrorTexts({
+    logKept: (kept) => void logged.push(kept),
     rows,
     redact,
     findErasedTraceIds: async () => [],
@@ -99,7 +105,7 @@ function sweep(
     resumeFrom,
     save: async (report) => void saved.push(report),
   });
-  return Object.assign(result, { saved });
+  return Object.assign(result, { saved, logged });
 }
 
 describe("redactStoredErrorTexts", () => {
@@ -225,6 +231,7 @@ describe("redactStoredErrorTexts", () => {
     };
 
     const run = redactStoredErrorTexts({
+      logKept: () => undefined,
       rows: cancelledMidPage,
       redact,
       findErasedTraceIds: async () => [],
@@ -252,6 +259,7 @@ describe("redactStoredErrorTexts", () => {
     };
 
     const report = await redactStoredErrorTexts({
+      logKept: () => undefined,
       rows: markedAfterWrite,
       redact,
       findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => erased.includes(id)),
@@ -274,6 +282,7 @@ describe("redactStoredErrorTexts", () => {
     const saved: StoredErrorRedactionReport[] = [];
     const run = (resumeFrom: unknown) =>
       redactStoredErrorTexts({
+        logKept: () => undefined,
         rows,
         redact,
         findErasedTraceIds: async ({ traceIds }) => {
@@ -343,6 +352,7 @@ describe("redactStoredErrorTexts", () => {
       rowsRewritten: 0,
       rowsKept: 0,
       keptRows: [],
+      keptByTenant: [],
       tenantsSkipped: 0,
       skippedTenants: [],
       pendingErasureCheck: {
@@ -356,6 +366,7 @@ describe("redactStoredErrorTexts", () => {
     const saved: StoredErrorRedactionReport[] = [];
     const run = (from: unknown) =>
       redactStoredErrorTexts({
+        logKept: () => undefined,
         rows,
         redact,
         findErasedTraceIds: erasedOnlyOfTenantA,
@@ -398,6 +409,7 @@ describe("redactStoredErrorTexts", () => {
     };
 
     const report = await redactStoredErrorTexts({
+      logKept: () => undefined,
       rows,
       redact,
       findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => id === "trace_a1"),
@@ -430,6 +442,7 @@ describe("redactStoredErrorTexts", () => {
     const saved: StoredErrorRedactionReport[] = [];
     const run = (resumeFrom: unknown) =>
       redactStoredErrorTexts({
+        logKept: () => undefined,
         rows,
         redact,
         findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => id === "trace_a1"),
@@ -582,6 +595,7 @@ describe("redactStoredErrorTexts after a failed page", () => {
     const saved: StoredErrorRedactionReport[] = [];
     const run = (resumeFrom: unknown) =>
       redactStoredErrorTexts({
+        logKept: () => undefined,
         rows,
         redact,
         findErasedTraceIds: async () => [],
@@ -610,6 +624,7 @@ describe("redactStoredErrorTexts after a failed page", () => {
     let saves = 0;
 
     const run = redactStoredErrorTexts({
+      logKept: () => undefined,
       rows,
       redact,
       findErasedTraceIds: async () => [],
@@ -647,5 +662,34 @@ describe("SECRET_SHAPED_TEXT_RE2", () => {
   ])("finds every text the redaction changes: %s", (text) => {
     expect(redactSecretFragments(text)).not.toBe(text);
     expect(prefilter.test(text)).toBe(true);
+  });
+
+  /** @scenario "The stored-error cleanup reports the rows it kept per project" */
+  it("reports the rows it kept by tenant when it finishes and when it fails, with no key", async () => {
+    const keptRow = (key: string): Row => ({ key, traceIds: [], text: LEAKED });
+    const rows = rowsOf({
+      tenant_a: [keptRow("k1"), keptRow("k2")],
+      tenant_b: [keptRow("k3")],
+      tenant_c: [keptRow("k4")],
+    });
+    const keeping: StoredErrorRows<Row> = { ...rows, rewriteErrorTexts: async () => "kept" };
+    const failing: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async ({ tenantId }) => (tenantId === "tenant_c" ? "replaced" : "kept"),
+    };
+    const counts = [
+      { tenantId: "tenant_a", rows: 2 },
+      { tenantId: "tenant_b", rows: 1 },
+    ];
+
+    const failed = sweep(failing);
+    await expect(failed).rejects.toMatchObject({ code: "stored_error_row_kept_changing" });
+    const resumed = sweep(keeping, { resumeFrom: failed.saved.at(-1) });
+    const report = await resumed;
+
+    const all = [...counts, { tenantId: "tenant_c", rows: 1 }];
+    expect(failed.logged).toEqual([{ rowsKept: 3, keptByTenant: counts }]);
+    expect(resumed.logged).toEqual([{ rowsKept: 4, keptByTenant: all }]);
+    expect(report.keptByTenant).toEqual(all);
   });
 });

@@ -540,14 +540,18 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     from,
     resumeFrom = null,
     saved = [],
+    erased = [],
   }: {
     from: StoredErrorClient;
     resumeFrom?: unknown;
     saved?: StoredErrorRedactionReport[];
+    erased?: string[];
   }) =>
     ExperimentStoredErrorRedactionService.create({
       storedErrors: ClickHouseExperimentStoredErrorRepository.create({ client: from }),
-      traces: { findErasedTraceIds: async () => [] },
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => erased.includes(id)),
+      },
     }).redact({
       dryRun: false,
       signal: new AbortController().signal,
@@ -615,6 +619,28 @@ describe("given a leaked result past its retention that ClickHouse has not delet
       { id: "a_before", error: REDACTED },
       { id: "a_expired", error: LEAKED },
       { id: "b_retained", error: REDACTED },
+    ]);
+  });
+
+  /** @scenario "The stored-error cleanup deletes an expired result whose trace was erased" */
+  it("deletes the expired result of an erased trace, and nothing else", async () => {
+    await client.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [
+        { ...stored("c_erased", 49), TraceId: "trace_erased" },
+        { ...stored("c_other", 400), TraceId: "trace_other" },
+      ],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+
+    await redact({ from: dropping(), erased: ["trace_erased"] });
+
+    expect(await storedErrors()).toEqual([
+      { id: "a_before", error: REDACTED },
+      { id: "a_expired", error: LEAKED },
+      { id: "b_retained", error: REDACTED },
+      { id: "c_other", error: REDACTED },
     ]);
   });
 });

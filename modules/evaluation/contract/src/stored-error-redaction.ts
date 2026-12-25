@@ -24,7 +24,7 @@ type Position = z.infer<typeof positionSchema>;
 /**
  * Where a sweep stopped: at `position`, else after `afterTenantId`. Counts add up across runs;
  * `keptRows` and `skippedTenants` name the first 100 rows no copy can replace and tenants no
- * route reaches.
+ * route reaches; `keptByTenant` counts the kept rows of the first 100 tenants.
  */
 const storedErrorRedactionReportSchemaDefinition = z.object({
   afterTenantId: z.string(),
@@ -39,6 +39,7 @@ const storedErrorRedactionReportSchemaDefinition = z.object({
   rowsRewritten: z.number(),
   rowsKept: z.number().default(0),
   keptRows: z.array(z.object({ tenantId: z.string(), key: z.string() })).default([]),
+  keptByTenant: z.array(z.object({ tenantId: z.string(), rows: z.number() })).default([]),
   tenantsSkipped: z.number().default(0),
   skippedTenants: z.array(z.string()).default([]),
   pendingErasureCheck: pendingErasureCheckSchema.nullable().default(null),
@@ -115,6 +116,7 @@ const EMPTY_REPORT: StoredErrorRedactionReport = {
   rowsRewritten: 0,
   rowsKept: 0,
   keptRows: [],
+  keptByTenant: [],
   tenantsSkipped: 0,
   skippedTenants: [],
   pendingErasureCheck: null,
@@ -131,6 +133,9 @@ interface Sweep<Row extends StoredErrorRow> {
   signal: AbortSignal;
   save: (report: StoredErrorRedactionReport) => Promise<void>;
 }
+
+/** The rows a sweep kept, by tenant id and count, never by key or text. */
+export type StoredErrorKeptCounts = Pick<StoredErrorRedactionReport, "rowsKept" | "keptByTenant">;
 
 const isSameRow = <Row>(left: Row, right: Row): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
@@ -486,8 +491,9 @@ async function sweepWeekPages<Row extends StoredErrorRow>({
 }
 
 const MAX_KEPT_ROWS = 100;
+const MAX_KEPT_TENANTS = 100;
 
-/** Adds the rows kept on one page to the count, and their keys up to `MAX_KEPT_ROWS`. */
+/** Adds the rows kept on one page to the counts, and their keys up to `MAX_KEPT_ROWS`. */
 function withKept({
   report,
   tenantId,
@@ -496,11 +502,18 @@ function withKept({
   report: StoredErrorRedactionReport;
   tenantId: string;
   keys: string[];
-}): Pick<StoredErrorRedactionReport, "rowsKept" | "keptRows"> {
+}): Pick<StoredErrorRedactionReport, "rowsKept" | "keptRows" | "keptByTenant"> {
+  if (keys.length === 0) {
+    const { rowsKept, keptRows, keptByTenant } = report;
+    return { rowsKept, keptRows, keptByTenant };
+  }
   const named = keys.map((key) => ({ tenantId, key }));
+  const counted = report.keptByTenant.find((tenant) => tenant.tenantId === tenantId)?.rows ?? 0;
+  const others = report.keptByTenant.filter((tenant) => tenant.tenantId !== tenantId);
   return {
     rowsKept: report.rowsKept + keys.length,
     keptRows: [...report.keptRows, ...named].slice(0, MAX_KEPT_ROWS),
+    keptByTenant: [...others, { tenantId, rows: counted + keys.length }].slice(0, MAX_KEPT_TENANTS),
   };
 }
 
@@ -622,15 +635,39 @@ function finished({
 
 /**
  * Rewrites every stored row whose error text `redact` changes, tenant by tenant and week by week,
- * saving after each page. Counts only rows written; a dry run counts what it would rewrite and
- * saves nothing. Run twice, it rewrites nothing.
+ * saving after each page. A dry run counts what it would rewrite and saves nothing; a second run
+ * rewrites nothing. `logKept` gets the rows kept so far when the run ends, failed or not.
  */
 export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
   resumeFrom,
+  logKept,
   ...sweep
-}: Sweep<Row> & { resumeFrom: unknown }): Promise<StoredErrorRedactionReport> {
+}: Sweep<Row> & {
+  resumeFrom: unknown;
+  logKept: (kept: StoredErrorKeptCounts) => void;
+}): Promise<StoredErrorRedactionReport> {
   const resumed = storedErrorRedactionReportSchema.safeParse(resumeFrom);
-  let report = resumed.success ? resumed.data : EMPTY_REPORT;
+  let last = resumed.success ? resumed.data : EMPTY_REPORT;
+  const save = async (report: StoredErrorRedactionReport): Promise<void> => {
+    last = report;
+    await sweep.save(report);
+  };
+  try {
+    return await sweepAllTenants({ sweep: { ...sweep, save }, from: last });
+  } finally {
+    if (last.rowsKept > 0) logKept({ rowsKept: last.rowsKept, keptByTenant: last.keptByTenant });
+  }
+}
+
+/** Runs the erasure checks left owed, then sweeps every tenant from where `from` stopped. */
+async function sweepAllTenants<Row extends StoredErrorRow>({
+  sweep,
+  from,
+}: {
+  sweep: Sweep<Row>;
+  from: StoredErrorRedactionReport;
+}): Promise<StoredErrorRedactionReport> {
+  let report = from;
 
   if (!sweep.dryRun) report = await runLeftErasureChecks({ sweep, report });
 
