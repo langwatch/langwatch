@@ -231,7 +231,7 @@ export class TraceFacetValuesService {
         facetValuesLogger.warn(
           {
             cacheKey,
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "Background facet-values refresh failed; cached value still served",
         );

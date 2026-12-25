@@ -303,7 +303,17 @@ export class ModelProviderJudgeStructuredService {
     if (verdict.kind !== "given") {
       const reason =
         verdict.kind === "refused" ? judgeInvalidVerdictReasonOf(verdict.error) : verdict.reason;
-      this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
+      // The reason can quote the model's answer: the run shows it, the log keeps its facts.
+      this.logger.warn(
+        {
+          featureKey: feature.key,
+          model,
+          verdict: verdict.kind,
+          reasonLength: reason.length,
+          ...(verdict.kind === "refused" ? { err: verdict.error } : {}),
+        },
+        "The judge gave no valid verdict",
+      );
       throw new AiCallFailedError({
         featureKey: feature.key,
         role: feature.role,

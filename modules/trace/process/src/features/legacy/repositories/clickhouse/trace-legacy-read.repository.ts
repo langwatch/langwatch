@@ -919,7 +919,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces from ClickHouse",
           );
@@ -987,7 +987,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               prefix,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to resolve trace ID by prefix from ClickHouse",
           );
@@ -1139,7 +1139,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               threadId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces by thread ID from ClickHouse",
           );
@@ -1247,7 +1247,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               threadIds,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces by thread IDs from ClickHouse",
           );
@@ -1369,7 +1369,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         this.logger.warn(
           {
             scrollId,
-            error: e instanceof Error ? e.message : e,
+            error: e,
           },
           "Invalid scrollId, starting from beginning",
         );
@@ -1847,7 +1847,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId: input.projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch topic counts from ClickHouse",
           );
@@ -1935,7 +1935,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId: input.projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch customers and labels from ClickHouse",
           );
@@ -2000,7 +2000,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               spanId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch span for prompt studio from ClickHouse",
           );
@@ -2118,7 +2118,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch distinct field names from ClickHouse",
           );
@@ -2813,7 +2813,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       this.logger.warn(
         {
           projectId,
-          error: error instanceof Error ? error.message : error,
+          error,
         },
         "OccurredAt resolve for batch trace read failed; falling back to unbounded summary read",
       );

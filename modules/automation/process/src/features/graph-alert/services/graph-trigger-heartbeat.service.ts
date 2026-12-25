@@ -320,7 +320,7 @@ export class GraphTriggerHeartbeatService {
         {
           projectId,
           source,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "graphTriggerHeartbeat: recency read failed, treating recency as unknown",
       );

@@ -130,7 +130,7 @@ async function settleFailedAttempt({
 }): Promise<void> {
   if (error instanceof GradingViewUnresolvedError && isFinalAttempt(attempt)) {
     logger.error(
-      { tenantId, scenarioRunId, attempt, details: error.message },
+      { tenantId, scenarioRunId, attempt, details: error },
       "Privacy policy still unresolved on the last attempt, scenario evaluations recorded as failed",
     );
     await recordEvaluations({
@@ -145,7 +145,7 @@ async function settleFailedAttempt({
   }
   if (error instanceof TraceDataPendingError) {
     logger.info(
-      { tenantId, scenarioRunId, attempt, details: error.message },
+      { tenantId, scenarioRunId, attempt, details: error },
       "Trace data not there yet, scenario evaluations retried",
     );
   }

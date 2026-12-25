@@ -87,7 +87,7 @@ export class BatchAlertService {
         {
           projectId: window.projectId,
           triggerId: summary.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "a batch alert could not be checked; the settled window is delivered again",
       );

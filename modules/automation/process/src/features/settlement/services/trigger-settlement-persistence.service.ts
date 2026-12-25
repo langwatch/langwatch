@@ -319,7 +319,7 @@ export class TriggerSettlementPersistenceService {
           traceId,
           code: error.code,
           fault: error.fault,
-          error: error.message,
+          error,
           suppressedRefusals,
         },
         "Persist dispatch refused by the automation's saved configuration; not retrying",

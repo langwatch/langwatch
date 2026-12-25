@@ -781,10 +781,7 @@ export class AutomationModule implements AutomationApi {
         clock,
         observability: AutomationSettlementObservabilityService.create({
           capture: (error, extra) =>
-            logger.error(
-              { ...extra, error: error.message },
-              "Automation settlement dispatch failed",
-            ),
+            logger.error({ ...extra, error }, "Automation settlement dispatch failed"),
         }),
         emailHourlyCap: config.emailHourlyCap,
         tenantDailyCap: config.tenantDailyCap,

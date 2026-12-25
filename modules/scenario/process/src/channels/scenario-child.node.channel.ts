@@ -330,6 +330,8 @@ function buildChildProcessEnvironment(
     // against a workflow or code agent.
     [NLP_INTERNAL_SECRET_ENV]: config.nlpInternalSecret,
     ...parent.logSettings,
+    // The supervisor reads each line, and tells the child's own log lines by their JSON.
+    LOG_FORMAT: "json",
     ...scenario,
   };
   const environment: NodeJS.ProcessEnv = {};

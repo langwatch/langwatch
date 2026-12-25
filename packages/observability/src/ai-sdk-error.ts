@@ -18,6 +18,8 @@ export type ErrorFacts = { type: string; message: string; stack?: string } & Rec
 const AI_SDK_MARKER = Symbol.for("vercel.ai.error");
 /** Set by `@langwatch/handled-error` on an error rebuilt from another service's answer. */
 const RELAYED_MARKER = Symbol.for("langwatch.relayed-error");
+/** Set on an error of ours that shares a parser's name: its sentence quotes no input. */
+const OWN_SENTENCE_MARKER = Symbol.for("langwatch.own-sentence");
 const MAX_CHAIN_DEPTH = 8;
 /** Stands for a field whose getter throws. */
 const UNREADABLE = "[unreadable]";
@@ -25,14 +27,23 @@ const UNREADABLE = "[unreadable]";
 /** The names parsers and schemas give their refusals, which quote what they refused. */
 const PARSER_ERROR_NAME = /(?:Parse|Syntax|Validation|Zod)Error$/;
 /** ClickHouse's own names for the same, whose sentence quotes the statement or the value. */
-const CLICKHOUSE_PARSER_TYPE = /^(?:SYNTAX_ERROR|CANNOT_PARSE_\w+)$/;
+const CLICKHOUSE_PARSER_TYPE =
+  /^(?:SYNTAX_ERROR|TYPE_MISMATCH|NO_COMMON_TYPE|(?:CANNOT|UNKNOWN|ILLEGAL|INCORRECT|BAD|NOT|AMBIGUOUS|DUPLICATE|MULTIPLE|INVALID|NO_SUCH|NUMBER_OF|TOO_(?:FEW|MANY)_ARGUMENTS|ARGUMENT|UNSUPPORTED)_\w+)$/;
+
+/** The statuses of a refusal that can name what the caller sent. */
+const REFUSED_INPUT_STATUS: ReadonlySet<unknown> = new Set([400, 404, 409, 422]);
+/** Limits: the reason under them is ClickHouse's sentence on which one, and quotes no input. */
+const LIMIT_CODES: ReadonlySet<unknown> = new Set([
+  "query_memory_exceeded",
+  "query_scan_limit_exceeded",
+]);
 
 /** The fields of a handled error's `meta` that hold an id, a code of ours or a bound. */
 const META_FACT =
-  /^(?:id|model|provider|field|filterField|featureKey|kind|role|reason|resource|capability|action|position|limit|(?:max|min)[A-Z]\w*|\w+(?:Ids?|_id|Count|Ms|Seconds|Status|Type))$/;
+  /^(?:id|model|provider|field|filterField|featureKey|kind|role|reason|resource|capability|action|position|limit|status|(?:max|min)[A-Z]\w*|\w+(?:Ids?|_id|Count|Ms|Seconds|Status|Type))$/;
 
 /** Our own fields that hold a code or an id, kept when they look like one. */
-const NAMED_FIELDS = ["fault", "featureKey", "role", "traceId", "spanId"] as const;
+const NAMED_FIELDS = ["fault", "featureKey", "field", "role", "traceId", "spanId"] as const;
 
 /** The parameters a refusal is logged as naming: a provider can name anything we sent. */
 const KNOWN_PARAMS: ReadonlySet<unknown> = new Set([
@@ -86,8 +97,12 @@ function isAiSdkError(value: Error): value is ForeignError {
 
 /** A schema's refusal; what `safeParse` answers is one without being an `Error`. */
 function isSchemaRefusal(value: object): boolean {
-  const { name, issues } = value as { name?: unknown; issues?: unknown };
-  return Array.isArray(issues) && typeof name === "string" && name.endsWith("ZodError");
+  try {
+    const { name, issues } = value as { name?: unknown; issues?: unknown };
+    return Array.isArray(issues) && typeof name === "string" && name.endsWith("ZodError");
+  } catch {
+    return false;
+  }
 }
 
 export function isErrorValue(value: unknown): value is Error {
@@ -96,8 +111,9 @@ export function isErrorValue(value: unknown): value is Error {
 }
 
 /** A handled refusal of an input it could not read, or of what a provider answered. */
-function refusesWhatWasSent({ httpStatus, fault }: ForeignError): boolean {
-  return httpStatus === 400 || httpStatus === 422 || fault === "provider";
+function refusesWhatWasSent({ code, httpStatus, fault }: ForeignError): boolean {
+  if (LIMIT_CODES.has(code)) return false;
+  return REFUSED_INPUT_STATUS.has(httpStatus) || fault === "provider";
 }
 
 function isParserError(error: ForeignError): boolean {
@@ -202,9 +218,10 @@ type Walk = { seen: Set<unknown>; depth: number };
 
 function factsOf({ error, seen, depth }: { error: ForeignError } & Walk): ErrorFacts {
   seen.add(error);
+  const message = String(error.message);
   const facts = {
     type: nameOf(error),
-    message: withheld(String(error.message)),
+    message: OWN_SENTENCE_MARKER in error ? message : withheld(message),
     ...withoutUndefined({
       stack: stackFramesOf(error),
       code: codeOf(error.code),
@@ -222,15 +239,37 @@ function factsOf({ error, seen, depth }: { error: ForeignError } & Walk): ErrorF
 /** Where a parser or a schema stopped: positions, paths and rules, never the refused value. */
 function parserFactsOf(error: ForeignError): Record<string, unknown> {
   if (isSchemaRefusal(error)) {
-    const { issueCount, issues = [] } = validationMeta(error) ?? {};
-    // The keys a schema did not know are written by the sender, so only the rule is kept.
-    return { issueCount, issues: issues.map(({ keys: _keys, ...issue }) => issue) };
+    const { issueCount, issues } =
+      validationMeta(error, { privacy: "schema-only", schemaPath: wordsOfPath }) ?? {};
+    return { issueCount, issues };
   }
-  const position = / at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(String(error.message));
+  const isClickHouse = CLICKHOUSE_PARSER_TYPE.test(String(error.type));
   return {
-    clickhouseType: CLICKHOUSE_PARSER_TYPE.test(String(error.type)) ? error.type : undefined,
-    position: error instanceof SyntaxError && position ? Number(position[1]) : undefined,
+    clickhouseType: isClickHouse ? error.type : undefined,
+    position: positionOf({ error, isClickHouse }),
   };
+}
+
+function positionOf(input: { error: ForeignError; isClickHouse: boolean }): number | undefined {
+  const { error, isClickHouse } = input;
+  if (!isClickHouse && !(error instanceof SyntaxError)) return undefined;
+  const pattern = isClickHouse
+    ? /failed at position (\d+)/
+    : / at position (\d+)(?: \(line \d+ column \d+\))?$/;
+  const position = pattern.exec(String(error.message));
+  return position ? Number(position[1]) : undefined;
+}
+
+/** A schema's path by its numbers and single short words: a record's key is the sender's text. */
+export function wordsOfPath(path: readonly unknown[]): string {
+  if (path.length === 0) return "<root>";
+  return path.map(pathPartOf).join("").replace(/^\./, "");
+}
+
+function pathPartOf(part: unknown): string {
+  if (typeof part === "number") return `[${part}]`;
+  const text = String(part);
+  return /^[A-Za-z_$][\w$-]{0,39}$/.test(text) ? `.${text}` : `.${withheld(text)}`;
 }
 
 /** The ids, codes and bounds of a handled error's `meta`; its other fields can quote a caller. */
