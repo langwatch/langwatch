@@ -1,3 +1,4 @@
+import { createTenantId, FoldProjectionExecutor } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -171,6 +172,33 @@ describe("evaluationAnalytics fold projection — slim row derivation", () => {
       expect(row.status).toBe("error");
       expect(row.passed).toBeNull();
       expect(row.score).toBeNull();
+    });
+  });
+
+  describe("given an evaluation reported again while its first report is still cached", () => {
+    /** @scenario "The analytics row of an evaluation reported again holds its latest result" */
+    it("holds the latest result", async () => {
+      const idempotencyKey = "proj-eval:eval-1:reported";
+      const report = (passed: boolean) => ({
+        ...createEvaluationReportedEvent({ status: "processed", passed, score: passed ? 1 : 0 }),
+        id: passed ? "evt-b" : "evt-a",
+        idempotencyKey,
+      });
+      const cached = makeFold().apply(makeFold().init(), report(false));
+      const fold = EvaluationAnalyticsFoldProjection.create({
+        store: {
+          store: async () => {},
+          get: async () => ({ kind: "folded" as const, state: cached }),
+          getWithApplied: async () => ({ state: cached, appliedEventIds: [idempotencyKey] }),
+        },
+      });
+
+      const state = await new FoldProjectionExecutor().execute(fold, report(true), {
+        aggregateId: "eval-1",
+        tenantId: createTenantId(TENANT),
+      });
+
+      expect(state).toMatchObject({ passed: true, score: 1 });
     });
   });
 
