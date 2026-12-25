@@ -4,10 +4,13 @@
  */
 
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
+import type { dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
+import type { planTrpc } from "@langwatch/entitlement-contract";
 import type { evaluationTrpc } from "@langwatch/evaluation-contract";
 import type { evaluatorTrpc } from "@langwatch/evaluator-contract";
 import type { modelProviderTrpc } from "@langwatch/model-provider-contract";
 import type { monitorTrpc } from "@langwatch/monitor-contract";
+import type { tracesTrpc } from "@langwatch/trace-contract";
 
 /** One experiment, as the legacy-wizard check reads it. */
 export type MonitorExperimentRow = {
@@ -72,6 +75,9 @@ export type MonitorApiMap = ContractApiMap<typeof monitorTrpc> &
   ContractApiMap<typeof evaluationTrpc> &
   ContractApiMap<typeof evaluatorTrpc> &
   ContractApiMap<typeof modelProviderTrpc> &
+  ContractApiMap<typeof dataPrivacyTrpc> &
+  ContractApiMap<typeof tracesTrpc> &
+  ContractApiMap<typeof planTrpc> &
   BorrowedProcedures;
 
 /**

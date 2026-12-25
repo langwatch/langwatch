@@ -1,27 +1,18 @@
 /**
- * The editor's "When it runs and what happens" section: which version an existing evaluation
- * uses, whether it judges every match or a sample, and the follow-up actions a peer lends. The
- * daily cap sits on the cost strip.
+ * The editor's "When it runs and what happens" section: whether it judges every match or a
+ * sample, and the follow-up actions a peer lends. The daily cap sits on the cost strip; the
+ * version an evaluation follows is pinned from History.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { DeployLabelSelect } from "@langwatch/design-system/deploy-label-select";
 import { InputGroup } from "@langwatch/design-system/input-group";
 import { Box, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
 import { useState, type ReactNode } from "react";
 
-import { EditorRow, RowField } from "../elements/editor-row.tsx";
+import { EditorRow } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
-
-/** The labels the Uses version picker offers, with the version each points at. */
-export type UsesVersion = Readonly<{
-  value: string | undefined;
-  onChange: (label: string | undefined) => void;
-  labels: { label: string; version: number }[];
-  latestVersion: number | null;
-}>;
 
 const RUN_MODES = [
   { value: "every", label: "Every match" },
@@ -99,9 +90,9 @@ function SampleControl({
 function FollowUpActions() {
   return (
     <EditorRow
-      label="Follow-up actions"
+      label="Follow-up"
       testId="follow-up-actions"
-      helper="Follow-up actions cannot be set up here yet."
+      helper="These cannot be set up here yet."
     >
       {FOLLOW_UPS.map((action) => (
         <HStack
@@ -131,60 +122,66 @@ export function WhenItRunsSection({
   sample,
   onSampleChange,
   sampleError,
-  uses,
   followUps,
+  batchItems,
+  batchLimitNote,
+  batchOverlapNote,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
   sampleError?: string | undefined;
-  /** Present only for a saved evaluation, which has versions to pick from. */
-  uses?: UsesVersion | undefined;
   /** The follow-up actions row a peer lends; absent, the row says it cannot be set up yet. */
   followUps?: ReactNode;
+  /** At batch level, what a batch judges ("traces"): every match, never a sample. */
+  batchItems?: string | undefined;
+  /** At batch level, said when a window matches more than one batch judges. */
+  batchLimitNote?: string | undefined;
+  /** At batch level, said when windows overlap and an item is judged more than once. */
+  batchOverlapNote?: string | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
     <EditorSection number={3} title="When it runs and what happens" testId="when-it-runs">
       <VStack align="stretch" gap={2}>
-        {uses && (
-          <RowField label="Uses version">
-            <HStack gap={3} flexWrap="wrap">
-              <DeployLabelSelect
-                aria-label="Uses version"
-                value={uses.value}
-                onChange={uses.onChange}
-                labels={uses.labels}
-                latestVersion={uses.latestVersion}
-                data-testid="uses-version"
-              />
-              <Text textStyle="xs" color="fg.muted">
-                {uses.value
-                  ? `Follows ${uses.value} from the next trace; a removed label runs the latest version.`
-                  : "Runs the latest version, every save."}
+        {batchItems ? (
+          <EditorRow label="Runs on" testId="batch-runs-on">
+            <VStack align="start" gap={1}>
+              <Text textStyle="sm" color="fg.muted">
+                {`Every match in the batch, up to 10,000 ${batchItems}.`}
               </Text>
-            </HStack>
-          </RowField>
+              {batchLimitNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
+                  {batchLimitNote}
+                </Text>
+              )}
+              {batchOverlapNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-overlap-note">
+                  {batchOverlapNote}
+                </Text>
+              )}
+            </VStack>
+          </EditorRow>
+        ) : (
+          <EditorRow label="Runs on">
+            <SegmentedControl
+              size="xs"
+              aria-label="Runs on"
+              items={RUN_MODES}
+              value={mode}
+              onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
+            />
+            <SampleControl
+              key={mode}
+              sample={sample}
+              isSample={mode === "sample"}
+              onChange={onSampleChange}
+              error={sampleError}
+            />
+          </EditorRow>
         )}
 
-        <EditorRow label="Runs on">
-          <SegmentedControl
-            size="xs"
-            aria-label="Runs on"
-            items={RUN_MODES}
-            value={mode}
-            onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
-          />
-          <SampleControl
-            key={mode}
-            sample={sample}
-            isSample={mode === "sample"}
-            onChange={onSampleChange}
-            error={sampleError}
-          />
-        </EditorRow>
-
         {followUps ? (
-          <EditorRow label="Follow-up actions" testId="follow-up-actions">
+          <EditorRow label="Follow-up" testId="follow-up-actions">
             {followUps}
           </EditorRow>
         ) : (

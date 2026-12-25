@@ -9,7 +9,6 @@ import {
   isInstantEvalSpendBillable,
   pickInstantEvalJudgementRoutedSpend,
   pickInstantEvalRoutedSpend,
-  instantEvalSkipped,
   type InstantEvalClassification,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeCall,
@@ -23,12 +22,6 @@ import {
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
-import type {
-  InstantEvalClassifierChannel,
-  InstantEvalRateLimiter,
-} from "../channels/instant-eval-classifier.channel.ts";
-import type { InstantEvalDecisionModelChannel } from "../channels/instant-eval-decision-model.channel.ts";
-import type { InstantEvalProviderSpend } from "../channels/instant-eval-judge.channels.ts";
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import type { InstantEvalJudgeAdmission } from "../rules/instant-eval-judge-refusal.rules.ts";
@@ -39,52 +32,63 @@ import {
 } from "../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeAdmissionService } from "./instant-eval-judge-admission.service.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
-import { InstantEvalJudgeOwnModelUsageService } from "./instant-eval-judge-own-model-usage.service.ts";
-import type { InstantEvalJudgeRouterService } from "./instant-eval-judge-router.service.ts";
+import {
+  type InstantEvalJudgeClassifyDeps,
+  InstantEvalJudgeClassifyService,
+} from "./instant-eval-judge-classify.service.ts";
+import {
+  InstantEvalJudgeSpendAppendService,
+  type InstantEvalJudgeSpendOutbox,
+} from "./instant-eval-judge-spend-append.service.ts";
 
 const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:judge");
 
 /** The two levels the judge call logs at, injected so a test can read them. */
 type InstantEvalJudgeLogger = Pick<Logger, "warn" | "error">;
 
-type InstantEvalJudgeServiceDeps = Readonly<{
-  repositories: Pick<InstantEvalJudgeRepositories, "projects" | "usageBilling" | "spend" | "holds">;
-  /** LangWatch's own classifier; absent where the deployment holds no key. */
-  classifier: InstantEvalClassifierChannel | undefined;
-  /** An organization's own decision model, unmetered and uncapped (ADR-182 decision 7). */
-  decisionModels: InstantEvalDecisionModelChannel;
-  /** Where an own model's provider tokens are written; absent writes nothing (ADR-193). */
-  spend?: InstantEvalProviderSpend;
-  /** Paces every classify send over the module's own rate buckets. */
-  limiter: InstantEvalRateLimiter;
-  /** Answers a call that carries a route. */
-  router: InstantEvalJudgeRouterService;
-  /** The router's prices; a routed spend is priced from its cost at this markup. */
-  routePricing: InstantEvalJudgeRoutePricing;
-  /** LangWatch cloud, the only install a judge call is answered on. */
-  isCloud: boolean;
-  /** Appends the priced fact; the judge's spend row and gateway's ledger row follow from it. */
-  recordSpendPriced: (fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>;
-  mintRequestId: () => string;
-  /** A judge call's hold id; its own source, so a hold never takes a spend request id. */
-  mintHoldId?: () => string;
-  now: () => Instant;
-  /** The most a routed search call can cost us, in nano-USD; none when the call does not route. */
-  routedSearchCeilingNanoUsd?: (
-    input: Pick<InstantEvalClassification, "text" | "questions">,
-  ) => number | undefined;
-  /** The published rates; a test names its own so a price comes out round. */
-  pricing?: InstantEvalPricing;
-  logger?: InstantEvalJudgeLogger;
-}>;
+type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> &
+  Readonly<{
+    repositories: Pick<
+      InstantEvalJudgeRepositories,
+      "projects" | "usageBilling" | "spend" | "holds"
+    >;
+    /** The router's prices; a routed spend is priced from its cost at this markup. */
+    routePricing: InstantEvalJudgeRoutePricing;
+    /** LangWatch cloud, the only install a judge call is answered on. */
+    isCloud: boolean;
+    /** Appends the priced fact; the judge's spend row and gateway's ledger row follow from it. */
+    recordSpendPriced: (fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>;
+    /** Keeps a priced fact the queue did not take, for the worker to append later. */
+    spendOutbox: InstantEvalJudgeSpendOutbox;
+    mintRequestId: () => string;
+    /** A judge call's hold id; its own source, so a hold never takes a spend request id. */
+    mintHoldId?: () => string;
+    now: () => Instant;
+    /** The most a routed search call can cost us, in nano-USD; none when it does not route. */
+    routedSearchCeilingNanoUsd?: (
+      input: Pick<InstantEvalClassification, "text" | "questions">,
+    ) => number | undefined;
+    /** The published rates; a test names its own so a price comes out round. */
+    pricing?: InstantEvalPricing;
+    logger?: InstantEvalJudgeLogger;
+    /** Waits between spend append retries; a test passes one that returns at once. */
+    sleep?: (ms: number) => Promise<void>;
+  }>;
 
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
-  private readonly ownModelUsage: InstantEvalJudgeOwnModelUsageService;
+  private readonly classify: InstantEvalJudgeClassifyService;
   private readonly admission: InstantEvalJudgeAdmissionService;
+  private readonly spendAppend: InstantEvalJudgeSpendAppendService;
 
   private constructor(private readonly deps: InstantEvalJudgeServiceDeps) {
     this.logger = deps.logger ?? defaultLogger;
+    this.spendAppend = InstantEvalJudgeSpendAppendService.create({
+      recordSpendPriced: deps.recordSpendPriced,
+      outbox: deps.spendOutbox,
+      logger: this.logger,
+      ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    });
     const { repositories, classifier, isCloud } = deps;
     this.admission = InstantEvalJudgeAdmissionService.create({
       repositories,
@@ -92,87 +96,31 @@ export class InstantEvalJudgeService {
       isCloud,
       logger: this.logger,
     });
-    this.ownModelUsage = InstantEvalJudgeOwnModelUsageService.create({
-      spend: deps.spend,
-      logger: this.logger,
-      now: deps.now,
-      mintRequestId: deps.mintRequestId,
-    });
+    this.classify = InstantEvalJudgeClassifyService.create({ ...deps, logger: this.logger });
   }
 
   static create(deps: InstantEvalJudgeServiceDeps): InstantEvalJudgeService {
     return new InstantEvalJudgeService(deps);
   }
 
-  /**
-   * One unmetered classify, the one dispatch `judge` and the Api's `classify` share: an own
-   * decision model, else the router for a routed call, else LangWatch's classifier, else a skip.
-   */
-  async classifyOnce({
-    projectId,
-    text,
-    questions,
-    signal,
-    decisionModel,
-    route,
-    costCeiling,
-    requestKey,
-    countsTowardBreaker,
-  }: InstantEvalClassification & {
-    requestKey?: string | undefined;
-  }): Promise<InstantEvalJudgement> {
-    const signalArgs = signal ? [signal] : [];
-    if (decisionModel) {
-      const startedAt = this.deps.now().epochMilliseconds;
-      const { providerUsage, ...judgement } = await this.deps.decisionModels.classify(
-        { text, questions, decisionModel },
-        ...signalArgs,
-      );
-      // The AI gateway already recorded this call against its key; a second row would bill twice.
-      if (decisionModel.meteredBy === "gateway") return judgement;
-      await this.ownModelUsage.record({
-        projectId,
-        model: decisionModel.model,
-        providerUsage,
-        startedAt,
-        requestKey,
-      });
-      return judgement;
-    }
-    const { classifier, limiter, router } = this.deps;
-    // The router skips a missing classifier itself, and its table may never reach it.
-    if (route) {
-      return router.classify({
-        projectId,
-        text,
-        questions,
-        route,
-        ...(signal ? { signal } : {}),
-        ...(costCeiling ? { costCeiling } : {}),
-      });
-    }
-    if (!classifier) return instantEvalSkipped("classifier_not_configured");
-    return classifier.classify(
-      {
-        projectId,
-        text,
-        questions,
-        limiter,
-        ...(countsTowardBreaker === false ? { countsTowardBreaker } : {}),
-      },
-      ...signalArgs,
-    );
+  /** One unmetered classify by whichever judge the call names; see the classify service. */
+  classifyOnce(
+    input: Parameters<InstantEvalJudgeClassifyService["classify"]>[0],
+  ): Promise<InstantEvalJudgement> {
+    return this.classify.classify(input);
   }
 
   async judge({
     requestKey,
     billedAs,
     spendModel,
+    virtualKeyId,
+    onlineEvaluation,
     ...call
   }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = call;
     if (decisionModel) {
-      const judgement = await this.classifyOnce({ ...call, requestKey });
+      const judgement = await this.classifyOnce({ ...call, requestKey, onlineEvaluation });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
     const admission = await this.admit({
@@ -183,24 +131,23 @@ export class InstantEvalJudgeService {
     if (admission.outcome === "refused") return admission;
 
     const { organizationId, spentNanoUsd, posted } = admission;
+    const named = { requestKey, spendModel, virtualKeyId, onlineEvaluation };
     // An uncapped organization, or a paid model call (ADR-252), has no free budget to hold.
     if (spentNanoUsd === undefined) {
-      return this.judgeAdmitted({
-        spend: { organizationId, projectId, requestKey, spendModel, billedAs },
-        call,
-      });
+      return this.judgeAdmitted({ spend: { organizationId, projectId, billedAs, ...named }, call });
     }
     const capped = { organizationId, spentNanoUsd, posted };
     // Only a routed search call has a whole plan to hold; any other call holds as it sends.
     const isSearch = call.route?.job === "search";
     const planNanoUsd = isSearch ? this.deps.routedSearchCeilingNanoUsd?.(call) : undefined;
-    const routed = await this.judgeHeld({ capped, requestKey, spendModel, call, planNanoUsd });
+    const held = { capped, named };
+    const routed = await this.judgeHeld({ ...held, call, planNanoUsd });
     if (planNanoUsd === undefined || routed.outcome === "judged" || !this.deps.classifier) {
       return routed;
     }
     // The plan did not fit, so nothing was sent: the classifier's own worst case may still fit.
     const { route: _route, ...unrouted } = call;
-    const answer = await this.judgeHeld({ capped, requestKey, spendModel, call: unrouted });
+    const answer = await this.judgeHeld({ ...held, call: unrouted });
     return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
   }
 
@@ -210,14 +157,16 @@ export class InstantEvalJudgeService {
    */
   private async judgeHeld({
     capped,
-    requestKey,
-    spendModel,
+    named,
     call,
     planNanoUsd,
   }: {
     capped: Parameters<InstantEvalJudgeService["callHoldOf"]>[0];
-    requestKey: string | undefined;
-    spendModel: string | undefined;
+    /** Who the call is charged to and under which id, beside its organization. */
+    named: Pick<
+      InstantEvalJudgeSpendTarget,
+      "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
+    >;
     call: InstantEvalClassification;
     planNanoUsd?: number | undefined;
   }): Promise<InstantEvalJudgeAnswer> {
@@ -227,8 +176,7 @@ export class InstantEvalJudgeService {
     const spend = {
       organizationId,
       projectId: call.projectId,
-      requestKey,
-      spendModel,
+      ...named,
       holdId: hold.id,
       beforeRecord: (priceUsd: number) => hold.finish({ priceUsd }),
     };
@@ -294,8 +242,13 @@ export class InstantEvalJudgeService {
     if (!isInstantEvalSpendBillable(judgement))
       return { outcome: "judged", judgement, priceUsd: 0 };
 
-    const { inputTokens, costNanoUsd } = judgement;
-    const priceUsd = await this.priceAndRecord({ ...spend, inputTokens, costNanoUsd });
+    const { inputTokens, outputTokens, costNanoUsd } = judgement;
+    const priceUsd = await this.priceAndRecord({
+      ...spend,
+      inputTokens,
+      outputTokens,
+      costNanoUsd,
+    });
     return { outcome: "judged", judgement, priceUsd };
   }
 
@@ -323,7 +276,8 @@ export class InstantEvalJudgeService {
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;
-        const { inputTokens, costNanoUsd } = error;
+        const { virtualKeyId, onlineEvaluation } = spend;
+        const { inputTokens, outputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
           priceUsd = await this.priceAndRecord({
@@ -332,9 +286,12 @@ export class InstantEvalJudgeService {
             holdId,
             beforeRecord,
             inputTokens,
+            outputTokens,
             costNanoUsd,
             spendModel,
             billedAs,
+            virtualKeyId,
+            onlineEvaluation,
           });
         } catch (recordError) {
           this.logger.error(
@@ -345,6 +302,7 @@ export class InstantEvalJudgeService {
         }
         throw new InstantEvalJudgeStoppedError({
           inputTokens,
+          outputTokens,
           costNanoUsd,
           priceUsd,
           cause: error.cause,
@@ -366,13 +324,18 @@ export class InstantEvalJudgeService {
     holdId,
     beforeRecord,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     model,
     spendModel,
     requests,
     billedAs,
+    virtualKeyId,
+    onlineEvaluation,
   }: InstantEvalJudgeSpendTarget & {
     inputTokens: number;
+    /** What the answer reported; kept on the fact, never priced here. */
+    outputTokens?: number | undefined;
     costNanoUsd: number | undefined;
     model?: string | undefined;
     requests?: number | undefined;
@@ -386,6 +349,7 @@ export class InstantEvalJudgeService {
         mint: this.deps.mintRequestId,
       }),
       inputTokens,
+      outputTokens,
       occurredAt: this.deps.now().epochMilliseconds,
       requests,
       ...this.pricing(),
@@ -394,20 +358,29 @@ export class InstantEvalJudgeService {
       holdId,
     });
     await beforeRecord?.(priceUsd);
-    await this.record({ fact: billedAs ? { ...fact, billedAs } : fact });
+    // The classifier was paid, so a cancelled caller still records.
+    await this.spendAppend.append({
+      fact: {
+        ...fact,
+        ...(billedAs ? { billedAs } : {}),
+        ...(virtualKeyId ? { virtualKeyId } : {}),
+        ...(onlineEvaluation ? { onlineEvaluation } : {}),
+      },
+    });
     return priceUsd;
   }
 
   /**
    * A run's or judged query's spend, under the organization its caller resolved: no project
    * placement and no budget is read here, since runs keep their own $1 check (decision 12).
-   * A fact that cannot be stored throws, so a run's finish retries onto the same request id.
+   * A fact neither the queue nor the outbox took throws, so a run's finish retries onto its id.
    */
   async recordSpend({
     organizationId,
     projectId,
     requestId,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     routedInputTokens,
     requests,
@@ -421,6 +394,7 @@ export class InstantEvalJudgeService {
       projectId,
       requestId,
       inputTokens,
+      outputTokens,
       occurredAt,
       requests,
       runId,
@@ -428,7 +402,12 @@ export class InstantEvalJudgeService {
       ...this.pricing(),
       routed: this.priced(pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens })),
     });
-    await this.deps.recordSpendPriced(fact);
+    await this.spendAppend.appendOnce({ fact });
+  }
+
+  /** The worker's side of a fact kept in the outbox: one append; a throw is retried there. */
+  recordKeptSpend(input: { fact: InstantEvalJudgeSpendPricedEventData }): Promise<void> {
+    return this.spendAppend.recordKept(input);
   }
 
   /** A routed spend is priced from its routed cost at the router's prices; none, as before. */
@@ -438,26 +417,5 @@ export class InstantEvalJudgeService {
 
   private pricing(): { pricing?: InstantEvalPricing } {
     return this.deps.pricing ? { pricing: this.deps.pricing } : {};
-  }
-
-  /**
-   * The classifier was paid, so a cancelled caller still records. A fact that cannot be appended
-   * is logged and the verdict kept, as a judged query does today (ADR-174 decision 8).
-   */
-  private async record({ fact }: { fact: InstantEvalJudgeSpendPricedEventData }): Promise<void> {
-    try {
-      await this.deps.recordSpendPriced(fact);
-    } catch (error) {
-      this.logger.error(
-        {
-          error,
-          organizationId: fact.organizationId,
-          projectId: fact.projectId,
-          requestId: fact.requestId,
-          priceNanoUsd: fact.priceNanoUsd,
-        },
-        "Instant Evals judge spend could not be recorded; the verdict is kept",
-      );
-    }
   }
 }

@@ -453,7 +453,7 @@ describe("GroupQueue claimed-job recovery", () => {
       expect(await deadLetter("j3", "")).toBe("claim-lost");
       expect(
         await q.scripts.stage({ ...stageJob("j2", 200), claimToken: slow!.claimToken }),
-      ).toEqual({ isNew: false, orphanedValue: "", claimLost: true });
+      ).toEqual({ isNew: false, orphanedValue: "", claimLost: true, refused: false });
 
       expect(newOwnerRecord).toEqual({
         token: current!.claimToken,

@@ -1,38 +1,34 @@
 /**
- * The closed set of codes a stored evaluator error message reads as. A run stores only free
- * text, which may hold trace text or a provider echo, so outside readers get the code alone.
- * Patterns are RE2 and JavaScript alike and match the lowercased message.
+ * The closed set of codes a stored error reads as: the evaluator failure taxonomy's causes. The
+ * stored cause decides, the text only without one. Outside readers get the code alone, since the
+ * text may hold trace text or a provider echo.
  */
+import {
+  EVALUATOR_FAILURE_CAUSE_PATTERNS,
+  parseEvaluatorFailureCause,
+  evaluatorFailureCauseSchema,
+} from "@langwatch/evaluation-contract";
+
 export const EVALUATOR_ERROR_CODE_PATTERNS: readonly (readonly [code: string, pattern: string])[] =
-  [
-    [
-      "evaluator_input_too_large",
-      "input is too large|payload too large|entity too large|\\b413\\b",
-    ],
-    ["evaluator_missing_field", " is required for .* evaluator"],
-    ["evaluator_not_found", "evaluator[^.]* not found"],
-    ["trace_not_evaluatable", "is not evaluatable"],
-    ["timeout", "timed out|timeout|deadline exceeded"],
-    ["rate_limited", "rate limit|too many requests|\\b429\\b"],
-    ["context_length_exceeded", "context length|context window|maximum context|too many tokens"],
-    ["content_filtered", "content filter|content_filter|content management policy"],
-    [
-      "provider_auth",
-      "unauthori[sz]ed|invalid api key|incorrect api key|authentication|\\b401\\b|\\b403\\b",
-    ],
-    [
-      "evaluator_unavailable",
-      "\\b50[234]\\b|service unavailable|bad gateway|connection refused|econnrefused|econnreset|socket hang up",
-    ],
-  ];
+  EVALUATOR_FAILURE_CAUSE_PATTERNS;
 
 /** A message that is already one plain lowercase word or snake_case code, kept as it is. */
 export const EVALUATOR_ERROR_PLAIN_CODE_PATTERN = "^[a-z][a-z0-9]*(_[a-z0-9]+)*$";
 export const EVALUATOR_ERROR_PLAIN_CODE_MAX_LENGTH = 48;
 export const EVALUATOR_ERROR_OTHER_CODE = "other";
 
-/** The code one stored error message reads as; the memory twin of the ClickHouse expression. */
-export function evaluatorErrorCodeOf(message: string | null): string {
+/** The stored causes that read as their own code; `evaluator_error` names none. */
+const CODED_CAUSES: readonly string[] = evaluatorFailureCauseSchema.options.filter(
+  (cause) => cause !== "evaluator_error",
+);
+
+/** The code one stored error reads as; the memory twin of the ClickHouse expression. */
+export function evaluatorErrorCodeOf(
+  message: string | null,
+  { reason }: { reason?: string | null | undefined } = {},
+): string {
+  const cause = parseEvaluatorFailureCause(reason);
+  if (cause) return cause === "evaluator_error" ? EVALUATOR_ERROR_OTHER_CODE : cause;
   const text = (message ?? "").replace(/^ +| +$/g, "");
   if (
     text.length <= EVALUATOR_ERROR_PLAIN_CODE_MAX_LENGTH &&
@@ -48,20 +44,32 @@ export function evaluatorErrorCodeOf(message: string | null): string {
 }
 
 /**
- * The ClickHouse expression over `column` with the same answer as `evaluatorErrorCodeOf`.
+ * The ClickHouse expression over the error `column`, and the `reasonColumn` holding its stored
+ * cause, with the same answer as `evaluatorErrorCodeOf`.
  * Patterns and codes travel as query parameters, so no message text leaves ClickHouse.
  */
-export function evaluatorErrorCodeSql({ column }: { column: string }): {
+export function evaluatorErrorCodeSql({
+  column,
+  reasonColumn,
+}: {
+  column: string;
+  reasonColumn: string;
+}): {
   sql: string;
-  params: Record<string, string | number>;
+  params: Record<string, string | number | readonly string[]>;
 } {
-  const params: Record<string, string | number> = {
+  const params: Record<string, string | number | readonly string[]> = {
+    errorCodedCauses: CODED_CAUSES,
+    errorUncodedCause: "evaluator_error",
     errorPlainCode: EVALUATOR_ERROR_PLAIN_CODE_PATTERN,
     errorPlainCodeMax: EVALUATOR_ERROR_PLAIN_CODE_MAX_LENGTH,
     errorOtherCode: EVALUATOR_ERROR_OTHER_CODE,
   };
   const text = `trim(BOTH ' ' FROM ifNull(${column}, ''))`;
+  const reason = `ifNull(${reasonColumn}, '')`;
   const arms = [
+    `${reason} = {errorUncodedCause:String}, {errorOtherCode:String}`,
+    `has({errorCodedCauses:Array(String)}, ${reason}), ${reason}`,
     `lengthUTF8(${text}) <= {errorPlainCodeMax:UInt32} AND match(${text}, {errorPlainCode:String}), ${text}`,
   ];
   EVALUATOR_ERROR_CODE_PATTERNS.forEach(([code, pattern], index) => {

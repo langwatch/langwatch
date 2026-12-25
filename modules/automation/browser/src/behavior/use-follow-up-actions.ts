@@ -4,9 +4,17 @@
  */
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 
+import { provesDatasetDeletion } from "../model/dataset-list.ts";
+import type { NamedRef } from "../model/delivery-draft.ts";
 import type { FollowUpBlockState } from "../model/follow-up-block.ts";
 import { api } from "./automation-api.ts";
-import { useProjectDatasets, useSlackConnections } from "./use-automation-reads.ts";
+import { useOrganizationTeamProject } from "./automation-session.ts";
+import {
+  useAnnotationQueues,
+  useOrganizationMembers,
+  useProjectDatasets,
+  useSlackConnections,
+} from "./use-automation-reads.ts";
 
 /** The evaluation's live follow-up actions; none for an evaluation not saved yet. */
 export function useFollowUpActions({
@@ -48,7 +56,26 @@ export function useFollowUpDestinations({ projectId }: { projectId: string }) {
       kind,
     })),
     datasets: (datasets.data ?? []).map(({ id, name }) => ({ id, name })),
+    datasetsLoaded: provesDatasetDeletion(datasets),
   };
+}
+
+/**
+ * Every person and queue an annotation queue action can name, by the id it stores; undefined until
+ * the server answered both this visit, so a cached list never reads someone as gone.
+ */
+export function useFollowUpParticipants(): readonly NamedRef[] | undefined {
+  const { organization, project } = useOrganizationTeamProject();
+  const queues = useAnnotationQueues({ projectId: project?.id });
+  const people = useOrganizationMembers({ organizationId: organization?.id });
+  const isFresh = [queues, people].every(
+    (read) => read.isFetchedAfterMount && !read.isFetching && !read.isError,
+  );
+  if (!isFresh || !queues.data || !people.data) return undefined;
+  return [
+    ...queues.data.map(({ id, name }) => ({ id: `queue-${id}`, name: name ?? "" })),
+    ...people.data.members.map(({ user }) => ({ id: `user-${user.id}`, name: user.name ?? "" })),
+  ];
 }
 
 /** Writes the set and puts the answer in the cache the block reads. */
@@ -58,12 +85,15 @@ export function useSaveFollowUpActions({ projectId }: { projectId: string }) {
   return async ({
     monitorId,
     actions,
+    seen,
   }: {
     monitorId: string;
     actions: FollowUpActionDraft[];
+    /** The stored actions the draft was read from; one saved since in another tab stays. */
+    seen?: string[] | undefined;
   }): Promise<void> => {
     const before = utils.automation.findFollowUpActions.getData({ projectId, monitorId }) ?? [];
-    const saved = await save.mutateAsync({ projectId, monitorId, actions });
+    const saved = await save.mutateAsync({ projectId, monitorId, actions, seen });
     utils.automation.findFollowUpActions.setData({ projectId, monitorId }, saved);
     for (const trigger of saved) {
       utils.automation.getTriggerById.setData({ projectId, triggerId: trigger.id }, trigger);

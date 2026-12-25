@@ -11,9 +11,12 @@ import {
   isOwnDecisionModelId,
 } from "@langwatch/model-provider-contract";
 
-import type {
-  InstantEvalJudge,
-  InstantEvalJudgeInputs,
+import {
+  INSTANT_EVAL_CONTENT_KEYS,
+  INSTANT_EVAL_PROMPT_PLACEHOLDER,
+  type InstantEvalJudge,
+  type InstantEvalJudgeInputs,
+  type InstantEvalNamedInput,
 } from "./instant-eval-judge-question.rules.ts";
 
 /**
@@ -101,13 +104,50 @@ function defaultOf({ evaluatorType, key }: { evaluatorType: string; key: string 
 }
 
 /** The judge's mapped fields as text: structured values as JSON, each context as its text. */
-export function instantEvalJudgeInputsOf(data: Record<string, unknown>): InstantEvalJudgeInputs {
+export function instantEvalJudgeInputsOf({
+  data,
+  prompt,
+}: {
+  data: Record<string, unknown>;
+  /** The judge's prompt: a variable it names, such as `{{conversation}}`, is read too. */
+  prompt: string;
+}): InstantEvalJudgeInputs {
   const contexts = contextsOf(data.contexts);
-  return {
+  const content: InstantEvalJudgeInputs = {
     ...(data.input === undefined || data.input === null ? {} : { input: textOf(data.input) }),
     ...(data.output === undefined || data.output === null ? {} : { output: textOf(data.output) }),
     ...(contexts.length === 0 ? {} : { contexts }),
   };
+  const named = namedInputsOf({ data, prompt });
+  const texts = [content.input, content.output, ...contexts, ...named.map(({ text }) => text)];
+  const isBlank = texts.every((text) => !text?.trim());
+  const read = isBlank ? unnamedConversationOf(data) : named;
+  return { ...content, ...(read.length === 0 ? {} : { named: read }) };
+}
+
+/** The transcript of a conversation the prompt never names: the only text there is to judge. */
+function unnamedConversationOf({ conversation }: Record<string, unknown>): InstantEvalNamedInput[] {
+  return typeof conversation === "string" && conversation.trim()
+    ? [{ name: "conversation", text: conversation }]
+    : [];
+}
+
+/** Each variable the prompt names, once, in prompt order, that the mapped data holds. */
+function namedInputsOf({
+  data,
+  prompt,
+}: {
+  data: Record<string, unknown>;
+  prompt: string;
+}): InstantEvalNamedInput[] {
+  const names = new Set(
+    [...prompt.matchAll(INSTANT_EVAL_PROMPT_PLACEHOLDER)].map(([, name]) => name ?? ""),
+  );
+  return [...names].flatMap((name) => {
+    if (!name || INSTANT_EVAL_CONTENT_KEYS.includes(name) || !Object.hasOwn(data, name)) return [];
+    const value = data[name];
+    return value === undefined || value === null ? [] : [{ name, text: textOf(value) }];
+  });
 }
 
 function textOr({ value, fallback }: { value: unknown; fallback: unknown }): string {

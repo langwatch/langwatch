@@ -1,4 +1,6 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
+
+import type { OnlineEvaluationBackfillRefusal } from "./online-evaluation-backfill.ts";
 
 export class EvaluationRestExperimentNotFoundError extends HandledError {
   declare readonly code: "not_found";
@@ -61,6 +63,32 @@ export class EvaluationReportUnavailableError extends HandledError {
   }
 }
 
+/**
+ * A plain JSON evaluate call whose judge did not answer before the edge proxy would cut it.
+ * `customer` because the fix is the caller's (an event stream), and so the copy is not masked.
+ */
+export class EvaluationResponseTimeoutError extends HandledError {
+  declare readonly code: "evaluation_response_timeout";
+
+  constructor({ waitedMs }: { waitedMs: number }) {
+    super(
+      "evaluation_response_timeout",
+      `The judge did not finish within ${Math.round(waitedMs / 1000)} seconds, the longest a plain JSON request can stay open. ` +
+        "The judge keeps going, and its result may still be recorded. To wait for the grade, send the header " +
+        "`Accept: text/event-stream` (the LangWatch SDKs send it from Python langwatch 2.3.0 and TypeScript langwatch 3.3.0), " +
+        "or grade the traces you already send with online evaluations.",
+      {
+        httpStatus: 504,
+        fault: "customer",
+        retryable: false,
+        meta: { waitedMs },
+        ...remediation("evaluation_response_timeout"),
+      },
+    );
+    this.name = "EvaluationResponseTimeoutError";
+  }
+}
+
 /** The online evaluations list or Results tab read while the editor flag is off (ADR-245). */
 export class OnlineEvaluationsEditorNotEnabledError extends HandledError {
   declare readonly code: "online_evaluations_editor_not_enabled";
@@ -86,5 +114,136 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
       { httpStatus: 403, fault: "customer" },
     );
     this.name = "OnlineEvaluationTestUnavailableError";
+  }
+}
+
+/** An evaluation a backfill cannot count, or that is turned off (ADR-277). */
+export class OnlineEvaluationBackfillRefusedError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_refused";
+
+  constructor({ refusal }: { refusal: OnlineEvaluationBackfillRefusal }) {
+    super("online_evaluation_backfill_refused", BACKFILL_REFUSALS[refusal], {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { refusal },
+    });
+    this.name = "OnlineEvaluationBackfillRefusedError";
+  }
+}
+
+const BACKFILL_REFUSALS: Readonly<Record<OnlineEvaluationBackfillRefusal, string>> = {
+  off: "Turn the evaluation on to backfill it.",
+  not_on_arrival: "Only an evaluation that judges arriving traces can be backfilled.",
+  no_query: "Only an evaluation with a query can be backfilled. Edit it to add one.",
+  outdated_query: "The evaluation's query was saved by an earlier version. Save it again first.",
+  batch_level: "A scheduled evaluation cannot be backfilled.",
+  runs_after_another: "An evaluation that runs after another one cannot be backfilled.",
+};
+
+/** A start of a backfill whose evaluation is no longer the one its preview counted. */
+export class OnlineEvaluationBackfillChangedError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_changed";
+
+  constructor() {
+    super(
+      "online_evaluation_backfill_changed",
+      "The evaluation changed after its traces were counted. Count them again, then start it.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBackfillChangedError";
+  }
+}
+
+/** Previews of a project's backfills asked more often than its traces can be counted. */
+export class OnlineEvaluationBackfillPreviewBusyError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_preview_busy";
+
+  constructor() {
+    super(
+      "online_evaluation_backfill_preview_busy",
+      "The traces were counted many times in the last minute. Wait a minute, then count again.",
+      { httpStatus: 429, fault: "customer", retryable: true },
+    );
+    this.name = "OnlineEvaluationBackfillPreviewBusyError";
+  }
+}
+
+/** A second backfill of an evaluation while one runs. */
+export class OnlineEvaluationBackfillRunningError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_running";
+
+  constructor() {
+    super(
+      "online_evaluation_backfill_running",
+      "A backfill of this evaluation is already running. Stop it or wait until it is done.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBackfillRunningError";
+  }
+}
+
+/** A backfill that pays a judge, started without the amount it stops at. */
+export class OnlineEvaluationBackfillAmountRequiredError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_amount_required";
+
+  constructor() {
+    super("online_evaluation_backfill_amount_required", "Enter the most this backfill may spend.", {
+      httpStatus: 422,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBackfillAmountRequiredError";
+  }
+}
+
+export class OnlineEvaluationBackfillNotFoundError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_not_found";
+
+  constructor() {
+    super("online_evaluation_backfill_not_found", "This backfill does not exist.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBackfillNotFoundError";
+  }
+}
+
+/** A backtest names a dataset the project does not have, or one that was archived. */
+export class OnlineEvaluationBacktestDatasetNotFoundError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_dataset_not_found";
+
+  constructor() {
+    super("online_evaluation_backtest_dataset_not_found", "The dataset was not found.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBacktestDatasetNotFoundError";
+  }
+}
+
+/** A backtest points a variable or the expected answer at a column the dataset does not have. */
+export class OnlineEvaluationBacktestColumnMissingError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_column_missing";
+
+  constructor(columns: readonly string[]) {
+    super(
+      "online_evaluation_backtest_column_missing",
+      `The dataset has no column named ${columns.join(", ")}.`,
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestColumnMissingError";
+  }
+}
+
+/** Topic clustering finds topics over a window: no verdict per past trace or dataset row. */
+export class OnlineEvaluationBacktestTopicsUnsupportedError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_topics_unsupported";
+
+  constructor() {
+    super(
+      "online_evaluation_backtest_topics_unsupported",
+      "Topic clustering finds topics over a whole window, so it cannot be run on past traces or dataset rows one by one.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestTopicsUnsupportedError";
   }
 }

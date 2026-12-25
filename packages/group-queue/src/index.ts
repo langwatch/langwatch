@@ -24,7 +24,7 @@ export type {
 export { sendPreparedInOrder } from "./boundedStaging.ts";
 export { EXHAUSTED_OUTCOMES, type ExhaustedOutcome } from "./deadLetter.ts";
 export { defineGroupQueue } from "./definition.ts";
-export { GROUP_QUEUE_CONFIG, GroupQueueProcessor } from "./groupQueue.ts";
+export { GROUP_QUEUE_CONFIG, GroupQueueProcessor, longestRetryChainMs } from "./groupQueue.ts";
 export {
   GroupQueueDependenciesAdapter,
   type GroupQueueDependenciesAdapterOptions,
@@ -36,9 +36,11 @@ export {
   GroupQueueError,
   HandBackGroupQueueError,
   isQueueStagingClosed,
+  isTenantBacklogFull,
   NonRetryableGroupQueueError,
   QueueStagingClosedError,
   refusesRetry,
+  TenantBacklogFullError,
 } from "./errors.ts";
 export type { MintStorageUri, ObjectStore } from "./storage.ts";
 export { readTenantClaimedGroups } from "./tenantClaims.ts";

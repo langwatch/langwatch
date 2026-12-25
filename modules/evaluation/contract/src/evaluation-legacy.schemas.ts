@@ -6,6 +6,8 @@ import type {
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorFailureKindSchema, type EvaluatorFailureKind } from "./evaluator-failure.ts";
+
 const evaluatorParamsSchemaDefinition = z.object({
   evaluator: z
     .string()
@@ -99,7 +101,13 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
+    ),
+  thread_id: z
+    .string()
+    .optional()
+    .describe(
+      "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
     ),
 });
 export interface EvaluationInputSchema extends Named<typeof evaluationInputSchemaDefinition> {}
@@ -107,14 +115,31 @@ export const evaluationInputSchema: EvaluationInputSchema = evaluationInputSchem
 
 export type EvaluationRESTParams = z.infer<typeof evaluationInputSchema>;
 
+/** The body a guardrail door documents: the variables may be top-level keys, or a thread alone. */
+const guardrailInputSchemaDefinition = z.object({
+  ...evaluationInputSchemaDefinition.shape,
+  data: z
+    .looseObject({})
+    .optional()
+    .describe(
+      "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
+    ),
+});
+export interface GuardrailInputSchema extends Named<typeof guardrailInputSchemaDefinition> {}
+export const guardrailInputSchema: GuardrailInputSchema = guardrailInputSchemaDefinition;
+
 /**
  * What an evaluate door answers with: the evaluator's own result minus the
  * traceback, plus the guardrail verdict when the call asked for one.
  */
 export type EvaluationRESTResult = (
   | EvaluationResult
-  | EvaluationResultSkipped
-  | Omit<EvaluationResultError, "traceback">
+  | (EvaluationResultSkipped & { code?: string })
+  | (Omit<EvaluationResultError, "traceback"> & {
+      kind?: EvaluatorFailureKind;
+      code?: string;
+      hint?: string;
+    })
 ) & {
   passed?: boolean | null;
 };
@@ -135,6 +160,12 @@ const evaluateResponseSchemaDefinition = z.union([
   }),
   z.object({
     status: z.literal("skipped"),
+    code: z
+      .string()
+      .optional()
+      .describe(
+        "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+      ),
     details: z.string().optional().describe("Why the evaluator declined to score this input"),
     cost: z
       .object({ currency: z.string(), amount: z.number() })
@@ -143,18 +174,40 @@ const evaluateResponseSchemaDefinition = z.union([
     passed: z
       .boolean()
       .optional()
-      .describe("Always true in guardrail mode, so a skip does not block"),
+      .describe(
+        "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
+      ),
   }),
   z.object({
     status: z.literal("error"),
     error_type: z
       .literal("EVALUATOR_ERROR")
       .describe("Constant: the evaluator's own type is not exposed"),
-    details: z.string(),
+    kind: evaluatorFailureKindSchema
+      .optional()
+      .describe("Why the evaluator could not run, as a stable code"),
+    code: z
+      .string()
+      .optional()
+      .describe(
+        "On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`",
+      ),
+    meta: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe("What the code needs to be acted on, such as the missing field"),
+    hint: z.string().optional().describe("What to do about it"),
+    details: z
+      .string()
+      .describe(
+        "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted",
+      ),
     passed: z
       .boolean()
       .optional()
-      .describe("Always true in guardrail mode, so a failure does not block"),
+      .describe(
+        "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
+      ),
   }),
 ]);
 export interface EvaluateResponseSchema extends Named<typeof evaluateResponseSchemaDefinition> {}
@@ -172,6 +225,8 @@ const evaluateErrorSchemaDefinition = z.object({
     .record(z.string(), z.unknown())
     .optional()
     .describe("What the code needs to be acted on, such as the missing field"),
+  retryable: z.boolean().optional().describe("True when the same call can simply be sent again"),
+  passed: z.boolean().optional().describe("False on a guardrail call that was cut before it ran"),
 });
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;

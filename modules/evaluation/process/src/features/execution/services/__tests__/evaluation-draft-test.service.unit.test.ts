@@ -16,8 +16,11 @@ import {
   onlineEvaluationTestPreviewInputSchema,
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestPreviewInput,
+  type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
   type MonitorApi,
@@ -26,10 +29,13 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
+import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -94,7 +100,19 @@ function harness({
   quotaCheckMs = 0,
   canSeeCosts = true,
   pageRowCap = Number.POSITIVE_INFINITY,
+  mapped = {},
+  droppedCategories = [],
+  keptDays = 0,
+  files = {},
 }: {
+  /** The files of each trace's input and output, or a store that cannot give a trace. */
+  files?: Record<string, JudgeTraceMedia> | "unreadable";
+  /** How many days the project keeps traces; 0 keeps them for good. */
+  keptDays?: number;
+  /** What every trace lost at ingestion. */
+  droppedCategories?: string[];
+  /** What the draft's own mappings build for each trace; a trace left out gives a skip. */
+  mapped?: Record<string, Record<string, unknown>>;
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
   canSeeCosts?: boolean;
@@ -116,6 +134,8 @@ function harness({
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
+  const inputReads: Parameters<EvaluationExecutionService["readInputs"]>[0][] = [];
+  const fileReads: Parameters<EvaluationExecutionService["readTraceMedia"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async () => ({
       project: { id: PROJECT_ID, lwqlKey: "key" },
@@ -147,19 +167,42 @@ function harness({
         .slice(0, limit);
       return {
         columns: [{ name: "TraceId", type: "String" }],
-        rows: ids.map((TraceId) => ({ TraceId })),
+        rows: ids.map((TraceId) => {
+          const conversation = traces[TraceId]?.ConversationId;
+          return conversation === undefined
+            ? { TraceId }
+            : { TraceId, ConversationId: conversation };
+        }),
       } as never;
     },
     hydrateLangWatchQLTextPage: async (input) => {
       pages.push(input);
+      const isRead = (id: string) => {
+        const conversation = traces[id]?.ConversationId;
+        const { conversationIds } = input;
+        return (
+          typeof conversation !== "string" ||
+          conversationIds === undefined ||
+          conversationIds.includes(conversation)
+        );
+      };
       const rows = input.traceIds
-        .filter((TraceId) => TraceId in traces)
+        .filter((TraceId) => TraceId in traces && isRead(TraceId))
         .map((TraceId) => ({ TraceId, ...traces[TraceId] }));
       return { rows: rows.slice(0, pageRowCap), isComplete: rows.length <= pageRowCap };
     },
   });
-  const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
+  const described: string[] = [];
+  const describedSchedules: unknown[] = [];
+  const monitors = createApiFixture<MonitorApi>({
+    describeQuery: async ({ level, schedule }) => {
+      described.push(level);
+      describedSchedules.push(schedule);
+      return description;
+    },
+  });
   const costs: EvaluationCostRecord[] = [];
+  const topics = MemoryEvaluationTopicsChannel.create();
   const service = EvaluationDraftTestService.create({
     flag: { isOn: async () => flag },
     monitors,
@@ -170,6 +213,20 @@ function harness({
         return run(input);
       },
     },
+    execution: {
+      readInputs: async (input) => {
+        inputReads.push(input);
+        const data = mapped[input.traceId];
+        if (data === undefined) return { kind: "skipped", details: "Nothing to read" };
+        const lost = { droppedCategories, systemInstructions: "", traceMedia: {} };
+        return { kind: "built", data: { type: "default", data }, ...lost };
+      },
+      readTraceMedia: async (input) => {
+        fileReads.push(input);
+        if (files === "unreadable") throw new Error("the trace cannot be read");
+        return files[input.traceId] ?? {};
+      },
+    },
     costs: {
       recordEntry: async (entry) => {
         costs.push(entry);
@@ -177,18 +234,37 @@ function harness({
         return { id: entry.id };
       },
     },
+    topics,
     traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
+    retention: { getRetentionDays: async () => keptDays },
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs, counted };
+  return {
+    service,
+    keyPasses,
+    pages,
+    runs,
+    inputReads,
+    fileReads,
+    costs,
+    counted,
+    described,
+    describedSchedules,
+    topics,
+  };
 }
 
-function previewOf(limit = 5) {
+function previewOf(
+  limit = 5,
+  at: { level?: string; query?: string; mapped?: OnlineEvaluationTestPreviewInput["mapped"] } = {},
+) {
   return onlineEvaluationTestPreviewInputSchema.parse({
     projectId: PROJECT_ID,
-    query: QUERY,
+    query: at.query ?? QUERY,
     limit,
+    ...(at.level === undefined ? {} : { level: at.level }),
+    ...(at.mapped === undefined ? {} : { mapped: at.mapped }),
   });
 }
 
@@ -198,6 +274,9 @@ async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
     (error: unknown) => error,
   );
 }
+
+const CONVERSATION_QUERY =
+  "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations WHERE TraceCount > 1";
 
 describe("Feature: Test an unsaved online evaluation on the project's own traces", () => {
   describe("given traces of the last 7 days, two of which the draft's query matches", () => {
@@ -247,6 +326,109 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
   });
 
+  describe("given a member who picks the range the test reads", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const over = (window: OnlineEvaluationTestWindow) => ({ ...inputOf(), window });
+    const newest = (keyPasses: readonly LangWatchQLPassInput[]) =>
+      keyPasses.map(({ pass }) =>
+        pass.kind === "keys" ? [pass.newestSinceMs, pass.newestUntilMs] : [],
+      );
+
+    /** @scenario "A test reads the range the member picks, newest first" */
+    it("reads both passes over the last 30 days, the newest matches first", async () => {
+      const { service, keyPasses, pages } = harness();
+
+      const result = await service.test({ input: over({ days: 30 }), by: USER });
+
+      expect(keyPasses[0]?.window).toEqual({ fromMs: NOW - 30 * DAY_MS });
+      expect(pages[0]?.window).toEqual({ fromMs: NOW - 30 * DAY_MS });
+      expect(newest(keyPasses)).toEqual([
+        [NOW - DAY_MS, undefined],
+        [NOW - 30 * DAY_MS, undefined],
+      ]);
+      expect(result.window.to).toBe("2026-12-13T12:00:00Z");
+    });
+
+    /** @scenario "A custom range ends where the member ends it" */
+    it("takes only the matches before the end of a custom range", async () => {
+      const { service, keyPasses } = harness();
+
+      const result = await service.test({
+        input: over({ from: "2026-12-01T00:00:00Z", to: "2026-12-05T00:00:00Z" }),
+        by: USER,
+      });
+
+      const [from, to] = [Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 5)];
+      expect(newest(keyPasses)).toEqual([
+        [to - DAY_MS, to],
+        [from, to],
+      ]);
+      expect(result.window).toEqual({ from: "2026-12-01T00:00:00Z", to: "2026-12-05T00:00:00Z" });
+    });
+
+    /** @scenario "A range never reads past the project's retention" */
+    it("starts the range at the oldest day the project keeps and says so", async () => {
+      const { service, keyPasses } = harness({ keptDays: 14 });
+
+      const listed = await service.preview({
+        input: { ...previewOf(), window: { days: 90 } },
+        by: USER,
+      });
+      const within = await service.preview({
+        input: { ...previewOf(), window: { days: 7 } },
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.window).toEqual({ fromMs: NOW - 14 * DAY_MS });
+      expect(listed.cutToDays).toBe(14);
+      expect(within.cutToDays).toBeNull();
+    });
+
+    /** @scenario "A range never reads past the project's retention" */
+    it("reads nothing for a custom range that ended before the oldest kept day", async () => {
+      const { service, keyPasses, runs } = harness({ keptDays: 14 });
+
+      const result = await service.test({
+        input: over({ from: "2026-10-01T00:00:00Z", to: "2026-10-05T00:00:00Z" }),
+        by: USER,
+      });
+
+      expect(result.traces).toEqual([]);
+      expect(keyPasses).toEqual([]);
+      expect(runs).toEqual([]);
+    });
+
+    /** @scenario "A range longer than 90 days, or one that ends before it starts, is refused" */
+    it("refuses an unbounded, a reversed and an over long range before any read", () => {
+      const refused: unknown[] = [
+        { days: 91 },
+        { days: 0 },
+        { from: "2026-12-01T00:00:00Z" },
+        { from: "2026-12-05T00:00:00Z", to: "2026-12-01T00:00:00Z" },
+        { from: "2026-01-01T00:00:00Z", to: "2026-12-01T00:00:00Z" },
+      ];
+      for (const window of refused) {
+        expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), window })).toBe(false);
+      }
+    });
+
+    /** @scenario "A batch draft tested over a picked range reads it as one period" */
+    it("binds a batch draft's period to the picked range", async () => {
+      const { service, keyPasses } = harness();
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+
+      await service.test({
+        input: { ...inputOf({ level: "batch", schedule }), window: { days: 7 } },
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.timeWindow).toEqual({
+        start: "2026-12-06T12:00:00.000Z",
+        end: "2026-12-13T12:00:00.000Z",
+      });
+    });
+  });
+
   describe("given a deterministic draft whose query selects matched", () => {
     /** @scenario "Test it reads the result from the page pass without calling an evaluator" */
     it("reads Matched and No match from each row at no cost, with no evaluator call", async () => {
@@ -284,7 +466,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   });
 
   describe("when the member asks for 3 traces of a project with 5 matches", () => {
-    /** @scenario "A test reads at most the number of traces it asks for, up to 10" */
+    /** @scenario "A test reads at most the number of traces it asks for, up to 50" */
     it("asks the keys pass for 3 ids, one more to learn there are more, and runs 3", async () => {
       const traces = Object.fromEntries(
         ["t1", "t2", "t3", "t4", "t5"].map((id) => [id, { input: id, output: id }]),
@@ -298,7 +480,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.hasMore).toBe(true);
     });
 
-    /** @scenario "A test reads at most the number of traces it asks for, up to 10" */
+    /** @scenario "A test reads at most the number of traces it asks for, up to 50" */
     it("reads on past rows that repeat a trace until it has distinct traces", async () => {
       const traces = Object.fromEntries(
         ["t1", "t2", "t3"].map((id) => [id, { input: id, output: id }]),
@@ -316,9 +498,9 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.hasMore).toBe(true);
     });
 
-    it("refuses a test asking for more than 10 traces before any read", () => {
-      expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 10))).toBe(true);
-      expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 11 })).toBe(false);
+    it("refuses a test asking for more than 50 traces before any read", () => {
+      expect(onlineEvaluationTestInputSchema.validate(inputOf({}, 50))).toBe(true);
+      expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), limit: 51 })).toBe(false);
     });
   });
 
@@ -400,7 +582,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     it("answers a trace whose variables the evaluator cannot read as that trace's error", async () => {
       const conversation = { ...PLAN.variables[0]!, name: "conversation" };
       const { service, runs } = harness({
-        traces: { "trace-a": { conversation: "not a list" }, "trace-b": { input: "b" } },
+        traces: { "trace-a": { conversation: 42 }, "trace-b": { input: "b" } },
         description: {
           valid: true,
           matchPlan: { ...PLAN, variables: [...PLAN.variables, conversation] },
@@ -413,35 +595,60 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces.map((trace) => trace.status)).toEqual(["error", "processed"]);
       expect(result.traces[0]?.details).toMatch(/^The evaluator failed on this trace/);
     });
+
+    /** @scenario A built-in judge reads the selected conversation transcript as written */
+    it("hands a conversation transcript selected as text to the judge unchanged", async () => {
+      const conversation = { ...PLAN.variables[0]!, name: "conversation" };
+      const transcript = "# Conversation `c1`\n\n- **Turns:** 1\n\n**User:** hi";
+      const { service, runs } = harness({
+        traces: { "trace-a": { conversation: transcript } },
+        description: {
+          valid: true,
+          matchPlan: { ...PLAN, variables: [...PLAN.variables, conversation] },
+        } as MonitorQueryDescription,
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.data).toMatchObject({ data: { conversation: transcript } });
+    });
   });
 
   describe("given a test whose time runs out before every trace is judged", () => {
     /** @scenario "A test stops starting calls once its time is up" */
     it("aborts the running calls and skips the traces not started", async () => {
       const traces = Object.fromEntries(
-        ["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => [id, { input: id }]),
+        Array.from({ length: 11 }, (_, i) => [`t${i + 1}`, { input: `t${i + 1}` }]),
       );
       const aborted: string[] = [];
+      // The time runs out as the tenth call starts, not on a clock a busy machine can outrun.
+      const deadline = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      onTestFinished(() => timeout.mockRestore());
       const { service, runs } = harness({
         traces,
-        deadlineMs: 20,
+        deadlineMs: 500,
         run: (input) =>
           new Promise(() => {
             input.signal?.addEventListener("abort", () =>
               aborted.push(String(input.data.data.input)),
             );
+            if (runs.length === 10) deadline.abort();
           }),
       });
 
-      const result = await service.test({ input: inputOf({}, 6), by: USER });
+      const result = await service.test({ input: inputOf({}, 11), by: USER });
 
-      expect(runs).toHaveLength(5);
-      expect(aborted).toEqual(["t1", "t2", "t3", "t4", "t5"]);
-      expect(result.traces.slice(0, 5).map((trace) => trace.details)).toEqual(
-        Array(5).fill("The test ran out of time while this trace was being judged."),
+      expect(timeout.mock.calls).toEqual([[500]]);
+      expect(runs).toHaveLength(10);
+      expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
+      expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(
+        Array(10).fill("The test ran out of time while this trace was being judged."),
       );
-      expect(result.traces[5]).toMatchObject({
-        traceId: "t6",
+      expect(result.traces[10]).toMatchObject({
+        traceId: "t11",
         status: "skipped",
         details: "The test ran out of time before this trace was judged.",
       });
@@ -476,7 +683,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   describe("given a call that answers just before the deadline, its cost row still writing", () => {
     /** @scenario "Each call's cost is a Cost row of type EVALUATION_TEST" */
     it("keeps the verdict and its cost in the answer, the row written behind it", async () => {
-      const { service, costs } = harness({ deadlineMs: 50, costWriteMs: 2_000 });
+      const { service, costs } = harness({ deadlineMs: 1_000, costWriteMs: 2_000 });
 
       const result = await service.test({ input: inputOf(), by: USER });
 
@@ -564,6 +771,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
           { traceId: "trace-b", variables: traces["trace-b"] },
         ],
         hasMore: false,
+        cutToDays: null,
       });
       expect(runs).toEqual([]);
       expect(costs).toEqual([]);
@@ -614,8 +822,8 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    it("refuses a preview asking for more than 10 traces before any read", () => {
-      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 11 })).toBe(
+    it("refuses a preview asking for more than 50 traces before any read", () => {
+      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 51 })).toBe(
         false,
       );
     });
@@ -681,8 +889,8 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces[0]?.details).toContain("larger than a test can read");
     });
 
-    it("refuses an empty list or more than 10 named traces", () => {
-      const ids = Array.from({ length: 11 }, (_, index) => `t${index}`);
+    it("refuses an empty list or more than 50 named traces", () => {
+      const ids = Array.from({ length: 51 }, (_, index) => `t${index}`);
       for (const traceIds of [[], ids]) {
         expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), traceIds })).toBe(false);
       }
@@ -704,18 +912,35 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    /** @scenario "Only a trace-level draft can be tested" */
-    it("refuses a conversation or batch draft, naming the level", async () => {
-      for (const level of ["conversation", "batch"] as const) {
-        const { service, keyPasses } = harness();
+    /** @scenario "A batch-level draft is judged on the latest closed window of its schedule" */
+    it("binds a batch draft's period to its schedule's latest closed window", async () => {
+      const { service, keyPasses, pages, describedSchedules } = harness();
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
 
-        const error = await refusalOf(service.test({ input: inputOf({ level }), by: USER }));
+      const result = await service.test({
+        input: inputOf({ level: "batch", schedule }),
+        by: USER,
+      });
 
-        expect((error as MonitorQueryInvalidError).issues).toEqual([
-          expect.objectContaining({ field: "level", code: "test_level_unsupported" }),
-        ]);
-        expect(keyPasses).toEqual([]);
-      }
+      const day = { start: "2026-12-12T00:00:00.000Z", end: "2026-12-13T00:00:00.000Z" };
+      expect(keyPasses[0]?.timeWindow).toEqual(day);
+      expect(keyPasses[0]?.window).toBeUndefined();
+      expect(pages[0]?.timeWindow).toEqual(day);
+      expect(result.window).toEqual({ from: "2026-12-12T00:00:00Z", to: "2026-12-13T00:00:00Z" });
+      expect(describedSchedules).toEqual([schedule]);
+    });
+
+    /** @scenario "A batch-level draft with no schedule reads the latest closed day" */
+    it("binds a batch draft without a schedule to the latest closed UTC day", async () => {
+      const { service, keyPasses, describedSchedules } = harness();
+
+      await service.test({ input: inputOf({ level: "batch" }), by: USER });
+
+      expect(describedSchedules).toEqual([{ cron: "0 0 * * *", timezone: "UTC" }]);
+      expect(keyPasses[0]?.timeWindow).toEqual({
+        start: "2026-12-12T00:00:00.000Z",
+        end: "2026-12-13T00:00:00.000Z",
+      });
     });
 
     /** @scenario "A query that does not select TraceId is refused" */
@@ -756,6 +981,181 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
   });
 
+  describe("given a trace whose captured input leaves an image out", () => {
+    const image = {
+      kind: "image",
+      source: { type: "stored", projectId: PROJECT_ID, id: "cat" },
+    } as const;
+    const media = {
+      input: { text: "what is it?", files: [image] },
+      output: { text: "a cat", files: [] },
+    };
+    const traces = { "trace-a": { input: "what is it?", output: "a cat" } };
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it("hands the judge the trace's files, read as the member, and keeps the variables", async () => {
+      const { service, runs, fileReads } = harness({ traces, files: { "trace-a": media } });
+
+      await service.test({ input: inputOf(), by: USER });
+
+      expect(runs[0]?.traceMedia).toEqual(media);
+      expect(runs[0]?.data.data).toMatchObject(traces["trace-a"]);
+      expect(fileReads).toEqual([
+        { projectId: PROJECT_ID, traceId: "trace-a", protections: { canSeeCosts: true } },
+      ]);
+    });
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it("answers with an error where the trace cannot be read", async () => {
+      const { service, runs } = harness({ traces, files: "unreadable" });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(runs).toEqual([]);
+      expect(result.traces[0]).toMatchObject({ status: "error", variables: traces["trace-a"] });
+    });
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it.each([
+      ["an evaluator that reads no files", inputOf({ evaluatorType: "langevals/exact_match" })],
+      ["a conversation", inputOf({ level: "conversation" })],
+    ])("reads no trace for %s", async (_name, input) => {
+      const { service, fileReads } = harness({ traces, files: { "trace-a": media } });
+
+      await service.test({ input, by: USER });
+
+      expect(fileReads).toEqual([]);
+    });
+
+    /** @scenario "A draft that selects its own variables is judged with the trace's files" */
+    it("reads no trace for a preview", async () => {
+      const { service, fileReads } = harness({ traces, files: { "trace-a": media } });
+
+      await service.preview({ input: previewOf(), by: USER });
+
+      expect(fileReads).toEqual([]);
+    });
+  });
+
+  describe("given an evaluation whose query selects no variables, sent with its mappings", () => {
+    const MAPPINGS = {
+      mapping: { input: { source: "input" }, output: { source: "output" } },
+      expansions: [],
+    };
+    const withoutVariables = {
+      description: {
+        valid: true,
+        matchPlan: { ...PLAN, variables: [] },
+      } as MonitorQueryDescription,
+      traces: { "trace-a": {}, "trace-b": {} },
+      mapped: { "trace-a": { input: "hi", output: "hello" } },
+    };
+
+    /** @scenario "A draft without variables is judged on the evaluation's own mappings" */
+    it.each([
+      { level: "trace" as const, readAt: "trace" },
+      { level: "conversation" as const, readAt: "thread" },
+    ])("judges what the mappings build at $level level", async ({ level, readAt }) => {
+      const { service, runs, inputReads } = harness(withoutVariables);
+
+      const result = await service.test({
+        input: inputOf({ level, mappings: MAPPINGS }),
+        by: USER,
+      });
+
+      expect(inputReads).toHaveLength(2);
+      expect(inputReads[0]).toMatchObject({
+        traceId: "trace-a",
+        evaluatorType: "langevals/llm_boolean",
+        mappings: MAPPINGS,
+        level: readAt,
+        protections: { canSeeCosts: true },
+      });
+      expect(runs.map((run) => run.data)).toEqual([
+        { type: "default", data: { input: "hi", output: "hello" } },
+      ]);
+      expect(result.traces).toEqual([
+        expect.objectContaining({
+          traceId: "trace-a",
+          status: "processed",
+          variables: { input: "hi", output: "hello" },
+        }),
+        expect.objectContaining({
+          traceId: "trace-b",
+          status: "skipped",
+          details: "Nothing to read",
+          variables: {},
+        }),
+      ]);
+    });
+
+    /** @scenario "A draft on a trace that lost content at ingestion is judged with what it lost" */
+    it("names what the trace lost to the run", async () => {
+      const { service, runs } = harness({
+        ...withoutVariables,
+        droppedCategories: ["input"],
+      });
+
+      await service.test({ input: inputOf({ mappings: MAPPINGS }), by: USER });
+
+      expect(runs.map((run) => run.droppedCategories)).toEqual([["input"]]);
+    });
+
+    /** @scenario "A preview without variables lists the data the mappings give" */
+    it("lists the data and judges nothing", async () => {
+      const { service, runs, inputReads } = harness(withoutVariables);
+
+      const preview = await service.preview({
+        input: previewOf(5, {
+          mapped: {
+            evaluatorType: "langevals/llm_boolean",
+            mappings: null,
+            settings: { max_tokens: 4000 },
+          },
+        }),
+        by: USER,
+      });
+
+      expect(inputReads[0]).toMatchObject({ mappings: null, settings: { max_tokens: 4000 } });
+      expect(preview.traces).toEqual([
+        { traceId: "trace-a", variables: { input: "hi", output: "hello" } },
+        { traceId: "trace-b", variables: {} },
+      ]);
+      expect(runs).toEqual([]);
+    });
+
+    /** @scenario "The query's variables win over the mappings sent with them" */
+    it("reads no mapping when the query selects variables", async () => {
+      const { service, runs, inputReads } = harness({ mapped: withoutVariables.mapped });
+
+      await service.test({ input: inputOf({ mappings: MAPPINGS }), by: USER });
+
+      expect(inputReads).toEqual([]);
+      expect(runs[0]?.data.data).toMatchObject({ input: "hi", output: "hello" });
+    });
+
+    /** @scenario "A query that selects no named variable is refused" */
+    it("still asks a batch for a variable, whose judge reads the query alone", async () => {
+      const { service, inputReads } = harness(withoutVariables);
+
+      const error = await refusalOf(
+        service.test({
+          input: inputOf({
+            level: "batch",
+            mappings: MAPPINGS,
+            schedule: { cron: "0 0 * * *", timezone: "UTC" },
+          }),
+          by: USER,
+        }),
+      );
+
+      expect((error as MonitorQueryInvalidError).issues).toEqual([
+        expect.objectContaining({ code: "no_variables" }),
+      ]);
+      expect(inputReads).toEqual([]);
+    });
+  });
+
   describe("given a project with release_online_evaluations_editor off", () => {
     /** @scenario "The flag off refuses the test" */
     it("refuses as unavailable and reads nothing", async () => {
@@ -765,6 +1165,343 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(error).toBeInstanceOf(OnlineEvaluationTestUnavailableError);
       expect(keyPasses).toEqual([]);
+    });
+  });
+
+  describe("given conversations of the last 7 days the draft's query over conversations matches", () => {
+    const conversations = {
+      "trace-latest-a": { ConversationId: "conversation-a", turns: 4 },
+      "trace-latest-b": { ConversationId: "conversation-b", turns: 2 },
+    };
+
+    /** @scenario "A conversation-level draft is judged on recent conversations its query matches" */
+    it("describes the query at conversation level and judges each conversation once", async () => {
+      const { service, described, pages, runs } = harness({ traces: conversations });
+
+      const result = await service.test({
+        input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(described).toEqual(["conversation"]);
+      expect(pages[0]?.sql).toBe(CONVERSATION_QUERY);
+      expect(runs).toHaveLength(2);
+      expect(result.traces.map((trace) => [trace.traceId, trace.status])).toEqual([
+        ["trace-latest-a", "processed"],
+        ["trace-latest-b", "processed"],
+      ]);
+    });
+
+    /** @scenario "A conversation-level draft is judged on recent conversations its query matches" */
+    it("reads up to now, so a conversation still going on is judged", async () => {
+      const { service } = harness({ traces: conversations });
+
+      const { window } = await service.test({
+        input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(Date.parse(window.to)).toBe(NOW);
+    });
+
+    /** @scenario "A conversation-level draft reads its page by the matched conversations" */
+    it("reads the keys with their conversation and pages by those conversations", async () => {
+      const { service, keyPasses, pages } = harness({ traces: conversations });
+
+      const result = await service.test({
+        input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", keyColumns: ["ConversationId"] });
+      expect(pages[0]?.conversationIds).toEqual(["conversation-a", "conversation-b"]);
+      expect(result.traces.map((trace) => trace.conversationId)).toEqual([
+        "conversation-a",
+        "conversation-b",
+      ]);
+    });
+
+    /** @scenario "A conversation-level draft reads its page by the matched conversations" */
+    it("pages a selected row by the conversation the preview listed it with", async () => {
+      const { service, keyPasses, pages } = harness({ traces: conversations });
+      const preview = await service.preview({
+        input: previewOf(5, { level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+      const row = preview.traces.find((trace) => trace.traceId === "trace-latest-b");
+
+      const result = await service.test({
+        input: {
+          ...inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+          traceIds: ["trace-latest-b"],
+          conversationIds: row?.conversationId === undefined ? [] : [row.conversationId],
+        },
+        by: USER,
+      });
+
+      expect(keyPasses).toHaveLength(1);
+      expect(pages.at(-1)?.conversationIds).toEqual(["conversation-b"]);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-latest-b"]);
+    });
+
+    /** @scenario "A conversation-level draft reads its page by the matched conversations" */
+    it("pages selected trace-level rows by trace id alone", async () => {
+      const { service, pages } = harness();
+
+      await service.test({ input: { ...inputOf(), traceIds: ["trace-1"] }, by: USER });
+
+      expect(pages.at(-1)?.conversationIds).toBeUndefined();
+    });
+
+    /** @scenario "A conversation-level preview lists the matched conversations" */
+    it("lists the conversation by its latest trace and judges nothing", async () => {
+      const { service, described, runs } = harness({
+        traces: { "trace-latest-a": conversations["trace-latest-a"] },
+      });
+
+      const preview = await service.preview({
+        input: previewOf(5, { level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(described).toEqual(["conversation"]);
+      expect(preview.traces).toEqual([
+        {
+          traceId: "trace-latest-a",
+          conversationId: "conversation-a",
+          variables: expect.any(Object),
+        },
+      ]);
+      expect(runs).toEqual([]);
+    });
+
+    /** @scenario "A preview with no level reads at trace level" */
+    it("describes a preview without a level at trace level", async () => {
+      const { service, described } = harness();
+
+      await service.preview({ input: previewOf(), by: USER });
+
+      expect(described).toEqual(["trace"]);
+    });
+  });
+  describe("given a batch level topic clustering draft", () => {
+    const TOPICS_DRAFT = {
+      level: "batch" as const,
+      evaluatorType: "langwatch/topic_clustering",
+      settings: {},
+      engine: { kind: "specialised" as const, evaluatorType: "langwatch/topic_clustering" },
+    };
+    const windowOf = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `trace-${String(index).padStart(2, "0")}`,
+          { input: `question ${index}`, output: "answer" },
+        ]),
+      );
+
+    /** @scenario "A topic clustering draft groups its window's traces into topics" */
+    it("groups the whole window once, from scratch, and answers each trace's topic", async () => {
+      const { service, topics, runs, costs, keyPasses } = harness({ traces: windowOf(12) });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map((_, index) => (index % 3 === 0 ? null : "Refunds")),
+        topics: ["Refunds"],
+        costUsd: 0.012,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT, 5), by: USER });
+
+      expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", limit: 101 });
+      expect(topics.calls).toHaveLength(1);
+      expect(topics.calls[0]).toMatchObject({ isTest: true, projectId: PROJECT_ID });
+      expect(topics.calls[0]?.texts).toHaveLength(12);
+      expect(runs).toEqual([]);
+      expect(result.traces).toHaveLength(12);
+      expect(result.traces[0]).toMatchObject({ status: "processed", label: "Other" });
+      expect(result.traces[1]).toMatchObject({ status: "processed", label: "Refunds" });
+      expect(result.totalCostUsd).toBeCloseTo(0.012);
+      expect(costs).toHaveLength(1);
+      expect(costs[0]).toMatchObject({ costType: "EVALUATION_TEST" });
+      expect(costs[0]?.amount).toBeCloseTo(0.012);
+    });
+
+    /** @scenario "Testing one listed trace of a topic clustering draft groups the whole window" */
+    it("groups the window for one listed trace and answers only that trace", async () => {
+      const { service, topics } = harness({ traces: windowOf(12) });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map(() => "Refunds"),
+        topics: ["Refunds"],
+        costUsd: 0.01,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({
+        input: { ...inputOf(TOPICS_DRAFT), traceIds: ["trace-03"] },
+        by: USER,
+      });
+
+      expect(topics.calls[0]?.texts).toHaveLength(12);
+      expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
+        ["trace-03", "Refunds"],
+      ]);
+    });
+
+    /** @scenario "A listed trace past the sample's cap is still grouped with its window" */
+    it("keeps the listed trace in the capped sample and answers its topic", async () => {
+      const window = Object.fromEntries(
+        Array.from({ length: 101 }, (_, index) => [
+          `trace-${String(index).padStart(3, "0")}`,
+          { input: `question ${index}`, output: "answer" },
+        ]),
+      );
+      const { service, topics } = harness({ traces: window });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map(() => "Refunds"),
+        topics: ["Refunds"],
+        costUsd: 0.01,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({
+        input: { ...inputOf(TOPICS_DRAFT), traceIds: ["trace-100"] },
+        by: USER,
+      });
+
+      expect(topics.calls[0]?.texts).toHaveLength(100);
+      expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
+        ["trace-100", "Refunds"],
+      ]);
+    });
+
+    /** @scenario "A listed conversation past the sample's cap is still grouped with its window" */
+    it("reads the listed conversation the keys pass never reached", async () => {
+      const window = Object.fromEntries(
+        Array.from({ length: 105 }, (_, index) => {
+          const id = String(index).padStart(3, "0");
+          return [
+            `trace-${id}`,
+            { input: `question ${index}`, output: "answer", ConversationId: `conversation-${id}` },
+          ];
+        }),
+      );
+      const { service, topics, pages } = harness({ traces: window });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map(() => "Refunds"),
+        topics: ["Refunds"],
+        costUsd: 0.01,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({
+        input: {
+          ...inputOf({ ...TOPICS_DRAFT, query: CONVERSATION_QUERY }),
+          traceIds: ["trace-104"],
+          conversationIds: ["conversation-104"],
+        },
+        by: USER,
+      });
+
+      expect(pages[0]?.conversationIds).toHaveLength(100);
+      expect(pages[0]?.conversationIds).toContain("conversation-104");
+      expect(topics.calls[0]?.texts).toHaveLength(100);
+      expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
+        ["trace-104", "Refunds"],
+      ]);
+    });
+
+    /** @scenario "A topic clustering draft with too few traces says how many it needs" */
+    it("skips each trace with the number needed and the number found", async () => {
+      const { service, topics } = harness({ traces: windowOf(4) });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "too_few_texts",
+        count: texts.length,
+        minimum: 10,
+        costUsd: 0,
+      }));
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces).toHaveLength(4);
+      for (const trace of result.traces) {
+        expect(trace).toMatchObject({
+          status: "skipped",
+          details: "At least 10 traces with text are needed to find topics; this window had 4",
+        });
+      }
+    });
+
+    /** @scenario "A topic clustering draft whose grouping fails says why on each trace" */
+    it("answers each trace with the grouping's failure in words", async () => {
+      const { service, topics, costs } = harness({ traces: windowOf(12) });
+      topics.answerWith(async () => {
+        throw new ModelNotConfiguredError({
+          featureKey: "topic_clustering.embeddings",
+          role: "EMBEDDINGS",
+          featureDisplayName: "Topic clustering",
+          projectId: PROJECT_ID,
+        });
+      });
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces).toHaveLength(12);
+      expect(result.traces[0]).toMatchObject({ status: "error" });
+      expect(result.traces[0]?.details).toMatch(/^Topic clustering has no embeddings model/);
+      expect(costs).toEqual([]);
+    });
+
+    /** @scenario "A grouping that fails after spending still counts its cost" */
+    it("counts what a failed grouping spent in the total and in one cost row", async () => {
+      const { service, topics, costs } = harness({ traces: windowOf(12) });
+      topics.answerWith(async () => ({
+        kind: "failed",
+        costUsd: 0.004,
+        error: new Error("the names could not be written"),
+      }));
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces.map((trace) => trace.status)).toEqual(Array(12).fill("error"));
+      expect(result.totalCostUsd).toBeCloseTo(0.004);
+      expect(costs.map((cost) => cost.amount)).toEqual([0.004]);
+    });
+
+    /** @scenario "A grouping still running at the deadline answers as out of time" */
+    it("answers at the deadline and writes the late spend once", async () => {
+      const { service, topics, costs } = harness({ traces: windowOf(12), deadlineMs: 60 });
+      let settle: () => void = () => undefined;
+      topics.answerWith(
+        ({ texts }) =>
+          new Promise((resolve) => {
+            settle = () =>
+              resolve({
+                kind: "clustered",
+                mode: "first",
+                assignments: texts.map(() => "Refunds"),
+                topics: ["Refunds"],
+                costUsd: 0.01,
+                embeddingsModel: "memory",
+              });
+          }),
+      );
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces[0]?.details).toBe(
+        "The test ran out of time while this trace was being judged.",
+      );
+      expect(result.hasLateCosts).toBe(true);
+      expect(costs).toEqual([]);
+      settle();
+      await vi.waitFor(() => expect(costs.map((cost) => cost.amount)).toEqual([0.01]));
     });
   });
 });

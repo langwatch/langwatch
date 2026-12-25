@@ -3,8 +3,14 @@
  * actions block hold it: an email list, a Slack connection (and a channel for a bot), a webhook
  * URL or a dataset. Pure: params to save, the test fire's input, a summary and what is missing.
  */
-import type { AutomationApiActionParams } from "@langwatch/automation-contract";
-import { webhookMethodSchema } from "@langwatch/webhook-contract";
+import {
+  batchAlertMetricLabel,
+  batchAlertShownValues,
+  isBatchAlertRule,
+  type AutomationApiActionParams,
+  type ValueAlertRule,
+} from "@langwatch/automation-contract";
+import { findWebhookUrlProblem, webhookMethodSchema } from "@langwatch/webhook-contract";
 import { z } from "zod";
 
 /** Stored settings the controls do not draw (a webhook's method, headers, body), saved as read. */
@@ -125,11 +131,14 @@ export function deriveDeliveryIssue({
   draft,
   slackConnections,
   canEmail = true,
+  allowsInsecureLocalUrls = false,
 }: {
   draft: DeliveryDraft;
   slackConnections: readonly SlackDestination[];
   /** Whether the installation has a mail provider; without one email cannot be picked. */
   canEmail?: boolean;
+  /** The server's dev switch: a webhook URL may then use http or a port. */
+  allowsInsecureLocalUrls?: boolean;
 }): string | undefined {
   switch (draft.action) {
     case "SEND_EMAIL":
@@ -142,8 +151,14 @@ export function deriveDeliveryIssue({
         ? "Add the Slack channel ID."
         : undefined;
     }
-    case "SEND_WEBHOOK":
-      return draft.url.startsWith("https://") ? undefined : "Add an https webhook URL.";
+    case "SEND_WEBHOOK": {
+      const url = draft.url.trim();
+      if (url === "") return "Add an https webhook URL.";
+      return (
+        findWebhookUrlProblem(url, { allowInsecureOrigin: allowsInsecureLocalUrls })?.message ??
+        undefined
+      );
+    }
     case "ADD_TO_DATASET":
       return draft.datasetId ? undefined : "Pick a dataset.";
   }
@@ -154,10 +169,13 @@ export function deliverySummary({
   draft,
   slackConnections,
   datasets,
+  datasetsLoaded = false,
 }: {
   draft: DeliveryDraft;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  /** Once the project's datasets have loaded, a named dataset missing from them was deleted. */
+  datasetsLoaded?: boolean;
 }): string {
   switch (draft.action) {
     case "SEND_EMAIL":
@@ -168,8 +186,11 @@ export function deliverySummary({
     }
     case "SEND_WEBHOOK":
       return draft.url || "webhook";
-    case "ADD_TO_DATASET":
-      return datasets.find((d) => d.id === draft.datasetId)?.name ?? "a dataset";
+    case "ADD_TO_DATASET": {
+      const name = datasets.find((d) => d.id === draft.datasetId)?.name;
+      if (name) return name;
+      return datasetsLoaded && draft.datasetId ? "a deleted dataset" : "a dataset";
+    }
   }
 }
 
@@ -218,26 +239,60 @@ const keptWebhookSchema = z.object({
   contentType: z.string().catch("application/json"),
 });
 
+/** The method, headers and body a webhook draft keeps, as its requests are sent. */
+export function webhookSettingsOf(draft: Extract<DeliveryDraft, { action: "SEND_WEBHOOK" }>) {
+  return keptWebhookSchema.parse(draft.kept ?? {});
+}
+
+/** What a trigger without a name is called in a test or a preview. */
+export const UNNAMED_AUTOMATION = "Your automation";
+
+/** The example alert of a value rule: its threshold and window, or its batch. */
+export function graphAlertOf({ name, rule }: { name: string; rule: ValueAlertRule }) {
+  const { operator, threshold } = rule;
+  const graphName = name || UNNAMED_AUTOMATION;
+  if (isBatchAlertRule(rule)) {
+    const { metric } = rule.batch;
+    return {
+      graphName,
+      metricLabel: batchAlertMetricLabel({ metric }),
+      operator,
+      threshold: batchAlertShownValues({ metric, value: 0, threshold }).threshold,
+      periodLabel: "latest batch",
+    };
+  }
+  return {
+    graphName,
+    metricLabel: "Your query's value",
+    operator,
+    threshold,
+    timePeriodMinutes: rule.timePeriod,
+  };
+}
+
 /** What the test fire procedure takes for a notify draft; undefined for a dataset. */
 export function buildTestFireInput({
   draft,
   projectId,
   name,
   automationId,
+  rule,
 }: {
   draft: DeliveryDraft;
   projectId: string;
   name: string;
   automationId?: string | undefined;
+  /** A value statement's rule: its test is the alert it would send. */
+  rule?: ValueAlertRule | undefined;
 }) {
   const base = {
     projectId,
-    trigger: { name: name || "Your automation", alertType: null },
+    trigger: { name: name || UNNAMED_AUTOMATION, alertType: null },
     draft: {},
     webhook: null,
     botDestination: null,
     webhookDestination: null,
-    graphAlert: null,
+    graphAlert: rule ? graphAlertOf({ name, rule }) : null,
     ...(automationId ? { automationId } : {}),
   };
   switch (draft.action) {
@@ -256,7 +311,7 @@ export function buildTestFireInput({
       return {
         ...base,
         channel: "webhook" as const,
-        webhookDestination: { ...keptWebhookSchema.parse(draft.kept ?? {}), url: draft.url },
+        webhookDestination: { ...webhookSettingsOf(draft), url: draft.url },
       };
     case "ADD_TO_DATASET":
       return undefined;

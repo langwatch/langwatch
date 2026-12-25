@@ -6,7 +6,7 @@ The server half of [instant-eval-judge](../README.md). It keeps the judge's own 
 
 ## Installation
 
-`defineProcessModule("instant-eval-judge").withRepositories(instantEvalJudgeRepositories).withChannels(instantEvalJudgeChannels).withApi(InstantEvalJudgeModule).withEventing(instantEvalJudgeFactsEventing).withEventing(instantEvalJudgeSpendEventing)`, `src/instant-eval-judge.module.ts:17`.
+`defineProcessModule("instant-eval-judge").withRepositories(instantEvalJudgeRepositories).withChannels(instantEvalJudgeChannels).withApi(InstantEvalJudgeModule).withEventing(instantEvalJudgeFactsEventing).withEventing(instantEvalJudgeSpendEventing).withEventing(instantEvalJudgeOwnModelSpendEventing)`, `src/instant-eval-judge.module.ts:18`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -18,7 +18,7 @@ Peers call these through the token, declared at `../contract/src/instant-eval-ju
 
 #### `isClassifierConfigured`
 
-Whether this deployment holds LangWatch's classifier key. A peer Api cannot be called at startup, so Instant Evals asks this on its first call to choose the key or Connect.
+Whether LangWatch's hosted judge answers here: the classifier key, or on Cloud a route table whose search slots can be called. Instant Evals asks this on its first call to choose it or Connect, since a peer Api cannot be called at startup.
 
 ```typescript
 isClassifierConfigured(): Promise<boolean>;
@@ -46,6 +46,14 @@ One metered scenario judge call, on LangWatch Cloud only: each criterion is rout
 
 ```typescript
 judgeScenario(input: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer>;
+```
+
+#### `complete`
+
+One metered completion in the caller's JSON schema (ADR-004): one `judge` call filled when the schema fits, else one LLM call with the schema as its forced tool. Refusals are returned.
+
+```typescript
+complete(input: InstantEvalJudgeCompletionCall): Promise<InstantEvalJudgeCompletionAnswer>;
 ```
 
 #### `isScenarioJudgeConfigured`
@@ -78,14 +86,6 @@ Whether yes or no questions really route with the search route, and the most it 
 
 ```typescript
 routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
-```
-
-#### `routedJudgeEstimate`
-
-What a routed call is expected to be charged before it runs: the planned legs at the route table's prices, priced by the charge's own rules (ADR-190 decision 3), for a cost estimate that must match the charge. Unrouted off Cloud and for none or over 20 questions.
-
-```typescript
-routedJudgeEstimate(input: InstantEvalRoutedJudgeEstimateInput): Promise<InstantEvalRoutedJudgeEstimate>;
 ```
 
 #### `copyLedgerSpend`
@@ -126,37 +126,47 @@ Declared at `src/eventing/instant-eval-judge-facts.pipeline.ts:32`.
 | --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | peer subscriber | `instantEvalJudgeUsageBillingChanged` | `lw.billing.usage_billing_changed` from [billing](../../../enterprise/modules/billing/README.md) | `src/eventing/instant-eval-judge-facts.pipeline.ts:39` |
 
+### Pipeline `instant_eval_judge_own_model_spend` (aggregate `instant_eval_judge_own_model_usage`)
+
+Declared at `src/eventing/instant-eval-judge-own-model-spend.pipeline.ts:51`. Events: `ownModelUsageWriteRequestedEventSchema`.
+
+| Kind            | Name                            | Handles                               | Declared at                                                      |
+| --------------- | ------------------------------- | ------------------------------------- | ---------------------------------------------------------------- |
+| command         | `requestOwnModelUsageWrite`     | –                                     | `src/eventing/instant-eval-judge-own-model-spend.pipeline.ts:56` |
+| process manager | `instantEvalJudgeOwnModelSpend` | intents `writeOwnModelUsage` (outbox) | `src/eventing/instant-eval-judge-own-model-spend.pipeline.ts:57` |
+
 ### Pipeline `instant_eval_judge_spend` (aggregate `instant_eval_judge_spend`)
 
-Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:41`. Events: `instantEvalJudgeSpendPricedEventSchema`.
+Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:62`. Events: `instantEvalJudgeSpendPricedEventSchema`.
 
-| Kind       | Name                       | Handles                                                                      | Declared at                                            |
-| ---------- | -------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------ |
-| command    | `recordSpendPriced`        | –                                                                            | `src/eventing/instant-eval-judge-spend.pipeline.ts:46` |
-| subscriber | `instantEvalJudgeSpendRow` | `lw.instant_eval_judge.spend_priced` from [instant-eval-judge](../README.md) | `src/eventing/instant-eval-judge-spend.pipeline.ts:47` |
+| Kind            | Name                       | Handles                                                                                                                                                      | Declared at                                            |
+| --------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| command         | `recordSpendPriced`        | –                                                                                                                                                            | `src/eventing/instant-eval-judge-spend.pipeline.ts:67` |
+| process manager | `instantEvalJudgeSpend`    | every 1 d (`INSTANT_EVAL_JUDGE_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneInstantEvalJudgeSpend`, `recordInstantEvalJudgeSpend` (outbox) | `src/eventing/instant-eval-judge-spend.pipeline.ts:68` |
+| subscriber      | `instantEvalJudgeSpendRow` | `lw.instant_eval_judge.spend_priced` from [instant-eval-judge](../README.md)                                                                                 | `src/eventing/instant-eval-judge-spend.pipeline.ts:87` |
 
 ## Configuration
 
-| Kind   | Leaf                      | Environment variable                    | Declared at                                       |
-| ------ | ------------------------- | --------------------------------------- | ------------------------------------------------- |
-| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:94`            |
-| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:95`            |
-| secret | `gatewayApiKey`           | `INSTANT_EVAL_GATEWAY_API_KEY`          | `src/app/instant-eval-judge.app.ts:96`            |
-| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:97`            |
-| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:98`            |
-| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:99`            |
-| secret | `anthropicApiKey`         | `ANTHROPIC_API_KEY`                     | `src/app/instant-eval-judge.app.ts:100`           |
-| secret | `geminiApiKey`            | `GEMINI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:101`           |
-| secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:102`           |
-| config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:32` |
-| config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:40` |
-| config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:45` |
-| config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:56` |
-| config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:61` |
-| config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:66` |
-| config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:68` |
-| config | `openAiBaseUrl`           | `INSTANT_EVAL_OPENAI_BASE_URL`          | `../contract/src/instant-eval-judge.config.ts:77` |
-| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:85` |
-| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:87` |
+| Kind   | Leaf                      | Environment variable                    | Declared at                                        |
+| ------ | ------------------------- | --------------------------------------- | -------------------------------------------------- |
+| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:134`            |
+| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:135`            |
+| secret | `gatewayApiKey`           | `INSTANT_EVAL_GATEWAY_API_KEY`          | `src/app/instant-eval-judge.app.ts:136`            |
+| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:137`            |
+| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:138`            |
+| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:139`            |
+| secret | `anthropicApiKey`         | `ANTHROPIC_API_KEY`                     | `src/app/instant-eval-judge.app.ts:140`            |
+| secret | `geminiApiKey`            | `GEMINI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:141`            |
+| secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:142`            |
+| config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:130` |
+| config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:138` |
+| config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:144` |
+| config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:152` |
+| config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:157` |
+| config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:165` |
+| config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:178` |
+| config | `openAiBaseUrl`           | `INSTANT_EVAL_OPENAI_BASE_URL`          | `../contract/src/instant-eval-judge.config.ts:192` |
+| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:200` |
+| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:202` |
 
 <!-- readme:generated:end -->

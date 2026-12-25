@@ -13,14 +13,18 @@ import {
   TriggerValueAlertActionError,
   TriggerValueAlertRuleError,
   VALUE_ALERT_MAX_GROUPS,
+  VALUE_ALERT_RULE_KEYS,
+  isBatchAlertRule,
   parseValueAlertRule,
   type Trigger,
   type TriggerAction,
   type TriggerMatchPlan,
   type TriggerValueOutput,
   type ValueAlertRule,
+  type ValueAlertRuleWire,
 } from "@langwatch/automation-contract";
 import type { Instant } from "@langwatch/time";
+import type { TraceOutgoingMarker } from "@langwatch/trace-contract";
 
 import { findGraphAlertRule } from "./automation-public-api.rules.ts";
 import { withAddedConditions } from "./trigger-statement.rules.ts";
@@ -148,6 +152,28 @@ export function valueAlertGroupsOf({
   return { kind: "groups", groups };
 }
 
+/**
+ * The groups with every label the project's privacy rules hide marked. The key stays as stored: it
+ * tells one group's incident from another's and is never shown.
+ */
+export function redactGroupLabels({
+  groups,
+  output,
+  readable,
+  marker,
+}: {
+  groups: readonly ValueAlertGroup[];
+  output: TriggerValueOutput;
+  /** Each group's label as an unknown reader may see it; empty when that could not be read. */
+  readable: readonly { derivedText: string }[];
+  marker: TraceOutgoingMarker;
+}): ValueAlertGroup[] {
+  const hidden = output.groupBy.map((column) => `${column}=${marker}`).join(", ");
+  return groups.map((group, index) =>
+    readable[index]?.derivedText === group.label ? group : { ...group, label: hidden },
+  );
+}
+
 /** What one group's check decides. */
 export type ValueAlertGroupDecision =
   | "not_enough_results"
@@ -155,22 +181,27 @@ export type ValueAlertGroupDecision =
   | "already_firing"
   | "cooling_down"
   | "resolve"
-  | "not_breached";
+  | "not_breached"
+  /** A fire whose notification failed: recorded, and tried again at the next due check. */
+  | "not_delivered";
 
 /**
  * Too few results, or no value, decide nothing: an open incident stays open. A breach opens an
  * incident unless the group resolved one less than `cooldownMinutes` ago; recovery resolves it.
+ * An open incident whose notification never went out fires again while the breach lasts.
  */
 export function decideValueAlertGroup({
   group,
   rule,
   isOpen,
+  isSendPending = false,
   lastResolvedAt,
   now,
 }: {
   group: Pick<ValueAlertGroup, "value" | "count">;
   rule: Pick<ValueAlertRule, "operator" | "threshold" | "minResults" | "cooldownMinutes">;
   isOpen: boolean;
+  isSendPending?: boolean;
   lastResolvedAt: Instant | null;
   now: Instant;
 }): ValueAlertGroupDecision {
@@ -181,7 +212,8 @@ export function decideValueAlertGroup({
     threshold: rule.threshold,
     operator: rule.operator,
   });
-  if (isOpen) return breached ? "already_firing" : "resolve";
+  if (isOpen && !breached) return "resolve";
+  if (isOpen) return isSendPending ? "fire" : "already_firing";
   if (!breached) return "not_breached";
   const cooling =
     lastResolvedAt !== null &&
@@ -195,6 +227,24 @@ export function assertValueAlertAction({ action }: { action: TriggerAction }): v
 }
 
 /**
+ * A value alert's stored actionParams: the base with every earlier rule key dropped, then the
+ * rule, so a batch rule never keeps a `timePeriod` an earlier release would sweep (ADR-263).
+ */
+export function valueAlertActionParams({
+  base,
+  rule,
+}: {
+  base: Record<string, unknown> | undefined;
+  rule: Readonly<Record<string, unknown>>;
+}): Record<string, unknown> {
+  if (!("operator" in rule)) return { ...base, ...rule };
+  const kept = Object.entries(base ?? {}).filter(
+    ([key]) => !(VALUE_ALERT_RULE_KEYS as readonly string[]).includes(key),
+  );
+  return { ...Object.fromEntries(kept), ...rule };
+}
+
+/**
  * A value alert's actionParams after an update: nothing when neither half changes, so the column
  * is never rewritten from a stale read; the stored delivery when only the rule changes; else the
  * new delivery, with a graph alert's own rule kept beside the value rule.
@@ -203,7 +253,9 @@ export function valueAlertActionParamsUpdate(input: {
   stored: Trigger;
   plan: TriggerMatchPlan | null | undefined;
   matchPlan: TriggerMatchPlan | null | undefined;
-  input: { valueAlert?: ValueAlertRule; actionParams?: unknown };
+  /** The evaluation the trigger follows once this update is stored. */
+  monitorId: string | null;
+  input: { valueAlert?: ValueAlertRuleWire; actionParams?: unknown };
   delivery: Record<string, unknown> | undefined;
 }): { actionParams?: Record<string, unknown> } {
   const { stored, plan, delivery } = input;
@@ -212,24 +264,31 @@ export function valueAlertActionParamsUpdate(input: {
     action: stored.action,
     stated: input.input.valueAlert,
     stored: stored.actionParams,
+    owner: { monitorId: input.monitorId, customGraphId: stored.customGraphId },
   });
   if (delivery === undefined) {
     const isUnchanged = input.matchPlan === undefined && input.input.valueAlert === undefined;
-    return isUnchanged ? {} : { actionParams: { ...stored.actionParams, ...valueRule } };
+    return isUnchanged
+      ? {}
+      : { actionParams: valueAlertActionParams({ base: stored.actionParams, rule: valueRule }) };
   }
   const graphRule = stored.customGraphId !== null ? findGraphAlertRule(stored) : undefined;
-  return { actionParams: { ...graphRule, ...delivery, ...valueRule } };
+  return {
+    actionParams: valueAlertActionParams({ base: { ...graphRule, ...delivery }, rule: valueRule }),
+  };
 }
 
 /**
  * The rule a value query fires by: the stated one, else the stored one. A value alert only
- * notifies and always has a rule; anything else refuses a stated rule.
+ * notifies and always has a rule; anything else refuses a stated rule. A batch rule follows the
+ * trigger's own online evaluation, so it needs a monitorId and no graph.
  */
 export function readValueAlertRule(input: {
   isValue: boolean;
   action: TriggerAction;
-  stated: ValueAlertRule | undefined;
+  stated: ValueAlertRuleWire | undefined;
   stored: Record<string, unknown> | undefined;
+  owner: { monitorId: string | null; customGraphId: string | null };
 }): ValueAlertRule | Record<string, never> {
   if (!input.isValue) {
     if (input.stated !== undefined) {
@@ -238,8 +297,12 @@ export function readValueAlertRule(input: {
     return {};
   }
   assertValueAlertAction({ action: input.action });
-  const rule = input.stated ?? parseValueAlertRule(input.stored);
+  const rule = parseValueAlertRule(input.stated ?? input.stored);
   if (!rule) throw new TriggerValueAlertRuleError({ reason: "missing" });
+  const { monitorId, customGraphId } = input.owner;
+  if (isBatchAlertRule(rule) && (!monitorId || customGraphId)) {
+    throw new TriggerValueAlertRuleError({ reason: "batch_without_evaluation" });
+  }
   return rule;
 }
 
@@ -254,4 +317,80 @@ export function assertNoGraphRuleBesideValue({
   if (plan?.shape === "value" && graphAlert !== undefined) {
     throw new TriggerQueryConflictError({ field: "graphAlert" });
   }
+}
+
+/** Value expressions with a name a reader knows, matched on the expression with spaces removed. */
+const NAMED_VALUES: readonly (readonly [RegExp, string])[] = [
+  [/^countIf\(Passed=1\)\/count\(\)$/i, "pass rate"],
+  [/^countIf\(Passed=0\)\/count\(\)$/i, "fail rate"],
+  [/^avg\(Score\)$/i, "average score"],
+  [/^count\(\)$/i, "count"],
+];
+
+const VALUE_ITEM = new RegExp(String.raw`^([\s\S]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}$`, "i");
+
+type BracketScan = { depth: number; quote: string | undefined; escaped: boolean };
+
+/** Moves the scan past one character; true when it is a comma outside brackets and quotes. */
+function isTopLevelComma(scan: BracketScan, char: string): boolean {
+  if (scan.quote) {
+    if (scan.escaped) scan.escaped = false;
+    else if (char === "\\") scan.escaped = true;
+    else if (char === scan.quote) scan.quote = undefined;
+    return false;
+  }
+  if ("'\"`".includes(char)) scan.quote = char;
+  else if ("([".includes(char)) scan.depth += 1;
+  else if (")]".includes(char)) scan.depth -= 1;
+  return char === "," && scan.depth === 0;
+}
+
+/** Whether the select list ends here: a FROM outside brackets and quotes, after a space. */
+function isListEnd({ scan, list, index }: { scan: BracketScan; list: string; index: number }) {
+  if (scan.quote || scan.depth !== 0 || !/\s/.test(list.charAt(index - 1))) return false;
+  return /^FROM\b/i.test(list.slice(index));
+}
+
+/** The select list's items, split at commas outside brackets and quotes; empty when unclosed. */
+function selectItemsOf(statement: string): string[] {
+  const start = /\bSELECT\s+/i.exec(statement);
+  if (!start) return [];
+  const scan: BracketScan = { depth: 0, quote: undefined, escaped: false };
+  const list = statement.slice(start.index + start[0].length);
+  const items: string[] = [];
+  let item = "";
+  for (let index = 0; index < list.length; index += 1) {
+    if (isListEnd({ scan, list, index })) return [...items, item.trim()];
+    const char = list.charAt(index);
+    if (isTopLevelComma(scan, char)) {
+      items.push(item.trim());
+      item = "";
+    } else {
+      item += char;
+    }
+  }
+  return scan.quote || scan.depth !== 0 ? [] : [...items, item.trim()];
+}
+
+/** What a value statement's value is, such as "pass rate"; the expression itself otherwise. */
+export function valueAlertMetricName({ statement }: { statement: string }): string {
+  const expression = selectItemsOf(statement)
+    .map((item) => VALUE_ITEM.exec(item)?.[1]?.trim())
+    .find((found) => !!found);
+  if (!expression) return TRIGGER_VALUE_COLUMN;
+  const compact = expression.replace(/\s+/g, "");
+  const named = NAMED_VALUES.find(([pattern]) => pattern.test(compact));
+  return named ? named[1] : expression;
+}
+
+/** The metric label an alert's notification shows: the value's name, and its group when grouped. */
+export function valueAlertMetricLabel({
+  statement,
+  groupLabel,
+}: {
+  statement: string;
+  groupLabel: string;
+}): string {
+  const name = valueAlertMetricName({ statement });
+  return groupLabel === "" ? name : `${name} (${groupLabel})`;
 }

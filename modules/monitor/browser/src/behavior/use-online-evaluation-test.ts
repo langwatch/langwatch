@@ -1,17 +1,21 @@
 /**
- * Test it: the unsaved online evaluation run on traces of the last 7 days its query matches,
- * through evaluations.testOnlineEvaluation, either all at once or one listed trace at a time.
- * Nothing is reported; each priced call is an EVALUATION_TEST cost row (ADR-244).
+ * Test it: the unsaved online evaluation run on recent traces its query matches, through
+ * evaluations.testOnlineEvaluation: one listed trace, every listed trace a few at a time, or a
+ * batch's whole window. Nothing is reported; each priced call is an EVALUATION_TEST cost row.
  */
 import type {
   OnlineEvaluationTestInput,
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
+  OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
+import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useRef, useState } from "react";
 
+import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
-import { TEST_TRACE_LIMIT } from "../model/online-evaluation-test-gate.ts";
+import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
+import { testRequestsOf } from "../model/online-evaluation-test-range.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 export type TestRun =
@@ -33,86 +37,206 @@ export type RowRun =
   /** The query no longer matches the trace, so the test left it out. */
   | Readonly<{ status: "gone" }>;
 
-type Draft = Readonly<{ statement: string; write: JudgeWrite }>;
+/**
+ * The level a draft is tested at: a conversation-level draft judges recent conversations, a batch
+ * the latest closed window of its schedule.
+ */
+type Draft = Readonly<{
+  statement: string;
+  write: JudgeWrite;
+  level?: MonitorQueryLevel;
+  schedule?: BatchSchedule | undefined;
+  /** The saved mappings the judge reads when the query selects no variable (ADR-274). */
+  mappings?: OwnInputs["mappings"] | undefined;
+}>;
 
-type StartInput = Draft &
+export type StartInput = Draft &
   Readonly<{
     savedCodeEvaluatorId: string | undefined;
     /** The saved version the editor shows, so the test runs the code on screen. */
     savedCodeVersion?: number | undefined;
   }>;
 
-function testInputOf({
-  projectId,
-  input,
-  traceIds,
-}: {
-  projectId: string;
-  input: StartInput;
-  traceIds?: readonly string[];
-}): OnlineEvaluationTestInput {
-  const { statement, write, savedCodeEvaluatorId, savedCodeVersion } = input;
+/** The range a test reads and how many examples of it. */
+export type TestReads = Readonly<{
+  /** Absent, the last 7 days, or at batch level the latest batch. */
+  window?: OnlineEvaluationTestWindow | undefined;
+  limit: number;
+}>;
+
+/** The listed traces a test runs on, and at conversation level the conversations they end. */
+export type TestSelection = Readonly<{ traceIds: string[]; conversationIds?: string[] }>;
+
+/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
+  const { statement, write, savedCodeEvaluatorId, savedCodeVersion, level = "trace" } = input;
+  const schedule = level === "batch" ? input.schedule : undefined;
   const isCode = write.type === "code";
   return {
-    projectId,
-    limit: TEST_TRACE_LIMIT,
-    ...(traceIds ? { traceIds: [...traceIds] } : {}),
-    draft: {
-      level: "trace",
-      query: statement.trim(),
-      evaluatorType: isCode ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
-      settings: write.settings,
-      engine: write.engine,
-      ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
-    },
+    level,
+    query: statement.trim(),
+    evaluatorType: isCode ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
+    settings: write.settings,
+    engine: write.engine,
+    ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
+    ...(schedule ? { schedule } : {}),
+    ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
   };
 }
 
-function draftKeyOf({ statement, write }: Draft): string {
-  return JSON.stringify({ statement: statement.trim(), write });
+function testInputOf({
+  projectId,
+  input,
+  reads,
+  selection,
+}: {
+  projectId: string;
+  input: StartInput;
+  reads: TestReads;
+  selection?: TestSelection;
+}): OnlineEvaluationTestInput {
+  return {
+    projectId,
+    limit: reads.limit,
+    ...(reads.window ? { window: reads.window } : {}),
+    ...selection,
+    draft: testDraftOf(input),
+  };
+}
+
+/** A listed row: its trace, and the conversation it ends at conversation level. */
+export type ListedRowInput = Readonly<{ traceId: string; conversationId?: string }>;
+
+/** Listed rows as a test's selection: their traces, and the conversations they end if any. */
+export function selectionOf(rows: readonly ListedRowInput[]): TestSelection {
+  const conversationIds = rows.flatMap((row) => row.conversationId ?? []);
+  return {
+    traceIds: rows.map((row) => row.traceId),
+    ...(conversationIds.length === 0 ? {} : { conversationIds }),
+  };
+}
+
+/** Runs the rows a few requests at a time, starting none once `isCurrent` says no. */
+export async function runInRequests<Row>({
+  rows,
+  isCurrent,
+  run,
+}: {
+  rows: readonly Row[];
+  isCurrent: () => boolean;
+  run: (rows: readonly Row[]) => Promise<void>;
+}): Promise<void> {
+  const { requests, atOnce } = testRequestsOf(rows);
+  const waiting = [...requests];
+  const lane = async () => {
+    for (let next = waiting.shift(); next && isCurrent(); next = waiting.shift()) await run(next);
+  };
+  await Promise.all(Array.from({ length: atOnce }, lane));
+}
+
+/** A draft with what a run of it reads. */
+type RunInput = Readonly<{ draft: StartInput; reads: TestReads }>;
+
+function runKeyOf({ draft, reads }: Readonly<{ draft: Draft; reads: TestReads }>): string {
+  return JSON.stringify([draftKeyOf(draft), reads]);
+}
+
+function draftKeyOf({ statement, write, level = "trace", schedule }: Draft): string {
+  return JSON.stringify({
+    statement: statement.trim(),
+    write,
+    level,
+    schedule: level === "batch" ? schedule : undefined,
+  });
+}
+
+type RowRuns = Readonly<Record<string, RowRun>>;
+
+function rowsAs(listed: readonly ListedRowInput[], row: RowRun): RowRuns {
+  return Object.fromEntries(listed.map(({ traceId }) => [traceId, row]));
+}
+
+/** What a request answered for the rows it named; one left out matches the query no longer. */
+function answeredRowsOf({
+  listed,
+  result,
+}: {
+  listed: readonly ListedRowInput[];
+  result: OnlineEvaluationTestResult;
+}): RowRuns {
+  const { hasLateCosts } = result;
+  const answers = result.traces.map((trace) => [
+    trace.traceId,
+    { status: "done", trace, hasLateCosts } as const,
+  ]);
+  const answered: RowRuns = Object.fromEntries(answers);
+  return Object.fromEntries(
+    listed.map(({ traceId }) => [traceId, answered[traceId] ?? { status: "gone" }]),
+  );
 }
 
 /**
- * Listed traces run one at a time. Rows belong to one draft; a new draft or a clear starts a new
+ * Listed traces run a few at a time. Rows belong to one draft; a new draft or a clear starts a new
  * generation, and an answer from an older generation is dropped rather than shown under this one.
  */
 function useRowRuns({
   call,
 }: {
-  call: (input: StartInput, traceIds: readonly string[]) => Promise<OnlineEvaluationTestResult>;
+  call: (input: RunInput, selection: TestSelection) => Promise<OnlineEvaluationTestResult>;
 }) {
   const [rowsFor, setRowsFor] = useState<string | undefined>(undefined);
-  const [rows, setRows] = useState<Readonly<Record<string, RowRun>>>({});
+  const [rows, setRows] = useState<RowRuns>({});
   const owner = useRef<{ key: string | undefined; generation: number }>({
     key: undefined,
     generation: 0,
   });
-  const set = (traceId: string, row: RowRun) =>
-    setRows((current) => ({ ...current, [traceId]: row }));
+  const merge = (next: RowRuns) => setRows((current) => ({ ...current, ...next }));
 
-  const startOne = async (input: StartInput & { traceId: string }) => {
-    const key = draftKeyOf(input);
+  /** Marks the rows running under the draft's generation, starting a new one for a new draft. */
+  const begin = (draft: StartInput, listed: readonly ListedRowInput[]): number => {
+    const key = draftKeyOf(draft);
+    const running = rowsAs(listed, { status: "running" });
     if (owner.current.key !== key) {
       owner.current = { key, generation: owner.current.generation + 1 };
       setRowsFor(key);
-      setRows({ [input.traceId]: { status: "running" } });
+      setRows(running);
     } else {
-      set(input.traceId, { status: "running" });
+      merge(running);
     }
-    const generation = owner.current.generation;
+    return owner.current.generation;
+  };
+
+  const runRows = async ({
+    input,
+    listed,
+    generation,
+  }: {
+    input: RunInput;
+    listed: readonly ListedRowInput[];
+    generation: number;
+  }) => {
     const isCurrent = () => owner.current.generation === generation;
     try {
-      const result = await call(input, [input.traceId]);
-      const trace = result.traces.find((one) => one.traceId === input.traceId);
-      if (isCurrent()) {
-        set(
-          input.traceId,
-          trace ? { status: "done", trace, hasLateCosts: result.hasLateCosts } : { status: "gone" },
-        );
-      }
+      const result = await call(input, selectionOf(listed));
+      if (isCurrent()) merge(answeredRowsOf({ listed, result }));
     } catch (error) {
-      if (isCurrent()) set(input.traceId, { status: "failed", error });
+      if (isCurrent()) merge(rowsAs(listed, { status: "failed", error }));
     }
+  };
+
+  const startOne = async (input: RunInput, row: ListedRowInput) => {
+    const generation = begin(input.draft, [row]);
+    await runRows({ input, listed: [row], generation });
+  };
+
+  /** Every listed row, a few requests at a time, each verdict on its row as its request ends. */
+  const startAll = async (input: RunInput, listed: readonly ListedRowInput[]) => {
+    const generation = begin(input.draft, listed);
+    await runInRequests({
+      rows: listed,
+      isCurrent: () => owner.current.generation === generation,
+      run: (rows) => runRows({ input, listed: rows, generation }),
+    });
   };
   const clear = () => {
     owner.current = { key: undefined, generation: owner.current.generation + 1 };
@@ -121,7 +245,7 @@ function useRowRuns({
   };
   const rowsOf = (draft: Draft): Readonly<Record<string, RowRun>> =>
     rowsFor === draftKeyOf(draft) ? rows : {};
-  return { startOne, clear, rowsOf };
+  return { startOne, startAll, clear, rowsOf };
 }
 
 export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
@@ -130,13 +254,15 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   const [ranFor, setRanFor] = useState<string | undefined>(undefined);
   const latest = useRef(0);
   const test = monitorApi.evaluations.testOnlineEvaluation.useMutation();
-  const call = (input: StartInput, traceIds?: readonly string[]) =>
-    test.mutateAsync(testInputOf({ projectId, input, traceIds }));
+  const call = ({ draft, reads }: RunInput, selection?: TestSelection) =>
+    test.mutateAsync(
+      testInputOf({ projectId, input: draft, reads, ...(selection ? { selection } : {}) }),
+    );
   const rows = useRowRuns({ call });
 
-  const start = async (input: StartInput) => {
+  const start = async (input: RunInput) => {
     const attempt = ++latest.current;
-    setRanFor(draftKeyOf(input));
+    setRanFor(runKeyOf(input));
     rows.clear();
     setRun({ status: "running" });
     try {
@@ -147,9 +273,17 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
     }
   };
 
-  /** The run, or idle when the draft changed since it started. */
-  const runFor = (draft: Draft): TestRun =>
-    ranFor === draftKeyOf(draft) ? run : { status: "idle" };
+  /** The run, or idle when the draft, the range or the count changed since it started. */
+  const runFor = (input: Readonly<{ draft: Draft; reads: TestReads }>): TestRun =>
+    ranFor === runKeyOf(input) ? run : { status: "idle" };
 
-  return { runFor, rowsOf: rows.rowsOf, start, startOne: rows.startOne };
+  /** Every listed row: earlier results of the whole run are set aside, the list stays. */
+  const startAll = async (input: RunInput, listed: readonly ListedRowInput[]) => {
+    ++latest.current;
+    setRanFor(undefined);
+    setRun({ status: "idle" });
+    await rows.startAll(input, listed);
+  };
+
+  return { runFor, rowsOf: rows.rowsOf, start, startOne: rows.startOne, startAll };
 }

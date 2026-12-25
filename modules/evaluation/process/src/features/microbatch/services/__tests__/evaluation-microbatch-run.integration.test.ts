@@ -1,10 +1,3 @@
-/**
- * @vitest-environment node
- * @see modules/evaluation/specs/online-evaluation-microbatch.feature
- * @see modules/evaluation/specs/online-evaluation-deterministic.feature
- * One project's micro-batch over the Redis queue, with its page passes on ClickHouse against a
- * scratch `traces` table holding the view's columns, read inside the page wrapper. ADR-246.
- */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import {
   type AnalyticsApi,
@@ -13,6 +6,14 @@ import {
   type LangWatchQLProtections,
   LangWatchQLResultTooLargeError,
 } from "@langwatch/analytics-contract";
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * One project's micro-batch over the Redis queue, with its page passes on ClickHouse against a
+ * scratch `traces` table holding the view's columns, read inside the page wrapper. ADR-246.
+ */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
@@ -20,6 +21,7 @@ import type {
   MonitorMatchPlan,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -167,10 +169,63 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     }
   }
 
+  /** Queues a run that follows `upstream`'s result on the trace, as a dependent evaluation does. */
+  async function enqueueDependent({
+    monitorId,
+    upstream,
+    traceId,
+  }: {
+    monitorId: string;
+    upstream: string;
+    traceId: string;
+  }) {
+    const data: ExecuteEvaluationCommandData = {
+      tenantId: project,
+      traceId,
+      evaluationId: `evaluation-${traceId}-${monitorId}`,
+      evaluatorId: monitorId,
+      evaluatorType: "langevals/llm_boolean",
+      occurredAt: OCCURRED_AT,
+      dependency: { evaluatorId: upstream, evaluationId: `evaluation-${traceId}-${upstream}` },
+    };
+    await queue.enqueue({
+      projectId: project,
+      monitorId,
+      slot: `${traceId}/${data.evaluationId}`,
+      entry: queuedTraceOf(data),
+      now: 0,
+      maxQueued: 100_000,
+    });
+  }
+
+  async function insertUpstreamResult({
+    traceId,
+    evaluatorId,
+    evaluationId = `evaluation-${traceId}-${evaluatorId}`,
+  }: {
+    traceId: string;
+    evaluatorId: string;
+    evaluationId?: string;
+  }) {
+    await client.insert({
+      table: `${DATABASE}.evaluations`,
+      format: "JSONEachRow",
+      values: [
+        {
+          TenantId: project,
+          TraceId: traceId,
+          EvaluatorId: evaluatorId,
+          EvaluationId: evaluationId,
+          Status: "processed",
+        },
+      ],
+    });
+  }
+
   /** Analytics answering the run's page pass from ClickHouse, as the page wrapper reads it. */
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "microbatch-key" }),
-    resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => {
       if (rateLimited > 0) {
         rateLimited -= 1;
@@ -227,6 +282,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     /** `unreadable` makes the flag read throw. */
     flagOn?: boolean | "unreadable";
     now?: () => number;
+    /** Whether anybody in the project's organization stands; true when absent, and may throw. */
+    stands?: () => boolean;
   }) {
     const sent: ExecuteEvaluationCommandData[] = [];
     const byId = new Map(input.monitors.map((monitor) => [monitor.id, monitor]));
@@ -239,8 +296,13 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
         },
       },
       monitors: createApiFixture<MonitorApi>({ findById: async ({ id }) => byId.get(id) }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: input.stands?.() ?? true }),
+      }),
       analytics,
       traces,
+      lifecycle: { monitorQueryRefused: async () => undefined },
       dispatch: async (data) => {
         if (failSends > 0) {
           failSends -= 1;
@@ -263,6 +325,11 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       query:
         `CREATE TABLE ${DATABASE}.traces (TenantId String, TraceId String, CapturedInput String) ` +
         "ENGINE = MergeTree ORDER BY TraceId",
+    });
+    await client.command({
+      query:
+        `CREATE TABLE ${DATABASE}.evaluations (TenantId String, TraceId String, EvaluatorId String, ` +
+        "EvaluationId String, Status String) ENGINE = MergeTree ORDER BY TraceId",
     });
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
     redis = new RedisConnectionService().connect({
@@ -513,6 +580,85 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(await queued("m1")).toEqual([]);
   });
 
+  /** @scenario "A dependent run waits for the result it follows before its ticks count" */
+  it("keeps a dependent run uncounted while its upstream result is unreadable, then judges it", async () => {
+    await insertTraces([{ traceId: "t-dep", input: "no match yet" }]);
+    await insertUpstreamResult({
+      traceId: "t-dep",
+      evaluatorId: "m-other",
+      evaluationId: "an-older-result",
+    });
+    await enqueueDependent({ monitorId: "m1", upstream: "m-other", traceId: "t-dep" });
+    let now = 1_000;
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1", plan: planOf({ dependsOn: ["m-other"] }) })],
+      now: () => now,
+    });
+
+    for (let tick = 0; tick < MICROBATCH_MAX_TICKS + 2; tick++) {
+      await runner.runProject({ projectId: project });
+      now += MICROBATCH_TICK_MS;
+    }
+    const waiting = await queued("m1");
+    expect(waiting.map((one) => [one.entry?.ticks, one.entry?.waits])).toEqual([
+      [0, MICROBATCH_MAX_TICKS + 2],
+    ]);
+    expect(sent).toEqual([]);
+
+    await insertUpstreamResult({ traceId: "t-dep", evaluatorId: "m-other" });
+    await insertTraces([{ traceId: "t-dep", input: "refund now" }]);
+    await runner.runProject({ projectId: project });
+
+    expect(sent.map((one) => one.traceId)).toEqual(["t-dep"]);
+    expect(await queued("m1")).toEqual([]);
+  });
+
+  /** @scenario "A dependent run waits for the result it follows before its ticks count" */
+  it("never judges a dependent run on another result while the one it follows is unreadable", async () => {
+    await insertTraces([{ traceId: "t-early", input: "refund now" }]);
+    await insertUpstreamResult({
+      traceId: "t-early",
+      evaluatorId: "m-other",
+      evaluationId: "another-result",
+    });
+    await enqueueDependent({ monitorId: "m1", upstream: "m-other", traceId: "t-early" });
+    let now = 1_000;
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1", plan: planOf({ dependsOn: ["m-other"] }) })],
+      now: () => now,
+    });
+
+    await runner.runProject({ projectId: project });
+    expect(sent).toEqual([]);
+    expect((await queued("m1")).map((one) => one.entry?.waits)).toEqual([1]);
+
+    await insertUpstreamResult({ traceId: "t-early", evaluatorId: "m-other" });
+    now += MICROBATCH_TICK_MS;
+    await runner.runProject({ projectId: project });
+
+    expect(sent.map((one) => one.dependency?.evaluationId)).toEqual(["evaluation-t-early-m-other"]);
+  });
+
+  /** @scenario "A dependent run waits for the result it follows before its ticks count" */
+  it("lets go of a dependent run whose upstream result is readable but does not match", async () => {
+    await insertTraces([{ traceId: "t-nomatch", input: "no match" }]);
+    await insertUpstreamResult({ traceId: "t-nomatch", evaluatorId: "m-other" });
+    await enqueueDependent({ monitorId: "m1", upstream: "m-other", traceId: "t-nomatch" });
+    let now = 1_000;
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1", plan: planOf({ dependsOn: ["m-other"] }) })],
+      now: () => now,
+    });
+
+    for (let tick = 0; tick < MICROBATCH_MAX_TICKS; tick++) {
+      await runner.runProject({ projectId: project });
+      now += MICROBATCH_TICK_MS;
+    }
+
+    expect(sent).toEqual([]);
+    expect(await queued("m1")).toEqual([]);
+  });
+
   /** @scenario "A pass that fails counts a tick against its traces" */
   it("counts a tick on a failed pass's traces and still runs the other monitors", async () => {
     await insertTraces([
@@ -549,6 +695,28 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(sent).toEqual([]);
     expect(await queue.findMonitors({ projectId: project })).toEqual([]);
     expect(pageSizes).toEqual([]);
+  });
+
+  /** @scenario "A suspended organization's micro-batch judges nothing until the suspension is lifted" */
+  it("judges nothing and keeps the queue while nobody in the organization stands", async () => {
+    await insertTraces([{ traceId: "t-suspended", input: "refund" }]);
+    await enqueue("m1", ["t-suspended"]);
+    let stands = false;
+    const { runner, sent } = runnerOver({
+      monitors: [monitorOf({ id: "m1" })],
+      stands: () => stands,
+    });
+
+    await runner.runProject({ projectId: project });
+
+    expect(sent).toEqual([]);
+    expect(pageSizes).toEqual([]);
+    expect((await queued("m1")).map((one) => one.slot)).toEqual(["t-suspended"]);
+
+    stands = true;
+    await runner.runProject({ projectId: project });
+
+    expect(sent.map((item) => item.traceId)).toEqual(["t-suspended"]);
   });
 
   /** @scenario "Turning the editor flag off stops the project's micro-batch" */

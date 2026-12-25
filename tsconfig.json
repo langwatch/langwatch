@@ -842,6 +842,9 @@
     },
     {
       "path": "./modules/instant-eval/client"
+    },
+    {
+      "path": "./modules/gateway/client"
     }
   ]
 }

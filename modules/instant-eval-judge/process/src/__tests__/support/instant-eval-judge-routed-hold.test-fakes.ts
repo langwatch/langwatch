@@ -1,11 +1,14 @@
 import {
   INSTANT_EVAL_PRICING,
+  type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { vi } from "vitest";
 
@@ -19,6 +22,7 @@ import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-jud
 import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import { MemoryInstantEvalClassifierChannel } from "./instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "./instant-eval-decision-model.test-fakes.ts";
@@ -106,6 +110,8 @@ export function routedHoldHarness({
   holds,
   clock = { now: 0 },
   isSpendRowLate = false,
+  table = syntheticRouteTable(),
+  routePricing = ROUTE_PRICING,
 }: {
   usageBilled?: boolean;
   /** Null is a call the leaf names no worst case for. */
@@ -115,6 +121,8 @@ export function routedHoldHarness({
   clock?: { now: number };
   /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
   isSpendRowLate?: boolean;
+  table?: InstantEvalJudgeRouteTable;
+  routePricing?: InstantEvalJudgeRoutePricing;
 } = {}) {
   const now = () => Temporal.Instant.fromEpochMilliseconds(clock.now);
   const store = MemoryInstantEvalJudgeHoldRepository.create({ now });
@@ -139,8 +147,8 @@ export function routedHoldHarness({
   const limiter = MemoryInstantEvalRateLimiter.create();
   const { logger, lines } = createTestLogger();
   const router = InstantEvalJudgeRouterService.create({
-    table: syntheticRouteTable(),
-    pricing: ROUTE_PRICING,
+    table,
+    pricing: routePricing,
     classifier,
     hostedDecisions: ScriptedInstantEvalHostedDecisionsChannel.create({ answer: decisions }),
     llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({ answer: llm }),
@@ -167,7 +175,7 @@ export function routedHoldHarness({
     repositories,
     classifier,
     router,
-    routePricing: ROUTE_PRICING,
+    routePricing,
     limiter,
     isCloud: true,
     routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd ?? undefined,
@@ -176,6 +184,7 @@ export function routedHoldHarness({
       charged.push(fact.priceNanoUsd);
       if (!isSpendRowLate) await landRows();
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `minted-${++minted}`,
     now,
     logger,

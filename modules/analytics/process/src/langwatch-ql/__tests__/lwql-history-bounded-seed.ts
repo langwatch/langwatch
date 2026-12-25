@@ -88,6 +88,9 @@ const DECLARING = `${POSITION} IN (6, 7, 8)`;
  */
 const HINTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   gateway_budget_ledger_events: { Status: "'success'", Window: "'MINUTE'" },
+  trace_analytics: {
+    ConversationId: `concat({tenant:String}, '-conversation-', toString(intDiv(seed_t, 4)))`,
+  },
   stored_spans: { SpanName: "'claude_code.tool'" },
   log_records: { EventName: "'api_request_body'", ProviderSessionId: KEY },
   coding_agent_session_events: {

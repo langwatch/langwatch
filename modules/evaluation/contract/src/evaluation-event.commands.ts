@@ -40,6 +40,9 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
   computedOutput: z.string().nullable().optional(),
   // Which attempt this is, from 1; a retry after the evaluator service was not up sends the next
   attempt: z.number().int().positive().optional(),
+  // When attempt 1 failed, which the retry window counts from; absent on a first attempt and on a
+  // retry queued before retries named it
+  firstAttemptAt: z.number().int().optional(),
   // Sent by the one-minute micro-batch for a trace its statement matched (ADR-246)
   microbatch: z
     .object({
@@ -57,6 +60,33 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       parameters: z.json().optional(),
     })
     .optional(),
+  // A conversation-level run (ADR-260): an arrival the end check reads, or the conversation's end
+  conversation: z.object({ stage: z.enum(["arrival", "ended"]) }).optional(),
+  // A batch-level run (ADR-261): the window its item was matched in
+  batch: z
+    .object({
+      periodStartMs: z.number().int(),
+      periodEndMs: z.number().int(),
+      // A topic clustering window's answer for this item (ADR-262): its topic, or why it has none
+      topic: z
+        .discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("topic"),
+            name: z.string().nullable(),
+            costUsd: z.number().nonnegative().nullable(),
+          }),
+          z.object({ kind: z.literal("no_text") }),
+          z.object({
+            kind: z.literal("too_few_texts"),
+            count: z.number().int().nonnegative(),
+            minimum: z.number().int().positive(),
+          }),
+        ])
+        .optional(),
+    })
+    .optional(),
+  // Sent by a backfill over stored traces (ADR-277): its row, and the monitor it was read at
+  backfill: z.object({ id: z.string().min(1), monitorRevision: z.number().int() }).optional(),
   // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
   dependency: z
     .object({
@@ -70,6 +100,8 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       details: z.string().nullable().optional(),
     })
     .optional(),
+  // The monitor was created by the system, not a member, so its result is not billed (ADR-266)
+  systemCreated: z.boolean().optional(),
 });
 export interface ExecuteEvaluationCommandDataSchema extends Named<
   typeof executeEvaluationCommandDataSchemaDefinition
@@ -155,6 +187,10 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   evaluatorVersion: z.number().int().positive().nullish(),
   /** Why the run happened, when the sender names it; an unknown origin is refused. */
   origin: evaluationOriginSchema.nullish(),
+  /** The conversation the evaluated trace belongs to; an older worker drops it. */
+  conversationId: z.string().min(1).nullish(),
+  /** An error's cause or a skip's code, when the sender knows it; an older worker drops it. */
+  reason: z.string().nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

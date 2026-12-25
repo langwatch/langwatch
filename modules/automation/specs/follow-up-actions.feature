@@ -156,6 +156,15 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And the answer is the live set, redacted, oldest first
 
     @unit
+    Scenario: A save from a tab that read the set earlier keeps an action saved since in another tab
+      Given monitor "mon-1" has follow-up action A, read by two tabs
+      And the first tab saves a new action B
+      When the second tab saves the set with A kept, sending that it read only A
+      Then B stays live, since the second tab never saw it to remove it
+      And an action the second tab read and left out is still removed
+      And a save that would replace an action the tab never read is refused before any write
+
+    @unit
     Scenario: Saving the set asks delete beside update
       Given a member whose role grants triggers:update but not triggers:delete
       When the member saves the set of "mon-1"
@@ -173,6 +182,13 @@ Feature: Follow-up actions are saved from the online evaluation editor
       When the set is saved with one valid new action and one whose query names another monitor
       Then the save is refused with trigger_monitor_mismatch
       And no trigger is created, updated or removed
+
+    @unit
+    Scenario: A replacement whose delete fails leaves the old alert alone, never both
+      Given monitor "mon-1" has follow-up action A
+      When the set is saved with a new action in place of A and the delete of A fails
+      Then the save is refused and the new action is not created
+      And A is still the one live action
 
     @unit
     Scenario: A set that would pass the value alert cap together is refused
@@ -215,10 +231,23 @@ Feature: Follow-up actions are saved from the online evaluation editor
 
     @unit
     Scenario: A copy to another project skips actions whose destination belongs to the project
-      Given monitor "mon-1" has an email, a webhook, a Slack and a dataset follow-up action
+      Given monitor "mon-1" has an email, a webhook, a Slack, a dataset and a label follow-up action
       When they are copied to monitor "mon-9" in another project
-      Then the email and the webhook are copied with queries naming 'mon-9'
-      And the answer is copied 2, skipped 2
+      Then the email, the webhook and the label are copied with queries naming 'mon-9'
+      And the answer is copied 3, skipped 2
+
+    @unit
+    Scenario: An alert switched to the pass rate keeps its webhook's saved credentials
+      Given monitor "mon-1" has a webhook alert on every fail with a saved Authorization header
+      When the set saves a pass rate alert to the same URL that replaces it, with the header kept
+      Then the new alert holds the saved header and the old one is removed
+      And a save naming as replaced an action the set keeps, or one of another evaluation, is refused as trigger_not_found
+
+    @unit
+    Scenario: A paused action is copied paused, never active first
+      Given monitor "mon-1" has a paused email follow-up action
+      When the actions are copied to monitor "mon-2"
+      Then the copy is written paused, with no separate pause after it
 
     @unit
     Scenario: A rerun of a copy pauses a copied action whose pause did not land

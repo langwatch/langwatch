@@ -53,6 +53,9 @@ export function traceLinksFor(traceId: string | undefined): TraceLinks {
   return HandledError.traceLinks(traceId);
 }
 
+/** Marks an error rebuilt from another service's answer, whose text no log line may keep. */
+const RELAYED_ERROR = Symbol.for("langwatch.relayed-error");
+
 /** One runtime constructor shared by every copy of this package in a realm. */
 const HANDLED_ERROR_RUNTIME = Symbol.for("@langwatch/handled-error/runtime/v1");
 
@@ -232,8 +235,8 @@ export const HandledError: typeof HandledErrorRuntime = handledErrorConstructor(
 
 /**
  * Deserialize a herr wire envelope into a HandledError chain. A `tree_zebra` herr from service
- * A IS a `tree_zebra` HandledError here — same code, same meta, same reasons; nothing marks it
- * as having crossed a wire.
+ * A IS a `tree_zebra` HandledError here: same code, same meta, same reasons. The logger alone
+ * tells it apart, and logs its code without its text.
  */
 export function handledErrorFromHerr(
   body: HerrEnvelope,
@@ -256,6 +259,7 @@ export function handledErrorFromHerr(
         reasons: (body.reasons ?? []).map((r) => handledErrorFromHerr(r)),
       });
       this.name = code;
+      Object.defineProperty(this, RELAYED_ERROR, { value: true });
     }
   })();
 }
@@ -403,6 +407,8 @@ export const TRANSIENT_REFUSAL_CODES = [
   // A dropped connection shows its code; the raw error stays a logged reason (Alex 2026-10-11).
   "clickhouse_unavailable",
   "connect_credential_pending",
+  // A paid judgement whose charge could not be recorded: the caller retries (ADR-174 decision 8).
+  "instant_eval_spend_not_recorded",
   // Passing (a pushed key map catching up) or lasting (not set up); `retryable` says which.
   "lwql_unavailable",
   // An MCP client must read "retry", never "sign in again" or "fatal" (Alex 2026-10-14).

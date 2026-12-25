@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
+import { INSIGHT_DAILY_RUN_TURN_WAIT_MAX_MS } from "@langwatch/insight-contract";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -45,8 +46,8 @@ const isLive = unset.length === 0;
 /** Set with a real model: the stand-in model writes no findings block, so it files nothing. */
 const isFilingExpected = process.env.INSIGHT_LIVE_EXPECT_FILED === "1";
 
-/** A run waits ten minutes for Langy at most; the worker then records it. */
-const RUN_SETTLES_WITHIN_MS = 12 * 60_000;
+/** A run waits for Langy at most its config's cap; the worker then records it. */
+const RUN_SETTLES_WITHIN_MS = INSIGHT_DAILY_RUN_TURN_WAIT_MAX_MS + 2 * 60_000;
 const TASKS_ENTRY = fileURLToPath(
   new URL("../../../../../../apps/tasks/src/main.ts", import.meta.url),
 );
@@ -146,8 +147,19 @@ describe.skipIf(!isLive)(`given a stack that is up, with a member and a board${s
       expect(row.lastRunConversationId).toEqual(expect.any(String));
     });
 
+    /** @scenario "A live run ends filed or with nothing new, never failed" */
+    it("ends filed or with nothing new, and says how it ended when it failed", () => {
+      const ended = [row.lastRunOutcome, row.lastRunReason].filter(Boolean).join("/");
+      // The stand-in model writes no card, refused as bad output; no other failure passes.
+      const isStandInRefusal = !isFilingExpected && row.lastRunReason === "bad_output";
+
+      expect(row.lastRunOutcome === "failed" && !isStandInRefusal, `the run ended ${ended}`).toBe(
+        false,
+      );
+    });
+
     it("files what the run counted, for that member alone and pointing at the board", () => {
-      expect(filed).toHaveLength(row.lastRunFiled ?? 0);
+      expect(row.lastRunFiled).toBe(filed.length);
       expect(
         filed.filter(
           (insight) =>

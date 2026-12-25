@@ -7,10 +7,7 @@ import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contrac
 import type { EvaluationTraceSpan } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  EvaluationPreconditionService,
-  PRECONDITION_FIELDS,
-} from "../evaluation-precondition.service.ts";
+import { EvaluationPreconditionService } from "../evaluation-precondition.service.ts";
 
 const service = EvaluationPreconditionService.create();
 
@@ -107,6 +104,14 @@ describe("EvaluationPreconditionService.areMet", () => {
     });
   });
 
+  describe("given a regex rule on an array field", () => {
+    /** @scenario "A regex on a list field tests its JSON form, as stored monitors ran" */
+    it("tests the list's JSON text, not each element", () => {
+      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "^beta$" })).toBe(false);
+      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "beta" })).toBe(true);
+    });
+  });
+
   describe("given a regex rule", () => {
     it("refuses a pattern that is not safe to run", () => {
       expect(met({ field: "input", rule: "matches_regex", value: "^hello" })).toBe(true);
@@ -114,39 +119,11 @@ describe("EvaluationPreconditionService.areMet", () => {
     });
   });
 
-  describe("given a field this service does not know", () => {
-    /**
-     * The divergence, pinned. `evaluations.passed` is one of thirteen fields the
-     * monitor sample preview resolves and this path does not, so a monitor
-     * configured on it previews as matching and then never fires.
-     */
+  describe("given a field the editor does not offer as a precondition", () => {
+    /** Neither the preview nor the run can resolve it, so both read it as unmet. */
     it("treats it as unmet rather than as absent-but-fine", () => {
       expect(met({ field: "evaluations.passed", rule: "is", value: "true" })).toBe(false);
       expect(met({ field: "traces.name", rule: "contains", value: "anything" })).toBe(false);
-    });
-  });
-
-  describe("given the field vocabulary", () => {
-    it("is the seventeen this path can answer", () => {
-      expect([...PRECONDITION_FIELDS].toSorted()).toEqual([
-        "events.event_details.key",
-        "events.event_type",
-        "events.metrics.key",
-        "input",
-        "metadata.customer_id",
-        "metadata.labels",
-        "metadata.prompt_ids",
-        "metadata.thread_id",
-        "metadata.user_id",
-        "metadata.value",
-        "output",
-        "spans.model",
-        "spans.type",
-        "topics.subtopics",
-        "topics.topics",
-        "traces.error",
-        "traces.origin",
-      ]);
     });
   });
 });

@@ -90,6 +90,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  countDefaultsByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   findOpsFactsForOrganization(): Promise<never[]> {
     return Promise.resolve([]);
   }
@@ -172,6 +176,9 @@ export class TestModelProviderService implements ModelProviderApi {
   }> {
     return Promise.resolve({ parameters: {}, headers: {} });
   }
+  assertEvaluatorModelEnabled(): Promise<void> {
+    return Promise.resolve();
+  }
   prepareEvaluatorModelEnv(): Promise<{
     env: Record<string, string>;
     headers: Record<string, string>;
@@ -185,6 +192,9 @@ export class TestModelProviderService implements ModelProviderApi {
 
   generateStructured(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
+  }
+  embedTexts(): Promise<never> {
+    throw new Error("Not used by these tests.");
   }
   judgeStructured(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
@@ -302,6 +312,10 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   upsertUnattributed(): Promise<never> {
+    throw new Error("Not used by Coding Agent tests.");
+  }
+
+  createUnattributed(): Promise<never> {
     throw new Error("Not used by Coding Agent tests.");
   }
 

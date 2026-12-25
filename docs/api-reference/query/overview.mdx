@@ -24,7 +24,9 @@ Send your LangWatch API key in any one of these forms:
 | Bearer | `Authorization: Bearer <token>` |
 | Basic | `Authorization: Basic base64(projectId:token)` |
 
-Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on, and `GET /api/v1/query/schema` answers for every project the key can read. No project header is required.
+Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on.
+
+A key reads another member's personal project only where that key may [see inside it](/platform/rbac#looking-inside-personal-projects); otherwise `"all"` leaves it out and naming it is refused with `404 project_not_found`. `GET /api/v1/query/schema` answers for the projects `"all"` reads. No project header is required.
 
 To choose the projects for `POST /api/v1/query`, send `projects` in the request body: a list of project ids, or `"all"`. To read one project, you can send its id as `projectId` instead: the run then reads that project's rows alone, under that project's own content protections. A request that sends both is refused with `422 validation_error`. A key that reaches several projects and names none is refused with `422 projects_required`.
 
@@ -58,7 +60,11 @@ Every view is a read-only projection over one ClickHouse or PostgreSQL table. `G
 
 Every ClickHouse table is a view by default: the catalog is derived from a generated columns manifest, so a new table shows up here automatically once it's catalogued, rather than needing a hand-written entry.
 
-Two column families are gated rather than freely selectable: free-text carriers (captured input, captured output, tool output, log bodies) sit behind the `output` gate (`input` for a few views that separate the two), and billed/derived cost columns sit behind the `costs` gate. A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
+Two column families are gated rather than freely selectable: free-text carriers (captured input, captured output, tool output, log bodies) sit behind the `output` gate (`input` for a few views that separate the two), and billed/derived cost columns sit behind the `costs` gate. Columns holding tool calls or their results also sit behind the `tools` gate.
+
+`CapturedInput` and `CapturedOutput` use the `input` and `output` gates.
+
+A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
 
 {/* lwql-views-start */}
 
@@ -69,9 +75,9 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `traces` | One row per trace, with its timing, token, cost and error rollups. | `input`, `output`, `costs` | one row per (TenantId, TraceId), latest version only | `OccurredAt` |
 | `spans` | One row per span, with its timing, status and attributes. | `input`, `output`, `costs` | one row per (TenantId, TraceId, SpanId), latest version only | `StartTime` |
 | `span_metrics` | One row per span with its timing, status, cost and the LangWatch facts dashboards group by, and no attribute map. Holds spans from the span_analytics floor on. | `costs` | one row per (TenantId, TraceId, SpanId); a duplicate span is counted | `StartTime` |
-| `logs` | Canonical OpenTelemetry log records: requests, responses and provider events, correlated to their trace and span. | `input`, `output` | one row per (TenantId, TraceId, TimeUnixMs, RecordId) | `TimeUnixMs` |
+| `logs` | Canonical OpenTelemetry log records: requests, responses and provider events, correlated to their trace and span. | `input`, `output`, `tools` | one row per (TenantId, TraceId, TimeUnixMs, RecordId) | `TimeUnixMs` |
 | `log_ingestion_usage` | Per-tenant log ingestion usage estimates. | None | one row per (OrganizationId, RecordId), latest version only | `AcceptedAt` |
-| `metric_points` | Individual metric data points with gauges, sums, histograms, and summaries | `output` | one row per (SeriesId, TimeUnixMs, PointId) | `TimeUnixMs` |
+| `metric_points` | Individual metric data points with gauges, sums, histograms, and summaries | `output`, `tools` | one row per (SeriesId, TimeUnixMs, PointId) | `TimeUnixMs` |
 | `metric_series_definitions` | Metric series definitions from OpenTelemetry: name, unit, attributes, kind | `output` | one row per SeriesId | `LastSeenAt` |
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
@@ -87,7 +93,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `coding_sessions` | One row per coding-agent session, with its shape, economics, git context and outcome. Deduplicated by session. | `input`, `costs` | one row per (TenantId, SessionId), latest version only | `StartedAt` |
 | `coding_session_events` | One row per coding-agent session event: model calls, compactions, rate limits, tool runs and more, in event order. | `costs` | one row per (TenantId, SessionId, TimeUnixMs, RecordId) | `TimeUnixMs` |
 | `coding_trace_sessions` | Correlates a trace to the coding-agent session it belongs to. | None | one row per (TenantId, TraceId) | `OccurredAt` |
-| `coding_tool_results` | One row per coding-agent tool call, with the text it printed back to the agent. | `output` | one row per (TenantId, TraceId, SpanId), latest version only | `StartTime` |
+| `coding_tool_results` | One row per coding-agent tool call, with the text it printed back to the agent. | `output`, `tools` | one row per (TenantId, TraceId, SpanId), latest version only | `StartTime` |
 | `judgments` | One row per Instant Eval run, trace and question, with the verdict the judge gave. | None | one row per (TenantId, RunId, TraceId, SpanId, QuestionId), latest version only | `CreatedAt` |
 
 `coding_tool_results.OutputText` is what the tool printed back to the agent. Read it to answer "what did this failed tool call print":
@@ -104,8 +110,8 @@ LIMIT 20
 
 | View | Description | Gates | Grain | Time column |
 |------|-------------|-------|-------|-------------|
-| `evaluations` | One row per evaluation run, with its score and outcome. | `input`, `output` | one row per (TenantId, EvaluationId), latest version only | `ScheduledAt` |
-| `simulations` | One row per simulation run, with its verdict and criteria. | `input`, `output` | one row per (TenantId, ScenarioRunId), latest version only | `StartedAt` |
+| `evaluations` | One row per evaluation run, with its score and outcome. | `input`, `output`, `tools` | one row per (TenantId, EvaluationId), latest version only | `ScheduledAt` |
+| `simulations` | One row per simulation run, with its verdict and criteria. | `input`, `output`, `tools` | one row per (TenantId, ScenarioRunId), latest version only | `StartedAt` |
 | `simulation_trace_metrics` | Cost and latency metrics per simulated trace | `costs` | one row per (ScenarioRunId, TraceId) | `OccurredAt` |
 | `experiments` | One row per experiment, with its display name and kind. | None | one row per ExperimentId | `CreatedAt` |
 | `experiment_items` | Individual item results within an experiment run with evaluations | `input`, `output`, `costs` | one row per (RunId, ProjectionId) | `OccurredAt` |
@@ -129,6 +135,7 @@ Rollup views (`_by_minute`, `_rollups`) return **finalised values only**: figure
 | `evaluation_metrics_by_minute` | Evaluation outcomes summed per minute, per evaluator type and terminal status. Every measure is a sum: pass rate is PassCount over PassCount plus FailCount. | `costs` | one merged row per (TenantId, BucketStart, EvaluatorType, Status), every measure summed | `BucketStart` |
 | `trace_evaluation_metrics` | One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join. | None | one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero | `OccurredAt` |
 | `trace_evaluation_checks` | Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations. | None | one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed | `OccurredAt` |
+| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
 | `metric_rollups` | Time-bucketed rollups of a metric series: per-bucket min, max, sum, count and histogram buckets. | None | one row per (SeriesId, BucketStart) | `BucketStart` |
 | `session_metrics` | Per-session time-series metrics with aggregate statistics | None | one row per (SessionId, SeriesId) | `AsOf` |
 | `simulation_metric_rollups` | Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps. | `costs` | one row per (TenantId, ScenarioRunId, TraceId), latest version only | `OccurredAt` |
@@ -225,7 +232,7 @@ Every tenant-scoped table of the application database, derived from the schema. 
 | `ingestion_templates` | Admin/platform-curated catalog row for upstream OTLP normalization. | `output` | one row per (IngestionTemplateId), counted once across the projects read, under the lowest project id | `CreatedAt` |
 | `langy_active_turns` | Postgres-authoritative one-turn admission for a conversation. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyActiveTurnId | `CreatedAt` |
 | `langy_conversation_projections` | Rebuildable operational state folded from Langy's canonical event stream. Shared Langy conversations only; a member's private conversations are not queryable. | `input`, `output` | one row per LangyConversationProjectionId | `CreatedAt` |
-| `langy_conversation_turn_projections` | Rebuildable per-turn operational render document. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyConversationTurnProjectionId | `CreatedAt` |
+| `langy_conversation_turn_projections` | Rebuildable per-turn operational render document. Shared Langy conversations only; a member's private conversations are not queryable. | `output`, `tools` | one row per LangyConversationTurnProjectionId | `CreatedAt` |
 | `langy_message_projections` | Rebuildable operational message fact. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyMessageProjectionId | `CreatedAt` |
 | `langy_turn_requests` | Durable idempotency receipt for one logical Langy send. Shared Langy conversations only; a member's private conversations are not queryable. | `output` | one row per LangyTurnRequestId | `CreatedAt` |
 | `model_default_config_scopes` | Rows of the ModelDefaultConfigScope table, one row per (ModelDefaultConfigScopeId), counted once across the projects read, under the lowest project id. | None | one row per (ModelDefaultConfigScopeId), counted once across the projects read, under the lowest project id | `CreatedAt` |
@@ -254,7 +261,7 @@ Every tenant-scoped table of the application database, derived from the schema. 
 | `topic_clustering_run_projections` | Per-project topic clustering run status: the rebuildable operational read model behind the settings page. | `output` | one row per TopicClusteringRunProjectionId | `CreatedAt` |
 | `topic_model_projections` | Cursor row for the topic-model projection. | None | one row per TopicModelProjectionId | `CreatedAt` |
 | `topics` | One row per topic, with the name a trace's TopicId resolves to. | None | one row per TopicId | `CreatedAt` |
-| `trace_edit_overlays` | Rows of the TraceEditOverlay table, one row per TraceEditOverlayId. | `output` | one row per TraceEditOverlayId | `CreatedAt` |
+| `trace_edit_overlays` | Rows of the TraceEditOverlay table, one row per TraceEditOverlayId. | `input`, `output`, `tools` | one row per TraceEditOverlayId | `CreatedAt` |
 | `trigger_sents` | Rows of the TriggerSent table, one row per TriggerSentId. | None | one row per TriggerSentId | `CreatedAt` |
 | `triggers` | Rows of the Trigger table, one row per TriggerId. | `output` | one row per TriggerId | `CreatedAt` |
 | `virtual_key_scopes` | Rows of the VirtualKeyScope table, one row per (VirtualKeyScopeId), counted once across the projects read, under the lowest project id. | None | one row per (VirtualKeyScopeId), counted once across the projects read, under the lowest project id | `CreatedAt` |

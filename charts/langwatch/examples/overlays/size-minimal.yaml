@@ -5,7 +5,7 @@
 # via tsx, and below that V8 can't size its heap and the pod OOMs at boot.
 # ClickHouse auto-tunes to its limit, so give it >=1Gi.
 #
-# Budget accordingly: this totals ~4.9Gi of memory requests and ~2.4 CPU across
+# Budget accordingly: this totals ~5.2Gi of memory requests and ~2.6 CPU across
 # the release, which is more than a single 2-vCPU node can schedule once
 # control-plane reservations are counted. "Minimal" here means the smallest
 # that actually boots, not something that fits anywhere.
@@ -87,9 +87,11 @@ redis:
   master:
     persistence:
       size: 1Gi
+    # The limit is the chart default: a 64MiB ceiling filled in minutes under
+    # online evaluations. The request stays small, so it costs nothing idle.
     resources:
       requests: { cpu: 25m, memory: 32Mi }
-      limits: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 100m, memory: 512Mi }
 
 prometheus:
   chartManaged: false

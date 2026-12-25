@@ -3,7 +3,10 @@ import { QueueStagingClosedError } from "@langwatch/group-queue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
-import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
+import {
+  PiiRedactionSpendNotConnectedError,
+  PiiRedactionSpendService,
+} from "../pii-redaction-spend.service.ts";
 
 const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "project_1";
@@ -16,6 +19,7 @@ function setup({
   stagingClosed = false,
   noKey = false,
   stalls = false,
+  outbox = "keeps",
 }: {
   dispatchFails?: boolean;
   /** Every write hangs, never answering. */
@@ -24,9 +28,12 @@ function setup({
   failingWrites?: number;
   stagingClosed?: boolean;
   noKey?: boolean;
+  /** Whether the outbox keeps a fact, refuses it as an unreachable database does, or hangs. */
+  outbox?: "keeps" | "refuses" | "stalls" | "disconnected";
 } = {}) {
   const facts: PiiRedactionSpendPricedEventData[] = [];
   const attempts: PiiRedactionSpendPricedEventData[] = [];
+  const kept: PiiRedactionSpendPricedEventData[] = [];
   const waits: number[] = [];
   const errors: { fields: Record<string, unknown>; message: string }[] = [];
   const warnings: { fields: Record<string, unknown>; message: string }[] = [];
@@ -49,6 +56,14 @@ function setup({
       }
       facts.push(fact);
     },
+    outbox: {
+      keep: async ({ fact }) => {
+        if (outbox === "stalls") return new Promise<void>(() => {});
+        if (outbox === "refuses") throw new Error("timeout exceeded when trying to connect");
+        if (outbox === "disconnected") throw new PiiRedactionSpendNotConnectedError("off");
+        kept.push(fact);
+      },
+    },
     log: {
       error: (fields, message) => errors.push({ fields, message }),
       warn: (fields, message) => warnings.push({ fields, message }),
@@ -58,7 +73,7 @@ function setup({
       waits.push(ms);
     },
   });
-  return { spend, facts, attempts, waits, errors, warnings };
+  return { spend, facts, attempts, kept, waits, errors, warnings };
 }
 
 const call = {
@@ -75,7 +90,7 @@ describe("PiiRedactionSpendService", () => {
     it("records nothing and logs the unbilled call at error", async () => {
       const { spend, facts, errors } = setup({ noKey: true });
 
-      await spend.record(call);
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: false });
 
       expect(facts).toEqual([]);
       expect(errors).toEqual([
@@ -93,7 +108,7 @@ describe("PiiRedactionSpendService", () => {
     it("records one priced fact at 500,000 nano dollars with our cost beside it", async () => {
       const { spend, facts } = setup();
 
-      await spend.record(call);
+      await expect(spend.record(call)).resolves.toEqual({ billed: true, mayLand: false });
 
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({
@@ -122,12 +137,33 @@ describe("PiiRedactionSpendService", () => {
     });
   });
 
-  describe("when the priced fact cannot be dispatched", () => {
-    /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
-    it("resolves and logs the organization, the project, the request id and the price", async () => {
-      const { spend, errors, attempts } = setup({ dispatchFails: true });
+  describe("when the queue takes none of a priced fact's three writes", () => {
+    /** @scenario "A priced fact whose write fails is recorded once the store is back, once" */
+    it("keeps the fact in the outbox under its request id and reports the call as billed", async () => {
+      const { spend, attempts, kept, errors, warnings } = setup({ dispatchFails: true });
 
-      await expect(spend.record(call)).resolves.toBeUndefined();
+      await expect(spend.record(call)).resolves.toEqual({ billed: true, mayLand: false });
+
+      expect(attempts).toHaveLength(3);
+      expect(kept).toEqual([attempts[0]]);
+      expect(errors).toEqual([]);
+      expect(warnings[0]?.fields).toEqual({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: attempts[0]?.requestId,
+        priceNanoUsd: 500_000,
+        errorName: "Error",
+        errorMessage: "queue unreachable",
+      });
+    });
+  });
+
+  describe("when neither the queue nor the outbox takes the priced fact", () => {
+    /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
+    it("resolves and logs the whole fact with both failures", async () => {
+      const { spend, errors, attempts } = setup({ dispatchFails: true, outbox: "refuses" });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
 
       expect(attempts).toHaveLength(3);
       expect(errors).toHaveLength(1);
@@ -137,7 +173,27 @@ describe("PiiRedactionSpendService", () => {
         requestId: expect.stringMatching(/^piiredaction_/),
         priceNanoUsd: 500_000,
         errorName: "Error",
+        errorMessage: "queue unreachable",
+        outboxErrorName: "Error",
+        outboxErrorMessage: "timeout exceeded when trying to connect",
+        fact: attempts[0],
       });
+    });
+  });
+
+  describe("when the first write may have landed and the later ones and the outbox are refused", () => {
+    /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
+    it("reports the call as one whose fact may still land", async () => {
+      const { spend, attempts } = setup({
+        failingWrites: 1,
+        stagingClosed: true,
+        outbox: "refuses",
+      });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
+
+      // A closed staging is final, so the second attempt is the last.
+      expect(attempts).toHaveLength(2);
     });
   });
 
@@ -157,25 +213,27 @@ describe("PiiRedactionSpendService", () => {
     });
   });
 
-  describe("when every write of a priced fact stalls", () => {
+  describe("when every write of a priced fact stalls, the outbox's too", () => {
     afterEach(() => {
       vi.useRealTimers();
     });
 
     /** @scenario "A spend write that stalls is given up within a bound" */
-    it("abandons each write after 500 ms, writes three times, then logs it as not billed", async () => {
+    it("abandons three writes after 500 ms each and the outbox after 5 s, then logs it", async () => {
       vi.useFakeTimers();
-      const { spend, attempts, waits, errors } = setup({ stalls: true });
+      const { spend, attempts, waits, errors } = setup({ stalls: true, outbox: "stalls" });
       let settled = false;
 
-      const recording = spend.record(call).then(() => {
+      const recording = spend.record(call).then((outcome) => {
         settled = true;
+        return outcome;
       });
-      await vi.advanceTimersByTimeAsync(1_499);
+      await vi.advanceTimersByTimeAsync(6_499);
       expect(settled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      await recording;
+      const outcome = await recording;
 
+      expect(outcome).toEqual({ billed: false, mayLand: true });
       expect(attempts).toHaveLength(3);
       expect(new Set(attempts.map(({ requestId }) => requestId)).size).toBe(1);
       expect(waits).toEqual([100, 200]);
@@ -183,18 +241,20 @@ describe("PiiRedactionSpendService", () => {
       expect(errors[0]?.fields).toMatchObject({
         priceNanoUsd: 500_000,
         errorName: "SpendWriteDeadlineError",
+        outboxErrorName: "SpendWriteDeadlineError",
       });
     });
   });
 
   describe("when a free call's spend write fails", () => {
     /** @scenario "A free call's spend write keeps today's handling" */
-    it("writes it once, waits for nothing, and logs it as before", async () => {
-      const { spend, attempts, waits, errors } = setup({ failingWrites: 1 });
+    it("writes it once, waits for nothing, keeps nothing, and logs it as before", async () => {
+      const { spend, attempts, kept, waits, errors } = setup({ failingWrites: 1 });
 
       await spend.record({ ...call, priced: false });
 
       expect(attempts).toHaveLength(1);
+      expect(kept).toEqual([]);
       expect(waits).toEqual([]);
       expect(errors).toHaveLength(1);
       expect(errors[0]?.fields).toMatchObject({ priceNanoUsd: 0, errorName: "Error" });
@@ -206,7 +266,10 @@ describe("PiiRedactionSpendService", () => {
     it("warns with the request id, and logs no error since nothing billable was lost", async () => {
       const { spend, errors, warnings } = setup({ stagingClosed: true });
 
-      await expect(spend.record({ ...call, priced: false })).resolves.toBeUndefined();
+      await expect(spend.record({ ...call, priced: false })).resolves.toEqual({
+        billed: false,
+        mayLand: false,
+      });
 
       expect(errors).toEqual([]);
       expect(warnings).toHaveLength(1);
@@ -220,20 +283,54 @@ describe("PiiRedactionSpendService", () => {
   });
 
   describe("when shutdown closed queue staging before a priced call's fact was sent", () => {
-    /** @scenario "A priced call's fact refused at shutdown stays an error" */
-    it("still logs the unbilled call at error, since nothing retries it on every path", async () => {
-      const { spend, errors, warnings, attempts } = setup({ stagingClosed: true });
+    /** @scenario "A priced call's fact refused at shutdown is kept in the outbox" */
+    it("keeps it after the one refusal, for the next process to record", async () => {
+      const { spend, errors, kept, attempts } = setup({ stagingClosed: true });
 
-      await expect(spend.record(call)).resolves.toBeUndefined();
+      await expect(spend.record(call)).resolves.toEqual({ billed: true, mayLand: false });
 
       // A closed staging refuses every further write too, so it is not written again.
       expect(attempts).toHaveLength(1);
-      expect(warnings).toEqual([]);
+      expect(kept).toEqual([attempts[0]]);
+      expect(errors).toEqual([]);
+    });
+
+    /** @scenario "A priced fact whose outbox write is rejected may still land" */
+    it("reports that the fact may still land when the outbox rejects a write it may have stored", async () => {
+      const { spend, errors } = setup({ stagingClosed: true, outbox: "refuses" });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
+
+      expect(errors).toHaveLength(1);
+    });
+
+    /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
+    it("logs the unbilled call at error when the outbox refuses it too", async () => {
+      const { spend, errors } = setup({ stagingClosed: true, outbox: "disconnected" });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: false });
+
       expect(errors).toHaveLength(1);
       expect(errors[0]?.fields).toMatchObject({
         priceNanoUsd: 500_000,
         errorName: "QueueStagingClosedError",
       });
+    });
+  });
+
+  describe("when the worker records a kept fact", () => {
+    /** @scenario "A priced fact whose write fails is recorded once the store is back, once" */
+    it("writes it once, and throws a failed write back to the outbox to retry", async () => {
+      const { spend, attempts, kept, facts } = setup({ failingWrites: 4 });
+      await spend.record(call);
+      const fact = kept[0];
+      if (!fact) throw new Error("no fact was kept");
+
+      await expect(spend.recordKept({ fact })).rejects.toThrow("queue unreachable");
+      await spend.recordKept({ fact });
+
+      expect(attempts).toHaveLength(5);
+      expect(facts).toEqual([fact]);
     });
   });
 });

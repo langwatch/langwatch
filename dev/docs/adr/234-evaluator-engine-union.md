@@ -7,6 +7,9 @@
 **Amended by:** [ADR-247](./247-online-deterministic-engine.md), which gives `query` its fields, its
 mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
 
+**Amended by:** [ADR-274](./274-online-evaluations-move-to-engines-and-queries.md), whose move step
+stores the engine whatever the editor flag says (rule 7 below).
+
 > One line: every evaluator version carries an **engine**, a union on `kind` (`llm_judge`, `decision`,
 > `agent`, `code`, `query`, `specialised`), stored in a new nullable `engine` column on `Evaluator` and
 > snapshotted on `EvaluatorVersion`. The legacy `config.evaluatorType` stays the public alias REST, the SDKs
@@ -62,7 +65,10 @@ mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
    engine, the legacy fields win. A stored engine they no longer map onto is stale and the derived one is
    read; a version with no stored engine reads the derived one; a stored engine with no legacy type to
    compare with (agent) is read as stored. `query` is derived from `config.evaluatorType` like the
-   others (ADR-247).
+   others (ADR-247). A read's output schema answers a stored engine it cannot parse, such as a kind a
+   later release added, as none (`storedEvaluatorEngineSchema`), so the legacy fields decide and a list
+   holding it still answers. A new engine kind therefore ships one release after this tolerance; until
+   then a writer keeps a kind every supported release parses (PII detection writes `specialised`).
 6. **Execution** reads the evaluator type from the resolved version (`evaluatorTypeAliasOfVersion`): the legacy
    name, else the engine's alias, else `Monitor.checkType`. The run's `Engine` result column records the
    resolved version's engine kind (workflow code records none, as before), so a judge on a decision model

@@ -3,25 +3,54 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
+import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
 import {
+  CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
+  DEFAULT_PROMPTS,
   estimateEngineOf,
   isSameJudge,
   judgeIssuesOf,
   judgeOfEvaluator,
   judgeWriteOf,
-  promptVariablesOf,
   withCategories,
   withCodeInputs,
   withFailOnToggled,
+  withLevelPrompt,
+  withPromptOverLevel,
   withResultType,
   type JudgeDraft,
+  withMessages,
+  withPrompt,
+  withPromptMode,
 } from "../online-evaluation-judge.ts";
 
-const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
+const LLM: JudgeDraft = {
+  ...DEFAULT_JUDGE,
+  engine: "llm_judge",
+  llmModel: "openai/gpt-6-luna",
+};
 const VARIABLES = ["input", "output"];
+
+describe("given a deterministic column's expression", () => {
+  /** @scenario "A comparison over a text column counts as true or false" */
+  it("reads a comparison as true or false and a bare text column as text", () => {
+    expect(canHoldQueryResult("CapturedOutput = 'BAD'")).toBe(true);
+    expect(canHoldQueryResult("(CapturedOutput = 'BAD')")).toBe(true);
+    expect(canHoldQueryResult("has(tool_names(Spans), 'search')")).toBe(true);
+    expect(canHoldQueryResult("length(tool_names(Spans)) > 2")).toBe(true);
+    expect(canHoldQueryResult("tool_names(Spans) = []")).toBe(true);
+    expect(canHoldQueryResult("CapturedOutput")).toBe(false);
+    expect(canHoldQueryResult(" CapturedInput ")).toBe(false);
+    expect(canHoldQueryResult("tool_names(Spans)")).toBe(false);
+    expect(canHoldQueryResult("llm_readable_trace(Spans, 'full')")).toBe(false);
+    expect(canHoldQueryResult("span_output(TraceId, 'tool)', '$')")).toBe(false);
+    expect(canHoldQueryResult("span_output(TraceId, 'a\\'b)', '$') = 'x'")).toBe(true);
+  });
+});
 
 describe("given a draft judge", () => {
   it("asks for an engine before anything else", () => {
@@ -32,6 +61,27 @@ describe("given a draft judge", () => {
 
   it("passes the default LLM judge over input and output", () => {
     expect(judgeIssuesOf({ judge: LLM, variables: VARIABLES })).toEqual([]);
+  });
+
+  it("asks for a model when an LLM judge names none", () => {
+    expect(judgeIssuesOf({ judge: { ...LLM, llmModel: "" }, variables: VARIABLES })).toEqual([
+      { field: "model", message: "Pick a model for the LLM judge." },
+    ]);
+  });
+
+  /** @scenario "The default score prompt says what each number means" */
+  it("says what each number of the default score means at both levels", () => {
+    for (const prompts of [DEFAULT_PROMPTS, CONVERSATION_DEFAULT_PROMPTS]) {
+      const meanings = [...prompts.score.matchAll(/^([1-5]): \S+/gm)].map((match) => match[1]);
+      expect(meanings).toEqual(["1", "2", "3", "4", "5"]);
+    }
+  });
+
+  it("still reads the score prompt an earlier version wrote as one nobody edited", () => {
+    const earlier =
+      "Score from 1 to 5 how well the output answers the input.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}";
+    const judge = withResultType({ ...LLM, resultType: "score", prompt: earlier }, "category");
+    expect(judge.prompt).toBe(DEFAULT_PROMPTS.category);
   });
 
   it("names a prompt variable the query does not select", () => {
@@ -70,6 +120,62 @@ describe("given a draft judge", () => {
     expect(scored.prompt).toContain("Score from 1 to 5");
     const custom = withResultType({ ...LLM, prompt: "My own words" }, "category");
     expect(custom.prompt).toBe("My own words");
+  });
+
+  /** @scenario "Changing the result type and back keeps the marks and the reasons" */
+  it("gives back the marks and reasons of a result type picked again", () => {
+    const category = {
+      ...withCategories(withResultType(LLM, "category"), ["resolved", "escalated"]),
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    };
+    const scored = withResultType(category, "score");
+    expect(scored).toMatchObject({ failOn: [], reasons: [] });
+    expect(withResultType(scored, "category")).toMatchObject({
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    });
+    expect(withResultType(scored, "pass_fail")).toMatchObject({
+      failOn: ["false"],
+      reasons: ["wrong_order_status"],
+    });
+
+    const cleared = { ...withResultType(scored, "pass_fail"), failOn: ["true"], reasons: [] };
+    const back = withResultType(withResultType(cleared, "score"), "pass_fail");
+    expect(back).toMatchObject({ failOn: ["true"], reasons: [] });
+  });
+
+  /** @scenario "Changing the result type and back keeps the marks and the reasons" */
+  it("saves a stored decision judge unchanged after a visit to Score", () => {
+    const judge: JudgeDraft = {
+      ...LLM,
+      engine: "decision",
+      decisionModel: "openai/decisions:gpt-6-luna",
+      reasons: ["wrong_order_status", "rude"],
+    };
+    const before = judgeWriteOf({ judge, variables: VARIABLES });
+    const back = withResultType(withResultType(judge, "score"), "pass_fail");
+    const after = judgeWriteOf({ judge: back, variables: VARIABLES });
+    expect(after.decisionAsks?.reasons?.options.map(({ name }) => name)).toEqual([
+      "wrong_order_status",
+      "rude",
+    ]);
+    expect(isSameJudge(before, after)).toBe(true);
+  });
+
+  /** @scenario "The default prompt puts each variable under its own label" */
+  it("labels each variable in the default prompt and still knows an earlier default", () => {
+    expect(DEFAULT_PROMPTS.pass_fail).toBe(
+      "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+    );
+    const earlier = {
+      ...LLM,
+      prompt:
+        "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
+    };
+    expect(withLevelPrompt({ judge: earlier, level: "conversation" }).prompt).toBe(
+      CONVERSATION_DEFAULT_PROMPTS.pass_fail,
+    );
   });
 
   it("reads each prompt variable once, in order", () => {
@@ -187,11 +293,49 @@ describe("given a saved evaluator", () => {
     expect(reading.kind).toBe("read_only");
   });
 
+  /** @scenario "A saved judge keeps its reasons on fail through an edit" */
+  it("writes back the reasons a saved decision judge holds when its prompt changes", () => {
+    const reasons = { options: [{ name: "rude", description: "" }], askWhen: "fail" as const };
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is {{output}} rude?" },
+      },
+      engine: { kind: "decision", resultType: "pass_fail", reasons },
+    });
+    if (reading.kind !== "editable") throw new Error("the saved judge is not editable");
+
+    const write = judgeWriteOf({
+      judge: { ...reading.judge, prompt: "Is {{output}} impolite?" },
+      variables: VARIABLES,
+    });
+
+    expect(write.decisionAsks).toEqual({ reasons });
+  });
+
   it("shows a workflow evaluator read only", () => {
     expect(
       judgeOfEvaluator({ id: "evaluator_1", type: "workflow", config: {}, workflowId: "wf_1" })
         .kind,
     ).toBe("read_only");
+  });
+
+  /** @scenario "A saved judge switched to a score starts on 1 to 5" */
+  it("gives a saved pass or fail judge the default range, and a score judge without one 0 to 1", () => {
+    const rangeOf = (evaluatorType: string) => {
+      const reading = judgeOfEvaluator({
+        id: "evaluator_1",
+        type: "evaluator",
+        config: { evaluatorType, settings: { model: "openai/gpt-5-mini", prompt: "Judge it." } },
+      });
+      if (reading.kind !== "editable") throw new Error(`${evaluatorType} is not editable`);
+      return [reading.judge.scoreMin, reading.judge.scoreMax];
+    };
+    expect(rangeOf("langevals/llm_boolean")).toEqual([1, 5]);
+    expect(rangeOf("langevals/llm_category")).toEqual([1, 5]);
+    expect(rangeOf("langevals/llm_score")).toEqual([0, 1]);
   });
 
   it("shows settings it cannot read as read only rather than rewriting them", () => {
@@ -303,6 +447,21 @@ describe("given a draft to save", () => {
     expect(write.settings.model).toBe("langwatch/instant-evals");
   });
 
+  it("prices the verdict, four extra questions and the reasons as six", () => {
+    const questions = [1, 2, 3, 4].map((index) => ({
+      id: `question_${index}`,
+      kind: "boolean" as const,
+      instructions: "Did it ask for the order?",
+    }));
+    const engine = estimateEngineOf({
+      ...DEFAULT_JUDGE,
+      engine: "decision",
+      questions,
+      reasons: ["wrong_order_status"],
+    });
+    expect(engine?.questions).toBe(6);
+  });
+
   it("writes no failing answers for a score judge", () => {
     const write = judgeWriteOf({ judge: withResultType(LLM, "score"), variables: VARIABLES });
     expect(write.failOn).toBeNull();
@@ -392,5 +551,203 @@ describe("given a Decision model draft the cost strip prices", () => {
   /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
   it("says nothing of the kind for an LLM judge", () => {
     expect(estimateEngineOf(LLM)).not.toHaveProperty("isYesNoOnly");
+  });
+});
+
+describe("given a judge written as messages", () => {
+  const USER_ONLY = [
+    { role: "user" as const, content: "Is {{output}} polite?" },
+    { role: "assistant" as const, content: "Yes." },
+  ];
+
+  /** @scenario "Messages with no system message are kept when the mode is switched and back" */
+  it("keeps user messages as they are through a visit to Prompt", () => {
+    const judge = withMessages({ judge: LLM, messages: USER_ONLY });
+    const prompt = withPromptMode({ judge, mode: "prompt" });
+    expect(prompt.prompt).toBe("Is {{output}} polite?\n\nYes.");
+    expect(withPromptMode({ judge: prompt, mode: "messages" }).messages).toEqual(USER_ONLY);
+  });
+
+  /** @scenario "Messages with no system message are kept when the mode is switched and back" */
+  it("turns user messages into one when the prompt they read as is edited", () => {
+    const judge = withMessages({ judge: LLM, messages: USER_ONLY });
+    const edited = withPrompt({ judge, prompt: "Is {{output}} kind?" });
+    expect(withPromptMode({ judge: edited, mode: "messages" }).messages).toEqual([
+      { role: "user", content: "Is {{output}} kind?" },
+    ]);
+  });
+
+  /** @scenario "The single prompt follows the system message as it is edited" */
+  it("carries a question edited under Decision model back to the system message", () => {
+    const judge = withMessages({
+      judge: { ...LLM, promptMode: "messages", engine: "decision" },
+      messages: [
+        { role: "system", content: "Old question?" },
+        { role: "user", content: "{{output}}" },
+      ],
+    });
+    const back: JudgeDraft = { ...withPrompt({ judge, prompt: "New?" }), engine: "llm_judge" };
+    expect(judgeWriteOf({ judge: back, variables: VARIABLES }).settings).toMatchObject({
+      prompt: "New?\n\n{{output}}",
+      messages: [
+        { role: "system", content: "New?" },
+        { role: "user", content: "{{output}}" },
+      ],
+    });
+  });
+
+  /** @scenario "The single prompt follows the system message as it is edited" */
+  it("keeps the prompt on the edited system message", () => {
+    const judge = withMessages({
+      judge: { ...LLM, promptMode: "messages", prompt: "Old question?" },
+      messages: [
+        { role: "system", content: "New question?" },
+        { role: "user", content: "{{output}}" },
+      ],
+    });
+    expect(judge.prompt).toBe("New question?");
+    expect(withMessages({ judge, messages: [] }).prompt).toBe("New question?");
+  });
+
+  /** @scenario "Changing the result type changes the default prompt in both ways of writing it" */
+  it("keeps the system message on the default prompt of the new result type", () => {
+    const messages = [
+      { role: "system" as const, content: DEFAULT_PROMPTS.pass_fail },
+      { role: "user" as const, content: "{{output}}" },
+    ];
+    const judge = withResultType({ ...LLM, promptMode: "messages", messages }, "score");
+
+    expect(judge.prompt).toBe(DEFAULT_PROMPTS.score);
+    expect(judge.messages).toEqual([
+      { role: "system", content: DEFAULT_PROMPTS.score },
+      { role: "user", content: "{{output}}" },
+    ]);
+  });
+
+  describe("when a saved judge is opened again", () => {
+    const reopened = (system: string) => {
+      const messages = [
+        { role: "system", content: system },
+        { role: "user", content: "{{output}}" },
+      ];
+      const reading = judgeOfEvaluator({
+        id: "evaluator_1",
+        type: "evaluator",
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: {
+            model: "openai/gpt-6-luna",
+            prompt: messages.map((message) => message.content).join("\n\n"),
+            messages,
+          },
+        },
+      });
+      if (reading.kind !== "editable") throw new Error("the judge opened read-only");
+      return reading.judge;
+    };
+
+    /** @scenario "Changing the result type changes the default prompt in both ways of writing it" */
+    it("moves a system message still on the default to the new result type's", () => {
+      const judge = reopened(DEFAULT_PROMPTS.pass_fail);
+
+      expect(judge.prompt).toBe(DEFAULT_PROMPTS.pass_fail);
+      expect(withResultType(judge, "score").messages[0]?.content).toBe(DEFAULT_PROMPTS.score);
+    });
+
+    /** @scenario "A system message someone wrote stays when the result type changes" */
+    it("keeps a system message someone edited exactly as written", () => {
+      const written = `${DEFAULT_PROMPTS.pass_fail}\nBe strict about refunds. `;
+      const judge = reopened(written);
+
+      for (const resultType of ["score", "category", "pass_fail"] as const) {
+        const switched = withResultType(judge, resultType);
+        expect(switched.messages).toEqual(judge.messages);
+        expect(switched.messages[0]?.content).toBe(written);
+      }
+    });
+  });
+});
+
+describe("given the level changes under a judge question", () => {
+  const asked = (prompt: string): JudgeDraft => ({ ...LLM, prompt });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("reads the new level's variables and keeps the rest of the question", () => {
+    const toTrace = withPromptOverLevel({
+      judge: asked("Read {{conversation}}.\nSay how it ended."),
+      from: "conversation",
+      to: "trace",
+    });
+    expect(toTrace.prompt).toBe("Read {{input}} and {{output}}.\nSay how it ended.");
+
+    const back = withPromptOverLevel({ judge: toTrace, from: "trace", to: "conversation" });
+    expect(back.prompt).toBe("Read {{conversation}}.\nSay how it ended.");
+
+    const apart = withPromptOverLevel({
+      judge: asked("Did {{ output }} answer {{input}}?"),
+      from: "trace",
+      to: "conversation",
+    });
+    expect(apart.prompt).toBe("Did {{conversation}} answer {{conversation}}?");
+
+    const same = asked("Was {{conversation}} resolved?");
+    expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
+      same,
+    );
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it.each([
+    "Question: {{input}} / Answer: {{output}}",
+    "Read {{ input }} and {{ output }}.",
+    "Was {{conversation}} kind?",
+    "Rate the tone.",
+    DEFAULT_PROMPTS.score,
+  ])("gives back %j after a visit to the other level", (prompt) => {
+    const there = withPromptOverLevel({ judge: asked(prompt), from: "trace", to: "conversation" });
+    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe(prompt);
+    const again = withPromptOverLevel({ judge: back, from: "trace", to: "conversation" });
+    expect(again.prompt).toBe(there.prompt);
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("keeps what was edited at the other level, over the words the level had", () => {
+    const there = withPromptOverLevel({
+      judge: asked("Question: {{input}} / Answer: {{output}}"),
+      from: "trace",
+      to: "conversation",
+    });
+    const edited = { ...there, prompt: "Was {{conversation}} polite?" };
+    const back = withPromptOverLevel({ judge: edited, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe("Was {{input}} and {{output}} polite?");
+    expect(withPromptOverLevel({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
+      "Was {{conversation}} polite?",
+    );
+  });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("turns a default question into the new level's default", () => {
+    const judge = asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
+    expect(withPromptOverLevel({ judge, from: "conversation", to: "trace" }).prompt).toBe(
+      DEFAULT_PROMPTS.pass_fail,
+    );
+  });
+
+  /** @scenario "Changing the level rewrites the judge's messages too" */
+  it("rewords every message with the prompt, and gives the words back", () => {
+    const messages = [
+      { role: "system" as const, content: DEFAULT_PROMPTS.pass_fail },
+      { role: "user" as const, content: "Did {{output}} answer {{input}}?" },
+    ];
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    const there = withPromptOverLevel({ judge, from: "trace", to: "conversation" });
+    expect(there.messages).toEqual([
+      { role: "system", content: CONVERSATION_DEFAULT_PROMPTS.pass_fail },
+      { role: "user", content: "Did {{conversation}} answer {{conversation}}?" },
+    ]);
+    expect(there.prompt).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
+    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    expect(back.messages).toEqual(messages);
   });
 });

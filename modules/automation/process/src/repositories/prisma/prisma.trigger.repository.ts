@@ -1,5 +1,6 @@
 import {
   TriggerNotFoundError,
+  TriggerQueryChangedError,
   type CreateTriggerCommand,
   type Trigger,
   type TriggerMatchPlan,
@@ -10,11 +11,18 @@ import {
 } from "@langwatch/automation-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
+import { toDate } from "@langwatch/time";
 import { z } from "zod";
 
+import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
+import {
+  refusalClearedByNewQuery,
+  startsRefusalsOver,
+} from "../../rules/trigger-query-save.rules.ts";
 import type { AutomationClock } from "../automation.repositories.ts";
 import {
   TriggerRepository,
+  type CheckedTriggerQuery,
   type ReportScheduleTarget,
   type TriggerJsonColumn,
   type TriggerJsonText,
@@ -83,7 +91,16 @@ function isDataException(error: unknown): boolean {
  * Only what this repository touches, so composition names the slice it needs
  * rather than the whole generated client.
  */
-type TriggerDatabase = Pick<PrismaClient, "trigger" | "triggerSent" | "$queryRaw" | "$executeRaw">;
+type TriggerDatabase = Pick<
+  PrismaClient,
+  "trigger" | "triggerSent" | "$queryRaw" | "$executeRaw" | "$transaction"
+>;
+
+/** What a write that depends on the stored query reads under the row's lock. */
+const lockedRowSchema = z.object({
+  query: z.string().nullable(),
+  pausedReason: z.string().nullable(),
+});
 
 export class PrismaTriggerRepository extends TriggerRepository {
   private constructor(
@@ -167,7 +184,18 @@ export class PrismaTriggerRepository extends TriggerRepository {
       data: [input],
       skipDuplicates: true,
     });
-    return result.count === 1;
+    if (result.count === 1) return true;
+    const now = toDate(this.clock.now());
+    const cutoff = toDate(traceFireReuseCutoff(this.clock.now()));
+    const renewed = await this.database.$executeRaw`
+      UPDATE "TriggerSent"
+         SET "createdAt" = ${now}, "updatedAt" = ${now}
+       WHERE "projectId" = ${input.projectId}
+         AND "triggerId" = ${input.triggerId}
+         AND "traceId" = ${input.traceId}
+         AND "createdAt" < ${cutoff}
+    `;
+    return renewed === 1;
   }
   async isSendClaimed(input: {
     triggerId: string;
@@ -176,7 +204,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
   }): Promise<boolean> {
     return (
       (await this.database.triggerSent.findFirst({
-        where: input,
+        where: { ...input, createdAt: { gte: toDate(traceFireReuseCutoff(this.clock.now())) } },
         select: { id: true },
       })) !== null
     );
@@ -205,6 +233,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
         triggerId: input.triggerId,
         projectId: input.projectId,
         traceId: { in: input.traceIds },
+        createdAt: { gte: toDate(traceFireReuseCutoff(this.clock.now())) },
       },
       select: { traceId: true },
     });
@@ -215,11 +244,37 @@ export class PrismaTriggerRepository extends TriggerRepository {
       }),
     );
   }
-  async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
-    await this.database.trigger.update({
-      where: { id: input.triggerId, projectId: input.projectId },
-      data: { lastRunAt: this.clock.now().epochMilliseconds },
+
+  async findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>> {
+    if (input.traceIds.length === 0) return new Map();
+    const rows = await this.database.triggerSent.findMany({
+      where: {
+        triggerId: input.triggerId,
+        projectId: input.projectId,
+        traceId: { in: input.traceIds },
+        createdAt: { lt: toDate(traceFireReuseCutoff(this.clock.now())) },
+      },
+      select: { traceId: true, createdAt: true },
     });
+    return new Map(
+      (rows as { traceId: string; createdAt: Date }[]).map((row) => [
+        row.traceId,
+        row.createdAt.getTime(),
+      ]),
+    );
+  }
+
+  async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
+    // Raw SQL, as a run is not a save: `updatedAt` stays, which the refused runs are counted by.
+    const written = await this.database.$executeRaw`
+      UPDATE "Trigger" SET "lastRunAt" = ${this.clock.now().epochMilliseconds}
+      WHERE "id" = ${input.triggerId} AND "projectId" = ${input.projectId}
+    `;
+    if (written === 0) throw new TriggerNotFoundError();
   }
   async findByIdOrThrow(input: { triggerId: string; projectId: string }): Promise<Trigger> {
     const row = await this.database.trigger.findFirst({
@@ -402,7 +457,8 @@ export class PrismaTriggerRepository extends TriggerRepository {
 			UPDATE "Trigger"
 			SET "query" = ${write.query}::text,
 			    "matchPlan" = ${plan}::jsonb,
-			    "queryMigration" = ${JSON.stringify(write.queryMigration)}::jsonb
+			    "queryMigration" = ${JSON.stringify(write.queryMigration)}::jsonb,
+			    "queryRefusedAt" = NULL
 			WHERE "id" = ${triggerId} AND "projectId" = ${projectId}
 			  AND "filterQuery" IS NOT DISTINCT FROM ${expected.filterQuery}::text
 			  AND "filters" = ${JSON.stringify(expected.filters)}::jsonb
@@ -461,13 +517,36 @@ export class PrismaTriggerRepository extends TriggerRepository {
     });
     return mapTriggerRow(row);
   }
-  async update(input: UpdateTriggerCommand): Promise<Trigger> {
+  async update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger> {
+    if (input.query === undefined && !checked) return this.write(this.database, input);
+    const { id, projectId } = input;
+    return this.database.$transaction(async (transaction) => {
+      const [locked] = await transaction.$queryRaw<unknown[]>`
+        SELECT "query", "pausedReason" FROM "Trigger"
+        WHERE "id" = ${id} AND "projectId" = ${projectId}
+        FOR UPDATE
+      `;
+      if (locked === undefined) throw new TriggerNotFoundError();
+      const before = lockedRowSchema.parse(locked);
+      if (checked && before.query !== checked.query) throw new TriggerQueryChangedError();
+      return this.write(transaction, {
+        ...input,
+        ...refusalClearedByNewQuery({ before, command: input }),
+      });
+    });
+  }
+
+  private async write(
+    database: Pick<TriggerDatabase, "trigger">,
+    input: UpdateTriggerCommand,
+  ): Promise<Trigger> {
     const { id, projectId, lastRunAt, actionParams, filters, matchPlan, queryMigration, ...data } =
       input;
-    const row = await this.database.trigger.update({
+    const row = await database.trigger.update({
       where: { id, projectId },
       data: {
         ...data,
+        ...(startsRefusalsOver(input) ? { queryRefusedAt: null } : {}),
         ...(matchPlan !== undefined ? { matchPlan: toPrismaMatchPlan(matchPlan) } : {}),
         ...(queryMigration !== undefined
           ? { queryMigration: toPrismaQueryMigration(queryMigration) }

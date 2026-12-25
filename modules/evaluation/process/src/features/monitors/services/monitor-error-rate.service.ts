@@ -1,3 +1,4 @@
+import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -5,6 +6,7 @@ import type { MonitorErrorRateRepository } from "../../../repositories/monitor-e
 import {
   isCountedMonitorRun,
   isMonitorErrorRateExceeded,
+  isMonitorSetupError,
   MONITOR_ERROR_RATE_WINDOW_MS,
   type MonitorRunOutcome,
   normalizeMonitorErrorMessage,
@@ -25,6 +27,8 @@ type ObservedMonitorRun = Readonly<{
   isGuardrail: boolean;
   outcome: MonitorRunOutcome;
   error?: string | null;
+  /** The error's cause as the run stored it; absent when only its text can name one. */
+  cause?: EvaluatorFailureCause | undefined;
 }>;
 
 /**
@@ -157,17 +161,22 @@ export class MonitorErrorRateService {
       ...key,
       outcome,
       ...(outcome === "error" && run.error
-        ? { errorMessage: normalizeMonitorErrorMessage(run.error) }
+        ? { errorMessage: normalizeMonitorErrorMessage(run.error), errorCause: run.cause }
         : {}),
+      isSetupError: outcome === "error" && isMonitorSetupError(run),
       now,
     });
-    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) return;
+    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) {
+      return;
+    }
     if (!(await this.deps.counts.claimReport(key))) return;
 
     try {
-      const [topError = null] = await this.deps.counts.findTopErrors({ ...key, now });
+      const [top] = await this.deps.counts.findTopErrors({ ...key, now });
+      const topError = top?.message ?? null;
+      const topCause = top?.cause ?? null;
       logger.warn(
-        { ...key, ...counts, topError },
+        { ...key, ...counts, topError, topCause },
         "most of a monitor's recent evaluations errored; recording it so the monitor pauses",
       );
       await this.deps.lifecycle.monitorErrorRateExceeded({
@@ -179,6 +188,7 @@ export class MonitorErrorRateService {
         runs: counts.runs,
         errors: counts.errors,
         topError,
+        topCause,
       });
     } catch (error) {
       // The next error claims it again; the fact's idempotency key keeps it one event.

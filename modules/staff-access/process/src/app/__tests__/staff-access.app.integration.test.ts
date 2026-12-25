@@ -22,6 +22,7 @@ import type { MemoryStaffAccessEventRepository } from "../../repositories/memory
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
 import { PostgresStaffAccessRepositories } from "../../repositories/prisma/prisma.staff-access.repositories.ts";
 import type { StaffAccessRepositories } from "../../repositories/staff-access.repositories.ts";
+import { STAFF_ACCESS_REQUESTS_PER_HOUR } from "../../rules/staff-access.rules.ts";
 import {
   ACME,
   AGENT_IP,
@@ -236,8 +237,8 @@ function scenarios(backend: Backend): void {
         ).resolves.toMatchObject({ organizationId: ACME.id, organizationName: ACME.name });
       });
 
-      /** @scenario "A sixth request in one hour is refused" */
-      it("refuses the sixth request in an hour with 429", async () => {
+      /** @scenario "A sixteenth request in one hour is refused" */
+      it("refuses the sixteenth request in an hour with 429", async () => {
         const w = world();
         const agent = await w.enrol();
         const ask = () =>
@@ -245,7 +246,7 @@ function scenarios(backend: Backend): void {
             session: agent.session,
             body: requestBody({ scopes: ["ops:read"] }),
           });
-        for (let index = 0; index < 5; index += 1) await ask();
+        for (let index = 0; index < STAFF_ACCESS_REQUESTS_PER_HOUR; index += 1) await ask();
 
         const refused = await ask().catch((error: { code: string; httpStatus: number }) => error);
         expect(refused).toMatchObject({ code: "staff_access_rate_limited", httpStatus: 429 });
@@ -1503,6 +1504,23 @@ function scenarios(backend: Backend): void {
         });
         await expect(call("queues.tenant")).resolves.toMatchObject({
           output: { items: [{ queue: "events", pendingGroups: 2, dlqGroups: 1 }] },
+        });
+      });
+
+      /** @scenario "Staff tell a refused query from a high error rate" */
+      it("answers query_refused for a monitor the privacy settings stopped", async () => {
+        const w = world();
+        w.state.platform.monitorPausedCause = "monitor_query_refused";
+        const { session } = await functionCaller(w, { functions: ["org.evaluator_errors"] });
+
+        await expect(
+          w.app.callFunction({
+            session,
+            name: "org.evaluator_errors",
+            input: { since: "2026-10-30T00:00:00Z" },
+          }),
+        ).resolves.toMatchObject({
+          output: { items: [{ evaluatorId: "monitor_1", disabledReasonCode: "query_refused" }] },
         });
       });
 

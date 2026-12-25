@@ -14,6 +14,8 @@ export type StudioEventPreparationInput = {
   event: StudioClientEvent;
   projectId: string;
   principal?: WorkflowRunPrincipal | undefined;
+  /** False where the caller resends a pending run itself (the studio), so the waits never stack. */
+  waitForPendingGrant?: boolean;
 };
 
 export type StudioEventPreparer = {

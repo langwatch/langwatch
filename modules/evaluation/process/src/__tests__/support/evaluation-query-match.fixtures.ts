@@ -5,6 +5,7 @@ import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monito
 import type { TraceApi, TraceQuerySpanRow, TraceSummaryData } from "@langwatch/trace-contract";
 import { expect, vi } from "vitest";
 
+import type { EvaluationConversationMarkService } from "../../features/execution/services/evaluation-conversation-mark.service.ts";
 import {
   EvaluationExecutionIntentService,
   type ExecuteEvaluationCommandDeps,
@@ -71,19 +72,26 @@ export const REFUSING_PRECONDITIONS = [{ field: "input", rule: "contains", value
 export function queryMonitor(input: {
   plan: MonitorMatchPlan;
   level?: "trace" | "thread";
+  endRule?: Record<string, unknown> | null;
   sample?: number;
   query?: string | null;
   dailyCapUsd?: number;
   /** The evaluator version the monitor runs; absent, none. */
   evaluator?: Record<string, unknown>;
+  /** Absent, the empty list every editor save writes. */
+  preconditions?: unknown;
+  /** Whether a match answers to the preconditions; absent, as the move and the editor write. */
+  preconditionsAfterQuery?: boolean;
 }) {
   return buildMonitor({
     ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
     query: input.query === undefined ? "FROM traces WHERE ..." : input.query,
     matchPlan: input.plan,
     level: input.level ?? "trace",
+    ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
     sample: input.sample ?? 1,
-    preconditions: REFUSING_PRECONDITIONS,
+    preconditions: input.preconditions ?? [],
+    preconditionsAfterQuery: input.preconditionsAfterQuery ?? true,
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
 }
@@ -143,6 +151,8 @@ export function matchHarness(
     matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
     /** Composes the micro-batch, which follows the editor flag; absent, there is none (ADR-239). */
     withMicrobatch?: boolean;
+    /** The judged mark of conversation ends (ADR-260); absent, ends are judged without one. */
+    conversationMarks?: Pick<EvaluationConversationMarkService, "claim">;
   } = {},
 ) {
   const traces = {
@@ -178,8 +188,9 @@ export function matchHarness(
             queue: EvaluationMicrobatchQueueService.create({ queue }),
           },
         }),
+    ...(input.conversationMarks ? { conversationMarks: input.conversationMarks } : {}),
   });
-  return { traces, queryMatch, queue };
+  return { traces, queryMatch, queue, flags };
 }
 
 export async function prepare(input: {
@@ -188,7 +199,7 @@ export async function prepare(input: {
   attempt?: number;
   traceId?: string;
   overrides?: Partial<ExecuteEvaluationCommandData>;
-  dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
+  budgets?: ExecuteEvaluationCommandDeps["budgets"];
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
   evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
   monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
@@ -200,7 +211,7 @@ export async function prepare(input: {
       ...(input.evaluatorVersions ? { evaluatorVersions: input.evaluatorVersions } : {}),
     }),
     queryMatch: input.harness.queryMatch,
-    ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
+    ...(input.budgets ? { budgets: input.budgets } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
     ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
     ...(input.evaluators ? { evaluators: input.evaluators } : {}),

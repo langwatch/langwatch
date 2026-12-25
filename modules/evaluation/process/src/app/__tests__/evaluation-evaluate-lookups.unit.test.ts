@@ -3,6 +3,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { type BatchEvaluationEntry, type Dataset, DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 /**
  * @vitest-environment node
  * What the public evaluate doors read beyond the module, composed by the real
@@ -21,6 +22,7 @@ import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TraceApi } from "@langwatch/trace-contract";
 import { type Workflow, WorkflowApi, type WorkflowVersion } from "@langwatch/workflow-contract";
@@ -85,7 +87,9 @@ async function boot({
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({
         token: DataRetentionApi,
         instance: createApiFixture<DataRetentionApi>({
@@ -118,6 +122,8 @@ describe("given an evaluate call names a monitor by slug", () => {
           checkType: "azure/content_safety",
           parameters: { severity: 3 },
           enabled: false,
+          level: "trace",
+          evaluatorId: null,
           evaluatorVersion: null,
           verdictEngine: null,
         });

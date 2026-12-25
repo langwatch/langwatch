@@ -67,7 +67,7 @@ Feature: A trigger written as one LangWatchQL statement
 
     @unit
     Scenario: A rows statement bound by the dashboard period is refused
-      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}"
+      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}"
       When its plan is derived
       Then it is refused with the reason "period", since a rows trigger has no window to bind
       And a period parameter inside a trace subquery is refused the same way
@@ -112,6 +112,55 @@ Feature: A trigger written as one LangWatchQL statement
       Given release_online_evaluations_editor is on for the project
       When an automation is created with a query the parser refuses
       Then it is refused with "trigger_query_invalid"
+
+    # The project's own runs read cost, so without this check a member could learn costs from an alert.
+    @unit
+    Scenario: A query that reads cost is refused to a member who may not see cost
+      Given a member who may not see cost
+      When they save an automation whose query reads trace cost, type that query in the editor, or
+        switch on an automation that holds it
+      Then it is refused with "trigger_query_invalid" and the issue names the cost column
+      And a member who may see cost saves the same query
+
+    @unit
+    Scenario: A query that reads cost is refused to an API key that may not see cost
+      Given an API key without the permission to see cost
+      When it creates or updates an automation whose query reads trace cost
+      Then the query is refused with "trigger_query_invalid"
+
+    # The jobs run as the project, so cost is all a save takes away from the project's own views.
+    @unit
+    Scenario: A key with no other permission saves a query that reads no cost
+      Given an API key that holds the triggers permissions and no other
+      When it saves an automation whose query reads traces and annotations
+      Then the query is judged by what the project may read, less its cost
+
+    @integration
+    Scenario: Switching on a query that reads cost is refused to whoever may not see cost
+      Given an automation that is off and whose stored query reads trace cost
+      When an API key without the permission to see cost switches it on, by an update or the enable route
+      Then it is refused with "trigger_query_invalid" and stays off
+      But the key may still edit an automation that is already on
+      And switch on one whose query the platform wrote for its filter
+
+    @unit
+    Scenario: A member who may not see cost does not switch on a query that reads it
+      Given an automation that is off and whose stored query reads trace cost
+      When a member who may not see cost switches it on in the app
+      Then it is refused with "trigger_query_invalid" and stays off
+
+    # Its runs read tool calls whatever the project's rule says, so a switch asks no more of it.
+    @unit
+    Scenario: A stored query that reads tool calls is switched on again in a project that restricts them
+      Given a project that restricts tool calls, and an automation there that is off and reads them
+      When a member switches it on again
+      Then it is switched on, though a save of the same query is refused
+
+    @unit @integration
+    Scenario: A query that changes while its automation is switched on is not switched on unchecked
+      Given an automation that is off and whose stored query was checked for whoever switches it on
+      When another query is saved before the switch is written
+      Then the switch is refused with "trigger_query_changed" and the automation stays off
 
     @integration
     Scenario: A query with a condition only ClickHouse can check is saved to run on the micro-batch
@@ -183,11 +232,11 @@ Feature: A trigger written as one LangWatchQL statement
       Then only the guardrail result records a match
 
     @unit
-    Scenario: A result collapsed into its trace's pending job still fires its trigger
+    Scenario: A failing result fires its trigger whatever else lands on the trace
       Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
-      And a failing guardrail result of "monitor_1" and a passing result of "monitor_2" arrive on one trace inside one settle window
-      When the two collapse into one pending job carrying only the passing result
-      Then the trace's stored results are checked too and one match is recorded for the trace
+      And a failing result of "monitor_1" and passing results of other evaluations arrive on one trace inside one settle window
+      When the passing results arrive last and no result can be read back from storage yet
+      Then one match is recorded for the trace
 
     @unit
     Scenario: With the flag off a trigger that has only a query matches nothing

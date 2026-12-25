@@ -1,4 +1,4 @@
-import { HandledError, NotFoundError } from "@langwatch/handled-error";
+import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
 export class EvaluatorNotFoundError extends NotFoundError {
   declare readonly code: "evaluator_not_found";
@@ -109,6 +109,52 @@ export class EvaluatorWorkflowVersionRequiredError extends HandledError {
       meta: { evaluatorId },
     });
     this.name = "EvaluatorWorkflowVersionRequiredError";
+  }
+}
+
+/** A workflow evaluator was asked to run a published workflow version its workflow lacks. */
+export class EvaluatorWorkflowNotPublishedError extends HandledError {
+  declare readonly code: "evaluator_workflow_not_published";
+
+  constructor(input: { evaluatorId: string; workflowId: string }) {
+    super("evaluator_workflow_not_published", "This evaluator's workflow is not published", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { evaluatorId: input.evaluatorId, workflowId: input.workflowId },
+    });
+    this.name = "EvaluatorWorkflowNotPublishedError";
+  }
+}
+
+/** A workflow evaluator was asked to run a workflow version other than the one published now. */
+export class EvaluatorWorkflowVersionNotPublishedError extends HandledError {
+  declare readonly code: "evaluator_workflow_version_not_published";
+
+  constructor(input: { evaluatorId: string; workflowVersionId: string }) {
+    super(
+      "evaluator_workflow_version_not_published",
+      "This workflow version is not the one the workflow publishes",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { evaluatorId: input.evaluatorId, workflowVersionId: input.workflowVersionId },
+      },
+    );
+    this.name = "EvaluatorWorkflowVersionNotPublishedError";
+  }
+}
+
+/** The evaluator moved to another workflow, or stopped being a workflow one, mid pin change. */
+export class EvaluatorWorkflowChangedError extends HandledError {
+  declare readonly code: "evaluator_workflow_changed";
+
+  constructor(input: { evaluatorId: string; workflowId: string }) {
+    super("evaluator_workflow_changed", "This evaluator now uses another workflow", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { evaluatorId: input.evaluatorId, workflowId: input.workflowId },
+    });
+    this.name = "EvaluatorWorkflowChangedError";
   }
 }
 
@@ -240,3 +286,63 @@ export class EvaluatorDeployedLabelProtectedError extends HandledError {
     this.name = "EvaluatorDeployedLabelProtectedError";
   }
 }
+
+/** A template id no shipped evaluator template carries. ADR-265. */
+export class EvaluatorTemplateNotFoundError extends NotFoundError {
+  declare readonly code: "evaluator_template_not_found";
+  constructor(templateId: string) {
+    super("evaluator_template_not_found", { resource: "EvaluatorTemplate", id: templateId });
+    this.name = "EvaluatorTemplateNotFoundError";
+  }
+}
+
+/** A proposal asked for in a project without the online evaluations editor. ADR-265. */
+export class EvaluatorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "evaluator_templates_not_enabled";
+  constructor() {
+    super(
+      "evaluator_templates_not_enabled",
+      "Proposing an evaluation is not available for this project.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("evaluator_templates_not_enabled"),
+      },
+    );
+    this.name = "EvaluatorTemplatesNotEnabledError";
+  }
+}
+
+/** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
+export class EvaluatorIdTakenError extends HandledError {
+  declare readonly code: "evaluator_id_taken";
+  constructor(id: string) {
+    super("evaluator_id_taken", "Another evaluator already holds this id.", {
+      httpStatus: 409,
+      meta: { id },
+      fault: "customer",
+    });
+    this.name = "EvaluatorIdTakenError";
+  }
+}
+
+/**
+ * The `error_type` each LangWatch engine names a failed run with, set where the run failed. A
+ * reader files a failure by these, never by the message a customer's own code wrote.
+ */
+
+/** The error types a code engine run records, one per way it can fail (ADR-242). */
+export const CODE_ENGINE_ERROR_TYPES = {
+  variableMissing: "CodeVariableMissing",
+  syntax: "CodeSyntaxError",
+  timeout: "CodeTimeout",
+  raised: "CodeRaised",
+  resultInvalid: "CodeResultInvalid",
+  engineFailed: "CodeEngineFailed",
+} as const;
+
+/** A code evaluator's failed run outside the code engine. */
+export const CODE_EVALUATOR_ERROR_TYPE = "CODE_EVALUATOR_ERROR";
+
+/** A workflow evaluator's failed run. */
+export const WORKFLOW_ERROR_TYPE = "WORKFLOW_ERROR";

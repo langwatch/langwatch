@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
@@ -123,6 +124,12 @@ func buildEmbeddingRequest(
 		hasParams = true
 		return true
 	})
+	// Bedrock refuses a Cohere embed call with no input_type, which the OpenAI wire never sends;
+	// documents is what Cohere's own API assumes.
+	if _, ok := params.ExtraParams["input_type"]; !ok && provider == bfschemas.Bedrock && strings.Contains(model, "cohere.") {
+		params.ExtraParams["input_type"] = "search_document"
+		hasParams = true
+	}
 	if hasParams {
 		bfReq.Params = params
 	}
@@ -176,11 +183,20 @@ func buildChatRequest(
 			nil
 	}
 
-	messages, params, err := parseOpenAIChatRequest(req.Body)
+	body, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: provider, model: model}, req.Body)
 	if err != nil {
 		return nil, ctx, err
 	}
-	policy, err := applyParamPolicy(policyTarget{provider: provider, model: model}, req.Body, params)
+	messages, params, err := parseOpenAIChatRequest(body)
+	if err != nil {
+		return nil, ctx, err
+	}
+	if provider == bfschemas.Bedrock {
+		keepDocumentEncodings(body, messages)
+	}
+	policy, err := applyParamPolicy(policyTarget{
+		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(ctx)),
+	}, req.Body, params)
 	if err != nil {
 		return nil, ctx, err
 	}

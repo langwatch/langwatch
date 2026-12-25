@@ -37,6 +37,7 @@ import {
   type ModelProviderTestConnectionRequest,
   type ModelProviderRequester,
   type ModelProviderWriteRequest,
+  type ModelProviderCreateRequest,
   type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostListInput,
@@ -63,6 +64,8 @@ import {
   type ModelProviderJudgeStructuredResult,
   type ModelProviderStructuredGenerationInput,
   type ModelProviderTextGenerationInput,
+  type ModelProviderEmbeddingInput,
+  type ModelProviderEmbeddingResult,
   type ModelProviderPlaygroundCompletion,
   type ModelProviderPlaygroundRequest,
   type ModelProviderListOrganizationInput,
@@ -78,6 +81,7 @@ import {
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
   type ModelProviderOpsFacts,
+  type ModelDefaultModelCount,
   type ModelProviderUsageCount,
   type ModelProviderCustomKeys,
   type OrganizationPrivateModelEndpoint,
@@ -162,6 +166,7 @@ import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
+import { ModelProviderEmbeddingService } from "../services/model-provider-embedding.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
@@ -550,6 +555,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #judgeStructured: ModelProviderJudgeStructuredService;
   readonly #textGeneration: ModelProviderTextGenerationService;
+  readonly #embedding: ModelProviderEmbeddingService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
   readonly #opsFacts: ModelProviderOpsFactsService;
   /** Retries a platform call's usage the ledger did not take on the call's own write (ADR-193). */
@@ -691,6 +697,12 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+    this.#embedding = ModelProviderEmbeddingService.create({
+      execution,
+      aiCallFailures: this.#aiCallFailures,
+      costRules: this.#modelProviders,
+      metering,
+    });
     this.#judgeStructured = ModelProviderJudgeStructuredService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
@@ -758,12 +770,20 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
+    return this.#evaluatorModelEnv.assertEnabled(input);
+  }
+
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     return this.#structuredGeneration.generate(input);
   }
 
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }> {
     return this.#textGeneration.generate(input);
+  }
+
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult> {
+    return this.#embedding.embed(input);
   }
 
   judgeStructured<Schema extends z.ZodType>(
@@ -859,14 +879,21 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   /**
-   * A key's own write. Nothing is authorized here: the door already held the key
-   * to `project:update` on its project, or to `organization:manage` when no
-   * project is named. The provider string names that scope's own row.
+   * A key's own write. The door already held the key to `project:update` on its project, or to
+   * `organization:manage` when none is named; only a personal project's owner rule is asked below.
+   * The provider string names that scope's own row.
    */
   async upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
   ): Promise<ModelProviderSave> {
     const saved = await this.#modelProviders.upsertByProviderKey(input);
+    this.#refreshServedModels(saved);
+    return saved;
+  }
+
+  /** A key's new row, asked of the key at every scope it names; no stored row is written over. */
+  async createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    const saved = await this.#modelProviders.createForKey(input);
     this.#refreshServedModels(saved);
     return saved;
   }
@@ -910,7 +937,10 @@ export class ModelProviderModule implements ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   async validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict> {
+    await this.#assertChoosesModels({ projectId: input.projectId, by });
+
     return this.#credentialProbe.probeStored({
       projectId: input.projectId,
       provider: input.provider,
@@ -922,11 +952,26 @@ export class ModelProviderModule implements ModelProviderApi {
     });
   }
 
+  /** For routes whose door checked the permission: a personal project's owner alone (ADR-272). */
+  #assertChoosesModels({
+    projectId,
+    by,
+  }: {
+    projectId: string;
+    by: ModelProviderCaller;
+  }): Promise<void> {
+    return this.#providerAuthorization.assertPassesOwnerOnlyRule({ type: "user", id: by.id }, [
+      { scopeType: "PROJECT", scopeId: projectId },
+    ]);
+  }
+
   /** Codex step 1: the project's one live device code, bound to its starter (ADR-002). */
-  startCodexDeviceSignIn(
+  async startCodexDeviceSignIn(
     input: Readonly<{ projectId: string }>,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCodexDeviceSignIn> {
+    await this.#assertChoosesModels({ projectId: input.projectId, by });
+
     return this.#codexSignIn.start({ projectId: input.projectId, userId: by.id });
   }
 
@@ -934,6 +979,7 @@ export class ModelProviderModule implements ModelProviderApi {
     input: ModelProviderCodexSignInCompletionInput,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCodexSignInCompletion> {
+    await this.#assertChoosesModels({ projectId: input.projectId, by });
     const poll = await this.#codexSignIn.poll({
       projectId: input.projectId,
       userId: by.id,
@@ -1028,6 +1074,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.#modelProviders.countUsage(input);
+  }
+
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    return this.#modelProviders.countDefaultsByModel(input);
   }
 
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {

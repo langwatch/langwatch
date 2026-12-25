@@ -18,24 +18,25 @@ import {
   traceSpansBatchResolverMisalignedError,
 } from "#rules/trace-spans-batch-resolver-contract-error.rules";
 
-import {
-  mapClickHouseEvaluationToTraceEvaluation,
-  mapTraceEvaluationsToLegacyEvaluations,
-  type ClickHouseEvaluationRunRow,
-} from "../../../rules/trace-evaluation-mapping.rules.ts";
+import { gateLegacyEvaluationsByTrace } from "../../../rules/evaluation-content-gate.rules.ts";
+import { mapTraceEvaluationsToLegacyEvaluations } from "../../../rules/trace-evaluation-mapping.rules.ts";
 import type { ResolvedTraceSpans } from "../../../services/trace-offload-resolution.service.ts";
 import {
-  applyEventProtections,
   applyTraceProtections,
-  extractRedactionsForObject,
+  carryUnprovenText,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
   SpanAnalyticsFloorFor,
+  ThreadReadLimits,
   TraceLegacyReadRepository,
   TraceLegacyRow,
 } from "../repositories/trace-legacy-read.repository.ts";
+import {
+  attachProtectedEvents,
+  groupEvaluationsByTrace,
+} from "../rules/legacy-trace-page-attachments.rules.ts";
 import { mapNormalizedSpansToSpans } from "../rules/trace-legacy-span-mapping.rules.ts";
 import { mapTraceSummaryToTrace } from "../rules/trace-legacy-summary-mapping.rules.ts";
 
@@ -187,20 +188,16 @@ export class LegacyTraceMappingService {
     projectId: string;
     threadIds: string[];
     protections: Protections;
-    opts?: { resolveBlobs?: boolean | undefined; maxTraces?: number | undefined };
+    opts?: ThreadReadLimits & { resolveBlobs?: boolean | undefined };
   }): Promise<Trace[]> {
-    const rows = await this.repository.findTracesWithSpansByThreadIds({
-      authorization,
-      projectId,
-      threadIds,
-      maxTraces: opts?.maxTraces,
-      retentionDays: this.retentionDays,
-    });
+    const { resolveBlobs, ...limits } = opts ?? {};
+    const read = { authorization, projectId, threadIds, retentionDays: this.retentionDays };
+    const rows = await this.repository.findTracesWithSpansByThreadIds({ ...read, ...limits });
     const traces = await this.resolveAndMerge({
       projectId,
       rows,
       protections,
-      resolveBlobs: opts?.resolveBlobs,
+      resolveBlobs,
       failure: "Failed to fetch traces by thread IDs",
     });
     return LegacyTraceMappingService.chronological(traces);
@@ -237,9 +234,12 @@ export class LegacyTraceMappingService {
     const traceChecks =
       traceIds.length === 0
         ? {}
-        : mapTraceEvaluationsToLegacyEvaluations(
-            groupEvaluationsByTrace({ traceIds, evalRows: evaluations }),
-          );
+        : gateLegacyEvaluationsByTrace({
+            evaluationsByTrace: mapTraceEvaluationsToLegacyEvaluations(
+              groupEvaluationsByTrace({ traceIds, evalRows: evaluations }),
+            ),
+            protections,
+          });
 
     // The compiled projector reads trace.events / trace.projectedAnnotations off these objects.
     const pageTraces: ProjectableTrace[] = groups.flat();
@@ -449,51 +449,17 @@ function groupTraces(traces: Trace[], groupBy?: string): Trace[][] {
     let key: string | null = null;
     if (groupBy === "user_id") key = trace.metadata.user_id ?? null;
     else if (groupBy === "thread_id") key = trace.metadata.thread_id ?? null;
-    // No grouping key: each trace is its own group.
     if (key) groups.set(key, [...(groups.get(key) ?? []), trace]);
-    else groups.set(trace.trace_id, [trace]);
+    else groups.set(trace.trace_id, [trace]); // No grouping key: each trace is its own group.
   }
   return Array.from(groups.values());
 }
 
 function withGuardrails(traces: Trace[]): TraceWithGuardrail[] {
-  return traces.map((trace) => ({ ...trace, lastGuardrail: void 0, annotations: void 0 }));
-}
-
-function groupEvaluationsByTrace({
-  traceIds,
-  evalRows,
-}: {
-  traceIds: string[];
-  evalRows: ClickHouseEvaluationRunRow[];
-}): Record<string, ReturnType<typeof mapClickHouseEvaluationToTraceEvaluation>[]> {
-  const grouped: Record<string, ReturnType<typeof mapClickHouseEvaluationToTraceEvaluation>[]> = {};
-  for (const id of traceIds) grouped[id] = [];
-  for (const row of evalRows) {
-    if (row.TraceId && grouped[row.TraceId]) {
-      grouped[row.TraceId]!.push(mapClickHouseEvaluationToTraceEvaluation(row));
-    }
-  }
-  return grouped;
-}
-
-/** Events attach after the trace's protections ran, so they get the same blanking and scrubbing. */
-function attachProtectedEvents({
-  traces,
-  events,
-  protections,
-}: {
-  traces: ProjectableTrace[];
-  events: Map<string, NonNullable<ProjectableTrace["events"]>>;
-  protections: Protections;
-}): void {
-  for (const trace of traces) {
-    const redactions = new Set<string>([
-      ...(!protections.canSeeCapturedInput ? extractRedactionsForObject(trace.input?.value) : []),
-      ...(!protections.canSeeCapturedOutput ? extractRedactionsForObject(trace.output?.value) : []),
-    ]);
-    trace.events = (events.get(trace.trace_id) ?? []).map((event) =>
-      applyEventProtections(event, protections, redactions),
-    );
-  }
+  return traces.map((trace) =>
+    carryUnprovenText({
+      from: trace,
+      to: { ...trace, lastGuardrail: void 0, annotations: void 0 },
+    }),
+  );
 }

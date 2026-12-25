@@ -38,12 +38,14 @@ vi.mock("@opentelemetry/api", () => {
   };
 });
 
+const { setOutput } = vi.hoisted(() => ({ setOutput: vi.fn() }));
+
 // Mock createLangWatchSpan
 vi.mock("@/observability-sdk/span/implementation", () => ({
   createLangWatchSpan: vi.fn(() => ({
     setType: vi.fn().mockReturnThis(),
     setInput: vi.fn().mockReturnThis(),
-    setOutput: vi.fn().mockReturnThis(),
+    setOutput,
   })),
 }));
 
@@ -128,6 +130,21 @@ describe("EvaluationsFacade", () => {
       expect(body.data).toEqual({ input: "test", output: "response" });
       expect(body.as_guardrail).toBe(true);
       expect(body.settings).toEqual({ threshold: 0.5 });
+    });
+
+    /** @scenario "The TypeScript SDK sends the thread of a guardrail call" */
+    it("sends the thread's id only when it is given", async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: "processed", passed: true }),
+      });
+
+      await facade.evaluate("evaluators/polite", { data: {}, asGuardrail: true, threadId: "th_1" });
+      await facade.evaluate("evaluators/polite", { data: {}, asGuardrail: true });
+
+      const [first, second] = mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+      expect(first.thread_id).toBe("th_1");
+      expect(second).not.toHaveProperty("thread_id");
     });
 
     it("throws EvaluatorNotFoundError on 404", async () => {
@@ -230,18 +247,80 @@ describe("EvaluationsFacade", () => {
       expect(error.message).toContain("Network error");
     });
 
-    it("returns passed=true for guardrails on error", async () => {
-      // This test verifies the behavior when an error occurs during guardrail evaluation.
-      // For guardrails, we default to passed=true on error to avoid blocking user requests.
+    /** @scenario "A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=false when a PII guardrail request fails", async () => {
       mockFetch.mockRejectedValueOnce(new Error("Timeout"));
 
-      // The facade should throw, but we can test internal behavior via mocks
+      await expect(
+        facade.evaluate("presidio/pii_detection", {
+          data: { input: "test" },
+          asGuardrail: true,
+        }),
+      ).rejects.toBeInstanceOf(EvaluatorCallError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: { status: "error", details: "Timeout", passed: false },
+      });
+    });
+
+    /** @scenario "Another guardrail whose request fails is still recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=true when another guardrail request fails", async () => {
+      mockFetch.mockRejectedValueOnce(new Error("Timeout"));
+
       await expect(
         facade.evaluate("test-guardrail", {
           data: { input: "test" },
           asGuardrail: true,
         }),
       ).rejects.toBeInstanceOf(EvaluatorCallError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: { status: "error", details: "Timeout", passed: true },
+      });
+    });
+
+    /** @scenario "A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=false when the API answers a PII guardrail with a server error", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        text: () => Promise.resolve("Internal server error"),
+      });
+
+      await expect(
+        facade.evaluate("presidio/pii_detection", {
+          data: { input: "test" },
+          asGuardrail: true,
+        }),
+      ).rejects.toBeInstanceOf(EvaluationsApiError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: expect.objectContaining({ status: "error", passed: false }),
+      });
+    });
+
+    /** @scenario "Another guardrail whose request fails is still recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=true when the API answers another guardrail with a server error", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        text: () => Promise.resolve("Internal server error"),
+      });
+
+      await expect(
+        facade.evaluate("test-guardrail", {
+          data: { input: "test" },
+          asGuardrail: true,
+        }),
+      ).rejects.toBeInstanceOf(EvaluationsApiError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: expect.objectContaining({ status: "error", passed: true }),
+      });
     });
 
     it("uses slug as default span name when name not provided", async () => {

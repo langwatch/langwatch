@@ -54,6 +54,7 @@ const catalogue: CopyCatalogueTable[] = [
   }),
   table({ name: "goose_db_version", engine: "MergeTree", columns: [column("version_id")] }),
   table({ name: "lwql_api_key_tenant_map", engine: "MergeTree" }),
+  table({ name: "lwql_project_keys", engine: "ReplicatedMergeTree" }),
   table({ name: "events", engine: "MergeTree", columns: [column("TenantId"), column("Id")] }),
 ];
 
@@ -90,10 +91,34 @@ describe("given a catalogue with tenant tables, a view and its target", () => {
       expect(plans.get("trace_summaries_id_index_mv")?.action).toBe("skip");
     });
 
+    /** @scenario "Excluding a view's target while its source is copied is refused" */
+    it("refuses to exclude a view's target while its source is copied, and skips both when both are excluded", () => {
+      const planWith = (excluded: string[]) =>
+        new Map(
+          planOrganizationCopy({ tables: catalogue, windowed: false, excluded }).map((plan) => [
+            plan.table,
+            plan,
+          ]),
+        );
+
+      const targetOnly = planWith(["trace_summaries_id_index"]);
+      const both = planWith(["trace_summaries", "trace_summaries_id_index"]);
+
+      expect(targetOnly.get("trace_summaries_id_index")).toMatchObject({
+        action: "blocked",
+        reason: expect.stringContaining("exclude trace_summaries too"),
+      });
+      expect(both.get("trace_summaries_id_index")).toMatchObject({
+        action: "skip",
+        reason: "excluded by --exclude",
+      });
+    });
+
     /** @scenario "The copy plan reads each table's fate from the catalogue" */
-    it("skips goose's history and the LangWatchQL key map", () => {
+    it("skips goose's history and both LangWatchQL key maps", () => {
       expect(plans.get("goose_db_version")?.action).toBe("skip");
       expect(plans.get("lwql_api_key_tenant_map")?.action).toBe("skip");
+      expect(plans.get("lwql_project_keys")?.action).toBe("skip");
     });
 
     /** @scenario "The copy plan reads each table's fate from the catalogue" */

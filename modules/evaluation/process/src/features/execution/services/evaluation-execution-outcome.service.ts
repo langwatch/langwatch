@@ -1,8 +1,5 @@
 import {
-  EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
-  EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
-  evaluationAttemptFailedEventDataSchema,
-  type EvaluationAttemptFailedEvent,
+  parseEvaluatorFailureCause,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
   type ExecuteEvaluationCommandData,
@@ -10,69 +7,51 @@ import {
   deriveVerdictScore,
   isEvaluationReportedEvent,
 } from "@langwatch/evaluation-contract";
-import { createTenantId, EventUtils } from "@langwatch/eventing";
-import { HandledError } from "@langwatch/handled-error";
-import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
+import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
+import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
-import {
-  DETERMINISTIC_COST,
-  deterministicResultOf,
-  isQueryEngine,
-} from "../../../rules/evaluation-deterministic.rules.ts";
-import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import { resultColumnsFieldOf } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   promptCacheTtlOf,
   stableVariablesOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
-import {
-  evaluationRetryDelayMs,
-  isWithinEvaluationRetryWindow,
-} from "../../../rules/evaluation-retry-window.rules.ts";
 import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
-import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
-import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
+import {
+  budgetStopSkipOf,
+  checkCallsNoModel,
+  judgeModelOf,
+  onlineEvaluationSpendReferenceOf,
+  spendDayOf,
+} from "../../../rules/online-evaluation-budget.rules.ts";
 import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
 } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBackfillProgressService } from "../../backfill/services/evaluation-backfill-progress.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
-import type { DailyCapHold, EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
+import type { EvaluationExecutionFailureService } from "./evaluation-execution-failure.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
-
-const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
-
-/** The next attempt of an evaluation whose evaluator service was not up. */
-type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
-
-/** An evaluator service that is not up (retryable `evaluator_execution_error`). */
-function isEvaluatorNotUp(error: HandledError): boolean {
-  return error.code === "evaluator_execution_error" && error.retryable;
-}
-
-function isCustomerFixable(error: unknown): error is HandledError {
-  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
-}
+import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
 
 export class EvaluationExecutionOutcomeService {
   static create(input: {
     executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
     reportedEvents: EvaluationReportedEventService;
-    erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
-    retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
-    retryWindowMs: number;
+    failures: Pick<EvaluationExecutionFailureService, "handle">;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
     monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
     /** The result columns an online run records; absent, runs record none. */
     resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
-    /** Holds part of a monitor's daily cap around its judge call (ADR-241); absent, no cap. */
-    dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+    /** Asked before a judge call, for the daily cap and budgets (ADR-275); absent, no limit. */
+    budgets?: Pick<OnlineEvaluationBudgetService, "check">;
+    /** Asked instead of them for a backfilled trace (ADR-277). */
+    backfills?: Pick<EvaluationBackfillProgressService, "affords" | "addUnrecordedSpend">;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService(input);
   }
@@ -81,12 +60,11 @@ export class EvaluationExecutionOutcomeService {
     private readonly deps: {
       executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
       reportedEvents: EvaluationReportedEventService;
-      erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
-      retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
-      retryWindowMs: number;
+      failures: Pick<EvaluationExecutionFailureService, "handle">;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
-      dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+      budgets?: Pick<OnlineEvaluationBudgetService, "check">;
+      backfills?: Pick<EvaluationBackfillProgressService, "affords" | "addUnrecordedSpend">;
     },
   ) {}
 
@@ -106,7 +84,7 @@ export class EvaluationExecutionOutcomeService {
     try {
       return await this.executePrepared(data, prepared);
     } catch (error) {
-      return this.handleFailure({
+      return this.deps.failures.handle({
         data: { ...data, evaluatorType: prepared.evaluatorType },
         error,
         evaluatorVersion: prepared.evaluatorVersion,
@@ -127,8 +105,10 @@ export class EvaluationExecutionOutcomeService {
   }): Promise<void> {
     const reported = events.find(isEvaluationReportedEvent);
     // A version the monitor no longer runs cannot pause the revision that replaced it.
-    if (!reported || !this.deps.monitorErrorRates || prepared.isHistorical) return;
-    const { status, error } = reported.data;
+    if (!reported) return;
+    const { status, error, reason } = reported.data;
+    // Old traces say nothing about the live evaluation, so a backfill never pauses it (ADR-277).
+    if (!this.deps.monitorErrorRates || prepared.isHistorical || data.backfill) return;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
       monitorId: prepared.monitor.id,
@@ -137,6 +117,7 @@ export class EvaluationExecutionOutcomeService {
       isGuardrail: !!data.isGuardrail,
       outcome: status,
       error,
+      cause: parseEvaluatorFailureCause(reason),
     });
   }
 
@@ -144,38 +125,71 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData,
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
-    // A query engine's result is a column the micro-batch already read: no call, no cap (ADR-247).
-    if (isQueryEngine(prepared.engine)) {
-      const { engine, variables } = prepared;
-      const answer = deterministicResultOf({ engine, variables });
-      const inputs = { ...variables };
-      const result = {
-        ...executionResultOf({ result: answer, evaluationThreadId: undefined, inputs }),
-        cost: DETERMINISTIC_COST,
-      };
-      return this.report({ data, prepared, result, costId: null });
-    }
-    const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
-    const hold: DailyCapHold = (await this.deps.dailyCap?.hold({
+    const { engine, variables, settings, selectedVariables } = prepared;
+    const callFree = callFreeExecutionResultOf({
       data,
-      monitor: prepared.monitor,
-      spendId: `evaluation-cost:${operationKey}`,
-    })) ?? { kind: "uncapped", day: dailyCapDayOf(nowInstant().epochMilliseconds).day };
-    if (hold.kind === "capped") return this.reportCapped(data, prepared);
+      engine,
+      variables,
+      settings,
+      selectedVariables,
+    });
+    if (callFree.kind === "answered") {
+      return this.report({ data, prepared, result: callFree.result, costId: null });
+    }
+    const judge = judgeModelOf(prepared.settings);
+    const isAfforded = (await this.deps.backfills?.affords({ data, model: judge.model })) ?? true;
+    if (!isAfforded) {
+      return this.dropBackfilled({ data, prepared });
+    }
+    const asksNoBudget = !!data.backfill || checkCallsNoModel(prepared.evaluatorType);
+    const budget = asksNoBudget
+      ? undefined
+      : await this.deps.budgets?.check({ data, monitor: prepared.monitor, ...judge });
+    if (budget?.kind === "stopped") {
+      return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });
+    }
     const promptCache = await this.promptCacheOf({ data, prepared });
-    const execution = await this.withinHold(hold, () =>
-      this.deps.executionReceipt.execute(
-        this.receiptRequest({ data, prepared, operationKey, hold, promptCache }),
-      ),
+    const execution = await this.deps.executionReceipt.execute(
+      this.receiptRequest({ data, prepared, promptCache }),
     );
-    const { costId } = execution;
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
     const result = failOnApplied({ engine: prepared.engine, result: execution.result });
     // A trace that cannot be evaluated records no run: bulk re-evaluations would
     // otherwise write one verdictless row per monitor and trace (#6835). An
     // evaluator's own skip is an answer, so it records a skipped run.
     if (result.notEvaluatable) return [];
-    return this.report({ data, prepared, result, costId });
+    return this.reportJudged({ data, prepared, result, costId: execution.costId });
+  }
+
+  /** The judge is paid by now: a result that is not recorded still counts toward its backfill. */
+  private async reportJudged(input: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+    result: EvaluationExecutionResult;
+    costId: string | null;
+  }): Promise<EvaluationProcessingEvent[]> {
+    const spend = { data: input.data, cost: input.result.cost };
+    try {
+      const events = await this.report(input);
+      // A trace deleted while it was judged records no result.
+      if (events.length === 0) await this.deps.backfills?.addUnrecordedSpend(spend);
+      return events;
+    } catch (error) {
+      await this.deps.backfills?.addUnrecordedSpend(spend);
+      throw error;
+    }
+  }
+
+  /** A first attempt recorded nothing yet; a retried one would wait for ever, so it ends. */
+  private async dropBackfilled({
+    data,
+    prepared,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+  }): Promise<EvaluationProcessingEvent[]> {
+    if ((data.attempt ?? 1) <= 1) return [];
+    return this.reportStopped({ data, prepared, skip: BACKFILL_ENDED_SKIP });
   }
 
   /** The run's answer as its reported event, with the result columns an online run records. */
@@ -204,8 +218,10 @@ export class EvaluationExecutionOutcomeService {
       engine: prepared.engine,
       threadId: data.threadId ?? result.evaluationThreadId,
       judged: result.status === "processed",
+      isBackfill: !!data.backfill,
       cost: result.cost,
       judgeTokens: result.judgeTokens,
+      judgedOn: result.judgedOn,
       // A reason code is read only on a fail, after the failing answers decided it (ADR-240).
       reason: passed === false ? result.reason : undefined,
     });
@@ -220,7 +236,7 @@ export class EvaluationExecutionOutcomeService {
       inputs: result.inputs ?? null,
       costId,
       evaluatorVersion: prepared.evaluatorVersion,
-      ...(columns ? { columns } : {}),
+      ...resultColumnsFieldOf({ columns, result, error: resultError }),
     };
 
     return this.deps.reportedEvents.emit(
@@ -265,16 +281,13 @@ export class EvaluationExecutionOutcomeService {
   private receiptRequest({
     data,
     prepared,
-    operationKey,
-    hold,
     promptCache,
   }: {
     data: ExecuteEvaluationCommandData;
     prepared: PreparedEvaluation;
-    operationKey: string;
-    hold: Exclude<DailyCapHold, { kind: "capped" }>;
     promptCache: EvaluationMonitorPromptCache | undefined;
   }): Parameters<EvaluationExecutionReceiptService["execute"]>[0] {
+    const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
     return {
       tenantId: data.tenantId,
       evaluationId: data.evaluationId,
@@ -290,8 +303,15 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "workflow"
             ? prepared.monitor.evaluator.workflowId
             : undefined,
+        evaluatorId:
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.monitor.evaluator.id
+            : undefined,
         evaluatorVersion:
-          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
+          prepared.monitor.evaluator?.type === "code" ||
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.evaluatorVersion
+            : undefined,
         idempotencyKey: operationKey,
         ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {
@@ -299,190 +319,47 @@ export class EvaluationExecutionOutcomeService {
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
           ...(promptCache ? { promptCache } : {}),
+          queued: true,
         },
+        onlineEvaluation: onlineEvaluationSpendReferenceOf({ monitor: prepared.monitor, data }),
       },
       cost: {
         isGuardrail: !!data.isGuardrail,
         evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
-        capDay: hold.kind === "held" ? hold.key.day : hold.day,
+        // A cost row without a day counts toward no daily cap.
+        ...(data.backfill ? {} : { capDay: spendDayOf(nowInstant().epochMilliseconds).day }),
       },
     };
   }
 
-  /** Runs the judge inside its hold: a failed call drops the hold, a settled one counts it. */
-  private async withinHold<
-    T extends { result: { cost?: { amount: number } | undefined }; costId: string | null },
-  >(hold: DailyCapHold, run: () => Promise<T>): Promise<T> {
-    let execution: T;
-    try {
-      execution = await run();
-    } catch (error) {
-      await this.deps.dailyCap?.release(hold);
-      throw error;
-    }
-    await this.deps.dailyCap?.settle({ hold, costUsd: execution.result.cost?.amount });
-    return execution;
-  }
-
-  /** A run past its monitor's daily cap is a reported skip, so the trace says why. */
-  private async reportCapped(
-    data: ExecuteEvaluationCommandData,
-    prepared: PreparedEvaluation,
-  ): Promise<EvaluationProcessingEvent[]> {
+  /** A run stopped by its cap or a budget is a reported skip, so the trace says why. */
+  private async reportStopped({
+    data,
+    prepared,
+    skip,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+    skip: ReturnType<typeof budgetStopSkipOf>;
+  }): Promise<EvaluationProcessingEvent[]> {
     const columns = await this.deps.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType: prepared.evaluatorType,
       engine: prepared.engine,
       threadId: data.threadId,
       judged: false,
+      isBackfill: !!data.backfill,
     });
     return this.deps.reportedEvents.emit(
       { ...data, evaluatorType: prepared.evaluatorType },
       {
         status: "skipped",
-        details: DAILY_CAP_SKIP.details,
+        details: skip.details,
         evaluatorVersion: prepared.evaluatorVersion,
-        columns: { ...columns, reason: DAILY_CAP_SKIP.reason },
+        columns: { ...columns, reason: skip.reason },
       },
     );
-  }
-
-  private async handleFailure({
-    data,
-    error,
-    evaluatorVersion,
-    engine,
-  }: {
-    data: ExecuteEvaluationCommandData;
-    error: unknown;
-    evaluatorVersion: number | null;
-    engine: PreparedEvaluation["engine"];
-  }): Promise<EvaluationProcessingEvent[]> {
-    if (HandledError.isHandled(error) && error.retryable) {
-      if (!isEvaluatorNotUp(error)) throw error;
-      const retry = this.planRetry({ data, error });
-      if (retry) return this.retryLater({ data, error, retry });
-    }
-
-    const columns = await this.deps.resultColumns?.forOnlineRun({
-      projectId: data.tenantId,
-      evaluatorType: data.evaluatorType,
-      engine,
-      threadId: data.threadId,
-      judged: false,
-    });
-    if (isCustomerFixable(error)) {
-      logger.info(
-        {
-          ...error.meta,
-          code: error.code,
-          tenantId: data.tenantId,
-          evaluationId: data.evaluationId,
-          evaluatorId: data.evaluatorId,
-          traceId: data.traceId,
-          error: error.message,
-        },
-        "Customer-fixable evaluator failure — skipping evaluation",
-      );
-
-      return this.deps.reportedEvents.emit(data, {
-        status: "skipped",
-        details: error.message,
-        evaluatorVersion,
-        ...(columns ? { columns } : {}),
-      });
-    }
-
-    const message = error instanceof Error ? error.message : String(error);
-    logger.error(
-      {
-        tenantId: data.tenantId,
-        evaluationId: data.evaluationId,
-        evaluatorId: data.evaluatorId,
-        traceId: data.traceId,
-        error: message,
-      },
-      "Evaluation execution failed",
-    );
-
-    return this.deps.reportedEvents.emit(data, {
-      status: "error",
-      error: message,
-      errorDetails: error instanceof Error ? (error.stack ?? null) : null,
-      evaluatorVersion,
-      ...(columns ? { columns } : {}),
-    });
-  }
-
-  /** The next attempt, unless it would start after the retry window, measured from the first. */
-  private planRetry({
-    data,
-    error,
-  }: {
-    data: ExecuteEvaluationCommandData;
-    error: HandledError;
-  }): PlannedRetry | undefined {
-    const attempt = data.attempt ?? 1;
-    const asked = error.meta.retryAfterMs;
-    const retryAfterMs = typeof asked === "number" && asked > 0 ? asked : undefined;
-    const delayMs = evaluationRetryDelayMs({ attempt, retryAfterMs });
-    const nextAttemptAt = nowInstant().epochMilliseconds + delayMs;
-    const inWindow = isWithinEvaluationRetryWindow({
-      occurredAt: data.occurredAt,
-      now: nextAttemptAt,
-      windowMs: this.deps.retryWindowMs,
-    });
-    return inWindow ? { attempt, delayMs, nextAttemptAt } : undefined;
-  }
-
-  /** Sends the next attempt, delayed, and records this one as failed; no result yet. */
-  private async retryLater({
-    data,
-    error,
-    retry,
-  }: {
-    data: ExecuteEvaluationCommandData;
-    error: HandledError;
-    retry: PlannedRetry;
-  }): Promise<EvaluationProcessingEvent[]> {
-    if (await this.deps.erasedTraces.isErased(data)) return [];
-    logger.warn(
-      {
-        tenantId: data.tenantId,
-        evaluationId: data.evaluationId,
-        evaluatorId: data.evaluatorId,
-        attempt: retry.attempt,
-        nextAttemptAt: retry.nextAttemptAt,
-        error: error.message,
-      },
-      "Evaluator service not up; the evaluation is retried",
-    );
-    await this.deps.retries.retryEvaluation({
-      data: { ...data, attempt: retry.attempt + 1 },
-      delayMs: retry.delayMs,
-    });
-
-    const event = EventUtils.createEvent<EvaluationAttemptFailedEvent>({
-      aggregateType: "evaluation",
-      aggregateId: data.evaluationId,
-      tenantId: createTenantId(data.tenantId),
-      type: EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
-      version: EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
-      data: evaluationAttemptFailedEventDataSchema.parse({
-        evaluationId: data.evaluationId,
-        evaluatorId: data.evaluatorId,
-        evaluatorType: data.evaluatorType,
-        evaluatorName: data.evaluatorName,
-        traceId: data.traceId,
-        isGuardrail: data.isGuardrail,
-        attempt: retry.attempt,
-        error: error.message,
-        nextAttemptAt: retry.nextAttemptAt,
-      }),
-      idempotencyKey: `${data.tenantId}:${data.evaluationId}:attempt_failed:${retry.attempt}`,
-    });
-    return [event];
   }
 }

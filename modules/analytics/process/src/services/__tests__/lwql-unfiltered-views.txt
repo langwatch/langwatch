@@ -15,12 +15,15 @@ billing_events
 billing_events__floor
 coding_session_events
 coding_session_events__floor
+coding_session_events__unjoined
 coding_sessions
 coding_sessions__floor
 coding_tool_results
 coding_tool_results__floor
 coding_trace_sessions
 coding_trace_sessions__floor
+conversations
+conversations__floor
 costs
 custom_graphs
 custom_llm_model_costs
@@ -167,6 +170,7 @@ trace_platform_labels__floor
 traces
 traces__floor
 traces__ids
+traces__window
 trigger_sents
 triggers
 virtual_key_scopes

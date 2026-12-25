@@ -1,9 +1,9 @@
 /**
- * What one call of a draft's engine costs, from the bytes it sends: an LLM judge at the project's
- * cost rule for its model or else the catalogue rate, a decision model at the hosted Instant
- * Evals rate or a routed call's average, code and query at nothing.
- * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
+ * What one call of a draft's engine costs, from the bytes it sends: an LLM judge at the model's
+ * rate, a decision model at Instant's rate or its route's, PII detection per character, code and
+ * query at nothing. @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
+import { PII_REDACTION_NANO_USD_PER_CHARACTER } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
 import {
   estimateInstantEvalRequestTokens,
@@ -12,8 +12,15 @@ import {
   instantEvalPriceUsd,
   instantEvalRoutedAverageCostUsd,
 } from "@langwatch/instant-eval-judge-contract";
+import { pickServedModelMetadata } from "@langwatch/model-provider-contract";
 
+import {
+  JUDGE_AUDIO_TOKENS_PER_SECOND,
+  JUDGE_IMAGE_TOKENS,
+  JUDGE_MEDIA_MAX_FILES,
+} from "../../../rules/evaluation-judge-media.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
+import type { EstimateMedia } from "./online-evaluation-estimate.rules.ts";
 
 /** The judge's system framing and verdict tool, sent on every call beside the content. */
 export const LLM_JUDGE_FRAMING_TOKENS = 250;
@@ -22,12 +29,14 @@ export const LLM_JUDGE_ANSWER_TOKENS = 150;
 /** The most text a decision call is sized from: past its 32k-token state budget, which cuts it. */
 const DECISION_TEXT_BYTES_CAP = 256_000;
 const BYTES_PER_TOKEN = 4;
+/** What an audio clip is taken to last: its length is not on the trace. */
+export const ESTIMATE_CLIP_SECONDS = 60;
 
 type Engine = OnlineEvaluationEstimateInput["engine"];
 
 /** Whether an engine's call is priced from what it sends, so a sample of matches is read. */
 export function engineReadsContent(engine: Engine): boolean {
-  return engine.kind === "llm_judge" || engine.kind === "decision";
+  return engine.kind === "llm_judge" || engine.kind === "decision" || engine.kind === "pii";
 }
 
 /**
@@ -61,7 +70,6 @@ export type EstimateCallPrice = Readonly<{
   tokensPerCall: number | null;
 }>;
 
-/** A model's price for one call; null when neither a project rule nor the catalogue names it. */
 /** A call whose price is not known: its engine has no rate, or its size could not be read. */
 export const UNPRICED_CALL: EstimateCallPrice = {
   costPerCallUsd: null,
@@ -69,9 +77,13 @@ export const UNPRICED_CALL: EstimateCallPrice = {
   tokensPerCall: null,
 };
 
+/** A model's price for one call; null when neither a project rule nor the catalogue names it. */
 export type PriceModelCall = (input: {
   model: string;
+  /** The text and image tokens, priced at the input rate. */
   promptTokens: number;
+  /** The audio tokens, priced at the model's audio rate. */
+  audioTokens: number;
   completionTokens: number;
 }) => number | null;
 
@@ -79,6 +91,7 @@ export type PriceModelCall = (input: {
 export function priceEstimateCall({
   engine,
   textBytes,
+  media = { images: 0, clips: 0 },
   isRouted,
   isOwnModel = false,
   routedJudge,
@@ -86,6 +99,8 @@ export function priceEstimateCall({
 }: {
   engine: Engine;
   textBytes: number;
+  /** The images and clips the matched traces hold beside that text. */
+  media?: EstimateMedia;
   /** The judge would route this decision call (ADR-190 decision 14). */
   isRouted: boolean;
   /**
@@ -123,37 +138,79 @@ export function priceEstimateCall({
         ? priceRoutedDecisionCall({ engine, textBytes })
         : priceDecisionCall({ engine, textBytes });
     case "llm_judge":
-      return priceJudgeCall({ engine, textBytes: textBytes + promptBytes, priceModelCall });
+      return priceJudgeCall({ engine, textBytes: textBytes + promptBytes, media, priceModelCall });
+    case "pii":
+      return piiCallPriceOf(textBytes);
     case "agent":
     case "specialised":
       return UNPRICED_CALL;
   }
 }
 
+const NANO_USD_PER_USD = 1_000_000_000;
+
+/**
+ * A PII check at the published per-character rate (ADR-213). The meter bills UTF-16 units and a
+ * UTF-8 byte count is never fewer, so this is the most a call costs; 0 on the free list and
+ * self-hosted, which the estimate does not know.
+ */
+function piiCallPriceOf(textBytes: number): EstimateCallPrice {
+  const costPerCallUsd = (textBytes * PII_REDACTION_NANO_USD_PER_CHARACTER) / NANO_USD_PER_USD;
+  return { costPerCallUsd, basis: "model_rate", tokensPerCall: null };
+}
+
+/**
+ * The tokens a judge call's files are counted as, at most the files one call carries. A kind the
+ * catalogue says the model does not read is never sent, so it costs nothing.
+ */
+function mediaTokensOf({ model, media }: { model: string | undefined; media: EstimateMedia }) {
+  const reads = model === undefined ? null : pickServedModelMetadata(model);
+  const images = reads && !reads.supportsImageInput ? 0 : media.images;
+  const clips = reads && !reads.supportsAudioInput ? 0 : media.clips;
+  const sent = Math.min(1, JUDGE_MEDIA_MAX_FILES / Math.max(1, images + clips));
+  return {
+    imageTokens: Math.ceil(images * sent * JUDGE_IMAGE_TOKENS),
+    audioTokens: Math.ceil(clips * sent * ESTIMATE_CLIP_SECONDS * JUDGE_AUDIO_TOKENS_PER_SECOND),
+  };
+}
+
 function priceJudgeCall({
   engine,
   textBytes,
+  media,
   priceModelCall,
 }: {
   engine: Engine;
   textBytes: number;
+  media: EstimateMedia;
   priceModelCall: PriceModelCall;
 }): EstimateCallPrice {
-  const budget = llmJudgeTokenBudgetOf({ maxTokens: undefined, model: engine.model });
-  const promptTokens =
-    Math.min(Math.ceil(textBytes / BYTES_PER_TOKEN), budget) + LLM_JUDGE_FRAMING_TOKENS;
+  const { imageTokens, audioTokens } = mediaTokensOf({ model: engine.model, media });
+  const budget = llmJudgeTokenBudgetOf({
+    maxTokens: undefined,
+    model: engine.model,
+    mediaTokens: imageTokens + audioTokens,
+  });
+  const textTokens = Math.min(Math.ceil(textBytes / BYTES_PER_TOKEN), budget);
+  const promptTokens = textTokens + LLM_JUDGE_FRAMING_TOKENS + imageTokens;
+  const tokensPerCall = promptTokens + audioTokens;
   if (engine.model === undefined) {
-    return { costPerCallUsd: null, basis: "unpriced", tokensPerCall: promptTokens };
+    return { costPerCallUsd: null, basis: "unpriced", tokensPerCall };
   }
   const model = engine.model;
   const priced = [model, model.slice(model.indexOf("/") + 1)]
     .map((name) =>
-      priceModelCall({ model: name, promptTokens, completionTokens: LLM_JUDGE_ANSWER_TOKENS }),
+      priceModelCall({
+        model: name,
+        promptTokens,
+        audioTokens,
+        completionTokens: LLM_JUDGE_ANSWER_TOKENS,
+      }),
     )
     .find((cost) => cost !== null);
   return priced === undefined || priced === null
-    ? { costPerCallUsd: null, basis: "unpriced", tokensPerCall: promptTokens }
-    : { costPerCallUsd: priced, basis: "model_rate", tokensPerCall: promptTokens };
+    ? { costPerCallUsd: null, basis: "unpriced", tokensPerCall }
+    : { costPerCallUsd: priced, basis: "model_rate", tokensPerCall };
 }
 
 /** The text and questions a decision call is priced from, as large as the real ones. */

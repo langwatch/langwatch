@@ -3,9 +3,11 @@
  * family's tabs, plus the one-click unsubscribe an email link opens.
  */
 
+import { automationWebConfigSchema } from "@langwatch/automation-contract";
 import { defineBrowserModule } from "@langwatch/browser";
 import {
   OnlineEvaluationDeleteNoteToken,
+  OnlineEvaluationReplicateNoteToken,
   OnlineEvaluationFollowUpActionsToken,
 } from "@langwatch/monitor-client";
 import { createElement } from "react";
@@ -24,6 +26,7 @@ function automationTab(section: AutomationSection) {
 }
 
 export const automationWeb = defineBrowserModule("automation")
+  .withConfig({ automation: automationWebConfigSchema }, (slices) => slices.automation)
   .withHosts({
     requires: ["AutomationHost"],
     mounts: { AutomationHost: { load: () => import("./behavior/automation-host-mount.tsx") } },
@@ -31,15 +34,15 @@ export const automationWeb = defineBrowserModule("automation")
   .withDrawers({
     automation: {
       load: async () => ({
-        default: (await import("./features/authoring/ui/sections/automation-drawer.tsx"))
-          .RegisteredAutomationDrawer,
+        default: (await import("./ui/sections/automation-statement-drawer.tsx"))
+          .RegisteredAutomationEditorDrawer,
       }),
     },
     /** Links minted before the authoring drawer replaced the filter-only one still open it. */
     editAutomationFilter: {
       load: async () => ({
-        default: (await import("./features/authoring/ui/sections/automation-drawer.tsx"))
-          .RegisteredAutomationDrawer,
+        default: (await import("./ui/sections/automation-statement-drawer.tsx"))
+          .RegisteredAutomationEditorDrawer,
       }),
     },
     viewAutomation: {
@@ -65,6 +68,11 @@ export const automationWeb = defineBrowserModule("automation")
   .lends(OnlineEvaluationDeleteNoteToken, {
     load: async () => ({
       default: (await import("./ui/sections/follow-up-delete-note.tsx")).FollowUpDeleteNote,
+    }),
+  })
+  .lends(OnlineEvaluationReplicateNoteToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/follow-up-replicate-note.tsx")).FollowUpReplicateNote,
     }),
   })
   .withScreens({

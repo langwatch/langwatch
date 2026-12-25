@@ -13,6 +13,15 @@ import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  ADMIT_EVERY_PLACEMENT,
+  TEST_RUN_TELEMETRY,
+} from "../../app/__tests__/analytics.fixture.ts";
+import {
+  LangWatchQLExecutorRepository,
+  type LangWatchQLExecutionRequest,
+  type LangWatchQLExecutionResult,
+} from "../../repositories/langwatch-ql-executor.repository.ts";
+import {
   hasHistoryFloor,
   timeWindowReads,
 } from "../../rules/langwatch-ql-diagnostics-shape.rules.ts";
@@ -22,6 +31,7 @@ import { flooredViewName, flooredViewNames } from "../../rules/lwql-dedup-floor.
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { EVERY_CATALOGUE_PERMISSION } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
+import { LangWatchQLService } from "../../services/langwatch-ql.service.ts";
 import { validateLangWatchQL } from "./lwql-validate.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
@@ -70,12 +80,37 @@ function statementsOf(path: string): Statement[] {
   return [...fenced, ...inline].map((sql, index) => ({ label: `${label}#${index}`, sql }));
 }
 
-const pages: readonly Statement[] = [
+/** Each `sql online-evaluation` block of a page: a statement stored on an online evaluation. */
+function evaluationStatementsOf(path: string): Statement[] {
+  const text = readFileSync(path, "utf8");
+  const label = path.slice(REPO_ROOT.length);
+  return [...text.matchAll(/```sql online-evaluation\n([\s\S]*?)```/g)].map((match, index) => ({
+    label: `${label}#evaluation-${index}`,
+    sql: match[1] as string,
+  }));
+}
+
+const pageFiles: readonly string[] = [
   ...filesUnder(join(REPO_ROOT, "skills"), (path) => path.endsWith("SKILL.mdx")),
   ...filesUnder(join(REPO_ROOT, "docs", "features", "langwatchql"), (path) =>
     path.endsWith(".mdx"),
   ),
-].flatMap(statementsOf);
+];
+const pages: readonly Statement[] = pageFiles.flatMap(statementsOf);
+const evaluationQueries: readonly Statement[] = pageFiles.flatMap(evaluationStatementsOf);
+
+class RecordingExecutor extends LangWatchQLExecutorRepository {
+  readonly sent: string[] = [];
+
+  execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
+    this.sent.push(request.sql);
+    return Promise.resolve({
+      columns: [{ name: "TraceId", type: "String" }],
+      rows: [],
+      statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: 0 },
+    });
+  }
+}
 
 /** The views a statement reads with no usable bound, or null when the validator refuses it. */
 function unboundedReads(sql: string, protections: LangWatchQLProtections): string[] | null {
@@ -125,6 +160,38 @@ describe.each([
   });
 });
 
+describe("given an online evaluation query a skill prints, with the required window on", () => {
+  /** @scenario "An online evaluation query a skill prints runs inside its pass window" */
+  it("runs every one, cut at the start of the pass", async () => {
+    const fromMs = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const executor = new RecordingExecutor();
+    const service = LangWatchQLService.create({
+      runTelemetry: TEST_RUN_TELEMETRY,
+      placement: ADMIT_EVERY_PLACEMENT,
+      executor,
+      database,
+      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_require_time_bound"),
+    });
+
+    expect(evaluationQueries.length).toBeGreaterThan(0);
+    for (const { sql } of evaluationQueries) {
+      await service.executePass({
+        project: { id: "project-1", lwqlKey: "key-1" },
+        protections: EVERYTHING,
+        sql,
+        pass: { kind: "keys", keyColumns: [], limit: 6 },
+        window: { fromMs },
+        isInstantEvalsEnabled: false,
+      });
+    }
+
+    expect(executor.sent).toHaveLength(evaluationQueries.length);
+    for (const sent of executor.sent) {
+      expect(sent).toContain(`fromUnixTimestamp64Milli(toInt64(${fromMs}))`);
+    }
+  });
+});
+
 describe("given the docs' export of a week of conversations", () => {
   /** @scenario "Every statement the product ships passes the required window" */
   it("checks it for a member who may read content, and would refuse it without its bound", () => {
@@ -152,6 +219,7 @@ describe("given the catalogue", () => {
       "coding_sessions",
       "coding_tool_results",
       "coding_trace_sessions",
+      "conversations",
       "dspy_optimizer_steps",
       "evaluation_metrics",
       "evaluations",

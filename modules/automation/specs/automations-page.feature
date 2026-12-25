@@ -28,6 +28,13 @@ Feature: The Automations page lists every trigger as one statement
       Then it reads "pass rate under 90% over 1 hour"
 
     @unit
+    Scenario: A dataset follow-up action reads as every fail
+      Given an Add to dataset trigger of "monitor_1" with the statement the follow-up actions row writes
+      When its condition is put in plain words
+      Then it reads "every fail", not the statement's conditions with the evaluation's id
+      And with a grouped cadence it reads "every fail, grouped every hour"
+
+    @unit
     Scenario: A rows statement names the conditions its author wrote
       Given a trigger with the statement "SELECT TraceId FROM traces WHERE TotalCost > 0.5 AND has(Models, 'gpt-5')" and a 15 minute digest
       When its condition is put in plain words
@@ -45,6 +52,16 @@ Feature: The Automations page lists every trigger as one statement
       When their subjects are named
       Then the chips read "Traces", "Refund check" and "Custom"
 
+    @unit
+    Scenario: A batch alert reads as its batch condition under the evaluation's batches
+      Given a batch alert of "Refund check" on a batch's pass rate under 90%
+      When its condition is put in plain words and its subject named
+      Then it reads "a batch's pass rate under 90%" and the chip reads "Refund check batches"
+      And an average score alert reads "a batch's average score under 0.5"
+      And a judged count alert reads "a batch judges fewer than 100"
+      And an early stop alert reads "a batch stops early (capped, limited or failed)"
+      And the subject filter keeps "Refund check batches" apart from "Refund check"
+
     @integration
     Scenario: The list shows name, subject, condition, action, status and last fired
       Given the project has a follow-up action of "Refund check" that sends a Slack message
@@ -57,6 +74,18 @@ Feature: The Automations page lists every trigger as one statement
       And it has an active follow-up action
       When the Automations tab renders
       Then that row's status reads "Paused with the evaluation"
+
+    @integration
+    Scenario: The list says why the privacy settings paused an automation
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When the member points at its "Paused" badge
+      Then it reads "Paused: this query reads trace output, which your privacy settings hide from automations. Change the query or the privacy rule, then switch it back on."
+
+    @integration
+    Scenario: The drawer says from when a paused automation stopped
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When the member opens it
+      Then it says when it stopped, that traces from then on were not acted on, and how to switch it back on
 
     @integration
     Scenario: The list filters by subject and by action
@@ -79,6 +108,12 @@ Feature: The Automations page lists every trigger as one statement
       When the member creates a trigger from the Automations tab
       Then the editor shows the tabs Plain words and Query
       And editing the Query tab changes what Plain words draws after the parse
+
+    @integration
+    Scenario: A follow-up action opened in the editor names its evaluation in Plain words
+      Given a webhook follow-up action of the evaluation "Bad output check" on every fail
+      When the member opens it in the editor
+      Then Plain words reads "Watches the results of Bad output check, and fires on every fail."
 
     @integration
     Scenario: A value statement adds a When row
@@ -130,6 +165,32 @@ Feature: The Automations page lists every trigger as one statement
       Given the online evaluations editor flag is off
       When a link opens the statement editor
       Then the old automation editor opens instead
+
+    # Emails and the REST API's platformUrl link every automation to the editor by one address.
+    @integration
+    Scenario: A link to an automation written as a query opens its query
+      Given an automation written as a query
+      When a link opens its editor
+      Then the statement editor opens with its query
+      And with the flag off, or for an automation on filters, the old editor opens
+
+    @integration
+    Scenario: A link waits to know which editor it opens
+      Given a link to an automation's editor
+      When the flag or the automation is still being read
+      Then a loading drawer shows, with nothing to type into
+
+    @integration
+    Scenario: A link to a deleted automation says it is gone
+      Given an automation written as a query that was deleted since its link was sent
+      When the link opens its editor
+      Then the drawer says the automation no longer exists, and does not load on
+
+    @integration
+    Scenario: The statement editor says from when a paused automation stopped
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When it opens in the statement editor
+      Then it says when it stopped, why, and how to switch it back on
 
     @integration
     Scenario: A label automation opens read-only, not as an email

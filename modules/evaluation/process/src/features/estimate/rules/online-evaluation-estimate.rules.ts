@@ -6,8 +6,14 @@
 import { createHash } from "node:crypto";
 
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { readsConversationsView } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
-import { TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
+import {
+  parseMediaRefs,
+  RESERVED_INPUT_MEDIA_REFS,
+  RESERVED_OUTPUT_MEDIA_REFS,
+  TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION,
+} from "@langwatch/trace-contract";
 
 /** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
 export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
@@ -99,14 +105,56 @@ export function countedConditions(
     .toSorted();
 }
 
+/** The window over the conversations view: a conversation is in it when its last trace is. */
+const CONVERSATION_WINDOW_BOUND =
+  `LastTraceAt >= {${FROM_PARAMETER}:DateTime64(3)} ` +
+  `AND LastTraceAt < {${TO_PARAMETER}:DateTime64(3)}`;
+
 /** The WHERE of an estimate statement: each condition in parentheses, then the window. */
-function whereOf(conditions: readonly string[]): string {
-  return [...conditions.map((condition) => `(${condition})`), WINDOW_BOUND].join(" AND ");
+function whereOf(conditions: readonly string[], bound = WINDOW_BOUND): string {
+  return [...conditions.map((condition) => `(${condition})`), bound].join(" AND ");
+}
+
+/** The view a draft's conditions read: a statement over conversations names its columns. */
+export type EstimateView = "traces" | "conversations";
+
+export function estimateViewOf(query: string): EstimateView {
+  return readsConversationsView(query) ? "conversations" : "traces";
+}
+
+/** The traces in the window of the conversations a conversations-view draft matches. */
+function tracesOfMatchedConversations({
+  conditions,
+  select,
+}: {
+  conditions: readonly string[];
+  select: string;
+}): string {
+  const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
+  const matched = `SELECT ConversationId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
+  return `SELECT ${select} FROM traces WHERE ${WINDOW_BOUND} AND ${conversation} IN (${matched})`;
 }
 
 /** Every trace in the window: the project's traffic. */
 export function trafficStatement(): string {
   return `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND}`;
+}
+
+/**
+ * A batch draft is judged with a nominal schedule: the estimate counts over its own window, so
+ * the schedule the editor will ask for does not change the count.
+ */
+export const BATCH_DESCRIBE_SCHEDULE = { cron: "0 0 * * *", timezone: "UTC", windowDays: 1 };
+
+/** The level a draft is counted at: a batch over conversations judges conversations. */
+export function estimateCountLevelOf({
+  level,
+  query,
+}: {
+  level: "trace" | "conversation" | "batch";
+  query: string;
+}): "trace" | "conversation" | "batch" {
+  return level === "batch" && readsConversationsView(query) ? "conversation" : level;
 }
 
 /**
@@ -116,10 +164,15 @@ export function trafficStatement(): string {
 export function matchStatement({
   conditions,
   level,
+  view = "traces",
 }: {
   conditions: readonly string[];
   level: "trace" | "conversation" | "batch";
+  view?: EstimateView;
 }): string {
+  if (view === "conversations") {
+    return `SELECT TraceId, ConversationId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
+  }
   if (level !== "conversation") return `SELECT TraceId FROM traces WHERE ${whereOf(conditions)}`;
   const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
   return (
@@ -128,15 +181,32 @@ export function matchStatement({
   );
 }
 
+/** The first matches whose size a call is measured on: traces, never a view's grouped rows. */
+export function sampleStatement({
+  conditions,
+  view,
+}: {
+  conditions: readonly string[];
+  view: EstimateView;
+}): string {
+  return view === "conversations"
+    ? tracesOfMatchedConversations({ conditions, select: "TraceId" })
+    : matchStatement({ conditions, level: "trace" });
+}
+
 /**
  * Every trace in the window of the conversations a conversation-level draft matches: a call
  * reads the whole conversation, so the turns per conversation scale what one call sends.
  */
 export function conversationTurnsStatement({
   conditions,
+  view = "traces",
 }: {
   conditions: readonly string[];
+  view?: EstimateView;
 }): string {
+  if (view === "conversations")
+    return tracesOfMatchedConversations({ conditions, select: "TraceId" });
   const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
   return (
     `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND} AND ${conversation} IN ` +
@@ -172,15 +242,53 @@ export function turnsPerConversation({
 export function sizingStatement({
   conditions,
   variables,
+  view = "traces",
 }: {
   conditions: readonly string[];
   variables: readonly string[];
+  view?: EstimateView;
 }): string {
-  const selected =
-    variables.length > 0
-      ? variables.join(", ")
-      : "CapturedInput AS input, CapturedOutput AS output";
-  return `SELECT TraceId, ${selected} FROM traces WHERE ${whereOf(conditions)}`;
+  // Over conversations a call reads each turn's text; the turns count scales one trace's size.
+  if (view === "conversations") {
+    const select = `TraceId, ${CAPTURED_TEXT}, ${mediaColumnsOf([])}`;
+    return tracesOfMatchedConversations({ conditions, select });
+  }
+  const selected = variables.length > 0 ? variables.join(", ") : CAPTURED_TEXT;
+  const columns = `TraceId, ${selected}, ${mediaColumnsOf(variables)}`;
+  return `SELECT ${columns} FROM traces WHERE ${whereOf(conditions)}`;
+}
+
+const CAPTURED_TEXT = "CapturedInput AS input, CapturedOutput AS output";
+const INPUT_MEDIA_COLUMN = "online_estimate_input_media";
+const OUTPUT_MEDIA_COLUMN = "online_estimate_output_media";
+
+/**
+ * The stored files a judge reads beside the variables: those of the captured text a variable
+ * selects, or of both when none selects either, since a readable trace names its files.
+ */
+function mediaColumnsOf(variables: readonly string[]): string {
+  const hasInput = variables.some((text) => text.includes("CapturedInput"));
+  const hasOutput = variables.some((text) => text.includes("CapturedOutput"));
+  const input = `Attributes['${RESERVED_INPUT_MEDIA_REFS}'] AS ${INPUT_MEDIA_COLUMN}`;
+  const output = `Attributes['${RESERVED_OUTPUT_MEDIA_REFS}'] AS ${OUTPUT_MEDIA_COLUMN}`;
+  if (hasInput === hasOutput) return `${input}, ${output}`;
+  return hasInput ? input : output;
+}
+
+/** The images and audio clips one call carries, on average. */
+export type EstimateMedia = Readonly<{ images: number; clips: number }>;
+
+/** The average images and clips of the sampled rows, one file named twice in a row counted once. */
+export function averageRowMedia(rows: readonly Readonly<Record<string, unknown>>[]): EstimateMedia {
+  if (rows.length === 0) return { images: 0, clips: 0 };
+  const files = rows.flatMap((row) => {
+    const named = [row[INPUT_MEDIA_COLUMN], row[OUTPUT_MEDIA_COLUMN]].flatMap((refs) =>
+      typeof refs === "string" ? parseMediaRefs(refs) : [],
+    );
+    return [...new Map(named.map((ref) => [ref.url, ref.kind])).values()];
+  });
+  const averageOf = (kind: string) => files.filter((file) => file === kind).length / rows.length;
+  return { images: averageOf("image"), clips: averageOf("audio") };
 }
 
 /** What a viewer may see, as one stable string: a count never crosses to a viewer who sees less. */
@@ -189,6 +297,8 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     protections.canSeeCosts ?? null,
     protections.canSeeCapturedInput ?? null,
     protections.canSeeCapturedOutput ?? null,
+    // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
+    protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
   ]);
 }
@@ -212,12 +322,15 @@ export function dailyOf({
   return { perDay: Math.min(count, limit) / days, isAtLeast };
 }
 
-/** The average bytes the variable columns of one sampled row carry, TraceId left out. */
+/** Read beside the variables, never sent as text. */
+const UNSIZED_COLUMNS = new Set(["TraceId", INPUT_MEDIA_COLUMN, OUTPUT_MEDIA_COLUMN]);
+
+/** The average bytes the variable columns of one sampled row carry. */
 export function averageRowBytes(rows: readonly Readonly<Record<string, unknown>>[]): number {
   if (rows.length === 0) return 0;
   const total = rows.reduce((sum, row) => {
     const bytes = Object.entries(row)
-      .filter(([column]) => column !== "TraceId")
+      .filter(([column]) => !UNSIZED_COLUMNS.has(column))
       .reduce((rowSum, [, value]) => rowSum + bytesOf(value), 0);
     return sum + Math.min(bytes, ESTIMATE_ROW_BYTES_CAP);
   }, 0);

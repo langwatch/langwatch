@@ -1,21 +1,13 @@
 /**
- * The strip under the editor: matched traces, model calls and cost a day for the statement, and
- * what they were counted on. ADR-243.
+ * The strip under the editor: matched traces, model calls and cost a day for the statement, the
+ * daily cap, and what they were counted on. ADR-243.
  */
-import { InputGroup } from "@langwatch/design-system/input-group";
-import {
-  Field,
-  HStack,
-  Input,
-  Separator,
-  Skeleton,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
-import { Clock, Shield } from "lucide-react";
+import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -73,6 +65,8 @@ const PRICED_AS = {
   decision: "priced as the Decision model",
   code: "code calls no model",
   query: "the query's own result calls no model",
+  pii: "at most the LangWatch PII model's rate per character read; free-listed and self-hosted organizations pay nothing",
+  specialised: "topic clustering uses the project's topic models",
 } as const;
 
 /** One name for the hosted model, the one the model picker shows. */
@@ -80,6 +74,7 @@ const HOSTED_NAME = "Instant (preview)";
 
 function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
   const kind = engine ?? "decision";
+  if (kind === "specialised") return PRICED_AS.specialised;
   if (estimate.pricing.basis === "own_model") {
     return "your own decision model is billed by its provider";
   }
@@ -127,46 +122,13 @@ function noteOf(estimate: CostEstimate): string {
   }
 }
 
-/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-241). */
-export type DailyCapField = Readonly<{
-  value: string;
-  onChange: (value: string) => void;
-  /** Why the typed cap cannot be saved, shown under it. */
-  error?: string | undefined;
-}>;
-
-function DailyCap({ cap, order }: { cap: DailyCapField; order: { base: number; xl: number } }) {
-  return (
-    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto" flexShrink={0} order={order}>
-      <HStack gap={2} color="fg.muted">
-        <Shield size={14} />
-        <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
-          Daily cap
-        </Field.Label>
-        <InputGroup startElement="$" width="96px">
-          <Input
-            size="sm"
-            fontWeight="semibold"
-            fontVariantNumeric="tabular-nums"
-            inputMode="decimal"
-            placeholder="No cap"
-            value={cap.value}
-            onChange={(event) => cap.onChange(event.target.value)}
-            data-testid="daily-cap"
-          />
-        </InputGroup>
-      </HStack>
-      {cap.error && <Field.ErrorText>{cap.error}</Field.ErrorText>}
-    </Field.Root>
-  );
-}
-
 export function CostStrip({
   estimate,
   dailyCap,
   promptCacheShare,
 }: {
   estimate: CostEstimate;
+  /** The spend cap; absent for a judge that calls no model. */
   dailyCap?: DailyCapField | undefined;
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
   promptCacheShare?: number | null | undefined;
@@ -180,41 +142,47 @@ export function CostStrip({
   return (
     <HStack
       data-testid="cost-strip"
-      as="output"
-      aria-live="polite"
       gap={4}
       flexWrap={{ base: "wrap", xl: "nowrap" }}
       minHeight="56px"
       paddingLeft={6}
-      // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={20}
+      // Clears the Ask Langy pill the shell pins to the bottom right corner.
+      paddingRight={40}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"
       bg="bg.panel"
       flexShrink={0}
     >
-      <Cell
-        label="Matched"
-        value={figures ? perDay(figures.matched) : empty}
-        isLoading={isLoading}
-      />
-      <Separator orientation="vertical" height="28px" />
-      <Cell
-        label="Model calls"
-        value={figures ? perDay(figures.calls) : empty}
-        isLoading={isLoading}
-      />
-      <Separator orientation="vertical" height="28px" />
-      <Cell
-        label="Estimated cost"
-        value={
-          figures && estimate.status === "estimated" && !estimate.withheld
-            ? costPerDay(figures.costPerDayUsd)
-            : empty
-        }
-        isLoading={isLoading}
-      />
+      <HStack as="output" aria-live="polite" gap={4} flexShrink={0}>
+        <Cell
+          label="Matched"
+          value={figures ? perDay(figures.matched) : empty}
+          isLoading={isLoading}
+        />
+        <Separator orientation="vertical" height="28px" />
+        <Cell
+          label="Model calls"
+          value={figures ? perDay(figures.calls) : empty}
+          isLoading={isLoading}
+        />
+        <Separator orientation="vertical" height="28px" />
+        <Cell
+          label="Estimated cost"
+          value={
+            figures && estimate.status === "estimated" && !estimate.withheld
+              ? costPerDay(figures.costPerDayUsd)
+              : empty
+          }
+          isLoading={isLoading}
+        />
+      </HStack>
+      {dailyCap && (
+        <>
+          <Separator orientation="vertical" height="28px" />
+          <DailyCap cap={dailyCap} />
+        </>
+      )}
       {cached && (
         <>
           <Separator orientation="vertical" height="28px" />
@@ -227,12 +195,13 @@ export function CostStrip({
         </>
       )}
       <HStack
+        as="output"
+        aria-live="polite"
         gap={1.5}
         color="fg.muted"
         minWidth={0}
+        // Below xl the note takes its own line, so it is read whole, not cut.
         flex={{ base: "1 1 100%", xl: 1 }}
-        // Below xl the note takes its own line, above the cap, so it is read whole, not cut.
-        order={{ base: 1, xl: 0 }}
         alignItems="flex-start"
       >
         <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />
@@ -240,7 +209,6 @@ export function CostStrip({
           {note}
         </Text>
       </HStack>
-      {dailyCap && <DailyCap cap={dailyCap} order={{ base: 0, xl: 1 }} />}
     </HStack>
   );
 }

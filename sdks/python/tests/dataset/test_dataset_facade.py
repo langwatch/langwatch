@@ -11,6 +11,8 @@ Covers:
 
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import MagicMock
 
 import pytest
@@ -189,31 +191,70 @@ class TestDatasetsFacade:
             finally:
                 os.unlink(tmp_path)
 
-        def test_replace_deletes_then_uploads(self, facade):
-            """@integration Scenario: Upload with if_exists=replace removes existing records first"""
-            with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as f:
-                tmp_path = f.name
-            try:
-                facade._api.dataset_exists = MagicMock(return_value=True)
-                # First call returns records, second call returns empty (all deleted)
-                facade._api.list_records = MagicMock(
-                    side_effect=[
-                        {"data": [{"id": "r1"}, {"id": "r2"}, {"id": "r3"}]},
-                        {"data": []},
-                    ]
-                )
-                facade._api.delete_records = MagicMock(return_value=3)
-                facade._api.upload_to_existing = MagicMock(
-                    return_value={"datasetId": "ds_1", "recordsCreated": 3}
-                )
+        def test_replace_keeps_existing_records_when_upload_is_refused(self, facade):
+            """@integration Scenario: Upload with if_exists=replace keeps the existing records when the file is refused"""
+            from langwatch.dataset.errors import DatasetApiError
+
+            store = _StoredDataset(facade, old_ids=["r1", "r2", "r3"], upload="refuse")
+            with (
+                _csv_file("id,output\nhello,world\n") as tmp_path,
+                pytest.raises(DatasetApiError) as raised,
+            ):
+                facade.upload("my-dataset", file_path=tmp_path, if_exists="replace")
+
+            assert raised.value.status_code == 422
+            assert store.deleted == []
+            assert store.row_ids() == ["r1", "r2", "r3"]
+
+        def test_replace_leaves_only_the_new_records(self, facade):
+            """@integration Scenario: Upload with if_exists=replace replaces every existing record with the file's rows"""
+            old_ids = [f"r{i}" for i in range(1001)]
+            store = _StoredDataset(facade, old_ids=old_ids, upload="accept")
+            with _csv_file("input,output\nhello,world\n") as tmp_path:
                 result = facade.upload("my-dataset", file_path=tmp_path, if_exists="replace")
-                assert result.recordsCreated == 3
-                facade._api.delete_records.assert_called_once_with(
-                    "my-dataset", record_ids=["r1", "r2", "r3"]
-                )
-                facade._api.upload_to_existing.assert_called_once()
-            finally:
-                os.unlink(tmp_path)
+
+            assert result.recordsCreated == 1
+            assert [len(batch) for batch in store.deleted] == [1000, 1]
+            assert store.row_ids() == ["new-1"]
+
+        def test_replace_says_both_are_there_when_removing_old_records_fails(
+            self, facade
+        ):
+            """@integration Scenario: Upload with if_exists=replace keeps both old and new records when the old ones cannot be removed"""
+            from langwatch.dataset.errors import DatasetApiError
+
+            store = _StoredDataset(
+                facade, old_ids=["r1", "r2"], upload="accept", deletes_before_failure=0
+            )
+            with (
+                _csv_file("input,output\nhello,world\n") as tmp_path,
+                pytest.raises(DatasetApiError) as raised,
+            ):
+                facade.upload("my-dataset", file_path=tmp_path, if_exists="replace")
+
+            assert raised.value.operation == "replace: remove old records"
+            assert raised.value.status_code == 500
+            assert store.row_ids() == ["r1", "r2", "new-1"]
+
+        def test_replace_keeps_old_records_not_yet_removed_when_a_later_batch_fails(
+            self, facade
+        ):
+            """A removal that fails after one batch keeps the rest and the new rows."""
+            from langwatch.dataset.errors import DatasetApiError
+
+            old_ids = [f"r{i}" for i in range(2000)]
+            store = _StoredDataset(
+                facade, old_ids=old_ids, upload="accept", deletes_before_failure=1
+            )
+            with (
+                _csv_file("input,output\nhello,world\n") as tmp_path,
+                pytest.raises(DatasetApiError) as raised,
+            ):
+                facade.upload("my-dataset", file_path=tmp_path, if_exists="replace")
+
+            assert raised.value.operation == "replace: remove old records"
+            assert store.deleted == [old_ids[:1000]]
+            assert store.row_ids() == [*old_ids[1000:], "new-1"]
 
         def test_replace_creates_when_not_found(self, facade):
             """replace mode creates dataset when it does not exist"""
@@ -472,3 +513,60 @@ class TestDatasetsFacade:
             )
             assert record.id == "rec-new"
             assert record.entry == {"input": "new"}
+
+
+@contextmanager
+def _csv_file(content: str) -> Iterator[str]:
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+        f.write(content)
+        tmp_path = f.name
+    try:
+        yield tmp_path
+    finally:
+        os.unlink(tmp_path)
+
+
+class _StoredDataset:
+    """A dataset held by a fake API: rows by id, paged like the server."""
+
+    def __init__(self, facade, *, old_ids, upload, deletes_before_failure=None):
+        from langwatch.dataset.errors import DatasetApiError
+
+        self.rows = dict.fromkeys(old_ids)
+        self.deleted: list = []
+
+        def list_records(slug_or_id, *, page=1, limit=50):
+            ids = list(self.rows)
+            return {"data": [{"id": i} for i in ids[(page - 1) * limit : page * limit]]}
+
+        def delete_records(slug_or_id, *, record_ids):
+            if (
+                deletes_before_failure is not None
+                and len(self.deleted) >= deletes_before_failure
+            ):
+                raise DatasetApiError(
+                    "Internal", status_code=500, operation="delete_records"
+                )
+            self.deleted.append(record_ids)
+            for record_id in record_ids:
+                self.rows.pop(record_id, None)
+            return len(record_ids)
+
+        def upload_to_existing(slug_or_id, *, file_path):
+            if upload == "refuse":
+                raise DatasetApiError(
+                    "column_mismatch", status_code=422, operation="upload_to_existing"
+                )
+            self.rows["new-1"] = None
+            return {"datasetId": "ds_1", "recordsCreated": 1}
+
+        facade._api.dataset_exists = MagicMock(return_value=True)
+        facade._api.list_records = MagicMock(side_effect=list_records)
+        facade._api.list_all_record_ids = MagicMock(
+            side_effect=lambda _slug: list(self.rows)
+        )
+        facade._api.delete_records = MagicMock(side_effect=delete_records)
+        facade._api.upload_to_existing = MagicMock(side_effect=upload_to_existing)
+
+    def row_ids(self) -> list:
+        return list(self.rows)

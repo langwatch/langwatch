@@ -68,6 +68,8 @@ export type TableCopyPlan =
 const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
   ["goose_db_version", "goose's own history: the target's migrations write it"],
   ["lwql_api_key_tenant_map", "LangWatchQL provisioning writes it on each server"],
+  // A table of its own on a server with a pushed key map, a view elsewhere.
+  ["lwql_project_keys", "LangWatchQL provisioning writes it on each server"],
 ]);
 
 /** The tenant column, in the order looked for: a project or organization id. */
@@ -214,21 +216,34 @@ export function planOrganizationCopy({
   excluded = [],
   targetTakesWrites = true,
   stagedBases = [],
+  applying = [],
+  caughtUp = [],
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
   /** Tables the operator leaves out, such as a rollup a delta copy cannot window. */
   excluded?: readonly string[];
   /**
-   * False for a staged target: nothing writes to it, so a windowed copy may replace the
-   * organization's rows in a table it cannot window instead of refusing it.
+   * False for a staged target, or shared before the flip back: nothing writes the organization's
+   * rows to it, so a windowed copy may replace them in a table it cannot window instead of
+   * refusing it.
    */
   targetTakesWrites?: boolean;
   /** Tables whose staged base is on the target, which a live delta catches up from. */
   stagedBases?: readonly string[];
+  /** Tables a catch-up stopped on while adding its rows: it may or may not have added them. */
+  applying?: readonly string[];
+  /** Tables an earlier catch-up finished since the last staged delta. */
+  caughtUp?: readonly string[];
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
-  const delta: DeltaContext = { windowed, targetTakesWrites, bases: new Set(stagedBases) };
+  const delta: DeltaContext = {
+    windowed,
+    targetTakesWrites,
+    bases: new Set(stagedBases),
+    applying: new Set(applying),
+    caughtUp: new Set(caughtUp),
+  };
   const writers = writersByTarget({ tables });
   const byName = new Map(tables.map((table) => [table.name, table]));
   const copied = new Set(
@@ -292,6 +307,8 @@ interface DeltaContext {
   readonly windowed: boolean;
   readonly targetTakesWrites: boolean;
   readonly bases: ReadonlySet<string>;
+  readonly applying: ReadonlySet<string>;
+  readonly caughtUp: ReadonlySet<string>;
 }
 
 /** How a delta takes a table that cannot take its rows twice, or why it cannot. */
@@ -305,19 +322,28 @@ function unrepeatableDeltaOf({
   delta: DeltaContext;
   timeColumn: string | null;
   versionedReplacing: boolean;
-}): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } {
+}): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } | { skipped: string } {
   // Nothing writes to a staged target, so the table is replaced and its base kept.
   if (!delta.targetTakesWrites) return { replace: true, catchUp: null };
+  if (delta.applying.has(table.name)) {
+    return {
+      blocked:
+        "an earlier catch-up stopped while adding its rows and the query log does not say whether it added them: check the table, then rename its _org_copy_applying_ table back to _org_copy_base_ if it did not, or to _org_copy_done_ if it did",
+    };
+  }
   if (delta.bases.has(table.name)) {
     const catchUp = catchUpKindOf({ table, versionedReplacing });
     return catchUp === null
       ? { blocked: "its engine cannot catch up from the staged base" }
       : { replace: false, catchUp };
   }
+  if (delta.caughtUp.has(table.name)) {
+    return { skipped: "caught up by an earlier run since the last staged delta" };
+  }
   if (timeColumn !== null) return { replace: false, catchUp: null };
   return {
     blocked:
-      "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged, which replaces it and keeps a base a live delta catches up from",
+      "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged (or, copying back, before the flip back), which replaces it and keeps a base a delta after the flip catches up from",
   };
 }
 
@@ -336,13 +362,22 @@ function planTable({
   excluded: ReadonlySet<string>;
   viewTargets: readonly (CopyCatalogueTable | undefined)[];
 }): TableCopyPlan {
+  const writer = writers.get(table.name);
+  // The view still fires on every copied row of its source, so leaving its target out would keep
+  // the organization's old rows there beside the ones the view adds again.
+  if (excluded.has(table.name) && writer !== undefined && copied.has(writer.source)) {
+    return {
+      table: table.name,
+      action: "blocked",
+      reason: `excluded by --exclude, but ${writer.view} fills it from ${writer.source}, which is copied: exclude ${writer.source} too, or leave this table in`,
+    };
+  }
   const skip = skipReasonOf({ table, excluded });
   if (skip !== undefined) return { table: table.name, action: "skip", reason: skip };
   const tenantColumn = tenantColumnOf({ table });
   if (tenantColumn === undefined) {
     return { table: table.name, action: "skip", reason: "no tenant column" };
   }
-  const writer = writers.get(table.name);
   if (writer !== undefined && copied.has(writer.source)) {
     return {
       table: table.name,
@@ -366,6 +401,7 @@ function planTable({
       ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
       : { replace: false, catchUp: null };
   if ("blocked" in mode) return { table: table.name, action: "blocked", reason: mode.blocked };
+  if ("skipped" in mode) return { table: table.name, action: "skip", reason: mode.skipped };
   const { replace, catchUp } = mode;
   const columns = table.columns
     .filter((column) => !NOT_INSERTED.has(column.defaultKind))

@@ -1,7 +1,7 @@
 Feature: Describe a stored LangWatchQL statement
 
-  AnalyticsApi.describeLangWatchQLStatement judges a statement the way the project's own jobs run
-  it, with the project's protections, and describes it: the one view it reads, its WHERE split on
+  AnalyticsApi.describeLangWatchQLStatement judges a statement with the project's own protections,
+  tool calls included, and describes it: the one view it reads, its WHERE split on
   the top-level ANDs into conditions with their source text and structure, and its projection
   with the app function each alias calls. It only parses; nothing runs on ClickHouse. A refusal is
   an answer with issues, never a thrown error. See dev/docs/adr/235-online-evaluation-query.md.
@@ -26,6 +26,20 @@ Feature: Describe a stored LangWatchQL statement
     Given the statement "SELECT FROM WHERE"
     When it is described
     Then it is not valid and the issue code is "PARSE_FAILED"
+
+  @unit
+  Scenario: A refusal for hidden content names what the project lacks
+    Given a project whose data privacy rules restrict captured input
+    When a statement reading captured input is described
+    Then the refusal names input as what is missing
+
+  @unit
+  Scenario: A statement described as a saved query's background run reads tool calls
+    Given a project whose data privacy rules restrict tool calls and nothing else
+    When a statement that reads tool calls is described for whoever saves it
+    Then it is refused
+    When it is described as the saved query's own background run
+    Then it is valid, and a saver who may not see cost is still refused the cost
 
   @unit
   Scenario: A column the view does not have is refused by name
@@ -83,3 +97,9 @@ Feature: Describe a stored LangWatchQL statement
     Given a statement that reads system.tables
     When it is described
     Then it is not valid and the issue carries the policy's code
+
+  @unit
+  Scenario: The statements an online evaluation's follow-up actions write are valid
+    Given the every-fail, dataset and pass-rate statements the follow-up actions row writes
+    When each is described
+    Then each is valid over the evaluations view

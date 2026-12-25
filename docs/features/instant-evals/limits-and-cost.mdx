@@ -81,7 +81,13 @@ The estimate counts the rows exactly, measures the text of fifty rows spread acr
 
 Without a paid plan, your organization can spend 1 USD on Instant Evals in total, across all of its projects. Run `estimate` to see what is left, as `freeBudgetRemainingUsd`. Once you pass the budget, a new run or a judged `langwatch query` is refused with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd`, until you upgrade the organization. If a run is under way when the budget runs out, it stops there and you keep the verdicts it wrote.
 
-A paid plan has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. A gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
+An online evaluation that judges with LangWatch Instant is refused the same way on every trace. After 10 refused traces within an hour it pauses itself: the list shows **Paused: free evals used up**, and its page has an **Upgrade plan** button that opens Plan & billing. It stays off after you upgrade; open it and press **Turn back on**.
+
+The judge of an online evaluation keeps a 1 USD limit on every plan that is not billed per use, paid tiered plans included. A free organization sees the words above. When an organization on a paid tiered plan reaches it, or its plan cannot be read at that moment, the list shows **Paused: Instant Evals limit reached** and the page says what helps: pick another model for the evaluator, or contact LangWatch. It never offers an upgrade.
+
+A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
+
+On every plan, a gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
 ## Where the spend shows up
 

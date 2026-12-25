@@ -20,25 +20,34 @@ import {
 
 import type { EvaluationModule } from "../app/evaluation.app.ts";
 import {
+  RecordBatchWindowSettledCommand,
   RecordEvaluationLifecycleCompletedCommand,
   RecordEvaluationRanCommand,
   RecordMonitorErrorRateExceededCommand,
+  RecordMonitorQueryRefusedCommand,
   RecordOnlineEvaluationCappedCommand,
+  RecordOnlineEvaluationResumedCommand,
   RecordTraceRowsErasedCommand,
   RecordTraceRowsEraseFailedCommand,
 } from "./evaluation-lifecycle.commands.ts";
 import {
+  evaluationBatchWindowSettledEventSchema,
   evaluationLifecycleCompletedEventSchema,
   evaluationMonitorErrorRateExceededEventSchema,
+  evaluationMonitorQueryRefusedEventSchema,
   evaluationOnlineEvaluationCappedEventSchema,
+  evaluationOnlineEvaluationResumedEventSchema,
   evaluationRanEventSchema,
   evaluationTraceRowsErasedEventSchema,
   evaluationTraceRowsEraseFailedEventSchema,
   type EvaluationLifecycleEvent,
+  type RecordBatchWindowSettledCommandData,
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
+  type RecordMonitorQueryRefusedCommandData,
   type RecordOnlineEvaluationCappedCommandData,
+  type RecordOnlineEvaluationResumedCommandData,
   type RecordTraceRowsErasedCommandData,
   type RecordTraceRowsEraseFailedCommandData,
 } from "./evaluation-lifecycle.events.ts";
@@ -55,9 +64,12 @@ export type EvaluationLifecyclePipeline = StaticPipelineDefinition<
       name: "recordMonitorErrorRateExceeded";
       payload: RecordMonitorErrorRateExceededCommandData;
     }
+  | { name: "recordMonitorQueryRefused"; payload: RecordMonitorQueryRefusedCommandData }
   | { name: "recordOnlineEvaluationCapped"; payload: RecordOnlineEvaluationCappedCommandData }
+  | { name: "recordOnlineEvaluationResumed"; payload: RecordOnlineEvaluationResumedCommandData }
   | { name: "recordTraceRowsErased"; payload: RecordTraceRowsErasedCommandData }
   | { name: "recordTraceRowsEraseFailed"; payload: RecordTraceRowsEraseFailedCommandData }
+  | { name: "recordBatchWindowSettled"; payload: RecordBatchWindowSettledCommandData }
 >;
 
 /** Erases evaluation's rows of a chunk trace marked for erasure (ADR-217), then records it. */
@@ -80,16 +92,22 @@ export function buildEvaluationLifecyclePipeline(
       evaluationRanEventSchema,
       evaluationLifecycleCompletedEventSchema,
       evaluationMonitorErrorRateExceededEventSchema,
+      evaluationMonitorQueryRefusedEventSchema,
       evaluationOnlineEvaluationCappedEventSchema,
+      evaluationOnlineEvaluationResumedEventSchema,
       evaluationTraceRowsErasedEventSchema,
       evaluationTraceRowsEraseFailedEventSchema,
+      evaluationBatchWindowSettledEventSchema,
     ])
     .withCommand("recordEvaluationRan", RecordEvaluationRanCommand)
     .withCommand("recordEvaluationLifecycleCompleted", RecordEvaluationLifecycleCompletedCommand)
     .withCommand("recordMonitorErrorRateExceeded", RecordMonitorErrorRateExceededCommand)
+    .withCommand("recordMonitorQueryRefused", RecordMonitorQueryRefusedCommand)
     .withCommand("recordOnlineEvaluationCapped", RecordOnlineEvaluationCappedCommand)
+    .withCommand("recordOnlineEvaluationResumed", RecordOnlineEvaluationResumedCommand)
     .withCommand("recordTraceRowsErased", RecordTraceRowsErasedCommand)
-    .withCommand("recordTraceRowsEraseFailed", RecordTraceRowsEraseFailedCommand);
+    .withCommand("recordTraceRowsEraseFailed", RecordTraceRowsEraseFailedCommand)
+    .withCommand("recordBatchWindowSettled", RecordBatchWindowSettledCommand);
   if (eraseMarkedTraces) {
     // Trace's marked chunk; evaluation erases only its own rows and records its fact (§9.1).
     pipeline.withPeerSubscriber("eraseTraceRows", {

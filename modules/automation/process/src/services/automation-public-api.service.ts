@@ -3,6 +3,7 @@
  * writes, held to the same rules. The channel and the kind are fixed once an
  * automation exists. Main's `PublicApiTriggerService` (#6900); pure parts in `rules/`.
  */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   DEFAULT_TRACE_DEBOUNCE_MS,
   findReportFromTriggerRow,
@@ -46,7 +47,7 @@ import type { TriggerFilterValidationService } from "./trigger-filter-validation
 import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
-import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
+import type { TriggerQueryPlanner, TriggerSwitchOnCheck } from "./trigger-query.service.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -115,31 +116,34 @@ export class AutomationPublicApiService {
   /** One live automation of the project as the API reads it, credentials redacted. */
   async getRedactedById(input: { projectId: string; triggerId: string }): Promise<PublicTrigger> {
     const trigger = await this.getById(input);
-    const paused = await this.pausedMonitors({
+    const paused = await this.isPausedWithEvaluation({
       projectId: input.projectId,
-      monitorIds: [trigger.monitorId],
+      monitorId: trigger.monitorId,
+      actionParams: trigger.actionParams,
     });
     return withPause({ trigger: this.redactForRead(trigger), paused });
   }
 
   /**
-   * The evaluations among these that are paused right now. Read before a write, over every link
-   * the write may leave, so a failed read refuses the write rather than failing after it commits.
+   * Whether the evaluation this automation follows pauses it right now, judged on the rule it
+   * keeps: a batch alert ignores the daily cap. Read before a write, so a failed read refuses the
+   * write rather than failing after it commits.
    */
-  private async pausedMonitors({
+  private async isPausedWithEvaluation({
     projectId,
-    monitorIds,
+    monitorId,
+    actionParams,
   }: {
     projectId: string;
-    monitorIds: readonly (string | null | undefined)[];
-  }): Promise<ReadonlySet<string>> {
-    const ids = [...new Set(monitorIds.flatMap((id) => (id ? [id] : [])))];
-    if (!this.deps.monitorGate || ids.length === 0) return new Set();
+    monitorId: string | null | undefined;
+    actionParams: Record<string, unknown>;
+  }): Promise<boolean> {
+    if (!this.deps.monitorGate || !monitorId) return false;
     const states = await this.deps.monitorGate.classify({
       projectId,
-      triggers: ids.map((id) => ({ id, monitorId: id })),
+      triggers: [{ id: monitorId, monitorId, actionParams }],
     });
-    return new Set(ids.filter((id) => states.get(id) === "paused"));
+    return states.get(monitorId) === "paused";
   }
 
   /** Soft-deletes one live automation and retires its report schedule, or `trigger_not_found`. */
@@ -159,18 +163,25 @@ export class AutomationPublicApiService {
     projectId,
     input,
     actorId,
+    saver,
   }: {
     projectId: string;
     input: AutomationRestCreateInput;
     /** Who a Slack connection made from a legacy secret is attributed to. */
     actorId: string;
+    /** Who the query is checked for. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
     const isGraphAlert = !!input.customGraphId;
     const id = ksuid("trigger").toString();
-    const columns = await this.columns.createColumns({ id, projectId, input, actorId });
-    const paused = await this.pausedMonitors({ projectId, monitorIds: [columns.monitorId] });
+    const columns = await this.columns.createColumns({ id, projectId, input, actorId, saver });
+    const paused = await this.isPausedWithEvaluation({
+      projectId,
+      monitorId: columns.monitorId,
+      actionParams: columns.actionParams,
+    });
     const trigger = await this.deps.automation.create({
       ...columns,
       id,
@@ -203,20 +214,29 @@ export class AutomationPublicApiService {
     triggerId,
     input,
     actorId,
+    saver,
   }: {
     projectId: string;
     triggerId: string;
     input: AutomationRestUpdateInput;
     actorId: string;
+    /** Who the query is checked for. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
     assertWhatIsFixedIsUnchanged({ stored, input });
     if (input.templates) this.deps.automation.validateTemplateDraft(input.templates);
 
-    const queryColumns = await this.columns.queryUpdate({ projectId, stored, input });
+    const { columns: queryColumns, checked } = await this.columns.queryUpdate({
+      projectId,
+      stored,
+      input,
+      saver,
+    });
     const command: UpdateTriggerCommand = {
       id: triggerId,
       projectId,
+      savedById: actorId,
       ...templateColumns(input.templates),
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.active !== undefined ? { active: input.active } : {}),
@@ -233,6 +253,10 @@ export class AutomationPublicApiService {
         input,
         actorId,
         matchPlan: queryColumns.matchPlan,
+        monitorId:
+          queryColumns.monitorId === undefined
+            ? (stored.monitorId ?? null)
+            : queryColumns.monitorId,
       })),
     };
     // A pinned cadence is stated on every save, so the stored value cannot outlive what reads it.
@@ -254,11 +278,12 @@ export class AutomationPublicApiService {
       monitorId: command.monitorId !== undefined ? command.monitorId : stored.monitorId,
     });
 
-    const paused = await this.pausedMonitors({
+    const paused = await this.isPausedWithEvaluation({
       projectId,
-      monitorIds: [command.monitorId !== undefined ? command.monitorId : stored.monitorId],
+      monitorId: command.monitorId !== undefined ? command.monitorId : stored.monitorId,
+      actionParams: command.actionParams ?? stored.actionParams,
     });
-    const updated = await this.deps.automation.update(command);
+    const updated = await this.deps.automation.update(command, checked);
     if (stored.triggerKind === "REPORT")
       await this.syncReportSchedule({ projectId, trigger: updated });
     await this.deps.automation.invalidate(projectId);
@@ -274,19 +299,32 @@ export class AutomationPublicApiService {
     projectId,
     triggerId,
     active,
+    saver,
   }: {
     projectId: string;
     triggerId: string;
     active: boolean;
+    /** Who a stored query is checked for before it is switched on. */
+    saver: LangWatchQLStatementSaver;
   }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
-    const paused = await this.pausedMonitors({ projectId, monitorIds: [stored.monitorId] });
-    const updated = await this.deps.automation.update({
-      id: triggerId,
+    const check: TriggerSwitchOnCheck = active
+      ? await this.deps.queries.assertMaySwitchOn({ projectId, triggerId, saver })
+      : {};
+    const paused = await this.isPausedWithEvaluation({
       projectId,
-      active,
-      ...(active ? { pausedReason: null, pausedAt: null } : {}),
+      monitorId: stored.monitorId,
+      actionParams: stored.actionParams,
     });
+    const updated = await this.deps.automation.update(
+      {
+        id: triggerId,
+        projectId,
+        active,
+        ...(active ? { pausedReason: null, pausedAt: null } : {}),
+      },
+      check.checked,
+    );
     if (stored.triggerKind === "REPORT") {
       if (active) await this.syncReportSchedule({ projectId, trigger: updated });
       else await this.deps.automation.removeReportSchedule({ projectId, triggerId });
@@ -326,7 +364,7 @@ export class AutomationPublicApiService {
       return { ...trigger, actionParams: recordSchema.catch({}).parse(params) };
     } catch (error) {
       this.deps.logger.warn(
-        { error: error instanceof Error ? error.message : String(error), action: trigger.action },
+        { error, action: trigger.action },
         "trigger delivery configuration could not be read; returning it empty",
       );
       return { ...trigger, actionParams: {} };
@@ -355,15 +393,6 @@ export class AutomationPublicApiService {
 }
 
 /** The trigger with whether the evaluation it is left linked to was paused. */
-function withPause({
-  trigger,
-  paused,
-}: {
-  trigger: Trigger;
-  paused: ReadonlySet<string>;
-}): PublicTrigger {
-  return {
-    ...trigger,
-    pausedWithEvaluation: trigger.monitorId ? paused.has(trigger.monitorId) : false,
-  };
+function withPause({ trigger, paused }: { trigger: Trigger; paused: boolean }): PublicTrigger {
+  return { ...trigger, pausedWithEvaluation: paused };
 }

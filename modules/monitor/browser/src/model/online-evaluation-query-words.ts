@@ -3,7 +3,15 @@
  * printer that turns edits made in Plain words or Variables back into that statement. Pure:
  * the parse itself comes from monitor.describeQuery. ADR-235.
  */
-import type { MonitorConditionKind, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
+import {
+  MONITOR_DEFAULT_VARIABLES,
+  printMonitorQuery,
+  type MonitorConditionKind,
+  type MonitorMatchPlan,
+} from "@langwatch/monitor-contract";
+
+import { isPeriodCondition } from "./online-evaluation-batch.ts";
 
 /** One top-level AND condition of the WHERE, as source text, with its vocabulary kind. */
 export type QueryCondition = Readonly<{ text: string; kind: MonitorConditionKind }>;
@@ -17,9 +25,28 @@ export type QueryParts = Readonly<{
   variables: readonly QueryVariable[];
 }>;
 
+/** What one judged item is: a trace or a conversation. A batch judges one of them too. */
+export type EditorLevel = "trace" | "conversation";
+
+/** The level picker's choice: a trace, a conversation, or a batch of either. */
+export type LevelChoice = EditorLevel | "batch";
+
+/**
+ * Which conditions a form offers: on a trace, on a conversation (the `conversations` view), or
+ * on the trace that ends a conversation ("Also ends when", a condition over traces).
+ */
+export type ConditionScope = EditorLevel | "conversation_end";
+
 /** The fields a condition can be written on from Plain words or Variables. */
 export const CONDITION_FIELDS = [
   { key: "metadata", label: "Metadata", ops: ["=", "!="], numeric: false, needsKey: true },
+  {
+    key: "conversation_metadata",
+    label: "Metadata",
+    ops: ["=", "!="],
+    numeric: false,
+    needsKey: true,
+  },
   { key: "model", label: "Model", ops: ["="], numeric: false, needsKey: false },
   { key: "trace_name", label: "Trace name", ops: ["=", "!="], numeric: false, needsKey: false },
   { key: "cost", label: "Cost", ops: [">", ">=", "<", "<="], numeric: true, needsKey: false },
@@ -48,6 +75,25 @@ export const CONDITION_FIELDS = [
     numeric: false,
     needsKey: false,
   },
+  { key: "turns", label: "Traces", ops: [">", ">=", "<", "<="], numeric: true, needsKey: false },
+  { key: "user", label: "User ID", ops: ["=", "!="], numeric: false, needsKey: false },
+  { key: "customer", label: "Customer ID", ops: ["=", "!="], numeric: false, needsKey: false },
+  { key: "label", label: "Label", ops: ["="], numeric: false, needsKey: false },
+  { key: "error", label: "Had an error", ops: ["yes"], numeric: false, needsKey: false },
+  {
+    key: "application_trace",
+    label: "Live application",
+    ops: ["yes"],
+    numeric: false,
+    needsKey: false,
+  },
+  {
+    key: "application_conversation",
+    label: "Live application",
+    ops: ["yes"],
+    numeric: false,
+    needsKey: false,
+  },
   { key: "custom", label: "Custom condition", ops: ["sql"], numeric: false, needsKey: false },
 ] as const;
 
@@ -60,6 +106,28 @@ export const EVALUATION_FIELD_KEY = "evaluation" as const;
 /** The field that takes no value: the trace either ended its conversation or did not. */
 export const CONVERSATION_ENDED_FIELD_KEY = "conversation_ended" as const;
 
+/** The field keeping the live application's traffic, by the item it filters. */
+const APPLICATION_FIELD_KEYS = {
+  trace: "application_trace",
+  conversation: "application_conversation",
+} as const satisfies Record<EditorLevel, string>;
+
+/** Whether a field keeps only the live application's traffic; it takes no value. */
+export function isApplicationField(key: string): boolean {
+  return key === APPLICATION_FIELD_KEYS.trace || key === APPLICATION_FIELD_KEYS.conversation;
+}
+
+/** The field on a metadata key, by the item it filters: a conversation reads its last trace's. */
+const METADATA_FIELD_KEYS = {
+  trace: "metadata",
+  conversation: "conversation_metadata",
+} as const satisfies Record<EditorLevel, string>;
+
+/** Whether a field compares a metadata key, at either level. */
+function isMetadataField(key: string): boolean {
+  return key === METADATA_FIELD_KEYS.trace || key === METADATA_FIELD_KEYS.conversation;
+}
+
 /** The fields offered where the micro-batch runs, and nowhere else (ADR-246, ADR-254). */
 const MICROBATCH_FIELD_KEYS: readonly string[] = [CUSTOM_FIELD_KEY, EVALUATION_FIELD_KEY];
 
@@ -68,10 +136,44 @@ export function isMicrobatchField(key: ConditionFieldKey): boolean {
   return MICROBATCH_FIELD_KEYS.includes(key);
 }
 
-/** The fields the condition form offers, by whether the project runs the micro-batch. */
-export function offeredConditionFields({ isMicrobatchOn }: { isMicrobatchOn: boolean }) {
+/** The fields only the `conversations` view answers. */
+const CONVERSATION_FIELD_KEYS: readonly string[] = [
+  APPLICATION_FIELD_KEYS.conversation,
+  METADATA_FIELD_KEYS.conversation,
+  "turns",
+  "user",
+  "customer",
+  "label",
+  "error",
+];
+
+/** The trace fields an end condition leaves out: the attribute has its own control. */
+const NOT_AN_END_FIELD_KEYS: readonly string[] = [
+  APPLICATION_FIELD_KEYS.trace,
+  CONVERSATION_ENDED_FIELD_KEY,
+  EVALUATION_FIELD_KEY,
+];
+
+/** Whether a scope offers a field; model and custom read the same on both views. */
+export function isFieldInScope({ key, scope }: { key: string; scope: ConditionScope }): boolean {
+  if (key === "model" || key === CUSTOM_FIELD_KEY) return true;
+  if (scope === "conversation") return CONVERSATION_FIELD_KEYS.includes(key);
+  if (CONVERSATION_FIELD_KEYS.includes(key)) return false;
+  return scope === "trace" || !NOT_AN_END_FIELD_KEYS.includes(key);
+}
+
+/** The fields the condition form offers, by scope and whether the project runs the micro-batch. */
+export function offeredConditionFields({
+  isMicrobatchOn,
+  scope = "trace",
+}: {
+  isMicrobatchOn: boolean;
+  scope?: ConditionScope;
+}) {
   return CONDITION_FIELDS.filter(
-    (field) => isMicrobatchOn || !MICROBATCH_FIELD_KEYS.includes(field.key),
+    (field) =>
+      (isMicrobatchOn || !MICROBATCH_FIELD_KEYS.includes(field.key)) &&
+      isFieldInScope({ key: field.key, scope }),
   );
 }
 
@@ -120,7 +222,50 @@ export const VARIABLE_SOURCES = [
   },
 ] as const;
 
-export type VariableSourceKey = (typeof VARIABLE_SOURCES)[number]["key"];
+/** The sources a conversation-level variable can be picked from, over the `conversations` view. */
+export const CONVERSATION_VARIABLE_SOURCES = [
+  {
+    key: "conversation",
+    label: "Conversation",
+    detail: "what was said, turn by turn",
+    expression: "conversation(ConversationId)",
+  },
+  {
+    key: "thread",
+    label: "Conversation with tools",
+    detail: "each turn with the agent's work",
+    expression: "llm_readable_thread(ConversationId, 8000)",
+  },
+  {
+    key: "first_message",
+    label: "First message",
+    detail: "the message that opened it",
+    expression: "first_user_message(ConversationId)",
+  },
+  {
+    key: "last_trace",
+    label: "Last trace",
+    detail: "the trace that ended it, as readable text",
+    expression: "llm_readable_trace(TraceId, 8000)",
+  },
+] as const;
+
+export type VariableSourceKey =
+  | (typeof VARIABLE_SOURCES)[number]["key"]
+  | (typeof CONVERSATION_VARIABLE_SOURCES)[number]["key"];
+
+/** One source the variable menu offers. */
+export type VariableSourceOption = Readonly<{
+  key: VariableSourceKey;
+  label: string;
+  detail: string;
+  expression: string;
+}>;
+
+/** The sources the variable menu offers at a level. */
+export function variableSourcesFor(level: EditorLevel): readonly VariableSourceOption[] {
+  return level === "conversation" ? CONVERSATION_VARIABLE_SOURCES : VARIABLE_SOURCES;
+}
 
 const STRING = String.raw`'((?:[^'\\]|\\.)*)'`;
 const OPERATOR = String.raw`(=|!=|<>|>=|<=|>|<)`;
@@ -130,7 +275,7 @@ const NUMBER = String.raw`(-?\d+(?:\.\d+)?)`;
 const PRINTED_ESCAPES = /^(?:[^\\]|\\[\\'])*$/;
 
 /** Reads a ClickHouse string literal's body back to its value. */
-function unquote(body: string): string {
+export function unquote(body: string): string {
   return body.replace(/\\(.)/g, "$1");
 }
 
@@ -185,6 +330,12 @@ function spanOutputBaseName(words: SpanOutputWords): string {
   return name === "" ? "span_output" : name;
 }
 
+const METADATA = new RegExp(
+  String.raw`^Attributes\['metadata\.([^']+)'\]\s*${OPERATOR}\s*${STRING}$`,
+);
+/** A condition on a conversation's last trace, whose id is the row's own. */
+const LAST_TRACE = /^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+traces\s+WHERE\s+(.+?)\s*\)$/i;
+
 const normaliseOp = (op: string) => (op === "<>" ? "!=" : op);
 
 const TRACE_COLUMNS: Readonly<Record<string, ConditionFieldKey>> = {
@@ -197,6 +348,15 @@ const COLUMN_OF: Readonly<Record<string, string>> = {
   trace_name: "TraceName",
   cost: "TotalCost",
   duration: "TotalDurationMs",
+  turns: "TraceCount",
+  user: "UserId",
+  customer: "CustomerId",
+};
+
+/** The text columns of the `conversations` view a condition compares. */
+const CONVERSATION_TEXT_COLUMNS: Readonly<Record<string, ConditionFieldKey>> = {
+  UserId: "user",
+  CustomerId: "customer",
 };
 
 /** The condition as a field, operator and value; undefined when its form could not write it. */
@@ -211,15 +371,32 @@ export function conditionWords(condition: QueryCondition): ConditionWords | unde
   return isWritable ? words : undefined;
 }
 
+/** The condition keeping the live application's traffic, as each item prints it. */
+function readApplicationCondition(text: string): ConditionWords | undefined {
+  const spaced = text
+    .replace(/\s+/g, " ")
+    .replace(/\( | \)/g, (paren) => paren.trim())
+    .replace(/ ?, ?/g, ", ")
+    .replace(/ in ?\(/i, " IN (");
+  for (const item of ["trace", "conversation"] as const) {
+    if (spaced === applicationTrafficConditionOf(item)) {
+      return { field: APPLICATION_FIELD_KEYS[item], op: "yes", value: "" };
+    }
+  }
+  return undefined;
+}
+
 function readCondition(condition: QueryCondition): ConditionWords | undefined {
   const text = condition.text.trim();
-  const metadata = new RegExp(
-    String.raw`^Attributes\['metadata\.([^']+)'\]\s*${OPERATOR}\s*${STRING}$`,
-  ).exec(text);
+  const application = readApplicationCondition(text);
+  if (application) return application;
+  const lastTrace = LAST_TRACE.exec(text)?.[1];
+  const metadata = METADATA.exec(lastTrace ?? text);
   if (metadata) {
     const [, key = "", op = "=", value = ""] = metadata;
     if (!/^[\w.-]+$/.test(key)) return undefined;
-    return { field: "metadata", key, op: normaliseOp(op), value: unquote(value) };
+    const field = METADATA_FIELD_KEYS[lastTrace === undefined ? "trace" : "conversation"];
+    return { field, key, op: normaliseOp(op), value: unquote(value) };
   }
   const model = new RegExp(String.raw`^has\(\s*Models\s*,\s*${STRING}\s*\)$`).exec(text);
   if (model) return { field: "model", op: "=", value: unquote(model[1] ?? "") };
@@ -241,7 +418,24 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
     const field = mentions[1] === "CapturedInput" ? "input" : "output";
     return { field, op: "mentions", value: unquote(mentions[2] ?? "") };
   }
-  return readSpanCondition(text) ?? readEvaluationCondition(text);
+  return (
+    readConversationCondition(text) ?? readSpanCondition(text) ?? readEvaluationCondition(text)
+  );
+}
+
+/** A condition on the `conversations` view: its traces, user, customer, labels or errors. */
+function readConversationCondition(text: string): ConditionWords | undefined {
+  const turns = new RegExp(String.raw`^TraceCount\s*${OPERATOR}\s*(\d+)$`).exec(text);
+  if (turns) return { field: "turns", op: normaliseOp(turns[1] ?? ">"), value: turns[2] ?? "" };
+  const named = new RegExp(String.raw`^(UserId|CustomerId)\s*${OPERATOR}\s*${STRING}$`).exec(text);
+  const namedField = named ? CONVERSATION_TEXT_COLUMNS[named[1] ?? ""] : undefined;
+  if (named && namedField) {
+    return { field: namedField, op: normaliseOp(named[2] ?? "="), value: unquote(named[3] ?? "") };
+  }
+  const label = new RegExp(String.raw`^has\(\s*Labels\s*,\s*${STRING}\s*\)$`).exec(text);
+  if (label) return { field: "label", op: "=", value: unquote(label[1] ?? "") };
+  if (/^HasError\s*=\s*1$/.test(text)) return { field: "error", op: "yes", value: "" };
+  return undefined;
 }
 
 /** A condition on the trace's spans: a span name, a tool called or the conversation's end. */
@@ -303,14 +497,33 @@ function readEvaluationCondition(text: string): ConditionWords | undefined {
   return { field: "evaluation", key, op: passed === "1" ? "passed" : "failed", value: "" };
 }
 
+/** The condition a new evaluation starts with: the live application's traffic only. */
+function applicationTrafficOf(item: EditorLevel): QueryCondition {
+  return {
+    kind: item === "trace" ? "attribute" : "custom",
+    text: applicationTrafficConditionOf(item),
+  };
+}
+
+function metadataTextOf({ words, value }: { words: ConditionWords; value: string }): string {
+  const key = quoteLiteral(`metadata.${(words.key ?? "").trim()}`);
+  return `Attributes[${key}] ${words.op} ${quoteLiteral(value)}`;
+}
+
 /** The condition text the words print to; the inverse of `conditionWords`. */
 export function printCondition(words: ConditionWords): QueryCondition {
   const value = conditionField(words.field).numeric ? words.value.trim() : words.value;
   switch (words.field) {
+    case "application_trace":
+      return applicationTrafficOf("trace");
+    case "application_conversation":
+      return applicationTrafficOf("conversation");
     case "metadata":
+      return { kind: "attribute", text: metadataTextOf({ words, value }) };
+    case "conversation_metadata":
       return {
-        kind: "attribute",
-        text: `Attributes[${quoteLiteral(`metadata.${(words.key ?? "").trim()}`)}] ${words.op} ${quoteLiteral(value)}`,
+        kind: "custom",
+        text: `TraceId IN (SELECT TraceId FROM traces WHERE ${metadataTextOf({ words, value })})`,
       };
     case "model":
       return { kind: "model", text: `has(Models, ${quoteLiteral(value)})` };
@@ -319,6 +532,18 @@ export function printCondition(words: ConditionWords): QueryCondition {
     case "cost":
     case "duration":
       return { kind: "trace_field", text: `${COLUMN_OF[words.field]} ${words.op} ${value}` };
+    case "turns":
+      return { kind: "custom", text: `TraceCount ${words.op} ${value}` };
+    case "user":
+    case "customer":
+      return {
+        kind: "custom",
+        text: `${COLUMN_OF[words.field]} ${words.op} ${quoteLiteral(value)}`,
+      };
+    case "label":
+      return { kind: "custom", text: `has(Labels, ${quoteLiteral(value)})` };
+    case "error":
+      return { kind: "custom", text: "HasError = 1" };
     case "input":
     case "output": {
       const column = words.field === "input" ? "CapturedInput" : "CapturedOutput";
@@ -367,14 +592,26 @@ export function conditionWordsProblem(words: ConditionWords): string | undefined
   const field = conditionField(words.field);
   if (field.key === CUSTOM_FIELD_KEY && !words.value.trim()) return "Write the condition in SQL.";
   if (field.key === EVALUATION_FIELD_KEY) return evaluationWordsProblem(words);
-  if (field.key === CONVERSATION_ENDED_FIELD_KEY) return undefined;
+  if (field.key === CONVERSATION_ENDED_FIELD_KEY || field.key === "error") return undefined;
+  if (isApplicationField(field.key)) return undefined;
   if (field.key === "tool" && !words.value.trim()) return "Name the tool.";
   if (field.needsKey && !(words.key ?? "").trim()) return "Name the metadata key.";
   if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
     return "A metadata key holds letters, digits, dots, dashes and underscores.";
   }
-  if (!words.value.trim()) return "Write a value.";
-  if (field.numeric && !/^\d+(\.\d+)?$/.test(words.value.trim())) return "Write a number.";
+  return valueProblem({ field, value: words.value.trim() });
+}
+
+function valueProblem({
+  field,
+  value,
+}: {
+  field: ReturnType<typeof conditionField>;
+  value: string;
+}): string | undefined {
+  if (!value) return "Write a value.";
+  if (field.numeric && !/^\d+(\.\d+)?$/.test(value)) return "Write a number.";
+  if (field.key === "turns" && !/^\d+$/.test(value)) return "Write a whole number.";
   return undefined;
 }
 
@@ -392,6 +629,15 @@ export function conditionWordsProblemInput(words: ConditionWords): "key" | "valu
   return conditionWordsProblem(words) === undefined ? undefined : "value";
 }
 
+/** How the condition keeping application traffic reads, after "Every trace". */
+export const APPLICATION_TRAFFIC_WORDS = "from your live application, not tests or simulations";
+
+/** Whether a condition keeps only the live application's traffic. */
+export function isApplicationCondition(condition: QueryCondition): boolean {
+  const words = conditionWords(condition);
+  return words !== undefined && isApplicationField(words.field);
+}
+
 /**
  * The token text of a condition: its words, or one name for a condition the editor cannot say.
  * `nameOf` names the evaluation a condition on another evaluation's result reads.
@@ -406,9 +652,11 @@ export function conditionLabel(
     return words.op === "=" ? `${name} is ${words.value}` : `${name} ${words.op}`;
   }
   if (words?.field === CONVERSATION_ENDED_FIELD_KEY) return "Conversation ended";
+  if (words?.field === "error") return "Had an error";
+  if (words && isApplicationField(words.field)) return APPLICATION_TRAFFIC_WORDS;
   if (words) {
     const field = conditionField(words.field);
-    const subject = words.field === "metadata" ? `Metadata ${words.key ?? ""}` : field.label;
+    const subject = isMetadataField(words.field) ? `Metadata ${words.key ?? ""}` : field.label;
     const value = words.field === "cost" ? `$${words.value}` : words.value;
     return `${subject} ${words.op} ${value}`;
   }
@@ -428,9 +676,12 @@ const KIND_LABELS: Readonly<Record<MonitorConditionKind, string>> = {
 };
 
 /** The source a variable's expression was picked from, when it is one the menu offers. */
-export function variableSource(variable: QueryVariable) {
+export function variableSource(
+  variable: QueryVariable,
+  level: EditorLevel = "trace",
+): VariableSourceOption | undefined {
   const expression = variable.expression.replace(/\s+/g, " ").trim();
-  return VARIABLE_SOURCES.find((source) => source.expression === expression);
+  return variableSourcesFor(level).find((source) => source.expression === expression);
 }
 
 const SOURCE_WORDS: Readonly<Record<VariableSourceKey, string>> = {
@@ -438,30 +689,41 @@ const SOURCE_WORDS: Readonly<Record<VariableSourceKey, string>> = {
   output: "the output",
   trace: "the trace as readable text",
   tools: "the tools called",
+  conversation: "the conversation",
+  thread: "the conversation with tools",
+  first_message: "the first message",
+  last_trace: "the last trace",
 };
 
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
-export function variableLabel(variable: QueryVariable): string {
-  const words = variableSourceWords(variable);
+export function variableLabel(variable: QueryVariable, level: EditorLevel = "trace"): string {
+  const words = variableSourceWords(variable, level);
   if (!words) return `${variable.expression} as ${variable.name}`;
-  const source = variableSource(variable);
+  const source = variableSource(variable, level);
   return source && variable.name === source.key ? words : `${words} as ${variable.name}`;
 }
 
 /** What a variable reads in the customer's words, or undefined for an expression they wrote. */
-export function variableSourceWords(variable: QueryVariable): string | undefined {
+export function variableSourceWords(
+  variable: QueryVariable,
+  level: EditorLevel = "trace",
+): string | undefined {
   const spanOutput = readSpanOutput(variable.expression);
   if (spanOutput) {
     const at = spanOutput.path === "$" ? "" : ` at ${spanOutput.path}`;
     return `the ${spanOutput.spanName} output${at}`;
   }
-  const source = variableSource(variable);
+  const source = variableSource(variable, level);
   return source ? SOURCE_WORDS[source.key] : undefined;
 }
 
 /** The first of `base`, `base_2`, `base_3` no variable holds. */
-export function freeVariableName(base: string, variables: readonly QueryVariable[]): string {
-  const taken = new Set(variables.map((variable) => variable.name));
+export function freeVariableName(
+  base: string,
+  variables: readonly QueryVariable[],
+  reserved: readonly string[] = [],
+): string {
+  const taken = new Set([...variables.map((variable) => variable.name), ...reserved]);
   if (!taken.has(base)) return base;
   let index = 2;
   while (taken.has(`${base}_${index}`)) index += 1;
@@ -475,13 +737,15 @@ export function expressionOf({ text, name }: { text: string; name: string }): st
   return text.replace(alias, "").trim();
 }
 
-/** The parts of a statement as describe planned it. */
+/** The parts of a statement as describe planned it; a batch's window bounds are not parts. */
 export function partsFromPlan(plan: MonitorMatchPlan): QueryParts {
   return {
-    conditions: plan.conditions.map((condition) => ({
-      text: condition.text,
-      kind: condition.kind,
-    })),
+    conditions: plan.conditions
+      .filter((condition) => !isPeriodCondition(condition.text))
+      .map((condition) => ({
+        text: condition.text,
+        kind: condition.kind,
+      })),
     variables: plan.variables.map((variable) => ({
       name: variable.name,
       expression: expressionOf({ text: variable.text, name: variable.name }),
@@ -505,9 +769,22 @@ function comparable(statement: string): string {
  * Whether printing the parts gives back the statement, so an edit in words keeps all of it. A
  * GROUP BY, ORDER BY, comment or unaliased selection is not in the parts and would be dropped.
  */
-export function printsBack({ statement, parts }: { statement: string; parts: QueryParts }) {
+export function printsBack({
+  statement,
+  parts,
+  level = "trace",
+  isBatch = false,
+}: {
+  statement: string;
+  parts: QueryParts;
+  level?: EditorLevel;
+  isBatch?: boolean;
+}) {
   const typed = comparable(statement);
-  const printed = [printStatement(parts), printLines({ parts, wrap: (text) => text.trim() })];
+  const printed = [
+    printStatement(parts, level, { isBatch }),
+    printLines({ parts, level, isBatch, wrap: (text) => text.trim() }),
+  ];
   return printed.some((candidate) => comparable(candidate) === typed);
 }
 
@@ -576,31 +853,113 @@ function andSafe(text: string): string {
   return hasLineComment ? `(${trimmed}\n)` : `(${trimmed})`;
 }
 
-/** The statement the parts print to: TraceId first, each variable aliased, conditions ANDed. */
-export function printStatement(parts: QueryParts): string {
-  return printLines({ parts, wrap: andSafe });
+/**
+ * The statement the parts print to: TraceId first, each variable aliased, conditions ANDed. A
+ * conversation-level one reads the `conversations` view and outputs ConversationId (ADR-260); a
+ * batch's WHERE starts with its window's bounds (ADR-261).
+ */
+export function printStatement(
+  parts: QueryParts,
+  level: EditorLevel = "trace",
+  { isBatch = false }: { isBatch?: boolean } = {},
+): string {
+  return printLines({ parts, level, isBatch, wrap: andSafe });
 }
 
-function printLines({ parts, wrap }: { parts: QueryParts; wrap: (text: string) => string }) {
-  const selections = [
-    "TraceId",
-    ...parts.variables.map((variable) => `${variable.expression} AS ${variable.name}`),
-  ];
-  const lines = [`SELECT ${selections.join(",\n  ")}`, "FROM traces"];
-  parts.conditions.forEach((condition, index) => {
-    lines.push(`${index === 0 ? "WHERE" : "  AND"} ${wrap(condition.text)}`);
+function printLines({
+  parts,
+  level,
+  isBatch,
+  wrap,
+}: {
+  parts: QueryParts;
+  level: EditorLevel;
+  isBatch: boolean;
+  wrap: (text: string) => string;
+}) {
+  return printMonitorQuery({
+    item: level,
+    variables: parts.variables,
+    conditions: parts.conditions.map((condition) => wrap(condition.text)),
+    isBatch,
   });
-  return lines.join("\n");
 }
 
-/** What a new online evaluation reads before anyone edits it. */
+/** What a new online evaluation reads before anyone edits it: its live application's traces. */
 export const DEFAULT_QUERY_PARTS: QueryParts = {
-  conditions: [],
-  variables: [
-    { name: "input", expression: "CapturedInput" },
-    { name: "output", expression: "CapturedOutput" },
-  ],
+  conditions: [applicationTrafficOf("trace")],
+  variables: MONITOR_DEFAULT_VARIABLES.trace,
 };
+
+/** What a new conversation-level evaluation reads: the whole conversation. */
+export const DEFAULT_CONVERSATION_QUERY_PARTS: QueryParts = {
+  conditions: [applicationTrafficOf("conversation")],
+  variables: MONITOR_DEFAULT_VARIABLES.conversation,
+};
+
+export function defaultPartsFor(level: EditorLevel): QueryParts {
+  return level === "conversation" ? DEFAULT_CONVERSATION_QUERY_PARTS : DEFAULT_QUERY_PARTS;
+}
+
+/**
+ * The parts a level change starts from when the statement does not print back in words. Only a new
+ * evaluation gets the default conditions: a saved one never had them, so it would judge less.
+ */
+export function unreadPartsFor({
+  level,
+  isSaved,
+}: {
+  level: EditorLevel;
+  isSaved: boolean;
+}): QueryParts {
+  const parts = defaultPartsFor(level);
+  return isSaved ? { ...parts, conditions: [] } : parts;
+}
+
+/**
+ * The parts a statement keeps when its level changes: the conditions the new level offers and
+ * the variables its menu reads; with no variable left, the level's default ones.
+ */
+export function partsForLevel({
+  parts,
+  level,
+}: {
+  parts: QueryParts;
+  level: EditorLevel;
+}): QueryParts {
+  const conditions = parts.conditions.flatMap((condition) => {
+    const words = conditionWords(condition);
+    if (words === undefined) return [];
+    if (isApplicationField(words.field)) return [applicationTrafficOf(level)];
+    if (isMetadataField(words.field)) {
+      return [printCondition({ ...words, field: METADATA_FIELD_KEYS[level] })];
+    }
+    return isFieldInScope({ key: words.field, scope: level }) ? [condition] : [];
+  });
+  const variables = parts.variables.filter(
+    (variable) => variableSource(variable, level) !== undefined,
+  );
+  return {
+    conditions,
+    variables: variables.length > 0 ? variables : defaultPartsFor(level).variables,
+  };
+}
+
+/**
+ * The parts a level change keeps: every one when the item stays (only batching changes), else
+ * the ones the other item can read.
+ */
+export function partsAcrossLevels({
+  parts,
+  from,
+  to,
+}: {
+  parts: QueryParts;
+  from: EditorLevel;
+  to: EditorLevel;
+}): QueryParts {
+  return from === to ? parts : partsForLevel({ parts, level: to });
+}
 
 /** The parts with one condition put at `index`, or added at the end when `index` is absent. */
 export function withCondition({
@@ -636,7 +995,11 @@ export function withVariable({
   parts: QueryParts;
   source: VariableSourceKey;
 }): QueryParts {
-  const picked = VARIABLE_SOURCES.find((option) => option.key === source) ?? VARIABLE_SOURCES[0];
+  const sources: readonly VariableSourceOption[] = [
+    ...VARIABLE_SOURCES,
+    ...CONVERSATION_VARIABLE_SOURCES,
+  ];
+  const picked = sources.find((option) => option.key === source) ?? VARIABLE_SOURCES[0];
   const name = freeVariableName(picked.key, parts.variables);
   return { ...parts, variables: [...parts.variables, { name, expression: picked.expression }] };
 }
@@ -645,11 +1008,14 @@ export function withVariable({
 export function withSpanOutputVariable({
   parts,
   words,
+  reserved = [],
 }: {
   parts: QueryParts;
   words: SpanOutputWords;
+  /** Names the judge already reads from somewhere else, such as an upstream result. */
+  reserved?: readonly string[];
 }): QueryParts {
-  const name = freeVariableName(spanOutputBaseName(words), parts.variables);
+  const name = freeVariableName(spanOutputBaseName(words), parts.variables, reserved);
   return {
     ...parts,
     variables: [...parts.variables, { name, expression: printSpanOutput(words) }],

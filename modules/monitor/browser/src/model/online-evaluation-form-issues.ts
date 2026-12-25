@@ -6,6 +6,7 @@
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { monitorDailyCapUsdSchema, monitorQueryIssueSchema } from "@langwatch/monitor-contract";
 
+import { endRuleIssueOf, type EndRuleIssues } from "./online-evaluation-end-rule.ts";
 import type { JudgeIssue } from "./online-evaluation-judge.ts";
 
 /** A daily cap as typed: none, a valid amount, or why it cannot be saved. */
@@ -37,17 +38,36 @@ export function queryRefusalOf(error: unknown): string | undefined {
   return issues.data.find((issue) => issue.field === "query")?.message;
 }
 
+/** A save the server refused for its end rule, on the control it is about; undefined otherwise. */
+export function endRuleRefusalOf(error: unknown): EndRuleIssues | undefined {
+  const handled = readHandledError(error);
+  const issues = monitorQueryIssueSchema.array().safeParse(handled?.meta.issues);
+  if (!issues.success) return undefined;
+  const issue = issues.data.find((one) => one.field === "endRule");
+  return issue ? endRuleIssueOf(issue) : undefined;
+}
+
 /** Everything that stops a save, each on the part of the form it is about. */
 export type FormIssues = Readonly<{
   name?: string | undefined;
   query?: string | undefined;
+  /** At conversation level, what stops the end rule, on the control it is about. */
+  endRule?: EndRuleIssues | undefined;
   judge: readonly JudgeIssue[];
   dailyCap?: string | undefined;
   sample?: string | undefined;
+  /** A condition kept from the earlier setup with an empty value or key. */
+  conditions?: string | undefined;
 }>;
 
 export function hasIssues(issues: FormIssues): boolean {
   return Boolean(
-    issues.name || issues.query || issues.dailyCap || issues.sample || issues.judge.length > 0,
+    issues.name ||
+    issues.query ||
+    issues.endRule ||
+    issues.dailyCap ||
+    issues.sample ||
+    issues.conditions ||
+    issues.judge.length > 0,
   );
 }

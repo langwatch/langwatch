@@ -88,6 +88,7 @@ export class ClickHouseEvaluationRepository extends EvaluationRunRepository {
   findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
     return this.reader.findByTraceId(input);
   }
@@ -95,6 +96,7 @@ export class ClickHouseEvaluationRepository extends EvaluationRunRepository {
   findTraceEvaluations(input: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     return this.reader.findTraceEvaluations(input);
   }

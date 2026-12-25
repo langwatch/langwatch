@@ -167,6 +167,41 @@ beforeAll(async () => {
   });
 }, 600_000);
 
+/**
+ * The declared key is the source's sort key, and every grain column is one it sorts by. A
+ * grouped settled view, or one that regroups a superseding source (analytics ADR-011), keys
+ * by its own grain instead, so neither claim applies to it.
+ */
+function expectDeclaredKeySorted({
+  view,
+  sortingKey: engineSortingKey,
+  settled,
+}: {
+  view: (typeof LWQL_VIEW_CATALOG)[number];
+  sortingKey: string;
+  settled: boolean;
+}): void {
+  const groupedSettled =
+    (settled && view.dedup.aggregating === true) || view.dedup.regroups === true;
+  // A settled source appends its version column to the sort key (analytics ADR-007).
+  const sortingKey = engineSortingKey
+    .split(", ")
+    .filter((column) => !settled || column !== view.dedup.versionColumn);
+  if (groupedSettled) return;
+  const declaredKey = view.dedup.keyColumns.map((key) => catalogShapes.physicalColumn(view, key));
+  expect(declaredKey, `${view.name} declares a key its source does not sort by`).toEqual(
+    sortingKey,
+  );
+  for (const column of catalogShapes
+    .grainColumns(view)
+    .map((key) => catalogShapes.physicalColumn(view, key))) {
+    expect(
+      sortingKey,
+      `${view.name} calls ${column} part of its grain, but ${view.sourceTable} does not sort by it`,
+    ).toContain(column);
+  }
+}
+
 afterAll(async () => {
   await harness?.stop();
   await postgres?.stop();
@@ -279,31 +314,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       // the sort key; the catalogue keeps that column out (analytics ADR-007). A settled view
       // that sums its signs groups by its grain, so its key is that grain, not the source's.
       const settled = view.dedup.strategy === "settled";
-      const groupedSettled = settled && view.dedup.aggregating === true;
-      const sortingKey = source!.sorting_key
-        .split(", ")
-        .filter((column) => !settled || column !== view.dedup.versionColumn);
-
-      // The catalog names its keys as callers see them; the engine sorts by the source columns.
-      const declaredKey = view.dedup.keyColumns.map((key) =>
-        catalogShapes.physicalColumn(view, key),
-      );
-      expect(
-        groupedSettled ? sortingKey : declaredKey,
-        `${view.name} declares a key its source does not sort by`,
-      ).toEqual(sortingKey);
-
-      // The grain can be narrower than the sort key — that is what a
-      // time-leading analytics table is — but never something the engine does
-      // not sort by, which would be a row identity no dedup shape can honour.
-      for (const column of (groupedSettled ? [] : catalogShapes.grainColumns(view)).map((key) =>
-        catalogShapes.physicalColumn(view, key),
-      )) {
-        expect(
-          sortingKey,
-          `${view.name} calls ${column} part of its grain, but ${view.sourceTable} does not sort by it`,
-        ).toContain(column);
-      }
+      expectDeclaredKeySorted({ view, sortingKey: source!.sorting_key, settled });
 
       // The engine family, both ways round: an entry says its rows are summed
       // or superseded, and the table has to be the engine that does it.
@@ -312,7 +323,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       expect(
         source!.engine.includes("AggregatingMergeTree"),
         `${view.name} declares aggregating=${String(Boolean(view.dedup.aggregating))} over ${source!.engine}`,
-      ).toBe(Boolean(view.dedup.aggregating) && !settled);
+      ).toBe(Boolean(view.dedup.aggregating) && !settled && view.dedup.regroups !== true);
       const writtenOnce = WRITTEN_ONCE_OVER_REPLACING.has(view.name);
       expect(
         writtenOnce ? [view.dedup.strategy, view.dedup.versionColumn] : ["none", undefined],
@@ -369,8 +380,12 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
 
       const timeColumn = view.timeColumn ?? "";
       expect(timeColumn, `${view.name} advertises no time column`).not.toBe("");
+      // A grouped view's time column is an aggregate of the source column that partitions.
+      const physical = view.dedup.regroups
+        ? catalogShapes.physicalColumn(view, timeColumn)
+        : timeColumn;
       expect(
-        partitionKey.includes(timeColumn),
+        partitionKey.includes(physical),
         `${view.name} advertises ${timeColumn} but ${view.sourceTable} partitions by ${partitionKey}`,
       ).toBe(true);
     }
@@ -422,6 +437,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       "evaluation_metrics__floor",
       "trace_evaluation_metrics__floor",
       "trace_evaluation_checks__floor",
+      "conversations__floor",
       "coding_sessions__floor",
       "coding_session_events__floor",
       "coding_tool_results__floor",
@@ -498,6 +514,22 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       );
       expectOnlyTenantA({ rows, tenantColumn: "TenantId", harness, context: `${twin} twin` });
     }
+  });
+
+  /** @scenario "The windowed twin returns only the calling tenant's rows" */
+  it("returns its own tenant's rows and none of the other tenant's, for the windowed twin", async () => {
+    await recordSeedControl({
+      harness,
+      table: "trace_summaries",
+      database: facts,
+      tenantColumn: "TenantId",
+    });
+    const rows = await selectRows<{ TenantId: string }>(
+      tenantA,
+      `SELECT DISTINCT TenantId FROM ${database}.traces__window(` +
+        `lwql_window_from = '1970-01-01 00:00:00', lwql_window_to = '2100-01-01 00:00:00')`,
+    );
+    expectOnlyTenantA({ rows, tenantColumn: "TenantId", harness, context: "traces__window twin" });
   });
 
   /** @scenario "Garbage key context yields zero rows, never all rows" */

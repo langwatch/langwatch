@@ -13,6 +13,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { modelTextOf, modelTextsOf, pieceAnswersOf } from "../rules/pii-field-pack.rules.ts";
 import { clearPlannedBatch } from "../rules/pii-line-answers.rules.ts";
 import { layoutOf } from "../rules/pii-line-layout.rules.ts";
 import { planBatch, sentCharactersOf } from "../rules/pii-line-plan.rules.ts";
@@ -38,6 +39,7 @@ import {
   pieceTextOf,
   type SplitPiece,
 } from "../rules/pii-redaction-split.rules.ts";
+import { spendRecordsOf } from "../rules/pii-span-calls.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
@@ -81,8 +83,12 @@ type ModelClearInput = {
   /** The project's policy could not be resolved, so its level is not known (not merely unset). */
   levelUnresolved?: true | undefined;
   spareNamesAndPlaces?: readonly boolean[] | undefined;
+  /** Per text, the listed field's key it is the whole value of, under a field rule. */
+  fields?: readonly (string | undefined)[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
+  /** Per text, its record's key, when one call holds several records: each is priced alone. */
+  recordKeys?: readonly string[] | undefined;
 };
 
 /** What the model service is built from; `log` and `now` default in `create`. */
@@ -187,10 +193,11 @@ export class PiiRedactionModelService {
       return null;
     }
     const characters = batchCharactersOf(input.texts);
-    const routing = await this.#modelRoutingOf({ input, projectId, characters });
-    if (!routing) return null;
+    const texts = input.texts.length;
+    const routing = await this.usage.modelRoutingOf({ projectId, texts, characters });
+    if (routing.kind !== "model") return null;
     const { organizationId, priced } = routing;
-    const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
+    const call = usageCallOf({ organizationId, projectId, texts, characters });
     // The whole batch passes the size gates first; held lines only shrink what is sent.
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
@@ -237,6 +244,7 @@ export class PiiRedactionModelService {
       scope,
       texts: input.texts,
       layouts,
+      fields: input.fields,
     });
     const plan = planBatch({ texts: input.texts, layouts, held, splitting, keeping });
     const sentTexts = new Set(plan.pieces.map((piece) => piece.text));
@@ -250,16 +258,15 @@ export class PiiRedactionModelService {
         plan,
         answers,
         spareNamesAndPlaces: input.spareNamesAndPlaces,
+        fields: input.fields,
       });
+    // Side by side: with both stores stalled, a call of many records waits one record's bound.
     const record = (callDurationsMs: number[]) =>
-      this.spend.record({
-        organizationId,
-        projectId,
-        texts: input.texts,
-        recordKey: input.recordKey,
-        callDurationsMs,
-        priced,
-      });
+      Promise.all(
+        spendRecordsOf({ input, callDurationsMs }).map((share) =>
+          this.spend.record({ organizationId, projectId, ...share, priced }),
+        ),
+      );
     if (plan.pieces.length === 0) {
       // Every line held, or nothing worth sending: priced as the batch, with no call to cost.
       const cleared = clearOf([]);
@@ -311,27 +318,6 @@ export class PiiRedactionModelService {
     return this.evaluation.evaluationAccessOf(input);
   }
 
-  /** The model routing of a batch, or null when it stays on Presidio, counted when it fell back. */
-  async #modelRoutingOf({
-    input,
-    projectId,
-    characters,
-  }: {
-    input: ModelClearInput;
-    projectId: string;
-    characters: number;
-  }): Promise<Readonly<{ organizationId: string; priced: boolean }> | null> {
-    const routing = await this.routing.routingOf({ projectId });
-    if (routing.kind === "model") return routing;
-    if (routing.kind === "presidio") return null;
-    const { organizationId } = routing;
-    const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
-    // Refused routings log their line once a minute; a failed read logged its own warning.
-    const line = routing.kind !== "routing_error" && routing.firstInAMinute;
-    this.usage.routingFellBack({ call, outcome: routing.kind, line });
-    return null;
-  }
-
   /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */
   async #sendSingle({
     input,
@@ -348,14 +334,15 @@ export class PiiRedactionModelService {
     if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
     const startedAt = performance.now();
+    const modelTexts = modelTextsOf({ texts: input.texts, pieces, fields: input.fields });
     const tried = await this.retry.run({
       kind: "single",
       admission,
       rules: SINGLE_CALL_RULES.redaction,
       attempt: () =>
         this.model.answersAttempt({
-          pieces,
-          textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
+          pieces: modelTexts,
+          textOf: (modelText) => modelTextOf({ texts: input.texts, modelText }),
           piiRedactionLevel: input.piiRedactionLevel,
           entities: input.entities,
           projectId,
@@ -376,7 +363,17 @@ export class PiiRedactionModelService {
         error,
       });
     }
-    return { answers: result.answers, callDurationsMs: [result.durationMs], durationMs, line };
+    const answers = pieceAnswersOf({ answers: result.answers });
+    if ("unplaceable" in answers) {
+      return this.#fellBack({
+        call: line,
+        outcome: "unplaceable",
+        durationMs,
+        detail: answers.unplaceable,
+        level: "warn",
+      });
+    }
+    return { answers, callDurationsMs: [result.durationMs], durationMs, line };
   }
 
   /**

@@ -390,7 +390,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/* Validate NextAuth OAuth provider secrets */}}
-{{- $oauthProviders := list "auth0" "azureAd" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
+{{- $oauthProviders := list "auth0" "azureAd" "claude" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
 {{- range $provider := $oauthProviders }}
   {{- $providerConfig := index $.Values.app.nextAuth.providers $provider }}
   {{- if $providerConfig }}
@@ -960,6 +960,36 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.clickhouse.external.cluster | quote }}
 {{- end }}
 {{- end }}
+{{- /* The app reader (ADR-272 slice 4): its URLs come from the hook Secret, or the operator's. */}}
+{{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appReader.enabled }}
+{{- $readerSecret := include "langwatch.clickhouse.appReaderSecret" . }}
+- name: CLICKHOUSE_READER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ $readerSecret }}
+      key: CLICKHOUSE_READER_URL
+{{- if gt (float64 .Values.clickhouse.appReader.shadowSampleRate) 0.0 }}
+- name: CLICKHOUSE_ENFORCING_READER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ $readerSecret }}
+      key: CLICKHOUSE_ENFORCING_READER_URL
+- name: CLICKHOUSE_SHADOW_SAMPLE_RATE
+  value: {{ .Values.clickhouse.appReader.shadowSampleRate | quote }}
+{{- end }}
+{{- end }}
+{{- /* The app writer (ADR-272 Decided 12): its URL comes from the hook Secret, or the operator's. */}}
+{{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appWriter.enabled }}
+- name: CLICKHOUSE_WRITER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.clickhouse.appWriterSecret" . }}
+      key: CLICKHOUSE_WRITER_URL
+{{- end }}
+{{- if .Values.clickhouse.appReader.enforce }}
+- name: CLICKHOUSE_TENANCY_ENFORCE
+  value: "true"
+{{- end }}
 {{- $workerReplicas := 0 }}
 {{- if .Values.workers.enabled }}
   {{- $workerReplicas = int .Values.workers.replicaCount }}
@@ -971,7 +1001,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $serverMaxConcurrentQueries := int .Values.clickhouse.external.serverMaxConcurrentQueries }}
 {{- if .Values.clickhouse.chartManaged }}
   {{- $serverNodes = int .Values.clickhouse.replicas }}
-  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default 300) }}
+  {{- /* The image's own default: 25 queries per core (cores rounded up), at most 200. */}}
+  {{- $cpu := toString .Values.clickhouse.cpu }}
+  {{- $cpuMillis := 0 }}
+  {{- if hasSuffix "m" $cpu }}
+    {{- $cpuMillis = int (trimSuffix "m" $cpu) }}
+  {{- else }}
+    {{- $cpuMillis = int (mulf (float64 $cpu) 1000) }}
+  {{- end }}
+  {{- $cores := max 1 (div (add $cpuMillis 999) 1000) }}
+  {{- $imageMaxConcurrentQueries := min (mul $cores 25) 200 }}
+  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default $imageMaxConcurrentQueries) }}
 {{- end }}
 - name: CLICKHOUSE_CLIENT_REPLICAS
   value: {{ $clientReplicas | quote }}
@@ -1479,6 +1519,34 @@ LWQL_POSTGRES_READER_PASSWORD
 */}}
 {{- define "langwatch.lwql.passwordSecretName" -}}
   {{- printf "%s-lwql-passwords" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The chart-owned app reader Secret (templates/clickhouse/app-reader-secret.yaml). */}}
+{{- define "langwatch.clickhouse.appReaderSecretName" -}}
+  {{- printf "%s-clickhouse-app-reader" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The Secret the reader URLs are read from: the chart's hook Secret, or the operator's. */}}
+{{- define "langwatch.clickhouse.appReaderSecret" -}}
+{{- if include "langwatch.lwql.passwordsChartOwned" . -}}
+{{- include "langwatch.clickhouse.appReaderSecretName" . -}}
+{{- else -}}
+{{- include "langwatch.lwql.passwordSecret" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The chart-owned app writer Secret (templates/clickhouse/app-writer-secret.yaml). */}}
+{{- define "langwatch.clickhouse.appWriterSecretName" -}}
+  {{- printf "%s-clickhouse-app-writer" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The Secret the writer URL is read from: the chart's hook Secret, or the operator's. */}}
+{{- define "langwatch.clickhouse.appWriterSecret" -}}
+{{- if include "langwatch.lwql.passwordsChartOwned" . -}}
+{{- include "langwatch.clickhouse.appWriterSecretName" . -}}
+{{- else -}}
+{{- include "langwatch.lwql.passwordSecret" . -}}
+{{- end -}}
 {{- end -}}
 
 {{/* ClickHouse: Password secret key */}}
@@ -2158,6 +2226,10 @@ here, once, by name, so both consuming templates agree.
 - name: INTERNAL_ROUTES_EXTRA_NETWORKS
   value: {{ . | quote }}
 {{- end }}
+{{- with .Values.app.internalRoutesNetworks }}
+- name: INTERNAL_ROUTES_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base
@@ -2336,13 +2408,14 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- end }}
 
-# NextAuth - SSO OAuth providers (auth0, azureAd, cognito, github,
-# gitlab, google, okta, onelogin, oidc).
+# NextAuth - SSO OAuth providers (auth0, azureAd, claude, cognito,
+# github, gitlab, google, okta, onelogin, oidc).
 # These are this chart's values keys, which map to env prefixes; the
 # provider id the app selects on is app.nextAuth.provider.
 {{- $oauthProviders := list
   (dict "key" "auth0"    "prefix" "AUTH0"    "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "azureAd"  "prefix" "AZURE_AD" "fields" (list "clientId" "clientSecret" "tenantId"))
+  (dict "key" "claude"   "prefix" "CLAUDE"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "cognito"  "prefix" "COGNITO"  "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "github"   "prefix" "GITHUB"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "gitlab"   "prefix" "GITLAB"   "fields" (list "clientId" "clientSecret"))

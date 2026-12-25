@@ -210,12 +210,29 @@ export interface DataPrivacyApi {
     tenantId: string;
   }): Promise<void>;
   /**
+   * Redacts several spans of one tenant in place, each at its own level. Spans that go to the PII
+   * model share calls of up to 8,000 characters, so a trace's spans cost one call, not one each.
+   */
+  redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void>;
+  /**
    * Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan.
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
+  /**
+   * Turns PII redaction on at Essential in the project's own rule where it resolves to off, and
+   * answers the level after; a level already on is left as it is (modules/data-privacy/adrs/002).
+   */
+  turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }

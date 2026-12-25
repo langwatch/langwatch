@@ -2,11 +2,12 @@ import { performance } from "node:perf_hooks";
 
 import {
   counter as facadeCounter,
+  gauge as facadeGauge,
   histogram as facadeHistogram,
 } from "@langwatch/observability/metrics";
 import type { Attributes } from "@opentelemetry/api";
 
-import type { HandoffLaneKind } from "./services/handoff/failedHandoff.ts";
+import type { HandoffLaneKind, HandoffRefusal } from "./services/handoff/failedHandoff.ts";
 
 function attributesOf(labelNames: readonly string[], values: readonly string[]): Attributes {
   return Object.fromEntries(labelNames.map((label, index) => [label, values[index]]));
@@ -114,7 +115,12 @@ const subscriberDuration = histogram({
 const handoffTotal = counter(
   "es_handoff_total",
   "First-hop hand-offs that failed to stage, by what became of them",
-  ["pipeline_name", "lane_kind", "outcome"],
+  ["pipeline_name", "lane_kind", "lane_name", "reason", "outcome"],
+);
+const projectionRebuildTotal = counter(
+  "es_projection_rebuild_total",
+  "Rebuilds of one aggregate's projection from its event history started, by why",
+  ["projection_kind", "projection_name", "reason"],
 );
 const subscriberEnqueueTotal = counter(
   "es_subscriber_enqueue_total",
@@ -209,6 +215,20 @@ const processOutboxStuckDrains = counter(
   "es_process_outbox_stuck_drains_total",
   "Abandoned process-manager outbox drains",
   ["process_name"],
+);
+const processOutboxPressureLimit = facadeGauge({
+  name: "es_process_outbox_pressure_limit",
+  description: "Outbox intents one process may run at once under database pressure; 0 is paused",
+});
+const processOutboxPressurePausedSeconds = counter(
+  "es_process_outbox_pressure_paused_seconds_total",
+  "Seconds outbox work spent paused for database pressure",
+  ["mode"],
+);
+const processOutboxPressureHeld = counter(
+  "es_process_outbox_pressure_held_total",
+  "Outbox drains and intents held back for database pressure",
+  ["mode", "held"],
 );
 const processOutboxDuration = histogram({
   name: "es_process_outbox_duration_milliseconds",
@@ -386,17 +406,39 @@ export const observeEsSubscriberDuration = ({
 }) => subscriberDuration.labels(pipelineName, subscriberName).observe(durationMs);
 /**
  * `unrecorded` is the residual loss: the outbox write itself failed, so
- * nothing will re-drive the lane. `redriven` counts a re-staged row.
+ * nothing will re-drive the lane. `redriven` counts a re-staged row, whose
+ * refusal is no longer known. Every outcome counts outbox rows.
  */
 export const incrementEsHandoffTotal = ({
   pipelineName,
   laneKind,
+  laneName,
+  reason,
   outcome,
+  rows = 1,
 }: {
   pipelineName: string;
-  laneKind: HandoffLaneKind;
-  outcome: "recorded" | "unrecorded" | "redriven";
-}) => handoffTotal.labels(pipelineName, laneKind, outcome).inc();
+  laneKind: HandoffLaneKind | "command";
+  laneName: string;
+  rows?: number;
+} & (
+  | { outcome: "recorded" | "unrecorded"; reason: HandoffRefusal }
+  | { outcome: "redriven"; reason: "none" }
+)) => handoffTotal.labels(pipelineName, laneKind, laneName, reason, outcome).inc(rows);
+
+/**
+ * Counted as the history read starts: once for all the events one rebuild covers, and again
+ * when its job retries. `es_handoff_total` counts the missed events themselves.
+ */
+export const incrementEsProjectionRebuildTotal = ({
+  projectionKind,
+  projectionName,
+  reason,
+}: {
+  projectionKind: "fold" | "state";
+  projectionName: string;
+  reason: "missed_handoff" | "store_miss" | "out_of_order" | "erasure";
+}) => projectionRebuildTotal.labels(projectionKind, projectionName, reason).inc();
 export const incrementEsSubscriberEnqueueTotal = ({
   pipelineName,
   subscriberName,
@@ -501,6 +543,28 @@ export const incrementEsProcessOutboxTotal = ({
   intentType: string;
   status: "dispatched" | "retried" | "dead" | "fenced" | "released";
 }) => processOutboxTotal.labels(processName, intentType, status).inc();
+export const setEsProcessOutboxPressureLimit = ({
+  mode,
+  limit,
+}: {
+  mode: "observe" | "enforce";
+  limit: number;
+}) => processOutboxPressureLimit.set(limit, { mode });
+export const addEsProcessOutboxPressurePausedSeconds = ({
+  mode,
+  seconds,
+}: {
+  mode: "observe" | "enforce";
+  seconds: number;
+}) => processOutboxPressurePausedSeconds.labels(mode).inc(seconds);
+/** In observe mode an estimate of what enforce would hold. A held drain may have had no message. */
+export const incrementEsProcessOutboxPressureHeld = ({
+  mode,
+  held,
+}: {
+  mode: "observe" | "enforce";
+  held: "drain" | "intent";
+}) => processOutboxPressureHeld.labels(mode, held).inc();
 export const incrementEsProcessOutboxStuckDrains = ({ processName }: { processName: string }) =>
   processOutboxStuckDrains.labels(processName).inc();
 export const observeEsProcessOutboxDuration = ({

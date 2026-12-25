@@ -9,8 +9,11 @@
 /agent-testing/best-practices/running-and-ci
 /agent-testing/best-practices/test-data
 /agent-testing/best-practices/writing-scenarios
+/agent-testing/build-a-scenario-suite
+/agent-testing/check-the-world
 /agent-testing/compare-agents
 /agent-testing/connect-your-agent
+/agent-testing/designing-a-suite
 /agent-testing/environments
 /agent-testing/evaluators
 /agent-testing/linking-your-traces
@@ -77,6 +80,7 @@
 /ai-gateway/governance/retention
 /ai-gateway/governance/routing-policies
 /ai-gateway/guardrails
+/ai-gateway/langwatch-models
 /ai-gateway/model-aliases
 /ai-gateway/model-naming
 /ai-gateway/observability
@@ -95,6 +99,7 @@
 /ai-gateway/providers/fallback-chains
 /ai-gateway/providers/gemini
 /ai-gateway/providers/groq
+/ai-gateway/providers/mistral
 /ai-gateway/providers/openai
 /ai-gateway/providers/openai-account
 /ai-gateway/providers/overview
@@ -208,6 +213,8 @@
 /api-reference/coding-agents/get-pull-request-usage
 /api-reference/coding-agents/list-coding-agent-session-events
 /api-reference/coding-agents/overview
+/api-reference/credits/overview
+/api-reference/credits/read-the-organisation-s-credits
 /api-reference/dashboards
 /api-reference/dashboards/create-a-dashboard
 /api-reference/dashboards/create-a-widget-on-a-dashboard
@@ -260,6 +267,7 @@
 /api-reference/evaluations/overview
 /api-reference/evaluations/report-batch-evaluation-results
 /api-reference/evaluations/run-a-namespaced-evaluator
+/api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a
 /api-reference/evaluations/run-an-evaluator
 /api-reference/evaluations/run-an-evaluator-as-a-guardrail
 /api-reference/evaluators
@@ -269,6 +277,7 @@
 /api-reference/evaluators-config/delete-labels
 /api-reference/evaluators-config/get-evaluators
 /api-reference/evaluators-config/get-versions
+/api-reference/evaluators-config/list-evaluator-templates
 /api-reference/evaluators-config/list-evaluators
 /api-reference/evaluators-config/overview
 /api-reference/evaluators-config/update-evaluators
@@ -340,6 +349,8 @@
 /api-reference/gateway-cache-rules/list-cache-control-rules
 /api-reference/gateway-cache-rules/overview
 /api-reference/gateway-cache-rules/update-a-cache-rule
+/api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices
+/api-reference/gateway-langwatch-models/overview
 /api-reference/gateway-spend
 /api-reference/gateway-spend/list-spend-events
 /api-reference/gateway-spend/list-spend-summaries
@@ -377,6 +388,11 @@
 /api-reference/governance-kill-switch/restore-a-stopped-agent
 /api-reference/governance-kill-switch/retry-a-stop
 /api-reference/governance-kill-switch/stop-an-agent
+/api-reference/governance-ocsf/export-governance-events-as-ocsf-1-9-0
+/api-reference/governance-ocsf/export-project-traces-as-ocsf-1-9-0
+/api-reference/governance-ocsf/export-the-audit-log-as-ocsf-1-9-0
+/api-reference/governance-ocsf/overview
+/api-reference/governance-ocsf/push-ocsf-events-in-from-another-source
 /api-reference/governance-security-lake/add-an-aws-security-lake-source
 /api-reference/governance-security-lake/edit-an-aws-security-lake-source
 /api-reference/governance-security-lake/overview
@@ -434,6 +450,7 @@
 /api-reference/members/remove-member
 /api-reference/members/update-member
 /api-reference/model-providers
+/api-reference/model-providers/create-organization
 /api-reference/model-providers/list-model-providers
 /api-reference/model-providers/list-organization
 /api-reference/model-providers/overview
@@ -441,11 +458,16 @@
 /api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
+/api-reference/monitors/check-a-query
+/api-reference/monitors/count-what-a-query-matches
 /api-reference/monitors/create-monitors
 /api-reference/monitors/delete-monitors
 /api-reference/monitors/get-monitors
+/api-reference/monitors/get-the-default-query
 /api-reference/monitors/list-monitors
+/api-reference/monitors/list-template-span-names
 /api-reference/monitors/overview
+/api-reference/monitors/turn-on-templates
 /api-reference/monitors/update-monitors
 /api-reference/organization
 /api-reference/organization/get-organization
@@ -726,6 +748,7 @@
 /evaluations/guardrails/code-integration
 /evaluations/guardrails/overview
 /evaluations/online-evaluation
+/evaluations/online-evaluation/cli-and-mcp
 /evaluations/online-evaluation/overview
 /evaluations/online-evaluation/setup-monitors
 /evaluations/overview
@@ -757,8 +780,8 @@
 /guardrails/overview
 /guardrails/setting-up-guardrails
 /hybrid-setup
-/hybrid-setup/overview
 /hybrid-setup/dashboards
+/hybrid-setup/overview
 /improve-your-agent
 /improve-your-agent/algorithms
 /improve-your-agent/fix-tool-calls
@@ -1030,8 +1053,3 @@
 /workflows/overview
 /workflows/workflow-as-agent
 /workflows/workflow-as-evaluator
-/api-reference/governance-ocsf/export-governance-events-as-ocsf-1-9-0
-/api-reference/governance-ocsf/export-project-traces-as-ocsf-1-9-0
-/api-reference/governance-ocsf/export-the-audit-log-as-ocsf-1-9-0
-/api-reference/governance-ocsf/overview
-/api-reference/governance-ocsf/push-ocsf-events-in-from-another-source

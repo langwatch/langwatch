@@ -53,7 +53,9 @@ import {
   GroupQueueConfigurationError,
   GroupQueueError,
   HandBackGroupQueueError,
+  isRedisOutOfMemory,
   QueueStagingClosedError,
+  TenantBacklogFullError,
 } from "./errors.ts";
 import { runGroupBatch } from "./groupBatchRun.ts";
 import {
@@ -134,12 +136,16 @@ import {
   type GroupRetryRestage,
   GroupStagingScripts,
   type PreflightTargetsState,
+  type StageBatchBound,
   type StageBatchJob,
   type StagedJobOutcome,
   type StageSettling,
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+
+const REDIS_OUT_OF_MEMORY_NEXT =
+  "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
 
 /** Mutable state shared across one dispatch's bisection descent. */
 interface BisectionDispatchState {
@@ -242,6 +248,19 @@ export function getBackoffMs(attempt: number, random: () => number = Math.random
     JOB_RETRY_CONFIG.maxBackoffMs,
   );
   return Math.floor(random() * rung);
+}
+
+/**
+ * The longest one job's retries can run: every wait at its full rung, across the overload budget.
+ * For a dedup window that must outlive every re-run of a job; a handler-named delay longer than
+ * its rung (a few seconds, on the first rungs only) is not counted.
+ */
+export function longestRetryChainMs(): number {
+  let total = 0;
+  for (let attempt = 1; attempt < JOB_RETRY_CONFIG.maxOverloadedAttempts; attempt += 1) {
+    total += getBackoffMs(attempt, () => 1);
+  }
+  return total;
 }
 
 /**
@@ -670,6 +689,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.scripts = new GroupStagingScripts(this.redisConnection, this.queueName, {
       tenantConcurrencyCap: options?.policy?.tenantConcurrencyCap,
       globalConcurrencyBudget: options?.policy?.globalConcurrencyBudget,
+      tenantBacklogBound: options?.policy?.tenantBacklogBound,
       // Every outcome script releases this worker's poison-guard marker in its own step.
       ...(this.deathThreshold > 0 ? { claimMarkerOwner: this.workerId } : {}),
     });
@@ -904,7 +924,11 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const { groupId, stagedJobId, delay } = job;
     await this.registerPreflightGroup(groupId);
 
-    const { isNew } = await this.scripts.stage(job);
+    const { isNew, refused } = await this.scripts.stage({
+      ...job,
+      boundTenantBacklog: options?.exemptFromBacklogBound !== true,
+    });
+    if (refused) throw new TenantBacklogFullError({ queueName: this.queueName, operation: "send" });
     await this.activatePreflightGroup(groupId);
 
     if (isNew) {
@@ -989,7 +1013,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         maxJobs: SEND_EACH_MAX_JOBS,
         maxBytes: SEND_EACH_MAX_BYTES,
       })) {
-        const answers = await this.stageEachBatch(batch);
+        const answers = await this.stageEachBatch(batch, {
+          boundTenantBacklog: options?.exemptFromBacklogBound === true ? "off" : "each",
+        });
         for (const [index, job] of batch.entries()) {
           results[job.position] = answers[index] ?? { status: "staged" };
         }
@@ -1008,6 +1034,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
    */
   private async stageEachBatch(
     batch: readonly (StageBatchJob & { delay: number | undefined; payload: Payload })[],
+    { boundTenantBacklog }: { boundTenantBacklog: StageBatchBound },
   ): Promise<QueueSendResult[]> {
     const groupIds = () => [...new Set(batch.map((job) => job.groupId))];
     try {
@@ -1017,15 +1044,17 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     let outcomes: StagedJobOutcome[];
     try {
-      ({ outcomes } = await this.scripts.stageBatch(batch));
+      ({ outcomes } = await this.scripts.stageBatch(batch, { boundTenantBacklog }));
       await this.registerPreflightGroups(groupIds);
     } catch (error) {
       return batch.map(() => ({ status: "unknown", error }));
     }
 
-    const staged = batch.filter((_, index) => outcomes[index] !== "deduplicated");
+    const staged = batch.filter(
+      (_, index) => outcomes[index] !== "deduplicated" && outcomes[index] !== "refused",
+    );
     this.recordStagedEach(staged);
-    const dedupedCount = batch.length - staged.length;
+    const dedupedCount = outcomes.filter((outcome) => outcome === "deduplicated").length;
     if (dedupedCount > 0) {
       gqJobsDedupedTotal.inc({ queue_name: this.queueName }, dedupedCount);
     }
@@ -1036,9 +1065,15 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       { queueName: this.queueName, count: batch.length, dedupedCount },
       "Batch of single sends staged",
     );
-    return batch.map((_, index) =>
-      outcomes[index] === "deduplicated" ? { status: "deduplicated" } : { status: "staged" },
-    );
+    return batch.map((_, index): QueueSendResult => {
+      if (outcomes[index] === "deduplicated") return { status: "deduplicated" };
+      if (outcomes[index] !== "refused") return { status: "staged" };
+      const error = new TenantBacklogFullError({
+        queueName: this.queueName,
+        operation: "sendEach",
+      });
+      return { status: "rejected", error };
+    });
   }
 
   /** The metrics and activity `send` records for each newly staged job, per group at once. */
@@ -1168,7 +1203,12 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const stagedGroupIds = () => [...new Set(jobsToStage.map((job) => job.groupId))];
     await this.registerPreflightGroups(stagedGroupIds);
 
-    const { newStagedCount } = await this.scripts.stageBatch(jobsToStage);
+    const { newStagedCount, refused } = await this.scripts.stageBatch(jobsToStage, {
+      boundTenantBacklog: options?.exemptFromBacklogBound === true ? "off" : "whole",
+    });
+    if (refused) {
+      throw new TenantBacklogFullError({ queueName: this.queueName, operation: "sendBatch" });
+    }
     await this.registerPreflightGroups(stagedGroupIds);
 
     const dedupedCount = payloads.length - newStagedCount;
@@ -1851,16 +1891,19 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     // Mixed-command groups (ADR-066 pillar 2): a drained sibling can belong to a
     // different job than the dispatched one, so only coalesce siblings whose
-    // `__jobName` matches; restage the rest. Read names via `readJobRoutingMeta`
+    // `__jobType` and `__jobName` match; restage the rest. Read via `readJobRoutingMeta`
     // (null when absent), not the `jobName` local, which defaults to "unknown"
     // and would wrongly match a sibling's null.
     if (drainedSiblings.length > 0) {
-      const dispatchedJobName = readJobRoutingMeta(jobDataJson).jobName;
+      const dispatchedJob = readJobRoutingMeta(jobDataJson);
       const matchingSiblings: DrainedJob[] = [];
       const foreignSiblings: DrainedJob[] = [];
       for (const sibling of drainedSiblings) {
-        const siblingJobName = readJobRoutingMeta(sibling.jobDataJson).jobName;
-        if (siblingJobName === dispatchedJobName) {
+        const siblingJob = readJobRoutingMeta(sibling.jobDataJson);
+        if (
+          siblingJob.jobType === dispatchedJob.jobType &&
+          siblingJob.jobName === dispatchedJob.jobName
+        ) {
           matchingSiblings.push(sibling);
         } else {
           foreignSiblings.push(sibling);
@@ -2178,6 +2221,20 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const error = err instanceof Error ? err : new Error(String(err));
     const decision = this.failureDecision(err);
     const isRetryable = decision.retryable;
+    // Logged before any Redis write below, which a full Redis refuses too.
+    if (isRedisOutOfMemory(error)) {
+      this.logger.error(
+        {
+          queueName: this.queueName,
+          groupId,
+          stagedJobId: job.stagedJobId,
+          attempt,
+          error,
+          next: REDIS_OUT_OF_MEMORY_NEXT,
+        },
+        "Job failed: Redis is out of memory and refuses writes, so queued work stalls",
+      );
+    }
 
     // The batch stores its fold state only once, at the very end, so a
     // failure means nothing was persisted for the drained siblings.
@@ -2815,6 +2872,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         deadJobIds,
@@ -3319,6 +3377,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         restagedAs: newStagedJobId,

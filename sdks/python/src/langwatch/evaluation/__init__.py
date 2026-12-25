@@ -24,11 +24,13 @@ This module also provides backward compatibility for the deprecated evaluation/e
 For batch experiments, use `langwatch.experiment` instead.
 """
 import builtins
+import json
 import warnings
 from typing import Any, Dict, List, Literal, Optional, Union, cast, TYPE_CHECKING
 from uuid import UUID
 
 import httpx
+from opentelemetry.trace import format_span_id, format_trace_id
 from tenacity import (
     retry,
     retry_if_exception,
@@ -45,7 +47,9 @@ from langwatch.telemetry.context import get_current_span
 from langwatch.state import get_api_key, get_endpoint, get_instance
 from langwatch.attributes import AttributeKey
 from langwatch.utils.auth import build_request_headers
+from langwatch.utils.evaluate_stream import EVALUATE_ACCEPT, settled_evaluate_response
 from langwatch.utils.exceptions import better_raise_for_status
+from langwatch.utils.transformation import SerializableWithStringFallback
 from pydantic import BaseModel
 
 from langwatch.types import (
@@ -81,13 +85,17 @@ if TYPE_CHECKING:
 
 
 # Gateway/edge codes that mean "the request didn't reach a healthy origin or the
-# origin took too long" — distinct from a 500 the evaluator itself returned,
-# which usually reflects a deterministic problem retrying won't fix.
-_RETRYABLE_STATUS_CODES = frozenset({502, 503, 504, 524})
+# origin took too long", plus 499 for a call a deploy cut before it finished.
+# A 500 the evaluator itself returned is a deterministic problem retrying won't fix.
+_RETRYABLE_STATUS_CODES = frozenset({499, 502, 503, 504, 524})
 
 
 def _is_transient_evaluator_error(exc: BaseException) -> bool:
-    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)):
+    # A body cut mid-read (a deploy, a dropped proxy connection) raises before any status exists.
+    if isinstance(
+        exc,
+        (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError),
+    ):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code in _RETRYABLE_STATUS_CODES
@@ -140,6 +148,7 @@ def evaluate(
     name: Optional[str] = None,
     settings: Optional[Dict[str, Any]] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ) -> EvaluationResultModel:
     """
     Run an evaluator or guardrail against provided data.
@@ -152,7 +161,12 @@ def evaluate(
         data: Data to pass to the evaluator (input, output, contexts, etc.)
         name: Human-readable name for this evaluation
         settings: Evaluator-specific settings
-        as_guardrail: Whether to run as a guardrail (affects error handling)
+        as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
+            status="error" with passed=True, except "presidio/pii_detection", which answers
+            passed=False. An answer from LangWatch that says passed=False is kept, whatever
+            a retry meets, and so is the refusal of a thread the API key may not read.
+        thread_id: A guardrail whose evaluator reads the conversation is given this thread's
+            stored turns. The API key needs traces:view.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -177,25 +191,36 @@ def evaluate(
     with langwatch.span(
         name=name or slug, type="guardrail" if as_guardrail else "evaluation"
     ) as span:
-        request_params = _prepare_data(
-            slug=slug,
-            name=name,
-            data=data,
-            settings=settings,
-            span=span,
-            as_guardrail=as_guardrail,
+        try:
+            request_params = _prepare_data(
+                slug=slug,
+                name=name,
+                data=data,
+                settings=settings,
+                span=span,
+                as_guardrail=as_guardrail,
+                thread_id=thread_id,
+            )
+        except Exception as e:
+            return _handle_exception(e, span, as_guardrail, slug)
+        refusals = _GuardrailRefusals(
+            as_guardrail=as_guardrail, asks_thread=thread_id is not None
         )
+
         @_retry_evaluator_call
         def _post() -> httpx.Response:
             with create_client(timeout=900) as client:
-                response = client.post(**request_params)
+                response = settled_evaluate_response(client.post(**request_params))
+                refusals.note(response)
                 better_raise_for_status(response)
                 return response
 
         try:
             response = _post()
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail)
+            return _handle_exception(
+                e, span, as_guardrail, slug, is_refused=refusals.received
+            )
 
         return _handle_response(response.json(), span, as_guardrail)
 
@@ -208,6 +233,7 @@ async def async_evaluate(
     name: Optional[str] = None,
     settings: Optional[Dict[str, Any]] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ) -> EvaluationResultModel:
     """
     Async version of evaluate().
@@ -219,7 +245,12 @@ async def async_evaluate(
         data: Data to pass to the evaluator (input, output, contexts, etc.)
         name: Human-readable name for this evaluation
         settings: Evaluator-specific settings
-        as_guardrail: Whether to run as a guardrail (affects error handling)
+        as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
+            status="error" with passed=True, except "presidio/pii_detection", which answers
+            passed=False. An answer from LangWatch that says passed=False is kept, whatever
+            a retry meets, and so is the refusal of a thread the API key may not read.
+        thread_id: A guardrail whose evaluator reads the conversation is given this thread's
+            stored turns. The API key needs traces:view.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -242,25 +273,38 @@ async def async_evaluate(
     with langwatch.span(
         name=name or slug, type="guardrail" if as_guardrail else "evaluation"
     ) as span:
-        request_params = _prepare_data(
-            slug=slug,
-            name=name,
-            data=data,
-            settings=settings,
-            span=span,
-            as_guardrail=as_guardrail,
+        try:
+            request_params = _prepare_data(
+                slug=slug,
+                name=name,
+                data=data,
+                settings=settings,
+                span=span,
+                as_guardrail=as_guardrail,
+                thread_id=thread_id,
+            )
+        except Exception as e:
+            return _handle_exception(e, span, as_guardrail, slug)
+        refusals = _GuardrailRefusals(
+            as_guardrail=as_guardrail, asks_thread=thread_id is not None
         )
+
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
             async with create_async_client(timeout=900) as client:
-                response = await client.post(**request_params)
+                response = settled_evaluate_response(
+                    await client.post(**request_params)
+                )
+                refusals.note(response)
                 better_raise_for_status(response)
                 return response
 
         try:
             response = await _post()
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail)
+            return _handle_exception(
+                e, span, as_guardrail, slug, is_refused=refusals.received
+            )
 
         return _handle_response(response.json(), span, as_guardrail)
 
@@ -288,14 +332,15 @@ def _prepare_data(
     settings: Optional[Dict[str, Any]] = None,
     span: Optional["LangWatchSpan"] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ):
     """Prepare request data for the evaluation API."""
     trace_data: Dict[str, Any] = {}
 
     span_ctx = get_current_span().get_span_context()
     if span_ctx and span_ctx.is_valid:
-        trace_data["trace_id"] = format(span_ctx.trace_id, "x")
-        trace_data["span_id"] = format(span_ctx.span_id, "x")
+        trace_data["trace_id"] = format_trace_id(span_ctx.trace_id)
+        trace_data["span_id"] = format_span_id(span_ctx.span_id)
 
     dataDict: Dict[str, Any] = {
         **trace_data,
@@ -321,7 +366,7 @@ def _prepare_data(
                 None
                 if client and client.disable_sending
                 else (
-                    format(span_ctx.trace_id, "x")
+                    format_trace_id(span_ctx.trace_id)
                     if span_ctx and span_ctx.is_valid
                     else None
                 )
@@ -330,18 +375,49 @@ def _prepare_data(
                 None
                 if client and client.disable_sending
                 else (
-                    format(span_ctx.span_id, "x")
+                    format_span_id(span_ctx.span_id)
                     if span_ctx and span_ctx.is_valid
                     else None
                 )
             ),
             "name": name,
-            "data": dataDict,
-            "settings": settings,
+            "data": _json_safe(dataDict),
+            "settings": _json_safe(settings),
             "as_guardrail": as_guardrail,
+            **({} if thread_id is None else {"thread_id": thread_id}),
         },
-        "headers": build_request_headers(get_api_key()),
+        "headers": {
+            **build_request_headers(get_api_key()),
+            "Accept": EVALUATE_ACCEPT,
+        },
     }
+
+
+class _EvaluateRequestEncoder(SerializableWithStringFallback):
+    """Sends pandas NA/NaT as null and numpy values as plain numbers and lists."""
+
+    def default(self, o: Any) -> Any:
+        if builtins.type(o).__name__ in ("NAType", "NaTType"):
+            return None
+        if hasattr(o, "dtype") and hasattr(o, "tolist"):
+            return self.encode_safe(o.tolist())
+        return super().default(o)
+
+    def encode_safe(self, value: Any) -> Any:
+        return json.loads(json.dumps(value, cls=SerializableWithStringFallback))
+
+
+_CONTEXT_FIELDS = ("contexts", "expected_contexts")
+
+
+def _json_safe(value: Any) -> Any:
+    """Turn pandas NaN into None and non-JSON values (numpy, objects) into JSON."""
+    safe = json.loads(json.dumps(value, cls=_EvaluateRequestEncoder))
+    if isinstance(safe, dict):
+        for field in _CONTEXT_FIELDS:
+            if isinstance(safe.get(field), list):
+                safe[field] = ["" if item is None else item for item in safe[field]]
+    return safe
 
 
 def _handle_response(
@@ -381,8 +457,43 @@ def _handle_response(
     return result
 
 
+# Guardrails whose failed call answers passed=False, so unchecked text is not let through.
+# The evaluate API applies the same rule: evaluation-guardrail.rules.ts (ADR-213, v4).
+_FAIL_CLOSED_GUARDRAILS = frozenset({"presidio/pii_detection"})
+
+
+class _GuardrailRefusals:
+    """Whether any attempt of one guardrail call carried LangWatch's own answer that nothing passed."""
+
+    def __init__(self, as_guardrail: bool, asks_thread: bool):
+        self._as_guardrail = as_guardrail
+        self._asks_thread = asks_thread
+        self.received = False
+
+    def note(self, response: httpx.Response) -> None:
+        if not self._as_guardrail:
+            return
+        # A thread the API key may not read is refused before the guardrail runs.
+        if self._asks_thread and response.status_code in (401, 403):
+            self.received = True
+        elif response.is_error and _answers_not_passed(response):
+            self.received = True
+
+
+def _answers_not_passed(response: httpx.Response) -> bool:
+    try:
+        body = response.json()
+    except (ValueError, httpx.HTTPError):
+        return False
+    return isinstance(body, dict) and body.get("passed") is False
+
+
 def _handle_exception(
-    e: Exception, span: Optional["LangWatchSpan"] = None, as_guardrail: bool = False
+    e: Exception,
+    span: Optional["LangWatchSpan"] = None,
+    as_guardrail: bool = False,
+    slug: Optional[str] = None,
+    is_refused: bool = False,
 ) -> EvaluationResultModel:
     """Handle exceptions during evaluation."""
     response: Dict[str, Any] = {
@@ -390,7 +501,7 @@ def _handle_exception(
         "details": repr(e),
     }
     if as_guardrail:
-        response["passed"] = True
+        response["passed"] = slug not in _FAIL_CLOSED_GUARDRAILS and not is_refused
     return _handle_response(
         response,
         span,

@@ -222,15 +222,20 @@ function validateCommandPayload<EventType extends Event, Payload extends TenantS
   });
 }
 
-/** A caller's per-send options, whose dedup id it computes over the payload it passed in. */
+/**
+ * A caller's per-send options, whose dedup id it computes over the payload it passed in. A send
+ * marked as owed work keeps its mark, so the backlog bound never refuses it.
+ */
 function sendOptionsOverRaw<Payload>(
   options: QueueSendOptions<Record<string, unknown>> | undefined,
   rawOf: (payload: Payload) => Record<string, unknown>,
 ): QueueSendOptions<Payload> | undefined {
-  const deduplication = options?.deduplication;
-  if (!deduplication) return options ? { delay: options.delay } : undefined;
+  if (!options) return undefined;
+  const { delay, exemptFromBacklogBound, deduplication } = options;
+  if (!deduplication) return { delay, exemptFromBacklogBound };
   return {
-    delay: options.delay,
+    delay,
+    exemptFromBacklogBound,
     deduplication: { ...deduplication, makeId: (payload) => deduplication.makeId(rawOf(payload)) },
   };
 }
@@ -342,6 +347,7 @@ export class QueueManager<EventType extends Event = Event> {
     string,
     EventSourcedQueueProcessor<Record<string, unknown>>
   >();
+  private readonly commandDefaultDelays = new Map<string, number | undefined>();
   private readonly jobQueueClosers = new Map<string, () => Promise<void>>();
   private handlerCount = 0;
   private subscriberCount = 0;
@@ -485,6 +491,7 @@ export class QueueManager<EventType extends Event = Event> {
         queued: {
           delay: options?.delay ?? lane.delay,
           deduplication: deduplication ? routedDeduplication(deduplication) : undefined,
+          exemptFromBacklogBound: options?.exemptFromBacklogBound ?? lane.exemptFromBacklogBound,
         },
       };
     };
@@ -659,6 +666,7 @@ export class QueueManager<EventType extends Event = Event> {
     onEvent,
     onEventBatch,
     onRebuild,
+    onRebuildBatch,
     onRefold,
     lane = { queueType: "projection", jobPath: "fold" },
   }: {
@@ -687,6 +695,12 @@ export class QueueManager<EventType extends Event = Event> {
     onRebuild?: (
       projectionName: string,
       missed: EventType,
+      context: EventStoreReadContext<EventType>,
+    ) => Promise<void>;
+    /** Rebuilds one aggregate once for several events it missed, when the lane coalesces. */
+    onRebuildBatch?: (
+      projectionName: string,
+      missed: EventType[],
       context: EventStoreReadContext<EventType>,
     ) => Promise<void>;
     /** Refolds one aggregate after an erasure; its job shares the aggregate's group. */
@@ -757,7 +771,14 @@ export class QueueManager<EventType extends Event = Event> {
 
       const facade = this.createFacade(lane.queueType, projectionName, jobLane);
       this.eventQueues.set(this.key(lane.queueType, projectionName), facade);
-      this.registerRebuildQueue({ queueType: lane.queueType, projectionName, jobLane, onRebuild });
+      this.registerRebuildQueue({
+        queueType: lane.queueType,
+        projectionName,
+        jobLane,
+        coalesceMaxBatch,
+        onRebuild,
+        onRebuildBatch,
+      });
       this.registerRefoldQueue({ projectionName, lane, keyed: customGroupKeyFn, onRefold });
       if (lane.queueType === "stateProjection") {
         this.stateProjectionCount++;
@@ -772,12 +793,17 @@ export class QueueManager<EventType extends Event = Event> {
     queueType,
     projectionName,
     jobLane,
+    coalesceMaxBatch = 1,
     onRebuild,
+    onRebuildBatch,
   }: {
     queueType: "projection" | "stateProjection";
     projectionName: string;
     jobLane: JobLane<EventType>;
+    /** The lane's own cap, so a lane that folds one event at a time rebuilds one at a time. */
+    coalesceMaxBatch: number | undefined;
     onRebuild: ProjectionQueueRequest<EventType>["onRebuild"];
+    onRebuildBatch: ProjectionQueueRequest<EventType>["onRebuildBatch"];
   }): void {
     if (!onRebuild) return;
     const rebuildType = queueType === "projection" ? "projectionRebuild" : "stateProjectionRebuild";
@@ -794,6 +820,19 @@ export class QueueManager<EventType extends Event = Event> {
           deliveryAttempt: delivery?.attempt,
         });
       },
+      // Each rebuild reads the whole history, so a backlog of missed events shares one read.
+      ...(onRebuildBatch && coalesceMaxBatch > 1
+        ? {
+            coalesceMaxBatch,
+            processBatch: (missed: EventType[], delivery?: JobDelivery) =>
+              withBatchTenant(missed, (tenantId) =>
+                onRebuildBatch(projectionName, missed, {
+                  tenantId,
+                  deliveryAttempt: delivery?.attempt,
+                }),
+              ),
+          }
+        : {}),
       spanAttributes: (missed: EventType) => ({
         "projection.name": projectionName,
         "projection.rebuild": true,
@@ -833,6 +872,7 @@ export class QueueManager<EventType extends Event = Event> {
       getTenantId,
       preflightGroupKey: this.buildPreflightGroupKey(jobPath),
       scoreFn: () => nowEpochMs(),
+      exemptFromBacklogBound: true,
       process: (job) => onRefold(projectionName, job),
       spanAttributes: (job) => ({
         "projection.name": projectionName,
@@ -942,6 +982,7 @@ export class QueueManager<EventType extends Event = Event> {
       this.registerPreflightAggregateTargets(identities),
     );
     this.commandQueues.set(this.key("command", cmdName), validatingFacade);
+    this.commandDefaultDelays.set(cmdName, lane.delay);
   }
 
   /** Builds the job lane (parse, group key, score, process/processBatch) for one command. */
@@ -1199,6 +1240,11 @@ export class QueueManager<EventType extends Event = Event> {
     return this.commandQueues.get(this.key("command", commandName)) as
       | EventSourcedQueueProcessor<Payload>
       | undefined;
+  }
+
+  /** The delay a command's lane applies when a send names none. */
+  getCommandDefaultDelay(commandName: string): number | undefined {
+    return this.commandDefaultDelays.get(commandName);
   }
 
   getCommandQueues(): Map<string, EventSourcedQueueProcessor<Record<string, unknown>>> {

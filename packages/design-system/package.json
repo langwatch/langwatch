@@ -198,6 +198,14 @@
       "types": "./dist/components/brand/enterprise-badge.d.ts",
       "default": "./src/components/brand/enterprise-badge.tsx"
     },
+    "./claude-mark": {
+      "types": "./dist/components/brand/claude-mark.d.ts",
+      "default": "./src/components/brand/claude-mark.tsx"
+    },
+    "./provider-mark": {
+      "types": "./dist/components/brand/provider-mark.d.ts",
+      "default": "./src/components/brand/provider-mark.tsx"
+    },
     "./access-state": {
       "types": "./dist/components/states/access-state.d.ts",
       "default": "./src/components/states/access-state.tsx"
@@ -443,6 +451,10 @@
       "types": "./dist/components/forms/small-label.d.ts",
       "default": "./src/components/forms/small-label.tsx"
     },
+    "./support-email-text": {
+      "types": "./dist/components/typography/support-email-text.d.ts",
+      "default": "./src/components/typography/support-email-text.tsx"
+    },
     "./typography": {
       "types": "./dist/components/typography/typography.d.ts",
       "default": "./src/components/typography/typography.tsx"
@@ -606,6 +618,10 @@
     "./suggestion-panel": {
       "types": "./dist/components/states/suggestion-panel.d.ts",
       "default": "./src/components/states/suggestion-panel.tsx"
+    },
+    "./model-pill": {
+      "types": "./dist/components/display/model-pill.d.ts",
+      "default": "./src/components/display/model-pill.tsx"
     },
     "./provider-icons": {
       "types": "./dist/components/scope/provider-icons.d.ts",

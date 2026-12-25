@@ -21,6 +21,9 @@
   ],
   "references": [
     {
+      "path": "../../workflow/client/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -28,6 +31,12 @@
     },
     {
       "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/redaction/tsconfig.build.json"
+    },
+    {
+      "path": "../../prompt/client/tsconfig.build.json"
     },
     {
       "path": "../contract/tsconfig.build.json"
@@ -40,6 +49,9 @@
     },
     {
       "path": "../../model-provider/client/tsconfig.build.json"
+    },
+    {
+      "path": "../../langy/client/tsconfig.build.json"
     },
     {
       "path": "../../../packages/handled-error/tsconfig.build.json"
@@ -63,6 +75,18 @@
       "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
+      "path": "../../dataset/client/tsconfig.build.json"
+    },
+    {
+      "path": "../../entitlement/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/browser-host/tsconfig.build.json"
     },
     {
@@ -70,6 +94,12 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/filters/tsconfig.build.json"
+    },
+    {
+      "path": "../../analytics/contract/tsconfig.build.json"
     },
     {
       "path": "../../analytics/client/tsconfig.build.json"

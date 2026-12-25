@@ -7,9 +7,9 @@ import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contra
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import {
   customRateAttributesOf,
+  inputAudioUsageAttributesOf,
   type ModelCostRate,
   type ModelProviderApi,
-  modelCostRatesOf,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -21,11 +21,16 @@ import {
   estimatedJudgeCallOf,
   priceEstimateCall,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
+import type { EstimateMedia } from "../rules/online-evaluation-estimate.rules.ts";
+import { OnlineEvaluationEstimateRatesService } from "./online-evaluation-estimate-rates.service.ts";
 
 const logger = createLogger("langwatch:evaluation:online-estimate");
 
 export type OnlineEvaluationEstimatePricingDeps = Readonly<{
-  modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts" | "resolveDecisionModel">;
+  modelProviders: Pick<
+    ModelProviderApi,
+    "estimateCost" | "listCosts" | "isManagedProvider" | "resolveDecisionModel"
+  >;
   /** The judge's own routing rule, so a call is priced as routed only when it would be. */
   routes: Pick<EvaluationJudgeRouteChoiceService, "findRoute">;
   /** What the judge's own route would charge a call, so the estimate matches the charge. */
@@ -38,27 +43,37 @@ export class OnlineEvaluationEstimatePricingService {
     return new OnlineEvaluationEstimatePricingService(deps);
   }
 
-  private constructor(private readonly deps: OnlineEvaluationEstimatePricingDeps) {}
+  readonly #rates: OnlineEvaluationEstimateRatesService;
 
-  /** One call of the draft's engine over `textBytes` of text. */
+  private constructor(private readonly deps: OnlineEvaluationEstimatePricingDeps) {
+    this.#rates = OnlineEvaluationEstimateRatesService.create(deps);
+  }
+
+  /** One call of the draft's engine over `textBytes` of text and the files beside it. */
   async priceCall({
     input,
     textBytes,
+    media,
   }: {
     input: OnlineEvaluationEstimateInput;
     textBytes: number;
+    media: EstimateMedia;
   }): Promise<ReturnType<typeof priceEstimateCall>> {
     const { engine, projectId } = input;
-    const isModelNamed = engine.kind === "llm_judge" && engine.model !== undefined;
-    const rates = isModelNamed ? await this.#projectRates(projectId) : [];
+    const rates =
+      engine.kind === "llm_judge" && engine.model !== undefined
+        ? await this.#rates.readRates({ projectId, model: engine.model })
+        : { readable: true as const, rates: [] };
     const routed = await this.#routedOf({ input, textBytes });
     return priceEstimateCall({
       engine,
       textBytes,
+      media,
       isRouted: routed.job === "search",
       isOwnModel: routed.job === "own",
       routedJudge: routed.job === "llm_judge" ? routed.estimate : undefined,
-      priceModelCall: (call) => (rates === null ? null : this.#priceModelCall({ ...call, rates })),
+      priceModelCall: (call) =>
+        rates.readable ? this.#priceModelCall({ ...call, rates: rates.rates }) : null,
     });
   }
 
@@ -121,40 +136,26 @@ export class OnlineEvaluationEstimatePricingService {
     }
   }
 
-  /**
-   * One call at the project's own cost rule for the model, else at the catalogue rate. A
-   * catalogue price of 0 means the catalogue does not know the model.
-   */
+  /** One call at the project's cost rule for the model, else the catalogue's (0: unknown). */
   #priceModelCall({
     model,
     promptTokens,
+    audioTokens,
     completionTokens,
     rates,
   }: {
     model: string;
     promptTokens: number;
+    audioTokens: number;
     completionTokens: number;
     rates: readonly ModelCostRate[];
   }): number | null {
-    const attrs = customRateAttributesOf({ model, rates });
-    const providers = this.deps.modelProviders;
-    const cost = providers.estimateCost({ attrs, model, promptTokens, completionTokens });
-    return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
-  }
-
-  /**
-   * The project's cost rules, or null when they cannot be read: a rule may name the model, so
-   * the catalogue price could be wrong and the call is left unpriced, as the judge leaves it.
-   */
-  async #projectRates(projectId: string): Promise<ModelCostRate[] | null> {
-    try {
-      return modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
-    } catch (error) {
-      logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read the project's cost rules for the online evaluation estimate; unpriced",
-      );
-      return null;
-    }
+    const rule = customRateAttributesOf({ model, rates });
+    const attrs = { ...rule, ...inputAudioUsageAttributesOf(audioTokens) };
+    const call = { model, promptTokens, completionTokens };
+    const cost = this.deps.modelProviders.estimateCost({ attrs, ...call });
+    // A rule pricing the call below 0 is ignored, as the call ignores it: spend never drops.
+    if (cost < 0) return this.#priceModelCall({ ...call, audioTokens, rates: [] });
+    return Object.keys(rule).length > 0 || cost > 0 ? cost : null;
   }
 }

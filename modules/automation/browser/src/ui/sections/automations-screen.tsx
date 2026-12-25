@@ -1,7 +1,8 @@
 import type { WireOf } from "@langwatch/api/web";
 import {
-  RUNAWAY_PAUSE_EXPLANATION,
-  RUNAWAY_PAUSE_REASON,
+  OWNER_HOLD_EXPLANATION,
+  explainAutomationPause,
+  isAutomationPauseReason,
   type TriggerAction,
 } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
@@ -70,6 +71,7 @@ import {
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
+import { provesDatasetDeletion } from "../../model/dataset-list.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
@@ -191,18 +193,29 @@ function applyChecks(checks: Monitor[]) {
   );
 }
 
-function volumeBadge({
-  pausedForVolume,
+function deliveryBadge({
+  heldForOwner,
+  pausedReason,
   skipped,
   cap,
 }: {
-  pausedForVolume: boolean;
+  heldForOwner: boolean;
+  pausedReason: string | null;
   skipped: number;
   cap: number;
 }) {
-  if (pausedForVolume) {
+  if (heldForOwner) {
     return (
-      <Tooltip content={RUNAWAY_PAUSE_EXPLANATION}>
+      <Tooltip content={OWNER_HOLD_EXPLANATION}>
+        <Badge colorPalette="orange" size="sm" tabIndex={0}>
+          Held
+        </Badge>
+      </Tooltip>
+    );
+  }
+  if (isAutomationPauseReason(pausedReason)) {
+    return (
+      <Tooltip content={explainAutomationPause(pausedReason)}>
         <Badge colorPalette="red" size="sm" tabIndex={0}>
           Paused
         </Badge>
@@ -255,18 +268,19 @@ function overviewOf<S extends TriggerStatRow>({
 function datasetLinkOf({
   projectSlug,
   datasets,
+  complete,
   actionParams,
 }: {
   projectSlug: string | undefined;
   datasets: { id: string; name: string }[] | undefined;
+  /** The list holds every dataset, so one missing from it was deleted. */
+  complete: boolean;
   actionParams: TriggerActionParams;
 }) {
   if (!actionParams.datasetId) return "";
-  return (
-    <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>
-      {datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name}
-    </Link>
-  );
+  const name = datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name;
+  if (!name) return complete ? "Deleted dataset" : "";
+  return <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>{name}</Link>;
 }
 
 /**
@@ -420,6 +434,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         return datasetLinkOf({
           projectSlug: project?.slug,
           datasets: getDatasets.data,
+          complete: provesDatasetDeletion(getDatasets),
           actionParams,
         });
       case "SEND_WEBHOOK":
@@ -450,8 +465,9 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
           }}
         />
         {/* A running automation silently dropping matches is the confusing case. */}
-        {volumeBadge({
-          pausedForVolume: trigger.pausedReason === RUNAWAY_PAUSE_REASON,
+        {deliveryBadge({
+          heldForOwner: trigger.heldForOwner,
+          pausedReason: trigger.pausedReason,
           skipped: capStatus.data?.counts[trigger.id]?.skipped ?? 0,
           cap: capStatus.data?.cap ?? 0,
         })}

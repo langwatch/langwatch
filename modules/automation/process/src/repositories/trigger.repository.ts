@@ -52,6 +52,9 @@ export abstract class TriggerSecretCipher {
   abstract decrypt(value: string): string;
 }
 
+/** The stored query a caller checked before its write, null for none. */
+export type CheckedTriggerQuery = Readonly<{ query: string | null }>;
+
 export abstract class TriggerRepository {
   abstract findActiveForProject(projectId: string): Promise<TriggerSummary[]>;
   /** The usage report's count, deleted included; the caller never passes an empty project list. */
@@ -77,6 +80,12 @@ export abstract class TriggerRepository {
     traceIds: string[];
     projectId: string;
   }): Promise<Set<string>>;
+  /** When each of these traces last fired, for fires older than the reuse window only. */
+  abstract findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>>;
   /** Deletes the project's sent-alert records of traces deleted forever (ADR-217); repeat-safe. */
   abstract eraseSendsOfTraces(input: {
     projectId: string;
@@ -135,7 +144,11 @@ export abstract class TriggerRepository {
     write: TriggerQueryMigrationWrite;
   }): Promise<boolean>;
   abstract create(input: CreateTriggerCommand): Promise<Trigger>;
-  abstract update(input: UpdateTriggerCommand): Promise<Trigger>;
+  /**
+   * One write over the row as it is stored: a new query drops the pause record of the refused one,
+   * and with `checked`, a row that holds another query is refused as `trigger_query_changed`.
+   */
+  abstract update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger>;
   /** A secret stored in `actionParams` in the clear; called only where it is sent or re-written. */
   abstract openSecret(input: { sealed: string }): string;
   /** A secret in its stored form, as earlier releases wrote it; called only where one is saved. */

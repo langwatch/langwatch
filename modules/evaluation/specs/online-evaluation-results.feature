@@ -43,6 +43,48 @@ Feature: Online evaluation results in the list and the Results tab
       Then its cost per day is 0.5 US dollars, not a seventh of it
 
     @unit
+    Scenario: A backfilled week is not read as one day's cost
+      Given an evaluation created an hour ago whose backfill judged traces from five days ago on
+      When the viewer opens the online evaluations list
+      Then its cost and runs per day are spread over those five days
+
+    @unit
+    Scenario: The list says when each evaluation last ran
+      Given an evaluation that judged yesterday's trace yesterday
+      And it judged a trace of three days ago an hour ago, in a backfill
+      And an evaluation without a run this week
+      When the viewer opens the online evaluations list
+      Then the first last ran an hour ago and the second has no last run
+
+    @unit
+    Scenario: The list reads why an evaluation skipped everything only when it judged nothing
+      Given one evaluation that skipped all its runs this week and one that judged some and skipped others
+      When the list's summaries are read
+      Then the first carries its most common skip reason
+      And the second carries none
+
+    @unit
+    Scenario: The list reads the code a skip was stored with beside its text
+      Given one evaluation whose skipped runs stored a code and one whose skipped runs are older than the code
+      When the list reads the week
+      Then the first carries its skip's code
+      And the second carries its skip's text and no code
+
+    @unit
+    Scenario: A caller who may not read captured content or tool calls reads no skip reason
+      Given an evaluation that skipped all its runs this week
+      And a caller whose captured content or tool calls are hidden
+      When the list's summaries are read
+      Then its skipped runs are counted and no reason is read
+
+    @unit
+    Scenario: A skip reason that is slow to read never holds back the list
+      Given several evaluations that skipped all their runs this week
+      When one of their skip reasons takes too long to read
+      Then the list answers with every evaluation's counts and the reasons already read
+      And only a few reasons are read at once
+
+    @unit
     Scenario: A new evaluation's first hour is not multiplied into a day
       Given an evaluation created an hour ago that ran 10 times
       When the viewer opens the online evaluations list
@@ -244,6 +286,140 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then it has no score spread
 
+  Rule: The Results tab says why results failed or were skipped
+
+    The read groups the window's errored results by their stored error text and
+    its skipped results by their stored skip details, each result at its latest
+    revision and counted as the totals count it. Key and token text is redacted
+    from the whole stored text, which is then cut at 200 characters; texts that
+    read the same once cut are one reason with their counts summed. The field is
+    optional on the wire, so a browser of the previous release still reads it.
+    The texts can quote what was judged, so a caller who may not read captured
+    content or tool calls reads none.
+
+    @unit
+    Scenario: A caller who may not read captured content reads no failure reasons
+      Given an evaluation with a result that failed with an error
+      And a caller whose captured content is hidden
+      When the caller reads the evaluation's results
+      Then the failed result is counted
+      And no failure reason is read
+
+    @integration
+    Scenario: The Results tab reads the most frequent error and skip reasons with their counts
+      Given an evaluation whose results failed 3 times with one error, once with another, and were skipped twice for one reason
+      When the Results tab reads the window
+      Then the error reasons read the first error 3 times, then the other once
+      And the skip reasons read the one reason twice
+
+    @integration
+    Scenario: A skip reads the code it was stored with, and an older run's skip reads without one
+      Given an evaluation that skipped a run as nothing to judge before runs stored a code, and one after
+      When the Results tab reads the window
+      Then the two count as one skip reason with its code
+      And the latest results name the code of the newer run only
+
+    @integration
+    Scenario: A failure reason counts each result once, at its latest revision
+      Given a result that first failed with an error and was then judged
+      And a conversation-level result whose conversation failed twice with the same error
+      When the Results tab reads the window
+      Then the judged result gives no reason
+      And the conversation's error counts once
+
+    @integration
+    Scenario: Only the five most frequent reasons of each kind are read, each cut at 200 characters
+      Given an evaluation whose results failed with seven different errors, one of them 300 characters long
+      When the Results tab reads the window
+      Then it reads five error reasons, the most frequent first
+      And the long one is cut at 200 characters
+
+    @integration
+    Scenario: Errors that differ only by their log reference count as one reason
+      Given an evaluation whose judge call failed 4 times, each error ending with its own log reference
+      When the Results tab reads the window
+      Then it reads one error reason without the reference, counted 4 times
+
+    @unit
+    Scenario: A stored error carrying a key-shaped string reads without it
+      Given a stored error text whose key value crosses the 200th character
+      When the Results tab reads it
+      Then the key value is redacted before the text is cut
+
+    @unit
+    Scenario: Texts that read the same once cut count as one reason
+      Given two errors that share their first 200 characters and a third that names a key
+      When the Results tab reads the window
+      Then the two errors read as one reason counted twice
+      And no reason shows the key text
+
+    @unit
+    Scenario: Failure reasons are withheld from a viewer who cannot read evaluator text
+      Given an evaluation whose errors and skip details quote a tool result
+      And a viewer who cannot see tool calls, or captured input, or captured output
+      When the Results tab reads the window
+      Then no failure reasons are answered, since they can quote what the viewer may not see
+      And the runs and results read as for anyone else
+
+  Rule: The Results tab lists an evaluation's latest results
+
+    evaluations.listOnlineEvaluationLatestResults reads one evaluation's newest
+    results in a window, newest first, under the same counting rules as the
+    Results tab: each result at its latest revision, only online and backfill
+    runs filed under the evaluation's id. Each result carries its trace, its
+    conversation, when it ran, its status and verdict, score or label, and its
+    details with key and token text redacted and cut at 200 characters. Each
+    also carries its trace's name and duration, asked of TraceApi
+    findTraceHeadlines for the listed traces only. A trace with no name reads
+    no name, and a trace the trace module does not return reads neither. Details
+    and error text quote what was judged, so a caller who may not read captured
+    content or tool calls reads none; the verdict and the trace's name stay, as in the trace list.
+
+    @integration
+    Scenario: The latest results read newest first, up to the limit
+      Given an evaluation with 12 results in the window
+      When the Results tab reads its latest 10 results
+      Then it reads the 10 newest, newest first, each with its trace, when it ran and its verdict
+
+    @integration
+    Scenario: A latest result reads at its latest revision and only from the evaluation's own online runs
+      Given a result that first failed with an error and was then judged
+      And an audit run filed under the evaluation's id
+      When the Results tab reads its latest results
+      Then the result reads once, as judged
+      And the audit run is left out
+
+    @unit
+    Scenario: A latest result carries its trace's name and duration
+      Given a result on a trace named "Reschedule" that took 192 seconds
+      And a result on a trace with no name that took 840 milliseconds
+      And a result on a trace the trace module does not return
+      When the Results tab reads its latest results
+      Then the trace module is asked for the three listed traces once
+      And the first reads the trace name "Reschedule" and the duration 192000 milliseconds
+      And the second reads no trace name and the duration 840 milliseconds
+      And the third reads no trace name and no duration
+
+    @unit
+    Scenario: A latest result's details are redacted and cut at 200 characters
+      Given a result whose details carry a key-shaped string and run past 200 characters
+      When the Results tab reads its latest results
+      Then the key value is redacted and the details are cut at 200 characters
+
+    @unit
+    Scenario: A caller who may not read captured content or tool calls reads no details
+      Given a judged result and a result that failed with an error, both with text
+      And a caller whose captured content or tool calls are hidden
+      When the caller reads the evaluation's latest results
+      Then each result reads its status, verdict and trace name
+      And neither reads its details or error text
+
+    @integration
+    Scenario: The latest results are refused while the editor is off
+      Given a project with the online evaluations editor off
+      When the Results tab reads its latest results
+      Then the read is refused with online_evaluations_editor_not_enabled
+
   Rule: The reads are refused where they cannot answer
 
     @unit
@@ -286,5 +462,5 @@ Feature: Online evaluation results in the list and the Results tab
 
     @unit
     Scenario: Both reads ask only for evaluations:view
-      When the evaluations transport declares the list and the Results tab
+      When the evaluations transport declares the list, the Results tab and its latest results
       Then each asks for evaluations:view

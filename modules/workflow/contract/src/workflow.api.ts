@@ -50,7 +50,20 @@ export type WorkflowReference = { workflowId: string; projectId: string };
 export type WorkflowCaller = Readonly<{ id: string }>;
 
 /** How a synchronous run is held: an aborted `signal` stops the engine call. */
-export type WorkflowRunOptions = Readonly<{ signal?: AbortSignal }>;
+export type WorkflowRunOptions = Readonly<{
+  signal?: AbortSignal;
+  /** False where the caller retries a pending run key itself, so the waits never stack. */
+  waitForPendingGrant?: boolean;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: WorkflowRunOnlineEvaluation | undefined;
+}>;
+
+/** The online evaluation a run is for, as its spend rows name it (ADR-275). */
+export type WorkflowRunOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
+}>;
 
 /** The workflow being copied, as the row its caller already read carries it. */
 export type WorkflowStudioCopySource = {
@@ -163,6 +176,13 @@ export type WorkflowEvaluationRequest = Readonly<{
   rowIndices?: number[] | undefined;
 }>;
 
+/** How many workflows of one project have a node on one model. */
+export type WorkflowModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  workflows: number;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many workflows were made, since `since` where one is given, and when the
@@ -239,10 +259,13 @@ export interface WorkflowApi {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    /** False where the caller retries a pending run key itself, so the waits never stack. */
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent>;
   /**
    * One prepared Studio event run to completion on the project's engine. An engine refusal
-   * throws `WorkflowExecutionFailedError`; the run's own failure is in the answer's `error`.
+   * throws `WorkflowExecutionFailedError`, an engine past `timeoutMs` (a default when absent)
+   * `WorkflowExecutionTimedOutError`; the run's own failure is in the answer's `error`.
    */
   executeStudioEventSync(input: {
     projectId: string;
@@ -250,9 +273,19 @@ export interface WorkflowApi {
     origin: WorkflowRunOrigin;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    timeoutMs?: number;
+    signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
-  /** The evaluator-fields shape a peer's guard and run read off this workflow. */
-  getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields>;
+  /**
+   * The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when
+   * named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of
+   * the current version. Always says which version the workflow publishes.
+   */
+  getFields(input: {
+    workflowId: string;
+    projectId: string;
+    versionId?: string | null;
+  }): Promise<WorkflowEvaluatorFields>;
   prepareStudioDsl(input: { projectId: string; dsl: StudioWorkflow }): Promise<StudioWorkflow>;
   saveStudioVersion(
     input: {
@@ -410,6 +443,14 @@ export interface WorkflowApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
+  /**
+   * Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a
+   * node on one of the models.
+   */
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------
 

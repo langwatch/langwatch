@@ -3,6 +3,7 @@
  * budget, classify, price, priced fact. Refusals are returned and call no classifier.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
+import { QueueStagingClosedError } from "@langwatch/group-queue";
 import {
   INSTANT_EVAL_PRICING,
   type InstantEvalJudgeCall,
@@ -13,9 +14,11 @@ import {
   instantEvalJudgeSpendPricedEventDataSchema,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "../../__tests__/support/instant-eval-decision-model.test-fakes.ts";
@@ -47,6 +50,10 @@ import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-ev
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeFactsService } from "../instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
+import {
+  InstantEvalJudgeSpendNotConnectedError,
+  type InstantEvalJudgeSpendOutbox,
+} from "../instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -222,6 +229,7 @@ function harness({
       unprojected.push(parsed);
       if (!isSpendRowLate) await landRows();
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: mint ?? (() => `minted-${++minted}`),
     mintHoldId: () => `hold-${++heldIds}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
@@ -742,6 +750,22 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when a gateway virtual key's call is priced", () => {
+    // supports: "The spend row of a virtual key's call names the key"
+    it.each([
+      { kind: "paid model call", billing: { billedAs: "model_call" as const } },
+      { kind: "call held under the free allowance", billing: {} },
+    ])("names the key on the $kind's fact, so its budgets are charged", async ({ billing }) => {
+      const { service, recorded, seed } = harness({ spentNanoUsd: 0n });
+      await seed();
+
+      await service.judge({ ...call, ...billing, virtualKeyId: "vk-customer" });
+
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.virtualKeyId).toBe("vk-customer");
+    });
+  });
+
   describe("when an in-platform judge call is priced", () => {
     it("leaves its fact unmarked", async () => {
       const { service, recorded, seed } = harness();
@@ -876,7 +900,21 @@ describe("given a judge call the classifier answers", () => {
   });
 
   describe("when its priced fact cannot be appended", () => {
-    it("logs it and keeps the verdict", async () => {
+    function failingAppend({
+      failures,
+      refusal = () => new Error("queue down"),
+      stalls = false,
+      refusals = [],
+      outbox = "refuses",
+    }: {
+      failures: number;
+      refusal?: () => Error;
+      stalls?: boolean;
+      /** Each attempt's own refusal, by attempt number; overrides `refusal` where it names one. */
+      refusals?: readonly (() => Error)[];
+      /** The outbox keeps the fact, rejects as a database does, hangs, or was never connected. */
+      outbox?: "keeps" | "refuses" | "stalls" | "disconnected";
+    }) {
       const repositories = {
         ...MemoryInstantEvalJudgeRepositories.create(),
         projects: MemoryInstantEvalJudgeProjectRepository.create({
@@ -886,6 +924,8 @@ describe("given a judge call the classifier answers", () => {
       const { logger, lines } = createTestLogger();
       const classifier = { classify: async () => answered(500) };
       const limiter = MemoryInstantEvalRateLimiter.create();
+      const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
+      const kept: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
@@ -893,18 +933,147 @@ describe("given a judge call the classifier answers", () => {
         classifier,
         ...publicInstantEvalJudgeRouter({ classifier, limiter }),
         isCloud: true,
-        recordSpendPriced: async () => {
-          throw new Error("queue down");
+        recordSpendPriced: async (fact) => {
+          attempts.push(fact);
+          if (stalls) return new Promise<void>(() => {});
+          if (attempts.length <= failures) throw (refusals[attempts.length - 1] ?? refusal)();
+        },
+        spendOutbox: {
+          keep: async ({ fact }) => {
+            if (outbox === "stalls") return new Promise<void>(() => {});
+            if (outbox === "refuses") throw new Error("timeout exceeded when trying to connect");
+            if (outbox === "disconnected") throw new InstantEvalJudgeSpendNotConnectedError("off");
+            kept.push(fact);
+          },
         },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
         logger,
+        sleep: async () => {},
+      });
+      return { service, attempts, kept, lines };
+    }
+
+    /** @scenario "A judge call whose spend append fails once is recorded on retry, once" */
+    it("appends it again under the same request id and answers the verdict", async () => {
+      const { service, attempts } = failingAppend({ failures: 1 });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts.map((fact) => fact.requestId)).toEqual(["minted", "minted"]);
+    });
+
+    /** @scenario "A judge call's priced fact that cannot be appended lands once the queue is back" */
+    it("keeps the fact in the outbox after three refused attempts and answers the verdict", async () => {
+      const { service, attempts, kept, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "keeps",
       });
 
       const answer = await service.judge(call);
 
       expect(answer.outcome).toBe("judged");
-      expect(lines.findLine("error", "could not be recorded")?.requestId).toBe("minted");
+      expect(attempts).toHaveLength(3);
+      expect(kept).toEqual([attempts[0]]);
+      expect(lines.findLine("warn", "kept in the outbox")?.requestId).toBe("minted");
+      expect(lines.findLine("error", "")).toBeUndefined();
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("keeps the verdict when the outbox gave no answer in time, as its row may still land", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const { service, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "stalls",
+      });
+
+      const judging = service.judge(call);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect((await judging).outcome).toBe("judged");
+      expect(lines.findLine("error", "may still land")?.requestId).toBe("minted");
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("keeps the verdict after three attempts that may have landed, and logs the price", async () => {
+      const { service, attempts, lines } = failingAppend({ failures: 3 });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "may still land");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.priceNanoUsd).toBe(attempts[0]?.priceNanoUsd);
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("abandons each stalled append after its deadline and keeps the verdict", async () => {
+      const { service, attempts, lines } = failingAppend({ failures: 0, stalls: true });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts.map((fact) => fact.requestId)).toEqual(["minted", "minted", "minted"]);
+      expect(lines.findLine("error", "may still land")?.error).toMatchObject({
+        name: "SpendAppendDeadlineError",
+      });
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("keeps the verdict when only the first attempt may have landed and later ones were refused", async () => {
+      const staging = () =>
+        new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" });
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusals: [() => new Error("connection reset after send"), staging, staging],
+      });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      expect(lines.findLine("error", "may still land")?.requestId).toBe("minted");
+    });
+
+    /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */
+    it("fails the call after three refused attempts and an outbox that was never sent it", async () => {
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "disconnected",
+      });
+
+      await expect(service.judge(call)).rejects.toMatchObject({
+        code: "instant_eval_spend_not_recorded",
+        retryable: true,
+      });
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "could not be recorded");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.fact).toEqual(attempts[0]);
+      expect(line?.outboxError).toMatchObject({ name: "InstantEvalJudgeSpendNotConnectedError" });
+    });
+
+    /** @scenario "A judge call whose outbox write is rejected keeps its verdict, since the row may be stored" */
+    it("answers the verdict when the outbox rejects a write it may already have stored", async () => {
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "refuses",
+      });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "may still land");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.fact).toEqual(attempts[0]);
     });
   });
 });
@@ -945,6 +1114,21 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
     });
   });
 
+  describe("when its judgements reported output tokens", () => {
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("keeps them on the priced fact at the price the same run without them is charged", async () => {
+      const { service, recorded, seed } = harness();
+      await seed();
+
+      await service.recordSpend(record);
+      await service.recordSpend({ ...record, outputTokens: 300 });
+
+      const [without, withTokens] = recorded;
+      expect(withTokens).toEqual({ ...without, outputTokens: 300 });
+      expect(withTokens?.priceNanoUsd).toBe(without?.priceNanoUsd);
+    });
+  });
+
   describe("when it judged no tokens", () => {
     it("records nothing", async () => {
       const { service, recorded } = harness();
@@ -955,9 +1139,12 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
     });
   });
 
-  describe("when the priced fact cannot be stored", () => {
-    it("throws, so the run's finish retries onto the same request id", async () => {
+  describe("when neither the queue nor the outbox takes the priced fact", () => {
+    /** @scenario "A run's or judged query's spend neither store takes is logged whole" */
+    it("logs the whole fact and both errors, then throws so the run's finish retries", async () => {
       const limiter = MemoryInstantEvalRateLimiter.create();
+      const { logger, lines } = createTestLogger();
+      const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories: MemoryInstantEvalJudgeRepositories.create(),
@@ -965,14 +1152,32 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
         classifier: undefined,
         ...publicInstantEvalJudgeRouter({ classifier: undefined, limiter }),
         isCloud: true,
-        recordSpendPriced: async () => {
+        recordSpendPriced: async (fact) => {
+          attempts.push(fact);
           throw new Error("queue down");
+        },
+        spendOutbox: {
+          keep: async () => {
+            throw new Error("database down");
+          },
         },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
+        // Production's serialisers, so the line holds what a real one would.
+        logger: logger.child({}, { serializers: NODE_LOG_SERIALIZERS }),
       });
 
       await expect(service.recordSpend(record)).rejects.toThrow(/queue down/);
+
+      expect(attempts).toHaveLength(1);
+      expect(lines.findLine("error", "neither appended nor kept")).toMatchObject({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "instanteval_run-1",
+        error: { message: "queue down" },
+        outboxError: { name: "Error", message: "database down" },
+        fact: attempts[0],
+      });
     });
   });
 });
@@ -1140,7 +1345,8 @@ describe("given a judge call that carries a route", () => {
   });
 
   /** @scenario "A call with no route keeps today's single classifier call" */
-  it("prices a call with no route from its input tokens alone, as main does, when the classifier reports output", async () => {
+  /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+  it("prices a call with no route from its input tokens alone and keeps the output tokens the classifier reports", async () => {
     const { service, recorded, seed } = harness({
       classify: async () => ({ ...answered(500), outputTokens: 200 }),
     });
@@ -1160,11 +1366,33 @@ describe("given a judge call that carries a route", () => {
         model: "langwatch/instant-preview",
         rateVersion: "instant_eval@0.042x1.3",
         inputTokens: 500,
+        outputTokens: 200,
         priceNanoUsd: 27_300,
         costNanoUsd: 21_000,
         holdId: "single:hold-1",
       },
     ]);
+  });
+
+  /** @scenario "A routed judgement carries the output tokens of every paid leg" */
+  it("records a routed judgement's output tokens on its fact, priced from its cost alone", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    vi.spyOn(router, "classify").mockResolvedValue({
+      ...answered(1000),
+      outputTokens: 350,
+      costNanoUsd: 5000,
+    });
+
+    await service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 350,
+      costNanoUsd: 5000,
+      priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
+    });
   });
 
   /** @scenario "A routed judgement is priced from the summed cost of every call" */
@@ -1213,6 +1441,30 @@ describe("given a judge call that carries a route", () => {
     expect(recorded[0]).toMatchObject({
       model: "langwatch-judge",
       inputTokens: 1000,
+      costNanoUsd: 5000,
+      priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
+    });
+  });
+
+  /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
+  it("records a stopped routed call's paid output tokens beside its input tokens, at the same price", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 1000,
+      outputTokens: 40,
+      costNanoUsd: 5000,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValue(stop);
+
+    const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    await expect(judging).rejects.toMatchObject({ name: "AbortError", outputTokens: 40 });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 40,
       costNanoUsd: 5000,
       priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
     });

@@ -3,7 +3,10 @@
  * The `/api/monitors` family: the paths it answers at, the shapes it publishes
  * and the statuses its refusals carry.
  */
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  MONITOR_QUERY_REFUSED_CAUSE,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { createMonitorsRest } from "../monitor.rest.ts";
@@ -67,6 +70,7 @@ describe("the monitors REST family", () => {
           updatedAt: "2026-08-24T00:00:00.000Z",
           autoPausedAt: null,
           autoPausedReason: null,
+          autoPausedCause: null,
           evaluatorLabel: null,
           createdById: null,
           updatedById: null,
@@ -77,8 +81,17 @@ describe("the monitors REST family", () => {
     });
 
     /** @scenario "The REST API shows why a monitor paused itself" */
-    it("answers when and why a monitor paused itself", async () => {
-      const reason = "95% of evaluations failed in the last hour (114 of 120)";
+    it.each([
+      {
+        reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_free_evals_used_up",
+      },
+      {
+        reason:
+          "This online evaluation reads trace output, which your privacy settings hide from online evaluations.",
+        cause: MONITOR_QUERY_REFUSED_CAUSE,
+      },
+    ])("answers when a monitor paused itself, and why: $cause", async ({ reason, cause }) => {
       const api = mountMonitorRest({
         seed: [
           {
@@ -86,6 +99,7 @@ describe("the monitors REST family", () => {
             enabled: false,
             autoPausedAt: new Date("2026-08-24T01:00:00.000Z"),
             autoPausedReason: reason,
+            autoPausedCause: cause,
           },
         ],
       });
@@ -98,6 +112,7 @@ describe("the monitors REST family", () => {
         enabled: false,
         autoPausedAt: "2026-08-24T01:00:00.000Z",
         autoPausedReason: reason,
+        autoPausedCause: cause,
       });
     });
 
@@ -168,12 +183,15 @@ describe("the monitors REST family", () => {
       expect(written?.mappings).toEqual({ mapping: {}, expansions: [] });
     });
 
-    it("stores preconditions of any JSON shape as main did, and lists them back", async () => {
+    it("stores preconditions a run can apply, and lists them back", async () => {
       const api = mountMonitorRest();
-      const preconditions = [{ field: "input", rule: "contains", value: "hi" }, "legacy", 3];
+      const preconditions = [
+        { field: "input", rule: "contains", value: "hi" },
+        { field: "metadata.value", key: "plan", rule: "is", value: "pro" },
+      ];
 
       const response = await api.post("/api/monitors", {
-        name: "Loose",
+        name: "Gated",
         checkType: "langevals/llm_boolean",
         evaluatorId: "evaluator-1",
         preconditions,
@@ -184,6 +202,44 @@ describe("the monitors REST family", () => {
       expect(listed.status).toBe(200);
       const [written] = await api.repository.findAll({ projectId: TEST_PROJECT.id });
       expect(written?.preconditions).toEqual(preconditions);
+    });
+
+    /** @scenario "A precondition list with one invalid element is refused on write, naming the element" */
+    it("refuses a precondition list with one invalid element, naming it, and writes nothing", async () => {
+      const api = mountMonitorRest();
+
+      const response = await api.post("/api/monitors", {
+        name: "Loose",
+        checkType: "langevals/llm_boolean",
+        evaluatorId: "evaluator-1",
+        preconditions: [
+          { field: "input", rule: "contains", value: "hi" },
+          { field: "input", rule: "starts_with", value: "hi" },
+        ],
+      });
+
+      expect(response.status).toBe(422);
+      const body: {
+        code?: string;
+        meta?: { fields?: string[]; reasons?: { message?: string }[] };
+      } = await response.json();
+      expect(body.code).toBe("validation_error");
+      expect(body.meta?.fields).toEqual(["preconditions.1.rule"]);
+      expect(body.meta?.reasons?.[0]?.message).toContain("Precondition 1");
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+
+    it("refuses the same element on an update and leaves the monitor as it was", async () => {
+      const api = mountMonitorRest({ seed: [seeded] });
+
+      const response = await api.patch("/api/monitors/monitor-1", {
+        preconditions: [{ field: "spans.media", rule: "contains", value: "image" }],
+      });
+
+      expect(response.status).toBe(422);
+      await expect(errorCodeOf(response)).resolves.toBe("validation_error");
+      const [stored] = await api.repository.findAll({ projectId: TEST_PROJECT.id });
+      expect(stored?.preconditions).toEqual([]);
     });
   });
 
@@ -213,6 +269,25 @@ describe("the monitors REST family", () => {
 
       expect(response.status).toBe(400);
       await expect(errorCodeOf(response)).resolves.toBe("monitor_evaluator_required");
+    });
+  });
+
+  describe("when a monitor is switched off and on again", () => {
+    /** @scenario "Switching a monitor off and on keeps its slug" */
+    it("answers with the slug its creation gave it", async () => {
+      const api = mountMonitorRest();
+      const created = await api.post("/api/monitors", create);
+      const { id, slug }: { id: string; slug: string } = await created.json();
+
+      const off = await api.patch(`/api/monitors/${id}`, { enabled: false });
+      const on = await api.patch(`/api/monitors/${id}`, { enabled: true });
+
+      await expect(off.json()).resolves.toMatchObject({ enabled: false, slug });
+      await expect(on.json()).resolves.toMatchObject({ enabled: true, slug });
+      await api.post(`/api/monitors/${id}/toggle`, { enabled: false });
+      await expect(
+        api.repository.findById({ id, projectId: TEST_PROJECT.id }),
+      ).resolves.toMatchObject({ enabled: false, slug });
     });
   });
 
@@ -519,13 +594,14 @@ describe("the monitors REST family", () => {
 });
 
 describe("the routes that can start evaluator runs", () => {
-  it("declares create, update and toggle as spending, so a staff session needs spend approval", () => {
+  it("declares turning templates on, create, update and toggle as spending, so a staff session needs spend approval", () => {
     const spending = createMonitorsRest()
       .router()
       .routes.filter((route) => route.spends)
       .map((route) => route.operation);
 
     expect(spending).toEqual([
+      "postApiMonitorsTemplatesApply",
       "postApiMonitors",
       "patchApiMonitorsById",
       "postApiMonitorsByIdToggle",

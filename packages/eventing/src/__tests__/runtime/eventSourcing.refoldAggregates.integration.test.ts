@@ -196,6 +196,10 @@ describe("rebuilding a fold's aggregate after an erase (real Group Queue)", () =
         envelopes.map((envelope) => envelope.__jobType),
       );
       expect(jobTypes).toEqual(["projectionRefold"]);
+      // An erasure's refold is owed work: the tenant backlog bound never refuses it (ADR-093).
+      expect(queued.mock.calls.map(([, options]) => options?.exemptFromBacklogBound)).toEqual([
+        true,
+      ]);
     });
   });
 

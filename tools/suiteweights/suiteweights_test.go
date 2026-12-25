@@ -276,3 +276,44 @@ func TestRenderListsSplitScriptsAfterThePackages(t *testing.T) {
 
 	assert.True(t, strings.HasSuffix(out, "@x/big  640\n\n# Scripts .github/package-suites.split divides, measured whole.\n@x/big  test:integration  600\n"), out)
 }
+
+// @scenario "A cache replay named in a part's output does not mark the part as replayed"
+func TestParseJobLogCountsAPartThatStartedACachedBuildAsRun(t *testing.T) {
+	replay := "Nx read the output from the cache instead of running the command for 2 out of 2 tasks.\n"
+
+	got := ParseJobLog("##[group]@x/api (apps/api) — pnpm run test:integration --shard=3/4 (374s)\n" + replay)
+
+	assert.Equal(t, []Measurement{{Package: "@x/api", Script: "test:integration", Seconds: 374, Part: "3/4"}}, got)
+}
+
+// @scenario "Each part of a split script is measured on its own too"
+// @scenario "Each part's weight has its own line"
+func TestPartWeightsMeasuresEachPart(t *testing.T) {
+	part := func(seconds float64, of string) Measurement {
+		return Measurement{Package: "@x/big", Script: "test:integration", Seconds: seconds, Part: of}
+	}
+	script := Script{Package: "@x/big", Script: "test:integration"}
+	runs := [][]Measurement{
+		{part(150, "1/2"), part(600, "2/2"), m("@x/big", "test", 40, false)},
+		{part(200, "1/2"), part(500, "2/2")},
+		{part(90, "1/3"), part(95, "2/3"), part(99, "3/3")},
+	}
+
+	weights := PartWeights(runs, []Script{script})
+
+	assert.Equal(t, map[ScriptPart]float64{{script, "1/2"}: 175, {script, "2/2"}: 550}, weights)
+	out := Render(Weights{Scripts: map[Script]float64{script: 725}, Parts: weights}, []int64{1}, nil)
+	assert.True(t, strings.HasSuffix(out, "@x/big  test:integration  725\n\n# Each part of those scripts, measured on its own.\n@x/big  test:integration  1/2  175\n@x/big  test:integration  2/2  550\n"), out)
+}
+
+// @scenario "A part that rounds to zero seconds gets no line"
+func TestRenderLeavesOutAPartThatRoundsToZero(t *testing.T) {
+	script := Script{Package: "@x/big", Script: "test:integration"}
+
+	out := Render(Weights{Parts: map[ScriptPart]float64{{script, "1/2"}: 0.4, {script, "2/2"}: 550}}, []int64{1}, nil)
+	assert.NotContains(t, out, "  1/2  ")
+	assert.Contains(t, out, "@x/big  test:integration  2/2  550\n")
+
+	empty := Render(Weights{Parts: map[ScriptPart]float64{{script, "1/2"}: 0}}, []int64{1}, nil)
+	assert.NotContains(t, empty, "# Each part of those scripts")
+}

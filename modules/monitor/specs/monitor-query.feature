@@ -82,6 +82,20 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And a monitor whose check type names a judge but whose evaluator runs the query engine is refused the same way, on create and when only its evaluator changes
 
   @unit
+  Scenario: An evaluation leaving the query engine is checked for the judge it names
+    Given a deterministic monitor whose evaluator runs the query engine
+    When it is updated for the same evaluator with a judge check type and a query with no TraceId
+    Then the save is accepted, since the evaluator version for that judge is written right after it
+    And saving it again before that version is written is accepted too
+    And the same update moving it to another label is checked for the version that label names
+
+  @unit
+  Scenario: A patch is checked for the evaluator its monitor runs, whatever it repeats
+    Given a monitor whose stored check type names a judge and whose evaluator runs the query engine
+    When a PATCH sends a query with no TraceId, alone or with the same evaluator and a check type
+    Then each is refused with query_trace_id_missing, since no evaluator version follows a PATCH
+
+  @unit
   Scenario: A deterministic query may output TraceId through an alias or a star
     Given trace-level queries selecting "TraceId AS TraceId" or "*" beside the matched column
     When a monitor with the check type langwatch/query is saved with each
@@ -138,14 +152,61 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with validation_error and the issue code UNKNOWN_COLUMN
 
   @unit
+  Scenario: A query reading content the project hides says who can change that
+    Given the project's data privacy rules restrict captured input and output
+    When a monitor is saved with a query that reads them
+    Then the query field says the data privacy rules hide them from online evaluations
+    And it says a project admin can change the rule in Settings > Data privacy
+
+  @unit
+  Scenario: A page without the query on screen still says why a save was refused
+    When a monitor is refused for its query
+    Then the notice shows the first reason, not only "Some of the values aren't valid."
+
+  @unit
+  Scenario: An empty or overlong query is refused in plain words
+    When a monitor is saved with an empty query, or one longer than 20,000 characters
+    Then the query field says "Write a query." or "A query can be at most 20,000 characters. Shorten it and save again."
+
+  @unit
   Scenario: A query reading another view is refused
     When a monitor is saved with a query over spans
     Then the save is refused with the issue code query_view_unsupported
 
   @unit
+  Scenario: A conversation-level query reads FROM conversations
+    When a conversation-level monitor is saved with a query over traces
+    Then the save is refused with the issue code query_view_unsupported
+
+  @unit
+  Scenario: A conversation-level query outputs its end trace and its conversation
+    When a conversation-level monitor is saved with a query over conversations that leaves out TraceId or ConversationId
+    Then the save is refused with query_trace_id_missing or query_conversation_id_missing
+
+  @unit
+  Scenario: An enabled monitor says whether a conversation end reads arriving traces
+    Given a conversation-level monitor with a query, ending on langwatch.conversation.ended or a condition
+    When the enabled ON_MESSAGE monitors of the project are read
+    Then its summary says it ends on arrival
+    And a conversation-level monitor that ends only after quiet minutes does not
+
+  @unit
+  Scenario: An enabled monitor says whether it runs a conversation-level query
+    Given a conversation-level monitor with a query and a trace-level monitor
+    When the enabled ON_MESSAGE monitors of the project are read
+    Then the conversation-level summary says it runs a conversation query
+    And the trace-level summary says it does not
+
+  @unit
   Scenario: A query with its own LIMIT or an unbound parameter is refused
     When a trace-level monitor is saved with a LIMIT, or with a period parameter
     Then the save is refused with query_has_limit or query_parameter_unbound
+
+  @integration
+  Scenario: The link of a monitor with a query opens its own page
+    When a monitor with a query is read over REST
+    Then its platformUrl opens the monitor's own page, which has its results and Edit
+    And a monitor read without the query fields links to the online evaluation drawer
 
   @unit
   Scenario: The level thread is stored and read as thread
@@ -183,6 +244,13 @@ Feature: An online evaluation is defined by a LangWatchQL query
     When a conversation-level monitor is saved with an end rule of 30 quiet minutes and no idle timeout
     Then the monitor's thread idle timeout is 1800 seconds
     And a patch that sends only such an end rule sets it the same way
+
+  @unit
+  Scenario: An end rule without quiet minutes clears the idle timeout
+    Given a conversation-level monitor whose end rule names 30 quiet minutes
+    When a patch unticks the quiet minutes
+    Then the monitor's thread idle timeout is cleared
+    And moving that monitor to trace level clears it the same way
 
   @unit
   Scenario: A batch monitor is refused as a guardrail
@@ -231,6 +299,27 @@ Feature: An online evaluation is defined by a LangWatchQL query
     When a monitor with a query is copied into it
     Then the copy keeps the query but the answer carries no query fields
 
+  # A saved query's background run is not held back by the tools category, so the copy is judged
+  # as a save in the target project is, whether or not that project has the query fields yet.
+  @unit
+  Scenario: Copying a monitor whose query the target project would not save is refused
+    Given a monitor whose query or end condition reads tool calls
+    When it is copied into a project where a save may not read tool calls
+    Then the copy is refused with the field and the reason a save there is refused with
+    And no monitor is written and the copied evaluator is archived
+
+  @unit
+  Scenario: A copied query is stored with the match plan the target project derives
+    Given a monitor whose query reads tool calls
+    When it is copied into a project where a save may read tool calls
+    Then the copy keeps the query and stores the match plan derived in that project
+
+  @unit
+  Scenario: A monitor without a query is copied without judging one
+    Given a monitor with no query and no end condition
+    When it is copied into a project where a save may not read tool calls
+    Then the copy is written
+
   @unit
   Scenario: A draft query is described without saving it
     When the editor asks to describe a draft query
@@ -266,6 +355,32 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Given a batch monitor and a trace monitor in one project
     When the monitors that run on each message are read
     Then only the trace monitor is among them
+
+  @integration
+  Scenario: The batch clock lists only enabled per-message batch evaluations with a query
+    Given batch monitors that are on, off, moved to trace level, or saved without a query
+    When the batch clock lists the batch evaluations across projects
+    Then only the one that is on, at batch level, with a query and a schedule is listed
+    And the list comes in id order, a page after a given id at a time
+
+  @integration
+  Scenario: The batch clock pages past a schedule this release cannot read
+    Given a batch monitor whose stored schedule has a shape a later release wrote
+    And a batch monitor with a schedule this release reads, listed after it
+    When the batch clock lists one batch evaluation after the id before them both
+    Then it gets the readable one, so a skipped schedule never leaves a page short and ends the paging
+
+  @unit
+  Scenario: A batch statement reads FROM traces or FROM conversations and is bound to its window
+    When a batch monitor is saved with a statement that leaves out a period parameter or TraceId
+    Then the save is refused with batch_query_needs_period or query_trace_id_missing
+    And a batch statement over conversations that outputs TraceId and ConversationId is accepted
+
+  @unit
+  Scenario: A batch statement bounds its window in the WHERE
+    When a batch monitor is saved with the period end only in the SELECT, inside an OR, with the bounds on the wrong sides, or with each bound on a different column
+    Then the save is refused with batch_query_needs_period
+    And a statement whose WHERE ANDs one column at or after the period start, minus 28 days for a baseline, and the same column before the period end is accepted
 
   @integration
   Scenario: A batch online evaluation never runs as a guardrail

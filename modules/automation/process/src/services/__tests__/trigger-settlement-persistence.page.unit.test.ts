@@ -17,7 +17,7 @@ import type { TriggerSummary } from "@langwatch/automation-contract";
 import { Temporal } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 
-import { monitorGateOver } from "../../__tests__/testing.ts";
+import { monitorGateOver, NOTHING_HELD } from "../../__tests__/testing.ts";
 import { TriggerSettlementPersistenceService } from "../../features/settlement/services/trigger-settlement-persistence.service.ts";
 
 const trigger: TriggerSummary = {
@@ -66,6 +66,7 @@ function runtime(
   const automation = {
     findActiveTraceTriggersForProject: vi.fn().mockResolvedValue([trigger]),
     filterSendClaimed: vi.fn().mockResolvedValue(new Set<string>()),
+    findLapsedSends: vi.fn().mockResolvedValue(new Map<string, number>()),
     resolvePersistDailyCap: vi.fn().mockResolvedValue(1),
     consumePersistCapSlot: vi
       .fn()
@@ -82,6 +83,7 @@ function runtime(
     traces: { findSummary: vi.fn().mockResolvedValue(fold) } as never,
     confirmation: { confirms: vi.fn().mockResolvedValue(true) } as never,
     persistActions: { dispatch } as never,
+    holds: NOTHING_HELD,
     monitorGate: monitorGateOver([]),
     clock: { now: () => Temporal.Instant.from("2026-01-01T00:00:00Z") } as never,
     observability: { recordOverflow: vi.fn(), capture } as never,
@@ -153,8 +155,10 @@ describe("given a page of settled matches dispatching together", () => {
 
       expect(warn).toHaveBeenCalledWith(
         expect.objectContaining({
-          errorType: "DispatchError",
-          errorMessage: "dataset write timed out",
+          error: expect.objectContaining({
+            name: "DispatchError",
+            message: "dataset write timed out",
+          }) as unknown,
           failed: 1,
         }),
         expect.stringContaining("Retrying the page"),

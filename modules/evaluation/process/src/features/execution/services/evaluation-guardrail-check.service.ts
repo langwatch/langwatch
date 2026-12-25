@@ -12,6 +12,7 @@ import { createLogger } from "@langwatch/observability";
 
 import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { guardrailMappedVariablesOf } from "../../../rules/guardrail-mapped-variables.rules.ts";
+import { untilAborted } from "./evaluation-until-aborted.service.ts";
 
 const logger = createLogger("langwatch:evaluation:guardrail-check");
 
@@ -68,11 +69,13 @@ export class EvaluationGuardrailCheckService {
           data: guardrailDataOf(input),
           settings: input.settings,
           ...(input.workflowId ? { workflowId: input.workflowId } : {}),
+          ...(input.evaluatorId ? { evaluatorId: input.evaluatorId } : {}),
           ...(typeof input.evaluatorVersion === "number"
             ? { evaluatorVersion: input.evaluatorVersion }
             : {}),
           signal,
           guardrailDirection: input.direction,
+          onlineEvaluation: { id: input.guardrail.monitorId, name: input.guardrail.name },
           verdictEngine: input.verdictEngine,
         }),
       });
@@ -142,20 +145,4 @@ function guardrailDataOf(input: GuardrailCheckInput): RunEvaluatorInput["data"] 
 function guardrailDecisionOf(result: SingleEvaluationResult): "block" | "allow" | "error" {
   if (result.status === "error") return "error";
   return result.status === "processed" && result.passed === false ? "block" : "allow";
-}
-
-/** Settles with the work, or rejects as soon as the signal aborts even if the work ignores it. */
-function untilAborted<T>({ work, signal }: { work: Promise<T>; signal: AbortSignal }): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(signal.reason);
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener("abort", onAbort, { once: true });
-    work
-      .finally(() => signal.removeEventListener("abort", onAbort))
-      .then(resolve)
-      .catch(reject);
-  });
 }

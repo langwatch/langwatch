@@ -4,13 +4,17 @@
  * under the evaluation's id, an evaluate call under an id of its own, which the results never read.
  * @see modules/evaluation/specs/online-evaluation-results.feature
  */
-import { createRestRuntime } from "@langwatch/api/rest";
-import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
+import type {
+  EvaluationApi,
+  ReportEvaluationCommandData,
+  RunEvaluatorInput,
+} from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 
@@ -18,6 +22,7 @@ function doorOver(app: EvaluationApi) {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -25,6 +30,9 @@ function doorOver(app: EvaluationApi) {
     },
   });
   const mounted = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
@@ -41,7 +49,9 @@ function doorOver(app: EvaluationApi) {
 /** A project with one online evaluation, `rude-answers`, recording what each call reports. */
 function appWithOnlineEvaluation() {
   const reported: Partial<ReportEvaluationCommandData>[] = [];
+  const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
+    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async () => ({
@@ -57,9 +67,12 @@ function appWithOnlineEvaluation() {
       reported.push(input);
     },
     recordEvaluationCost: async () => ({ id: "cost-1" }),
-    runEvaluator: async () => ({ status: "processed", passed: true, score: 1, details: "fine" }),
+    runEvaluator: async (input) => {
+      runs.push(input);
+      return { status: "processed", passed: true, score: 1, details: "fine" };
+    },
   } as Partial<EvaluationApi>);
-  return { app, reported };
+  return { app, reported, runs };
 }
 
 describe("the evaluate door on an online evaluation's slug", () => {
@@ -102,6 +115,20 @@ describe("the evaluate door on an online evaluation's slug", () => {
   });
 
   describe("when it is called as an evaluate call and as a guardrail call", () => {
+    /** @scenario "A guardrail's call names the online evaluation it is made for" */
+    it("charges only the guardrail call to the online evaluation", async () => {
+      const { app, runs } = appWithOnlineEvaluation();
+      const call = doorOver(app);
+
+      await call("/api/guardrails/rude-answers/evaluate");
+      await call("/api/evaluations/rude-answers/evaluate");
+
+      expect(runs.map((run) => run.onlineEvaluation)).toEqual([
+        { id: "monitor_rude", name: "Rude answers" },
+        undefined,
+      ]);
+    });
+
     /** @scenario "The legacy evaluate route reports the evaluate origin on every call" */
     it("reports origin evaluate on each run", async () => {
       const { app, reported } = appWithOnlineEvaluation();

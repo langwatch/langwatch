@@ -8,6 +8,8 @@ import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
   type ClassifiedClusteringError,
+  TOPIC_CLUSTERING_RUN_MODE,
+  TOPIC_CLUSTERING_SKIP_REASON,
   topicClusteringRequestedEventDataSchema,
   topicClusteringRunCompletedEventDataSchema,
   topicClusteringRunFailedEventDataSchema,
@@ -320,6 +322,10 @@ export interface TopicClusteringDispatchDeps {
   metrics: TopicClusteringMetrics;
   maxAttempts?: number;
   clock?: () => number;
+  /** A project whose organisation nobody stands in runs no page; its run ends skipped (ADR-209). */
+  mayRunScheduledWork: (input: { projectId: string }) => Promise<boolean>;
+  /** A project whose topics come from its topic evaluation runs no page and records nothing. */
+  readsFromEvaluation?: (input: { projectId: string }) => Promise<boolean>;
 }
 
 /** Everything a page's bookkeeping needs to identify itself in logs/events. */
@@ -461,6 +467,55 @@ function clusteringPageOf({
   };
 }
 
+/**
+ * Whether the page ended on its organisation's standing (ADR-209). A suspended one ends the run
+ * as skipped; an unreadable standing retries, and its last attempt fails the run. Either frees
+ * the run's slot.
+ */
+async function endedByStanding({
+  deps,
+  context,
+  lastAttempt,
+  at,
+}: {
+  deps: TopicClusteringDispatchDeps;
+  context: PageContext;
+  lastAttempt: boolean;
+  at: number;
+}): Promise<boolean> {
+  const commands = deps.commands;
+  let mayRun: boolean;
+  try {
+    mayRun = await deps.mayRunScheduledWork({ projectId: context.projectId });
+  } catch (error) {
+    if (!lastAttempt) throw error;
+    deps.metrics.incrementPageTotal({ outcome: "failed_final" });
+    await recordClusteringFailure({
+      commands,
+      context,
+      occurredAt: at,
+      error,
+      classified: deps.classifyError(error),
+    });
+    return true;
+  }
+  if (mayRun) return false;
+  logger.info(context, "Skipped a clustering page: nobody in the project's organisation stands");
+  // Thrown on, so the outbox retries: no page ran, and a run left open would hold its slot.
+  await commands.recordClusteringRunCompleted({
+    tenantId: context.projectId,
+    occurredAt: at,
+    runId: context.runId,
+    page: context.page,
+    mode: TOPIC_CLUSTERING_RUN_MODE.INCREMENTAL,
+    tracesProcessed: 0,
+    topicsCount: 0,
+    subtopicsCount: 0,
+    skippedReason: TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED,
+  });
+  return true;
+}
+
 // The `run` intent executor (ADR-051 §4): one clustering page per dispatch.
 // At-least-once + idempotent; outcome commands carry deterministic idempotency keys.
 export function createTopicClusteringRunHandler(
@@ -477,6 +532,25 @@ export function createTopicClusteringRunHandler(
       page: payload.page,
       attempt: intentContext.attempt,
     };
+
+    if (
+      await endedByStanding({
+        deps,
+        context,
+        lastAttempt: intentContext.attempt >= maxAttempts,
+        at: clock(),
+      })
+    ) {
+      return;
+    }
+
+    if (await deps.readsFromEvaluation?.({ projectId: context.projectId })) {
+      logger.info(
+        context,
+        "Skipped a clustering page: the project's topics come from its evaluation",
+      );
+      return;
+    }
 
     await announceRunStarted({ commands, context, occurredAt: clock() });
 

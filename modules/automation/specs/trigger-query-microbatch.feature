@@ -28,14 +28,6 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       And a result of another evaluation is not queued
 
     @unit
-    Scenario: A result collapsed into its trace's pending job is still queued for the micro-batch
-      Given the project has a trigger on evaluations with "EvaluatorId = 'monitor_1'" and a custom SQL condition
-      And a result of monitor_1 and a result of monitor_2 of one trace collapse into one pending job carrying only monitor_2's
-      When the job is handled
-      Then the trace's stored results are checked too and monitor_1's result is queued by its own id
-      And when the carried result holds as well, every stored result that holds is queued beside it
-
-    @unit
     Scenario: With the flag off nothing is queued and nothing runs
       Given release_online_evaluations_editor is off for the project
       And the project has a micro-batch trigger
@@ -50,6 +42,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When the tick runs the page pass as the project and a row comes back for one trace
       Then one match is recorded for that trace, marked confirmed by the micro-batch
       And the two projected traces without a row leave the queue
+
+    @unit
+    Scenario: A saved automation keeps matching in a project that restricts tool calls
+      Given a micro-batch trigger whose query reads tool calls, in a project that restricts them
+      When the tick runs the page pass and a row comes back for a trace
+      Then the match is recorded, as it is without the restriction
 
     @unit
     Scenario: Settlement does not confirm a micro-batch match again in memory
@@ -135,6 +133,152 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then no page pass runs and no match is recorded
       And every trace stays queued with no tick counted
 
+  Rule: A query the privacy settings refuse pauses its automation and says so
+
+    # The run reads as the project itself, which sees trace input and output only where the privacy
+    # settings show them to everybody. The refusal is right; stopping in silence is not.
+
+    @unit
+    Scenario: A query that reads hidden output pauses on the second tick in a row that refuses it
+      Given an active automation whose query reads trace output
+      And the privacy settings hide trace output from the project's own runs
+      When two ticks in a row refuse its query
+      Then the automation is paused after the second tick, not the first
+      And the pause names trace output and the time the automation stopped checking
+      And the project's admins get one email that says why and how to switch it back on
+
+    @unit
+    Scenario: A refused tick of an automation counts even when its run starts late
+      Given an automation whose query is refused on a tick that started 50 seconds late
+      When the next tick starts on time and refuses it too
+      Then the automation is paused after that tick
+
+    @unit
+    Scenario: An id kept for the next trigger tick is due by it, however late the run started
+      Given a run that started late for its tick
+      When it keeps a trace for the next tick
+      Then the trace is due when the next tick starts on time
+      And no later batch of the same run reads it again
+
+    @unit
+    Scenario: A trigger run is told the tick it is for
+      Given a tick at 09:15 whose run starts late
+      When the project's run is asked for
+      Then it is told 09:15, not the time it started
+
+    @unit
+    Scenario: One refused tick between two accepted ones pauses nothing
+      Given an automation whose query was refused on one tick
+      When the next tick accepts it and a later tick refuses it once more
+      Then the automation is still active and no email is sent
+
+    @unit
+    Scenario: An unreadable privacy policy pauses nothing in any project
+      Given 50 projects, each with an automation whose query reads trace output and one queued trace
+      When the privacy policy cannot be read for three ticks
+      Then no automation is paused and no email is sent
+      And every trace stays queued with no tick counted
+      And every trace is matched once the policy can be read again
+
+    @unit
+    Scenario: An unreadable privacy policy stops only the automations that read hidden content
+      Given two automations and a queued trace, one of which reads trace output
+      When the privacy policy cannot be read
+      Then the match of the other automation is recorded
+      And the trace stays queued for the first with no tick counted
+
+    @unit
+    Scenario: A query refused for its own shape is not paused as a privacy refusal
+      Given an automation whose query is refused for something other than what it may read
+      When two ticks in a row refuse it
+      Then the automation stays active
+
+    @unit
+    Scenario: A query edited after it was read is not paused for its old text
+      Given an automation whose query was refused on one tick
+      When a member saves another query before the next tick refuses the old one
+      Then the automation stays active with its new query
+
+    @unit
+    Scenario: A query saved while its pause is decided is not paused
+      Given an automation whose query two ticks in a row refused
+      When a member saves another query, or switches it off, just before the pause is written
+      Then the pause is not written and no email is sent
+
+    # Switched off and on, or saved, since: what the run read is no longer how the automation is set.
+    @unit
+    Scenario: A refused run that began before the automation was last saved is not counted
+      Given an automation whose query was refused on one tick
+      When a member switches it off and on while the next run is still reading
+      And that run refuses the query
+      Then the refusal is not counted and the automation stays active
+
+    @unit
+    Scenario: The pause releases the Slack connection before it is written
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When the pause is written
+      Then its Slack connection was released before, so the pause undoes no later switch on
+
+    @unit
+    Scenario: A pause overtaken by a save gives the Slack connection back
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When its Slack connection is released and a member saves another query before the pause is written
+      Then the automation stays active and holds its Slack connection again
+
+    @unit
+    Scenario: A Slack connection given back while the automation is switched off is released
+      Given an overtaken pause that is giving the Slack connection back
+      When a member switches the automation off, or deletes it, at the same moment
+      Then the connection ends released, so it can be deleted
+
+    @unit
+    Scenario: Switching off releases a Slack connection claimed again meanwhile
+      Given a member who switches an automation off or deletes it, which releases its Slack connection
+      When an overtaken pause claims the connection again before that change is written
+      Then the connection ends released, and an automation switched on again right after keeps its own
+
+    @unit
+    Scenario: A Slack connection that cannot be released is tried again on the next tick
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When its Slack connection cannot be released
+      Then the automation stays active and no email is sent
+      And the next refused tick releases it and pauses the automation
+
+    # The first refusal lives on the automation's own row, so every write to it can be conditional.
+    @unit
+    Scenario: An accepted tick whose reset fails is read again
+      Given an automation whose query was refused on one tick
+      When the next tick accepts it and the first refusal cannot be cleared
+      Then every trace stays queued with no tick counted and no match is recorded
+
+    @integration
+    Scenario: The stored refusal pauses only the query and the refusal it was counted for
+      Given an automation whose first refusal is stored
+      When the pause is written for another query, another first refusal or an automation switched off
+      Then the automation is left as it is
+      And a new query, or switching it on again, starts the count over
+      And a run that began before the automation was last saved counts for nothing
+      And the time of a run, noted on the automation, is not a save
+
+    @unit
+    Scenario: A new query clears the reason its old one was paused for
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When a member saves another query
+      Then the pause reason and time are cleared and the automation stays off
+      And saving anything else keeps them
+
+    @integration
+    Scenario: A pause written while a new query is being saved is cleared with it
+      Given a member is saving another query over a refused one
+      When the pause for the old query is written just before the save
+      Then the saved automation carries no pause reason or time
+
+    @unit
+    Scenario: The email that cannot be sent does not undo the pause
+      Given an automation about to be paused for a refused query
+      When the email fails to send
+      Then the automation is still paused
+
   Rule: A project holds at most 10 micro-batch triggers
 
     @integration
@@ -144,6 +288,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       When another one is created
       Then it is refused with "trigger_microbatch_limit"
       And updating one of the 10 is still accepted
+
+    @unit
+    Scenario: The micro-batch limit's message names the limit and where to make room
+      When a save is refused with trigger_microbatch_limit and limit 10
+      Then the message says a project can run up to 10 automations checked once a minute and this save would go over
+      And it says to delete one on the Automations page, save fewer, or keep to conditions checked as each trace settles
 
     @integration
     Scenario: A micro-batch query that does not select TraceId is refused

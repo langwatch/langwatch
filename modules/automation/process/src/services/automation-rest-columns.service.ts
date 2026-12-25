@@ -1,4 +1,5 @@
 /** The columns a public-API create or update writes, each refused before any secret persists. */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   buildGraphAlertTriggerData,
   buildReportTriggerData,
@@ -48,12 +49,13 @@ import {
 import {
   assertNoGraphRuleBesideValue,
   readValueAlertRule,
+  valueAlertActionParams,
   valueAlertActionParamsUpdate,
 } from "../rules/value-alert.rules.ts";
 import {
   AutomationRestConditionService,
   type AutomationRestConditionCollaborators,
-  type QueryUpdate,
+  type CheckedQueryUpdate,
 } from "./automation-rest-condition.service.ts";
 import type { AutomationService } from "./automation.service.ts";
 
@@ -84,7 +86,9 @@ export class AutomationRestColumnsService {
   }
 
   /** The query columns an update writes; see AutomationRestConditionService.queryUpdate. */
-  queryUpdate(input: UpdateArgs): Promise<QueryUpdate> {
+  queryUpdate(
+    input: UpdateArgs & { saver: LangWatchQLStatementSaver },
+  ): Promise<CheckedQueryUpdate> {
     return this.condition.queryUpdate(input);
   }
 
@@ -101,14 +105,16 @@ export class AutomationRestColumnsService {
     projectId,
     input,
     actorId,
+    saver,
   }: {
     id: string;
     projectId: string;
     input: AutomationRestCreateInput;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<RowColumns> {
     const query = normaliseStatedQuery(input.query);
-    if (query) return this.queryColumns({ projectId, input, query, actorId });
+    if (query) return this.queryColumns({ projectId, input, query, actorId, saver });
     assertPersistActionHasSource({ action: input.action, actionParams: input.actionParams, query });
     if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
     if (input.valueAlert !== undefined) {
@@ -188,11 +194,13 @@ export class AutomationRestColumnsService {
     input,
     query,
     actorId,
+    saver,
   }: {
     projectId: string;
     input: AutomationRestCreateInput;
     query: string;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<RowColumns> {
     assertQueryStandsAlone({
       filterQuery: input.filterQuery,
@@ -209,6 +217,7 @@ export class AutomationRestColumnsService {
       projectId,
       query,
       monitorId: input.monitorId ?? null,
+      saver,
     });
     assertLabelRemovalNamesEvaluation({
       action: input.action,
@@ -221,6 +230,7 @@ export class AutomationRestColumnsService {
       action: input.action,
       stated: input.valueAlert,
       stored: undefined,
+      owner: { monitorId: planned.monitorId, customGraphId: input.customGraphId ?? null },
     });
     const delivery = await this.persistedDelivery({
       action: input.action,
@@ -236,7 +246,7 @@ export class AutomationRestColumnsService {
       alertType: input.alertType ?? null,
       filters: {},
       filterQuery: null,
-      actionParams: { ...delivery, ...rule },
+      actionParams: valueAlertActionParams({ base: delivery, rule }),
       ...templateColumns(input.templates),
     };
   }
@@ -334,6 +344,7 @@ export class AutomationRestColumnsService {
     input,
     actorId,
     matchPlan,
+    monitorId,
   }: {
     projectId: string;
     stored: Trigger;
@@ -341,6 +352,8 @@ export class AutomationRestColumnsService {
     actorId: string;
     /** The plan this save writes: null clears it, undefined keeps the stored one. */
     matchPlan?: TriggerMatchPlan | null;
+    /** The evaluation the trigger follows once this save is stored, null when none. */
+    monitorId: string | null;
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
     const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
     if (plan?.shape === "value" || input.valueAlert !== undefined) {
@@ -363,7 +376,14 @@ export class AutomationRestColumnsService {
               actorId,
               stored: stored.actionParams,
             });
-      return valueAlertActionParamsUpdate({ stored, plan, matchPlan, input, delivery });
+      return valueAlertActionParamsUpdate({
+        stored,
+        plan,
+        matchPlan,
+        monitorId,
+        input,
+        delivery,
+      });
     }
     const statedRule = readStatedRule({ stored, input });
     const rule =

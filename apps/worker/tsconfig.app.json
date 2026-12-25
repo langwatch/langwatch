@@ -234,7 +234,13 @@
       "path": "../../modules/trace/contract/tsconfig.build.json"
     },
     {
+      "path": "../../modules/topic/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/test-harness/tsconfig.build.json"
+    },
+    {
+      "path": "../../packages/system-migrations/tsconfig.build.json"
     },
     {
       "path": "../../packages/secrets/tsconfig.build.json"
@@ -255,6 +261,12 @@
       "path": "../../modules/organization/contract/tsconfig.build.json"
     },
     {
+      "path": "../../modules/ops/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/monitor/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/module/tsconfig.build.json"
     },
     {
@@ -270,7 +282,13 @@
       "path": "../../packages/eventing/tsconfig.build.json"
     },
     {
+      "path": "../../modules/evaluator/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/evaluation/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../enterprise/modules/licensing/contract/tsconfig.build.json"
     },
     {
       "path": "../../modules/data-privacy/contract/tsconfig.build.json"
@@ -283,6 +301,12 @@
     },
     {
       "path": "../../modules/automation/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/annotation/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/account-suspension/contract/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).

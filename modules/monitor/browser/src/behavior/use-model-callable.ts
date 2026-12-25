@@ -14,8 +14,11 @@ export function useModelCallable({
   model: string;
   enabled: boolean;
 }): boolean {
-  const providers = monitorApi.modelProvider.getAllForProject.useQuery({ projectId }, { enabled });
-  if (!enabled || !providers.data) return true;
+  const providers = monitorApi.modelProvider.listAllForProjectForFrontend.useQuery(
+    { projectId },
+    { enabled },
+  );
+  if (!enabled || providers.isError || !providers.data) return true;
   const provider = model.split("/")[0] ?? "";
-  return providers.data[provider]?.enabled === true;
+  return providers.data.some((row) => row.provider === provider && row.enabled);
 }

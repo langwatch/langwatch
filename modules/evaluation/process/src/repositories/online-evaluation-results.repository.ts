@@ -2,6 +2,7 @@
  * The online evaluation results read model over `evaluation_runs`: each run at its latest
  * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
  */
+import type { BatchWindowRunCounts } from "../rules/evaluation-batch.rules.ts";
 import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
 
 export type OnlineEvaluationResultGranularity = "hour" | "day" | "week";
@@ -33,6 +34,8 @@ export type OnlineEvaluationResultBucket = {
   judgeCacheReadTokens: number;
   firstRunAt: number;
   lastRunAt: number;
+  /** When the newest result was written; the other two times are of the runs' traces. */
+  lastJudgedAt: number;
 };
 
 export type OnlineEvaluationResultBucketQuery = {
@@ -43,6 +46,8 @@ export type OnlineEvaluationResultBucketQuery = {
   granularity: OnlineEvaluationResultGranularity;
   timeZone: string;
   byVersion: boolean;
+  /** Conversation-level evaluations: only the latest run of each conversation counts (ADR-260). */
+  conversationMonitorIds?: readonly string[];
 };
 
 /** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
@@ -54,6 +59,8 @@ export type OnlineEvaluationScoreQuery = {
   startMs: number;
   endMs: number;
   bins: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
 };
 
 /** Equal-width bins between the lowest and highest score; all in the first when they match. */
@@ -68,4 +75,124 @@ export abstract class OnlineEvaluationResultsRepository {
   abstract findScoreSpread(
     input: OnlineEvaluationScoreQuery,
   ): Promise<OnlineEvaluationScoreSpread | null>;
+  /**
+   * Each listed window's counts over the runs that recorded it, in their order: each trace once,
+   * as its latest run's outcome; null where no run recorded the window (ADR-261 §7).
+   */
+  abstract findBatchCounts(
+    input: OnlineEvaluationBatchCountsQuery,
+  ): Promise<(BatchWindowRunCounts | null)[]>;
+  /** How many of the topics' items each named evaluation has a verdict on; none-sharing omitted. */
+  abstract findTopicOutcomeOverlap(
+    input: OnlineEvaluationTopicOutcomeQuery,
+  ): Promise<OnlineEvaluationTopicOverlap[]>;
+  /** Each topic's items at their latest topic, and with an outcome, its verdicts on them. */
+  abstract findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]>;
+  /**
+   * The counted results that errored, by their error text, and that were skipped, by their skip
+   * details: up to `limit` texts of each kind, most frequent first, cut to the shown length.
+   */
+  abstract findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]>;
+  /**
+   * Which of the named traces hold a good result, each run at its latest revision: processed, or
+   * the evaluator's own skip. A skip by what kept it from running is none (ADR-277).
+   */
+  abstract findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]>;
+  /** Up to `limit` counted results, newest first, each with its stored text whole, unredacted. */
+  abstract findLatestResults(
+    input: OnlineEvaluationLatestResultQuery,
+  ): Promise<StoredLatestResult[]>;
 }
+
+export type OnlineEvaluationJudgedTracesQuery = {
+  tenantId: string;
+  monitorId: string;
+  traceIds: readonly string[];
+  /** The version that would judge them now; null for an evaluation that names none. */
+  evaluatorVersion: number | null;
+  startMs: number;
+  endMs: number;
+};
+
+/** A trace with a good result: at the version asked for, at another one, or both. */
+export type JudgedTrace = { traceId: string; atVersion: boolean; atOtherVersion: boolean };
+
+export type OnlineEvaluationLatestResultQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  limit: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+/** A processed, errored or skipped result; `text` is its details, or its error text on an error. */
+export type StoredLatestResult = {
+  evaluationId: string;
+  traceId: string;
+  conversationId: string | null;
+  scheduledAt: number;
+  status: "processed" | "error" | "skipped";
+  passed: boolean | null;
+  score: number | null;
+  label: string | null;
+  text: string | null;
+  /** The code a skip was stored with, when it has one. */
+  skipCode?: string;
+};
+
+export type OnlineEvaluationFailureReasonQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  /** How many texts of each kind to read. */
+  limit: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+export type FailureReason = {
+  status: "error" | "skipped";
+  message: string;
+  count: number;
+  /** The code a skip was stored with, when it has one. */
+  skipCode?: string;
+};
+
+/**
+ * The window of one topic clustering evaluation. Items are keyed by their conversation, or their
+ * trace when they have none, and a skipped result never counts (ADR-262 §10).
+ */
+export type OnlineEvaluationTopicWindow = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+};
+
+export type OnlineEvaluationTopicOutcomeQuery = OnlineEvaluationTopicWindow & {
+  candidateMonitorIds: readonly string[];
+};
+
+export type OnlineEvaluationTopicOverlap = { monitorId: string; sharedItems: number };
+
+export type OnlineEvaluationTopicCountsQuery = OnlineEvaluationTopicWindow & {
+  outcomeMonitorId: string | null;
+};
+
+/** One topic's items, and of them, how many the outcome judged and how many it passed. */
+export type TopicItemCounts = {
+  topic: string;
+  items: number;
+  conversations: number;
+  judged: number;
+  passed: number;
+};
+
+export type OnlineEvaluationBatchCountsQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndsMs: readonly number[];
+};

@@ -21,7 +21,7 @@ import (
 const (
 	// ReviewEventFile starts the verdict on each submitted review.
 	ReviewEventFile = ".github/workflows/review-gate.yml"
-	// ReviewCheckFile posts the required "review" check from main.
+	// ReviewCheckFile posts the required "review" status from main.
 	ReviewCheckFile = ".github/workflows/review-check.yml"
 	// ReviewCheck is the check main's ruleset requires.
 	ReviewCheck = "review"
@@ -31,10 +31,16 @@ const (
 	reviewHeadSHA     = "${{ github.event.workflow_run.head_sha }}"
 	reviewEventOnly   = "pull_request_review"
 	reviewVerdictOnly = "workflow_run"
+	// reviewEventIf skips only comment reviews, which never change the verdict; a dismissal's state is "dismissed".
+	reviewEventIf = "github.event.review.state != 'commented'"
+	// reviewCheckIf skips only a comment review's run: a failed or cancelled trigger still gets its verdict.
+	reviewCheckIf = "github.event.workflow_run.conclusion != 'skipped'"
+	// reviewCheckGroup keeps skipped runs apart, because a new run cancels the pending one in its group.
+	reviewCheckGroup = "review-check-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.conclusion == 'skipped' }}"
 )
 
 // reviewCheckPermissions are all the verdict job may hold.
-var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "read", "pull-requests": "read"}
+var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "read", "pull-requests": "read", "statuses": "write"}
 
 var (
 	gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
@@ -46,8 +52,8 @@ var (
 
 // reviewEventKeys are all a trigger's workflow, job and step may set.
 var reviewEventKeys = map[string][]string{
-	"workflow": {"concurrency", "jobs", "name", "on", "permissions"},
-	"job":      {"permissions", "runs-on", "steps", "timeout-minutes"},
+	"workflow": {"jobs", "name", "on", "permissions"},
+	"job":      {"if", "permissions", "runs-on", "steps", "timeout-minutes"},
 	"step":     {"name", "run"},
 }
 
@@ -56,7 +62,7 @@ var reviewEventTypes = []string{"dismissed", "submitted"}
 
 // verdictPins are what the verdict script must contain: strict errors, the
 // head commit in its PR match and its post, and the bot.
-var verdictPins = []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `-f head_sha="$HEAD_SHA"`, `"$BOT"`}
+var verdictPins = []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `"repos/$REPO/statuses/$HEAD_SHA"`, `-f context=review`, `"$BOT"`}
 
 type reviewTriggers struct {
 	Name string               `yaml:"name"`
@@ -70,9 +76,9 @@ type reviewTrigger struct {
 }
 
 // ReviewGate checks the two review workflows: review-gate.yml only echoes on
-// each submitted or dismissed review, and review-check.yml runs from main and
-// posts the "review" check from the head's verdict. Neither has a "review" job.
-// It does not scan other workflows, which could still forge the check.
+// each submitted or dismissed review but a comment, and review-check.yml runs
+// from main and posts the "review" status from the head's verdict. Neither has
+// a "review" job. Other workflows, which could forge the check, are not scanned.
 func ReviewGate(root string) ([]string, error) {
 	event, eventOn, problems, err := loadReviewWorkflow(root, ReviewEventFile)
 	if err != nil || event == nil {
@@ -169,13 +175,25 @@ func reviewEventProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 		if steps := workflow.Jobs[name].Steps; len(steps) != 1 || !echoOnly.MatchString(strings.TrimSpace(steps[0].Run)) {
 			problems = append(problems, fmt.Sprintf("%s: job %s must be one step that only echoes a plain string", ReviewEventFile, name))
 		}
+		problems = append(problems, reviewIfProblems(workflow, name, reviewEventIf)...)
 	}
 
 	return append(problems, extraKeyProblems(triggers.Raw)...)
 }
 
+// reviewIfProblems reports a job whose condition is not exactly want: any
+// other one could skip a verdict or run a machine for each comment.
+func reviewIfProblems(workflow *ciscan.Workflow, name, want string) []string {
+	if workflow.Jobs[name].If == want {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%s: job %s's if must be exactly %s", workflow.Path, name, want)}
+}
+
 // extraKeyProblems reports any key the trigger sets beyond reviewEventKeys,
-// such as env, if, shell, container or defaults, that could add a side effect.
+// such as env, concurrency, shell, container or defaults, that could add a
+// side effect or cancel a verdict's run.
 func extraKeyProblems(raw []byte) []string {
 	var file struct {
 		Keys map[string]yaml.Node `yaml:",inline"`
@@ -218,32 +236,49 @@ func reviewCheckProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 	if !slices.Equal(trigger.Workflows, []string{reviewEventName}) || !slices.Equal(trigger.Types, []string{"completed"}) {
 		problems = append(problems, fmt.Sprintf("%s: %s must list workflows [%s] and types [completed]", ReviewCheckFile, reviewVerdictOnly, reviewEventName))
 	}
+	if workflow.Concurrency.Group != reviewCheckGroup || workflow.Concurrency.CancelInProgress != false {
+		problems = append(problems, fmt.Sprintf("%s: concurrency must be exactly group %s with cancel-in-progress: false, so a comment's run never cancels a verdict's", ReviewCheckFile, reviewCheckGroup))
+	}
 	for _, name := range workflow.JobNames() {
-		permissions := workflow.EffectivePermissions(name)
-		if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
-			problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read", ReviewCheckFile, name))
-		}
+		problems = append(problems, reviewCheckJobProblems(workflow, name)...)
 	}
 	if !slices.ContainsFunc(workflow.JobNames(), func(name string) bool { return decidesFromHead(workflow.Jobs[name]) }) {
-		problems = append(problems, fmt.Sprintf("%s: needs a run step whose env sets HEAD_SHA to %s and BOT to %s and whose script has %s, and no < <( that hides a failure",
+		problems = append(problems, fmt.Sprintf("%s: needs a run step with no if, first in its job, whose env sets HEAD_SHA to %s and BOT to %s and whose script has %s, and no < <( that hides a failure",
 			ReviewCheckFile, reviewHeadSHA, ReviewBot, strings.Join(verdictPins, ", ")))
 	}
 
 	return problems
 }
 
-// decidesFromHead reports a step pinned to the run's head commit and the bot
-// whose script fails on any gh failure.
-func decidesFromHead(job ciscan.Job) bool {
-	for i := range job.Steps {
-		step := &job.Steps[i]
-		pinned := strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot
-		if pinned && !strings.Contains(step.Run, "< <(") && !slices.ContainsFunc(verdictPins, func(pin string) bool { return !strings.Contains(step.Run, pin) }) {
-			return true
-		}
+// reviewCheckJobProblems reports one verdict job whose condition, concurrency,
+// needs or permissions could skip, cancel or over-privilege the verdict.
+func reviewCheckJobProblems(workflow *ciscan.Workflow, name string) []string {
+	problems := reviewIfProblems(workflow, name, reviewCheckIf)
+	job := workflow.Jobs[name]
+	if !job.Concurrency.IsZero() {
+		problems = append(problems, fmt.Sprintf("%s: job %s must have no concurrency, which could cancel another head's verdict", ReviewCheckFile, name))
+	}
+	if !job.Needs.IsZero() {
+		problems = append(problems, fmt.Sprintf("%s: job %s must have no needs: a failed one would skip the verdict", ReviewCheckFile, name))
+	}
+	permissions := workflow.EffectivePermissions(name)
+	if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
+		problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read, statuses: write", ReviewCheckFile, name))
 	}
 
-	return false
+	return problems
+}
+
+// decidesFromHead reports an unconditional first step (an earlier failure would
+// skip it) pinned to the run's head commit and the bot, failing on any gh failure.
+func decidesFromHead(job ciscan.Job) bool {
+	if len(job.Steps) == 0 {
+		return false
+	}
+	step := &job.Steps[0]
+	pinned := step.If == "" && strings.TrimSpace(step.Env["HEAD_SHA"]) == reviewHeadSHA && strings.TrimSpace(step.Env["BOT"]) == ReviewBot
+
+	return pinned && !strings.Contains(step.Run, "< <(") && !slices.ContainsFunc(verdictPins, func(pin string) bool { return !strings.Contains(step.Run, pin) })
 }
 
 // reviewSafetyProblems: both workflows run for forks' reviews, so no step

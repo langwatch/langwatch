@@ -7,7 +7,7 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 
 import { isAccessHeld, type LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
-import { heldLwqlGates, type LwqlGate } from "../rules/lwql-gate.rules.ts";
+import { heldLwqlGates, LWQL_CONTENT_GATES, type LwqlGate } from "../rules/lwql-gate.rules.ts";
 import type { LangWatchQLViewDedup } from "../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewJoin } from "../rules/lwql-view-join-shape.rules.ts";
 
@@ -71,6 +71,8 @@ export interface LangWatchQLViewColumn {
    * a live run. A result's completeness never counts such a column as missing.
    */
   readonly nullIsValue?: boolean;
+  /** Set when a value can be a whole JSON document, which makes a read of the column heavy. */
+  readonly isWide?: true;
 }
 
 /**
@@ -104,6 +106,8 @@ export interface LangWatchQLPostgresMapping {
    * view's WHERE clause because the reader role sees only that view.
    */
   readonly rowFilter?: string;
+  /** SQL over the base alias the approved view exposes a column as, keyed by exposed name. */
+  readonly columnExpressions?: Readonly<Record<string, string>>;
   /**
    * Exposed columns naming one source row, set when {@link tenantPath} repeats that row once per
    * project of its team or organization. The LangWatchQL view keeps one copy per these columns,
@@ -198,7 +202,7 @@ export class LangWatchQLCatalogShapesService {
    * property (not a prototype method) since tests extract this unbound.
    */
   isContentGated = (column: LangWatchQLViewColumn): boolean => {
-    return column.gates.includes("input") || column.gates.includes("output");
+    return LWQL_CONTENT_GATES.some((gate) => column.gates.includes(gate));
   };
 
   /**

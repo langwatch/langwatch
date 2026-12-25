@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "skipped" }) {
@@ -29,6 +30,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: async ({ projectId }) => ownProof({ projectId }) },
@@ -72,7 +74,10 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
         traceId: "trace-1",
         evaluatorType: "lingua/language_detection",
         settings: null,
-        mappings: { mapping: { input: { source: "input" } }, expansions: [] },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        },
         level: "thread",
       });
 
@@ -91,7 +96,10 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
         traceId: "trace-1",
         evaluatorType: "lingua/language_detection",
         settings: null,
-        mappings: { mapping: { input: { source: "input" } }, expansions: [] },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        },
         level: "trace",
       });
 

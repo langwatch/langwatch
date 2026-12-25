@@ -1,14 +1,10 @@
 /** The authoring drawer's save: refuse a bad draft, persist its secrets, write its row. */
 import {
   AutomationTraceFilterInvalidError,
-  GraphAlertChannelUnsupportedError,
-  GraphAlertSeverityRequiredError,
-  GraphAlertThresholdRequiredError,
   hasActionableTriggerFilters,
   InvalidActionParamsError,
   MissingAnnotatorError,
   NotificationDeliveryError,
-  NOTIFY_TRIGGER_ACTIONS,
   ReportChannelUnsupportedError,
   TriggerAction,
   TriggerFiltersRequiredError,
@@ -44,7 +40,7 @@ import {
   assertPersistActionHasSource,
   assertValueAlertKeepsACondition,
 } from "../rules/trigger-query-save.rules.ts";
-import { readValueAlertRule } from "../rules/value-alert.rules.ts";
+import { readValueAlertRule, valueAlertActionParams } from "../rules/value-alert.rules.ts";
 import { assertKeptWebhookSecretsStayWithTheirDestination } from "../rules/webhook-kept-secrets.rules.ts";
 import { AutomationRowWriterService } from "./automation-row-writer.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
@@ -74,6 +70,7 @@ export type PlannedQuerySave = Readonly<{
   columns: TriggerQueryColumns;
   rule: Record<string, unknown>;
   parsedActionParams: Record<string, unknown>;
+  replacedActionParams?: unknown; // a replaced row's stored params: a create's kept secrets
 }>;
 
 /** What an update that states `query: null` writes: the query-born columns cleared. */
@@ -104,7 +101,7 @@ export class AutomationUpsertService {
     const { input, author } = args;
     const query = normaliseStatedQuery(input.query);
     if (query) {
-      const planned = await this.planQuerySave({ input, query });
+      const planned = await this.planQuerySave({ input, query, author });
       return this.writeQuerySave({ planned, author });
     }
     assertNoFollowUpWithoutQuery(input);
@@ -142,6 +139,7 @@ export class AutomationUpsertService {
     });
     const trigger = await this.rows.write({
       input,
+      author,
       data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,
       isGraphAlert,
     });
@@ -177,11 +175,15 @@ export class AutomationUpsertService {
   async planQuerySave({
     input,
     query,
+    author,
     batch,
+    replacedActionParams,
   }: {
     input: AutomationApiUpsertInput;
     query: string;
+    author: AutomationAuthor;
     batch?: TriggerQueryBatch;
+    replacedActionParams?: unknown;
   }): Promise<PlannedQuerySave> {
     const { queries } = this.collaborators;
     if (!queries) throw new TriggerQueryUnavailableError();
@@ -200,6 +202,7 @@ export class AutomationUpsertService {
       projectId: input.projectId,
       query,
       monitorId: input.monitorId ?? null,
+      saver: { userId: author.id },
       triggerId: input.triggerId ?? null,
       batch,
     });
@@ -222,15 +225,16 @@ export class AutomationUpsertService {
     // Checked here, not at the write, so a set refused for one action writes none of them.
     assertKeptWebhookSecretsStayWithTheirDestination({
       incoming: input.action === TriggerAction.SEND_WEBHOOK ? parsedActionParams : undefined,
-      existing: stored?.actionParams,
+      existing: stored?.actionParams ?? replacedActionParams,
     });
     const rule = readValueAlertRule({
       isValue: columns.matchPlan.shape === "value",
       action: input.action,
       stated: input.valueAlert,
       stored: stored?.actionParams,
+      owner: { monitorId: columns.monitorId, customGraphId: input.customGraphId ?? null },
     });
-    return { input, columns, rule, parsedActionParams };
+    return { input, columns, rule, parsedActionParams, replacedActionParams };
   }
 
   /** An update stating query null, or omitting it over a stored one, drops the query columns;
@@ -260,11 +264,11 @@ export class AutomationUpsertService {
     planned: PlannedQuerySave;
     author: AutomationAuthor;
   }): Promise<Trigger> {
-    const { input, columns, rule, parsedActionParams } = planned;
-    const delivery = await this.persistedActionParams({ input, author, parsedActionParams });
+    const { input, columns, rule } = planned;
+    const delivery = await this.persistedActionParams({ ...planned, author });
     const row = automationRowFor({
       input,
-      actionParams: { ...delivery, ...rule },
+      actionParams: valueAlertActionParams({ base: delivery, rule }),
       filterQuery: null,
       isGraphAlert: false,
       isReport: false,
@@ -280,6 +284,7 @@ export class AutomationUpsertService {
     };
     const trigger = await this.rows.write({
       input,
+      author,
       data,
       isGraphAlert: false,
       pinsImmediate: columns.triggerKind === "ALERT",
@@ -297,22 +302,16 @@ export class AutomationUpsertService {
     input,
     author,
     parsedActionParams,
-  }: {
-    input: AutomationApiUpsertInput;
+    replacedActionParams,
+  }: Pick<PlannedQuerySave, "input" | "parsedActionParams" | "replacedActionParams"> & {
     author: AutomationAuthor;
-    parsedActionParams: Record<string, unknown>;
   }): Promise<Record<string, unknown>> {
-    // Provider persist hooks (ADR-041 / ADR-040 §3): encrypt the secrets and
-    // resolve the "keep what is there" sentinels against the saved row.
+    // Persist hooks (ADR-041 / ADR-040 §3) encrypt; kept sentinels resolve from the saved row.
+    const { triggerId, projectId } = input;
     const loadExisting = async () =>
-      input.triggerId
-        ? (
-            await this.collaborators.automation.findById({
-              triggerId: input.triggerId,
-              projectId: input.projectId,
-            })
-          )?.actionParams
-        : undefined;
+      triggerId
+        ? (await this.collaborators.automation.findById({ triggerId, projectId }))?.actionParams
+        : replacedActionParams;
     const storedActionParams = await this.collaborators.providers.persistActionParamsFor(
       input.action,
       {
@@ -347,7 +346,7 @@ export class AutomationUpsertService {
       this.collaborators.automation.validateTemplateDraft(input.templates);
 
       if (isGraphAlert) {
-        await assertGraphAlertDraft({ input, rules: this.collaborators.rules });
+        await this.collaborators.rules.assertGraphAlertDraft(input);
       }
 
       // A report sends a rendered notification on a schedule - notify channels
@@ -478,22 +477,4 @@ export class AutomationUpsertService {
 
     throw err;
   }
-}
-
-/** A graph alert notifies only, and names its threshold, severity and a graph of its project. */
-async function assertGraphAlertDraft({
-  input,
-  rules,
-}: {
-  input: AutomationApiUpsertInput;
-  rules: AutomationRulesService;
-}): Promise<void> {
-  if (!NOTIFY_TRIGGER_ACTIONS.has(input.action)) throw new GraphAlertChannelUnsupportedError();
-  if (!input.graphAlert) throw new GraphAlertThresholdRequiredError();
-  if (!input.alertType) throw new GraphAlertSeverityRequiredError();
-
-  await rules.assertCustomGraphInProject({
-    customGraphId: input.customGraphId ?? "",
-    projectId: input.projectId,
-  });
 }

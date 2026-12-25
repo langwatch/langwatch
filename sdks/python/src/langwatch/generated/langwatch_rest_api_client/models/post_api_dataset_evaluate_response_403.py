@@ -23,11 +23,15 @@ class PostApiDatasetEvaluateResponse403:
         kind (str | Unset): Stable failure code, on the failures that carry one
         meta (PostApiDatasetEvaluateResponse403Meta | Unset): What the code needs to be acted on, such as the missing
             field
+        retryable (bool | Unset): True when the same call can simply be sent again
+        passed (bool | Unset): False on a guardrail call that was cut before it ran
     """
 
     error: str
     kind: str | Unset = UNSET
     meta: PostApiDatasetEvaluateResponse403Meta | Unset = UNSET
+    retryable: bool | Unset = UNSET
+    passed: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -38,6 +42,10 @@ class PostApiDatasetEvaluateResponse403:
         meta: dict[str, Any] | Unset = UNSET
         if not isinstance(self.meta, Unset):
             meta = self.meta.to_dict()
+
+        retryable = self.retryable
+
+        passed = self.passed
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -50,6 +58,10 @@ class PostApiDatasetEvaluateResponse403:
             field_dict["kind"] = kind
         if meta is not UNSET:
             field_dict["meta"] = meta
+        if retryable is not UNSET:
+            field_dict["retryable"] = retryable
+        if passed is not UNSET:
+            field_dict["passed"] = passed
 
         return field_dict
 
@@ -69,10 +81,16 @@ class PostApiDatasetEvaluateResponse403:
         else:
             meta = PostApiDatasetEvaluateResponse403Meta.from_dict(_meta)
 
+        retryable = d.pop("retryable", UNSET)
+
+        passed = d.pop("passed", UNSET)
+
         post_api_dataset_evaluate_response_403 = cls(
             error=error,
             kind=kind,
             meta=meta,
+            retryable=retryable,
+            passed=passed,
         )
 
         post_api_dataset_evaluate_response_403.additional_properties = d

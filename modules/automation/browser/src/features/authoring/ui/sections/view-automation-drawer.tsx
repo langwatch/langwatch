@@ -1,7 +1,7 @@
 import {
+  explainAutomationPause,
   isAutomationPauseReason,
   parseAutomationFiltersWire,
-  RUNAWAY_PAUSE_EXPLANATION,
 } from "@langwatch/automation-contract";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { Badge, Code, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
@@ -22,6 +22,10 @@ import {
 } from "../../../../behavior/use-automation-reads.ts";
 import { useAutomationHost } from "../../../../model/automation-host.ts";
 import { resolveSeriesLabel } from "../../../../model/graph-series.ts";
+import {
+  describeTriggerCondition,
+  describeValueAlertRule,
+} from "../../../../model/trigger-condition-words.ts";
 import { FilterDisplay } from "../../../../ui/elements/filter-display.tsx";
 import { EmailList, type TriggerActionParams } from "../../../overview/index.ts";
 import {
@@ -69,7 +73,10 @@ export function ViewAutomationDrawer({ automationId, onClose, onEdit }: ViewAuto
 
   const triggerQuery = useAutomation({ projectId, triggerId: automationId });
   const trigger = triggerQuery.data ?? undefined;
-  const isGraphAlert = !!trigger?.customGraphId;
+  const isQueryTrigger = !!trigger?.query;
+  const isValueAlert = isQueryTrigger && trigger?.matchPlan?.shape === "value";
+  // A graph alert moved onto a value query keeps its graph id; the query is what it watches now.
+  const isGraphAlert = !!trigger?.customGraphId && !isValueAlert;
   const isWebhook = trigger?.action === "SEND_WEBHOOK";
   const isSchedule = trigger?.triggerKind === "REPORT";
   const actionParams = (trigger?.actionParams ?? {}) as TriggerActionParams;
@@ -79,6 +86,7 @@ export function ViewAutomationDrawer({ automationId, onClose, onEdit }: ViewAuto
   const isUnconditioned =
     !!trigger &&
     !isGraphAlert &&
+    !isQueryTrigger &&
     !isSchedule &&
     matchesEveryTrace({ filterQuery: trigger.filterQuery, filters: trigger.filters });
 
@@ -159,7 +167,8 @@ export function ViewAutomationDrawer({ automationId, onClose, onEdit }: ViewAuto
           <HistorySection
             automationId={automationId}
             projectId={projectId}
-            isGraphAlert={isGraphAlert}
+            isGraphAlert={isGraphAlert || isValueAlert}
+            isValueAlert={isValueAlert}
             canRunConditions={!!traceQuery}
             isUnconditioned={isUnconditioned}
             isReport={isSchedule}
@@ -276,6 +285,18 @@ function conditionsSummaryOf({
       </Text>
     );
   }
+  if (trigger.query) {
+    return (
+      <VStack align="start" gap={1} width="full">
+        <Text textStyle="sm">
+          {describeValueAlertRule(trigger) ?? describeTriggerCondition(trigger)}
+        </Text>
+        <Code size="sm" variant="surface" whiteSpace="pre-wrap" wordBreak="break-word">
+          {trigger.query}
+        </Code>
+      </VStack>
+    );
+  }
   if (trigger.filterQuery) {
     // ADR-043: a trace-subject automation shows its search query, as the list's cell does.
     return (
@@ -324,18 +345,19 @@ function kindBadgeOf({
       </Badge>
     );
   }
+  if (trigger?.query) return <Badge colorPalette="gray">Watches a query</Badge>;
   if (trigger) return <Badge colorPalette="gray">Watches a trace filter</Badge>;
   return null;
 }
 
-/** Paused explains a silent automation first; `tabIndex` makes the runaway tooltip reachable. */
+/** Paused explains a silent automation first; `tabIndex` makes the reason's tooltip reachable. */
 function pausedBadgeOf({ trigger }: { trigger: ViewedTrigger | undefined }): React.ReactNode {
   if (!trigger || trigger.active) return null;
   if (!isAutomationPauseReason(trigger.pausedReason)) {
     return <Badge colorPalette="red">Paused</Badge>;
   }
   return (
-    <Tooltip content={RUNAWAY_PAUSE_EXPLANATION}>
+    <Tooltip content={explainAutomationPause(trigger.pausedReason)}>
       <Badge colorPalette="red" tabIndex={0}>
         Paused
       </Badge>

@@ -61,18 +61,90 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And a label outside the categories records an error, not a verdict
     And the model provider's own suite proves such a schema and deadline reach the model call
 
+  # A rerun of the same trace drifted at the provider's default temperature (a score moved by 0.13
+  # across five reruns, a wrong answer passed one time in three); at temperature 0 it did not.
+  @unit
+  Scenario: The judge asks for a deterministic verdict
+    When a pass/fail, a score and a category judge each run
+    Then each judgeStructured request asks for a deterministic verdict
+    And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
+
+  # With the pass/fail wording, long content scored about 0.2 higher here than in langevals.
+  @unit
+  Scenario: A score judge asks in the words langevals asks in
+    Given a score judge with the range 1 to 5
+    When it judges a trace
+    Then the system turn and the verdict tool's fields use langevals llm_score's wording, so a judge moved off langevals keeps its scores
+    And the system turn and the task name the range
+
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
     When it judges a trace
-    Then the prompt lists both categories with their descriptions
+    Then the task lists both categories with their descriptions
+    And the system turn and the verdict tool's fields use langevals llm_category's wording, so a judge moved off langevals keeps its labels
     And the verdict schema only accepts "solved" or "unsolved"
+
+  @unit
+  Scenario: A category label in other case, spacing or quotes is read as that category
+    Given a category judge with the categories "not applicable" and "Pass"
+    When the judge answers "Not Applicable", " pass " or "\"Pass\""
+    Then the run records "not applicable" or "Pass", the category's own name
+    And an answer that matches no category, or two of them, is still refused
+
+  @unit
+  Scenario: A label outside the categories records which field the judge got wrong
+    Given a category judge whose model answers a label that is not one of its categories
+    When the LLM judge runs
+    Then the run records an error saying the judge returned no verdict
+    And the error names the label field and the categories it had to pick from, never the judged content
+
+  @unit
+  Scenario: A paid judge call without a valid verdict records its cost on the error
+    Given a judge whose model answers at a cost, without a valid verdict
+    When the LLM judge runs
+    Then the run records an error that carries the call's cost
+    And a call that cost nothing records zero, and a call the provider refused records none
+
+  @unit
+  Scenario: A judge written as messages sends them in order with the variables filled
+    Given an LLM judge whose settings hold a system message, a user message reading {{output}},
+      an assistant message and a last user message
+    When it judges a trace with an output
+    Then the system turn is the system message with the verdict framing
+    And the user and assistant turns follow in their order, with {{output}} filled
+    And the output is sent once, where the user message names it
+
+  @unit
+  Scenario: A judge written as messages still sends the content its messages do not name
+    Given an LLM judge whose messages name {{output}} but not the input
+    When it judges a trace with an input and an output
+    Then the last user turn opens with the input section
+
+  @unit
+  Scenario: A judge whose messages end on an assistant message asks for the verdict last
+    Given an LLM judge whose last message is an assistant message
+    When it judges a trace
+    Then a user turn follows it, so the verdict is asked of a user turn
+
+  @unit
+  Scenario: Messages with no text read as the prompt
+    Given an LLM judge whose saved messages are empty or not a list of messages
+    When it judges a trace
+    Then the judge reads its prompt as a judge without messages does
 
   @unit
   Scenario: A judge with nothing to read is skipped without a call
     Given a trace whose mapped input, output and contexts are all empty
     When the LLM judge runs
     Then the run is skipped with "No content to evaluate" and no model is called
+
+  @unit
+  Scenario: A judge whose prompt names a filled variable reads it as its content
+    Given a trace whose input, output and contexts are empty
+    And the prompt names {{conversation}}, which the query fills with the conversation transcript
+    When the LLM judge runs
+    Then the model is called with the transcript in the task
 
   @unit
   Scenario: A category judge with no categories is skipped without a call
@@ -95,6 +167,34 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run is skipped saying the prompt leaves no room, and no model is called
 
   @unit
+  Scenario: A prompt variable never takes the room of the content
+    Given a judge whose prompt names a variable and content that together are over its max tokens
+    When it runs
+    Then the content keeps the room it needs, or half when it needs more
+    And a variable the prompt names twice counts twice
+    And variables that fit beside a long output are filled in while the output is cut
+    And a variable is left out, and named in the details, only when no useful part of it fits
+
+  @unit
+  Scenario: A prompt variable a little too large is cut keeping both ends
+    Given a judge with an output and a policy that are together over its max tokens
+    When the policy does not fit in the room the output leaves
+    Then the judge reads the output whole and the policy cut keeping its opening and its ending
+    And the run's details name the variable that was cut
+
+  @unit
+  Scenario: A name and the text that fills it are not both counted
+    Given a judge whose prompt names {{answer}} 80 times
+    When the prompt filled with a short answer fits its max tokens
+    Then the judge is asked with every {{answer}} filled
+
+  @unit
+  Scenario: A run with only variables too large to cut is skipped
+    Given a judge whose prompt leaves room for no useful part of its only variable
+    When it runs with no input, output or contexts
+    Then the run is skipped saying the max tokens leave no room, and no model is called
+
+  @unit
   Scenario: Max tokens of 0 reads as the default budget
     Given a judge whose max tokens is 0
     When it judges a short trace
@@ -113,6 +213,41 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     When it judges the trace
     Then {{output}} is filled with the output cut keeping both ends, counted once in the budget
     And the output stays out of the system turn
+
+  @unit
+  Scenario: Content the prompt names twice is counted twice
+    Given a judge whose messages read {{output}} in two turns and a trace with a long output
+    When both copies together are over its max tokens
+    Then each copy is cut so the two fit the budget
+    And the run's details say what was left out
+
+  @unit
+  Scenario: A long system message is counted once
+    Given a judge written as messages whose system message takes over a third of its max tokens
+    When it judges a trace with an output that fits in what is left
+    Then the output is sent whole
+
+  @unit
+  Scenario: A messages judge's stable variable leaves room for every message
+    Given a judge written as messages that reads a stable variable
+    When its user message is long
+    Then the stable variable is cut to leave room for it, and the output is sent whole
+    And a long system message is counted once, so a stable variable that fits beside it is kept
+
+  @unit
+  Scenario: A variable the system message reads is counted in the budget
+    Given a judge written as messages whose system message reads {{policy}}
+    When it judges a trace whose policy and output together pass its max tokens
+    Then the output is cut to what the filled system message leaves, with a note
+    And the policy is whole while it fits in the room the output leaves it, about half beside a long output
+    And a longer policy is cut keeping both ends, with a note that names it
+
+  @unit
+  Scenario: A system message holding the trace's own text marks no cached prefix
+    Given a judge written as messages with a stable variable
+    When its system message reads {{output}}
+    Then its stable block carries no cache marker, since every trace would write a new prefix
+    And with a system message that reads nothing of the trace the marker stays
 
   @unit
   Scenario: Contexts over the budget keep whole contexts from both ends with a marker
@@ -155,6 +290,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run records the score 0.7 and no pass or fail
 
   @unit
+  Scenario: A score judge that answers its number as text still records the score
+    Given a score judge whose model sends the score as the text "7", as gpt-6-luna on Bedrock does
+    When it answers
+    Then the run records the score 7 rather than an error
+    And the schema the model is sent still names the score as a number
+
+  @unit
   Scenario: The judge's justification and cost are recorded on the run
     Given a judge call that answered with a justification and cost 0.0004 USD
     Then the run's details carry the justification
@@ -182,6 +324,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     When the LLM judge runs
     Then the run records an error with a reference to the logged provider message
     And the provider's own text, which can echo a key, is not stored on the run
+
+  @unit
+  Scenario: A queued run hands a passing provider failure back to its queue
+    Given a queued online run whose judge provider cannot be reached
+    When the LLM judge runs
+    Then it makes one model call and asks the model provider for no retries of its own
+    And it throws a retryable evaluator_execution_error, so the queue runs it again later without holding a slot while it waits
+    And a provider refusal that answers the same every time still records an error result
 
   @unit
   Scenario: A refusal the customer can fix is thrown to be reported as a skip

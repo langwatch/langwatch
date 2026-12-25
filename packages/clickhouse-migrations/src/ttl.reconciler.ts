@@ -2,6 +2,7 @@ import { createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
 import { parseConnectionUrl } from "./goose.migration-runner.ts";
+import { spaceTtlMerges } from "./managed-server.ttl-merges.ts";
 
 const logger = createLogger("langwatch:clickhouse:ttl-reconciler");
 
@@ -269,6 +270,14 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     envVar: "CLICKHOUSE_COLD_STORAGE_EVAL_RESULTS_TTL_DAYS",
     hardcodedDefault: 49,
   },
+  // The same rows sorted by question for recall (00148), so it moves and expires with them.
+  {
+    table: "eval_results_by_question",
+    ttlColumn: "OccurredAt",
+    retentionTTLColumn: "OccurredAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_EVAL_RESULTS_BY_QUESTION_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
 ] as const;
 
 function parseNonNegativeInt(value: string, label: string): number {
@@ -483,6 +492,8 @@ interface ReconcileOptions {
   hotDayOverrides?: Readonly<Record<string, string | undefined>>;
   /** The tables that carry the retention DELETE clause; the reconciler manages exactly these. */
   managedTables?: readonly string[];
+  /** A managed service runs the server, so what its configuration cannot say is set per table. */
+  managed?: boolean;
   verbose?: boolean;
 }
 
@@ -744,6 +755,8 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
       }
       if (plan.kind === "skip") skippedCount++;
     }
+
+    if (options.managed) await spaceTtlMerges({ client, database: config.database });
 
     logger.info({ updated: updatedCount, skipped: skippedCount }, "TTL reconciliation complete");
   } finally {

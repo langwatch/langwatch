@@ -174,6 +174,29 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And Instant Evals is not called
 
     @unit
+    Scenario: A decision judge reads the conversation its prompt names
+      Given a conversation-level decision judge whose prompt reads "Read {{conversation}}."
+      And the statement selects the conversation's transcript as conversation
+      When the conversation is evaluated
+      Then Instant Evals is asked about the transcript as a section named Conversation
+      And the question points at "the conversation below" instead of the raw braces
+
+    @unit
+    Scenario: A decision judge never skips a conversation that has text
+      Given a conversation-level decision judge of any result type
+      And its prompt may or may not name the conversation
+      When a conversation whose transcript has text is evaluated
+      Then Instant Evals is asked about the transcript
+      And the result is never skipped as nothing to judge
+
+    @unit
+    Scenario: A decision judge whose named variable is empty is skipped
+      Given a decision judge whose prompt reads "Read {{conversation}}."
+      And the conversation's transcript came back blank
+      When the conversation is evaluated
+      Then the result is skipped as nothing to judge
+
+    @unit
     Scenario Outline: A refused judge is an error with the reason
       Given <refusal>
       When a trace is evaluated by a judge on Instant Evals
@@ -193,17 +216,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the reported error text names the <code> code
 
       Examples:
-        | code                  |
-        | free budget exhausted |
-        | project unknown       |
+        | code            |
+        | project unknown |
+
+    @unit
+    Scenario: A free budget refusal is reported as its own cause with the way to upgrade
+      Given a judge result that is an error with the free budget exhausted code
+      When the evaluation's outcome is reported
+      Then the reported error says the free Instant Evals budget is used up and how to upgrade
+      And it is filed under evaluator_free_evals_used_up
 
     @integration
-    Scenario: A refused monitor evaluation is stored as an error naming its code
+    Scenario: A refused monitor evaluation is stored as an error naming its cause
       Given a monitor whose judge is on Instant Evals
       And an organization whose free budget is spent
       When the monitor evaluates a trace
       Then the stored evaluation is an error
-      And its error text names the free budget exhausted code
+      And its error is filed under evaluator_free_evals_used_up
 
     @unit
     Scenario: Off LangWatch cloud a judge call is not configured
@@ -309,6 +338,85 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Given a judge call whose caller cancels after the classifier answered
       When it finishes
       Then one spend row is recorded
+
+    @unit @regression
+    Scenario: A judge call whose spend append fails once is recorded on retry, once
+      Given a judge call the classifier answered
+      And appending its priced fact fails once
+      When it finishes
+      Then the fact is appended again under the same request id
+      And the call answers its verdict and price
+
+    @unit @regression
+    Scenario: A judge call whose spend cannot be recorded fails, never reporting a cost
+      Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox was never sent the fact, because its pipeline is not connected
+      When the judge answers
+      Then the append is tried three times under one request id, each within 500 ms
+      And the call fails with instant_eval_spend_not_recorded, which a queued evaluation retries
+      And the fact that could not be recorded is logged whole, with its request id
+
+    @unit @regression
+    Scenario: A judge call whose outbox write is rejected keeps its verdict, since the row may be stored
+      Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox write is rejected after it may have reached the database
+      When the judge answers
+      Then the verdict and its price are returned, since the worker bills a row that was stored
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed fact is logged whole, with its request id
+
+    @unit @regression
+    Scenario: A judge call whose spend append may have landed keeps its verdict, charged once
+      Given a judge call whose every spend append fails after the queue may have stored it
+      And the outbox does not keep the fact, or does not answer in time
+      When the judge answers
+      Then the verdict and its price are returned, since the row can still land under its request id
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed price is logged with its request id
+
+    @unit @regression
+    Scenario: A judge call's priced fact that cannot be appended lands once the queue is back
+      Given the queue refuses every append of a judge call's priced fact for hours
+      When the judge answers
+      Then the verdict is returned and the fact is kept in the outbox under its request id
+      And the worker sends it again with a growing wait while the queue stays down
+      And once the queue is back the call is charged exactly once
+
+    @unit @regression
+    Scenario: A judge call's priced fact the worker can never send ends dead, after waits that grow
+      Given the queue refuses every append of a judge call's priced fact, and the call kept it
+      When the worker sends it on the provider-usage schedule
+      Then each attempt is one send, and the wait before the next attempt grows
+      And after 21 attempts the fact is dead in the outbox, not recorded and not deleted
+
+    @unit @regression
+    Scenario: A run's or judged query's spend that cannot be appended lands once the queue is back
+      Given a run or a judged query whose spend append the queue refuses
+      When its spend is recorded
+      Then the fact is kept in the outbox under its own request id
+      And once the queue is back it is recorded once
+
+    @unit
+    Scenario: A run's or judged query's spend neither store takes is logged whole
+      Given a run or a judged query whose spend append the queue refuses
+      And the outbox refuses to keep the fact too
+      When its spend is recorded
+      Then the whole fact and both errors are logged at error, so it can be recorded by hand
+      And the append's own error is thrown, so a run's finish retries under the same request id
+
+    @unit @regression
+    Scenario: A judge call's priced fact that lands late and is sent again is charged once
+      Given every append of a judge call's fact outlasts its deadline, so the fact is kept in the outbox
+      And those appends then reach the queue and the call is charged
+      When the worker sends the kept fact too
+      Then one fact is stored and the charge does not change
+
+    @unit
+    Scenario: The daily prune clears the judge's recorded facts from the outbox and keeps the failed ones
+      Given one kept fact that was recorded and one that ended dead, both over two days old
+      When the daily prune runs
+      Then the recorded one's row is deleted
+      And the dead one stays for an operator to send again
 
     @unit
     Scenario: A guardrail check writes one cost row

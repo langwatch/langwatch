@@ -1,8 +1,6 @@
-import { createHash } from "node:crypto";
-
 import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-contract";
 import {
-  buildGraphAlertTemplateContext,
+  isBatchAlertRule,
   parseValueAlertRule,
   type EvaluationSkipCode,
   type GraphTriggerEvaluationResult,
@@ -11,18 +9,22 @@ import {
   type TriggerLatestEvaluation,
   type TriggerMatchPlan,
   type TriggerValueOutput,
-  type ValueAlertRule,
+  type WindowedValueAlertRule,
 } from "@langwatch/automation-contract";
 import { HandledError, isHandledTransientRefusal } from "@langwatch/handled-error";
 import { toDate, type Instant } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { AutomationGraphNotifier } from "../../../channels/automation-graph-alert.channel.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
 import type { ValueAlertIncidentRepository } from "../../../repositories/value-alert-incident.repository.ts";
+import { hiddenTextMarkerFor } from "../../../rules/hidden-text-marker.rules.ts";
 import {
   decideValueAlertGroup,
+  redactGroupLabels,
   valueAlertGroupsOf,
+  valueAlertMetricLabel,
   valueAlertStatement,
   valueAlertWindow,
   type ValueAlertGroup,
@@ -36,6 +38,7 @@ import type { TriggerLatestEvaluationService } from "../../../services/trigger-l
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationDispatchError } from "../../graph-alert/services/automation-graph-activity.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
+import { ValueAlertDeliveryService } from "./value-alert-delivery.service.ts";
 
 export type ValueAlertEvaluatorDeps = Readonly<{
   triggers: Pick<TriggerRepository, "findById" | "updateLastRunAt">;
@@ -44,8 +47,10 @@ export type ValueAlertEvaluatorDeps = Readonly<{
   incidents: ValueAlertIncidentRepository;
   analytics: Pick<
     AnalyticsApi,
-    "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveProjectProtections"
+    "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveSavedBackgroundQueryProtections"
   >;
+  /** Hides the group names a message may not show under the project's privacy rules. */
+  traces: Pick<TraceApi, "hideRestrictedContent">;
   projects: AutomationProjectDirectory;
   notifier: AutomationGraphNotifier;
   slackDestinations: Pick<SlackDestinationService, "findSlackDestination">;
@@ -63,7 +68,7 @@ type Check = Readonly<{
   trigger: Trigger;
   query: string;
   plan: TriggerMatchPlan;
-  rule: ValueAlertRule;
+  rule: WindowedValueAlertRule;
   output: TriggerValueOutput;
   now: Instant;
   window: { start: Instant; end: Instant };
@@ -71,6 +76,7 @@ type Check = Readonly<{
 
 /** Ordered by what one check reports when its groups decided different things. */
 const VERDICT_ORDER: readonly ValueAlertGroupDecision[] = [
+  "not_delivered",
   "fire",
   "already_firing",
   "resolve",
@@ -88,7 +94,11 @@ export class ValueAlertEvaluatorService {
     return new ValueAlertEvaluatorService(deps);
   }
 
-  private constructor(private readonly deps: ValueAlertEvaluatorDeps) {}
+  private readonly delivery: ValueAlertDeliveryService;
+
+  private constructor(private readonly deps: ValueAlertEvaluatorDeps) {
+    this.delivery = ValueAlertDeliveryService.create(deps);
+  }
 
   async evaluate(request: Request): Promise<GraphTriggerEvaluationResult> {
     const ready = await this.prepare(request);
@@ -110,7 +120,9 @@ export class ValueAlertEvaluatorService {
     if (subject) return subject;
     const plan = trigger.matchPlan;
     const output = plan?.shape === "value" ? plan.value : undefined;
-    const rule = parseValueAlertRule(trigger.actionParams);
+    const parsed = parseValueAlertRule(trigger.actionParams);
+    // A batch alert fires on its evaluation's settled windows, never on a timed check.
+    const rule = parsed && !isBatchAlertRule(parsed) ? parsed : undefined;
     if (!trigger.query || !plan || !output || !rule) {
       return this.skip({ request, skipCode: "incomplete_configuration" });
     }
@@ -165,7 +177,7 @@ export class ValueAlertEvaluatorService {
       }),
     ]);
     const decided: { group: ValueAlertGroup; decision: ValueAlertGroupDecision }[] = [];
-    for (const group of groups.groups) {
+    for (const group of await this.withReadableLabels({ check, groups: groups.groups })) {
       const incident = open.find((row) => row.groupKey === group.key);
       const lastResolvedAt = resolved
         .filter((row) => row.groupKey === group.key)
@@ -180,6 +192,7 @@ export class ValueAlertEvaluatorService {
         group,
         rule: check.rule,
         isOpen: incident !== undefined,
+        isSendPending: incident !== undefined && incident.sendPendingAt !== null,
         lastResolvedAt,
         now: check.now,
       });
@@ -188,13 +201,44 @@ export class ValueAlertEvaluatorService {
     return this.summarise({ check, decided });
   }
 
+  /**
+   * The groups as a message may name them. A statement can rename any column, so one restricted
+   * attribute or content category hides every label. A failed read hides them too, and never
+   * stops the alert.
+   */
+  private async withReadableLabels({
+    check,
+    groups,
+  }: {
+    check: Check;
+    groups: readonly ValueAlertGroup[];
+  }): Promise<readonly ValueAlertGroup[]> {
+    const { output, request } = check;
+    if (output.groupBy.length === 0 || groups.length === 0) return groups;
+    const marker = hiddenTextMarkerFor(check.trigger);
+    try {
+      const readable = await this.deps.traces.hideRestrictedContent({
+        projectId: request.projectId,
+        contents: groups.map(({ label }) => ({ derivedText: label })),
+        marker,
+      });
+      return redactGroupLabels({ groups, output, readable, marker });
+    } catch (error) {
+      this.deps.logger.warn(
+        { ...request, error },
+        "value alert group names are hidden: the project's privacy rules could not be read",
+      );
+      return redactGroupLabels({ groups, output, readable: [], marker });
+    }
+  }
+
   /** The statement over the window, as the project; a refusal is the author's to fix. */
   private async run(check: Check): Promise<LangWatchQLQueryResult | GraphTriggerEvaluationResult> {
     const { projectId } = check.request;
     try {
       const [project, protections] = await Promise.all([
         this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-        this.deps.analytics.resolveProjectProtections({ projectId }),
+        this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
       ]);
       return await this.deps.analytics.executeLangWatchQL({
         project,
@@ -242,106 +286,15 @@ export class ValueAlertEvaluatorService {
       });
     }
     if (decision !== "fire") return decision;
-    return this.fire({ check, group });
-  }
-
-  private async fire({
-    check,
-    group,
-  }: {
-    check: Check;
-    group: ValueAlertGroup;
-  }): Promise<ValueAlertGroupDecision> {
-    const { request, trigger } = check;
-    const project = await this.deps.projects.findById(request.projectId);
-    if (!project) return "not_breached";
-    const destination = await this.slackDestination(trigger);
-    // The fire follows the group's last resolved incident, so a retry of it keeps its digest.
-    const previous = await this.deps.incidents.findLastResolvedId({
-      ...request,
+    return this.delivery.fire({
+      trigger: check.trigger,
       groupKey: group.key,
-    });
-    const claim = await this.deps.incidents.claimOpen({ ...request, groupKey: group.key });
-    if (claim === "already-claimed") return "already_firing";
-    try {
-      const sent = await this.deps.notifier.dispatch({
-        trigger,
-        project,
-        context: this.context({ check, group, project }),
-        recipients: readRecipients(trigger.actionParams),
-        slackWebhook: destination.slackWebhook,
-        botDestination: destination.botDestination,
-        fireDigest: createHash("sha256")
-          .update(`${trigger.id}:value:${group.key}:${previous ?? "genesis"}`)
-          .digest("hex")
-          .slice(0, 16),
-      });
-      if (sent.didSend) return "fire";
-      await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
-      return "not_breached";
-    } catch (error) {
-      if (!this.deps.dispatchErrors.isTerminal(error)) {
-        await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
-      }
-      throw error;
-    }
-  }
-
-  /** Where a Slack alert posts; one with nowhere to post dead-letters, as a graph alert does. */
-  private async slackDestination(trigger: Trigger): Promise<{
-    botDestination: { token: string; channel: string } | null;
-    slackWebhook: string | null;
-  }> {
-    if (trigger.action !== "SEND_SLACK_MESSAGE") {
-      const webhook = trigger.actionParams.slackWebhook;
-      return { botDestination: null, slackWebhook: typeof webhook === "string" ? webhook : null };
-    }
-    const [destination] = await this.deps.slackDestinations.findSlackDestination({
-      projectId: trigger.projectId,
-      actionParams: trigger.actionParams,
-    });
-    if (destination?.kind === "webhook") {
-      return { botDestination: null, slackWebhook: destination.url };
-    }
-    if (destination?.kind === "bot" && destination.channel) {
-      return {
-        botDestination: { token: destination.token, channel: destination.channel },
-        slackWebhook: null,
-      };
-    }
-    throw this.deps.dispatchErrors.createTerminal(
-      `Slack delivery for alert "${trigger.name}" has no usable connection: it is missing its token or channel, so the alert cannot be delivered.`,
-    );
-  }
-
-  private context({
-    check,
-    group,
-    project,
-  }: {
-    check: Check;
-    group: ValueAlertGroup;
-    project: { id: string; name: string; slug: string };
-  }) {
-    return buildGraphAlertTemplateContext({
-      trigger: {
-        id: check.trigger.id,
-        name: check.trigger.name,
-        alertType: check.trigger.alertType,
-      },
-      graph: { id: "", name: check.trigger.name },
-      metric: { label: group.label === "" ? "value" : group.label, seriesName: "value" },
-      condition: {
-        operator: check.rule.operator,
-        threshold: check.rule.threshold,
-        timePeriodMinutes: check.rule.timePeriod,
-      },
-      currentValue: group.value ?? 0,
+      metricLabel: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
+      rule: check.rule,
+      timePeriodMinutes: check.rule.timePeriod,
+      value: group.value ?? 0,
       window: check.window,
-      occurredAt: check.now,
-      reason: "scheduled-check",
-      project,
-      baseHost: this.deps.baseHost,
+      now: check.now,
     });
   }
 
@@ -367,6 +320,7 @@ export class ValueAlertEvaluatorService {
       already_firing: "already_firing",
       resolve: "resolved",
       not_breached: "not_breached",
+      not_delivered: "not_delivered",
     };
     return {
       ...base,
@@ -418,13 +372,8 @@ export class ValueAlertEvaluatorService {
   }
 }
 
-function conditionOf(rule: ValueAlertRule) {
+function conditionOf(rule: WindowedValueAlertRule) {
   return { threshold: rule.threshold, operator: rule.operator, timePeriodMinutes: rule.timePeriod };
-}
-
-function readRecipients(actionParams: Record<string, unknown>): string[] {
-  const members = actionParams.members;
-  return Array.isArray(members) ? members.filter((m): m is string => typeof m === "string") : [];
 }
 
 /** The alert sweep's own LangWatchQL window refused the run: skipped, never retried at once. */

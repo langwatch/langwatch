@@ -59,10 +59,22 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       (await app.evaluators().findBySlug({ slug: input.slug, projectId: input.projectId })) ?? null,
   )
 
+  .procedure("listTemplates")
+  .withPermission("evaluations:view")
+  .handle(({ app, input }) => app.evaluators().listTemplates({ projectId: input.projectId }))
+
+  .procedure("proposeTemplate")
+  .spends()
+  .withPermission("evaluations:manage")
+  .handle(({ app, input }) => app.evaluators().proposeTemplate(input))
+  .procedure("getCreationAllowance")
+  .withPermission("evaluations:create")
+  .handle(({ app, input }) => app.evaluators().getCreationAllowance({ projectId: input.projectId }))
+
   .procedure("create")
   .spends()
   .runsCode()
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:create")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -74,13 +86,14 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
       ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
+      ...(input.template !== void 0 && { template: input.template }),
     }),
   )
 
   .procedure("update")
   .spends()
   .runsCode()
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:update")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
       id: input.id,
@@ -95,6 +108,28 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
         ...(input.config !== void 0 && { config: input.config }),
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       },
+    }),
+  )
+
+  // Moving the pin is an edit, and an update that changes workflowId moves it too.
+  .procedure("useWorkflowVersion")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().useWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
+      caller: evaluatorCallerOf({ actor }),
+    }),
+  )
+
+  .procedure("followLatestWorkflowVersion")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().followLatestWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      caller: evaluatorCallerOf({ actor }),
     }),
   )
 
@@ -126,7 +161,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("delete")
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:delete")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().archive({
       id: input.id,

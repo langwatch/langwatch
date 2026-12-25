@@ -46,7 +46,19 @@ default_worker=$(render_component workers)
 expect_env "default app fleet" "$default_app" CLICKHOUSE_CLIENT_REPLICAS 2
 expect_env "default worker fleet" "$default_worker" CLICKHOUSE_CLIENT_REPLICAS 2
 expect_env "default nodes" "$default_app" CLICKHOUSE_SERVER_NODES 1
-expect_env "default budget" "$default_app" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES 300
+# @scenario "The Helm chart sizes the bound from the bundled ClickHouse's own limit"
+# Verifies: the chart-managed image allows 25 queries per core, at most 200 (2 cores by default)
+test_managed_budget_follows_the_image() {
+  expect_env "default budget" "$default_app" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES 50
+
+  local cpu_budget cpu sized
+  for cpu_budget in "1:25" "500m:25" "1500m:50" "4:100" "16:200"; do
+    cpu="${cpu_budget%%:*}"
+    sized=$(render_component app --set-string clickhouse.cpu="$cpu")
+    expect_env "managed cpu $cpu" "$sized" CLICKHOUSE_SERVER_MAX_CONCURRENT_QUERIES "${cpu_budget##*:}"
+  done
+}
+test_managed_budget_follows_the_image
 
 managed=$(render_component app \
   --set app.replicaCount=3 \

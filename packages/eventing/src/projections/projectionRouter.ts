@@ -1,4 +1,8 @@
-import { isQueueStagingClosed, type ExhaustedOutcome } from "@langwatch/group-queue";
+import {
+  isQueueStagingClosed,
+  isTenantBacklogFull,
+  type ExhaustedOutcome,
+} from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
@@ -11,6 +15,7 @@ import {
   incrementEsFoldProjectionTotal,
   incrementEsMapProjectionEnqueueTotal,
   incrementEsMapProjectionTotal,
+  incrementEsProjectionRebuildTotal,
   incrementEsProjectionTotal,
   incrementEsProjectionSubscriberCollapsedTotal,
   incrementEsProjectionSubscriberTotal,
@@ -743,6 +748,8 @@ export class ProjectionRouter<
         );
       },
       onRebuild: (projectionName, missed, context) =>
+        this.rebuildFold({ projectionName, missed: [missed], context }),
+      onRebuildBatch: (projectionName, missed, context) =>
         this.rebuildFold({ projectionName, missed, context }),
       onRefold: (projectionName, job) => this.refoldFold({ projectionName, job }),
     });
@@ -1061,7 +1068,7 @@ export class ProjectionRouter<
       return;
     }
     const context = { tenantId: event.tenantId };
-    if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: event, context });
+    if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: [event], context });
     else await this.rebuildState({ projectionName: lane, missed: event, context });
   }
 
@@ -1083,26 +1090,28 @@ export class ProjectionRouter<
     return undefined;
   }
 
-  /** The fold rebuild job: the aggregate's whole history, folded from init. */
+  /** The fold rebuild job: one aggregate's whole history, folded from init for all it missed. */
   private async rebuildFold({
     projectionName,
     missed,
     context,
   }: {
     projectionName: string;
-    missed: EventType;
+    missed: EventType[];
     context: EventStoreReadContext<EventType>;
   }): Promise<void> {
     await this.getFoldProjection(projectionName).open(async (fold) => {
-      const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
-      if (kept.length === 0) return;
+      const kept = await this.withoutReplaySkipped({ projectionName, events: missed });
+      const events = kept.toSorted((a, b) => a.occurredAt - b.occurredAt);
+      const [first] = events;
+      if (!first) return;
       const storeContext = await this.buildStoreContext({
         projectionName,
-        event: missed,
+        event: first,
         deliveryAttempt: context.deliveryAttempt,
       });
-      const foldState = await this.foldExecutor.rebuild(fold, missed, storeContext);
-      await this.dispatchSubscribersAfterStore({ projectionName, events: [missed], foldState });
+      const foldState = await this.foldExecutor.rebuildBatch(fold, events, storeContext);
+      await this.dispatchSubscribersAfterStore({ projectionName, events, foldState });
     });
   }
 
@@ -1137,6 +1146,11 @@ export class ProjectionRouter<
     if (!this.aggregateHistory) throw laneNotRegistered({ kind: "state", lane: projectionName });
     const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
     if (kept.length === 0) return;
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "state",
+      projectionName,
+      reason: "missed_handoff",
+    });
     const history = await this.aggregateHistory({
       tenantId: missed.tenantId,
       aggregateId: String(missed.aggregateId),
@@ -1229,6 +1243,7 @@ export class ProjectionRouter<
           error,
           fields: {
             projectionName,
+            tenantId: filtered[0]?.tenantId,
             eventCount: filtered.length,
           },
           message: "Failed to dispatch batch of events to fold projection queue",
@@ -1336,6 +1351,7 @@ export class ProjectionRouter<
           error,
           fields: {
             projectionName: name,
+            tenantId: matching[0]?.tenantId,
             eventCount: matching.length,
           },
           message: "State projection dispatch failed",
@@ -1471,6 +1487,7 @@ export class ProjectionRouter<
         error,
         fields: {
           handlerName: name,
+          tenantId: accepted[0]?.tenantId,
           eventCount: accepted.length,
         },
         message: "Failed to dispatch batch of events to map projection queue",
@@ -1695,6 +1712,13 @@ export class ProjectionRouter<
           error,
           reason: "the queue's drain finished during shutdown; kept for re-drive",
         },
+        message,
+      );
+      return;
+    }
+    if (isTenantBacklogFull(error)) {
+      this.logger.warn(
+        { ...fields, error, reason: "the tenant's queue backlog is full; kept for re-drive" },
         message,
       );
       return;
@@ -2414,6 +2438,7 @@ export class ProjectionRouter<
             fields: {
               subscriberName: subscriber.name,
               projectionName,
+              tenantId: event.tenantId,
               eventId: event.id,
             },
             message: "Failed to dispatch event to subscriber queue",

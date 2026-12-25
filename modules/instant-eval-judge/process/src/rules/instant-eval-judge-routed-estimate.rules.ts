@@ -65,7 +65,7 @@ export function instantEvalJudgeRoutedEstimateOf({
   );
   const spend = sends.reduce<InstantEvalJudgeSpend>(
     (sofar, send) => instantEvalJudgeSpendAfterCall({ spend: sofar, pricing, ...send }).spend,
-    { inputTokens: 0, costNanoUsd: 0 },
+    { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 },
   );
   // The charge's own steps: every routed token is covered by the summed cost, then the markup.
   const costUsd = instantEvalSpentCostUsd({

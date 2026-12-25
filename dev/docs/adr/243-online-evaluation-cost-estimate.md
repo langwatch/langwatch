@@ -66,7 +66,12 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    ones, divided by the conversation count, cached 5 minutes beside it. A failed turns read
    counts one trace a conversation. A turns count that reaches the count limit stops short of
    the real total, so the call is left unpriced rather than priced from a partial average. A
-   rate limit hit by any read answers the refusal.
+   rate limit hit by any read answers the refusal. **Amended 2026-12-24:** the same read takes the
+   stored images and audio of the sampled traces (`langwatch.reserved.media_refs.*`), since an LLM
+   judge reads them (ADR-238 decision 9). An image counts as 1,600 tokens at the input rate and a
+   clip as 60 seconds at 32 tokens a second at the audio rate, at most the 8 files one call
+   carries, and a kind the model does not read counts as nothing. Files the trace names by a public
+   address, or in a message with no stored copy, are not counted.
 7. **The price comes from the engine.** An LLM judge is priced at the project's own cost rule for
    its model (`ModelProviderApi.listCosts`), else its catalogue rate, through the same cascade
    (`ModelProviderApi.estimateCost`) the judge's real call is priced by, for the sampled text, its

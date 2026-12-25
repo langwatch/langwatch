@@ -12,11 +12,13 @@ import type { CreateTriggerCommand, Trigger } from "@langwatch/automation-contra
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { WEBHOOK_HEADER_VALUE_KEPT } from "@langwatch/webhook-contract";
 
 import { SilentLogger } from "../../../__tests__/fixtures/graph-activity.fixture.ts";
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  NOTHING_HELD,
 } from "../../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerRepository } from "../../../repositories/memory/memory.trigger.repository.ts";
@@ -36,7 +38,8 @@ export const rowsQuery = (monitorId: string): string =>
 /** The pass rate of the evaluation over the window, with its count. */
 export const valueQuery = (monitorId: string): string =>
   "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
-  `WHERE EvaluatorId = '${monitorId}' AND EvaluatedAt >= {dashboard_context_period_start:DateTime64}`;
+  `WHERE EvaluatorId = '${monitorId}' AND Passed IS NOT NULL ` +
+  "AND ScheduledAt >= {dashboard_context_period_start:DateTime64}";
 
 export const LIMIT_QUERY = "SELECT TraceId FROM evaluations WHERE Passed = 0 LIMIT 10";
 export const BROKEN_QUERY = "SELECT TraceId FROM evaluations WHERE";
@@ -54,19 +57,19 @@ const equals = (name: string, value: string | number): LangWatchQLCondition => (
   },
 });
 const inPeriod: LangWatchQLCondition = {
-  text: "EvaluatedAt >= {dashboard_context_period_start:DateTime64}",
+  text: "ScheduledAt >= {dashboard_context_period_start:DateTime64}",
   expression: {
     kind: "call",
     name: "greaterOrEquals",
     arguments: [
-      column("EvaluatedAt"),
+      column("ScheduledAt"),
       { kind: "parameter", name: "dashboard_context_period_start", type: "DateTime64" },
     ],
   },
 };
 
 const ROWS_SHAPE = /^SELECT TraceId FROM evaluations WHERE EvaluatorId = '([^']+)' AND Passed = 0$/;
-const VALUE_SHAPE = /EvaluatorId = '([^']+)' AND EvaluatedAt/;
+const VALUE_SHAPE = /EvaluatorId = '([^']+)' AND Passed IS NOT NULL AND ScheduledAt/;
 
 /** What the analytics parser says of the rig's statements. */
 export const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
@@ -127,7 +130,15 @@ export const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = a
 export function followUpRig({
   flagOffProjects = [],
   monitorIds = ["mon-1", "mon-2", "mon-9"],
-}: { flagOffProjects?: string[]; monitorIds?: string[] } = {}) {
+  failsDelete = false,
+  refusedSaver,
+}: {
+  flagOffProjects?: string[];
+  monitorIds?: string[];
+  failsDelete?: boolean;
+  /** The member analytics hides cost from; every statement of the rig reads it for them. */
+  refusedSaver?: string;
+} = {}) {
   const store = MemoryAutomationStore.create();
   const triggers = MemoryTriggerRepository.create(store);
   const softDeleted: string[] = [];
@@ -143,6 +154,7 @@ export function followUpRig({
     findById: (input) => triggers.findById(input),
     findByCustomGraphId: async () => null,
     softDeleteById: async ({ triggerId, projectId }) => {
+      if (failsDelete) throw new Error("the delete did not land");
       softDeleted.push(triggerId);
       return triggers.update({ id: triggerId, projectId, active: false, deleted: true });
     },
@@ -152,12 +164,24 @@ export function followUpRig({
     validateTemplateDraft: () => undefined,
   });
   const queries = TriggerQueryService.create({
-    analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement: describeStatement }),
+    analytics: createApiFixture<AnalyticsApi>({
+      describeLangWatchQLStatement: async (input) => {
+        const { saver } = input;
+        if (!refusedSaver || !saver || !("userId" in saver) || saver.userId !== refusedSaver) {
+          return describeStatement(input);
+        }
+        const issue = { code: "GATED_COLUMN", message: "column TotalCost is hidden" };
+        return { valid: false, issues: [issue] };
+      },
+    }),
     monitors: createApiFixture<MonitorApi>({
       findById: async ({ id }) => (monitorIds.includes(id) ? ({ id } as never) : undefined),
     }),
     triggers,
-    flag: { isOn: async (projectId) => !flagOffProjects.includes(projectId) },
+    flag: {
+      isOn: async (projectId) => !flagOffProjects.includes(projectId),
+      readState: async (projectId) => (flagOffProjects.includes(projectId) ? "off" : "on"),
+    },
   });
   const slackConnections = createTestSlackConnections();
   const collaborators = {
@@ -174,8 +198,11 @@ export function followUpRig({
       actionParamsSchemaFor: () => ({
         safeParse: (data: unknown) => ({ success: true as const, data }),
       }),
-      persistActionParamsFor: async (_action: unknown, args: { incoming: unknown }) =>
-        args.incoming,
+      // Kept header values resolve from the saved row, as the webhook provider's hook does.
+      persistActionParamsFor: async (
+        _action: unknown,
+        args: { incoming: unknown; loadExisting: () => Promise<unknown> },
+      ) => withKeptHeaders({ incoming: args.incoming, existing: await args.loadExisting() }),
       // The rig's one secret: a stored signing secret never reads back.
       redactActionParamsFor: (_action: unknown, params: unknown) => {
         const { signingSecret: _secret, ...rest } = params as Record<string, unknown>;
@@ -184,6 +211,7 @@ export function followUpRig({
       decryptWebhookHeaders: () => ({}),
       decryptWebhookSigningSecrets: () => [],
     },
+    holds: NOTHING_HELD,
     slackChannels: { list: async () => ({ channels: [], error: null, gaps: [] }) },
     slackDestinations: createTestSlackDestinations(),
     slackConnections,
@@ -251,4 +279,17 @@ export function followUpOf({
     monitorId,
     createdAt: new Date(Date.UTC(2026, 11, 1, 0, minute)),
   };
+}
+
+function withKeptHeaders({ incoming, existing }: { incoming: unknown; existing: unknown }) {
+  const params = incoming as { headers?: Record<string, string> };
+  if (!params.headers) return incoming;
+  const saved = (existing as { headers?: Record<string, string> } | undefined)?.headers ?? {};
+  const headers = Object.fromEntries(
+    Object.entries(params.headers).map(([name, value]) => [
+      name,
+      value === WEBHOOK_HEADER_VALUE_KEPT ? saved[name] : value,
+    ]),
+  );
+  return { ...params, headers };
 }

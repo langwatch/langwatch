@@ -1052,7 +1052,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -1102,7 +1103,8 @@
               "description": "The payload the evaluator was given.",
               "unit": null,
               "gates": [
-                "input"
+                "input",
+                "tools"
               ],
               "available": true
             },
@@ -1141,7 +1143,7 @@
             {
               "name": "Reason",
               "type": "Nullable(String)",
-              "description": "Reason code the judge gave for a fail. Null when it gave none.",
+              "description": "Why the run did not pass: the reason code the judge gave for a fail, the cause of an error, or the code of a skip. Null when none was given.",
               "unit": null,
               "gates": [
                 "output"
@@ -1324,7 +1326,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -1342,7 +1345,8 @@
               "description": "The judge's reasoning about the conversation.",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             }
@@ -2573,6 +2577,124 @@
             }
           ],
           "exampleSql": "SELECT TraceId, OccurredAt, TraceOccurredAt\nFROM trace_evaluation_checks\nWHERE OccurredAt >= subtractDays(now(), 7)\nORDER BY OccurredAt DESC\nLIMIT 100"
+        },
+        {
+          "name": "conversations",
+          "description": "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out.",
+          "grain": "one row per (TenantId, ConversationId), traces without a conversation left out",
+          "joinKeys": [
+            "TenantId",
+            "ConversationId"
+          ],
+          "timeColumn": "LastTraceAt",
+          "freshness": "seconds behind ingestion",
+          "columns": [
+            {
+              "name": "TenantId",
+              "type": "String",
+              "description": "Project the conversation belongs to.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "ConversationId",
+              "type": "Nullable(String)",
+              "description": "Conversation or thread identifier, as the SDK reported. Never empty here.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceId",
+              "type": "String",
+              "description": "The conversation's latest trace by OccurredAt, a tie going to the larger trace id. A pass keys its rows by it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "FirstTraceAt",
+              "type": "DateTime64(3)",
+              "description": "When the conversation's first trace was observed.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "LastTraceAt",
+              "type": "DateTime64(3)",
+              "description": "When the conversation's latest trace was observed. Filter on this to prune partitions.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UpdatedAt",
+              "type": "DateTime64(3)",
+              "description": "When the newest row of any trace in the conversation was written.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceCount",
+              "type": "UInt64",
+              "description": "Distinct traces in the conversation.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UserId",
+              "type": "Nullable(String)",
+              "description": "End user of the latest trace that names one, as the SDK reported.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "CustomerId",
+              "type": "Nullable(String)",
+              "description": "Customer account of the latest trace that names one.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Origin",
+              "type": "String",
+              "description": "Which product surface produced the latest trace. Empty until it is known, which counts as application.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Models",
+              "type": "Array(String)",
+              "description": "Every model used anywhere in the conversation, sorted, each once.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Labels",
+              "type": "Array(String)",
+              "description": "Every label the SDK attached to any trace of the conversation, sorted, each once.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "HasError",
+              "type": "Bool",
+              "description": "Whether any span of any trace in the conversation ended in an error status.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            }
+          ],
+          "exampleSql": "SELECT ConversationId, TraceId, FirstTraceAt\nFROM conversations\nWHERE LastTraceAt >= subtractDays(now(), 7)\nORDER BY LastTraceAt DESC\nLIMIT 100"
         },
         {
           "name": "coding_sessions",
@@ -3825,7 +3947,8 @@
               "description": "What the tool call printed back to the agent. Empty when no request body was captured for this trace.",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7214,7 +7337,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7225,7 +7349,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7236,7 +7361,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7247,7 +7373,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7342,7 +7469,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -7872,7 +8000,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -10198,7 +10327,7 @@
             },
             {
               "name": "Score",
-              "type": "Float64",
+              "type": "Nullable(Float64)",
               "description": "Numeric score the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -10214,7 +10343,7 @@
             },
             {
               "name": "Passed",
-              "type": "Bool",
+              "type": "Nullable(Bool)",
               "description": "Pass/fail outcome the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -10227,7 +10356,8 @@
               "unit": null,
               "gates": [
                 "input",
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -11700,6 +11830,7 @@
             "EvaluatorId",
             "WorkflowId",
             "CopiedFromEvaluatorId",
+            "TemplateId",
             "CreatedById",
             "UpdatedById"
           ],
@@ -11768,6 +11899,22 @@
               "name": "CopiedFromEvaluatorId",
               "type": "Nullable(String)",
               "description": "CopiedFromEvaluatorId",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateId",
+              "type": "Nullable(String)",
+              "description": "The shipped template this evaluator was made from and its version; never re-synced.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateVersion",
+              "type": "Nullable(Int32)",
+              "description": "TemplateVersion",
               "unit": null,
               "gates": [],
               "available": true
@@ -14669,7 +14816,8 @@
               "description": "The turn's tool calls, as stored JSON.",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "tools"
               ],
               "available": true
             },
@@ -18327,7 +18475,9 @@
               "description": "Patch",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "input",
+                "tools"
               ],
               "available": true
             },
@@ -19370,7 +19520,8 @@
           "cap": 200,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT ConversationId, conversation(ConversationId) AS transcript\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
@@ -19386,7 +19537,8 @@
           "cap": 200,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT ConversationId, conversation_bounded(ConversationId, 8000, '') AS transcript\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
@@ -19402,7 +19554,8 @@
           "cap": 200,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT ConversationId, llm_readable_thread(ConversationId, 8000) AS text\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
@@ -19446,7 +19599,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS text\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19462,7 +19616,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_messages(TraceId) AS messages\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19477,7 +19632,8 @@
           "keyKind": "trace",
           "cap": 1000,
           "gates": [
-            "input"
+            "input",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_input_messages(TraceId) AS messages\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19493,7 +19649,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, llm_output_messages(TraceId) AS messages\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19509,7 +19666,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, SpanId, llm_messages_span(TraceId, SpanId) AS messages\nFROM spans\nWHERE StartTime >= subtractDays(now(), 1)\nORDER BY StartTime DESC\nLIMIT 20"
@@ -19539,7 +19697,8 @@
           "keyKind": "trace",
           "cap": 1000,
           "gates": [
-            "input"
+            "input",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, max_tool_repeats(TraceId) AS repeats\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -19568,7 +19727,8 @@
           "cap": 1000,
           "gates": [
             "input",
-            "output"
+            "output",
+            "tools"
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, trace_json(TraceId) AS trace\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
@@ -20149,6 +20309,14 @@
         "valueType": "categorical",
         "group": "eval",
         "facetable": true,
+        "knownValues": []
+      },
+      {
+        "name": "evaluatorRunAt",
+        "label": "Evaluator run time (epoch ms)",
+        "valueType": "range",
+        "group": "eval",
+        "facetable": false,
         "knownValues": []
       },
       {

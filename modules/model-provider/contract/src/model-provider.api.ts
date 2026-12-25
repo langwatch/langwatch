@@ -33,6 +33,8 @@ import type {
   ModelProviderCredentialVerdict,
   ModelProviderExecution,
   ModelProviderExecutionParameters,
+  ModelProviderEmbeddingInput,
+  ModelProviderEmbeddingResult,
   ModelProviderExecutionPrepareInput,
   ModelProviderJudgeStructuredInput,
   ModelProviderJudgeStructuredResult,
@@ -92,7 +94,8 @@ export interface ModelProviderWriteRequest {
   readonly customKeys?: Record<string, unknown> | null;
   readonly customModels?: Model[] | null;
   readonly customEmbeddingsModels?: Model[] | null;
-  readonly extraHeaders?: { key: string; value: string }[] | null;
+  readonly clearedSecrets?: string[];
+  readonly extraHeaders?: { key: string; value?: string; storedKey?: string }[] | null;
   readonly routingHandle?: string | null;
   readonly langySkipPermissionsModels?: string[] | null;
   readonly scopes?: ModelDefaultScope[];
@@ -101,6 +104,15 @@ export interface ModelProviderWriteRequest {
   readonly rateLimitRpd?: number | null;
   readonly fallbackPriorityGlobal?: number | null;
   readonly providerConfig?: Record<string, unknown> | null;
+}
+
+/** A new row a key adds in its organization; `scopes` left out means the whole organization. */
+export interface ModelProviderCreateRequest extends Omit<
+  ModelProviderWriteRequest,
+  "id" | "projectId" | "organizationId"
+> {
+  readonly organizationId: string;
+  readonly requestedBy: ModelProviderRequester;
 }
 
 export interface ModelProviderDeleteRequest {
@@ -201,6 +213,13 @@ export interface ModelCostPreviewRequest {
   readonly cacheCreationCostPerToken?: number;
   readonly cacheCreation1hCostPerToken?: number;
 }
+/** How many default model configs of one organization name one model. */
+export type ModelDefaultModelCount = Readonly<{
+  model: string;
+  organizationId: string;
+  configs: number;
+}>;
+
 /**
  * What the install-wide usage report reads here (ADR-156, section 10): the
  * providers configured, by name only (never a key, endpoint or deployment),
@@ -288,6 +307,11 @@ export interface ModelProviderApi {
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
   ): Promise<ModelProviderEvaluatorModelEnv>;
+  /**
+   * Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose
+   * provider is unconfigured, disabled or does not serve it.
+   */
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**
@@ -303,6 +327,12 @@ export interface ModelProviderApi {
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.
    */
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }>;
+  /**
+   * Embeds texts with a feature's configured embeddings model, in calls of 100, 4 in flight.
+   * Throws `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when it fails,
+   * and `EmbeddingsSpentError` (that failure plus its cost) when priced batches answered first.
+   */
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult>;
   /** Streams one browser playground completion through the configured execution proxy. */
   runPlaygroundCompletion(
     input: ModelProviderPlaygroundRequest,
@@ -317,6 +347,8 @@ export interface ModelProviderApi {
   upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
   ): Promise<ModelProviderSave>;
+  /** Adds a row a key asks for, never writing over one the organization already holds. */
+  createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave>;
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void>;
   /**
    * Probes a credential the caller supplied, after checking they may write
@@ -330,6 +362,7 @@ export interface ModelProviderApi {
   /** Probes the stored (or environment-fed) credential against a base URL. */
   validateStoredKey(
     input: ModelProviderStoredCredentialProbeRequest,
+    by: ModelProviderCaller,
   ): Promise<ModelProviderCredentialVerdict>;
   /** Starts the project's one live device sign-in, bound to `by` (ADR-002). */
   startCodexDeviceSignIn(
@@ -438,6 +471,8 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Default model configs that name one of the models, across every organization. */
+  countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
   /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**

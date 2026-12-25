@@ -1,6 +1,9 @@
 import type {
+  EvaluationBatchWindowSettledEventData,
   EvaluationMonitorErrorRateExceededEventData,
+  EvaluationMonitorQueryRefusedEventData,
   EvaluationOnlineEvaluationCappedEventData,
+  EvaluationOnlineEvaluationResumedEventData,
   EvaluationRunData,
 } from "@langwatch/evaluation-contract";
 import type { EventingCommands, RetentionPolicyResolver } from "@langwatch/eventing";
@@ -21,8 +24,8 @@ const logger = createLogger("langwatch:evaluation:lifecycle");
 
 /**
  * Records evaluation's own lifecycle facts on its pipeline: that a person ran one by hand, that one
- * settled, that a monitor's runs mostly errored, and that one reached its daily cap. Peers react
- * from their own side (§9).
+ * settled, that a monitor's runs mostly errored, that the privacy settings refuse its query, and
+ * that one reached its daily cap. Peers react from their own side (§9).
  */
 export class EvaluationLifecycleService {
   readonly pipeline: EvaluationLifecyclePipeline;
@@ -105,7 +108,14 @@ export class EvaluationLifecycleService {
     });
   }
 
-  /** Throws to be retried: the daily cap calls it once per monitor, UTC day and cap. */
+  /** Throws to be retried: every later tick that refuses the query sends it; the key absorbs it. */
+  async monitorQueryRefused(
+    input: Omit<EvaluationMonitorQueryRefusedEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordMonitorQueryRefused.send({ ...input, tenantId: input.projectId });
+  }
+
+  /** Throws to be retried: the budget check sends it once per stop; the key absorbs a resend. */
   async onlineEvaluationCapped(
     input: Omit<EvaluationOnlineEvaluationCappedEventData, "tenantId">,
   ): Promise<void> {
@@ -113,6 +123,23 @@ export class EvaluationLifecycleService {
       ...input,
       tenantId: input.projectId,
     });
+  }
+
+  /** Throws to be retried: the next run let through sends it again. */
+  async onlineEvaluationResumed(
+    input: Omit<EvaluationOnlineEvaluationResumedEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordOnlineEvaluationResumed.send({
+      ...input,
+      tenantId: input.projectId,
+    });
+  }
+
+  /** Throws to be retried: the batch clock sends it once per window; the key absorbs a resend. */
+  async batchWindowSettled(
+    input: Omit<EvaluationBatchWindowSettledEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordBatchWindowSettled.send({ ...input, tenantId: input.projectId });
   }
 
   #senders(): EventingCommands<EvaluationLifecyclePipeline> {

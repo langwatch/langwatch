@@ -53,6 +53,11 @@ export const inertFollowUps: AutomationsPipelineDeps["followUps"] = {
   copyForReplica: async () => ({ copied: 0, skipped: 0 }),
 };
 
+/** Batch alerts that do nothing, for tests that never deliver a settled window. */
+export const inertBatchAlerts: AutomationsPipelineDeps["batchAlerts"] = {
+  handleWindowSettled: async () => {},
+};
+
 export const inertPeerReactions: AutomationsPipelineDeps["peerReactions"] = {
   handleTraceActivity: async () => undefined,
   handleEvaluationSettled: async () => undefined,
@@ -80,7 +85,7 @@ export function automationProcessDefinition({
   scheduledIntents = new InertScheduledIntents(),
   retention = new InertIntentRetention(),
   triggerSentRetention = new InertTriggerSentRetention(),
-  reports = { dispatch: async () => {} },
+  reports = { dispatch: async () => "sent" },
   reportRuns = { settleRun: async () => {} },
   auditLog = createApiFixture<AuditLogApi>(),
 }: {
@@ -107,6 +112,7 @@ export function automationProcessDefinition({
     reportRuns,
     peerReactions: inertPeerReactions,
     followUps: inertFollowUps,
+    batchAlerts: inertBatchAlerts,
   };
   const pipeline = createAutomationsPipeline(dependencies);
   const definition = pipeline.processManagers.get(name);
@@ -118,6 +124,7 @@ export function automationProcessDefinition({
 export function automationPeerSubscribers(
   peerReactions: AutomationsPipelineDeps["peerReactions"],
   followUps: AutomationsPipelineDeps["followUps"] = inertFollowUps,
+  batchAlerts: AutomationsPipelineDeps["batchAlerts"] = inertBatchAlerts,
 ): Map<string, EventSubscriberDefinition> {
   const pipeline = createAutomationsPipeline({
     auditLog: createApiFixture<AuditLogApi>(),
@@ -125,12 +132,13 @@ export function automationPeerSubscribers(
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
     triggerSentRetention: new InertTriggerSentRetention(),
-    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => {} }),
+    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => "sent" }),
     reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
       settleRun: async () => {},
     }),
     peerReactions,
     followUps,
+    batchAlerts,
   });
   const subscribers = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
@@ -150,12 +158,13 @@ export function automationCommandOptions(name: string): CommandHandlerOptions<ne
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
     triggerSentRetention: new InertTriggerSentRetention(),
-    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => {} }),
+    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => "sent" }),
     reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
       settleRun: async () => {},
     }),
     peerReactions: inertPeerReactions,
     followUps: inertFollowUps,
+    batchAlerts: inertBatchAlerts,
   });
   return pipeline.commands.find((command) => command.definition.name === name)?.definition.options;
 }

@@ -85,6 +85,13 @@ Feature: Optimization studio execution on a per-project Lambda
     Then the same failure reaches the caller's caller, not a rewritten error event
 
   @unit
+  Scenario: An engine event that is not JSON is logged by its length
+    Given an engine that writes an event which is not JSON
+    When the stream is read
+    Then the run ends with an error event
+    And the log holds the length of the event and not the event
+
+  @unit
   Scenario: Cancelling the stream aborts the invocation
     Given a studio run in progress
     When the viewer stops watching it
@@ -218,3 +225,9 @@ Feature: Optimization studio execution on a per-project Lambda
     When reading the stop flag fails while a chunk is pending
     Then the run is treated as not stopped and keeps streaming to its end
     And the failure is logged once as a warning, not as a crash
+
+  @integration
+  Scenario: A run stopped before its event is sent never reaches the engine
+    Given a studio run whose stop was asked for while it was still being prepared
+    When the prepared event is dispatched
+    Then no stream to the engine is opened and no event is delivered

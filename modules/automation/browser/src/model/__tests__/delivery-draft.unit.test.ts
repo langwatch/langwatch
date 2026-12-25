@@ -1,3 +1,8 @@
+import {
+  automationBrowserConfig,
+  publicAllowsInsecureLocalUrls,
+  type AutomationServerConfig,
+} from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,6 +15,7 @@ import {
   parseDeliveryDraft,
   parseMembers,
 } from "../delivery-draft.ts";
+import { DEFAULT_VALUE_RULE } from "../statement-trigger-draft.ts";
 
 const slack = [
   { id: "hook-1", name: "#alerts", kind: "WEBHOOK" },
@@ -62,7 +68,49 @@ describe("delivery draft", () => {
         draft: { action: "SEND_WEBHOOK", url: "http://x" },
         slackConnections: [],
       }),
+    ).toBe("The webhook URL must use https.");
+    expect(
+      deriveDeliveryIssue({ draft: { action: "SEND_WEBHOOK", url: " " }, slackConnections: [] }),
     ).toBe("Add an https webhook URL.");
+  });
+
+  /** @scenario "The webhook URL check follows the server's local URL switch" */
+  it("lets a local http URL through only when the page's config carries the switch", async () => {
+    const pageConfig = async (allowInsecureLocalUrls: boolean) => ({
+      automation: await automationBrowserConfig.project(
+        { allowInsecureLocalUrls } as AutomationServerConfig,
+        undefined,
+      ),
+    });
+    const issueWith = (allowsInsecureLocalUrls: boolean) =>
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "http://localhost:9557/hook" },
+        slackConnections: [],
+        allowsInsecureLocalUrls,
+      });
+
+    const on = publicAllowsInsecureLocalUrls(await pageConfig(true));
+    const off = publicAllowsInsecureLocalUrls(await pageConfig(false));
+    expect(on).toBe(true);
+    expect(issueWith(on)).toBeUndefined();
+    expect(issueWith(off)).toBe("The webhook URL must use https.");
+    expect(publicAllowsInsecureLocalUrls({})).toBe(false);
+  });
+
+  /** @scenario "A webhook URL the save would refuse is caught by the editor" */
+  it("refuses a webhook URL the save would refuse, as the save words it", () => {
+    expect(
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "https://hooks.example.com:8443/in" },
+        slackConnections: [],
+      }),
+    ).toBe("Only the default https port (443) is allowed.");
+    expect(
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "https://hooks.example.com/in" },
+        slackConnections: [],
+      }),
+    ).toBeUndefined();
   });
 
   it("summarises where it goes", () => {
@@ -108,6 +156,24 @@ describe("delivery draft", () => {
       channel: "webhook",
       webhookDestination: { url: "https://h", method: "POST" },
     });
+  });
+
+  /** @scenario "A value alert's test message is the alert, not an example trace" */
+  it("sends a value alert's test as the alert with its threshold and window", () => {
+    const base = {
+      draft: { action: "SEND_EMAIL", members: ["a@acme.com"] },
+      projectId: "p",
+      name: "Error rate",
+    } as const;
+    const rule = { ...DEFAULT_VALUE_RULE, operator: "lt", threshold: 0.9, timePeriod: 60 } as const;
+
+    expect(buildTestFireInput({ ...base, rule })?.graphAlert).toMatchObject({
+      graphName: "Error rate",
+      operator: "lt",
+      threshold: 0.9,
+      timePeriodMinutes: 60,
+    });
+    expect(buildTestFireInput(base)?.graphAlert).toBeNull();
   });
 
   /** @scenario "Editing an automation keeps the settings its controls do not draw" */
@@ -156,6 +222,28 @@ describe("delivery draft", () => {
       headers: { Authorization: "__kept__" },
       bodyTemplate: "{{trace_id}}",
       contentType: "application/json",
+    });
+  });
+
+  /** @scenario "A batch alert's example names the batch, not a rolling window" */
+  it("tests a batch alert with the batch's metric, percent and window", () => {
+    const input = buildTestFireInput({
+      draft: { action: "SEND_EMAIL", members: ["a@acme.com"] },
+      projectId: "p",
+      name: "Pass rate",
+      rule: {
+        ...DEFAULT_VALUE_RULE,
+        operator: "lt",
+        threshold: 0.9,
+        batch: { metric: "pass_rate" },
+      },
+    });
+    expect(input?.graphAlert).toEqual({
+      graphName: "Pass rate",
+      metricLabel: "batch pass rate (%)",
+      operator: "lt",
+      threshold: 90,
+      periodLabel: "latest batch",
     });
   });
 

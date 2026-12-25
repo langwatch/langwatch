@@ -36,10 +36,12 @@ import {
   toExpiresAtWire,
   guardrailAttachmentToWire,
   guardrailToWire,
+  isKeyBag,
   resolvePolicySideOfBundle,
   routingModeToWire,
   type GatewayConfigPayload,
 } from "../rules/gateway-config-wire.rules.ts";
+import { settleBefore } from "../rules/gateway-deadline.rules.ts";
 import { privateEndpointsVersion } from "../rules/gateway-private-endpoints-version.rules.ts";
 import { ownsProviderCredential } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
@@ -72,10 +74,6 @@ const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
 const PLAIN_KEYS: GatewayModelProviderCredentials = {
   readCustomKeys: (stored) => (isKeyBag(stored) ? stored : {}),
 };
-
-function isKeyBag(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export class GatewayConfigMaterialiserService {
   private readonly scopeResolution: GatewayScopeResolutionService;
@@ -188,7 +186,8 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
-    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
+    const licensed = await this.scopeResolution.isEntitledLicence({ vk });
+    return [...parts, ...langwatchModelsVersionParts({ vk, traceProject, licensed })].join(".");
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -311,7 +310,8 @@ export class GatewayConfigMaterialiserService {
       expires_at: toExpiresAtWire(vk.expiresAt),
       ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
-    return confineToLangwatchModels({ vkId: vk.id, payload });
+    const licensed = await this.scopeResolution.isEntitledLicence({ vk });
+    return confineToLangwatchModels({ vk, traceProject, licensed, payload });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */
@@ -473,26 +473,3 @@ export class GatewayConfigMaterialiserService {
 // config keys are stripped post bug-7 step (iv), so the fallback is always
 // empty and the RP read becomes source of truth once routingPolicyId is set.
 // Empty-rules normalize to the wire-contracted shape regardless of DB content.
-
-/** Resolves with `work`, or rejects with the signal's reason once it aborts. */
-async function settleBefore<T>({
-  work,
-  signal,
-}: {
-  work: Promise<T>;
-  signal: AbortSignal;
-}): Promise<T> {
-  // A late rejection from abandoned work has nobody waiting for it.
-  work.catch(() => undefined);
-  signal.throwIfAborted();
-  let onAbort = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([work, aborted]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
-}

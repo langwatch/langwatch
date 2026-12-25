@@ -20,7 +20,7 @@ We will give an operator's coding agent access only through the public REST API 
   The requester key can create approval requests, poll their status, redeem them and end its own
   sessions, and nothing else. Revoking the agent ends its live sessions and undecided requests.
 - The agent asks for scopes, at most one organization and a reason, binding a PKCE S256
-  challenge. A request lasts 10 minutes; a requester may make 5 an hour.
+  challenge. A request lasts 10 minutes; a requester may make 15 an hour.
 - Only the requester's owner can open the approval page. The page shows organization, scopes,
   reason, machine and IP. The WebAuthn challenge is the SHA-256 of exactly those fields plus the
   spend tick and expiry, verified with user verification required. `org:content` and
@@ -205,7 +205,8 @@ every refusal: trigger create and update to a webhook are refused, email and Sla
 The platform's own traces answer most "why is this slow" and "where did this request go"
 questions, and reading them took a cloud key and a tunnel. Tempo takes no credentials inside the
 cluster, so every guard is ours. Operators' agents know TraceQL, so a fixed set of filters would
-lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose.
+lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose. (The amendment of
+2026-12-24 answers counts of listed messages without changing that.)
 
 ### Decision
 
@@ -399,3 +400,131 @@ their own organization. Every ops function read, and the only test path, `POST
   side; what it may change is decided by the owning module's operation.
 - Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
   scope (ADR-222), not with a write function.
+
+## Amendment 2026-12-23: a failure's wording from a closed list
+
+**Status:** Accepted
+
+### Context
+
+`upgrade.step_failures` answers an error code and never the text. The ledger stores only an
+error's message, so most database failures read as `other`, and finding the cause took the
+Upgrades page or the database. The text cannot leave as stored: a database error can quote a
+statement or a row.
+
+### Decision
+
+- **`upgrade.steps`** answers every step of the upgrade ledger, through ops' own `*Api`, with
+  `ops:read`: its state, attempts, times, checkpoint counts, error, failed schema targets, and the
+  tenants it held, parked or skipped.
+- **The message is rebuilt from a closed list of words**, not masked: the words our steps and the
+  databases use to explain a failure, our registered error codes and classes, tenant ids at the
+  exact length we mint, and counts next to a unit. Any other word reads as an ellipsis and is
+  counted in `withheldWords`.
+- **Reading stops at the first quoted value, statement or row**, and all after it is withheld. Where
+  a value's own quotes end cannot be told, so none is parsed; only a quoted tenant id, a
+  database's own name, or Prisma's own call and code is read past. The statement goose prints is
+  skipped, since goose escapes the quotes in it, and so are Prisma's lines that name the database and
+  the migration. At most the first 20,000 characters are read.
+- **Two other numbers are kept**: a database's code as it is printed (`Code: 241.` at the start or
+  before `DB::Exception`, `code: 241, message:`, Prisma's `Database error code: 42P07`), and a
+  three-digit status after `HTTP`, `HTTP status` or `status code`.
+- **The error code is a registered one**, `targets_failed` or `step_not_declared`, else `other`, in
+  `upgrade.step_failures` too.
+- **Database codes are answered apart**, with their engine: `clickhouse_241`, `prisma_P2028`,
+  `postgres_40001`.
+- **The registry declares it.** No function output may name a message; `upgrade.steps` is the one
+  function declared `cleanedErrors`, which allows the field `error.message` and nothing else.
+- **A checkpoint is answered as numbers.** A report's top-level whole numbers and the lengths of its
+  lists leave; row keys, cursors and nested values do not.
+
+### Consequences
+
+- A step whose error uses a word outside the list answers a message with a gap. Adding the word is a
+  one-line change to `staff-access-upgrade-text.rules.ts`.
+- Table and column names are withheld, since a step's id already says what it works on.
+- A cause written after a quoted value is not answered; the database code before it still is. Five
+  endings Postgres writes after a name are answered: `does not exist`, `already exists`,
+  `contains null values`, `violates not-null constraint` and `No space left on device`.
+- A code is answered only when the stored text holds it. The TypeScript ClickHouse client and the
+  Postgres driver keep theirs out of the error's message, so a step that fails through them answers
+  its wording and no code.
+
+## Amendment 2026-12-24: log counts
+
+**Status:** Accepted
+
+### Context
+
+Some questions only the logs answer: when the workers kept stored events for re-drive, how often,
+and for which project. Counters do not name a project and answer nothing about the time before
+they were added. The amendment of 2026-12-01 left logs out, because a log line can hold customer
+text and the log store stays closed to the application.
+
+### Decision
+
+- **The application still cannot query the log store.** It asks a small log reader, a separate
+  service, which answers one question: how many records of one listed message there are per bucket
+  and field. The reader holds the texts and builds the query. The application sends ids and times,
+  so no caller and no code in the application can write a log query.
+- **`platform.logs` and `org.logs` take a message from a closed list** of 25
+  (`modules/staff-access/contract/src/staff-access-log-messages.ts`): hand-offs between the event
+  log and its projections, queue groups that stop, upgrade steps, evaluations and gateway
+  fallbacks. The reader and the contract each hold the list, and a message is answered once both do.
+  A test finds every text word for word in the file that logs it.
+- **An answer is counts per group and bucket.** A group is named by at most three listed fields:
+  project, service, level, and names from our own code such as a projection, a queue or a reason.
+  A value that is not an id or a code reads `other`. Both sides check this. No line, error text,
+  address or customer content is ever in an answer.
+- **`org.logs` sends the approved organization's id and project ids** and leaves out any group of
+  another project from the answer. It takes only messages whose records name a project.
+- **An answer has no next page.** Counts can grow between two reads, and a page would then skip a
+  group. It says `truncated`, and the caller asks again with a higher limit, up to 500 groups. The
+  reader answers every group or refuses the read, so the totals are complete either way.
+- **A range is at most 7 days of the last 90**, in buckets of 5 minutes, an hour or a day. A
+  session has one log read at a time and a process two. The approval, the lease, the trail row and
+  the refusals are those of the trace functions.
+- **The two sides may be of different versions.** Without `LOG_READER_ENDPOINT` and
+  `LOG_READER_TOKEN_FILE` the functions refuse `staff_observability_not_configured`. A reader
+  without the route refuses as `unsupported`, and one that does not know a message as `refused`.
+
+Two alternatives were rejected. Opening the log store to the application gives whoever controls
+the application every line. Counters alone name no project and hold no past.
+
+### Consequences
+
+- A new message is an entry here and one in the log reader, reviewed in both.
+- Records written before this change lack the project on some messages (hand-offs that failed to
+  reach a queue, hand-off lanes, dead-lettered jobs and blocked groups), so they count under `unset`
+  in `platform.logs` and are missing from `org.logs`.
+- A deployment without a log reader, such as a self-hosted one, loses nothing else.
+
+## Amendment 2026-12-24: missed hand-offs and projection rebuilds in metric_rate
+
+**Status:** Accepted
+
+### Context
+
+One history read ran about a million times a day on the shared ClickHouse. Finding out which
+projection asked for it took traces, which are sampled and kept 72 hours: the counter of refused
+hand-offs named no lane, no counter covered rebuilds, and neither was on the allowlist.
+
+### Decision
+
+- **Three counters join the allowlist.** `es_handoff_total` by `pipeline_name`, `lane_name`,
+  `reason` and `outcome`; `es_projection_rebuild_total` by `projection_name` and `reason`;
+  `es_fold_refold_on_miss_total` by `projection_name` and `outcome`. None carries a tenant.
+- **A counter may have several labels**, in the one query shape and joined by `/` as a
+  histogram's are.
+- **A label may hold code names.** Projections, process managers and commands are named in camel
+  case, which the plain-word rule reads as `other`. A label the allowlist lists under
+  `codeNames` also answers letters and digits only, up to 60, with an optional `pm:` prefix;
+  after `pm:`, also lower-case words joined by `_`.
+
+### Consequences
+
+- `es_handoff_total` counts missed events and `es_projection_rebuild_total` counts rebuilds
+  started: one covers a backlog of missed events, so the second is usually far lower. A rebuild may
+  read its history in many pages, or again when it is incomplete, so it is no count of queries.
+- Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
+- The counters say which projection and why, not which project: that stays with `platform.traces`.

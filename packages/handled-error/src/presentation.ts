@@ -127,6 +127,17 @@ const str = (error: HandledErrorShape, key: string, fallback: string): string =>
   return typeof value === "string" && value.length > 0 ? value : fallback;
 };
 
+/** What a `trace_edit_hidden_value_unclear` calls each field it may name in `meta.field`. */
+const TRACE_EDIT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  name: "name",
+  type: "type",
+  input: "input",
+  output: "output",
+  params: "attributes",
+  error: "error",
+  metadata: "metadata",
+};
+
 /** Whose limit a `budget_exceeded` names, by the gateway's `budget_scope`. */
 const BUDGET_SCOPE_OWNERS: Readonly<Record<string, string>> = {
   organization: "Your organization's",
@@ -251,6 +262,19 @@ const strEq = (error: HandledErrorShape, key: string, expected: string): boolean
   str(error, key, "") === expected;
 
 /**
+ * No permission to ask for: overseer access opens a look and never a change (ADR-272). Some changes
+ * are refused on a view permission, so that text says who can change things too.
+ */
+const personalProjectPrivate = (error: HandledErrorShape): string => {
+  const permission = str(error, "permission", "");
+  return permission === "" || permission.endsWith(":view")
+    ? "This personal project belongs to someone else, and what is inside is private to them. Only its owner can change things here. To look inside, an organization admin can request overseer access in Settings."
+    : "This personal project belongs to someone else. Only its owner can change things here.";
+};
+const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
+  strEq(error, "denialReason", "personal-project-private");
+
+/**
  * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
@@ -273,6 +297,49 @@ const describeMissingModel = (error: HandledErrorShape): string =>
 const num = (error: HandledErrorShape, key: string, fallback: number): number => {
   const value = error.meta[key];
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+};
+
+/**
+ * A limit refusal's body: the step that narrows the read, or only what happened when the server
+ * says no time range or filter shortens it. The reader may be unable to edit the query.
+ */
+const limitCopy =
+  ({ step, reason }: { step: string; reason: string }) =>
+  (error: HandledErrorShape): string =>
+    error.meta.ignoresTimeRange === true ? reason : step;
+
+const VIEW_PERSONAL_PROJECTS = "personalProjects:view";
+
+/**
+ * What a refused role lacks. Looking inside personal projects is told apart (ADR-272): an admin
+ * gives it without holding it, once overseer access is on for the organization.
+ */
+const missingPermissions = (
+  error: HandledErrorShape,
+): { ownLack: string[]; viewingIsOff: boolean } => {
+  const missing = error.meta.missingPermissions;
+  return {
+    ownLack: strList(error, "missingPermissions").filter((name) => name !== VIEW_PERSONAL_PROJECTS),
+    viewingIsOff: Array.isArray(missing) && missing.includes(VIEW_PERSONAL_PROJECTS),
+  };
+};
+
+/** A headline for a role refused over nothing but looking inside personal projects. */
+const titleWhenOnlyViewingIsOff =
+  (title: string) =>
+  (error: HandledErrorShape): string | undefined => {
+    const { ownLack, viewingIsOff } = missingPermissions(error);
+    return viewingIsOff && ownLack.length === 0 ? title : undefined;
+  };
+
+/**
+ * How many times a role is assigned. The two counts are two records of the same assignments, so
+ * the larger one stands; undefined when neither arrived.
+ */
+const roleAssignments = (error: HandledErrorShape): string | undefined => {
+  const count = Math.max(num(error, "userCount", 0), num(error, "bindingCount", 0));
+  if (count === 0) return undefined;
+  return `${count} role ${count === 1 ? "assignment" : "assignments"}`;
 };
 
 /**
@@ -503,6 +570,15 @@ const presentations = {
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
   },
+  trace_edit_hidden_value_unclear: {
+    title: "Some values are hidden",
+    describe: (error) => {
+      const field = str(error, "field", "");
+      const known = Object.hasOwn(TRACE_EDIT_FIELD_LABELS, field);
+      const where = known ? ` in the ${TRACE_EDIT_FIELD_LABELS[field]}` : "";
+      return `This change would replace a hidden value${where}, so nothing was saved. Ask someone who can see every value on this span to make it.`;
+    },
+  },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",
     describe: () => "The run produced several traces. Pick one of the listed trace ids to open it.",
@@ -568,15 +644,24 @@ const presentations = {
   // ---- querying & filtering ----
   query_timeout: {
     title: "This search took too long",
-    describe: () => "Narrow the time range or add a filter, then try again.",
+    describe: limitCopy({
+      step: "Narrow the time range or add a filter, then try again.",
+      reason: "This query took longer than LangWatch allows.",
+    }),
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the search so it reads less, then try again.",
+    describe: limitCopy({
+      step: "Narrow the search so it reads less, then try again.",
+      reason: "This query needed more memory than LangWatch allows.",
+    }),
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
-    describe: () => "Narrow the time range or add filters so the query reads less.",
+    describe: limitCopy({
+      step: "Narrow the time range or add filters so the query reads less.",
+      reason: "This query had to read more data than LangWatch allows.",
+    }),
   },
   page_too_deep: {
     title: "That page is too deep to open by number",
@@ -692,6 +777,11 @@ const presentations = {
     title: "FINAL and SAMPLE can't be used here",
     describe: () =>
       "FINAL and SAMPLE can't be used on this read or on a subquery. The datasets already keep one row per item, so remove them and run it again.",
+  },
+  lwql_pass_column_missing: {
+    title: "The query needs a ConversationId column",
+    describe: () =>
+      "This evaluation runs once per conversation, so its query has to output ConversationId. Add ConversationId to the SELECT and save it again.",
   },
   lwql_view_shadowed: {
     title: "A WITH name repeats a view's name",
@@ -844,7 +934,11 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    describe: () => "Pick a project or product you can read. The dashboard is unchanged.",
+    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
+    describe: (error) =>
+      strEq(error, "kind", "aggregate")
+        ? "A dashboard can't read a project that combines several projects. Pick one project first."
+        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",
@@ -871,6 +965,36 @@ const presentations = {
   insight_not_found: {
     title: "Insight not found",
     describe: () => "It may have been removed. Reload to see the current inbox.",
+  },
+  insight_actions_not_enabled: {
+    title: "Insight actions aren't switched on here",
+    describe: () => "This project doesn't have actions on insights enabled yet.",
+  },
+  insight_action_not_found: {
+    title: "That action isn't on this insight",
+    describe: () => "It may have changed. Reload to see its actions.",
+  },
+  insight_langy_busy: {
+    title: "Langy is busy",
+    describe: () => "Langy is still answering in this conversation. Try again in a moment.",
+  },
+  insight_langy_unavailable: {
+    title: "Sending to Langy isn't available yet",
+    describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
+  },
+  insight_conversation_missing: {
+    title: "This can't be sent to Langy from here",
+    describe: () =>
+      "Nothing was sent. This insight has no Langy conversation to add to. Open Langy and ask about it in a new conversation instead.",
+  },
+  insight_personal_key_required: {
+    title: "Insights need an API key that belongs to a person",
+    describe: () =>
+      "Each person reads only their own insights. Use an API key you created for yourself.",
+  },
+  insight_team_turn_unavailable: {
+    title: "The team's Langy can't answer this card yet",
+    describe: () => "Nothing was sent. Mark it done or postpone it, or ask Langy in your own chat.",
   },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
@@ -955,6 +1079,12 @@ const presentations = {
   clickhouse_overloaded: {
     title: "Too much running at once",
     describe: () => "We paused this one to keep the rest responsive. Try again.",
+  },
+  clickhouse_system_identity_absent: {
+    // fault: platform. A read-only process was asked to write or to read across tenants:
+    // a deployment wiring defect, never the customer's.
+    title: "This could not be completed right now",
+    describe: () => "We're on it. Try again in a moment.",
   },
   client_outdated: {
     // fault: customer. A tab left open across an upgrade still speaks the
@@ -1069,6 +1199,10 @@ const presentations = {
     title: "This workflow has no saved version yet",
     describe: () => "Save a version of the workflow first, then try again.",
   },
+  workflow_version_taken: {
+    title: "That version number is already used",
+    describe: () => "Reload to see this workflow's latest version, then save again.",
+  },
   workflow_not_found: {
     title: "Workflow not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
@@ -1093,6 +1227,11 @@ const presentations = {
     // incident on our side — never dressed up as something the customer
     // configured wrong. The engine's statusText stays in the server log.
     title: "The workflow couldn't run",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
   workflow_result_too_large: {
@@ -1265,6 +1404,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>
@@ -1294,7 +1438,28 @@ const presentations = {
     describe: () =>
       "Copying an online evaluation needs permission to manage evaluations in the project it comes from. Ask an administrator there for access.",
   },
+  monitor_template_needs_span: {
+    title: "This template needs a span",
+    describe: () =>
+      "Open the template in the editor and pick the span it reads, then save it from there.",
+  },
+  monitor_templates_not_enabled: {
+    title: "Templates aren't available here",
+    describe: () => "Online evaluation templates aren't turned on for this project yet.",
+  },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_id_taken: {
+    title: "That evaluator id is already in use",
+    describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
+  },
+  evaluator_template_not_found: {
+    title: "That evaluator template doesn't exist",
+    describe: () => "Pick a template from the gallery, then try again.",
+  },
+  evaluator_templates_not_enabled: {
+    title: "Describing an evaluation isn't available here",
+    describe: () => "Proposing an online evaluation isn't turned on for this project yet.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {
@@ -1332,6 +1497,22 @@ const presentations = {
     // already backs an evaluator; one workflow answers for one evaluator.
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
+  },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_changed: {
+    // Raised when a pin change finds the evaluator on another workflow than the one read.
+    title: "This evaluator now uses another workflow",
+    describe: () => "Reopen the evaluator, then choose its version again.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
   },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
@@ -1833,10 +2014,15 @@ const presentations = {
     describe: () =>
       "The ones it has can no longer be used, and saving without new ones would take them away. Type the credentials again, then save.",
   },
-  model_provider_credentials_would_be_dropped: {
-    title: "That save would delete the stored credentials",
+  model_provider_header_value_required: {
+    title: "Type the header value again",
     describe: () =>
-      "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
+      "A header left without a value keeps a stored value: the one under the stored name it was renamed from (`storedKey`), otherwise the one under its own name. No stored header matches, so type its value or correct `storedKey`, then save.",
+  },
+  model_provider_key_required_for_new_endpoint: {
+    title: "Type the API key again for the new endpoint",
+    describe: () =>
+      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
@@ -2194,6 +2380,34 @@ const presentations = {
     describe: () =>
       "Every personal workspace keeps its own project. Archive a team project instead.",
   },
+  personal_project_right_in_person_only: {
+    title: "This permission is given in person",
+    describe: () =>
+      "Looking inside other people's personal projects can only be given by an organization admin who is signed in as themselves, not by an API key.",
+  },
+  personal_project_right_people_only: {
+    title: "This role can only be given to a person",
+    describe: () =>
+      "It lets its holder look inside other people's personal projects, so it goes to one person by name, on the whole organization. Pick a role without that permission for a group, an API key, a team or a project.",
+  },
+  personal_project_look_not_recorded: {
+    title: "We couldn't open this personal project",
+    describe: () =>
+      "Every look inside someone else's personal project is recorded, and the record could not be written just now. Try again in a moment.",
+  },
+  personal_project_key_owner_only: {
+    title: "Only its owner can rotate this key",
+    describe: () => "You can revoke it.",
+  },
+  personal_project_gateway_key_owner_only: {
+    title: "Only its owner can point this key elsewhere",
+    describe: () => "You can still rename it, change its budget, and enable or disable it.",
+  },
+  personal_project_model_settings_owner_only: {
+    title: "Only its owner can change these model settings",
+    describe: () =>
+      "They belong to someone's personal project. Change them on a project or team you share instead.",
+  },
   personal_workspace_pending: {
     title: "Your personal workspace is still being set up",
     describe: () => "Try again in a moment.",
@@ -2265,7 +2479,11 @@ const presentations = {
   },
   custom_role_in_use: {
     title: "This role is still in use",
-    describe: () => "Remove its member assignments and role bindings first, then delete it.",
+    describe: (error) => {
+      const held = roleAssignments(error);
+      const inUse = held ? `It has ${held}.` : "Somebody still has it.";
+      return `${inUse} Take it away from everyone in Roles & access first, then delete it.`;
+    },
   },
   custom_role_id_required: {
     title: "Pick the custom role to use",
@@ -2555,6 +2773,16 @@ const presentations = {
     describe: () =>
       "The migration cannot start for this organization right now — another pass appears to be working it. Wait a moment, then retry.",
   },
+  migration_waits_for_older_release: {
+    title: "Waiting for an older version to stop",
+    describe: (error) => {
+      const [, time] = /T(\d{2}:\d{2})/.exec(str(error, "until", "")) ?? [];
+      if (!time) {
+        return "A server or worker on an older version of LangWatch is still running. The migration starts by itself within about an hour after the last one stops. Finish the rollout if one is stuck.";
+      }
+      return `Servers from before this upgrade may still be running until ${time} UTC. The migration starts by itself within about an hour after that, or run it yourself then.`;
+    },
+  },
   migration_not_available_on_installation: {
     title: "This migration is not available here yet",
     describe: () =>
@@ -2757,9 +2985,11 @@ const presentations = {
   account_under_review: {
     // A new account waits on a short review before it may spend, mint keys or send outside.
     // Reading and setting up still work; nothing the person does speeds it up.
-    title: "Your account is being reviewed",
-    describe: () =>
-      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+    title: "This isn't unlocked yet",
+    describe: (error) =>
+      error.meta.deployment === "self_hosted"
+        ? "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator."
+        : "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",
@@ -3054,11 +3284,16 @@ const presentations = {
   },
   role_exceeds_caller_permissions: {
     title: "You cannot give a role more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("Overseer access isn't on"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `You do not hold these permissions yourself: ${missing.join(", ")}.`
-        : "You can only add permissions you hold yourself.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      const viewing =
+        "A role can look inside personal projects only while overseer access is on for your organization. An organization admin can request it in Settings.";
+      if (ownLack.length === 0) {
+        return viewingIsOff ? viewing : "You can only add permissions you hold yourself.";
+      }
+      const lack = `You do not hold these permissions yourself: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   role_is_built_in: {
@@ -3080,6 +3315,11 @@ const presentations = {
         ? `"${permission}" only takes effect at organization scope. Bind it there instead.`
         : "It only takes effect at organization scope. Bind it there instead.";
     },
+  },
+  claude_address_unverified: {
+    title: "Claude didn't confirm your email",
+    describe: () =>
+      "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
   },
   auth_sign_up_restricted: {
     title: "Sign-up on this installation is by invitation",
@@ -3233,6 +3473,7 @@ const presentations = {
       if (str(error, "denialReason", "") === "braids-kept-to-organisation-admins") {
         return "Your organisation keeps braids to its admins, so only they can create, change or remove them. Ask an organisation admin.";
       }
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}" on this project.`
@@ -3243,6 +3484,16 @@ const presentations = {
     title: "The result could not be saved",
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
+  },
+  engine_not_realtime: {
+    title: "This evaluation cannot run as a guardrail",
+    describe: () =>
+      "It reads stored traces, so it cannot answer while a request is running. Use an LLM judge, a decision, code or a specialised evaluator as the guardrail.",
+  },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
   },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",
@@ -3257,6 +3508,7 @@ const presentations = {
     // cause; this copy is what everyone else reads.
     title: "You don't have access to this",
     describe: (error) => {
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}".`
@@ -3265,11 +3517,19 @@ const presentations = {
   },
   grant_exceeds_caller_permissions: {
     title: "You cannot grant more access than you have",
+    titleFor: titleWhenOnlyViewingIsOff("This role can't be given here"),
     describe: (error) => {
-      const missing = strList(error, "missingPermissions");
-      return missing.length > 0
-        ? `This role includes permissions you do not hold at that scope: ${missing.join(", ")}.`
-        : "This role includes permissions you do not hold at that scope.";
+      const { ownLack, viewingIsOff } = missingPermissions(error);
+      // True at every door: one that takes no person refuses it with overseer access on too.
+      const viewing =
+        "It looks inside other people's personal projects, so it needs overseer access. An organization admin can request that in Settings. Once it is on, an admin can give the role to a person, on the whole organization.";
+      if (ownLack.length === 0) {
+        return viewingIsOff
+          ? viewing
+          : "This role includes permissions you do not hold at that scope.";
+      }
+      const lack = `This role includes permissions you do not hold at that scope: ${ownLack.join(", ")}.`;
+      return viewingIsOff ? `${lack} ${viewing}` : lack;
     },
   },
   grant_limit_reached: {
@@ -3318,8 +3578,10 @@ const presentations = {
     // that can't hold them. The wire meta varies per rejection, so the copy
     // stays general; the admin UI narrates specifics inline (stage D).
     title: "That role change isn't valid",
-    describe: () =>
-      "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
+    describe: (error) =>
+      strEq(error, "reason", "viewer-right-fixed")
+        ? "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them."
+        : "Check the role, the scope, and whether an equivalent binding already exists, then try again.",
   },
   health_check_failed: {
     // Raised by /api/health/* probes when the canary work they exercise
@@ -3385,6 +3647,46 @@ const presentations = {
     title: "The service isn't configured correctly",
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
+  },
+  online_evaluation_backfill_amount_required: {
+    title: "An amount is needed",
+    describe: () => "Enter the most this backfill may spend, then start it again.",
+  },
+  online_evaluation_backfill_changed: {
+    title: "The evaluation changed",
+    describe: () =>
+      "It was edited after its traces were counted. Check the new count and cost, then start it again.",
+  },
+  online_evaluation_backfill_not_found: {
+    title: "Backfill not found",
+    describe: () => "This backfill does not exist. Reload the page to see the latest one.",
+  },
+  online_evaluation_backfill_preview_busy: {
+    title: "The traces were counted too often",
+    describe: () => "Wait a minute, then count them again.",
+  },
+  online_evaluation_backfill_refused: {
+    title: "This evaluation cannot be backfilled",
+    describe: () =>
+      "Only an evaluation that is turned on, has a query and judges arriving traces can be backfilled.",
+  },
+  online_evaluation_backfill_running: {
+    title: "A backfill is already running",
+    describe: () => "Stop the running backfill or wait until it is done, then start a new one.",
+  },
+  online_evaluation_backtest_column_missing: {
+    title: "A column is missing",
+    describe: () =>
+      "The dataset has no column with that name. Pick the columns again and run the backtest.",
+  },
+  online_evaluation_backtest_dataset_not_found: {
+    title: "Dataset not found",
+    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
+  },
+  online_evaluation_backtest_topics_unsupported: {
+    title: "Topics cannot be backtested on past traces",
+    describe: () =>
+      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
@@ -3489,13 +3791,17 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_busy: {
+    title: "This store is busy",
+    describe: () => "It is at its limit of reads at once: one in a session, a few in all.",
+  },
   staff_observability_not_configured: {
     title: "This store is not configured",
     describe: () => "This deployment names no address for the store.",
   },
   staff_observability_store_unavailable: {
     title: "The store did not answer",
-    describe: () => "Prometheus failed, refused the read or took too long.",
+    describe: () => "The store failed, refused the read or took too long.",
   },
   staff_trace_busy: {
     title: "Another trace query is running",
@@ -3572,7 +3878,7 @@ const presentations = {
   },
   staff_access_rate_limited: {
     title: "Too many access requests",
-    describe: () => "An agent may make five access requests an hour.",
+    describe: () => "An agent may make fifteen access requests an hour.",
   },
   request_not_pending: {
     title: "This request was already decided",
@@ -4669,6 +4975,11 @@ const presentations = {
     describe: () =>
       "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
   },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",
@@ -4767,6 +5078,16 @@ const presentations = {
         ? `This plan judges up to ${cap.toLocaleString()} rows in one run. Lower the limit, or upgrade to judge up to ${maxCap.toLocaleString()}.`
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
+  },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
+  instant_eval_stalled: {
+    title: "This Instant Eval stopped before it finished",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Retry it to judge the rest.",
   },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
@@ -4988,6 +5309,11 @@ const presentations = {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  models_playground_not_enabled: {
+    title: "The Playground isn't on for this organisation yet",
+    describe: () =>
+      "It opens once LangWatch models and prepaid credits are switched on, on LangWatch cloud. Nothing was charged.",
   },
   pii_credits_required: {
     title: "PII calls need prepaid credits",
@@ -5259,6 +5585,11 @@ const presentations = {
     title: "Two rows share the same identifier",
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
+  },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
   },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
@@ -5643,6 +5974,10 @@ const presentations = {
     title: "This report has no schedule",
     describe: () => "Edit it and pick when it should be sent, then resume it.",
   },
+  report_held_for_owner: {
+    title: "This report is held",
+    describe: () => "Nothing was sent. It goes out again once the project's owner saves it.",
+  },
   report_channel_unsupported: {
     title: "A report cannot be delivered that way",
     describe: () => "Reports are delivered by email or to Slack. Pick one of those channels.",
@@ -5887,6 +6222,14 @@ const presentations = {
       "saved, so nothing has changed.",
   },
 
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
+  },
+
   graph_alert_incomplete: {
     title: "This automation is missing something it needs",
     // `meta.reason` carries the sentence the service wrote for the exact
@@ -5939,14 +6282,17 @@ const presentations = {
 
   trigger_microbatch_limit: {
     title: "This project has the most once-a-minute automations it may run",
-    describe: () =>
-      "Delete one whose query only ClickHouse can check, or keep this one to conditions LangWatch " +
-      "can check as each trace settles.",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 10)} automations checked once a minute, ` +
+      "and this save would go over. Delete one on the Automations page, save fewer, or keep " +
+      "this one to conditions LangWatch can check as each trace settles.",
   },
 
   trigger_value_alert_limit: {
     title: "This project has the most value alerts it may run",
-    describe: () => "Delete an alert on a query's value before adding another one.",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 25)} alerts on a value, such as a pass ` +
+      "rate, and this save would go over. Delete one on the Automations page or save fewer.",
   },
 
   trigger_value_alert_action_unsupported: {
@@ -5956,10 +6302,23 @@ const presentations = {
 
   trigger_value_alert_rule_invalid: {
     title: "The value alert's rule does not match its query",
-    describe: (error) =>
-      str(error, "reason", "") === "missing"
-        ? "State valueAlert: the operator, the threshold and the window in minutes."
-        : "Leave valueAlert out, or select a value AS value in the query.",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "missing") {
+        return "State valueAlert: the operator, the threshold and the window in minutes.";
+      }
+      if (reason === "batch_without_evaluation") {
+        return "A batch alert follows one online evaluation: pick the evaluation, with no graph.";
+      }
+      return "Leave valueAlert out, or select a value AS value in the query.";
+    },
+  },
+
+  trigger_query_changed: {
+    title: "The query just changed",
+    describe: () =>
+      "Someone saved another query while this automation was being switched on. Check the query " +
+      "and try again.",
   },
 
   trigger_query_conflict: {
@@ -6169,9 +6528,14 @@ const presentations = {
     describe: () => "Refresh to see the conversation as it stands.",
   },
   langy_turn_timeout: {
-    title: "That took too long",
+    title: "Langy hit its time limit",
     describe: () =>
-      "Langy didn't finish in time. Try again, or ask for a narrower slice: a shorter time range, or a single trace.",
+      "This reply ran out of time. What Langy said and did so far is kept. Send a follow-up to continue.",
+  },
+  langy_turn_idle: {
+    title: "Langy stopped responding",
+    describe: () =>
+      "This reply produced nothing for too long, so it was stopped. What Langy said and did so far is kept. Send a follow-up to continue.",
   },
   langy_turns_rate_limited: {
     // Per project, not per person: a turn loop spends against the project's
@@ -6312,6 +6676,11 @@ const presentations = {
     title: "Langy restarted",
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
+  },
+  langy_turn_result_undelivered: {
+    title: "Langy's answer couldn't be saved",
+    describe: () =>
+      "Langy finished this reply, but LangWatch was restarting and the answer could not be saved. Your message is safe, so send it again.",
   },
   langy_worker_stopped: {
     // "Worker" is ours, not the customer's — see `copywriting.md`. The
@@ -7804,9 +8173,9 @@ const presentations = {
     describe: () => "No license with that identity exists in the registry. Check the license id.",
   },
   legacy_project_key_ingestion_only: {
-    title: "Legacy project key is limited",
+    title: "This project key can't do that",
     describe: () =>
-      "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key in Settings > API Keys and use it here instead.",
+      "The project's own key sends traces, logs, metrics and tracked events. A shared project can allow it more, a personal project cannot. For anything else, create a personal key in Settings > API Keys and use that.",
   },
   license_already_registered: {
     title: "License already registered",

@@ -1,4 +1,5 @@
 import type {
+  CompleteEvaluationCommandData,
   ExecuteEvaluationCommandData,
   ReportEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
@@ -6,6 +7,11 @@ import type { EventingCommands, QueueSendOptions } from "@langwatch/eventing";
 
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationProcessingPipeline } from "../eventing/evaluation-processing-definition.pipeline.ts";
+import {
+  BACKFILL_ITEM_DEDUP_TTL_MS,
+  backfillItemJobId,
+} from "../rules/evaluation-backfill.rules.ts";
+import { BATCH_ITEM_DEDUP_TTL_MS, batchItemJobId } from "../rules/evaluation-batch.rules.ts";
 import { microbatchMatchJobId } from "../rules/evaluation-microbatch.rules.ts";
 
 /** Main's trace-trigger dedup: outlasts trace's 5-minute deferred origin window by a minute. */
@@ -42,6 +48,17 @@ export class EvaluationCommandDispatcherService {
     await this.#commands.reportEvaluation.send(data);
   }
 
+  /** Ends a run as completed; its job id and event key make a resend the same completion. */
+  async completeEvaluation(data: CompleteEvaluationCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no completeEvaluation sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    await this.#commands.completeEvaluation.send(data);
+  }
+
   async queueTraceEvaluation(data: ExecuteEvaluationCommandData): Promise<void> {
     if (!this.#commands) {
       throw new Error(
@@ -65,6 +82,42 @@ export class EvaluationCommandDispatcherService {
       deduplication: {
         makeId: microbatchMatchJobId,
         ttlMs: TRACE_EVALUATION_DEDUP_TTL_MS,
+        shouldSurviveDispatch: true,
+      },
+    });
+  }
+
+  /** Sends one batch window's item at once, keyed by its evaluation, window and trace (ADR-261). */
+  async sendBatchItem(data: ExecuteEvaluationCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no executeEvaluation sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    await this.#commands.executeEvaluation.send(data, {
+      delay: 0,
+      deduplication: {
+        makeId: batchItemJobId,
+        ttlMs: BATCH_ITEM_DEDUP_TTL_MS,
+        shouldSurviveDispatch: true,
+      },
+    });
+  }
+
+  /** Sends one stored trace a backfill matched, keyed by its backfill and trace (ADR-277). */
+  async sendBackfillItem(data: ExecuteEvaluationCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no executeEvaluation sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    await this.#commands.executeEvaluation.send(data, {
+      delay: 0,
+      deduplication: {
+        makeId: backfillItemJobId,
+        ttlMs: BACKFILL_ITEM_DEDUP_TTL_MS,
         shouldSurviveDispatch: true,
       },
     });
