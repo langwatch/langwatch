@@ -100,6 +100,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the error names the label field and the categories it had to pick from, never the judged content
 
   @unit
+  Scenario: A paid judge call without a valid verdict records its cost on the error
+    Given a judge whose model answers at a cost, without a valid verdict
+    When the LLM judge runs
+    Then the run records an error that carries the call's cost
+    And a call that cost nothing records zero, and a call the provider refused records none
+
+  @unit
   Scenario: A judge written as messages sends them in order with the variables filled
     Given an LLM judge whose settings hold a system message, a user message reading {{output}},
       an assistant message and a last user message
@@ -166,6 +173,20 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the content keeps the room it needs, or half when it needs more
     And a variable the prompt names twice counts twice
     And variables that fit beside a long output are filled in while the output is cut
+    And a variable is left out, and named in the details, only when no useful part of it fits
+
+  @unit
+  Scenario: A prompt variable a little too large is cut keeping both ends
+    Given a judge with an output and a policy that are together over its max tokens
+    When the policy does not fit in the room the output leaves
+    Then the judge reads the output whole and the policy cut keeping its opening and its ending
+    And the run's details name the variable that was cut
+
+  @unit
+  Scenario: A name and the text that fills it are not both counted
+    Given a judge whose prompt names {{answer}} 80 times
+    When the prompt filled with a short answer fits its max tokens
+    Then the judge is asked with every {{answer}} filled
 
   @unit
   Scenario: A run with only variables too large to cut is skipped
@@ -218,6 +239,8 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a judge written as messages whose system message reads {{policy}}
     When it judges a trace whose policy and output together pass its max tokens
     Then the output is cut to what the filled system message leaves, with a note
+    And the policy is whole while it fits in the room the output leaves it, about half beside a long output
+    And a longer policy is cut keeping both ends, with a note that names it
 
   @unit
   Scenario: A system message holding the trace's own text marks no cached prefix

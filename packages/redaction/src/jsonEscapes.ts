@@ -453,7 +453,9 @@ function changedPart(match: string, replacement: string): TextEdit {
   };
 }
 
-type Windows = readonly { from: number; to: number }[];
+/** A piece of a view to scan; with `seesBefore`, a lookbehind reads the text before it too. */
+export type ScanWindow = { from: number; to: number; seesBefore?: boolean };
+type Windows = readonly ScanWindow[];
 const wholeView = (view: string): Windows => [{ from: 0, to: view.length }];
 
 /** Every match, or the first alone for a pattern without `g`, as `String.replace` visits them. */
@@ -467,12 +469,17 @@ function matchesIn({
   windows: Windows;
 }): { match: RegExpExecArray; at: number }[] {
   const found: { match: RegExpExecArray; at: number }[] = [];
-  for (const { from, to } of windows) {
-    const slice = view.slice(from, to);
+  for (const { from, to, seesBefore } of windows) {
     if (regex.global) {
-      for (const match of slice.matchAll(regex)) found.push({ match, at: from + match.index });
+      const start = seesBefore ? 0 : from;
+      const pattern = new RegExp(regex, regex.flags);
+      pattern.lastIndex = from - start;
+      for (const match of view.slice(start, to).matchAll(pattern)) {
+        found.push({ match, at: start + match.index });
+      }
       continue;
     }
+    const slice = view.slice(from, to);
     const match = regex.exec(slice);
     if (match !== null) return [{ match, at: from + match.index }];
   }
@@ -491,12 +498,26 @@ export type ReplaceRule = {
   windowsOf?: (view: string) => Windows;
 };
 
+/** The pieces of each reading. Most rules mask nothing, so the next one scans the same reading. */
+const WINDOWS = new WeakMap<
+  JsonReading,
+  { windowsOf: ReplaceRule["windowsOf"]; windows: Windows }
+>();
+
+function windowsIn(reading: JsonReading, windowsOf: ReplaceRule["windowsOf"]): Windows {
+  const known = WINDOWS.get(reading);
+  if (known !== undefined && known.windowsOf === windowsOf) return known.windows;
+  const windows = (windowsOf ?? wholeView)(reading.view);
+  WINDOWS.set(reading, { windowsOf, windows });
+  return windows;
+}
+
 function sourceMatchesIn(reading: JsonReading, rule: ReplaceRule): SourceMatch[] {
   const { view } = reading;
-  const { regex, replacementOf, mayMatch, windowsOf = wholeView } = rule;
+  const { regex, replacementOf, mayMatch, windowsOf } = rule;
   if (mayMatch && !mayMatch(view)) return [];
   const found: SourceMatch[] = [];
-  for (const { match, at } of matchesIn({ view, regex, windows: windowsOf(view) })) {
+  for (const { match, at } of matchesIn({ view, regex, windows: windowsIn(reading, windowsOf) })) {
     const replacement = replacementOf(match);
     if (replacement === null) continue;
     const range = { start: at, end: at + match[0].length };

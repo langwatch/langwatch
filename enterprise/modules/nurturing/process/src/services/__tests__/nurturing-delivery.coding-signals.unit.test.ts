@@ -26,13 +26,26 @@ const unixSeconds = (ms: number) => Math.floor(ms / 1000);
 /** Customer.io over a recording fetch: each call is kept as its path and body, a batch's items unpacked. */
 function customerIo() {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
+  let down: number | null = null;
+  let replyLost = false;
+  let holdReadsToFail = 0;
   const service = NurturingService.create({
     users: peopleWithEmails(),
+    holds: {
+      findHeldSignUps: async () => {
+        if (holdReadsToFail-- > 0) throw new Error("hold store unavailable");
+        return [];
+      },
+    },
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn: async (url: string | URL | Request, init?: RequestInit) => {
+        if (down) return new Response(null, { status: down });
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         sent.push({ path: new URL(url instanceof Request ? url.url : url).pathname, body });
+        // Only a track's reply is lost: identifies go first, and losing theirs holds the track back.
+        if (replyLost && JSON.stringify(body).includes('"type":"track"'))
+          throw new DOMException("timed out", "AbortError");
         return new Response(null, { status: 200 });
       },
     }),
@@ -47,6 +60,17 @@ function customerIo() {
     });
   return {
     service,
+    /** While down, Customer.io answers `status` and records nothing. */
+    setDown: (value: boolean, status = 503) => {
+      down = value ? status : null;
+    },
+    /** While lost, Customer.io records a track but its reply times out. */
+    setReplyLost: (value: boolean) => {
+      replyLost = value;
+    },
+    failNextHoldRead: () => {
+      holdReadsToFail = 1;
+    },
     identifies: () => callsOf("identify"),
     tracks: () => callsOf("track"),
   };
@@ -62,6 +86,10 @@ class ClockedClaims implements NurturingClaimRepository {
     this.#until.set(key, this.now + ttlSeconds * 1000);
     return true;
   }
+  async exists(key: string): Promise<boolean> {
+    return (this.#until.get(key) ?? 0) > this.now;
+  }
+
   async confirm(key: string, ttlSeconds: number | null): Promise<void> {
     const until = this.#until.get(key);
     if (until === undefined || until <= this.now) return;
@@ -69,6 +97,31 @@ class ClockedClaims implements NurturingClaimRepository {
   }
   async release(key: string): Promise<void> {
     this.#until.delete(key);
+  }
+}
+
+/** Claims whose release fails for the keys `stuck` names, as a lost store connection does. */
+class StuckReleaseClaims extends ClockedClaims {
+  readonly #stuck: (key: string) => boolean;
+  constructor(stuck: (key: string) => boolean) {
+    super();
+    this.#stuck = stuck;
+  }
+  override async release(key: string): Promise<void> {
+    if (this.#stuck(key)) throw new Error("claim store unavailable");
+    await super.release(key);
+  }
+}
+
+/** Claims whose first confirm fails, as a store connection lost for a moment does. */
+class FirstConfirmFailsClaims extends ClockedClaims {
+  #failed = false;
+  override async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    if (!this.#failed) {
+      this.#failed = true;
+      throw new Error("claim store unavailable");
+    }
+    await super.confirm(key, ttlSeconds);
   }
 }
 
@@ -401,6 +454,7 @@ describe("NurturingDeliveryService coding-agent signals", () => {
           userId: "admin-1",
           event: "coding_agent_first_session",
           properties: expect.objectContaining({ agent_type: "claude_code" }),
+          messageId: expect.any(String),
         }),
       ]);
     });
@@ -721,6 +775,147 @@ describe("NurturingDeliveryService usage page signals", () => {
       await settle();
 
       expect(posthog.tracked).toEqual([]);
+    });
+  });
+});
+
+describe("NurturingDeliveryService once-per-person sends", () => {
+  const onceOnly = [
+    ["usage_page_viewed", usagePageViewed(T0), "tracks"],
+    [
+      "langy_first_message_seen",
+      {
+        kind: "langy_first_message_seen",
+        sourceEventId: "conversation-1",
+        ...codingSource,
+        occurredAt: T0,
+      },
+      "identifies",
+    ],
+  ] as const satisfies readonly (readonly [string, NurturingSignal, "tracks" | "identifies"])[];
+
+  describe.each(onceOnly)("when Customer.io refuses the %s send", (_kind, signal, type) => {
+    /** @scenario "A failed once-per-person send is sent by the retry" */
+    it("fails the delivery, and the retry sends it once", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setDown(true);
+
+      await expect(deliver(delivery, signal)).rejects.toThrow("HTTP 503");
+      cio.setDown(false);
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
+  describe.each(onceOnly)("when the first hold read for %s fails", (_kind, signal, type) => {
+    /** @scenario "A failed first hold read on a once-per-person send is sent by the retry" */
+    it("fails the delivery, and the same signal is sent by the retry", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.failNextHoldRead();
+
+      await expect(deliver(delivery, signal)).rejects.toThrow("the sign-up hold could not be read");
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
+  describe.each(onceOnly)("when the %s send succeeded", (_kind, signal, type) => {
+    /** @scenario "A sent once-per-person signal is never sent again" */
+    it("sends nothing when the same event is processed again", async () => {
+      const claims = new ClockedClaims();
+      const { delivery, cio } = deliveryOver(claims);
+
+      await deliver(delivery, signal);
+      await deliver(delivery, signal);
+      // Past the delivered claim's week: only the once-per-person claim is left.
+      claims.now = T0 + 8 * 24 * 60 * 60 * 1000;
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
+  describe("when Customer.io takes usage_page_viewed but the reply times out", () => {
+    /** @scenario "A resent once-per-person track is the same event to Customer.io" */
+    it("repeats the messageId on the retry, so Customer.io keeps one event", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setReplyLost(true);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow("no answer");
+      cio.setReplyLost(false);
+      await deliver(delivery, usagePageViewed(T0));
+      await settle();
+
+      const messageIds = cio.tracks().map((track) => (track as { messageId?: string }).messageId);
+      expect(messageIds).toEqual([expect.any(String), messageIds[0]]);
+    });
+  });
+
+  describe.each([400, 401])("when Customer.io answers %i to usage_page_viewed", (status) => {
+    /** @scenario "A permanently refused once-per-person send is not retried" */
+    it("resolves the delivery, and a later page open sends it", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setDown(true, status);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).resolves.toBeUndefined();
+      cio.setDown(false);
+      await deliver(delivery, usagePageViewed(T0 + 1000));
+      await settle();
+
+      expect(cio.tracks()).toHaveLength(1);
+    });
+  });
+
+  describe.each([503, 400])(
+    "when Customer.io answers %i to usage_page_viewed and its claim cannot be given back",
+    (status) => {
+      /** @scenario "A once-per-person claim that cannot be given back fails the delivery and lapses" */
+      it("fails the delivery, and a page open past the hour sends it", async () => {
+        const claims = new StuckReleaseClaims((key) => key.startsWith("nurturing:once:"));
+        const { delivery, cio } = deliveryOver(claims);
+        cio.setDown(true, status);
+
+        await expect(deliver(delivery, usagePageViewed(T0))).rejects.toBeInstanceOf(AggregateError);
+        cio.setDown(false);
+        claims.now = T0 + 2 * 60 * 60 * 1000;
+        await deliver(delivery, usagePageViewed(claims.now));
+        await settle();
+
+        expect(cio.tracks()).toHaveLength(1);
+      });
+    },
+  );
+
+  describe("when Customer.io takes usage_page_viewed but confirming its claim fails", () => {
+    /** @scenario "A once-per-person send that went but could not be confirmed is not sent again by its retry" */
+    it("fails the delivery, and the queue's retries of that job send nothing more", async () => {
+      const claims = new FirstConfirmFailsClaims();
+      const { delivery, cio } = deliveryOver(claims);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow(
+        "claim store unavailable",
+      );
+      await deliver(delivery, usagePageViewed(T0));
+      claims.now = T0 + 2 * 60 * 60 * 1000;
+      await deliver(delivery, usagePageViewed(T0));
+      await settle();
+
+      expect(cio.tracks()).toHaveLength(1);
+    });
+  });
+
+  describe("when Customer.io answers 429 to usage_page_viewed", () => {
+    /** @scenario "A failed once-per-person send is sent by the retry" */
+    it("fails the delivery so the queue retries it", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.setDown(true, 429);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow("HTTP 429");
     });
   });
 });

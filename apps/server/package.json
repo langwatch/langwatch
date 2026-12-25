@@ -73,5 +73,5 @@
     "node": "^24.22.1 || >=26.12.1",
     "pnpm": ">=10"
   },
-  "packageManager": "pnpm@12.6.0"
+  "packageManager": "pnpm@12.10.1"
 }

@@ -212,6 +212,34 @@ describe("OutboxDispatcherService capacity waits", () => {
     });
   });
 
+  describe("given a handler that could not read what it must check first", () => {
+    /** @scenario "A delivery that could not read what it must check first is never dead-lettered" */
+    it("delivers the message once it can be read, each wait at least thirty seconds", async () => {
+      const handler = vi.fn();
+      const unread = new DispatchError({
+        message: "the privacy policy could not be read",
+        retryable: true,
+        awaitsCheck: true,
+      });
+      for (let i = 0; i < MAX_ATTEMPTS * 3; i++) handler.mockRejectedValueOnce(unread);
+      handler.mockResolvedValueOnce(undefined);
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: { "worker-dispatch": handler },
+        maxAttempts: MAX_ATTEMPTS,
+        random: () => 0,
+      });
+
+      await dispatcher.runOnce({ now: T0 + 1 });
+      expect(await messageOf(store)).toMatchObject({ attempts: 0, status: "pending" });
+      expect((await messageOf(store)).nextAttemptAt - (T0 + 1)).toBeGreaterThanOrEqual(30_000);
+
+      const { dead, message } = await driveUntilSettled({ dispatcher, store, rounds: 20 });
+      expect(dead).toEqual([]);
+      expect(message.status).toBe("dispatched");
+    });
+  });
+
   describe("given a failure that names no capacity refusal", () => {
     /** @scenario "A failure that is not about capacity still spends its attempts" */
     it("retires the message once its attempts run out", async () => {

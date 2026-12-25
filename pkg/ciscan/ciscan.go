@@ -145,6 +145,7 @@ type Job struct {
 	TimeoutMinutes any               `yaml:"timeout-minutes"`
 	Permissions    Permissions       `yaml:"permissions"`
 	Env            map[string]string `yaml:"env"`
+	Concurrency    yaml.Node         `yaml:"concurrency"`
 	// Services names the job's service containers; their settings are not modeled.
 	Services map[string]yaml.Node `yaml:"services"`
 	Strategy Strategy             `yaml:"strategy"`

@@ -10,15 +10,18 @@ import (
 // DefaultWeightSeconds is what a package costs when the weights file does not name it.
 const DefaultWeightSeconds = 5.0
 
-// Weights is the weights file: package seconds, in file order, and split scripts' own seconds.
+// Weights is the weights file: package seconds, in file order, and the own seconds of split
+// scripts and of their parts.
 type Weights struct {
 	Packages map[string]float64
 	// Order is the packages in the order the file names them.
 	Order   []string
 	Scripts map[string]float64
+	// Parts is each measured part, by PartName.
+	Parts map[string]float64
 }
 
-var weightLine = regexp.MustCompile(`^(\S+)(?:\s+(\S+))?\s+(\d+(?:\.\d+)?)$`)
+var weightLine = regexp.MustCompile(`^(\S+)(?:\s+(\S+?)(?:\s+(\d+/\d+))?)?\s+(\d+(?:\.\d+)?)$`)
 
 var splitLine = regexp.MustCompile(`^(\S+)\s+(\S+)\s+(\d+)$`)
 
@@ -31,10 +34,10 @@ func uncommented(raw string) string {
 	return strings.TrimSpace(line)
 }
 
-// ParseWeights reads `<package>  <seconds>` or `<package>  <script>  <seconds>` per line. A bad
-// or repeated line is an error: one that parsed to nothing would put the split back to guessing.
+// ParseWeights reads `<package>  [<script>  [<part>/<parts>]]  <seconds>` per line. A bad or
+// repeated line is an error: one that parsed to nothing would put the split back to guessing.
 func ParseWeights(source, file string) (Weights, []string) {
-	weights := Weights{Packages: map[string]float64{}, Scripts: map[string]float64{}}
+	weights := Weights{Packages: map[string]float64{}, Scripts: map[string]float64{}, Parts: map[string]float64{}}
 	var errs []string
 	for index, raw := range strings.Split(source, "\n") {
 		line := uncommented(raw)
@@ -42,7 +45,7 @@ func ParseWeights(source, file string) (Weights, []string) {
 			continue
 		}
 		if !weights.add(line) {
-			errs = append(errs, fmt.Sprintf("::error file=%s,line=%d::'%s' is not '<package>  [<script>]  <seconds>' with a positive number, once per package or script.", file, index+1, line))
+			errs = append(errs, fmt.Sprintf("::error file=%s,line=%d::'%s' is not '<package>  [<script>  [<part>/<parts>]]  <seconds>' with a positive number, once per package, script or part.", file, index+1, line))
 		}
 	}
 	return weights, errs
@@ -53,13 +56,16 @@ func (w *Weights) add(line string) bool {
 	if match == nil {
 		return false
 	}
-	seconds, err := strconv.ParseFloat(match[3], 64)
+	seconds, err := strconv.ParseFloat(match[4], 64)
 	if err != nil || seconds <= 0 {
 		return false
 	}
 	into, key := w.Packages, match[1]
 	if match[2] != "" {
 		into, key = w.Scripts, ScriptWeightKey(match[1], match[2])
+	}
+	if match[3] != "" {
+		into, key = w.Parts, strings.Join(match[1:4], " ")
 	}
 	if _, seen := into[key]; seen {
 		return false
@@ -213,8 +219,9 @@ func splitsScript(splits []Split, script string) bool {
 	return false
 }
 
-// UnitWeigher weighs a unit. A split script weighs its own line, or its package's even share
-// without one, each part a 1/parts share of that; the package's other scripts weigh the rest.
+// UnitWeigher weighs a unit. A part weighs its own line, or a 1/parts share of its script
+// without one; a split script weighs its own line, or its package's even share without one.
+// The package's other scripts weigh the rest.
 func UnitWeigher(weights Weights, excluded map[string]string) func(*Unit) float64 {
 	return func(unit *Unit) float64 {
 		if _, skip := excluded[unit.Pkg.Name]; skip {
@@ -222,6 +229,9 @@ func UnitWeigher(weights Weights, excluded map[string]string) func(*Unit) float6
 		}
 		w := packageWeights{weights: weights, pkg: unit.Pkg}
 		if unit.Part != nil {
+			if own, ok := weights.Parts[unit.Name]; ok {
+				return own
+			}
 			return w.script(unit.Scripts[0]) / float64(unit.Part.Total)
 		}
 		elsewhere := 0.0

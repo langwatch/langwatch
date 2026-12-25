@@ -504,11 +504,7 @@ function faceInPlaceOfChart({
       return <NoAccessFace missingGates={face.missingGates} />;
     case "failed": {
       const pausedNote = paused ? refreshPausedNote({ failureCode: face.error.code }) : undefined;
-      const limit = widgetLimitWords({
-        code: face.error.code,
-        audience: limitAudience,
-        hint: face.error.hint,
-      });
+      const limit = widgetLimitWords({ ...face.error, audience: limitAudience });
       if (!limit) {
         return (
           <WidgetFailedFace

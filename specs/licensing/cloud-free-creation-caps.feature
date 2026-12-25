@@ -61,6 +61,28 @@ Feature: Cloud Free plan caps scenarios, custom evaluators and scenario runs
     Then the evaluator is created
 
   @unit
+  Scenario: The evaluators a plan still allows can be read before the refusal
+    Given the organization is on the cloud Free plan
+    And it has 2 active custom evaluators over two projects
+    When a member asks what the plan still allows
+    Then it answers 2 used of at most 3
+    And a plan without an evaluator cap answers that it is not capped
+
+  @integration
+  Scenario: A new online evaluation says how many evaluators the plan has left
+    Given the organization is on the cloud Free plan
+    And it has 2 active custom evaluators
+    When a member opens a new online evaluation
+    Then "1 of 3 evaluators left" shows beside Turn on
+    But it shows neither on a plan without an evaluator cap nor on a saved evaluation
+
+  @integration
+  Scenario: Creating an evaluation counts it against the evaluators left
+    Given a member turned a new online evaluation on
+    When they open another new online evaluation, in any project of the organization
+    Then the evaluators left count the evaluator just created
+
+  @unit
   Scenario: Cloud Free allows creating below the cap
     Given the organization is on the cloud Free plan
     And it has 2 active scenarios

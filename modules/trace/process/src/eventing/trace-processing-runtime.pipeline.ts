@@ -14,6 +14,7 @@ import { TraceModelCostService } from "../features/derivation/services/trace-mod
 import type { TraceBlobStoreService } from "../features/media/services/trace-blob-store.service.ts";
 import { TraceMediaReferenceService } from "../features/media/services/trace-media-reference.service.ts";
 import { leanForProjection } from "../features/projection/rules/trace-projection-lean.rules.ts";
+import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
 import { OtlpSpanCostEnrichmentService } from "../features/span/services/span-cost-enrichment.service.ts";
 import { SpanSignatureVerificationService } from "../features/span/services/span-signature-verification.service.ts";
 import { OtlpSpanTokenEstimationService } from "../features/span/services/span-token-estimation.service.ts";
@@ -26,6 +27,11 @@ import {
   deferredOriginAddressesATrace,
   WRITE_COMPACT_ORIGIN_JOBS,
 } from "./deferred-origin.subscriber.ts";
+import {
+  ErasedTraceAppendStore,
+  erasedTraceEventGate,
+  erasedTraceFoldStore,
+} from "./erased-trace.store.ts";
 import {
   createProjectMetadataHandler,
   type ProjectMetadataSubscriberDeps,
@@ -87,6 +93,8 @@ export interface TraceProcessingPipelineInput {
     | "spanAnalytics"
     | "summaryFoldCache"
     | "analyticsFoldCache"
+    | "removals"
+    | "erasureStorage"
   >;
   canonicalisation: TraceCanonicalisationService;
   commands: TraceProcessingCommandsService;
@@ -135,39 +143,52 @@ export class TraceProcessingRuntimeAdapter {
 
   #projections(): ReturnType<EventingTracePipelineAdapter["build"]> {
     const { peers, repositories, canonicalisation, authorizeFoldRead } = this.input;
+    const erasedWrites = TraceErasedWriteService.create({
+      removals: repositories.removals,
+      storage: repositories.erasureStorage,
+    });
     const defaultRetentionDays = (): number =>
       peers.dataRetention.getPlatformDefaultRetentionDays();
     return EventingTracePipelineAdapter.create({
-      spanStore: SpanStorageStore.create({
-        storage: repositories.spanStorage,
-        defaultRetentionDays,
+      spanStore: ErasedTraceAppendStore.create({
+        store: SpanStorageStore.create({ storage: repositories.spanStorage, defaultRetentionDays }),
+        erasedWrites,
       }),
-      summaryStore: repositories.summaryFoldCache.cached(
-        TraceSummaryStore.create({
-          storage: repositories.summaryProjection,
-          defaultRetentionDays,
-          authorize: authorizeFoldRead,
-        }),
-      ),
-      derivedStore: repositories.analyticsFoldCache.cached(
-        TraceAnalyticsStore.create({
-          storage: repositories.analyticsProjection,
-          evaluationAnalytics: TraceEvaluationAnalyticsStore.create({
-            storage: repositories.evaluationAnalytics,
+      summaryStore: erasedTraceFoldStore({
+        store: repositories.summaryFoldCache.cached(
+          TraceSummaryStore.create({
+            storage: repositories.summaryProjection,
             defaultRetentionDays,
             authorize: authorizeFoldRead,
           }),
-          defaultRetentionDays,
-          authorize: authorizeFoldRead,
-        }),
-      ),
+        ),
+        erasedWrites,
+      }),
+      derivedStore: erasedTraceFoldStore({
+        store: repositories.analyticsFoldCache.cached(
+          TraceAnalyticsStore.create({
+            storage: repositories.analyticsProjection,
+            evaluationAnalytics: TraceEvaluationAnalyticsStore.create({
+              storage: repositories.evaluationAnalytics,
+              defaultRetentionDays,
+              authorize: authorizeFoldRead,
+            }),
+            defaultRetentionDays,
+            authorize: authorizeFoldRead,
+          }),
+        ),
+        erasedWrites,
+      }),
       rollupStore: TraceAnalyticsRollupStore.create({
         storage: repositories.analyticsRollup,
         defaultRetentionDays,
       }),
-      spanAnalyticsStore: SpanAnalyticsStore.create({
-        storage: repositories.spanAnalytics,
-        defaultRetentionDays,
+      spanAnalyticsStore: ErasedTraceAppendStore.create({
+        store: SpanAnalyticsStore.create({
+          storage: repositories.spanAnalytics,
+          defaultRetentionDays,
+        }),
+        erasedWrites,
       }),
       canonicalisation,
       ioExtraction: TraceIoExtractionAdapterService.create(canonicalisation),
@@ -180,7 +201,7 @@ export class TraceProcessingRuntimeAdapter {
           redact: (input) => peers.dataPrivacy.redactSpans(input),
         },
         contentDrop: {
-          drop: (input) => peers.dataPrivacy.dropSpanContent(input),
+          drop: (span, projectId) => peers.dataPrivacy.dropSpanContent({ span, projectId }),
         },
         costEnrichment: this.#costEnrichment(),
         tokenEstimation: this.#tokenEstimation(),
@@ -195,6 +216,7 @@ export class TraceProcessingRuntimeAdapter {
         : {}),
     })
       .build()
+      .withEventStoreGate(erasedTraceEventGate(erasedWrites))
       .withRetention({
         resolve: (tenantId) => peers.dataRetention.getResolvedForProject({ projectId: tenantId }),
       });

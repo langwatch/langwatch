@@ -24,6 +24,7 @@ import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -36,11 +37,11 @@ import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
+import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
 import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsPiiDetectionService } from "../../features/evaluators/services/langevals-pii-detection.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationInputsOffloadService } from "../../features/execution/services/evaluation-inputs-offload.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
 import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
@@ -138,8 +139,15 @@ class PlatformDefaultRetention implements EvaluationRetentionLookup {
   }
 }
 
-class PassThroughInputsResolution implements Pick<EvaluationInputsOffloadService, "resolveInputs"> {
+class PassThroughInputsResolution implements StoredInputsResolution {
   async resolveInputs(input: {
+    tenantId: string;
+    inputs: Record<string, unknown>;
+  }): Promise<Record<string, unknown>> {
+    return input.inputs;
+  }
+
+  async resolveInputsForBackgroundJob(input: {
     tenantId: string;
     inputs: Record<string, unknown>;
   }): Promise<Record<string, unknown>> {
@@ -244,6 +252,7 @@ export function createEvaluationTestApp(
       analytics: input.dependencies?.analytics ?? createApiFixture<AnalyticsApi>(),
       datasets: input.dependencies?.datasets ?? createApiFixture<DatasetApi>(),
       judges: input.dependencies?.judges ?? createApiFixture<InstantEvalJudgeApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
       authz:
         input.dependencies?.authz ??
         createApiFixture<AuthzApi>({
@@ -315,4 +324,7 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   enablePresidio: undefined,
   enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
+  blockLocalHttpCalls: true,
+  allowedProxyHosts: [],
+  isSaas: false,
 };

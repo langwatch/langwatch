@@ -12,13 +12,15 @@ import {
   startTestClickHouseEndpoints,
   vendorQueryClient,
 } from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { ClickHouseMigrateTask, reconcileTTL } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SimulationStoredErrorRedactionService } from "../../../services/simulation-stored-error-redaction.service.ts";
 import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse.simulation-stored-error.repository.ts";
+import { SimulationClickHouseRepository } from "../simulation-clickhouse.repository.ts";
+import { scenarioClickHouseOver } from "./simulation-clickhouse-rows.fixture.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
 const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcdEFGH1234wxyz"}.`;
@@ -408,6 +410,155 @@ describe("given a leaked run stored in two weeks", () => {
     expect(await errors("run_two_weeks")).toEqual([REDACTED, REDACTED]);
     expect(await errors("run_tied")).toEqual([LEAKED, REDACTED]);
     expect(report.keptRows).toEqual([{ tenantId: WEEKS_TENANT, key: "run_tied" }]);
+  });
+});
+
+const RETENTION_TENANT = `${randomUUID()}-stored-error-retention`;
+
+describe("given a leaked run past its retention that ClickHouse has not deleted yet", () => {
+  let client: ClickHouseClient;
+
+  const stored = (key: string, retentionDays: number) => ({
+    ...run(key, {
+      Verdict: "failure",
+      Error: LEAKED,
+      StartedAt: time(-100 * DAY_MS),
+      _retention_days: retentionDays,
+    }),
+    TenantId: RETENTION_TENANT,
+  });
+
+  const expiredVersions = async () => {
+    const result = await client.query({
+      query: `
+        SELECT count() AS n FROM simulation_runs
+        WHERE TenantId = {tenantId:String} AND ScenarioRunId = 'a_expired'
+      `,
+      query_params: { tenantId: RETENTION_TENANT },
+      format: "JSONEachRow",
+    });
+    return Number(((await result.json()) as { n: string }[])[0]!.n);
+  };
+
+  const deleteRows = () =>
+    client.command({
+      query: "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+
+  beforeAll(async () => {
+    const [endpoint] = await startMigratedTestClickHouses({
+      suite: "scenario-stored-error-retention",
+      names: ["schema"],
+      environment: process.env,
+    });
+    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
+    await reconcileTTL({ connectionUrl: endpoint.url, managedTables: ["simulation_runs"] });
+    client = createClient({ url: endpoint.url });
+    // As between two merges: only a part whose every row has expired is dropped.
+    await client.command({
+      query:
+        "ALTER TABLE simulation_runs MODIFY SETTING ttl_only_drop_parts = 1, " +
+        "max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1",
+    });
+  }, 300_000);
+
+  beforeEach(async () => {
+    await deleteRows();
+    await client.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [stored("a_expired", 49), stored("b_retained", 400)],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+  });
+
+  afterAll(async () => {
+    if (!client) return;
+    await deleteRows();
+    await client.close();
+  });
+
+  type StoredErrorClient = Parameters<
+    typeof ClickHouseSimulationStoredErrorRepository.create
+  >[0]["client"];
+
+  const redact = (from: StoredErrorClient) =>
+    SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({ client: from }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept, and redacts the one after it", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    // ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain.
+    const dropping: StoredErrorClient = {
+      query: (request) => queries.query(request),
+      command: (request) => queries.command(request),
+      insert: async (request) => {
+        await queries.insert(request);
+        await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+      },
+    };
+    const report = await redact(dropping);
+
+    const rows = await client.query({
+      query: `
+        SELECT ScenarioRunId AS id, Error AS error FROM simulation_runs FINAL
+        WHERE TenantId = {tenantId:String} ORDER BY id
+      `,
+      query_params: { tenantId: RETENTION_TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([
+      { id: "a_expired", error: LEAKED },
+      { id: "b_retained", error: REDACTED },
+    ]);
+    expect(report.rowsRewritten).toBe(1);
+    expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "A run the stored-error cleanup kept still opens and lists" */
+  it("opens the kept run by its id, and lists it in its set", async () => {
+    await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    const reads = SimulationClickHouseRepository.create(scenarioClickHouseOver(client));
+
+    const opened = await reads.findScenarioRunData({
+      projectId: RETENTION_TENANT,
+      scenarioRunId: "a_expired",
+    });
+    const listed = await reads.listRunDataForScenarioSet({
+      projectId: RETENTION_TENANT,
+      scenarioSetId: "set_1",
+    });
+
+    expect(opened).toMatchObject({ scenarioRunId: "a_expired", results: { error: LEAKED } });
+    expect(listed.runs.map((listedRun) => listedRun.scenarioRunId).toSorted()).toEqual([
+      "a_expired",
+      "b_retained",
+    ]);
+  });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept while ClickHouse still holds its copy", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES simulation_runs" });
+    try {
+      const report = await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+
+      expect(await expiredVersions()).toBe(2);
+      expect(report.rowsRewritten).toBe(1);
+      expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES simulation_runs" });
+    }
   });
 });
 

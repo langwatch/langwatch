@@ -309,6 +309,15 @@ export interface OrganizationUsageCount {
   readonly secondMemberJoinedAt?: number;
 }
 
+/** One organization a person is an active member of, with the sign-up answers it stores. */
+export interface SignUpMembership {
+  organizationId: string;
+  organizationName: string;
+  role: OrganizationUserRole;
+  signUpData: unknown;
+  primaryIntent: OrganizationIntent | null;
+}
+
 /** An organization somebody made, who made it, and where they went next (D12). */
 export interface OrganizationFounding {
   organizationId: string;
@@ -383,12 +392,18 @@ export interface OrganizationApi {
   ): Promise<{ accepted: number }>;
   /**
    * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
-   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
-   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+   * the runner gate on; never with a paid seat, whose release enforce accepts; an unscreened one is
+   * screened now. Never throws: a failed read is reported, `failClosed` holding in enforce only.
    */
   isUnderReview(
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean>;
+  /**
+   * Which of these accounts wait on sign-up review now (enforce only). Nobody is screened; a paid
+   * seat that frees a waiting review records its accept. A failed read, a paid seat's too, is
+   * reported and rejects, so the caller retries.
+   */
+  findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
   /**
    * Whether a key with no person behind it is held in this organization: while any member waits on
    * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
@@ -625,6 +640,8 @@ export interface OrganizationApi {
     toMs: number;
     followUntilMs: number;
   }): Promise<OrganizationFounding[]>;
+  /** The person's active memberships, oldest organization first: nurturing's accept replay. */
+  findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]>;
   /**
    * The organization's longest-standing member, the person a customer's CRM traits are
    * written through, with its name; empty where it has no member.

@@ -1,4 +1,8 @@
-import type { EvaluationCost, EvaluationResultColumns } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationCost,
+  EvaluationJudgedOn,
+  EvaluationResultColumns,
+} from "@langwatch/evaluation-contract";
 import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
@@ -39,13 +43,17 @@ export class EvaluationResultColumnsService {
     engine?: EvaluatorEngine | null | undefined;
     threadId: string | undefined;
     judged: boolean;
+    /** A backfill's run always records its columns: its origin keeps every reaction off it. */
+    isBackfill?: boolean;
     cost?: EvaluationCost | undefined;
     /** The reason code a failed run's judge picked (ADR-240). */
     reason?: string | undefined;
     /** The input tokens an LLM judge call sent and the ones its cache served (ADR-249). */
     judgeTokens?: JudgeTokens | undefined;
+    /** What the judge read beside text (ADR-238 decision 9). */
+    judgedOn?: EvaluationJudgedOn | undefined;
   }): Promise<EvaluationResultColumns> {
-    if (!(await this.isRecording(input.projectId))) return {};
+    if (!input.isBackfill && !(await this.isRecording(input.projectId))) return {};
     return onlineEvaluationResultColumns(input);
   }
 

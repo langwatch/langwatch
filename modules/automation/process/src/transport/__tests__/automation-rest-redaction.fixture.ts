@@ -8,6 +8,7 @@ import {
   automationRestFirePageSchema,
   automationRestResponseSchema,
   TriggerAction,
+  TriggerQueryChangedError,
   type AutomationApi,
   type CreateTriggerCommand,
   type TestFireInput,
@@ -252,9 +253,10 @@ export function createPublicApiRig(
       rows.set(row.id, row);
       return row;
     },
-    update: async (command) => {
+    update: async (command, checked) => {
       const row = rows.get(command.id);
       if (!row) throw new Error(`no row ${command.id}`);
+      if (checked && checked.query !== (row.query ?? null)) throw new TriggerQueryChangedError();
       const next = updated(row, command);
       rows.set(next.id, next);
       return next;
@@ -338,6 +340,7 @@ export function createPublicApiRig(
             : undefined,
       },
       triggers: {
+        findById: automation.findById,
         findAllByProjectId: async ({ projectId }) =>
           [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
       },
