@@ -940,15 +940,39 @@ function inSavedInputOrder({
   base: JudgeBase | undefined;
   variables: readonly string[];
 }): string[] {
-  const saved =
-    base?.type === "code" && Array.isArray(base.config.inputs)
-      ? base.config.inputs.map((input) => recordOf(input).identifier)
-      : [];
+  const saved = codeInputsOf(base);
   const rank = (name: string) => {
     const at = saved.indexOf(name);
     return at === -1 ? saved.length : at;
   };
   return variables.toSorted((left, right) => rank(left) - rank(right));
+}
+
+/** The inputs a saved code evaluator declares; empty for any other evaluator. */
+export function codeInputsOf(base: JudgeBase | undefined): string[] {
+  if (base?.type !== "code" || !Array.isArray(base.config.inputs)) return [];
+  return base.config.inputs.flatMap((input: unknown) => {
+    const { identifier } = recordOf(input);
+    return typeof identifier === "string" ? [identifier] : [];
+  });
+}
+
+/**
+ * The inputs a save writes. Code nobody changed keeps the ones it declares while the query gives
+ * them all: others may run the same evaluator, and would fail over an input they do not send.
+ */
+function writtenInputsOf({
+  judge,
+  variables,
+  base,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  base: JudgeBase | undefined;
+}): readonly string[] {
+  const declared = codeInputsOf(base);
+  const isUnchanged = declared.length > 0 && judge.code === base?.config.code;
+  return isUnchanged && declared.every((name) => variables.includes(name)) ? declared : variables;
 }
 
 function codeWriteOf({
@@ -965,7 +989,10 @@ function codeWriteOf({
   const config = {
     ...(base?.type === "code" ? base.config : {}),
     code: judge.code,
-    inputs: inSavedInputOrder({ base, variables }).map((identifier) => ({
+    inputs: inSavedInputOrder({
+      base,
+      variables: writtenInputsOf({ judge, variables, base }),
+    }).map((identifier) => ({
       identifier,
       type: savedInputTypeOf({ base, identifier }) ?? "str",
     })),

@@ -26,12 +26,29 @@ vi.mock("@langwatch/browser-host/feature-flag", () => ({ useUiFlags: () => ({}) 
 
 function CreateButton() {
   const host = useMonitorHost();
-  return <button onClick={() => host.createEvaluator({ onCreated })}>Create</button>;
+  return (
+    <button onClick={() => host.createEvaluator({ onCreated, inputs: ["input", "output"] })}>
+      Create
+    </button>
+  );
 }
 
 afterEach(() => vi.clearAllMocks());
 
 describe("creating an evaluator from the editor", () => {
+  /** @scenario "A new workflow evaluator reads what the query selects" */
+  it("tells the workflow step what the evaluation gives its judge", async () => {
+    render(
+      <MonitorHostMount>
+        <CreateButton />
+      </MonitorHostMount>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    const step = getFlowCallbacks("workflowSelectorForEvaluator");
+    expect((step?.readInputs as () => readonly string[])()).toEqual(["input", "output"]);
+  });
+
+  /** @scenario "An evaluator created from the editor comes back picked" */
   /** @scenario "A workflow evaluator created from the editor does not leave it" */
   it.each([
     ["evaluatorEditor", "onSave"],

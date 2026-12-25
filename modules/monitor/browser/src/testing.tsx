@@ -37,6 +37,7 @@ export class FakeMonitorHost extends MonitorHostApi {
   readonly navigations: string[] = [];
   /** Finishes the last create-an-evaluator steps the screen opened, as saving one does. */
   finishCreatingEvaluator: ((evaluatorId: string) => void) | undefined = undefined;
+  evaluatorInputs: readonly string[] = [];
   readonly successes: MonitorSuccessNotice[] = [];
   readonly failures: MonitorFailureNotice[] = [];
 
@@ -89,8 +90,9 @@ export class FakeMonitorHost extends MonitorHostApi {
     this.overlays.push(request);
   }
 
-  createEvaluator({ onCreated }: { onCreated: (evaluatorId: string) => void }): void {
-    this.finishCreatingEvaluator = onCreated;
+  createEvaluator(request: Parameters<MonitorHostApi["createEvaluator"]>[0]): void {
+    this.finishCreatingEvaluator = request.onCreated;
+    this.evaluatorInputs = request.inputs;
   }
 
   succeeded(notice: MonitorSuccessNotice): void {

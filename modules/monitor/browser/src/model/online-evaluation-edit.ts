@@ -83,17 +83,22 @@ export type EditReading =
   | Readonly<{ kind: "editable"; edit: EditContext }>
   | Readonly<{ kind: "not_here"; reason: string }>;
 
-export function editReadingOf(monitor: SavedMonitor): EditReading {
-  if (monitor.executionMode !== "ON_MESSAGE") {
+const RUN_BY_CODE =
+  "Today it runs only when your code calls it. Once you save here, it judges what What to evaluate matches as it arrives.";
+
+export function editReadingOf(saved: SavedMonitor): EditReading {
+  if (saved.executionMode === "AS_GUARDRAIL") {
     return {
       kind: "not_here",
       reason:
         "It is a guardrail: it runs where your code calls it, so it has no query. What it checks is set on its evaluator.",
     };
   }
-  const opened = monitor.query ? queriedOpeningOf(monitor) : unqueriedOpeningOf(monitor);
-  if (!opened) return { kind: "not_here", reason: "The level it judges at could not be read." };
-  return { kind: "editable", edit: { ...judgeOriginOf(opened) } };
+  const monitor: SavedMonitor = { ...saved, executionMode: "ON_MESSAGE" };
+  const read = monitor.query ? queriedOpeningOf(monitor) : unqueriedOpeningOf(monitor);
+  if (!read) return { kind: "not_here", reason: "The level it judges at could not be read." };
+  const notes = saved.executionMode === "MANUALLY" ? [RUN_BY_CODE, ...read.notes] : read.notes;
+  return { kind: "editable", edit: { ...judgeOriginOf({ ...read, notes }) } };
 }
 
 /** A saved evaluation with the query, end rule and conditions the editor opens on. */
@@ -138,6 +143,18 @@ function unqueriedOpeningOf(monitor: SavedMonitor): Opening | undefined {
       ...(conditions ? [] : [UNREADABLE_CONDITIONS]),
     ],
   };
+}
+
+const NAMES = new Intl.ListFormat("en-GB");
+const SHOWN_NAMES = 3;
+
+/** What else a change to How to judge reaches, when other evaluations run the same evaluator. */
+export function sharedEvaluatorNoteOf(names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  const shown = names.slice(0, SHOWN_NAMES);
+  const more = names.length - shown.length;
+  const listed = NAMES.format(more > 0 ? [...shown, `${more} more`] : shown);
+  return `Its evaluator is also run by ${listed}. Your change to How to judge can change what they judge too.`;
 }
 
 const END_BY_TIME =

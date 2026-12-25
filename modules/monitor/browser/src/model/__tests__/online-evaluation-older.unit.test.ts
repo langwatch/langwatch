@@ -5,7 +5,11 @@
 import { MONITOR_MOVED_CONVERSATION_QUERY, MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
+import {
+  editReadingOf,
+  sharedEvaluatorNoteOf,
+  type SavedMonitor,
+} from "../online-evaluation-edit.ts";
 
 const END_BY_TIME =
   "Once you save here, a conversation ends at its latest trace by time, not at the last one received. An end that arrives a few minutes late is not judged.";
@@ -99,6 +103,28 @@ describe("editReadingOf an evaluation without a query", () => {
         "Its saved conditions could not be read. Saving here removes them, so it judges everything What to evaluate matches.",
       ]);
     }
+  });
+});
+
+describe("editReadingOf an evaluation only code runs", () => {
+  /** @scenario "An evaluation that runs only when code calls it opens in the form" */
+  it("opens it to judge what arrives and says so first", () => {
+    const origin = originOf({ executionMode: "MANUALLY" });
+    expect(origin.monitor).toMatchObject({
+      executionMode: "ON_MESSAGE",
+      query: MONITOR_MOVED_QUERY,
+    });
+    expect(origin.notes).toEqual([
+      "Today it runs only when your code calls it. Once you save here, it judges what What to evaluate matches as it arrives.",
+    ]);
+  });
+});
+
+describe("sharedEvaluatorNoteOf", () => {
+  /** @scenario "Changing a shared evaluator names the evaluations that run it" */
+  it("names three at most and counts the rest", () => {
+    expect(sharedEvaluatorNoteOf([])).toBeUndefined();
+    expect(sharedEvaluatorNoteOf(["A", "B", "C", "D", "E"])).toContain("A, B, C and 2 more.");
   });
 });
 

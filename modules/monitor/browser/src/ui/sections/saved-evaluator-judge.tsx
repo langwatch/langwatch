@@ -42,10 +42,12 @@ const CREATE_FAILED = "Couldn't load the new evaluator";
 function useCreateEvaluator({
   projectId,
   pickedId,
+  inputs,
   onPick,
 }: {
   projectId: string;
   pickedId: string | undefined;
+  inputs: readonly string[];
   onPick: (saved: SavedEvaluator) => void;
 }): () => void {
   const host = useMonitorHost();
@@ -70,7 +72,7 @@ function useCreateEvaluator({
     if (row && !("error" in row)) form.onPick(savedEvaluatorOf(row));
     else host.failed({ error: row?.error, fallbackTitle: CREATE_FAILED });
   };
-  return () => host.createEvaluator({ onCreated: (id) => void pickCreated(id) });
+  return () => host.createEvaluator({ inputs, onCreated: (id) => void pickCreated(id) });
 }
 
 /** The evaluator picked: its name, its kind, where it is edited, and which version runs. */
@@ -224,6 +226,7 @@ export function SavedEvaluatorJudge({
   projectId,
   projectSlug,
   judge,
+  variables,
   onChange,
   error,
   note,
@@ -232,6 +235,8 @@ export function SavedEvaluatorJudge({
   projectId: string;
   projectSlug: string;
   judge: JudgeDraft;
+  /** What the query gives the judge. */
+  variables: readonly string[];
   onChange: (judge: JudgeDraft) => void;
   error: string | undefined;
   note: string | undefined;
@@ -245,7 +250,12 @@ export function SavedEvaluatorJudge({
     { enabled: !saved || saved.fields !== undefined, refetchOnWindowFocus: true },
   );
   const pick = (next: SavedEvaluator | null) => onChange({ ...judge, saved: next });
-  const create = useCreateEvaluator({ projectId, pickedId: saved?.id, onPick: pick });
+  const create = useCreateEvaluator({
+    projectId,
+    pickedId: saved?.id,
+    inputs: variables,
+    onPick: pick,
+  });
 
   const listed = saved?.fields ? query.data?.find((row) => row.id === saved.id) : undefined;
   const latest = listed && savedEvaluatorOf(listed);

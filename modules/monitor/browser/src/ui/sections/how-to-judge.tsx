@@ -537,6 +537,7 @@ export function HowToJudgeSection({
             projectId={projectId}
             projectSlug={host.scope().projectSlug ?? ""}
             judge={judge}
+            variables={variables}
             onChange={onChange}
             error={issueOf(issues, "saved")}
             note={savedNote}

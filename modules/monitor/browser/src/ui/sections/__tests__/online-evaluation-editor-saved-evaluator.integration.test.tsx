@@ -15,7 +15,7 @@ import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
-import { JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
+import { CODE_CASE, JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
@@ -147,6 +147,7 @@ describe("given Specialised model on a new evaluation", () => {
   it("shows the evaluator just created picked, and says when it cannot be read", async () => {
     const { host } = await openNew();
     await user().click(screen.getByTestId("create-evaluator"));
+    expect(host.evaluatorInputs).toEqual(["input", "output"]);
     act(() => host.finishCreatingEvaluator?.("evaluator_gone"));
     await waitFor(() => expect(host.failures).toHaveLength(1));
     expect(host.failures[0]?.fallbackTitle).toBe("Couldn't load the new evaluator");
@@ -271,6 +272,49 @@ describe("given a saved evaluation with a judge of its own", () => {
   });
 });
 
+describe("given an evaluator other online evaluations run too", () => {
+  const code = "class Code:\n    def __call__(self, output: str = None):\n        return {}";
+  const onSharedCode = () =>
+    saved(
+      {
+        ...CODE_CASE,
+        mappings: null,
+        evaluator: {
+          type: "code",
+          config: { code, inputs: [{ identifier: "output", type: "str" }] },
+        } as never,
+      },
+      { query: "SELECT Input AS input, Output AS output FROM traces" },
+    );
+
+  /** @scenario "Saving with the code unchanged leaves a shared code evaluator alone" */
+  it("saves a new name and writes no version of the code evaluator", async () => {
+    await openSaved(onSharedCode());
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Renamed" } });
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ name: "Renamed" });
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  /** @scenario "Changing a shared evaluator names the evaluations that run it" */
+  it("names the other evaluations once How to judge changes", async () => {
+    store.monitors = [
+      { id: "monitor_1", name: "Price told", evaluatorId: "evaluator_saved" },
+      { id: "monitor_2", name: "Refund tone", evaluatorId: "evaluator_saved" },
+      { id: "monitor_3", name: "Unrelated", evaluatorId: "evaluator_other" },
+    ];
+    await openSaved(saved(JUDGE));
+    expect(screen.queryByTestId("save-notes")).toBeNull();
+    fireEvent.change(await screen.findByTestId("judge-prompt"), {
+      target: { value: "Was the guest told the full price?" },
+    });
+    expect(await screen.findByTestId("save-notes")).toHaveTextContent(
+      "Its evaluator is also run by Refund tone. Your change to How to judge can change what they judge too.",
+    );
+  });
+});
+
 describe("given a saved evaluation on a workflow evaluator", () => {
   /** @scenario "A workflow evaluation shows its evaluator and leaves it alone" */
   it("shows the workflow picked and keeps it on save", async () => {
@@ -342,20 +386,47 @@ describe("given an evaluation set up before online evaluations had a query", () 
   });
 
   /** @scenario "The first evaluator of an older evaluation keeps its stored settings" */
-  it("creates its first evaluator with the settings it was stored with", async () => {
-    await openSaved(
-      older({
-        evaluatorId: null,
-        evaluator: null,
-        checkType: "presidio/pii_detection",
-        parameters: { entities: { email_address: true }, language: "nl" },
-      }),
-    );
+  it.each([
+    {
+      checkType: "presidio/pii_detection",
+      parameters: { entities: { email_address: true }, language: "nl" },
+    },
+    {
+      checkType: "langevals/llm_boolean",
+      parameters: { model: "openai/gpt-5", prompt: "Is it polite?", max_tokens: 4000 },
+    },
+  ])("creates the first $checkType evaluator as it was stored", async (stored) => {
+    await openSaved(older({ ...stored, evaluatorId: null, evaluator: null }));
     await save();
     await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
-      config: { settings: { entities: { email_address: true }, language: "nl" } },
+      config: { settings: stored.parameters },
     });
+  });
+
+  /** @scenario "The label of a deleted evaluator is not kept" */
+  it("saves the judge written on its latest version, not on the old label", async () => {
+    await openSaved(older({ evaluator: null, evaluatorLabel: "production" }));
+    await user().click(screen.getByTestId("engine-specialised"));
+    await pick(SAFETY.id);
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      evaluatorId: SAFETY.id,
+      evaluatorLabel: null,
+    });
+  });
+
+  /** @scenario "An evaluation that runs only when code calls it opens in the form" */
+  it("opens one code runs in the form, and says a save judges new traces", async () => {
+    await openSaved(older({ executionMode: "MANUALLY" }));
+    expect(screen.queryByTestId("edit-not-here")).toBeNull();
+    expect(screen.getByTestId("save-notes")).toHaveTextContent(
+      "Today it runs only when your code calls it.",
+    );
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ query: MONITOR_MOVED_QUERY });
   });
 
   /** @scenario "The editor says before a save when it changes when conversations are judged" */

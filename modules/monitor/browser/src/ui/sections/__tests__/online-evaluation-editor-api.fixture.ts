@@ -13,6 +13,8 @@ export const store = {
   evaluators: [] as readonly EvaluatorRow[] | undefined,
   /** Settles before an evaluator is read, for a read the test holds back. */
   evaluatorRead: Promise.resolve() as Promise<void>,
+  /** The project's online evaluations. */
+  monitors: [] as readonly Readonly<Record<string, unknown>>[],
   /** Each evaluator's versions and labels. */
   versions: {} as Record<string, unknown>,
 };
@@ -21,6 +23,7 @@ export function resetStore(): void {
   store.writes = [];
   store.saved = undefined;
   store.evaluators = [];
+  store.monitors = [];
   store.versions = {};
   store.evaluatorRead = Promise.resolve();
 }
@@ -82,7 +85,10 @@ export function monitorApiModule() {
         })) as never,
         monitors: createApiFixture(
           {
-            getAllForProject: { useQuery: () => answered([]) },
+            getAllForProject: {
+              useQuery: (_input: unknown, options?: { enabled?: boolean }) =>
+                answered(options?.enabled === false ? undefined : store.monitors),
+            },
             describeQuery: {
               useQuery: (input: { level: string; query: string }, options: { enabled: boolean }) =>
                 answered(

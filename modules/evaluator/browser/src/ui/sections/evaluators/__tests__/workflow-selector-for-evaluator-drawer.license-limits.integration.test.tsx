@@ -10,6 +10,7 @@ import "@testing-library/jest-dom/vitest";
 import { markHandledGlobally } from "@langwatch/browser-host/errors";
 import { setUiFeedbackHost } from "@langwatch/browser-host/toaster";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import type { StudioWorkflow } from "@langwatch/workflow-contract";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -193,6 +194,29 @@ describe("creating a workflow evaluator", () => {
       );
       expect(calls.push).not.toHaveBeenCalled();
       flow.callbacks = {};
+    });
+
+    /** @scenario "A new workflow evaluator reads what the query selects" */
+    it.each([
+      { inputs: ["input", "output"], judged: "output" },
+      { inputs: ["order_total"], judged: "order_total" },
+      { inputs: [], judged: "question" },
+    ])("starts the workflow on $inputs, judging $judged", async ({ inputs, judged }) => {
+      flow.callbacks = { onCreated: vi.fn(), readInputs: () => inputs };
+      renderDrawer();
+      fireEvent.change(screen.getByPlaceholderText("Enter evaluator name"), {
+        target: { value: "Answer relevance" },
+      });
+      fireEvent.click(screen.getAllByRole("button", { name: "Create evaluator" }).at(-1)!);
+      await waitFor(() => expect(calls.createWorkflow).toHaveBeenCalled());
+      flow.callbacks = {};
+
+      const { dsl } = calls.createWorkflow.mock.calls[0]![0] as { dsl: StudioWorkflow };
+      const entry = dsl.nodes.find((node) => node.type === "entry")!;
+      const names = entry.data.outputs?.map((output) => output.identifier);
+      expect(names).toEqual(inputs.length > 0 ? inputs : ["question"]);
+      const read = dsl.edges.filter((edge) => edge.source === entry.id);
+      expect(read.map((edge) => edge.sourceHandle)).toEqual([`outputs.${judged}`]);
     });
   });
 

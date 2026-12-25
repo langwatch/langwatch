@@ -59,6 +59,12 @@ Feature: An online evaluation runs an evaluator the project already has
     Then the steps close and the editor picks it, without opening the studio
 
   @integration
+  Scenario: A new workflow evaluator reads what the query selects
+    Given the steps to create an evaluator opened from an evaluation whose query selects input and output
+    When the member creates a workflow evaluator
+    Then its workflow starts on input and output instead of a question, and its sample judge reads the output
+
+  @integration
   Scenario: What the member changes while a new evaluator is read stays
     Given an evaluator just created from the editor and still being read
     When the member picks another way to judge
@@ -84,6 +90,18 @@ Feature: An online evaluation runs an evaluator the project already has
     When the member picks an evaluator of the project and saves
     Then the evaluation points at the picked evaluator on its latest version
     And its earlier evaluator gets no new version
+
+  @integration
+  Scenario: Saving with the code unchanged leaves a shared code evaluator alone
+    Given a code evaluator that reads only the output and an evaluation on it whose query selects more
+    When the member renames the evaluation and saves
+    Then the evaluator gets no new version, so its other evaluations run as before
+
+  @integration
+  Scenario: Changing a shared evaluator names the evaluations that run it
+    Given an evaluator that another online evaluation runs too
+    When the member changes How to judge
+    Then the form names that evaluation before any save, and says the change can reach it
 
   @integration
   Scenario: A workflow evaluation shows its evaluator and leaves it alone

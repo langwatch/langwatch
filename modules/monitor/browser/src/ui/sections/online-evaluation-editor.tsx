@@ -28,6 +28,7 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
@@ -52,7 +53,7 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
-import type { EditContext } from "../../model/online-evaluation-edit.ts";
+import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
   estimateEngineOf,
@@ -708,6 +709,13 @@ export function OnlineEvaluationEditor({
     estimate: testEstimate,
     uses: pickedUses,
   });
+  const sharedNote = sharedEvaluatorNoteOf(
+    useEvaluatorSharers({
+      projectId,
+      monitorId: origin?.monitor.id,
+      evaluatorId: form.keepsEvaluator && form.isJudgeChanged ? origin?.evaluatorId : undefined,
+    }),
+  );
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -764,7 +772,9 @@ export function OnlineEvaluationEditor({
               paddingBottom={24}
             >
               <SaveIssues form={form} />
-              {origin && <SaveNotes notes={origin.notes} />}
+              {origin && (
+                <SaveNotes notes={[...origin.notes, ...(sharedNote ? [sharedNote] : [])]} />
+              )}
               <VStack align="stretch" gap={1.5} maxWidth="760px">
                 {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
                 <WhatToEvaluateSection

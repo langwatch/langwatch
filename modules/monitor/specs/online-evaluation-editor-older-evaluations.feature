@@ -74,6 +74,19 @@ Feature: The editor opens every online evaluation, however old
     Then the evaluator created holds that setting
 
   @integration
+  Scenario: The label of a deleted evaluator is not kept
+    Given an evaluation on a deploy label whose evaluator was deleted
+    When the member picks another evaluator and saves
+    Then the evaluation runs that evaluator's latest version
+
+  @integration
+  Scenario: An evaluation that runs only when code calls it opens in the form
+    Given an evaluation set to run only when code calls it
+    When the member opens its edit address
+    Then it opens in the form, not as a guardrail
+    And it says before a save that saving makes it judge new traces as they arrive
+
+  @integration
   Scenario: A guardrail is said to be edited on its evaluator
     Given a guardrail
     When the member opens its edit address

@@ -117,7 +117,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.uiRoute.setQuery(next);
   }
 
-  createEvaluator({ onCreated }: { onCreated: (evaluatorId: string) => void }): void {
+  createEvaluator({ onCreated, inputs }: Parameters<MonitorHostApi["createEvaluator"]>[0]): void {
     const onSave = (evaluator: { id: string }) => {
       this.drawer.closeDrawer();
       onCreated(evaluator.id);
@@ -127,7 +127,10 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.drawer.openDrawer("evaluatorCategorySelector", undefined, { resetStack: true });
     for (const drawer of EVALUATOR_CREATE_DRAWERS) setFlowCallbacks(drawer, { onSave });
     // A workflow's opens the studio once saved, unless its opener takes over.
-    setFlowCallbacks("workflowSelectorForEvaluator", { onCreated: onSave });
+    setFlowCallbacks("workflowSelectorForEvaluator", {
+      onCreated: onSave,
+      readInputs: () => inputs,
+    });
   }
 
   succeeded(notice: MonitorSuccessNotice): void {

@@ -13,7 +13,7 @@ import { useForm } from "react-hook-form";
 
 import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
 import { getRandomWorkflowIcon } from "../../../model/workflow/random-workflow-icon.ts";
-import { customEvaluatorTemplate } from "../../../model/workflow/templates/custom-evaluator.template.ts";
+import { customEvaluatorTemplateReading } from "../../../model/workflow/templates/custom-evaluator.template.ts";
 import { FormServerError } from "../../elements/workflow/studio-host/errors.tsx";
 
 const logger = createLogger("langwatch:evaluator:workflow-selector");
@@ -25,6 +25,8 @@ export type WorkflowSelectorForEvaluatorDrawerProps = {
   onSave?: (evaluator: { id: string; name: string; workflowId: string }) => void;
   /** Takes over once the evaluator is created: the studio is not opened, so its opener stays. */
   onCreated?: (evaluator: { id: string; name: string; workflowId: string }) => void;
+  /** What its opener gives the evaluator, which the new workflow starts out reading. */
+  readInputs?: () => readonly string[];
   /** Name for the new evaluator (optional, prompts if not provided) */
   evaluatorName?: string;
 };
@@ -54,6 +56,7 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
     flowCallbacks?.onSave ??
     (complexProps.onSave as WorkflowSelectorForEvaluatorDrawerProps["onSave"]);
   const onCreated = props.onCreated ?? flowCallbacks?.onCreated;
+  const readInputs = props.readInputs ?? flowCallbacks?.readInputs;
   const isOpen = props.open !== false && props.open !== undefined;
 
   const [defaultIcon] = useState(getRandomWorkflowIcon());
@@ -101,7 +104,7 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
         // Create workflow from custom_evaluator template. LLM nodes without
         // a model are materialized server-side from the project's resolved
         // default.
-        const template = customEvaluatorTemplate;
+        const template = customEvaluatorTemplateReading(readInputs?.() ?? []);
         const newWorkflow: StudioWorkflow = {
           ...template,
           name: data.name,
@@ -153,6 +156,7 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
       createWorkflowMutation,
       createEvaluatorMutation,
       onCreated,
+      readInputs,
       onClose,
       router,
       form,
