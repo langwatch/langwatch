@@ -73086,15 +73086,17 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 | Change a git setting (`git config <key> <value>`), or write to a path under `.git` | Yes |
 | Run a git command that throws work away or rewrites history the remote already has (`git push --force`, `git push --delete`, `git reset --hard`, `git clean -fd`, `git checkout -- <path>`, `git restore <path>`, `git branch -D`, `git stash drop`, `git filter-branch`, `git rm -f`, `git config --global`) | Yes |
 | Run any other command (`pnpm test`, `pnpm install`, `rm`) | Yes |
-| Read what can show other files: `diff` of anything but two files (`diff src docs`), a wildcard that leads outside the folder, a file read on the same line as a git step that can change files (`git pull && cat README.md`), `git diff` with a wildcard, on two existing paths of which one is a folder, or where git finds no repository, the version of `pnpm`, `yarn` or `cargo`, or a program the folder provides | Yes |
+| Read what can show other files: `diff` of anything but two files (`diff src docs`), a wildcard the rules cannot follow to its end, a file read on the same line as a git step that can change files (`git pull && cat README.md`), `git diff` with a wildcard, on two existing paths of which one is a folder, or where git finds no repository, the version of `pnpm`, `yarn` or `cargo`, or a program the folder provides | Yes |
 | Run a line longer than the rules read: over 4,000 characters, 50 parts, 50 wildcards, or 5,000 files its wildcards match together | Yes |
 | Move files with `git mv`, add a worktree, or run a git command that changes files with a wildcard (`git add *.ts`) | Yes |
 | Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar), also through a link that leads to one, a link that cannot be followed, a command that follows links while it walks a folder (`tree -l`, `du -L`), or a read that prints a file after a folder change other than one plain `cd` | Yes, even to read |
-| Reach a path outside the folder, or use `sudo` | Refused in every mode |
+| Reach a path outside the folder, also through a wildcard match, a brace list or a link that cannot be followed, or use `sudo`; write through a link that loops or cannot be read | Refused in every mode |
 
 A command that runs without a question runs git with the repository's hooks turned off. When the repository has a hook that command would have run, the terminal and Langy both get one sentence naming it, so you can run the command yourself or allow it on the card, which runs git the way your own git does.
 
 Edits and git run without a question because Langy works on its own branch: it commits in your git identity on a `langy/*` branch, your working state and your default branch stay untouched, and the pull request is where you review the change. Which git form asks is decided by reading the command itself, not by what Langy says about it.
+
+When you allow a call, the CLI judges it again before it runs. If it would now be refused, or a path in it now leads somewhere else, it does not run, and Langy asks again.
 
 When the CLI refuses an action, it tells Langy why, so Langy finds another way inside the folder or says what it could not do.
 
@@ -73102,7 +73104,7 @@ When the CLI refuses an action, it tells Langy why, so Langy finds another way i
 
 When a command needs approval, you can answer in the terminal or in the chat. The terminal shows a selector under the transcript, and the chat shows a permission card with the command, the folder and the machine name. Both offer the same three answers:
 
-- **Allow this pattern this session** runs this command and, until you disconnect, every command that starts the same way, for example `pnpm *`. This is the first option in the terminal, so Enter takes it.
+- **Allow this pattern this session** runs this command and, until you disconnect, every command that starts the same way, for example `pnpm *`. For a shell or interpreter that gets code on its line or from its input, such as `bash -c`, `python -c` or `node -e`, also behind a runner such as `uv run` or `docker exec`, it allows only this exact command, its input included. This is the first option in the terminal, so Enter takes it.
 - **Allow once** runs this command.
 - **Deny** refuses it. Langy does not run it again in that turn. In the terminal you can add one line saying what to do instead.
 
@@ -73114,7 +73116,15 @@ The card expires after 10 minutes without an answer. Langy then ends its turn an
 
 ### Skip permission checks
 
-The permission card has a switch, **Skip all permission checks this session (I accept the risk)**, that turns approvals off for the rest of the connection. The switch is on the card only, not in the terminal selector. Refusals for paths outside the folder and for `sudo` still apply.
+The permission card has a switch, **Skip all permission checks this session (I accept the risk)**, that turns approvals off for the rest of the connection. The switch is on the card only, not in the terminal selector. Refusals for paths outside the folder and for `sudo` still apply. Langy then refuses the outside paths it can recognise, but this is not a sandbox, so only use it in a folder and on a machine you trust.
+
+Those refusals cover every word a brace list or a range writes out, up to 1000, and the matches of a wildcard too. A longer list is refused when its folder holds a link that leads outside. A wildcard past the match limit is refused when the matches read up to it show one outside the folder.
+
+A command that keeps a link as it is, such as `ls` or `rm`, keeps its answer for a wildcard, unless a match goes through a link or `..` before its last step or ends in a slash, or an option makes it follow links (`ls -L`, `find -exec`). Git keeps a link as it is, except in a file it opens itself, such as `git config --file`, `git apply` or `git diff --no-index`.
+
+A second reading of a word keeps the answer the whole word has, unless that reading is a link in the folder that leads outside, or goes through one. Second readings are a value stuck to an option or behind an equals sign, a part of a range or a brace list the CLI cannot write out, a file a `sed` or `awk` script writes and a file git opens.
+
+A path known only once the line runs cannot be judged beforehand: one a command substitution prints, one the code of a script (`node -e`, `python -c`) opens, or one a command finds while it walks a folder and follows links (`grep -R`, `find -L` with `-exec`, `tar h`, `zip -r`, `rsync -L`). A listing of a folder link a wildcard matches shows the names in the place it leads to.
 
 The switch is enabled only for models your provider settings allow. Open the provider in **Settings > Model providers**, section **Advanced**, field **Models allowed to skip Langy permission checks**, and enter one pattern per line. Each pattern is a regular expression matched against the model name without the provider prefix. When the conversation's model matches none of them, the switch is disabled and says so.
 
@@ -73135,7 +73145,7 @@ The same choice is visible in **Settings > Integrations**, next to the GitHub co
 - The connection is outbound only, from your machine to LangWatch. The CLI opens no listening port and accepts no inbound connection.
 - The CLI receives a key scoped to the one conversation. Ctrl-C ends it. You can also disconnect from the chat.
 - A command stops after 5 minutes unless Langy asks for a longer limit, up to 60 minutes.
-- Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path.
+- Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path. That folder holds its own `.gitignore`, so git leaves it out. When that place goes through a link, or the `.gitignore` there is not a plain file, the command runs without a log and the terminal says so.
 - Processes Langy starts in the background, such as a development server, keep running after the CLI exits. Langy reports the process id and the log path.
 - You do not install the CLI globally: `npx langwatch@latest` runs it through npm.
 
@@ -74804,8 +74814,6 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 | **Dropped** | Removes the content at ingestion. It is never stored and cannot be recovered |
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
-
-Dropping **Tool calls** removes tool steps and tool messages in common formats. Some formats can still keep tool values.
 
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 

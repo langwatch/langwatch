@@ -25,6 +25,10 @@ const IN_WEEK = "toYearWeek(StartedAt) = {week:UInt32}";
 /** A second thread would read ahead past the page's last key. */
 const IN_ORDER_SETTINGS = { optimize_read_in_order: 1, max_threads: 1 };
 
+/** The table's retention rule: true once ClickHouse may delete the row. */
+const PAST_RETENTION =
+  "_retention_days > 0 AND toDateTime(StartedAt) + toIntervalDay(_retention_days) <= now()";
+
 const CANDIDATE = `(
   match(ifNull(Error, ''), {pattern:String})
   OR match(ifNull(Reasoning, ''), {pattern:String})
@@ -299,12 +303,15 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
       // Written before the read back below, which looks for it.
       settings: { async_insert: 0 },
     });
-    const { rows: newest } = await this.client.query<StoredTexts & { version: string }>({
+    const { rows: newest } = await this.client.query<
+      StoredTexts & { version: string; pastRetention: number }
+    >({
       tenantId,
       signal,
       sql: `
         SELECT
           toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
+          ${PAST_RETENTION} AS pastRetention,
           Error AS error,
           Reasoning AS reasoning,
           \`Evaluations.Details\` AS evaluationDetails
@@ -325,14 +332,21 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
     const next = String(BigInt(row.version) + 1n);
-    const ownCopy = newest.some(
-      (stored) =>
-        stored.version === next &&
-        isSameText(stored.error, row.error) &&
-        isSameText(stored.reasoning, row.reasoning) &&
-        isSameText(stored.evaluationDetails, row.evaluationDetails),
-    );
-    return ownCopy ? "written" : "replaced";
+    const isOwnCopy = (stored: (typeof newest)[number]): boolean =>
+      stored.version === next &&
+      isSameText(stored.error, row.error) &&
+      isSameText(stored.reasoning, row.reasoning) &&
+      isSameText(stored.evaluationDetails, row.evaluationDetails);
+    // ClickHouse drops a copy past its retention soon after it is stored, and the row read is the
+    // newest again until the table's next retention merge. So the copy does not count as written.
+    const isExpired =
+      newest.length > 0 &&
+      newest.every(
+        (stored) =>
+          stored.pastRetention === 1 && (stored.version === row.version || isOwnCopy(stored)),
+      );
+    if (isExpired) return "kept";
+    return newest.some(isOwnCopy) ? "written" : "replaced";
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
