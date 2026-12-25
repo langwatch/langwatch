@@ -182,6 +182,7 @@ Feature: Redacting secrets from traces
     And a key block, a bearer token or a labelled password with a cut somewhere inside it
     When the text is redacted
     Then the secret is replaced as it is in a short text
+    And so is a value that a custom pattern finds by the label beside it
 
   @unit
   Scenario: A payload past the scan budget is still scanned

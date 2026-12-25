@@ -453,28 +453,10 @@ function changedPart(match: string, replacement: string): TextEdit {
   };
 }
 
-/** A piece of a view to scan. With `cuts`, only a match that lies across one of them counts. */
-export type ScanWindow = { from: number; to: number; cuts?: readonly number[] };
+/** A piece of a view to scan; with `seesBefore`, a lookbehind reads the text before it too. */
+export type ScanWindow = { from: number; to: number; seesBefore?: boolean };
 type Windows = readonly ScanWindow[];
 const wholeView = (view: string): Windows => [{ from: 0, to: view.length }];
-
-/** The matches in a piece that lie across one of its cuts; a lookbehind sees what is before it. */
-function matchesAcross({
-  view,
-  regex,
-  from,
-  to,
-  cuts,
-}: Required<ScanWindow> & { view: string; regex: RegExp }): {
-  match: RegExpExecArray;
-  at: number;
-}[] {
-  const pattern = new RegExp(regex, regex.flags);
-  pattern.lastIndex = from;
-  return [...view.slice(0, to).matchAll(pattern)]
-    .map((match) => ({ match, at: match.index }))
-    .filter(({ match, at }) => cuts.some((cut) => at < cut && cut < at + match[0].length));
-}
 
 /** Every match, or the first alone for a pattern without `g`, as `String.replace` visits them. */
 function matchesIn({
@@ -487,16 +469,17 @@ function matchesIn({
   windows: Windows;
 }): { match: RegExpExecArray; at: number }[] {
   const found: { match: RegExpExecArray; at: number }[] = [];
-  for (const { from, to, cuts } of windows) {
-    if (cuts !== undefined) {
-      if (regex.global) found.push(...matchesAcross({ view, regex, from, to, cuts }));
+  for (const { from, to, seesBefore } of windows) {
+    if (regex.global) {
+      const start = seesBefore ? 0 : from;
+      const pattern = new RegExp(regex, regex.flags);
+      pattern.lastIndex = from - start;
+      for (const match of view.slice(start, to).matchAll(pattern)) {
+        found.push({ match, at: start + match.index });
+      }
       continue;
     }
     const slice = view.slice(from, to);
-    if (regex.global) {
-      for (const match of slice.matchAll(regex)) found.push({ match, at: from + match.index });
-      continue;
-    }
     const match = regex.exec(slice);
     if (match !== null) return [{ match, at: from + match.index }];
   }

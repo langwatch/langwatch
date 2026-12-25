@@ -233,6 +233,56 @@ describe("redactSecretsInText", () => {
       expect(differing).toEqual([]);
     });
 
+    /** @scenario "A label and its secret on two sides of a cut are read together" */
+    it("masks a value that a custom pattern finds by the label beside it", () => {
+      const value = "Zq7Lm2Xw9Rt4";
+      const custom = compileSecretPatterns([
+        String.raw`(?<=customer-key: )\w+`,
+        String.raw`\w+(?= is the customer key)`,
+      ]);
+      const image = "a".repeat(300_000);
+      const stored = [`customer-key: ${value}`, `${value} is the customer key`].map(
+        (words) =>
+          redact(JSON.stringify({ content: `the user sent ${words}`, image }), custom).text,
+      );
+      expect(stored).toEqual([
+        JSON.stringify({ content: "the user sent customer-key: [SECRET]", image }),
+        JSON.stringify({ content: "the user sent [SECRET] is the customer key", image }),
+      ]);
+    });
+
+    it("masks the password of a URL whose scheme is before the cut", () => {
+      const filler = "a,".repeat(125_000 + 2_048).slice("https".length);
+      const { text } = redact(`${filler}https://svc:tr0ub4dor@db.example.com`);
+      expect(text).toBe(`${filler}https://svc:[SECRET]@db.example.com`);
+    });
+
+    it("masks all of a token of thousands of characters after a cut", () => {
+      const token = BODY.repeat(300);
+      const filler = "word ".repeat(SCAN_BUDGET / 5 - 2);
+      expect(redact(`${filler}Bearer ${token} tail`).text).toBe(`${filler}Bearer [SECRET] tail`);
+    });
+
+    it.each([1_000, 5_000, 20_000])("masks a token at a second cut %i characters on", (gap) => {
+      const start = `${"word ".repeat(SCAN_BUDGET / 5 - 100)}${"a".repeat(gap)}`;
+      const image = "a".repeat(300_000);
+      const text = JSON.stringify({ content: `${start} Bearer ${BODY}`, image });
+      expect(redact(text).text).toBe(
+        JSON.stringify({ content: `${start} Bearer [SECRET]`, image }),
+      );
+    });
+
+    it("scans open PuTTY keys about as fast as other words when their rule is off", () => {
+      const cpuTime = (words: string) => {
+        const text = words.repeat(24_000_000 / words.length);
+        const before = process.cpuUsage();
+        redactSecretsInText({ text, skipRuleIds: ["putty_private_key"] });
+        return process.cpuUsage(before).user;
+      };
+      const plain = cpuTime("PuTTY-User-Key-Name-3: words here ");
+      expect(cpuTime("PuTTY-User-Key-File-3: words here ") / plain).toBeLessThan(2);
+    });
+
     it("masks a key wherever the cut falls in a text without whitespace", () => {
       const key = `ghp_${"aB3dEf7gHi2j".repeat(3)}`;
       const start = '{"a":"","b":"'.length;

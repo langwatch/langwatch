@@ -938,6 +938,8 @@ describe("redaction of JSON text", () => {
       ["DE24 4111 1111 1111 1111 17", "DE24 4111 1111 1111 1111 17"],
       ["ZZ54 4111 1111 1111 1111 17", "ZZ54 [CREDIT_CARD] 17"],
       ["FR64 4111 1111 1111 1111 17", "FR64 [CREDIT_CARD] 17"],
+      ["DE24-4111-1111-1111-1111-17", "DE24-4111-1111-1111-1111-17"],
+      ["FR64-4111-1111-1111-1111-17", "FR64-[CREDIT_CARD]-17"],
     ])("stores an excepted %s as %s", (value, stored) => {
       const text = JSON.stringify({ content: `x\n${value}\nend` });
       const exceptPatterns = compilePiiExceptPatterns(["(DE|ZZ|FR).*"]);
@@ -945,6 +947,10 @@ describe("redaction of JSON text", () => {
       expect(JSON.parse(redactEssentialPiiInText({ text, exceptPatterns }).text)).toEqual({
         content: `x\n${stored}\nend`,
       });
+      const withoutEscape = JSON.stringify({ content: value });
+      expect(redactEssentialPiiInText({ text: withoutEscape, exceptPatterns }).text).toBe(
+        withoutEscape,
+      );
     });
 
     /** @scenario "A card number is left to an IBAN only when its country has such IBANs" */

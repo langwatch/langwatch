@@ -884,7 +884,7 @@ function replacementFor(rule: ValueRule, args: string[]): string | null {
 /**
  * Where a slice may end: on whitespace, since a mid-token split matches no rule on either half.
  * A PEM block is the exception: an unterminated `-----BEGIN` pulls its `-----END` in. What a
- * cut still splits, such as a label from its value, `windowsAcrossCuts` finds.
+ * cut still splits, such as a label from its value, `windowsAroundCuts` finds.
  */
 function sliceEndAfter(text: string, start: number): number {
   const target = Math.min(start + MAX_SCAN_LENGTH, text.length);
@@ -987,9 +987,9 @@ export function secretRules({
 }
 
 /**
- * Cuts oversized text into pieces, then adds one around every cut for the values that lie across
- * it. Returning long text untouched was a hard bypass, not a budget: an 885 KB input carrying a
- * live key once went through unscanned.
+ * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
+ * or a value and its label. Returning long text untouched was a hard bypass, not a budget: an
+ * 885 KB input carrying a live key once went through unscanned.
  */
 function scanWindows(view: string): ScanWindow[] {
   const slices: ScanWindow[] = [];
@@ -998,24 +998,24 @@ function scanWindows(view: string): ScanWindow[] {
     slices.push({ from, to });
     from = to;
   }
-  return [...slices, ...windowsAcrossCuts({ view, slices })];
+  return [...slices, ...windowsAroundCuts({ view, slices })];
 }
 
 /**
- * How far a window across a cut reaches to each side: longer than any credential and its label.
+ * How far a window around a cut reaches to each side: longer than any credential and its label.
  * A private key block gets as much as it needs.
  */
 const CUT_REACH = 16_384;
 
-/** One window around each cut, or around several when a private key block spans them. */
-function windowsAcrossCuts({
+/** One window around each cut, unless one for an earlier key block covers it. */
+function windowsAroundCuts({
   view,
   slices,
 }: {
   view: string;
   slices: readonly ScanWindow[];
 }): ScanWindow[] {
-  const windows: { from: number; to: number; cuts: number[] }[] = [];
+  const windows: ScanWindow[] = [];
   const blockEnds = KEY_BLOCKS.map(({ closing }) => nextEndOf({ view, closing }));
   for (const slice of slices.slice(0, -1)) {
     const cut = slice.to;
@@ -1030,11 +1030,7 @@ function windowsAcrossCuts({
       to = Math.max(to, end);
     }
     const last = windows.at(-1);
-    if (last === undefined || from >= last.to) windows.push({ from, to, cuts: [cut] });
-    else {
-      last.to = Math.max(last.to, to);
-      last.cuts.push(cut);
-    }
+    if (last === undefined || to > last.to) windows.push({ from, to, seesBefore: true });
   }
   return windows;
 }

@@ -90,10 +90,12 @@ Feature: Redacting values that follow an escape in JSON text
   @unit
   Scenario: A card number is left to an IBAN only when its country has such IBANs
     Given a policy with an exception for an IBAN whose digits hold a card number
-    When a trace is ingested whose text is JSON that holds that IBAN in groups
+    When a trace is ingested whose text is JSON with an escape in it, such as a
+      line break, and holds that IBAN in groups
     Then it is kept when its country has IBANs of that length
     And the card number is redacted when the country has none or the length is wrong
     And without an exception all of it is redacted either way
+    And in a text without an escape the exception keeps the card number in all of them
 
   @unit
   Scenario: A credential found by decoding takes a whole IBAN
