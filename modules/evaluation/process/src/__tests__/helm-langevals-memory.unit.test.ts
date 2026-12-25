@@ -215,8 +215,11 @@ function sumContainers(manifest: Manifest): { requests: Quantities; limits: Quan
 /** Every manifest the chart renders with these values. */
 function renderManifests(values: string[]): Manifest[] {
   const args = ["template", "lw", path.join(REPO_ROOT, CHART_DIR), "--set", "autogen.enabled=true"];
-  for (const value of values)
-    args.push(...(value.includes("=") ? ["--set", value] : ["-f", path.resolve(REPO_ROOT, value)]));
+  for (const value of values) {
+    // A temporary directory can have "=" in its path.
+    const isAssignment = value.includes("=") && !path.isAbsolute(value);
+    args.push(...(isAssignment ? ["--set", value] : ["-f", path.resolve(REPO_ROOT, value)]));
+  }
   return parseYaml(
     execFileSync("helm", args, {
       encoding: "utf8",
