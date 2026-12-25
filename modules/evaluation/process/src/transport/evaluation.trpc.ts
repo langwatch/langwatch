@@ -120,6 +120,25 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.listOnlineEvaluationBatches(input))
 
+    /** Counts and progress; its amounts read null without `cost:view`. */
+    .procedure("getOnlineEvaluationBackfill")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) => app.getOnlineEvaluationBackfill(input, { id: actor.id }))
+
+    /** What a backfill would judge and cost; confirming it needs the figure, so `cost:view`. */
+    .procedure("previewOnlineEvaluationBackfill")
+    .withPermission(["evaluations:manage", "traces:view", "cost:view"])
+    .handle(({ app, input, actor }) => app.previewOnlineEvaluationBackfill(input, { id: actor.id }))
+
+    .procedure("startOnlineEvaluationBackfill")
+    .spends()
+    .withPermission(["evaluations:manage", "traces:view", "cost:view"])
+    .handle(({ app, input, actor }) => app.startOnlineEvaluationBackfill(input, { id: actor.id }))
+
+    .procedure("stopOnlineEvaluationBackfill")
+    .withPermission("evaluations:manage")
+    .handle(({ app, input, actor }) => app.stopOnlineEvaluationBackfill(input, { id: actor.id }))
+
     /** Topic names, counts and pass shares, never a trace's content. */
     .procedure("listOnlineEvaluationTopics")
     .withPermission("evaluations:view")

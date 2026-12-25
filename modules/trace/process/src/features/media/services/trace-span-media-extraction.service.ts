@@ -102,7 +102,7 @@ export class TraceSpanMediaExtractionService {
           traceId: span.traceId,
           spanId: span.spanId,
           reason: stage,
-          error: err instanceof Error ? err.message : String(err),
+          error: err,
         },
         "Edge media extraction failed — falling back to unmodified command data (fail-open)",
       );

@@ -19,6 +19,7 @@ import {
   type LangWatchQLCaller,
   type LangWatchQLExecuteInput,
   type LangWatchQLPassInput,
+  type LangWatchQLRateBudget,
   type LangWatchQLKeyDoor,
   type LangWatchQLKeyReach,
   type LangWatchQLProtections,
@@ -36,6 +37,7 @@ import {
   type LangWatchQLTextHydrationInput,
   type LangWatchQLTextPage,
   type LangWatchQLStatementDescription,
+  type LangWatchQLStatementSaver,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -1432,8 +1434,14 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.executePass(input);
   }
 
-  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
-    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
+  assertLangWatchQLWithinBounds({
+    projectId,
+    budget,
+  }: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({
+      projectId,
+      ...(budget === undefined ? {} : { budget }),
+    });
   }
 
   /**
@@ -1487,12 +1495,17 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, tools gate included: this is no background run. */
+  /**
+   * Judged with the project's own protections, less the cost its saver may not see. The tools gate
+   * is included: this is no background run.
+   */
   async describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string }>,
+    input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql } = input;
-    const protections = await this.resolveProjectProtections({ projectId });
+    const { projectId, sql, saver } = input;
+    const protections = saver
+      ? await this.#protections.resolveSavedStatementProtections({ projectId, saver })
+      : await this.resolveProjectProtections({ projectId });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({

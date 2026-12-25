@@ -23927,6 +23927,15 @@ openapi: "POST /api/v1/evaluations/{evaluator}/{subpath}/evaluate"
 
 ---
 
+# FILE: ./api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a.mdx
+
+---
+title: "Run a saved or namespaced evaluator as a guardrail"
+openapi: "POST /api/v1/guardrails/{evaluator}/{subpath}/evaluate"
+---
+
+---
+
 # FILE: ./api-reference/evaluations/run-an-evaluator-as-a-guardrail.mdx
 
 ---
@@ -43352,6 +43361,87 @@ guardrail = langwatch.evaluation.evaluate(
 print(f"Passed: {guardrail.passed}")
 print(f"Score: {guardrail.score}")
 print(f"Details: {guardrail.details}")
+```
+
+## Guardrails on Your Own Evaluators
+
+Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: `evaluators/refund-policy:production`. The **New Guardrail** drawer shows the code for an evaluator you pick.
+
+<Note>
+  This section describes the new online evaluations editor. If your project does not have it yet, or
+  LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
+  answers `passed: true`, except `presidio/pii_detection`.
+</Note>
+
+### Variables
+
+Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
+
+```bash
+curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"output": "Your refund is on its way.", "order": {"id": "A-1", "days": 45}}'
+```
+
+Put them under `data` when a variable has the name of one of the call's own fields: `data`, `trace_id`, `span_id`, `thread_id`, `evaluation_id`, `evaluator_id`, `name`, `settings` or `as_guardrail`. A variable named `data` is sent as `{"data": {"data": "..."}}`.
+
+### Conversations
+
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
+
+`thread_id` needs a Python SDK released after 25 December 2026. With an older one, call the REST route.
+
+```python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/stays-on-topic",
+    as_guardrail=True,
+    data={"input": user_input},
+    thread_id="th_41c9",
+)
+```
+
+A turn is stored only after its trace is processed, so send the newest message in `data`. A very long thread is read from its latest turns.
+
+An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
+
+```json
+{"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
+```
+
+### When a Guardrail Cannot Judge
+
+A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when the evaluator failed, skipped the content or did not run:
+
+| Code                      | What happened                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent. `details` names it.                                                                    |
+| `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
+| `evaluator_skipped`       | The evaluator skipped the content. `details` says why.                                                                              |
+| `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
+| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
+
+A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`.
+
+An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
+
+A guardrail you switched off answers `skipped` with `passed: true`. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
+
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. To block those requests as well, check both fields:
+
+```python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/refund-policy",
+    as_guardrail=True,
+    data={"output": response},
+)
+
+if guardrail.status == "error" or not guardrail.passed:
+    raise RuntimeError("The guardrail did not pass")
 ```
 
 ## Input vs Output Guardrails
@@ -82400,6 +82490,7 @@ Exit codes, outcome codes and the log lines are in [Upgrade Guide](/self-hosting
 | `DISABLE_USAGE_STATS` | Stop the daily usage report. See [Data and telemetry](/self-hosting/data-and-telemetry) for what it carries and the two smaller switches | `false` |
 | `OTEL_METRICS_EXPORTER` | `otlp` pushes metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`; `prometheus` serves a scrape listener on `OTEL_EXPORTER_PROMETHEUS_PORT` (default `9464`) instead. The Helm chart sets `prometheus` when `app.telemetry.metrics.enabled` is true | `otlp` |
 | `METRICS_API_KEY` | Bearer token a Prometheus scrape must send. The metrics endpoint is only mounted when it is set | -       |
+| `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` | Share of fast ClickHouse statements that get a trace span, from `0` to `1`. One that takes 1 to 10 seconds gets a span 1 time in 10, or at this share when it is higher. One that takes longer, or fails, always gets one | `0.01` |
 | `OTEL_NODE_ENABLED_INSTRUMENTATIONS` | Comma-separated library patches the app and worker load at start, replacing the default list. Known names: `aws-sdk`, `openai`, `ioredis`. Add `ioredis` to trace Redis commands (high volume next to a job queue) | `aws-sdk,openai` |
 | `OTEL_NODE_DISABLED_INSTRUMENTATIONS` | Comma-separated library patches to turn off, applied after the enabled list. Set `aws-sdk,openai` to load none | - |
 
@@ -82631,7 +82722,29 @@ max by (queue_name) (gq_oldest_backlog_age_milliseconds) / 1000
 
 # ClickHouse query p95 latency
 histogram_quantile(0.95, sum by (le) (rate(clickhouse_query_duration_seconds_bucket[5m])))
+
+# The same per ClickHouse server, when an organization has one of its own
+histogram_quantile(0.95, sum by (le, target) (rate(clickhouse_query_duration_seconds_bucket[5m])))
 ```
+
+`target` is `shared`, or the ID of an organization whose ClickHouse is separate. It is `unresolved` when LangWatch could not look up the organization.
+
+## Traces
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to send the app's and workers' own traces to an OpenTelemetry collector.
+
+Traces show every ClickHouse read, insert and command that failed or took ten seconds or more. Of those that took one to ten seconds, 1 in 10 gets a span. Of the faster ones, 1 in 100 does. Set `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE` between `0` and `1` to change that share. A higher share stores more spans. With `OTEL_TRACES_SAMPLER_ARG` set, this holds only for the traces that are kept.
+
+| Span attribute                                | Value                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `langwatch.clickhouse.target`                 | The same as the metric's `target`                                                  |
+| `server.address`                              | Host name of the ClickHouse endpoint                                               |
+| `db.sql.table`, `db.operation`                | `read`, `insert` or `command`, and the table where the code names it              |
+| `langwatch.tenant_id`                         | The project                                                                        |
+| `error.type`                                  | ClickHouse's error code, when the statement failed                                 |
+| `langwatch.clickhouse.span_share`             | On a statement kept at a share, that share. Divide a count by it for an estimate   |
+
+A span never holds the SQL, its parameters or your data.
 
 ## Health & Readiness Checks
 

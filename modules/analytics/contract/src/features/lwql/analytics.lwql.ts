@@ -282,6 +282,8 @@ export type LangWatchQLProtections = Readonly<{
    */
   contentCategories?: LangWatchQLContentCategories | null;
   catalogue: LangWatchQLCatalogueAccess;
+  /** The privacy policy could not be read, so content is hidden for now, not by a rule. */
+  isContentPolicyUnreadable?: boolean;
 }>;
 
 /** Whether the caller may see the tool calls (arguments and results) a project captured. */
@@ -338,12 +340,21 @@ export type LangWatchQLRunContext = Readonly<{
 }>;
 
 /** The per-project windows a run may count against besides the members' one. */
-export const LWQL_RATE_BUDGETS = ["alert_sweep", "insight_board_check"] as const;
+export const LWQL_RATE_BUDGETS = [
+  "alert_sweep",
+  "backfill",
+  "backfill_preview",
+  "insight_board_check",
+] as const;
 export type LangWatchQLRateBudget = (typeof LWQL_RATE_BUDGETS)[number];
 /** Statements the value alert sweep may run per project per minute, apart from members'. */
 export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
 /** Statements the insights board check may run per project per minute, apart from members'. */
 export const LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE = 30;
+/** Passes a backfill may run per project per minute, apart from members' and live ones. */
+export const LWQL_BACKFILL_PER_MINUTE = 30;
+/** Passes the previews of backfills may run per project per minute; one takes up to ten. */
+export const LWQL_BACKFILL_PREVIEW_PER_MINUTE = 60;
 
 /**
  * The door a run came in by, named by the server and never by the browser: the `caller` of its
