@@ -90,7 +90,7 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
   };
 }
 
-/** A guardrail that is not paid for: skipped with the reason, and its text goes through unchecked. */
+/** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
 export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
   return { status: "skipped", details: message };
 }
