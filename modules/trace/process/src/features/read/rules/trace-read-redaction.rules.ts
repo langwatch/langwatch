@@ -230,8 +230,13 @@ export function extractRedactionsForObject(object: unknown): string[] {
 
 interface RedactionMatchers {
   long: string[];
+  /** Short strings of word characters alone, found by looking up a value's words. */
+  words: Set<string>;
   short: RegExp[];
 }
+
+const ONE_WORD = new RegExp(`^${WORD_CHAR}+$`, "u");
+const WORDS = new RegExp(`${WORD_CHAR}+`, "gu");
 
 const matchersByRedactions = new WeakMap<Set<string>, RedactionMatchers>();
 
@@ -240,7 +245,7 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
   const cached = matchersByRedactions.get(redactions);
   if (cached) return cached;
 
-  const matchers: RedactionMatchers = { long: [], short: [] };
+  const matchers: RedactionMatchers = { long: [], words: new Set(), short: [] };
   for (const redaction of redactions) {
     // Only a short string in a word-boundary script is matched as a whole word.
     if (
@@ -248,6 +253,10 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
       !BOUNDARY_SCRIPT_ONLY.test(redaction)
     ) {
       matchers.long.push(redaction);
+      continue;
+    }
+    if (ONE_WORD.test(redaction)) {
+      matchers.words.add(redaction);
       continue;
     }
     const escaped = redaction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -264,10 +273,11 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
  */
 function carriesRedaction(value: string, redactions: Set<string>): boolean {
   if (redactions.has(value)) return true;
-  const { long, short } = matchersFor(redactions);
+  const { long, words, short } = matchersFor(redactions);
 
   return (
     long.some((redaction) => value.includes(redaction)) ||
+    (words.size > 0 && (value.match(WORDS) ?? []).some((word) => words.has(word))) ||
     short.some((pattern) => pattern.test(value))
   );
 }
@@ -921,7 +931,10 @@ export function traceWithJoinedSpans({
  * Every string a viewer may not read, gathered from the trace's own content and its spans', so
  * that a value hidden in one place cannot come back through a field that is visible.
  */
-function collectTraceRedactions(trace: Trace, protections: Protections): Set<string> {
+function collectTraceRedactions(
+  trace: Pick<Trace, "input" | "output" | "spans">,
+  protections: Protections,
+): Set<string> {
   const redactions = new Set<string>([
     ...(!protections.canSeeCapturedInput ? extractRedactionsForObject(trace.input?.value) : []),
     ...(!protections.canSeeCapturedOutput ? extractRedactionsForObject(trace.output?.value) : []),
@@ -943,6 +956,37 @@ function collectTraceRedactions(trace: Trace, protections: Protections): Set<str
   }
 
   return redactions;
+}
+
+/** Every captured input and output string of a trace and its spans, as the read gathers them. */
+export function capturedContentOf(trace: Pick<Trace, "input" | "output" | "spans">): Set<string> {
+  return collectTraceRedactions(trace, { canSeeCapturedInput: false, canSeeCapturedOutput: false });
+}
+
+/** Whether any string in a value, at any depth, carries hidden content as the read matches it. */
+export function carriesRedactionAnywhere(value: unknown, redactions: Set<string>): boolean {
+  if (typeof value === "string") {
+    if (carriesRedaction(value, redactions)) return true;
+    // The read matches JSON and Python-repr text by its decoded strings too.
+    const decoded = decodedText(value);
+    return decoded !== value && carriesRedactionAnywhere(decoded, redactions);
+  }
+  if (typeof value !== "object" || value === null) return false;
+  return Object.values(value).some((child) => carriesRedactionAnywhere(child, redactions));
+}
+
+/** A text as the read parses it: JSON, else an object in Python repr, else the text itself. */
+function decodedText(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    try {
+      const parsed = parsePythonInsideJson({ value }).value;
+      return typeof parsed === "object" && parsed !== null ? parsed : value;
+    } catch {
+      return value;
+    }
+  }
 }
 
 /** Every text a viewer still reads in protected span content; JSON and bare numbers are none. */

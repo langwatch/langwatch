@@ -29,7 +29,7 @@
 
 - A check that cost nothing now costs what one question costs, and needs LangWatch Instant or a decision model.
 - A chart grouped by this check's label shows `true` and `false` next to the old language codes. An automation or a filter on a language code matches no new result. Pass, fail and score read as before.
-- A moved check used as a guardrail behaves like any other judge guardrail when its model does not answer. Decision 7 holds for calls that name the old id.
+- A moved check used as a guardrail behaves like any other judge guardrail when its model does not answer ([ADR-282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md) says when that fails closed). Decision 7 holds for calls that name the old id.
 - The next retired evaluator is one more row, with its question and a test over labelled cases.
 - The deployment that lists the `langwatch-eval-lingua` image has to drop it before the first langevals release without it.
 
