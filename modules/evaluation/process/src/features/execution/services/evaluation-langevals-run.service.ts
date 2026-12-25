@@ -2,6 +2,7 @@ import {
   type AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
+  isLlmJudgeEvaluator,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -52,10 +53,14 @@ export class EvaluationLangevalsRunService {
       projectId,
       settings,
     });
+    const remoteSettings = { ...settings };
+    if (isLlmJudgeEvaluator(evaluatorType)) {
+      delete remoteSettings.messages;
+    }
     const result = await this.deps.langevalsClient.evaluate({
       evaluatorType,
       data,
-      settings: settings ?? {},
+      settings: remoteSettings,
       env,
       headers,
       idempotencyKey,
