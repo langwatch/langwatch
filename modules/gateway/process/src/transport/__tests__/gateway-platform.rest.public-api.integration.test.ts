@@ -5,6 +5,8 @@
  */
 
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
+
 import { ProjectMissingCredentialsError } from "@langwatch/api";
 import { ApiKeyPermissionDeniedError } from "@langwatch/api-key-contract";
 import {
@@ -26,6 +28,7 @@ import {
   VirtualKeyNotFoundError,
   virtualKeyBudgetInputSchema,
 } from "@langwatch/gateway-contract";
+import { aesEncryption } from "@langwatch/process-stores";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { Temporal, type Instant } from "@langwatch/time";
@@ -33,6 +36,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { virtualKeyRow } from "../../app/__tests__/gateway-virtual-key.fixture.ts";
+import { GatewayPageCursorService } from "../../services/gateway-page-cursor.service.ts";
 import {
   gatewayKeyCaller,
   gatewayVirtualKeyCaller,
@@ -101,7 +105,10 @@ function mount(
   refuse?: (question: KeyDoorQuestion) => void,
   asked: KeyDoorQuestion[] = [],
 ) {
+  const cursors = GatewayPageCursorService.create({ cipher: aesEncryption(randomBytes(32)) });
   const app = createApiFixture<GatewayApi>({
+    sealPageCursor: (input) => cursors.seal(input),
+    openPageCursor: (input) => cursors.open(input),
     organizationIdForProject: async () => ORGANIZATION_ID,
     actorForCredential: ({ projectId }) => ({
       actor: { kind: "legacyProjectKey" },

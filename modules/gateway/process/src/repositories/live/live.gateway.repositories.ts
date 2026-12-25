@@ -16,7 +16,7 @@ import {
   type GatewayClickHouseResolver,
 } from "../clickhouse/clickhouse.gateway-session.store.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse/clickhouse.gateway-spend-events.repository.ts";
-import type { GatewayCipher, GatewayRepositories } from "../gateway.repositories.ts";
+import type { GatewayDerivingCipher, GatewayRepositories } from "../gateway.repositories.ts";
 import { PostgresGatewayRepositories } from "../prisma/prisma.gateway.repositories.ts";
 import { RedisGatewayAgentCacheEntryRepository } from "../redis/redis.gateway-agent-cache.repository.ts";
 import { RedisGatewayBudgetChangeDedupeRepository } from "../redis/redis.gateway-budget-change-dedupe.repository.ts";
@@ -43,9 +43,12 @@ function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickH
   ];
 }
 
+/** The label a dedicated key for cursors is derived under; changing it voids every cursor. */
+const PAGE_CURSOR_KEY_PURPOSE = "gateway-page-cursor";
+
 /**
  * The gateway's live stores: rows in Postgres, spend in ClickHouse, warm state in Redis. The
- * process's cipher seals tokens and agent-cache values at rest.
+ * process's cipher seals tokens and agent-cache values at rest; cursors get a dedicated key.
  */
 export class LiveGatewayRepositories {
   static readonly requires = [
@@ -67,7 +70,7 @@ export class LiveGatewayRepositories {
     prisma: Parameters<typeof PostgresGatewayRepositories.create>[0]["prisma"];
     /** The process's ONE routing client, resolved per tenant rather than a second pool. */
     clickhouse: ClickHouseQueryClient;
-    encryption: GatewayCipher;
+    encryption: GatewayDerivingCipher;
     redis: RedisConnection;
     rateLimiter: RateLimiter;
     config: Pick<GatewayServerConfig, "foldCacheTtlSeconds">;
@@ -97,6 +100,7 @@ export class LiveGatewayRepositories {
       }),
       budgetChangeDedupe: RedisGatewayBudgetChangeDedupeRepository.create(redis),
       internalNonces: RedisGatewayInternalNonceRepository.create(redis),
+      cursorCipher: encryption.derive({ purpose: PAGE_CURSOR_KEY_PURPOSE }),
       modelsOrgLimit: RedisGatewayModelsOrgLimitRepository.create({ limiter: rateLimiter }),
     };
   }

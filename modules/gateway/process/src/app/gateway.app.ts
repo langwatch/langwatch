@@ -327,6 +327,7 @@ import type { GatewaySpendCommandSender } from "../services/gateway-internal-pro
 import { GatewayInternalSealingService } from "../services/gateway-internal-sealing.service.ts";
 import { GatewayJwtService } from "../services/gateway-jwt.service.ts";
 import { GatewayOrganizationDirectoryService } from "../services/gateway-organization-directory.service.ts";
+import { GatewayPageCursorService } from "../services/gateway-page-cursor.service.ts";
 import {
   GatewayScopeResolutionService,
   type GatewayPlatformProviders,
@@ -605,6 +606,8 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * be able to drift from a second copy in a transport.
    */
   schemas: Readonly<{ virtualKeyBudgetInput: z.ZodType<GatewayVirtualKeyBudgetInput> }>;
+  /** Seals and opens the cursors the REST lists hand out. */
+  pageCursors: GatewayPageCursorService;
 
   // ── Tenancy anchors and directory reads ──────────────────────────────────
 
@@ -998,6 +1001,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     // is present whenever the control plane is.
     spendSourceAvailable: true,
     schemas: { virtualKeyBudgetInput: virtualKeyBudgetInputSchema },
+    pageCursors: GatewayPageCursorService.create({ cipher: repositories.cursorCipher }),
     internalVirtualKeys: virtualKeys,
     internalChanges: changes,
     internalScopeResolution: scopeResolution,
@@ -2771,6 +2775,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       : never,
   ): Promise<GatewayVirtualKeyRecord[]> {
     return this.#dependencies.virtualKeys.getPage(input);
+  }
+
+  sealPageCursor(input: { list: string; cursor: string }): string {
+    return this.#dependencies.pageCursors.seal(input);
+  }
+
+  openPageCursor(input: { list: string; cursor: string }): string {
+    return this.#dependencies.pageCursors.open(input);
   }
 
   // ── Tenancy anchors and directory reads ──────────────────────────────────

@@ -3,7 +3,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { describe, expect, it } from "vitest";
 
-import { aesEncryption, isSealedUnderAnotherKey } from "../config-members.ts";
+import {
+  aesEncryption,
+  isSealedUnderAnotherKey,
+  MalformedSealedValueError,
+  rotatingEncryption,
+} from "../config-members.ts";
 import { storesOwner, type StoresConfig } from "../config-owner.ts";
 import { openStores } from "../open-stores.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
@@ -246,6 +251,51 @@ describe("given the encryption member", () => {
       expect(() => encryption.decrypt("")).toThrow(/encrypted value/);
     });
   });
+
+  describe("when a sealed value carries a stray character the decoder would drop", () => {
+    const sealed = encryption.encrypt(CREDENTIAL);
+    const [iv, body, tag] = sealed.split(":");
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a hex tag with non-hex characters appended", () => {
+      const stored = `${iv}:${body}:${tag}zz`;
+
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
+    });
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a hex tag with one extra digit", () => {
+      const stored = `${iv}:${body}:${tag}0`;
+
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
+    });
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a hex tag written in upper case, which main never writes", () => {
+      const upperTag = `${tag}`.toUpperCase();
+      const stored = `${iv}:${body}:${upperTag}`;
+
+      expect(upperTag).not.toBe(tag);
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
+    });
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a base64url tag with a character outside the alphabet", () => {
+      const [dotIv, dotTag, dotBody] = branchDotSeal(CREDENTIAL, key).split(".");
+
+      const stored = `${dotIv}.${dotTag}!.${dotBody}`;
+
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
+    });
+
+    it("still opens the value unaltered", () => {
+      expect(encryption.decrypt(sealed)).toBe(CREDENTIAL);
+    });
+  });
 });
 
 describe("given a process started mid-rotation, with the old key as CREDENTIALS_SECRET_PREVIOUS", () => {
@@ -383,5 +433,69 @@ describe("given a process opening its stores", () => {
         await close();
       }
     });
+  });
+});
+
+describe("when it derives a cipher for a purpose", () => {
+  const PURPOSE = "page-cursor";
+  const keyOf = (hex: string) => Buffer.from(hex, "hex");
+
+  /** @scenario "Members under the same key open each other's values for the same purpose" */
+  it("opens values across members built from the same key and deriving the same purpose", () => {
+    const key = hexKey();
+    const one = aesEncryption(keyOf(key)).derive({ purpose: PURPOSE });
+    const other = aesEncryption(keyOf(key)).derive({ purpose: PURPOSE });
+
+    expect(other.decrypt(one.encrypt(CREDENTIAL))).toBe(CREDENTIAL);
+    expect(one.decrypt(other.encrypt(CREDENTIAL))).toBe(CREDENTIAL);
+  });
+
+  /** @scenario "A derived cipher and its parent do not open each other's values" */
+  it("seals values its parent does not open", () => {
+    const parent = aesEncryption(keyOf(hexKey()));
+    const derived = parent.derive({ purpose: PURPOSE });
+
+    expect(() => parent.decrypt(derived.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+  });
+
+  /** @scenario "A derived cipher and its parent do not open each other's values" */
+  it("does not open values its parent sealed", () => {
+    const parent = aesEncryption(keyOf(hexKey()));
+    const derived = parent.derive({ purpose: PURPOSE });
+
+    expect(() => derived.decrypt(parent.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+  });
+
+  /** @scenario "Ciphers derived for two purposes do not open each other's values" */
+  it("keeps two purposes from opening each other's values", () => {
+    const parent = aesEncryption(keyOf(hexKey()));
+    const first = parent.derive({ purpose: "first-purpose" });
+    const second = parent.derive({ purpose: "second-purpose" });
+
+    expect(() => second.decrypt(first.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+    expect(() => first.decrypt(second.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
+  });
+
+  /** @scenario "A derived cipher opens mid-rotation what the previous key derived for the same purpose" */
+  it("opens, mid-rotation, a value the previous key's derived cipher sealed for the same purpose", () => {
+    const previous = aesEncryption(keyOf(hexKey()));
+    const rotating = rotatingEncryption({ current: aesEncryption(keyOf(hexKey())), previous });
+    const sealed = previous.derive({ purpose: PURPOSE }).encrypt(CREDENTIAL);
+
+    expect(rotating.derive({ purpose: PURPOSE }).decrypt(sealed)).toBe(CREDENTIAL);
+  });
+
+  /** @scenario "A cipher derived without a key refuses each use by name" */
+  it("still refuses each use when the member has no key", async () => {
+    const { encryption, close } = await encryptionFrom({});
+    const derived = encryption.derive({ purpose: PURPOSE });
+    const refusal = { name: "MemberNotConfiguredError", member: "encryption" };
+
+    try {
+      expect(() => derived.encrypt(CREDENTIAL)).toThrow(expect.objectContaining(refusal));
+      expect(() => derived.decrypt("iv:body:tag")).toThrow(expect.objectContaining(refusal));
+    } finally {
+      await close();
+    }
   });
 });

@@ -803,6 +803,7 @@
     "MalformedAwsAnswerError",
     "MalformedColumnTypesError",
     "MalformedRequestError",
+    "MalformedSealedValueError",
     "ManagedBedrockNotConfiguredError",
     "ManagedRoleHopTimeoutError",
     "ManifestLoadError",
