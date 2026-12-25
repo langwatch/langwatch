@@ -131,11 +131,13 @@ describe("the shipped evaluator templates", () => {
       settings: { model: MODELS.decision },
     });
     const { prompt } = template.judge as { prompt: string };
-    expect(prompt).toContain("another language than the person's last message");
+    expect(prompt).toContain("The right language is the one of the person's last message");
     expect(prompt).toContain(
       "Names, titles, code, quotes and single words in another language do not count",
     );
-    expect(prompt).toContain("asks for a reply, a text or a translation in another language");
+    expect(prompt).toContain(
+      "unless the person asks for a reply, a text or a translation in another language",
+    );
     for (const word of ["language detection", "translation"]) {
       expect(template.searchWords).toContain(word);
     }

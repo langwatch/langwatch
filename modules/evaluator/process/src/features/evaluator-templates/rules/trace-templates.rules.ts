@@ -152,9 +152,9 @@ export const rightLanguageTemplate: EvaluatorTemplate = {
     engine: "decision",
     resultType: "pass_fail",
     prompt: `Read the person's message {{input}} and the agent's reply {{output}}.
-Answer true if the reply, or a whole sentence of it, is written in another language than the person's last message.
-Answer false if both are in the same language. Names, titles, code, quotes and single words in another language do not count.
-If the person asks for a reply, a text or a translation in another language, that language is the right one: answer false if the reply uses it, true if it does not.`,
+The right language is the one of the person's last message, unless the person asks for a reply, a text or a translation in another language: then that one is right.
+Answer true if the reply, or a whole sentence of it, is not in the right language. Danish and Norwegian, or Spanish and Portuguese, look alike but are different languages.
+Answer false if the reply is in the right language. Names, titles, code, quotes and single words in another language do not count.`,
     failOn: ["true"],
   },
 };
