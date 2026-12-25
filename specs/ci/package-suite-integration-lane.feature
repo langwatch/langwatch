@@ -146,6 +146,15 @@ Feature: A package's integration suite runs in CI when it declares one
       And the package's other scripts weigh what is left of the package
       And a split script without its own line weighs its package's even share
 
+    # Vitest divides the files by count, not by time: part 3/3 of analytics-process ran 413
+    # to 670s while the other two ran 145 to 337s, on the slice that was already the longest.
+    @unit
+    Scenario: A part with a measured line of its own weighs that
+      Given a weights file with a line for one part of a split script
+      When the units are weighed
+      Then that part weighs its own seconds
+      And a part without a line, or measured under another part count, weighs its share
+
     @unit
     Scenario: A part runs its script with vitest's shard argument, uncached
       Given one part of a split script
@@ -417,6 +426,7 @@ Feature: A package's integration suite runs in CI when it declares one
       Then it fails, naming the workflow and the script
       And a step that runs the script of another package only does not count
       And a step that names a file or folder to run does not count
+      And a path that is an option's value, such as a config or an output file, narrows nothing
       And a step that takes its package from a row of the job's matrix counts
 
     @unit

@@ -115,6 +115,7 @@ import {
   type OrganizationDirectoryCounts,
   type OrganizationInvitedMemberIds,
   type OrganizationFounding,
+  type SignUpMembership,
   type OrganizationMemberSeats,
   type OrganizationSeatOccupants,
   type OrganizationApiRemoveMemberInput,
@@ -301,9 +302,11 @@ import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts
 import { SeatPeakCorrectionService } from "../services/seat-peak-correction.service.ts";
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
+import { SignUpAwaitingReviewService } from "../services/sign-up-awaiting-review.service.ts";
 import { SignUpCardService } from "../services/sign-up-card.service.ts";
 import { SignUpDecisionModelService } from "../services/sign-up-decision-model.service.ts";
 import { SignUpDecisionPromptService } from "../services/sign-up-decision-prompt.service.ts";
+import { SignUpMembershipService } from "../services/sign-up-membership.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../services/sign-up-review-hold.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
@@ -507,6 +510,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
 
     application.#infrastructure = infrastructure;
+    application.#signUpMemberships = SignUpMembershipService.create(membershipRepository);
     application.#signUpCards = signUpCards;
     application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
@@ -689,12 +693,26 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       channel: setup.channels.signUpScreeningTraces,
       projectId: promptProject.kind === "project" ? promptProject.projectId : undefined,
     });
+    const signUpAwaiting = SignUpAwaitingReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      users: setup.dependencies.users,
+      now: nowInstant,
+    });
+    // Before the screening, which has it accept the unlinked attempt a newer verdict frees.
+    const signUpReviews = SignUpReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      holds: setup.repositories.signUpReviews,
+      awaiting: signUpAwaiting,
+      now: nowInstant,
+    });
+    application.#signUpReviews = signUpReviews;
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
       modelMode: screeningModelMode,
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
       reviews: setup.repositories.signUpReviews,
+      addressHolds: signUpReviews,
       users: setup.dependencies.users,
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
@@ -716,6 +734,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
       screening: signUpScreening,
+      awaiting: signUpAwaiting,
+      releases: signUpReviews,
+      users: setup.dependencies.users,
       signals: infrastructure.signals,
     });
 
@@ -724,11 +745,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       attempts: setup.repositories.signUpAttempts,
       companySeriesWindowHours: setup.config.signUp.companySeriesWindowHours,
       mode: screeningMode === "enforce" ? "enforce" : "watch",
-    });
-    application.#signUpReviews = SignUpReviewService.create({
-      attempts: setup.repositories.signUpAttempts,
-      holds: setup.repositories.signUpReviews,
-      now: nowInstant,
     });
 
     application.#bannedEmailDomains = BannedEmailDomainService.create({
@@ -1010,6 +1026,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #overseerAccess!: OverseerAccessService;
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
+  #signUpMemberships!: SignUpMembershipService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
@@ -1169,6 +1186,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean> {
     return (await this.#signUpReviewHold?.isUnderReview(input)) ?? false;
+  }
+
+  /** Which of these accounts wait on sign-up review now, read without screening anyone. */
+  async findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]> {
+    return (await this.#signUpReviewHold?.findHeld(input)) ?? [];
   }
 
   /** Whether the gated doors hold this organization's ownerless keys, as `isUnderReview` asks. */
@@ -1608,6 +1630,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     followUntilMs: number;
   }): Promise<OrganizationFounding[]> {
     return this.#dependencies.membership.findFoundedBetween(input);
+  }
+
+  findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]> {
+    return this.#signUpMemberships.findSignUpMemberships(input);
   }
 
   findRepresentatives(input: {

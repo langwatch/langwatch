@@ -217,7 +217,6 @@ Feature: Domain auto-join - walking straight in, where the organization asked fo
     And the steps that admit the person take longer than 8 seconds together
     When 8 seconds have passed
     Then the person is signed in
-    And until their membership is written they see the welcome page a person with no organization sees
     And the next sign-in through the connection finishes what is left
 
   @unit @regression

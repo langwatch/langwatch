@@ -93,6 +93,8 @@ export interface ClickHouseConfig {
   readonly maxConcurrentStatements?: number;
   /** Share of those statements each of reads and inserts keeps from the other. */
   readonly statementLaneReserveShare?: number;
+  /** `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE`: share of fast statements that get a span. */
+  readonly fastStatementTraceShare?: number;
   /** Settings applied to every statement, before a statement's own. */
   readonly settings?: Readonly<Record<string, string>>;
   /** How many tenant-to-organization answers the router keeps. */
