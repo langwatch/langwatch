@@ -105,7 +105,7 @@ export class DatabasePressureGate {
   private warmed = false;
   private lastProbeAt = Number.NEGATIVE_INFINITY;
   private coldGraceUntil = 0;
-  /** One grace per answered probe, so a database that never answers still reads as busy. */
+  /** One grace per answered probe, however late, so one that never answers still reads as busy. */
   private graceLeft = true;
   /** The probe not yet settled: it may outlive its deadline, and no other starts beside it. */
   private pendingProbe: Promise<void> | null = null;
@@ -235,17 +235,13 @@ export class DatabasePressureGate {
       this.logger.debug({ error }, "Outbox gate probe failed; it reads as busy");
       return true;
     }
-    this.coldGraceUntil = 0;
-    this.graceLeft = true;
     const at = this.now();
     const ms = at - startedAt;
-    const idleFor = startedAt - this.lastProbeAt;
-    this.lastProbeAt = at;
     if (!this.warmed) {
       this.warmed = true;
       return null;
     }
-    if (idleFor > COLD_PROBE_GAP_MS) return this.isBusy();
+    if (isCold) return this.isBusy();
     this.smoothedProbeMs =
       this.smoothedProbeMs === null
         ? ms
@@ -257,9 +253,12 @@ export class DatabasePressureGate {
   private async probeWithinDeadline(): Promise<void> {
     // Rejects, which reads as busy: a second statement would only take another pool slot.
     if (this.pendingProbe !== null) throw new Error("the last probe is still unanswered");
-    this.pendingProbe = this.probe().finally(() => {
-      this.pendingProbe = null;
-    });
+    // Not tied to the deadline: a connection slow to open is healthy once it answers.
+    this.pendingProbe = this.probe()
+      .then(() => this.noteAnswer())
+      .finally(() => {
+        this.pendingProbe = null;
+      });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error("probe deadline")), PROBE_DEADLINE_MS);
@@ -269,6 +268,13 @@ export class DatabasePressureGate {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** An answer ends the running grace and earns the next; however late, its connection is fresh. */
+  private noteAnswer(): void {
+    this.lastProbeAt = this.now();
+    this.coldGraceUntil = 0;
+    this.graceLeft = true;
   }
 
   private noteQuietest({ at, ms }: { at: number; ms: number }): void {
