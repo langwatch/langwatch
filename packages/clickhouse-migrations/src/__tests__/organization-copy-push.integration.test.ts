@@ -282,7 +282,12 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       });
       const limited = createClient({
         url: serverUrl,
-        clickhouse_settings: { max_threads: 2, max_memory_usage: String(768 * 1024 * 1024) },
+        // A server that finds itself behind remote() writes in process, as two servers never do.
+        clickhouse_settings: {
+          prefer_localhost_replica: 0,
+          max_threads: 2,
+          max_memory_usage: String(768 * 1024 * 1024),
+        },
       });
 
       const report = await pushWith({ from: limited, into: limited, replaceExisting: true })

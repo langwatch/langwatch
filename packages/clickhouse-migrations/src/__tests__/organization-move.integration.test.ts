@@ -97,6 +97,24 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
     180_000,
   );
 
+  /** @scenario "A project made while its organization moves is moved with it" */
+  it("copies a project made after the first copy before the writes wait", async () => {
+    const tenant = "project_new";
+    let beforeTheHold: string[] = [];
+
+    await move({
+      direction: "out",
+      afterStep: async (step) => {
+        if (step === "held") beforeTheHold = await harness.tracesOn(harness.own);
+        if (step !== "copied") return;
+        harness.tenants.push(tenant);
+        await harness.add({ into: harness.shared, trace: "n1", tenant, hoursAgo: 0 });
+      },
+    });
+
+    expect(beforeTheHold).toContain("n1");
+  }, 180_000);
+
   /** @scenario "A row deleted just before or during the first copy does not come back" */
   it("leaves out a row deleted before the copy, while its delete still runs, or after", async () => {
     const { shared } = harness;

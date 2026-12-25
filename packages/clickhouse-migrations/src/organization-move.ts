@@ -692,8 +692,6 @@ export class OrganizationMove {
       const window = windowFrom(since);
       await this.options.copyOf({ kind: "last", tenantIds, window, only, limit }).copy();
     } catch (error) {
-      // A statement that the end of the hold cut short fails with an error of its own.
-      if (signal.aborted) throw signal.reason;
       if (error instanceof CopyCutShortError) throw new HoldAgainError(error.message);
       // A sum with no kept base takes no row twice: the next delta replaces it and keeps one.
       if (error instanceof OrganizationCopyRefusedError) {
